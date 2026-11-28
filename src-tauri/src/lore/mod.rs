@@ -1090,6 +1090,23 @@ fn read_revisions(root: &At, args: &[String]) -> Result<Vec<Revision>, String> {
         return Ok(parse::parse_revisions(&lore(root).args(args).run_ok()?.text()));
     }
     let raw = parse::parse_revisions(&out.text());
+    // Revisions a sync brought in are local by signature only until something reads them from the
+    // server (lore 0.14: "Reporting revision without branch, date and message"), which keeps them.
+    if raw.iter().any(Revision::bare) {
+        return match lore(root).args(args).run_ok() {
+            Ok(out) => {
+                let online = parse::parse_revisions(&out.text());
+                learn_names(&raw, &online);
+                let mut named = online.clone();
+                Ok(if name_revisions(&mut named) { named } else { online })
+            }
+            Err(_) => {
+                let mut named = raw;
+                name_revisions(&mut named);
+                Ok(named)
+            }
+        };
+    }
     let mut named = raw.clone();
     if name_revisions(&mut named) {
         return Ok(named);

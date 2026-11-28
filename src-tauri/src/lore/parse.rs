@@ -214,6 +214,11 @@ impl Revision {
     pub(crate) fn short(&self) -> String {
         format!("r{}", self.number)
     }
+    /// Printed without its date and message: the local copy has only its signature (offline reads
+    /// of revisions a sync brought in).
+    pub(crate) fn bare(&self) -> bool {
+        self.time == 0 && self.message.is_empty()
+    }
 }
 
 /// `Key       : value` lines.
@@ -785,6 +790,27 @@ Date      : Thu, 26 Nov 2026 13:05:36 +0000
     }
 
     /// `lore history -- 5` in a repository with a server: `Creator` and `Committer` lines (lore 0.14.0+2389).
+    /// lore 0.14.0, `--offline history` after a sync: revisions the sync brought in are printed by
+    /// signature only (stderr warns "Reporting revision without branch, date and message").
+    #[test]
+    fn marks_revisions_read_without_metadata() {
+        let text = "Revision  : 5
+Signature : 1fb017d960165525eadc3676a57373ed4a5285111261a6cae2fd81718a5d6336
+Branch    : e726318bbc3fd75ac8733a7e030cc35b
+Date      : Sat, 28 Nov 2026 17:25:51 +0000
+    a commit 5
+
+Revision  : 4
+Signature : 4ef0bbeb31656d5c482bba4894fca696527def0ed7db1599df697893720cc10e
+
+Revision  : 3
+Signature : d6122b77670d9558e6cc3fdd49ffd86c521a955f76736de83152263f626a6dd7
+";
+        let revs = parse_revisions(text);
+        assert_eq!(revs.len(), 3);
+        assert_eq!(revs.iter().map(Revision::bare).collect::<Vec<_>>(), [false, true, true]);
+    }
+
     #[test]
     fn reads_history_with_creator() {
         let text = "Revision  : 1
