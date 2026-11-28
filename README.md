@@ -18,6 +18,10 @@ and keep a real terminal docked at the bottom.
 [**Changelog**](https://reapermaga.github.io/mango/changelog) ·
 [**Write a plugin**](docs/plugins.md)
 
+<br>
+
+<img src="docs/public/screenshot.png" width="900" alt="Mango on the desktop, with the iOS app beside it">
+
 </div>
 
 ## Why Mango

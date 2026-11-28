@@ -2,7 +2,6 @@
 import { computed, onMounted, ref } from 'vue'
 import { useData, withBase } from 'vitepress'
 import type { ThemeConfig } from '../../config'
-import AppPreview from './AppPreview.vue'
 
 /**
  * The home page: mark, headline, one-click downloads of the current release
@@ -72,7 +71,13 @@ onMounted(() => {
       <a class="link-btn" href="https://github.com/ReaperMaga/mango">GitHub</a>
     </div>
 
-    <AppPreview class="hero__preview" />
+    <img
+      class="hero__preview"
+      :src="withBase('/screenshot.png')"
+      width="1568"
+      height="1211"
+      alt="Mango on the desktop: chats grouped by status in the sidebar, Codex asking to run a command, the Changes tool window and a terminal. Beside it, the iOS app with a Claude Code chat asking to edit a file."
+    />
   </section>
 </template>
 
@@ -205,5 +210,5 @@ onMounted(() => {
 }
 .link-btn:hover { border-color: var(--vp-c-border); background: var(--vp-c-bg-soft); }
 
-.hero__preview { margin-top: 56px; }
+.hero__preview { display: block; width: 100%; height: auto; margin-top: 32px; }
 </style>
