@@ -2,6 +2,7 @@
 name = "mango"
 version = "0.13.1"
 description = "Mango, a desktop agent workbench"
+license = "MIT"
 edition = "2021"
 rust-version = "1.90"
 

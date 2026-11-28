@@ -1,6 +1,7 @@
 {
   "name": "mango",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "version": "0.13.1",
   "scripts": {
