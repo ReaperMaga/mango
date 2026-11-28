@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Guidance for coding agents (and people) working on Mango. Read this before changing anything.
-`README.md` describes the product for users, `PRODUCT.md` holds product context, `DESIGN.md` is the design system.
+`README.md` is the short front page for users, `docs/` the user guide (every feature in detail in `docs/guide/features.md`), `PRODUCT.md` holds product context, `DESIGN.md` is the design system.
 
 ## What Mango is
 
@@ -372,5 +372,7 @@ unless asked for them. Ask at most one short batch of product questions, then bu
   `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`; optional scope such as `feat(git): …`; `!`
   after the type (or a `BREAKING CHANGE:` footer) for breaking changes. Write the subject in the imperative, lower
   case, no trailing period. One logical change per commit.
-- Keep `README.md` in step with user-visible changes.
+- Keep the docs in step with user-visible changes: the detail goes in `docs/guide/features.md` (and the guide page it
+  belongs to, shortcuts in `docs/guide/shortcuts.md`). `README.md` stays short: touch it only when a headline feature,
+  the install or the development commands change.
 - `docs/changelog.md` writes itself: `pnpm bump` turns the `feat`/`fix`/`perf` commits since the last tag (not `mobile`-scoped ones) into the new version's section, so commit subjects must read well to a user. Hand-written bullets under `## Unreleased` are kept and come first.

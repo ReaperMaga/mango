@@ -10,15 +10,27 @@ Mango is built to be driven from the keyboard. On macOS, <kbd>⌘</kbd> replaces
 | <kbd>Ctrl</kbd> <kbd>N</kbd> | New chat (with no project open: New project) |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd> | New chat in its own git worktree (Unity VCS: its own workspace) |
 | <kbd>Ctrl</kbd> <kbd>O</kbd> | Open folder |
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>N</kbd> | New window |
 | <kbd>Ctrl</kbd> <kbd>J</kbd> or <kbd>Ctrl</kbd> <kbd>`</kbd> | Show or hide the terminal |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>T</kbd> | New terminal |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>B</kbd> | New browser tab |
+| <kbd>Ctrl</kbd> <kbd>F</kbd> | Find in the chat |
+| <kbd>Ctrl</kbd> <kbd>S</kbd> | Save the file in the active tab |
 | <kbd>Ctrl</kbd> <kbd>B</kbd> | Show or hide the sidebar |
-| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>G</kbd> | Switch the sidebar between chats and changes |
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>B</kbd> | Show or hide the tool window |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>E</kbd> | Show or hide the Files tool window |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>G</kbd> | Show or hide the Changes tool window |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>P</kbd> | Show or hide the Pull requests tool window |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>R</kbd> | Show or hide the Releases tool window |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>A</kbd> | Show or hide the Actions tool window |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>H</kbd> | Show or hide the Environment tool window: where the project runs |
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>9</kbd> | Show the Git log |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>U</kbd> | Usage limits |
 | <kbd>Ctrl</kbd> <kbd>,</kbd> | Open or close Settings |
 | <kbd>Ctrl</kbd> <kbd>\\</kbd> | Split the chat area, or close the split |
 | <kbd>Ctrl</kbd> <kbd>W</kbd> | Close the current tab |
 | <kbd>Ctrl</kbd> <kbd>1</kbd> … <kbd>9</kbd> | Switch to tab 1 to 9 |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> | Dictate in the message box (again to transcribe, <kbd>Esc</kbd> to discard) |
 
 While the terminal has focus, only <kbd>Ctrl</kbd> <kbd>K</kbd> and the terminal toggle reach Mango; every other key goes to the shell. While Settings is open, only <kbd>Ctrl</kbd> <kbd>K</kbd>, <kbd>Ctrl</kbd> <kbd>,</kbd> and <kbd>Esc</kbd> act.
 

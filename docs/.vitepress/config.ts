@@ -53,6 +53,7 @@ export default defineConfigWithTheme<ThemeConfig>({
           { text: 'Settings', link: '/guide/settings' },
           { text: 'Updates', link: '/guide/updates' },
           { text: 'Keyboard shortcuts', link: '/guide/shortcuts' },
+          { text: 'Feature reference', link: '/guide/features' },
         ],
       },
       {
