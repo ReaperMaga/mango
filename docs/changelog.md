@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.13.3
+
+### Fixes
+
+- The Releases window lists Android apps (`.apk`, `.aab`) under Android instead of Linux.
+
 ## 0.13.2
 
 ### Fixes
