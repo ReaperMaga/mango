@@ -31,6 +31,18 @@ export interface Release {
   /** Every release. */
   allUrl: string
   assets: ReleaseAsset[]
+  /** The phone app's Android build, released on its own `mobile-v<version>` tags. */
+  android: AndroidRelease
+}
+
+export interface AndroidRelease {
+  version: string
+  tag: string
+  url: string
+  /** Its APK, as .github/workflows/mobile-android.yml names it. */
+  file: string
+  apkUrl: string
+  shaUrl: string
 }
 
 export function readVersion(): string {
@@ -38,7 +50,20 @@ export function readVersion(): string {
   return pkg.version as string
 }
 
-export function releaseFor(version: string): Release {
+/** The phone app's version (`expo.version`, the one its `mobile-v…` tags carry). */
+export function readMobileVersion(): string {
+  const app = JSON.parse(readFileSync(new URL('../../mobile/app.json', import.meta.url), 'utf8'))
+  return app.expo.version as string
+}
+
+export function androidFor(version: string): AndroidRelease {
+  const tag = `mobile-v${version}`
+  const file = `Mango-${version}.apk`
+  const apkUrl = `${REPO}/releases/download/${tag}/${file}`
+  return { version, tag, url: `${REPO}/releases/tag/${tag}`, file, apkUrl, shaUrl: `${apkUrl}.sha256` }
+}
+
+export function releaseFor(version: string, mobileVersion: string = readMobileVersion()): Release {
   const tag = `v${version}`
   const download = (file: string) => `${REPO}/releases/download/${tag}/${file}`
   const asset = (a: Omit<ReleaseAsset, 'url'>): ReleaseAsset => ({ ...a, url: download(a.file) })
@@ -57,6 +82,7 @@ export function releaseFor(version: string): Release {
       asset({ id: 'linux-deb', platform: 'Linux', format: 'Debian / Ubuntu (.deb)', file: `Mango_${version}_amd64.deb` }),
       asset({ id: 'linux-rpm', platform: 'Linux', format: 'Fedora / RHEL (.rpm)', file: `Mango-${version}-1.x86_64.rpm` }),
     ],
+    android: androidFor(mobileVersion),
   }
 }
 

@@ -55,7 +55,7 @@ export default defineConfigWithTheme<ThemeConfig>({
           { text: 'Terminal', link: '/guide/terminal' },
           { text: 'Browser', link: '/guide/browser' },
           { text: 'Remote environments', link: '/guide/environments' },
-          { text: 'iOS app', link: '/guide/ios' },
+          { text: 'Phone app', link: '/guide/ios' },
           { text: 'Settings', link: '/guide/settings' },
           { text: 'Updates', link: '/guide/updates' },
           { text: 'Keyboard shortcuts', link: '/guide/shortcuts' },

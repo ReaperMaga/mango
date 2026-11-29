@@ -5,6 +5,7 @@ import './style.css'
 import DownloadTable from './components/DownloadTable.vue'
 import ReleaseVersion from './components/ReleaseVersion.vue'
 import HomeHero from './components/HomeHero.vue'
+import AndroidDownload from './components/AndroidDownload.vue'
 
 export default {
   extends: DefaultTheme,
@@ -12,5 +13,6 @@ export default {
     app.component('DownloadTable', DownloadTable)
     app.component('ReleaseVersion', ReleaseVersion)
     app.component('HomeHero', HomeHero)
+    app.component('AndroidDownload', AndroidDownload)
   },
 } satisfies Theme

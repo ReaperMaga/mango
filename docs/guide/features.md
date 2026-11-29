@@ -238,9 +238,9 @@ properties of your own, and pages linked to chats, with notes that turn Markdown
 [planner server](https://github.com/ReaperMaga/mango/tree/main/plugins/planner/server/) you host yourself, collections are shared between computers and people as they
 change, and items can be assigned to the people of the space, Notion-style.
 
-## The iOS app
+## The phone app
 
-In the guide: [iOS app](./ios).
+In the guide: [Phone app](./ios).
 
 `mobile/` is a separate Expo / React Native app for the iPhone and iPad: your chats in Mango's remote
 environments, on the go. Join an environment by scanning its share code (on the desktop: the environment's page,

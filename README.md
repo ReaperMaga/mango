@@ -73,10 +73,11 @@ Platform notes (SmartScreen, FUSE, Gatekeeper) are in the [install guide](https:
 `Ctrl/⌘ K` opens the command palette, which reaches everything else. All shortcuts:
 [Keyboard shortcuts](https://reapermaga.github.io/mango/guide/shortcuts).
 
-## iOS app
+## Phone app
 
-[`mobile/`](mobile/) is a companion app for iPhone and iPad: read, continue and start chats in your remote
+[`mobile/`](mobile/) is a companion app for iPhone, iPad and Android: read, continue and start chats in your remote
 environments on the go. It speaks SSH itself and syncs chats with every computer that opens the same environment.
+On Android, download the APK from the [docs](https://reapermaga.github.io/mango/guide/ios#android) (not on Google Play).
 See [`mobile/AGENTS.md`](mobile/AGENTS.md) to build it.
 
 ## Plugins

@@ -1,8 +1,8 @@
-# iOS app
+# Phone app
 
-Mango for iPhone and iPad: your chats in Mango's [remote environments](./environments), on the go. It is one more computer opening an environment, so chats sync both ways with every desktop that opens it.
+Mango for iPhone, iPad and Android phones: your chats in Mango's [remote environments](./environments), on the go. It is one more computer opening an environment, so chats sync both ways with every desktop that opens it.
 
-The phone speaks SSH itself (SwiftNIO SSH). Its keys stay in the Keychain and every connection pins the server's host key.
+The phone speaks SSH itself (SwiftNIO SSH on iOS, sshj on Android). Its keys stay in the Keychain (on Android, sealed by a key in the Android Keystore) and every connection pins the server's host key.
 
 ## Connect
 
@@ -49,9 +49,11 @@ A list of categories, as on the desktop:
 
 ## Android
 
-The Android app is not on Google Play: download it from GitHub. It needs Android 8.0 or later.
+The Android app is not on Google Play: download the APK from GitHub. It needs Android 8.0 or later.
 
-1. On the phone, open the repository's [Releases](https://github.com/ReaperMaga/mango/releases) and find the newest **Mango mobile X.Y.Z** (tag `mobile-vX.Y.Z`; the desktop's releases are the ones titled **Mango X.Y.Z**). Download `Mango-X.Y.Z.apk`.
+<AndroidDownload />
+
+1. On the phone, tap **Download for Android** (or open the repository's [Releases](https://github.com/ReaperMaga/mango/releases) and pick the newest **Mango mobile X.Y.Z**, tag `mobile-vX.Y.Z`; the desktop's releases are the ones titled **Mango X.Y.Z**).
 2. Open the downloaded file. The first time, Android asks to allow installing unknown apps from your browser (or Files app): allow it in the screen it opens, go back and tap **Install**. You can turn the permission off again afterwards.
 3. To check the file first, compare its SHA-256 with the release's `Mango-X.Y.Z.apk.sha256` (also in the release notes). On a computer: `sha256sum Mango-X.Y.Z.apk` (macOS: `shasum -a 256`, Windows: `certutil -hashfile Mango-X.Y.Z.apk SHA256`).
 

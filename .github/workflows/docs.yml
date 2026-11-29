@@ -1,6 +1,7 @@
 # Builds the VitePress site in docs/ and deploys it to GitHub Pages
 # (https://reapermaga.github.io/mango/). Runs on every push to main that touches
-# the docs or the version (the download links are built from package.json).
+# the docs or a version (the download links are built from package.json, the Android
+# one from mobile/app.json).
 name: Docs
 
 on:
@@ -9,6 +10,7 @@ on:
     paths:
       - 'docs/**'
       - 'package.json'
+      - 'mobile/app.json'
       - 'pnpm-lock.yaml'
       - '.github/workflows/docs.yml'
   workflow_dispatch:
