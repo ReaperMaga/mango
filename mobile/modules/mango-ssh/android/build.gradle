@@ -11,5 +11,15 @@ android {
   defaultConfig {
     versionCode 1
     versionName "0.1.0"
+    // Kept in the app's minified (R8) release build: see the file.
+    consumerProguardFiles 'proguard-rules.pro'
   }
+}
+
+dependencies {
+  // The SSH transport (Ed25519 keys and host keys, exec channels). It brings BouncyCastle
+  // (bcprov, bcpkix), asn-one and slf4j-api (no binding: its logging goes nowhere).
+  implementation 'com.hierynomus:sshj:0.41.2'
+  // Used directly (the JCA provider, Ed25519 from a seed): the version sshj was built against.
+  implementation 'org.bouncycastle:bcprov-jdk18on:1.84'
 }

@@ -1,11 +1,12 @@
 /**
- * The contract between the app and SSH. On iOS it is the local Expo module
- * `modules/mango-ssh` (Swift, SwiftNIO SSH); on web and in tests it is the mock in
- * `src/ssh/mock.ts`. Everything above this layer only ever sees these types.
+ * The contract between the app and SSH. On iOS and Android it is the local Expo module
+ * `modules/mango-ssh` (iOS: Swift, SwiftNIO SSH; Android: Kotlin, sshj, the same behaviour);
+ * on web and in tests it is the mock in `src/ssh/mock.ts`. Everything above this layer only
+ * ever sees these types.
  *
  * Mirrors what the desktop does with OpenSSH (`src-tauri/src/envs/ssh.rs`):
  * - keys are Ed25519 only, and the private half never leaves the native side once
- *   imported (it lives in the iOS Keychain, this device only);
+ *   imported (it lives in the iOS Keychain, or sealed by an Android Keystore key, this device only);
  * - every connection pins the server's host key: an unknown or changed key is refused;
  * - one connection per endpoint is kept open and shared by short commands (like the
  *   desktop's ControlMaster); `exec` streams open their own channel on it.
@@ -15,7 +16,7 @@ export interface SshEndpoint {
   host: string
   port: number
   user: string
-  /** The Keychain entry holding the private key (see `importKey` / `generateKey`). */
+  /** The stored key (Keychain entry, or Keystore-sealed file on Android) holding the private key (see `importKey` / `generateKey`). */
   keyId: string
   /**
    * The server's pinned host key: the base64 blob of its `ssh-ed25519` public key
@@ -81,7 +82,7 @@ export interface SshApi {
   readonly real: boolean
   /** Store an Ed25519 key from its 32-byte seed (base64url, as a share link's `k`). */
   importKey(keyId: string, seed: string): Promise<void>
-  /** Make a new Ed25519 key in the Keychain; returns its `ssh-ed25519 AAAA… comment` line. */
+  /** Make a new Ed25519 key on the device; returns its `ssh-ed25519 AAAA… comment` line. */
   generateKey(keyId: string, comment: string): Promise<string>
   /** The public line of a stored key, null when there is none. */
   publicKey(keyId: string): Promise<string | null>
