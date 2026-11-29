@@ -20,10 +20,17 @@ pnpm typecheck    # tsc --noEmit (must be clean)
 pnpm test         # vitest (must pass)
 CI=1 npx expo export --platform ios --output-dir /tmp/mango-ios   # proves the Hermes bundle builds without Xcode
 npx eas-cli@latest build --profile development --platform ios     # a development build in the cloud (eas.json)
+pnpm android      # expo run:android: prebuild + debug build on an emulator or a device (JDK 17, Android SDK)
+CI=1 npx expo prebuild --platform android --no-install            # generates android/ (git-ignored; delete it after)
+cd android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a   # release APK; debug-signed unless MANGO_ANDROID_KEYSTORE etc. are set
 ```
 
 TestFlight builds come from `.github/workflows/mobile.yml` (a `mobile-vX.Y.Z` tag matching `expo.version` in `app.json`,
-or a manual run); see `docs/development/mobile-release.md`.
+or a manual run); see `docs/development/mobile-release.md`. The same tag builds the Android APK in
+`.github/workflows/mobile-android.yml` (Gradle on the runner, no EAS) and attaches it to the GitHub release `mobile-vX.Y.Z`,
+never marked Latest (the desktop's updater reads the Latest release). `plugins/withReleaseSigning.js` signs the release build
+with the upload keystore (`MANGO_ANDROID_*`, else the debug key) and sets `versionCode` from `expo.version`
+(major * 1000000 + minor * 1000 + patch): never lower the version, and never lose the keystore (installs could not update).
 
 `npx expo install <pkg>` to add a dependency (it picks the SDK-compatible version). pnpm runs with
 `node-linker=hoisted` (`.npmrc`), as Expo needs.
@@ -31,7 +38,8 @@ or a manual run); see `docs/development/mobile-release.md`.
 ## Layout
 
 ```
-modules/mango-ssh/   local Expo module: SSH in Swift (SwiftNIO SSH via spm_dependency), keys in the Keychain; Android is a stub
+modules/mango-ssh/   local Expo module: SSH in Swift (SwiftNIO SSH via spm_dependency), keys in the Keychain; Android: the same in Kotlin
+                     (sshj + BouncyCastle, keys sealed by an Android Keystore key in no_backup; connects on Android 8.0+, R8 rules in proguard-rules.pro)
 src/ssh/             types.ts (the contract), native.ts (wrapper), mock.ts, index.ts (`ssh`)
 src/remote/          the environment: auth.ts (agent sign-in status: the desktop's `auth.rs`, read-only), shell.ts (quoting, command lines, validators: ports of envs/ssh.rs and envs/mod.rs),
                      shareLink.ts (envs/token.rs, join.rs), git.ts, sshBackend.ts (chats_remote.rs, git.rs, agent_proc.rs),
@@ -43,10 +51,10 @@ src/remote/          the environment: auth.ts (agent sign-in status: the desktop
                      mockBackend.ts (its releases are the desktop preview's story, `~/composables/mockReleases`), chatSync*.ts (app/utils/remoteChats.ts), index.ts (`backend`)
 src/attachments/     picking (Photos, camera, Files), previews, pictures fitted for the model, upload into the
                      environment (`~/.local/share/mango/attachments/<id>/`); input.ts: what a run gets (pure)
-src/voice/           dictation: transcript.ts (merging, locales, messages: pure), engine.native.ts (Apple's recognizer via
-                     expo-speech-recognition, on-device required where offered), engine.ts (Web Speech API or simulated), useDictation
+src/voice/           dictation: transcript.ts (merging, locales, messages: pure), engine.native.ts (the system's recognizer via
+                     expo-speech-recognition, on-device required where offered; Android: where the language is downloaded), engine.ts (Web Speech API or simulated), useDictation
 src/notify/          notifications: index.ts (when and what; the desktop's wording from `~/utils/notifications`), kind.ts (pure),
-                     system.native.ts (expo-notifications, local only), system.ts (web: shows nothing), taps*.ts (a tap opens its chat)
+                     system.native.ts (expo-notifications, local only; Android: two channels, with and without sound), system.ts (web: shows nothing), taps*.ts (a tap opens its chat)
 src/agents/          run.ts + turn.ts (app/agents/index.ts: drives the desktop's own adapters), simulated.ts (fake CLI for web),
                      usage.ts (plan limits through the adapters' `readUsage`), commands.ts
 src/state/           envs.ts, threads.ts, network.ts, prefs.ts (zustand), prefsModel.ts (Settings choices, pure),
@@ -56,6 +64,7 @@ src/state/           envs.ts, threads.ts, network.ts, prefs.ts (zustand), prefsM
 src/theme/           tokens.ts + schemes.generated.ts (every colour scheme of app/assets/css/tokens.css, dark and light: generated
                      by scripts/schemes.ts, do not edit), look.ts (Settings > Appearance as data), fonts.ts + fontAssets.ts,
                      ThemeProvider (the `Theme` a component reads: colours, fonts, sizes, radii, all per look)
+plugins/             withReleaseSigning.js: config plugin, Android release signing and versionCode (see Commands)
 scripts/             schemes.ts + oklch.ts: tokens.css -> schemes.generated.ts (`pnpm schemes`, `pnpm schemes:check`)
 src/ui/, src/chat/   the component kit and chat components (presentational)
 src/app/             routes (expo-router); settings/ is one screen per category (SettingsPage: tab strip + page)

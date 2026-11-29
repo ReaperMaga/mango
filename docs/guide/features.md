@@ -255,4 +255,6 @@ The phone speaks SSH itself
 (SwiftNIO SSH, keys in the Keychain, host keys pinned) and runs the same commands in the environment as the
 desktop, so chats sync both ways with every computer that opens it.
 
-Building it: see [Shipping the iOS app](/development/mobile-release).
+On Android the app is a signed APK on the repository's GitHub Releases (`Mango-X.Y.Z.apk` in the release **Mango mobile X.Y.Z**, tag `mobile-vX.Y.Z`, with a `.sha256` file beside it), not on Google Play: download it on the phone, allow installing unknown apps for the browser once, and install. A newer APK installs over the old one and keeps the phone's keys and settings, since every release is signed with the same key. Mobile releases are never GitHub's Latest release, which stays the desktop's (its updater reads it). See [Android](./ios#android).
+
+Building it: see [Shipping the mobile apps](/development/mobile-release).

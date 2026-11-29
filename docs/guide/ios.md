@@ -47,6 +47,16 @@ A list of categories, as on the desktop:
 - **Voice**, **Environments**, **Archive** (restore or delete archived chats) and **About**.
 - **Agents:** each agent's sign-in and plan usage in an environment, read from the CLIs; nothing is spent.
 
+## Android
+
+The Android app is not on Google Play: download it from GitHub. It needs Android 8.0 or later.
+
+1. On the phone, open the repository's [Releases](https://github.com/ReaperMaga/mango/releases) and find the newest **Mango mobile X.Y.Z** (tag `mobile-vX.Y.Z`; the desktop's releases are the ones titled **Mango X.Y.Z**). Download `Mango-X.Y.Z.apk`.
+2. Open the downloaded file. The first time, Android asks to allow installing unknown apps from your browser (or Files app): allow it in the screen it opens, go back and tap **Install**. You can turn the permission off again afterwards.
+3. To check the file first, compare its SHA-256 with the release's `Mango-X.Y.Z.apk.sha256` (also in the release notes). On a computer: `sha256sum Mango-X.Y.Z.apk` (macOS: `shasum -a 256`, Windows: `certutil -hashfile Mango-X.Y.Z.apk SHA256`).
+
+To update, install the newer APK the same way: it installs over the old one and keeps your keys, environments and settings. Every release is signed with the same key, so Android only accepts an update that really comes from Mango's releases. The app does not update itself or tell you about a new version: look at Releases now and then.
+
 ## Building it
 
-The app lives in [`mobile/`](https://github.com/ReaperMaga/mango/tree/main/mobile). See [Shipping the iOS app](/development/mobile-release).
+The app lives in [`mobile/`](https://github.com/ReaperMaga/mango/tree/main/mobile). See [Shipping the mobile apps](/development/mobile-release).

@@ -69,7 +69,7 @@ export default defineConfigWithTheme<ThemeConfig>({
           { text: 'Architecture', link: '/development/architecture' },
           { text: 'Writing plugins', link: '/plugins' },
           { text: 'Releasing', link: '/development/releasing' },
-          { text: 'Shipping the iOS app', link: '/development/mobile-release' },
+          { text: 'Shipping the mobile apps', link: '/development/mobile-release' },
         ],
       },
       { text: 'Changelog', link: '/changelog' },

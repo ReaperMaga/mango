@@ -1,0 +1,224 @@
+# Builds the Android app in mobile/ as a signed release APK on a plain Linux runner (no EAS, no
+# Google Play) and attaches it to a GitHub release people download it from.
+#
+#   Tag push mobile-vX.Y.Z  ->  typecheck, test, build, sign, publish the release "Mango mobile X.Y.Z".
+#   Manual run              ->  the same build, kept as a workflow artifact only. Tick "publish" on a
+#                               run of a mobile-v… tag to (re)publish that tag's release.
+#
+# The same tag starts the iOS build (mobile.yml). android/ is generated here (`expo prebuild`) and
+# never committed; mobile/plugins/withReleaseSigning.js makes the release build sign with the upload
+# key and sets versionCode from expo.version (major * 1000000 + minor * 1000 + patch), so every
+# release installs over the one before.
+#
+# A mobile release is never marked Latest: the desktop's self-updater reads
+# releases/latest/download/latest.json (tauri.conf.json), and release.yml marks each desktop release
+# Latest itself.
+#
+# Needs the repository secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS
+# and ANDROID_KEY_PASSWORD (see docs/development/mobile-release.md). Without them a tag run stops at
+# its first step; a manual run builds with the debug key and says so.
+name: Mobile (Android)
+
+on:
+  push:
+    tags: ['mobile-v*']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the APK to the tag's GitHub release (only on a run of a mobile-v… tag).
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-android
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: 24
+  PNPM_VERSION: 10
+  JAVA_VERSION: 17
+
+jobs:
+  android:
+    name: Build (Android)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - name: The signing secrets are set
+        id: signing
+        working-directory: .
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+        run: |
+          missing=()
+          [ -n "$KEYSTORE" ] || missing+=(ANDROID_KEYSTORE_BASE64)
+          [ -n "$STORE_PASSWORD" ] || missing+=(ANDROID_KEYSTORE_PASSWORD)
+          [ -n "$KEY_ALIAS" ] || missing+=(ANDROID_KEY_ALIAS)
+          [ -n "$KEY_PASSWORD" ] || missing+=(ANDROID_KEY_PASSWORD)
+          if [ ${#missing[@]} -eq 0 ]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          elif [ "$PUBLISH" = "true" ]; then
+            echo "::error::Add the repository secrets ${missing[*]} (see docs/development/mobile-release.md). A published APK must be signed with the upload key."
+            exit 1
+          else
+            echo "::warning::${missing[*]} not set: this APK is signed with the debug key and cannot update one from a release."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v7
+
+      - name: Read the version
+        id: version
+        env:
+          PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+        run: |
+          version=$(node -p "require('./app.json').expo.version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "mobile-v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match expo.version in mobile/app.json ($version). Set the version there or retag."
+            exit 1
+          fi
+          if [ "$PUBLISH" = "true" ] && [ "$GITHUB_REF_TYPE" != "tag" ]; then
+            echo "::error::Publishing needs a run of a mobile-v… tag (gh workflow run mobile-android.yml --ref mobile-v$version -f publish=true)."
+            exit 1
+          fi
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      # mobile/ is its own package with its own lockfile.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: mobile/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
+
+      # No Gradle cache: builds only run for tags, and a tag's run cannot read another tag's cache.
+      # The runner image has the Android SDK; Gradle fetches any platform, build tools or NDK it lacks.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      # Continuous Native Generation: android/ comes from app.json and the config plugins.
+      - name: Generate the Android project
+        env:
+          CI: 1
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Decode the upload keystore
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          path="$RUNNER_TEMP/mango-upload.jks"
+          (umask 077 && printf '%s' "$KEYSTORE" | base64 --decode > "$path")
+          echo "MANGO_ANDROID_KEYSTORE=$path" >> "$GITHUB_ENV"
+
+      # Phones only (arm64 and 32-bit arm): x86 builds are for emulators and would double the APK.
+      - name: Build the release APK
+        working-directory: mobile/android
+        env:
+          MANGO_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          MANGO_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          MANGO_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --no-daemon
+
+      - name: Check and name the APK
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          SIGNED: ${{ steps.signing.outputs.signed }}
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n1)
+          certs=$("$tools/apksigner" verify --print-certs "$apk")
+          echo "$certs" | grep -E 'certificate (DN|SHA-256 digest):'
+          if [ "$SIGNED" = "true" ] && grep -q 'CN=Android Debug' <<<"$certs"; then
+            echo "::error::The APK is signed with the debug key, not the upload key."
+            exit 1
+          fi
+          badging=$("$tools/aapt2" dump badging "$apk" | sed -n 1p)
+          echo "$badging"
+          if ! grep -q "versionName='$VERSION'" <<<"$badging"; then
+            echo "::error::The APK's versionName is not $VERSION."
+            exit 1
+          fi
+          mkdir -p dist
+          name="Mango-$VERSION.apk"
+          [ "$SIGNED" = "true" ] || name="Mango-$VERSION-debug-signed.apk"
+          cp "$apk" "dist/$name"
+          (cd dist && sha256sum "$name" > "$name.sha256" && cat "$name.sha256")
+
+      - name: Remove the keystore
+        if: always()
+        working-directory: .
+        run: rm -f "$RUNNER_TEMP/mango-upload.jks"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mango-android-${{ steps.version.outputs.version }}
+          path: mobile/dist/
+          if-no-files-found: error
+
+  publish:
+    name: Publish the release
+    needs: android
+    if: needs.android.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: mango-android-${{ needs.android.outputs.version }}
+          path: dist
+
+      # Created, or updated on a re-run. --latest=false keeps the desktop release Latest: the
+      # desktop's updater downloads latest.json from whatever release is Latest.
+      - name: Create or update the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.android.outputs.version }}
+        run: |
+          apk="dist/Mango-$VERSION.apk"
+          sum=$(cut -d' ' -f1 "$apk.sha256")
+          prerelease=false
+          case "$VERSION" in *-*) prerelease=true ;; esac
+          notes=$(printf '%s\n\n%s\n\n%s\n' \
+            "The Android app: download Mango-$VERSION.apk on your phone and open it. Install notes: https://reapermaga.github.io/mango/guide/ios#android" \
+            "SHA-256: \`$sum\`" \
+            "The iOS app ships through TestFlight.")
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$apk" "$apk.sha256" --clobber
+            gh release edit "$GITHUB_REF_NAME" --latest=false
+          else
+            gh release create "$GITHUB_REF_NAME" "$apk" "$apk.sha256" \
+              --verify-tag --title "Mango mobile $VERSION" --notes "$notes" \
+              --latest=false --prerelease="$prerelease"
+          fi
