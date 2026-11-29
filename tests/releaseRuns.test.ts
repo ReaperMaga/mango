@@ -119,6 +119,7 @@ test('files group by platform and signatures fold into what they sign', () => {
   assert.equal(platformOf('tool-darwin-arm64.tar.gz'), 'macOS')
   assert.equal(platformOf('tool-windows-amd64.zip'), 'Windows')
   assert.equal(platformOf('tool_linux_x86_64.tar.gz'), 'Linux')
+  assert.equal(platformOf('Mango-0.3.0.apk'), 'Android')
   // "darwin" holds "win", but it is not Windows.
   assert.notEqual(platformOf('darwin.zip'), 'Windows')
 })
