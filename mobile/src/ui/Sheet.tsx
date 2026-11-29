@@ -6,6 +6,7 @@ import { easeOut, makeStyles, motion, space, useReducedMotion, useTheme } from '
 import { Text } from './Text'
 import { IconButton } from './IconButton'
 import { ListGround } from './List'
+import { useAndroidKeyboard } from './useAndroidKeyboard'
 
 export interface SheetProps {
   visible: boolean
@@ -58,6 +59,7 @@ function BottomSheet({ visible, onClose, title, action, size = 'auto', scroll = 
   const insets = useSafeAreaInsets()
   const { height } = useWindowDimensions()
   const reduced = useReducedMotion()
+  const keyboard = useAndroidKeyboard()
   const [shown, setShown] = useState(visible)
   const y = useRef(new Animated.Value(height)).current
   const fade = useRef(new Animated.Value(0)).current
@@ -93,7 +95,8 @@ function BottomSheet({ visible, onClose, title, action, size = 'auto', scroll = 
   })).current
 
   if (!shown) return null
-  const maxHeight = size === 'large' ? height - insets.top - space[2] : height * 0.9
+  // Android only: the keyboard covers the sheet unless it rises above it.
+  const maxHeight = (size === 'large' ? height - insets.top - space[2] : height * 0.9) - keyboard
 
   return (
     <ListGround.Provider value="raised">
@@ -101,7 +104,7 @@ function BottomSheet({ visible, onClose, title, action, size = 'auto', scroll = 
         <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: t.colors.scrim, opacity: fade }]}>
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
         </Animated.View>
-        <View style={s.dock} pointerEvents="box-none">
+        <View style={[s.dock, keyboard > 0 && { paddingBottom: keyboard }]} pointerEvents="box-none">
           <Animated.View
             accessibilityViewIsModal
             style={[s.sheet, { maxHeight, transform: [{ translateY: y }] }, size === 'large' && { height: maxHeight }]}

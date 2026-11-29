@@ -3,6 +3,7 @@ import { Platform, Pressable, RefreshControl, ScrollView, type StyleProp, type V
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { makeStyles, space, touch, useTheme } from '@/theme'
 import { Text } from '@/ui'
+import { useAndroidKeyboard } from '@/ui/useAndroidKeyboard'
 
 /**
  * A screen's scrolling body: canvas ground, 16pt sides, 24pt between sections, room for the home
@@ -20,9 +21,10 @@ export function ScreenScroll({ children, refreshing, onRefresh, raised, style }:
   const t = useTheme()
   const s = useStyles()
   const insets = useSafeAreaInsets()
+  const keyboard = useAndroidKeyboard()
   return (
     <ScrollView
-      style={[s.screen, raised && s.raised]}
+      style={[s.screen, raised && s.raised, keyboard > 0 && { marginBottom: keyboard }]}
       // On iOS the automatic inset adjustment already clears the home indicator.
       contentContainerStyle={[s.content, { paddingBottom: (Platform.OS === 'ios' ? 0 : insets.bottom) + space[8] }, style]}
       contentInsetAdjustmentBehavior="automatic"

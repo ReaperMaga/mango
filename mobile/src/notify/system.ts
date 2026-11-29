@@ -1,6 +1,6 @@
 import type { SystemNotifier } from './types'
 
-/** The web preview cannot show an iPhone's notifications: it only says so. */
+/** The web preview cannot show a phone's notifications: it only says so. */
 export const systemNotifier: SystemNotifier = {
   kind: 'none',
   async permission() { return 'undetermined' },

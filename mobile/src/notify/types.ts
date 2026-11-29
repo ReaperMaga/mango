@@ -8,11 +8,11 @@ export interface ShownNotification {
   threadId?: string
 }
 
-/** Where a notification is shown: iOS (local notifications), or nowhere (the web preview). */
+/** Where a notification is shown: the phone (local notifications), or nowhere (the web preview). */
 export interface SystemNotifier {
   kind: 'system' | 'none'
   permission(): Promise<NotifyPermission>
-  /** Ask iOS; it asks the person once, and afterwards only reports their answer. */
+  /** Ask the system; it asks the person once (Android: up to twice), and afterwards only reports their answer. */
   request(): Promise<NotifyPermission>
   show(n: ShownNotification): Promise<void>
 }

@@ -118,6 +118,14 @@ describe('problems', () => {
     expect(noticeFor('no-speech', ctx).tone).toBe('info')
     expect(noticeFor('other', { ...ctx, detail: 'boom' }).text).toBe('Dictation stopped: boom')
   })
+
+  it('points to the system it runs on', () => {
+    expect(noticeFor('denied', { language: 'German', device: 'iPhone' }).text).toContain('iPhone\'s Settings')
+    const android = { language: 'German', device: 'phone', os: 'android' }
+    expect(noticeFor('denied', android)).toMatchObject({ settings: 'system', text: expect.stringContaining('Settings > Apps > Mango') })
+    expect(noticeFor('unavailable', android).text).not.toContain('Dictation is on')
+    expect(noticeFor('language', android).text).toContain('This phone can\'t recognize German')
+  })
 })
 
 describe('clock', () => {
