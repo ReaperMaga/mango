@@ -39,8 +39,14 @@ function micError(e: unknown): string {
 /** How often a running recording is transcribed again to show words as they are said. */
 const LIVE_EVERY_MS = 1500
 /** A live pass needs this much new speech; the text before it is kept and the buffer starts over past the cap. */
-const LIVE_MIN_SECONDS = 0.6
-const SEGMENT_SECONDS = 25
+const LIVE_MIN_SECONDS = 1.2
+/** The language Whisper guesses from a second of speech is often wrong; from this much it is trusted for the rest of the recording. */
+const LANGUAGE_TRUST_SECONDS = 3
+/** A long recording is cut into segments, but only at a pause (a cut inside a word makes the next segment invent words). */
+const SEGMENT_SECONDS = 10
+const PAUSE_SECONDS = 0.4
+const SEGMENT_HARD_SECONDS = 40
+const QUIET_RMS = 0.008
 
 /**
  * `onText` gets the finished text once recording stops. `onLive` gets the text
@@ -68,6 +74,10 @@ export function useDictation(onText: (text: string) => void, onLive?: (text: str
   let committed = ''
   let liveTimer: ReturnType<typeof setTimeout> | undefined
   let liveBusy = false
+  /** Samples of silence at the end of what was captured so far. */
+  let quietRun = 0
+  /** Language Whisper settled on for this recording (only when none is chosen in Settings). */
+  let heard: string | null = null
 
   const join = (a: string, b: string) => [a, b].filter(Boolean).join(' ')
 
@@ -83,13 +93,16 @@ export function useDictation(onText: (text: string) => void, onLive?: (text: str
     const samples = chunks.reduce((n, c, i) => (i < count ? n + c.length : n), 0)
     if (liveBusy || samples / rate < LIVE_MIN_SECONDS) { scheduleLive(mine); return }
     liveBusy = true
+    const paused = quietRun / rate >= PAUSE_SECONDS
     try {
       const pcm = await toPcm16(chunks.slice(0, count), rate)
-      const { text } = await voice.transcribe(pcm)
+      const { text, language } = await voice.transcribe(pcm, voice.language ?? heard)
       if (mine !== session || phase.value !== 'recording') return
+      if (!voice.language && !heard && language && samples / rate >= LANGUAGE_TRUST_SECONDS) heard = language
       const tail = text.trim()
       onLive?.(join(committed, tail))
-      if (samples / rate > SEGMENT_SECONDS && tail) {
+      const long = samples / rate
+      if (tail && ((long > SEGMENT_SECONDS && paused) || long > SEGMENT_HARD_SECONDS)) {
         committed = join(committed, tail)
         chunks.splice(0, count)
       }
@@ -119,11 +132,14 @@ export function useDictation(onText: (text: string) => void, onLive?: (text: str
       node = new AudioWorkletNode(ctx, 'mango-tap')
       chunks = []
       committed = ''
+      heard = null
+      quietRun = 0
       node.port.onmessage = (e: MessageEvent<Float32Array>) => {
         chunks.push(e.data)
         let sum = 0
         for (const x of e.data) sum += x * x
         const rms = Math.sqrt(sum / e.data.length)
+        quietRun = rms < QUIET_RMS ? quietRun + e.data.length : 0
         // Speech sits around 0.02–0.2 RMS; map it onto 0..1 and fall back slowly.
         const target = Math.min(1, rms * 6)
         level.value = target > level.value ? target : level.value * 0.85 + target * 0.15
@@ -184,7 +200,7 @@ export function useDictation(onText: (text: string) => void, onLive?: (text: str
     try {
       const pcm = await toPcm16(recorded, sourceRate)
       // Under a quarter second there is nothing to hear: keep what was already said.
-      const tail = pcm.length < TARGET_RATE / 4 ? '' : (await voice.transcribe(pcm)).text.trim()
+      const tail = pcm.length < TARGET_RATE / 4 ? '' : (await voice.transcribe(pcm, voice.language ?? heard)).text.trim()
       const full = join(before, tail)
       if (mine !== session) return
       if (full) onText(full)
