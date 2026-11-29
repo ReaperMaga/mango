@@ -22,7 +22,8 @@ export interface Subscription {
 }
 
 /**
- * What the native module `MangoSsh` exposes (`modules/mango-ssh/ios/MangoSshModule.swift`).
+ * What the native module `MangoSsh` exposes (`modules/mango-ssh/ios/MangoSshModule.swift`, and its
+ * port `modules/mango-ssh/android/src/main/java/dev/mango/ssh/MangoSshModule.kt`).
  * Streams are addressed by an id chosen here, so their handlers exist before the stream starts.
  */
 export interface MangoSshModule {

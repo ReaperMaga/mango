@@ -1,6 +1,6 @@
 # Remote environments
 
-Run agents inside [Incus](https://linuxcontainers.org/incus/) containers and VMs on a server you reach over SSH. A project in an environment works like one on your computer: chats, the terminal, Changes, Files, Pull requests and the browser all work there. Other computers and the [iOS app](./ios) can pick up the same chats.
+Run agents inside [Incus](https://linuxcontainers.org/incus/) containers and VMs on a server you reach over SSH. A project in an environment works like one on your computer: chats, the terminal, Changes, Files, Pull requests and the browser all work there. Other computers and the [phone app](./ios) can pick up the same chats.
 
 Nothing of Mango's keeps running on the server. Every action is one `ssh … incus …` call signed in with your own SSH keys and agent, and Mango never sees a password.
 

@@ -24,6 +24,10 @@ For the Changes view you need `git` on your `PATH`. For Unity Version Control wo
 
 Older and newer builds are on the [releases page](https://github.com/ReaperMaga/mango/releases); [latest release](https://github.com/ReaperMaga/mango/releases/latest) always points at the newest one.
 
+The phone app for Android is a separate download, not on Google Play; see [Phone app > Android](./ios#android) for installing it.
+
+<AndroidDownload />
+
 ## Windows
 
 Run `Mango_<version>_x64-setup.exe`. The `.msi` installs the same app and suits managed or scripted installs.

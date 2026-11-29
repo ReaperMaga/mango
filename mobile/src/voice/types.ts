@@ -26,7 +26,7 @@ export type VoicePermission = 'granted' | 'denied' | 'restricted'
 
 export interface VoiceEngine {
   /**
-   * device: Apple's recognizer on the phone. browser: the Web Speech API in the preview. simulated:
+   * device: the system's recognizer on the phone (Apple's, Android's). browser: the Web Speech API in the preview. simulated:
    * a canned phrase where the browser has none. none: a native build without the module.
    */
   kind: 'device' | 'browser' | 'simulated' | 'none'

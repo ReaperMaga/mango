@@ -161,13 +161,15 @@ export interface AssetGroup {
   rows: AssetRow[]
 }
 
-const PLATFORMS = ['Windows', 'macOS', 'Linux', 'Updater', 'Other'] as const
+const PLATFORMS = ['Windows', 'macOS', 'Linux', 'Android', 'Updater', 'Other'] as const
 
 export function platformOf(name: string): (typeof PLATFORMS)[number] {
   const n = name.toLowerCase()
   if (/\.(exe|msi|msix|appx|appxbundle|msixbundle)$/.test(n)) return 'Windows'
   if (/\.(dmg|pkg)$/.test(n) || /\.app\.(tar\.gz|zip)$/.test(n)) return 'macOS'
-  if (/\.(appimage|deb|rpm|snap|flatpak|apk)$/.test(n)) return 'Linux'
+  // .apk is far more often an Android app than an Alpine package in a release's files.
+  if (/\.(apk|aab)$/.test(n)) return 'Android'
+  if (/\.(appimage|deb|rpm|snap|flatpak)$/.test(n)) return 'Linux'
   if (/^(latest|update|updates)[\w.-]*\.(json|ya?ml)$/.test(n)) return 'Updater'
   if (/(^|[-_.])(darwin|macos|mac|osx|apple)([-_.]|$)/.test(n)) return 'macOS'
   if (/(^|[-_.])(win|windows|win32|win64)([-_.]|$)/.test(n)) return 'Windows'

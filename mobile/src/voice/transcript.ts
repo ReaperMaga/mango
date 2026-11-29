@@ -205,15 +205,18 @@ export function problemOf(code: string): VoiceProblem | null {
 }
 
 /** What to tell the person, naming the problem and the way out. */
-export function noticeFor(problem: VoiceProblem, ctx: { language: string; device: string; detail?: string }): VoiceNotice {
+export function noticeFor(problem: VoiceProblem, ctx: { language: string; device: string; detail?: string; os?: string }): VoiceNotice {
+  const android = ctx.os === 'android'
   switch (problem) {
     case 'denied':
+      if (android) return { tone: 'error', text: 'Mango may not use the microphone. Allow it in Settings > Apps > Mango > Permissions.', settings: 'system' }
       return { tone: 'error', text: `Mango may not use the microphone or speech recognition. Allow both for Mango in the ${ctx.device}'s Settings.`, settings: 'system' }
     case 'restricted':
       return { tone: 'error', text: `Speech recognition is turned off on this ${ctx.device} by Screen Time. Allow it under Content & Privacy Restrictions.`, settings: 'system' }
     case 'language':
       return { tone: 'error', text: `This ${ctx.device} can't recognize ${ctx.language}. Pick another language in Settings > Voice.`, settings: 'app' }
     case 'unavailable':
+      if (android) return { tone: 'error', text: `Speech recognition isn't available on this ${ctx.device} right now. Check that a speech recognition service (such as Speech Recognition & Synthesis from Google) is installed and on, then try again.` }
       return { tone: 'error', text: `Speech recognition isn't available on this ${ctx.device} right now. Check that Dictation is on in Settings > General > Keyboard, then try again.` }
     case 'no-module':
       return { tone: 'error', text: 'This build of Mango has no speech recognition. Install the latest build to dictate.' }

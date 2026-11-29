@@ -238,9 +238,9 @@ properties of your own, and pages linked to chats, with notes that turn Markdown
 [planner server](https://github.com/ReaperMaga/mango/tree/main/plugins/planner/server/) you host yourself, collections are shared between computers and people as they
 change, and items can be assigned to the people of the space, Notion-style.
 
-## The iOS app
+## The phone app
 
-In the guide: [iOS app](./ios).
+In the guide: [Phone app](./ios).
 
 `mobile/` is a separate Expo / React Native app for the iPhone and iPad: your chats in Mango's remote
 environments, on the go. Join an environment by scanning its share code (on the desktop: the environment's page,
@@ -255,4 +255,6 @@ The phone speaks SSH itself
 (SwiftNIO SSH, keys in the Keychain, host keys pinned) and runs the same commands in the environment as the
 desktop, so chats sync both ways with every computer that opens it.
 
-Building it: see [Shipping the iOS app](/development/mobile-release).
+On Android the app is a signed APK on the repository's GitHub Releases (`Mango-X.Y.Z.apk` in the release **Mango mobile X.Y.Z**, tag `mobile-vX.Y.Z`, with a `.sha256` file beside it), not on Google Play: download it on the phone, allow installing unknown apps for the browser once, and install. A newer APK installs over the old one and keeps the phone's keys and settings, since every release is signed with the same key. Mobile releases are never GitHub's Latest release, which stays the desktop's (its updater reads it). See [Android](./ios#android).
+
+Building it: see [Shipping the mobile apps](/development/mobile-release).

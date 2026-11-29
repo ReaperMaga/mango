@@ -5,13 +5,20 @@ import { useTheme } from '@/theme'
 import { ListRow, ListSection, Sheet, Text, haptic } from '@/ui'
 import { languageLabel, useVoicePrefs, voiceEngine, VOICE_LANGUAGES } from '@/voice'
 import { SettingsPage } from '@/screens/settings/SettingsPage'
+import { deviceWords } from '@/device'
 
-const DEVICE = Platform.OS === 'web' ? 'this browser' : 'this iPhone'
+const WORDS = deviceWords(Platform.OS)
+const DEVICE = Platform.OS === 'web' ? 'this browser' : `this ${WORDS.device}`
 
 /** Where speech becomes text, as the Voice section names it. */
 function recognitionPlace(): { label: string; footer: string } {
   switch (voiceEngine.kind) {
     case 'device':
+      if (Platform.OS === 'android') {
+        return voiceEngine.onDevice()
+          ? { label: 'On this phone', footer: 'Tap the microphone in a message to dictate it. Android turns your speech into text on this phone for the languages downloaded for it, so recordings stay on it. Any other language goes to the phone\'s speech service (usually Google\'s) instead.' }
+          : { label: 'Speech service', footer: 'Tap the microphone in a message to dictate it. This phone cannot recognize speech offline for Mango, so Android\'s speech service (usually Google\'s) may receive recordings to turn them into text.' }
+      }
       return voiceEngine.onDevice()
         ? { label: 'On this iPhone', footer: 'Tap the microphone in a message to dictate it. iOS turns your speech into text on this iPhone, so recordings stay on it. A language it cannot recognize offline goes to Apple\'s servers instead.' }
         : { label: 'Apple\'s servers', footer: 'Tap the microphone in a message to dictate it. This iPhone cannot recognize speech offline, so iOS sends recordings to Apple to turn them into text.' }
@@ -67,7 +74,7 @@ export default function VoiceSettings() {
         />
       </ListSection>
       <Sheet visible={picking} onClose={() => setPicking(false)} title="Language">
-        <ListSection footer="The language you dictate in. iOS recognizes one at a time.">
+        <ListSection footer={`The language you dictate in. ${WORDS.system} recognizes one at a time.`}>
           {[null, ...VOICE_LANGUAGES.map(l => l.code)].map(code => (
             <ListRow
               key={code ?? 'device'}

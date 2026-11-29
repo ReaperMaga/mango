@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Platform } from 'react-native'
+import { deviceWords } from '@/device'
 import { haptic } from '@/ui/haptics'
 import { engine } from './engine'
 import { useVoicePrefs } from './prefs'
@@ -19,13 +20,13 @@ let active: { end: () => void } | null = null
 
 /**
  * End any dictation at once, keeping what is already in the draft and never sending: the app is
- * going to the background, where iOS takes the microphone away (and the chats are saved next).
+ * going to the background, where the system takes the microphone away (and the chats are saved next).
  */
 export function stopDictation(): void {
   active?.end()
 }
 
-const DEVICE = Platform.OS === 'web' ? 'browser' : 'iPhone'
+const DEVICE = Platform.OS === 'web' ? 'browser' : deviceWords(Platform.OS).device
 
 /** One dictation, from tap to end. */
 interface Run {
@@ -78,7 +79,7 @@ export function useDictation(opts: DictationOptions) {
     return code === null ? `this ${DEVICE}'s language` : languageLabel(code)
   }
   const tell = (p: VoiceProblem, detail?: string) => {
-    if (mounted.current) setNotice(noticeFor(p, { language: language(), device: DEVICE, detail }))
+    if (mounted.current) setNotice(noticeFor(p, { language: language(), device: DEVICE, detail, os: Platform.OS }))
   }
 
   const finish = useCallback(() => {

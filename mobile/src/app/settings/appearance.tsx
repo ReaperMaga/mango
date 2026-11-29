@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { View } from 'react-native'
+import { Platform, View } from 'react-native'
 import { Monitor, Moon, Sun } from 'lucide-react-native'
 import {
   CORNERS, labelOf, makeStyles, MONO_FONTS, MOTIONS, space, TEXT_SIZES, UI_FONTS, useAppearance,
@@ -10,6 +10,9 @@ import { OptionSheet } from '@/screens/OptionSheet'
 import { SettingsPage } from '@/screens/settings/SettingsPage'
 import { SchemePicker } from '@/screens/settings/SchemePicker'
 import { LookPreview } from '@/screens/settings/LookPreview'
+import { deviceWords } from '@/device'
+
+const WORDS = deviceWords(Platform.OS)
 
 /**
  * Settings > Appearance: how Mango looks on this phone, with the desktop's own options (theme, color
@@ -24,7 +27,7 @@ export default function AppearanceSettings() {
     <SettingsPage id="appearance">
       <LookPreview />
 
-      <Field title="Theme" footer="System follows your iPhone's light or dark setting.">
+      <Field title="Theme" footer={`System follows your ${WORDS.device}'s light or dark setting.`}>
         <Segmented<Appearance>
           label="Theme"
           value={appearance}
@@ -46,7 +49,7 @@ export default function AppearanceSettings() {
         <ListRow title="Code font" detail={labelOf(MONO_FONTS, look.fontMono)} onPress={() => setPicking('mono')} />
       </ListSection>
 
-      <Field title="Text size" footer="Scales the text in Mango. iOS's own text size setting still applies on top.">
+      <Field title="Text size" footer={`Scales the text in Mango. ${WORDS.system}'s own text size setting still applies on top.`}>
         <Segmented<TextSize> label="Text size" value={look.textSize} onChange={textSize => void setLook({ textSize })} options={TEXT_SIZES.map(o => (o.value === 'xlarge' ? { ...o, label: 'XL' } : o))} />
       </Field>
 
@@ -54,7 +57,9 @@ export default function AppearanceSettings() {
         <Segmented<Corners> label="Corners" value={look.corners} onChange={corners => void setLook({ corners })} options={[...CORNERS]} />
       </Field>
 
-      <Field title="Animations" footer="Reduced turns the movement off. System follows your iPhone's Reduce Motion setting.">
+      <Field title="Animations" footer={Platform.OS === 'android'
+        ? 'Reduced turns the movement off. System follows your phone\'s Remove animations setting.'
+        : 'Reduced turns the movement off. System follows your iPhone\'s Reduce Motion setting.'}>
         <Segmented<MotionPref> label="Animations" value={look.motion} onChange={motion => void setLook({ motion })} options={[...MOTIONS]} />
       </Field>
 

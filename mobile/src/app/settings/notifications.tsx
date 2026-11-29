@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { Linking } from 'react-native'
+import { Linking, Platform } from 'react-native'
 import { useFocusEffect } from 'expo-router'
 import { Bell, CircleAlert, CircleCheck, Eye, Hand, Send, Volume2 } from 'lucide-react-native'
 import { useTheme } from '@/theme'
@@ -7,11 +7,14 @@ import { Banner, Button, ListRow, ListSection, ToggleRow, haptic } from '@/ui'
 import { sendTestNotification, systemNotifier, type NotifyPermission } from '@/notify'
 import { usePrefs } from '@/state/prefs'
 import { SettingsPage } from '@/screens/settings/SettingsPage'
+import { deviceWords } from '@/device'
+
+const WORDS = deviceWords(Platform.OS)
 
 /**
  * Notifications: hear about a chat while you are in another app. The same three moments and
- * wording as the desktop (a chat needs you, finishes, fails). iOS asks once; its answer is final
- * until it is changed in iOS Settings.
+ * wording as the desktop (a chat needs you, finishes, fails). iOS asks once (Android 13 and later
+ * at most twice); the answer is final until it is changed in the system's Settings.
  */
 export default function NotificationsScreen() {
   const t = useTheme()
@@ -21,7 +24,7 @@ export default function NotificationsScreen() {
   const system = systemNotifier.kind === 'system'
   const icon = { size: 20, strokeWidth: 1.75, color: t.colors.fgSubtle }
 
-  // The answer can change in iOS Settings while Mango is away: look again when this screen is shown.
+  // The answer can change in the system's Settings while Mango is away: look again when this screen is shown.
   useFocusEffect(useCallback(() => { void systemNotifier.permission().then(setPermission) }, []))
 
   const toggle = async (on: boolean) => {
@@ -55,13 +58,15 @@ export default function NotificationsScreen() {
             <Banner
               tone="error"
               title="Notifications are off for Mango"
-              message="iOS is not letting Mango show them. Allow them in Settings > Notifications > Mango."
+              message={Platform.OS === 'android'
+                ? 'Android is not letting Mango show them. Allow them in Settings > Apps > Mango > Notifications.'
+                : 'iOS is not letting Mango show them. Allow them in Settings > Notifications > Mango.'}
               action={<Button label="Open Settings" size="sm" onPress={() => { void Linking.openSettings() }} />}
             />
           )
         : null}
 
-      <ListSection footer="Mango can tell you only while iOS keeps it awake after you leave. Your agents keep working in their environment either way, and the chats are up to date when you come back.">
+      <ListSection footer={`Mango can tell you only while ${WORDS.system} keeps it awake after you leave. Your agents keep working in their environment either way, and the chats are up to date when you come back.`}>
         <ToggleRow
           title="Notifications"
           subtitle="When a chat needs you, finishes or fails"
@@ -117,7 +122,7 @@ export default function NotificationsScreen() {
 
       <ListSection
         footer={tested === 'sent'
-          ? 'Sent. If nothing showed, check that Mango may show notifications in iOS Settings.'
+          ? `Sent. If nothing showed, check that Mango may show notifications in ${WORDS.settings}.`
           : tested
             ? tested
             : system ? 'Shows a notification now, whatever is switched on above.' : 'The web preview cannot show an iPhone\'s notifications.'}

@@ -61,7 +61,11 @@ export async function pickPhotos(limit: number): Promise<Picked[]> {
 /** Rejects when the camera may not be used, with what to do about it. */
 export async function takePhoto(): Promise<Picked[]> {
   const p = await ImagePicker.requestCameraPermissionsAsync()
-  if (!p.granted) throw new Error('Mango may not use the camera. Allow it in Settings > Mango > Camera.')
+  if (!p.granted) {
+    throw new Error(Platform.OS === 'android'
+      ? 'Mango may not use the camera. Allow it in Settings > Apps > Mango > Permissions.'
+      : 'Mango may not use the camera. Allow it in Settings > Mango > Camera.')
+  }
   const r = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.9 })
   if (r.canceled) return []
   return r.assets.map(a => ({ uri: a.uri, mime: a.mimeType ?? 'image/jpeg', name: a.fileName ?? `photo-${stamp()}.jpg` }))

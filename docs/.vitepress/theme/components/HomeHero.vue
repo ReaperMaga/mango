@@ -5,7 +5,8 @@ import type { ThemeConfig } from '../../config'
 
 /**
  * The home page: mark, headline, one-click downloads of the current release
- * for Windows, macOS and Linux, links into the docs, and a picture of the app.
+ * for Windows, macOS and Linux and of the phone app's Android APK, links into
+ * the docs, and a picture of the app.
  */
 const { theme } = useData<ThemeConfig>()
 const release = computed(() => theme.value.release)
@@ -17,11 +18,14 @@ const downloads = computed(() => [
   { os: 'linux' as const, label: 'Linux', asset: pick('linux-appimage'), detail: 'AppImage, x86_64' },
 ])
 
-/** The visitor's platform gets the filled button; unknown (phones) leaves them all quiet. */
-const current = ref<'windows' | 'mac' | 'linux' | null>(null)
+const android = computed(() => release.value.android)
+
+/** The visitor's platform gets the filled button; an iPhone (or an unknown one) leaves them all quiet. */
+const current = ref<'windows' | 'mac' | 'linux' | 'android' | null>(null)
 onMounted(() => {
   const ua = navigator.userAgent
-  if (/Windows/i.test(ua)) current.value = 'windows'
+  if (/Android/i.test(ua)) current.value = 'android'
+  else if (/Windows/i.test(ua)) current.value = 'windows'
   else if (/Macintosh|Mac OS X/i.test(ua) && !/iPhone|iPad/i.test(ua)) current.value = 'mac'
   else if (/Linux|X11/i.test(ua) && !/Android/i.test(ua)) current.value = 'linux'
 })
@@ -63,6 +67,26 @@ onMounted(() => {
       <p class="get__foot">
         Also as .msi, an Intel .dmg, .deb and .rpm. Needs the <code>claude</code> or <code>codex</code> CLI, signed in.
       </p>
+      <div class="get__phone">
+        <a
+          class="get__btn"
+          :class="{ 'is-current': current === 'android' }"
+          :href="android.apkUrl"
+          :download="android.file"
+        >
+          <svg class="get__icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14" />
+          </svg>
+          <span class="get__text">
+            <span class="get__label">Download for Android</span>
+            <span class="get__detail">.apk, Android 8.0 or later</span>
+          </span>
+        </a>
+        <p class="get__phone-note">
+          The phone app <span class="get__version">{{ android.version }}</span> continues chats in a remote
+          environment. Not on Google Play: <a :href="withBase('/guide/ios#android')">install notes</a>.
+        </p>
+      </div>
     </div>
 
     <div class="hero__links">
@@ -144,6 +168,27 @@ onMounted(() => {
 }
 @media (max-width: 560px) {
   .get__head { flex-direction: column; gap: 2px; }
+}
+
+.get__phone {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+  border-top: 1px solid var(--vp-c-divider);
+}
+.get__phone .get__btn { flex: none; }
+.get__phone-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--vp-c-text-2);
+  text-wrap: pretty;
+}
+.get__phone-note a { color: var(--vp-c-brand-1); font-weight: 500; text-decoration: none; }
+.get__phone-note a:hover { text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 700px) {
+  .get__phone { flex-direction: column; align-items: stretch; gap: 10px; }
 }
 
 .get__btn {

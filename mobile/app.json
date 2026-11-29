@@ -22,6 +22,21 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
+      "allowBackup": false,
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.POST_NOTIFICATIONS"
+      ],
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.READ_MEDIA_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.RECEIVE_BOOT_COMPLETED"
+      ],
       "package": "info.averix.mango"
     },
     "web": {
@@ -31,6 +46,7 @@
     },
     "plugins": [
       "expo-router",
+      "./plugins/withReleaseSigning",
       "expo-status-bar",
       "expo-secure-store",
       "expo-font",
@@ -52,6 +68,9 @@
         {
           "ios": {
             "deploymentTarget": "16.4"
+          },
+          "android": {
+            "minSdkVersion": 26
           }
         }
       ],
@@ -71,7 +90,12 @@
           "microphonePermission": "Mango uses the microphone while you dictate a message."
         }
       ],
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/android-icon-monochrome.png"
+        }
+      ],
       [
         "expo-speech-recognition",
         {
