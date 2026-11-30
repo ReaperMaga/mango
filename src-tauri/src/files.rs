@@ -1828,6 +1828,7 @@ mod tests {
                 share_id: String::new(),
                 expires_at: None,
             }),
+            machine: None,
         };
         let env = EnvAt { host, instance: "bench".into(), dir: var("MANGO_SSH_BENCH_DIR") };
         let at = At::Env(Box::new(env.clone()));

@@ -166,7 +166,7 @@ export interface LoreCli {
   helpUrl: string
 }
 
-/** Where a Lore server runs when Mango set it up: an Incus instance on a saved environment server. */
+/** Where a Lore server runs when Mango set it up: an Incus instance on a saved environment server, or a machine (its one environment). */
 export interface LoreOrigin { hostId: string; instance: string }
 
 /** A saved Lore server (`lore-servers.json` in the app data folder; no secrets). */
@@ -179,34 +179,22 @@ export interface LoreServer {
   insideUrl: string | null
   /** null for a server Mango did not set up. */
   origin: LoreOrigin | null
-  /** The machine it runs on, when Mango set it up there over SSH (Docker or a service, no Incus). */
-  machine?: LoreMachine | null
 }
 
-/** A server to add (no `id`; one with the same `origin` or `machine` is updated instead) or change (`id`). */
+/** A server to add (no `id`; one with the same `origin` is updated instead) or change (`id`). */
 export interface LoreServerInput {
   id?: string | null
   name: string
   url: string
   insideUrl?: string | null
   origin?: LoreOrigin | null
-  machine?: LoreMachine | null
 }
 
 /** How Mango runs a Lore server on a machine: Docker when it can (x86_64, Docker running), else a service. */
 export type LoreMachineRuntime = 'auto' | 'docker' | 'service'
 
-/**
- * A machine Mango set a Lore server up on over SSH (`lore_machine_run`). No secrets: with `password`,
- * ssh asks for it in a terminal each time; Mango never sees or keeps it.
- */
-export interface LoreMachine {
-  /** `user@host`, or an alias from ~/.ssh/config. */
-  ssh: string
-  port: number | null
-  /** A private key on this computer; null uses the SSH defaults (or the password). */
-  identityFile: string | null
-  password: boolean
+/** How Mango's Lore server runs on a machine (`EnvMachine.lore`, `env_machine_lore`). No secrets. */
+export interface LoreSetup {
   runtime: LoreMachineRuntime
   /** Where it listens there: an IP, or 0.0.0.0 / [::] for all of them. */
   address: string
@@ -253,30 +241,8 @@ export interface LoreSignInState {
 /** What Mango does to a sign-in, in a terminal: set it up (or change it), turn it off, a user, the secret. */
 export type LoreSignInAction = 'setup' | 'off' | 'user-add' | 'user-remove' | 'github-secret'
 
-/** How to reach a machine for a look at it (`lore_machine_probe`, keys only). */
-export interface LoreMachineAccess { ssh: string; port: number | null; identityFile: string | null }
-
-/** What a machine has (`lore_machine_probe`). */
-export interface LoreMachineProbe {
-  os: string | null
-  arch: string
-  /** root: signed in as root; nopass: sudo without a password; password: sudo will ask; none: no sudo. */
-  sudo: 'root' | 'nopass' | 'password' | 'none'
-  systemd: boolean
-  /** It has Incus: it can be an Environments server instead. */
-  incus: boolean
-  docker: boolean
-  /** Docker answered without a password. */
-  dockerReady: boolean
-  /** Epic's image runs here (x86_64). */
-  dockerImage: boolean
-  /** How Mango's Lore server already runs there. */
-  installed: 'docker' | 'service' | null
-  addresses: EnvHostAddress[]
-}
-
 /**
- * What `lore_machine_run` does: set up (also update or move, with its sign-in), restart, remove (the
+ * What `env_machine_lore` does: set up (also update or move, with its sign-in), restart, remove (the
  * data stays), or, with sign-in, add or remove a password user or type the GitHub secret again.
  */
 export type LoreMachineAction = 'setup' | 'restart' | 'remove' | 'user-add' | 'user-remove' | 'github-secret'
@@ -1164,6 +1130,55 @@ export interface EnvHost {
    * be started, stopped, created or deleted from here.
    */
   direct?: EnvDirect | null
+  /**
+   * Set for a single machine without Incus (`env_machine_add`): the machine itself is its one environment,
+   * `machine.instance`. `ssh`, `port` and `identityFile` are the user's own account there, used to set it up
+   * (`env_machine_setup`); everything else signs in as its agent user with a key Mango made for it.
+   */
+  machine?: EnvMachine | null
+}
+
+/** A single machine (see `EnvHost.machine`). */
+export interface EnvMachine {
+  /** Its name as an environment (in env:// paths), fixed when it was added. */
+  instance: string
+  /** Mango's private key for it, in the app data folder. */
+  keyFile: string
+  /** That key's public half, as the agent user's authorized_keys has it. */
+  publicKey: string
+  /** The user's own account there signs in with a password, typed into ssh in a terminal (setting up only). */
+  password: boolean
+  /** Its Lore server, as Mango last set it up there; null for none. */
+  lore: LoreSetup | null
+}
+
+/** How to reach the user's own account on a machine. `password`: ssh asks for one in a terminal (no look then). */
+export interface EnvMachineAccess { ssh: string; port: number | null; identityFile: string | null; password: boolean }
+
+/** A machine to add (`env_machine_add`). */
+export interface EnvMachineInput extends EnvMachineAccess { name: string }
+
+/** What a machine has, from a look as the user's own account (`env_machine_look`, keys only). */
+export interface EnvMachineLook {
+  os: string | null
+  arch: string
+  /** root: signed in as root; nopass: sudo without a password; password: sudo will ask; none: no sudo. */
+  sudo: 'root' | 'nopass' | 'password' | 'none'
+  systemd: boolean
+  /** apt-get is there: Mango's components install (Debian and Ubuntu). */
+  apt: boolean
+  /** It has Incus: it can be an Incus server with many environments instead. */
+  incus: boolean
+  docker: boolean
+  /** Docker answered without a password. */
+  dockerReady: boolean
+  /** Epic's Lore server image runs here (x86_64). */
+  dockerImage: boolean
+  /** How Mango's Lore server already runs there. */
+  lore: 'docker' | 'service' | null
+  /** The agent user is there already. */
+  agent: boolean
+  addresses: EnvHostAddress[]
 }
 
 export interface EnvDirect {
@@ -1667,11 +1682,6 @@ export interface Commands {
   /** `lore login <url>` in a terminal; answers the pty id. */
   lore_login: [{ url: string; cols: number; rows: number }, string]
   lore_logout: [{ url: string }, void]
-  /** A look at a machine over SSH (keys only, never prompts): Docker, Incus, systemd, sudo, addresses. */
-  lore_machine_probe: [{ machine: LoreMachineAccess }, LoreMachineProbe]
-  /** Set up, restart or remove the Lore server on a machine, in a terminal (ssh and sudo ask there); answers the pty id. */
-  /** `email`: the user to add or remove, or on a setup with passwords the first user (asked for a password there). */
-  lore_machine_run: [{ machine: LoreMachine; action: LoreMachineAction; email?: string | null; cols: number; rows: number }, string]
   /** The self-managed GitLab servers the user listed (gitlab.com is always known and never in it). */
   gitlab_hosts: [Record<string, never>, string[]]
   /** Replace that list; every entry must be a server name. Returns it as stored (normalised). */
@@ -2077,8 +2087,28 @@ export interface Commands {
   env_host_save: [{ host: EnvHost }, EnvHost]
   /** Forget a server (its instances are untouched). */
   env_host_remove: [{ id: string }, void]
-  /** Can Mango reach it over SSH, and what does its incus know? */
+  /** Can Mango reach it over SSH, and what does its incus know? (A machine or a joined environment: does it let Mango in.) */
   env_probe: [{ hostId: string }, EnvProbe]
+  /**
+   * A look at a machine, never prompting: as the user's own account before adding or setting it up (`access`, keys
+   * only), or as the agent user of a saved machine that is set up (`hostId`).
+   */
+  env_machine_look: [{ access?: EnvMachineAccess; hostId?: string }, EnvMachineLook]
+  /** Add a single machine (Mango makes a key for it); nothing changes on the machine until it is set up. */
+  env_machine_add: [{ input: EnvMachineInput }, EnvHost]
+  /**
+   * Set a machine up, in a terminal, as the user's own account (ssh and sudo may ask for passwords there): the base
+   * system and Mango's key for the agent user, then `components`. Running it again updates them. Returns the pty id.
+   */
+  env_machine_setup: [{ hostId: string; components: EnvComponentId[]; versions?: EnvVersions; cols: number; rows: number }, string]
+  /**
+   * The machine's Lore server, in a terminal (as the agent user, or with `admin` as the user's own account for a
+   * machine not set up yet): set it up as `lore` says, restart, remove (its data stays), a sign-in user, the
+   * GitHub secret. Returns the pty id.
+   */
+  env_machine_lore: [{ hostId: string; lore: LoreSetup; action: LoreMachineAction; email?: string | null; admin?: boolean; cols: number; rows: number }, string]
+  /** Remember the machine's Lore server setup after it ran (or null once it is removed). */
+  env_machine_lore_save: [{ hostId: string; lore: LoreSetup | null }, EnvHost]
   /** Can Mango reach it right now (one fresh SSH connection running `true`)? For noticing a dropped connection is back. */
   env_ping: [{ hostId: string }, boolean]
   /**

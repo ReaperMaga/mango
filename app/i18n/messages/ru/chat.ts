@@ -399,6 +399,7 @@ export const chat: Messages['chat'] = {
     shared: 'Доступные вам',
     from: 'От {name}',
     manage: 'Управление окружениями…',
+    machines: 'Ваши машины',
   },
   worktrees: {
     project: 'Папка проекта',

@@ -397,6 +397,7 @@ export const chat = {
     shared: 'Shared with you',
     from: 'From {name}',
     manage: 'Manage environments…',
+    machines: 'Your machines',
   },
   worktrees: {
     project: 'Project folder',

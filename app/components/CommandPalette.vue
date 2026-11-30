@@ -45,8 +45,9 @@ function knownPlaces() {
   for (const h of envs.servers) {
     for (const i of envs.instances[h.id] ?? []) if (envState(h.id, i.name).tone === 'ready') out.push({ hostId: h.id, instance: i.name })
   }
-  for (const h of envs.joined) {
-    if (envState(h.id, h.direct!.instance).tone !== 'bad') out.push({ hostId: h.id, instance: h.direct!.instance })
+  for (const h of [...envs.machines, ...envs.joined]) {
+    const only = h.machine?.instance ?? h.direct!.instance
+    if (envState(h.id, only).tone !== 'bad') out.push({ hostId: h.id, instance: only })
   }
   return out
 }

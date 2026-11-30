@@ -68,8 +68,9 @@ app/
     releases/        ReleasesPanel (Releases tool window: the project's GitHub releases and the workflow runs building them), ReleasesItem
     actions/         ActionsPanel (Actions tool window: the project's recent workflow runs or GitLab pipelines, all branches or the current one), ActionsRun (one run's jobs)
     plugins/         Settings > Plugins: PluginsBrowse (the official catalog: search, filters), PluginsInstalled, PluginDetail (+ PluginSettingsForm), PluginAddDialog (from a git link or a local folder), PluginViewHost (renders any plugin-provided view)
-    settings/        SettingsView and its sections (General, Agents, Environments, Lore (SettingsLore + SettingsLoreServer, SettingsLoreForm, SettingsLoreMachine: setting a server up on a machine over SSH), Terminal, Editor + SettingsLanguageServers, Voice, Appearance), and project settings: ProjectEnv (+ ProjectEnvFields), a project's .env files
-    envs/            remote environments inside Settings: server and instance pages, dialogs, EnvTerminal, EnvDesktop
+    settings/        SettingsView and its sections (General, Agents, Environments, Lore (SettingsLore + SettingsLoreServer, SettingsLoreForm; a server on a machine of one's own is set up in Environments), Terminal, Editor + SettingsLanguageServers, Voice, Appearance), and project settings: ProjectEnv (+ ProjectEnvFields), a project's .env files
+    envs/            remote environments inside Settings: server and instance pages, dialogs, EnvTerminal, EnvDesktop; EnvMachineDialog (Add machine:
+                     a single machine or an Incus server), EnvComponentPicker, EnvMachineLore + EnvMachineLoreDialog + EnvMachineLoreFields (a machine's Lore server)
     setup/           GettingStarted: the first-run dialog that installs and signs in to agents
     terminal/        TerminalPanel, TerminalView (xterm.js)
     ui/              UiButton, IconButton, UiMenu, UiDialog, UiField, RipenessDot, MangoMark
@@ -89,7 +90,8 @@ app/
                      chatImages.ts (pictures in agent replies), chatHistory.ts (saving chats: debounced, incremental), idleCompaction.ts (when a large chat after a break is asked about or compacted; plain-Node testable), remoteChats.ts (remote projects' chats mirrored into their environment), actionsLog.ts (GitHub Actions log lines: groups, markers, ANSI),
                      releaseRuns.ts (which runs build which release, job summaries, files by platform), actionRuns.ts (the Actions window's grouping and stripe mark; plain-Node testable), lore.ts (Lore server addresses and repository names, as the backend checks them; plain-Node testable),
                      lorePublish.ts (publishing a Lore server: the address offered first, typed values checked as the backend does),
-                     loreMachine.ts (a Lore server on a machine over SSH: the destination as the backend checks it, the client address; plain-Node testable)
+                     loreMachine.ts (a single machine: the destination as the backend checks it, its environment name, a Lore server's client address; plain-Node testable),
+                     machineLore.ts (a machine's Lore server as the form has it, turned into a `LoreSetup`)
 src-tauri/src/
   agent_proc.rs      starts agent CLIs, forwards stdio line by line as events
   agent_sessions.rs  `agent_transcript`: the end of a Claude Code session's transcript, read only
@@ -129,14 +131,15 @@ src-tauri/src/
                      the URL/name validators and argv builders `projects.rs` and `envs/remote.rs` use
   lore_auth.rs       a Lore server's sign-in (Dex + Caddy beside it, pinned; `[server.auth]` and the certificate for Lore), the
                      root script both installers run (`auth_main`) and the `mango-lore-auth` tool it installs
-  lore_machines.rs   a Lore server on a machine over SSH without Incus (`lore_machine_probe`, `lore_machine_run`): Epic's image in Docker
-                     (pinned by digest, `recipes::LORE_IMAGE`) or the `lore-server` recipe's script as a systemd service; every change in a
-                     terminal where ssh and sudo ask for their passwords; health is `lore_server_check` from this computer
+  lore_machines.rs   the scripts for a Lore server on a single machine (run by `envs::machine::env_machine_lore`): Epic's image in Docker
+                     (pinned by digest, `recipes::LORE_IMAGE`) or the `lore-server` recipe's script as a systemd service; health is
+                     `lore_server_check` from this computer. `LoreMachine` is only read: older builds' entries, moved by `envs::machine::migrate`
   updater.rs         self-update: checks the latest GitHub release's latest.json, installs, restarts
   envs/              remote environments over ssh + incus: hosts.rs (saved servers), ssh.rs (quoting, command lines),
                      incus.rs (instances), recipes.rs (one-click components), remote.rs (shells, sign-in, desktop tunnel),
                      lore.rs (a Lore server in an instance: its URLs, publishing it outside the server with Incus proxy devices),
-                     server.rs (install, set up and update Incus on the server)
+                     server.rs (install, set up and update Incus on the server), machine.rs (a single machine without Incus: adding it
+                     with a key of its own, setting it up, its Lore server, removing it, moving older Lore machine entries here)
   voice.rs           voice input: pinned Whisper download (SHA-256 checked) and local transcription (candle)
   bin.rs             finding binaries on PATH, `hide_console`
 scripts/try-agent.ts run an adapter against the real CLI
@@ -203,21 +206,28 @@ mobile/              the iOS app (Expo SDK 58, React Native, expo-router): its o
   `--access-token` or `--identity-token` (they show in the process table). Every server address and repository name passes
   `parse_server_url` / `parse_repo_url` / `valid_repo_name` before it reaches an argv (or, in an environment, `ssh::quote`), and
   `utils/lore.ts` mirrors them for messages while typing. Automated calls get `-P --non-interactive` and a timeout.
-- Lore server sign-in (`lore_auth.rs`, `utils/loreSignIn.ts`, `LoreSignInFields.vue`; `env_lore_auth` and `lore_machine_run`): Lore
+- Lore server sign-in (`lore_auth.rs`, `utils/loreSignIn.ts`, `LoreSignInFields.vue`; `env_lore_auth` and `env_machine_lore`): Lore
   verifies JWTs only, so Dex issues them (password users, GitHub organisation members) and Caddy gets the Let's Encrypt certificate
   the CLI needs (it only sends a token to a `lores://` server, and only to the host the token's `aud` names: never hand out an inside
   `lore://` address for a server with sign-in). Passwords go to `caddy hash-password` and the GitHub secret to `read -s`, both in the
   terminal on the server; Mango never sees either. Values pass `lore_auth::clean` (and the same patterns in the script) and reach it
   as positional arguments only. Caddy and Dex are pinned by SHA-256 (Dex by the digest of its image layer holding the static
   binary): change a version and both sums together, then run the ignored `lore_auth::tests::real_downloads`.
-- Lore servers on machines over SSH (`lore_machines.rs`, `SettingsLoreMachine.vue`, `utils/loreMachine.ts`): Mango never sees a
-  password. Anything that changes the machine runs in a terminal (`lore_machine_run`), where ssh asks for a password (password
-  machines never try keys) and sudo for its own; only the look before it (`lore_machine_probe`) is captured, keys only, and it changes
-  nothing. Saved entries keep `password: true`, never a password. Values reach the root script as positional arguments only, after
-  `lore_machines::clean`. A setup never touches a `lore.service` Mango did not write, never switches Docker and service under a
+- Single machines (`EnvHost::machine`, `envs/machine.rs`, `EnvMachineDialog.vue`): a machine without Incus is its own one
+  environment. Everyday commands sign in as `agent` with a key Mango made for that machine (`ssh::login`, `IdentitiesOnly`, never a
+  password; the user's ssh config still applies, unlike a joined environment's `-F none`) and reach root through its `sudo -n`, like a
+  joined environment (`ssh::in_instance`, `EnvHost::single`). Only `env_machine_setup` (and `env_machine_lore` with `admin`, for a machine
+  not set up yet) signs in to the user's own account, always in a terminal, where ssh asks for a password (password machines never try
+  keys) and sudo for its own; it runs `recipes::install_plan_with` through `lore_machines::RUN_AS_ROOT` and authorizes the key right after
+  the base system. Saved entries keep `password: true`, never a password. Removing one takes the key off (`FORGET`) and deletes it here.
+  Owner-only Incus actions and sharing refuse machines. `env_machine_look` is captured and changes nothing (keys only, or as `agent`).
+- A machine's Lore server (`lore_machines.rs`, `EnvMachineLore*.vue`, `utils/machineLore.ts`): set up with where it listens and its
+  sign-in (`LoreSetup`, saved on the machine), never as the plain `lore-server` recipe (which `install_plan` refuses on a machine); its
+  Settings > Lore entry points at the machine with `origin`. Values reach the root script as positional arguments only, after
+  `lore_machines::clean_setup`. A setup never touches a `lore.service` Mango did not write, never switches Docker and service under a
   running server, and a removal keeps the data (the `mango-lore-data` volume, or /var/lib/lore). Docker's proxy accepts on the host
-  port before the server is up, so readiness waits for the server's own answer (`answers`). A machine with Incus belongs in
-  Environments instead (the dialog offers it, with keys).
+  port before the server is up, so readiness waits for the server's own answer (`answers`). Older builds kept the machine in the Lore
+  entry (`machine`); `envs::machine::migrate` moves those at start-up (idempotent; an entry it can't move stays and is tried again).
 - The browser (`browser.rs`, `browser_mcp.rs`, `stores/browser.ts`): pages in it are untrusted. Its webviews load only http(s)
   (and about:blank) and never get Mango's IPC. The MCP server that hands agents the browser tools binds 127.0.0.1 only, and
   each chat's URL carries its own secret token. Each webview is a native view drawn over all HTML: every floating layer

@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { ArrowLeft, ChevronRight } from 'lucide-vue-next'
-import { instanceKey, useEnvironments, type EnvSelection } from '~/stores/environments'
+import { instanceKey, singleOf, useEnvironments, type EnvSelection } from '~/stores/environments'
 import EnvHome from '~/components/envs/EnvHome.vue'
 import EnvServerPage from '~/components/envs/EnvServerPage.vue'
 import EnvInstancePage from '~/components/envs/EnvInstancePage.vue'
 import EnvHostDialog from '~/components/envs/EnvHostDialog.vue'
 import EnvCreateDialog from '~/components/envs/EnvCreateDialog.vue'
 import EnvJoinDialog from '~/components/envs/EnvJoinDialog.vue'
+import EnvMachineDialog from '~/components/envs/EnvMachineDialog.vue'
+import EnvMachineLoreDialog from '~/components/envs/EnvMachineLoreDialog.vue'
 
 /**
  * Settings > Environments. Three levels in the content column: the list of
@@ -23,12 +25,13 @@ const { t } = useI18n()
 const envs = useEnvironments()
 const root = ref<HTMLElement | null>(null)
 const host = computed(() => (envs.selected ? envs.host(envs.selected.hostId) : null))
-/** Where we are; a joined environment has no server page, so it is always its one instance. */
+/** Where we are; a joined environment or a machine has no server page, so it is always its one instance. */
 const sel = computed<EnvSelection | null>(() => {
   const s = envs.selected
-  const direct = host.value?.direct
-  return s && direct ? { hostId: s.hostId, instance: direct.instance } : s
+  const only = singleOf(host.value)
+  return s && only ? { hostId: s.hostId, instance: only } : s
 })
+const single = computed(() => !!singleOf(host.value))
 
 const modKey = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌥' : 'Alt'
 
@@ -64,7 +67,7 @@ onBeforeUnmount(() => clearInterval(settleTimer))
 function up() {
   const s = sel.value
   if (!s) return
-  if (s.instance && !host.value?.direct) envs.select(s.hostId)
+  if (s.instance && !single.value) envs.select(s.hostId)
   else envs.home()
 }
 
@@ -111,8 +114,8 @@ watch(sel, async (now, before) => {
         <li class="crumbs__item">
           <button type="button" class="crumbs__link" @click="envs.home()">{{ t('envs.common.title') }}</button>
         </li>
-        <!-- a joined environment: Environments › its name -->
-        <li v-if="host?.direct" class="crumbs__item">
+        <!-- a joined environment or a machine: Environments › its name -->
+        <li v-if="single && host" class="crumbs__item">
           <ChevronRight class="crumbs__sep" aria-hidden="true" />
           <span class="crumbs__here" aria-current="location">{{ host.name }}</span>
         </li>
@@ -123,7 +126,7 @@ watch(sel, async (now, before) => {
           </button>
           <span v-else class="crumbs__here" aria-current="location">{{ host?.name ?? t('envs.crumbs.server') }}</span>
         </li>
-        <li v-if="sel.instance && !host?.direct" class="crumbs__item">
+        <li v-if="sel.instance && !single" class="crumbs__item">
           <ChevronRight class="crumbs__sep" aria-hidden="true" />
           <span class="crumbs__here" aria-current="location">{{ sel.instance }}</span>
         </li>
@@ -144,6 +147,8 @@ watch(sel, async (now, before) => {
     <EnvHostDialog />
     <EnvCreateDialog />
     <EnvJoinDialog />
+    <EnvMachineDialog />
+    <EnvMachineLoreDialog />
   </div>
 </template>
 

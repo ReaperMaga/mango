@@ -286,10 +286,10 @@ pub(crate) fn direct_instance(name: &str, out: Option<&str>) -> EnvInstance {
 pub async fn env_instances(app: AppHandle, host_id: String) -> Result<Vec<EnvInstance>, String> {
     super::blocking(move || {
         let host = hosts::get(&app, &host_id)?;
-        if let Some(d) = &host.direct {
+        if let Some(only) = host.single() {
             let remote = ["sh".to_string(), "-c".into(), DIRECT_FACTS.into()];
             let out = ssh::run(&host, &remote, Duration::from_secs(20)).ok();
-            return Ok(vec![direct_instance(&d.instance, out.as_deref())]);
+            return Ok(vec![direct_instance(only, out.as_deref())]);
         }
         let mut remote = vec!["incus".to_string(), "list".into()];
         remote.extend(ssh::remote_prefix(&host));
@@ -836,6 +836,7 @@ mod tests {
             tailscale: None,
             public_address: None,
             direct: None,
+            machine: None,
         }
     }
 

@@ -27,6 +27,7 @@ const place = computed(() => remotePlace(path.value))
 const key = computed(() => (place.value ? instanceKey(place.value.hostId, place.value.instance) : ''))
 const host = computed(() => (place.value ? envs.host(place.value.hostId) : null))
 const direct = computed(() => host.value?.direct ?? null)
+const machine = computed(() => host.value?.machine ?? null)
 const inst = computed(() => (place.value ? envs.instance(place.value.hostId, place.value.instance) : null))
 const state = computed(() => (place.value ? envState(place.value.hostId, place.value.instance) : null))
 const running = computed(() => state.value?.tone === 'ready')
@@ -44,7 +45,8 @@ async function catchUp(p: string | null, force = false) {
   await refreshPlace(p)
   const k = instanceKey(pl.hostId, pl.instance)
   if (force && envState(pl.hostId, pl.instance).tone === 'ready') await envs.refreshComponents(pl.hostId, pl.instance)
-  if (!envs.host(pl.hostId)?.direct && envState(pl.hostId, pl.instance).tone === 'ready' && (force || !envs.shares[k])) {
+  const h = envs.host(pl.hostId)
+  if (!h?.direct && !h?.machine && envState(pl.hostId, pl.instance).tone === 'ready' && (force || !envs.shares[k])) {
     await envs.refreshShares(pl.hostId, pl.instance)
   }
 }
@@ -57,6 +59,7 @@ const subline = computed(() => {
   const p = place.value
   if (!p) return ''
   if (direct.value) return t('envs.tool.sharedFrom', { from: direct.value.sharedFrom })
+  if (machine.value) return t('envs.tool.machine', { ssh: host.value?.ssh ?? '' })
   return t('envs.tool.placed', { kind: kind.value ?? t('envs.tool.title'), on: p.sub })
 })
 const accessEnds = computed(() => (direct.value?.expiresAt ? shareDay(direct.value.expiresAt) : null))
@@ -113,6 +116,15 @@ const busyTitle = computed(() => (jobRunning.value ? t('envs.job.busy') : undefi
 
 function install(list: EnvComponent[]) {
   const p = place.value
+  // A machine's Lore server is set up with where it listens: its dialog in Settings.
+  if (p && machine.value && list.some(c => c.id === 'lore-server')) {
+    if (list.length === 1) {
+      envs.dialog = { kind: 'machine-lore', hostId: p.hostId }
+      envs.openInstance(p.hostId, p.instance)
+      return
+    }
+    list = list.filter(c => c.id !== 'lore-server')
+  }
   if (!p || !list.length) return
   const updating = list.every(c => c.installed)
   const names = list.length === 1 ? envComponentName(list[0]!.id) : updating && list.length === installedOnes.value.length ? t('envs.job.everything') : t('envs.job.componentCount', list.length)
@@ -269,7 +281,7 @@ function openInEnv() {
         <p v-if="state && (state.tone === 'off' || state.tone === 'bad')" class="te__problem" :class="`te__problem--${state.tone}`" role="status">
           <template v-if="state.tone === 'off'">{{ `${state.status === 'frozen' ? t('envs.tool.frozen', { name: place.label }) : t('envs.tool.stopped', { name: place.label })} ` }}</template>
           <template v-else>{{ `${t('envs.tool.bad', { state: state.label })} ` }}</template>
-          <button type="button" class="te__link" @click="settings()">{{ state.tone === 'off' && !direct ? t('envs.tool.startInSettings') : t('envs.tool.seeSettings') }}</button>
+          <button type="button" class="te__link" @click="settings()">{{ state.tone === 'off' && !direct && !machine ? t('envs.tool.startInSettings') : t('envs.tool.seeSettings') }}</button>
         </p>
 
         <div class="te__actions">
@@ -375,7 +387,7 @@ function openInEnv() {
           </ul>
         </section>
 
-        <section v-if="!direct" class="te__sec">
+        <section v-if="!direct && !machine" class="te__sec">
           <div class="te__share">
             <Share2 class="te__share-icon" aria-hidden="true" />
             <span class="te__share-text">

@@ -1,4 +1,4 @@
-import { Laptop, Server, ServerOff, Settings2 } from 'lucide-vue-next'
+import { HardDrive, Laptop, Server, ServerOff, Settings2 } from 'lucide-vue-next'
 import type { EnvRemote } from '~/types/ipc'
 import type { MenuItem } from '~/types/ui'
 import { instanceKey, useEnvironments } from '~/stores/environments'
@@ -7,8 +7,8 @@ import { envLabels, envState, refreshEnv, remotePlace, samePlace } from '~/compo
 
 /**
  * The places a project can go, for the "Where" choice in Open folder, New project and Clone:
- * this computer, every running environment on the user's servers (grouped by server), and the
- * environments joined from a link ("Shared with you"). One that isn't running is listed but can't
+ * this computer, every running environment on the user's servers (grouped by server), their single
+ * machines, and the environments joined from a link ("Shared with you"). One that isn't running is listed but can't
  * be picked; starting it is Settings' job. Reactive: the list fills in as servers answer.
  */
 export function whereItems(current: EnvRemote | null, pick: (where: EnvRemote | null) => void, manage: () => void): MenuItem[] {
@@ -45,6 +45,20 @@ export function whereItems(current: EnvRemote | null, pick: (where: EnvRemote | 
       })
     })
   }
+
+  envs.machines.forEach((host, i) => {
+    const where = { hostId: host.id, instance: host.machine!.instance }
+    const state = envState(host.id, where.instance)
+    items.push({
+      ...(i === 0 ? { group: t('chat.place.machines'), divider: true } : {}),
+      label: host.name,
+      icon: HardDrive,
+      hint: state.tone === 'ready' ? undefined : state.label,
+      disabled: state.tone === 'bad',
+      checked: samePlace(current, where),
+      onSelect: () => pick(where),
+    })
+  })
 
   envs.joined.forEach((host, i) => {
     const where = { hostId: host.id, instance: host.direct!.instance }

@@ -3,7 +3,7 @@ import {
   ChevronDown, CircleCheck, CircleDashed, Ellipsis, FolderGit2, Gauge, Info, Link2, MonitorPlay, Pencil, Play, RefreshCw, RotateCw, Share2, Square,
   SquareTerminal, Trash2, TriangleAlert, X,
 } from 'lucide-vue-next'
-import { directProblem, directState, envComponentName, instanceKey, shareDay, useEnvironments } from '~/stores/environments'
+import { directProblem, directState, envComponentName, instanceKey, machineProblem, machineState, shareDay, useEnvironments } from '~/stores/environments'
 import type { EnvComponent, EnvComponentId, EnvInstanceAction, EnvLoginTool, EnvVersions } from '~/types/ipc'
 import type { MenuItem } from '~/types/ui'
 import { formatLocale } from '~/i18n'
@@ -15,6 +15,7 @@ import EnvDeleteDialog from './EnvDeleteDialog.vue'
 import EnvProjectDialog from './EnvProjectDialog.vue'
 import EnvSharing from './EnvSharing.vue'
 import EnvLoreServer from './EnvLoreServer.vue'
+import EnvMachineLore from './EnvMachineLore.vue'
 import EnvShareDialog from './EnvShareDialog.vue'
 import EnvRenameDialog from './EnvRenameDialog.vue'
 import EnvResizeDialog from './EnvResizeDialog.vue'
@@ -34,6 +35,10 @@ import { GITLAB_COM } from '~/utils/gitHosts'
  * It can be renamed (here only, as its owner named it) and left instead. The owner
  * can rename and resize theirs (Incus renames only stopped instances: a running
  * one is stopped and started again).
+ *
+ * A single machine (a machine host) is the same page for the machine itself: no power
+ * actions and no sharing, but setting it up (again), editing how Mango reaches it and
+ * removing it from Mango; its Lore server is set up with where it listens (EnvMachineLore).
  */
 const props = defineProps<{ hostId: string; name: string }>()
 
@@ -45,17 +50,23 @@ const inst = computed(() => envs.instance(props.hostId, props.name))
 const host = computed(() => envs.host(props.hostId))
 /** Joined from a share link: the owner's environment, reached straight. */
 const direct = computed(() => host.value?.direct ?? null)
+/** A single machine of the user's: the machine itself is this environment. */
+const machine = computed(() => host.value?.machine ?? null)
 const probe = computed(() => envs.probes[props.hostId] ?? null)
 const probing = computed(() => !!envs.probing[props.hostId])
 const problem = computed(() => (host.value && direct.value ? directProblem(host.value, probe.value, now.value) : null))
 const joinedState = computed(() => (host.value && direct.value ? directState(host.value, probe.value, probing.value) : null))
+const machineTrouble = computed(() => (machine.value ? machineProblem(probe.value) : null))
+const ownState = computed(() => (machine.value ? machineState(probe.value, probing.value) : null))
+/** Joined or a machine: reached straight, never started or stopped from here. */
+const single = computed(() => !!direct.value || !!machine.value)
 const busy = computed(() => envs.busy[key.value] ?? null)
 /** Remembered, so the delete dialog can still name it once it is gone from the list. */
 const kind = ref(inst.value?.kind ?? 'container')
 watch(inst, (i) => { if (i) kind.value = i.kind })
-const running = computed(() => inst.value?.status === 'running' && !busy.value && !problem.value)
-/** Stopped, and the user may start it (never for a joined environment: that is its owner's call). */
-const stopped = computed(() => !direct.value && !!inst.value && ['stopped', 'frozen', 'error', 'unknown'].includes(inst.value.status))
+const running = computed(() => inst.value?.status === 'running' && !busy.value && !problem.value && !machineTrouble.value)
+/** Stopped, and the user may start it (never for a joined environment or a machine: nothing to start). */
+const stopped = computed(() => !single.value && !!inst.value && ['stopped', 'frozen', 'error', 'unknown'].includes(inst.value.status))
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/\.$/, '')
 
@@ -131,6 +142,55 @@ async function leave() {
   }
 }
 
+/* ---------- a machine: set it up (again), edit, remove (two steps) ---------- */
+
+function setUpMachine() {
+  const h = host.value
+  if (!h?.machine) return
+  run({
+    title: t('envs.machine.settingUp', { name: h.name }),
+    doneTitle: t('envs.machine.setUp', { name: h.name }),
+    failedTitle: t('envs.machine.setupFailed'),
+    label: t('envs.machine.terminal', { name: h.name }),
+    start: (cols, rows) => envs.setupMachine(props.hostId, ['base'], cols, rows),
+    hint: h.machine.password ? t('lore.machine.runHintPassword') : t('lore.machine.runHint'),
+    rows: 12,
+    after: async (code) => {
+      if (code !== 0) return
+      await envs.refreshHost(props.hostId)
+      loadComponents(true)
+    },
+  })
+}
+
+const removingMachine = ref(false)
+const removeBusy = ref(false)
+const removeError = ref<string | null>(null)
+async function removeMachine() {
+  removeBusy.value = true
+  removeError.value = null
+  try {
+    await envs.closeDesktop(props.hostId, props.name)
+    await envs.removeHost(props.hostId)
+  } catch (e) {
+    removeError.value = errorText(e)
+    removeBusy.value = false
+    removingMachine.value = false
+  }
+}
+const machineItems = computed<MenuItem[]>(() => [
+  { label: t('envs.machine.edit'), icon: Pencil, onSelect: () => { envs.dialog = { kind: 'host', id: props.hostId } } },
+  { label: t('envs.machine.setUpAgain'), icon: RotateCw, disabled: jobRunning.value, onSelect: setUpMachine },
+  { label: t('envs.machine.remove'), icon: Trash2, danger: true, divider: true, onSelect: () => { removingMachine.value = true } },
+])
+/** Where everyday commands sign in: the agent user on the machine. */
+const agentLogin = computed(() => {
+  const h = host.value
+  if (!h) return ''
+  const at = h.ssh.lastIndexOf('@')
+  return `agent@${at >= 0 ? h.ssh.slice(at + 1) : h.ssh}${h.port ? `:${h.port}` : ''}`
+})
+
 /** Where it connects to, as `host:port`. */
 const endpoint = computed(() => {
   const h = host.value
@@ -201,6 +261,14 @@ function closeJob() {
 const busyTitle = computed(() => (jobRunning.value ? t('envs.job.busy') : undefined))
 
 function install(list: EnvComponent[], versions?: EnvVersions) {
+  // A machine's Lore server is set up with where it listens: its own dialog, or its section's update.
+  if (machine.value && list.some(c => c.id === 'lore-server')) {
+    if (list.length === 1) {
+      envs.dialog = { kind: 'machine-lore', hostId: props.hostId }
+      return
+    }
+    list = list.filter(c => c.id !== 'lore-server')
+  }
   if (!list.length) return
   const one = list.length === 1 ? list[0]! : null
   const picked = one ? versions?.[one.id] : undefined
@@ -306,6 +374,7 @@ function takeIntent() {
   else if (intent.startsWith('login-glab:')) loginGitlab(intent.slice('login-glab:'.length) || GITLAB_COM)
   else if (intent === 'open-project') projectOpen.value = true
   else if (intent === 'open-desktop') desktopShown.value = true
+  else if (intent === 'setup-machine') setUpMachine()
 }
 
 watch(inst, (i) => { if (i) takeIntent() })
@@ -408,6 +477,85 @@ const disk = computed(() => inst.value?.disk?.replace(/([0-9])([A-Za-z])/, '$1 $
       </dl>
     </template>
 
+    <template v-else-if="machine && host">
+      <!-- a single machine of the user's: the machine itself -->
+      <header class="ip__head">
+        <div class="ip__title-row">
+          <h2 class="ip__title" data-page-title tabindex="-1">{{ host.name }}</h2>
+          <span v-if="ownState" class="ip__state" :class="`ip__state--${ownState.tone}`" role="status">
+            <span v-if="ownState.tone === 'checking'" class="ring" aria-hidden="true" />
+            <TriangleAlert v-else-if="ownState.tone === 'bad'" class="ip__state-warn" aria-hidden="true" />
+            <span v-else class="ip__state-mark" aria-hidden="true" />
+            {{ ownState.label }}
+          </span>
+          <span class="ip__actions">
+            <UiIconButton :label="t('envs.common.checkAgain')" :disabled="probing" @click="reconnect">
+              <RefreshCw :class="{ 'is-turning': probing }" />
+            </UiIconButton>
+            <UiMenu :items="machineItems" placement="bottom-end" :width="220" :label="t('envs.instance.moreActions')">
+              <template #default="{ toggle, open }">
+                <UiIconButton :label="t('envs.instance.moreActions')" :active="open" aria-haspopup="menu" :aria-expanded="open" @click="toggle">
+                  <Ellipsis />
+                </UiIconButton>
+              </template>
+            </UiMenu>
+          </span>
+        </div>
+        <p class="ip__meta">
+          <span>{{ t('envs.machine.kind') }}</span>
+          <span class="ip__mono selectable">{{ host.ssh }}</span>
+          <template v-if="probe?.os"><span aria-hidden="true">·</span><span class="ip__clip">{{ probe.os }}</span></template>
+        </p>
+
+        <div v-if="removingMachine" class="ip__confirm" role="group" :aria-label="t('envs.machine.remove')">
+          <span>{{ t('envs.machine.removeConfirm', { name: host.name }) }}</span>
+          <span class="ip__confirm-actions">
+            <UiButton variant="ghost" size="sm" :disabled="removeBusy" @click="removingMachine = false">{{ t('common.actions.cancel') }}</UiButton>
+            <UiButton variant="danger" size="sm" :loading="removeBusy" @click="removeMachine">{{ t('envs.machine.removeAction') }}</UiButton>
+          </span>
+        </div>
+        <p v-if="removeError" class="ip__error selectable" role="alert">{{ t('envs.machine.removeFailed', { error: removeError }) }}</p>
+      </header>
+
+      <!-- can't use it yet: why, and what to do -->
+      <div v-if="machineTrouble" class="ip__problem" role="status">
+        <p class="ip__problem-title">
+          <template v-if="machineTrouble === 'setup'">{{ t('envs.machine.notSetUp', { name: host.name }) }}</template>
+          <template v-else-if="machineTrouble === 'host-key'">{{ t('envs.machine.hostKey', { name: host.name }) }}</template>
+          <template v-else>{{ t('envs.instance.unreachable', { name: host.name }) }}</template>
+        </p>
+        <p class="ip__problem-text">
+          <template v-if="machineTrouble === 'setup'">{{ t('envs.machine.notSetUpText', { ssh: host.ssh }) }}</template>
+          <template v-else-if="machineTrouble === 'host-key'">{{ t('envs.machine.hostKeyText') }}</template>
+          <template v-else>{{ t('envs.machine.unreachableText') }}</template>
+        </p>
+        <p v-if="probe?.error" class="ip__problem-raw selectable">{{ probe.error }}</p>
+        <div class="ip__problem-actions">
+          <UiButton v-if="machineTrouble === 'setup'" variant="primary" size="sm" :disabled="jobRunning" @click="setUpMachine">{{ t('envs.machine.setUpAction') }}</UiButton>
+          <UiButton v-else size="sm" :loading="probing" @click="reconnect">{{ t('envs.common.checkAgain') }}</UiButton>
+        </div>
+      </div>
+
+      <dl class="ip__facts">
+        <div class="ip__fact">
+          <dt>{{ t('envs.machine.signsIn') }}</dt>
+          <dd class="ip__mono selectable" :title="agentLogin">{{ agentLogin }}</dd>
+        </div>
+        <div class="ip__fact">
+          <dt>{{ t('envs.common.addresses') }}</dt>
+          <dd class="ip__mono selectable">{{ [inst.tailscaleIp, ...inst.ipv4].filter(Boolean).join(', ') || '–' }}</dd>
+        </div>
+        <div class="ip__fact">
+          <dt>{{ t('envs.common.cpus') }}</dt>
+          <dd class="tabular">{{ inst.cpus ?? '–' }}</dd>
+        </div>
+        <div class="ip__fact">
+          <dt>{{ t('envs.common.memory') }}</dt>
+          <dd class="tabular">{{ memory ?? '–' }}</dd>
+        </div>
+      </dl>
+    </template>
+
     <template v-else>
       <header class="ip__head">
         <div class="ip__title-row">
@@ -480,7 +628,7 @@ const disk = computed(() => inst.value?.disk?.replace(/([0-9])([A-Za-z])/, '$1 $
 
       <!-- ways in -->
       <div class="ip__work">
-        <UiButton :variant="stopped || (direct && !running) ? 'secondary' : 'primary'" :disabled="!running" @click="projectOpen = true">
+        <UiButton :variant="stopped || (single && !running) ? 'secondary' : 'primary'" :disabled="!running" @click="projectOpen = true">
           <FolderGit2 />{{ t('envs.instance.openProject') }}
         </UiButton>
         <UiButton :disabled="!running || jobRunning" :title="busyTitle" @click="shell"><SquareTerminal />{{ t('envs.instance.shell') }}</UiButton>
@@ -517,8 +665,8 @@ const disk = computed(() => inst.value?.disk?.replace(/([0-9])([A-Za-z])/, '$1 $
       <!-- sign in -->
       <section class="ip__sec" aria-labelledby="ip-signin">
         <h3 id="ip-signin" class="ip__h3">{{ t('common.actions.signIn') }}</h3>
-        <p v-if="running" class="ip__desc">{{ t('envs.instance.signInHint', { name }) }}</p>
-        <p v-else class="ip__desc">{{ direct ? t('envs.instance.signInReach') : t('envs.instance.signInStart') }}</p>
+        <p v-if="running" class="ip__desc">{{ t('envs.instance.signInHint', { name: machine && host ? host.name : name }) }}</p>
+        <p v-else class="ip__desc">{{ single ? t('envs.instance.signInReach') : t('envs.instance.signInStart') }}</p>
         <div class="ip__logins">
           <template v-for="l in LOGINS" :key="l.tool">
             <UiMenu v-if="l.tool === 'glab'" :items="gitlabItems" :width="240" :label="t('envs.instance.gitlabServer')">
@@ -556,9 +704,12 @@ const disk = computed(() => inst.value?.disk?.replace(/([0-9])([A-Za-z])/, '$1 $
 
       <!-- who else may use it (only its owner shares it) -->
       <!-- a Lore server in it: where to reach it, inside and outside the server -->
-      <EnvLoreServer v-if="hasLoreServer" :host-id="hostId" :instance="name" :running="running" />
+      <template v-if="machine">
+        <EnvMachineLore v-if="hasLoreServer || machine.lore" :host-id="hostId" :instance="name" :running="running" :job-busy="jobRunning" />
+      </template>
+      <EnvLoreServer v-else-if="hasLoreServer" :host-id="hostId" :instance="name" :running="running" />
 
-      <EnvSharing v-if="!direct" :host-id="hostId" :instance="name" :running="running" @share="sharing = true" />
+      <EnvSharing v-if="!single" :host-id="hostId" :instance="name" :running="running" @share="sharing = true" />
 
       <!-- components -->
       <section class="ip__sec" aria-labelledby="ip-comps">
@@ -581,14 +732,14 @@ const disk = computed(() => inst.value?.disk?.replace(/([0-9])([A-Za-z])/, '$1 $
         </header>
 
         <!-- A joined environment that can't be reached: what was installed may no longer be true, so don't show it as current. -->
-        <p v-if="!running && (!components || problem)" class="ip__desc">
-          {{ direct ? t('envs.instance.componentsReach') : t('envs.instance.componentsStart') }}
+        <p v-if="!running && (!components || problem || machineTrouble)" class="ip__desc">
+          {{ single ? t('envs.instance.componentsReach') : t('envs.instance.componentsStart') }}
         </p>
         <p v-else-if="componentError" class="ip__error" role="alert">
           {{ t('envs.instance.componentsFailed') }} <span class="selectable">{{ componentError }}</span>
         </p>
 
-        <ul v-if="components && !problem" class="comps">
+        <ul v-if="components && !problem && !machineTrouble" class="comps">
           <li v-for="c in components" :key="c.id" class="comp">
             <span class="comp__lead" aria-hidden="true">
               <CircleCheck v-if="c.installed" class="comp__icon comp__icon--ok" />
@@ -600,7 +751,7 @@ const disk = computed(() => inst.value?.disk?.replace(/([0-9])([A-Za-z])/, '$1 $
                 <span v-if="c.installed && c.version" class="comp__version selectable">{{ c.version }}</span>
                 <span v-if="!c.installed" class="comp__state">{{ t('envs.common.notInstalled') }}</span>
               </span>
-              <span class="comp__desc">{{ c.description }}</span>
+              <span class="comp__desc">{{ machine && c.id === 'lore-server' ? t('envs.machine.loreComponent') : c.description }}</span>
             </span>
             <span class="comp__actions">
               <EnvVersionPicker
@@ -654,8 +805,8 @@ const disk = computed(() => inst.value?.disk?.replace(/([0-9])([A-Za-z])/, '$1 $
       <UiButton size="sm" @click="envs.select(hostId)">{{ host ? t('envs.instance.backTo', { host: host.name }) : t('envs.instance.backToServer') }}</UiButton>
     </div>
 
-    <EnvShareDialog v-if="!direct" :open="sharing" :host-id="hostId" :instance="name" @close="sharing = false" />
-    <template v-if="!direct">
+    <EnvShareDialog v-if="!single" :open="sharing" :host-id="hostId" :instance="name" @close="sharing = false" />
+    <template v-if="!single">
       <EnvRenameDialog
         :open="renaming"
         :host-id="hostId"

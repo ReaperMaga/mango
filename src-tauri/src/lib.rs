@@ -85,6 +85,8 @@ pub fn run() {
         .manage(browser_remote::RemoteBrowserState::default())
         .setup(|app| {
             envs::join::setup_deep_link(app.handle());
+            // Before the page asks for either list: Lore servers older builds set up on a machine move to Environments.
+            envs::machine::migrate(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -225,8 +227,6 @@ pub fn run() {
             lore_servers::lore_server_check,
             lore_servers::lore_login,
             lore_servers::lore_logout,
-            lore_machines::lore_machine_probe,
-            lore_machines::lore_machine_run,
             releases::gh_releases,
             releases::gh_runs,
             releases::gh_tag_run,
@@ -257,6 +257,11 @@ pub fn run() {
             envs::hosts::env_host_save,
             envs::hosts::env_host_remove,
             envs::hosts::env_probe,
+            envs::machine::env_machine_look,
+            envs::machine::env_machine_add,
+            envs::machine::env_machine_setup,
+            envs::machine::env_machine_lore,
+            envs::machine::env_machine_lore_save,
             envs::hosts::env_ping,
             envs::incus::env_instances,
             envs::incus::env_instance_action,

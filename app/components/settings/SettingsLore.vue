@@ -2,10 +2,10 @@
 import { CircleDashed, ExternalLink, Layers, RefreshCw, Server, TriangleAlert } from 'lucide-vue-next'
 import { call, openExternal } from '~/composables/useBackend'
 import { useLore } from '~/stores/lore'
+import { useEnvironments } from '~/stores/environments'
 import SettingsSection from './SettingsSection.vue'
 import SettingsLoreForm from './SettingsLoreForm.vue'
 import SettingsLoreServer from './SettingsLoreServer.vue'
-import SettingsLoreMachine from './SettingsLoreMachine.vue'
 import LoginTerminal from './LoginTerminal.vue'
 
 /**
@@ -21,6 +21,13 @@ const props = defineProps<{ active: boolean }>()
 
 const { t } = useI18n()
 const lore = useLore()
+const envs = useEnvironments()
+
+/** A server of one's own: a machine in Environments, with the Lore server picked (Incus or a single machine). */
+function setUpOwn() {
+  envs.dialog = { kind: 'machine', preset: 'lore-server' }
+  envs.openView()
+}
 
 const view = computed<'checking' | 'error' | 'missing' | 'ready'>(() => {
   if (!lore.cli) return lore.cliError && !lore.cliLoading ? 'error' : 'checking'
@@ -205,7 +212,7 @@ async function add(name: string, url: string) {
       <h4 class="servers__add">{{ t('lore.machine.own') }}</h4>
       <div class="servers__own">
         <p class="servers__own-text">{{ t('lore.machine.ownText') }}</p>
-        <UiButton size="sm" @click="lore.machineDialog = { server: null }"><Server />{{ t('lore.machine.setUp') }}</UiButton>
+        <UiButton size="sm" @click="setUpOwn"><Server />{{ t('lore.machine.setUp') }}</UiButton>
       </div>
 
       <p class="servers__env">
@@ -214,7 +221,6 @@ async function add(name: string, url: string) {
         </i18n-t>
       </p>
     </section>
-    <SettingsLoreMachine />
   </SettingsSection>
 </template>
 

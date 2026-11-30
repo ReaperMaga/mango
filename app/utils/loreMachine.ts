@@ -1,10 +1,9 @@
 /**
- * A Lore server on a machine over SSH (Settings > Lore > Set up a server, `lore_machine_run`): the
- * SSH destination checked as the backend does (`valid_ssh_dest` in src-tauri/src/envs/mod.rs), the
- * machine's name, and the address clients use. Plain TypeScript, no Vue: tested in
- * tests/loreMachine.test.ts.
+ * A single machine in Environments (`env_machine_add`) and the Lore server on it (`env_machine_lore`):
+ * the SSH destination checked as the backend does (`valid_ssh_dest` in src-tauri/src/envs/mod.rs), the
+ * machine's environment name (`instance_name` in src-tauri/src/envs/machine.rs: keep them in step), and
+ * the address clients use. Plain TypeScript, no Vue: tested in tests/loreMachine.test.ts.
  */
-import type { LoreMachine } from '../types/ipc'
 import { ALL_V4, ALL_V6, LORE_PORT } from './lorePublish.ts'
 
 /** `host`, `user@host` or an alias from ~/.ssh/config; never an option. */
@@ -35,7 +34,23 @@ export function loreUrl(host: string, port: number): string {
  * What clients connect to: the address it listens at, or the machine's SSH host when it listens
  * on all of them (the user can change it: an SSH alias is not a name others can look up).
  */
-export function clientUrl(m: Pick<LoreMachine, 'ssh' | 'address' | 'listenPort'>): string {
+export function clientUrl(m: { ssh: string; address: string; listenPort: number }): string {
   const host = listensEverywhere(m.address) ? machineHost(m.ssh) : m.address.trim().replace(/^\[(.*)\]$/, '$1')
   return loreUrl(host, m.listenPort)
+}
+
+/**
+ * The environment name a machine called `name` gets: letters, digits and dashes, starting with a letter,
+ * e.g. "Build box" -> "build-box", "10.0.0.4" -> "machine-10-0-0-4". As the backend's `instance_name`.
+ */
+export function machineInstanceName(name: string): string {
+  let s = ''
+  for (const c of name.trim().toLowerCase()) {
+    if (/[a-z0-9]/.test(c)) s += c
+    else if (!s.endsWith('-')) s += '-'
+  }
+  s = s.replace(/^-+|-+$/g, '')
+  if (!/^[a-z]/.test(s)) s = s ? `machine-${s}` : 'machine'
+  s = s.slice(0, 63).replace(/-+$/, '')
+  return /^[a-z][a-z0-9-]*$/.test(s) ? s : 'machine'
 }

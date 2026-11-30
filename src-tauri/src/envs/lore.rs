@@ -561,12 +561,16 @@ fn server_names(host: &EnvHost) -> Vec<String> {
 
 /// Run one command and finish the answer with what only this computer can tell.
 fn run(host: &EnvHost, instance: &str, step: &Step) -> Result<EnvLoreServer, String> {
-    if host.direct.is_some() {
+    if host.single().is_some() {
         let inner = ["sh".to_string(), "-c".into(), INNER.into()];
         let r = ssh::in_instance(host, instance, ssh::Mode::Batch, &inner)?;
         let out = ssh::run(host, &r, Duration::from_secs(30)).map_err(|e| recipes::exec_error(instance, e))?;
         let mut info = parse_info(instance, &format!("@@inside\n{out}"));
-        info.publish_note = Some("This environment was shared with you: only its owner can publish its Lore server.".into());
+        info.publish_note = Some(if host.machine.is_some() {
+            "On a single machine the Lore server listens where it was set up: change that on the machine's page.".into()
+        } else {
+            "This environment was shared with you: only its owner can publish its Lore server.".into()
+        });
         return Ok(info);
     }
     let timeout = Duration::from_secs(if matches!(step, Step::Read) { 45 } else { 90 });
@@ -788,6 +792,7 @@ mod tests {
             tailscale: None,
             public_address: None,
             direct: None,
+            machine: None,
         }
     }
 

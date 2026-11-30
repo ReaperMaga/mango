@@ -22,11 +22,15 @@
 //! - `join`:    joining one from a link (a "direct" host: SSH straight into the
 //!              environment as its agent user, no master, no Incus), and the
 //!              `mango://` deep link
+//! - `machine`: a single machine without Incus (`EnvHost::machine`): the machine is
+//!              the one environment, set up with the same components, signed in to
+//!              as its agent user with a key Mango makes for it; its Lore server
 
 pub mod hosts;
 pub mod incus;
 pub mod join;
 pub mod lore;
+pub mod machine;
 pub mod recipes;
 pub mod remote;
 pub mod server;
@@ -63,6 +67,42 @@ pub struct EnvHost {
     /// environment (as its agent user), there is no master and no Incus.
     #[serde(default)]
     pub direct: Option<EnvDirect>,
+    /// Set for a single machine without Incus: it is its own one environment. `ssh`,
+    /// `port` and `identity_file` are the user's own account there (setting it up);
+    /// everything else signs in as the agent user with Mango's key for it.
+    #[serde(default)]
+    pub machine: Option<EnvMachine>,
+}
+
+impl EnvHost {
+    /// The one environment of a host without Incus (joined from a link, or a machine).
+    pub fn single(&self) -> Option<&str> {
+        match (&self.direct, &self.machine) {
+            (Some(d), _) => Some(&d.instance),
+            (None, Some(m)) => Some(&m.instance),
+            (None, None) => None,
+        }
+    }
+}
+
+/// A single machine (see `machine`): reached over SSH, no Incus, the machine itself the environment.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvMachine {
+    /// Its name as an environment (in `env://` paths), fixed when it is added.
+    pub instance: String,
+    /// Mango's own private key for it (`env-keys/<host id>` in the app data folder): it signs in as the
+    /// agent user, whose `authorized_keys` setting the machine up adds the public half to.
+    pub key_file: String,
+    /// That key's public half, one `authorized_keys` line (`ssh-ed25519 … mango-machine:<host id>`).
+    pub public_key: String,
+    /// The user's own account there signs in with a password, which ssh asks for in a terminal (setting
+    /// up only; Mango never sees it). Keys are then never tried for it.
+    #[serde(default)]
+    pub password: bool,
+    /// The Lore server Mango set up there (Docker or a service), as it was last set up.
+    #[serde(default)]
+    pub lore: Option<crate::lore_machines::LoreSetup>,
 }
 
 /// A joined environment (see `token`): reached directly, with the key from the link.
@@ -130,12 +170,16 @@ pub fn parse_env_path(path: &str) -> Option<Result<EnvFolder, String>> {
     })())
 }
 
-/// Refuse an owner-only action on a joined environment.
+/// Refuse an action on Incus itself where there is none of the user's: a joined environment
+/// (its owner's) or a single machine (no Incus at all).
 pub fn owner_only(host: &EnvHost, what: &str) -> Result<(), String> {
-    match &host.direct {
-        Some(_) => Err(format!("Only the owner can {what}.")),
-        None => Ok(()),
+    if host.direct.is_some() {
+        return Err(format!("Only the owner can {what}."));
     }
+    if host.machine.is_some() {
+        return Err(format!("{} is a single machine without Incus, so Mango can't {what}.", host.name));
+    }
+    Ok(())
 }
 
 /// Now, in unix ms.

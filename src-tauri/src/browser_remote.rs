@@ -296,7 +296,7 @@ pub fn agent_port(app: &AppHandle, project: &str, mcp_port: u16) -> Result<Optio
 }
 
 fn forward(host: &EnvHost, instance: &str, mcp_port: u16, want: Option<u16>) -> Result<Back, String> {
-    if host.direct.is_some() {
+    if host.single().is_some() {
         forward_direct(host, instance, mcp_port, want)
     } else {
         forward_master(host, instance, mcp_port, want)
@@ -517,6 +517,7 @@ mod tests {
             tailscale: None,
             public_address: None,
             direct: None,
+            machine: None,
         };
         let line = device_line(&host, "dev", 41001, "/tmp/mango-browser-ab.sock");
         assert_eq!(line[..2], ["sh".to_string(), "-c".to_string()]);
