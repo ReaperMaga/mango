@@ -425,6 +425,7 @@ export const shell = {
       'new-terminal': 'New terminal',
       'new-browser': 'New browser tab',
       'save-file': 'Save file',
+      'markdown-preview': 'Markdown preview beside the editor',
     },
   },
   notify: {

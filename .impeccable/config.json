@@ -17,6 +17,15 @@
         ],
         "createdAt": "2026-11-27T05:25:46.667Z",
         "reason": "Claude, from code: intentional row collapse added in e0aea1c (#49); the comment above it says the staged and changes lists trade the height so nothing below jumps, and long lists skip it since the perf work"
+      },
+      {
+        "rule": "broken-image",
+        "value": "*",
+        "files": [
+          "app/components/files/FilesMarkdownPreview.vue"
+        ],
+        "createdAt": "2026-11-30T21:03:21.698Z",
+        "reason": "agent triage: L23 is the word <img> inside a doc comment; no img tag in the template"
       }
     ]
   }

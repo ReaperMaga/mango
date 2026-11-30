@@ -58,6 +58,8 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   { id: 'new-terminal', get label() { return t('shell.shortcuts.labels.new-terminal') }, group: 'Tabs', scope: 'workspace', key: 'Mod+Shift+T' },
   { id: 'new-browser', get label() { return t('shell.shortcuts.labels.new-browser') }, group: 'Tabs', scope: 'workspace', key: 'Mod+Shift+B' },
   { id: 'save-file', get label() { return t('shell.shortcuts.labels.save-file') }, group: 'Tabs', scope: 'workspace', key: 'Mod+S' },
+  // As in VS Code. Claimed only in front of a Markdown file, so Ctrl+Shift+V pastes as plain text everywhere else.
+  { id: 'markdown-preview', get label() { return t('shell.shortcuts.labels.markdown-preview') }, group: 'Tabs', scope: 'workspace', key: 'Mod+Shift+V' },
 ]
 
 export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = ['General', 'Layout', 'Tabs']

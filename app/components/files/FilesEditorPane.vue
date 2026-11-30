@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type * as Monaco from 'monaco-editor'
-import { CircleAlert, Code, Eye, FileWarning, FolderTree, Save, ShieldQuestion, X } from 'lucide-vue-next'
+import { CircleAlert, Code, Columns2, Eye, FileWarning, FolderTree, Save, ShieldQuestion, X } from 'lucide-vue-next'
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 import { closeFileTab, useFiles } from '~/stores/files'
@@ -21,12 +21,17 @@ import { languageService } from '~/lsp/service'
 import { lspLanguage } from '~/lsp/languages'
 import { useLanguageServers } from '~/lsp/store'
 import { isEnvPath } from '~/utils/envPath'
+import { isMarkdownFile, type MarkdownView } from '~/utils/markdownPreview'
+import { holdOverlay } from '~/composables/useOverlay'
 import FilesLanguageStatus from './FilesLanguageStatus.vue'
+import FilesMarkdownPreview from './FilesMarkdownPreview.vue'
 
 /**
  * A project file open in the main pane, edited with Monaco. Pictures open in
  * the image viewer instead; an SVG shows as a picture with its source (in
- * Monaco) one switch away, and the picture follows unsaved edits. Each tab keeps
+ * Monaco) one switch away, and the picture follows unsaved edits. A Markdown file can show its
+ * preview beside the editor or on its own (`FilesMarkdownPreview`), following unsaved edits and
+ * scrolling with the editor. Each tab keeps
  * its own model (edits, undo, scroll) while it is open; the store holds what
  * is on disk and decides when a save would overwrite someone else's change.
  */
@@ -47,17 +52,28 @@ const kind = computed(() => (tab.value ? imageKind(tab.value.file) : null))
 /** An SVG showing as a picture rather than as code. */
 const svgPreview = computed(() => kind.value === 'svg' && editable.value && file.value?.view !== 'code')
 
-/** The SVG as the editor has it (unsaved edits included), for the picture. */
+/** A Markdown file, shown as text: it has a preview. */
+const markdown = computed(() => !!tab.value && editable.value && isMarkdownFile(tab.value.file))
+/** The editor alone, the editor with the preview beside it, or the preview alone. */
+const mdView = computed<MarkdownView>(() => (markdown.value ? file.value?.markdown ?? 'code' : 'code'))
+/** The editor is out of sight: it must not take the keyboard. */
+const hidesEditor = computed(() => svgPreview.value || mdView.value === 'preview')
+
+/** The SVG or Markdown as the editor has it (unsaved edits included), for the picture or the preview. */
 const svgText = ref('')
-let svgTimer: ReturnType<typeof setTimeout> | undefined
-function readSvg() {
-  clearTimeout(svgTimer)
-  if (kind.value !== 'svg') return
+const mdText = ref('')
+let textTimer: ReturnType<typeof setTimeout> | undefined
+function readText() {
+  clearTimeout(textTimer)
+  const svg = kind.value === 'svg'
+  if (!svg && !markdown.value) return
   const entry = editorModel(props.tabId)
-  svgText.value = entry && !entry.model.isDisposed() ? entry.model.getValue() : file.value?.disk ?? ''
+  const text = entry && !entry.model.isDisposed() ? entry.model.getValue() : file.value?.disk ?? ''
+  if (svg) svgText.value = text
+  else mdText.value = text
 }
-watch(() => [props.tabId, file.value?.version, file.value?.view] as const, readSvg, { immediate: true })
-onBeforeUnmount(() => clearTimeout(svgTimer))
+watch(() => [props.tabId, file.value?.version, file.value?.view, markdown.value] as const, readText, { immediate: true })
+onBeforeUnmount(() => clearTimeout(textTimer))
 
 /** What the image viewer shows, if anything. */
 const picture = computed(() => {
@@ -157,11 +173,11 @@ function show() {
   applyLanguage(model)
   if (switched && doc!.entry.viewState) editor.restoreViewState(doc!.entry.viewState)
   syncDirty()
-  readSvg()
+  readText()
   void loadBase()
   revealAsked()
   // A hidden editor must not take the keyboard: typing would change a file nobody is looking at.
-  if (switched && props.active && !svgPreview.value && !files.deleting.length && !typingElsewhere()) editor.focus()
+  if (switched && props.active && !hidesEditor.value && !files.deleting.length && !typingElsewhere()) editor.focus()
 }
 
 /** A line someone asked to see (`files.revealLine`, a plugin's `openFile`): scroll there and put the cursor on it. */
@@ -222,8 +238,9 @@ async function setUp() {
     monaco.editor.remeasureFonts()
     contentSub = editor.onDidChangeModelContent(() => {
       syncDirty()
-      if (kind.value === 'svg') { clearTimeout(svgTimer); svgTimer = setTimeout(readSvg, 120) }
+      if (kind.value === 'svg' || markdown.value) { clearTimeout(textTimer); textTimer = setTimeout(readText, 120) }
     })
+    editor.onDidScrollChange((e) => { if (e.scrollTopChanged) editorScrolled() })
     editor.onDidFocusEditorText(() => threads.focusPane(props.paneId))
     // A new code font (Settings > Appearance) reaches the open editor too.
     fontObserver = new MutationObserver(async () => {
@@ -257,7 +274,7 @@ watch(() => [props.tabId, editable.value, file.value?.version, modelDue.value] a
 })
 
 // Not for a pane that comes forward because a file was deleted: the next Delete would edit this one.
-watch(() => props.active, (active) => { if (active && editor && shownTab && !svgPreview.value && !files.deleting.length) editor.focus() })
+watch(() => props.active, (active) => { if (active && editor && shownTab && !hidesEditor.value && !files.deleting.length) editor.focus() })
 
 /* ---------- change markers ---------- */
 
@@ -287,6 +304,100 @@ watch(head, () => void loadBase())
 function setView(view: 'preview' | 'code') {
   files.setView(props.tabId, view)
   if (view === 'code') nextTick(() => editor?.focus())
+}
+
+/* ---------- the Markdown preview ---------- */
+
+const mdViews: readonly MarkdownView[] = ['code', 'split', 'preview']
+
+function setMdView(view: MarkdownView) {
+  files.setMarkdownView(props.tabId, view)
+  if (view !== 'preview') nextTick(() => editor?.focus())
+}
+
+const preview = ref<InstanceType<typeof FilesMarkdownPreview> | null>(null)
+/** The editor's share of the pane beside the preview. */
+const mdSplit = ref(0.5)
+const body = ref<HTMLElement | null>(null)
+let dragging = false
+/* A browser's page would swallow the pointer once it crosses it: the browsers hide during the drag. */
+let releaseDrag = () => {}
+function onDividerDown(e: PointerEvent) {
+  dragging = true
+  releaseDrag = holdOverlay()
+  ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
+}
+function onDividerMove(e: PointerEvent) {
+  if (!dragging || !body.value) return
+  const r = body.value.getBoundingClientRect()
+  mdSplit.value = Math.min(0.8, Math.max(0.2, (e.clientX - r.left) / r.width))
+}
+function onDividerUp() {
+  if (!dragging) return
+  dragging = false
+  releaseDrag()
+}
+function onDividerKey(e: KeyboardEvent) {
+  const step = e.key === 'ArrowLeft' ? -0.05 : e.key === 'ArrowRight' ? 0.05 : 0
+  if (!step) return
+  e.preventDefault()
+  mdSplit.value = Math.min(0.8, Math.max(0.2, mdSplit.value + step))
+}
+onBeforeUnmount(onDividerUp)
+
+/** The source line at the top of the editor (fractional), and whether it is scrolled to its end. */
+function editorPlace(): { line: number; end: boolean } | null {
+  const model = editor?.getModel()
+  if (!editor || !model) return null
+  const top = editor.getScrollTop()
+  const end = top > 0 && top >= editor.getScrollHeight() - editor.getLayoutInfo().height - 1
+  const line = editor.getVisibleRanges()[0]?.startLineNumber ?? 1
+  const at = editor.getTopForLineNumber(line)
+  const next = line < model.getLineCount() ? editor.getTopForLineNumber(line + 1) : at + 19
+  return { line: line + Math.max(0, Math.min(1, (top - at) / Math.max(1, next - at))), end }
+}
+
+/** The top the editor was last scrolled to by the preview: its own scroll event is not the user's. */
+let editorDriven: number | null = null
+
+function editorScrolled() {
+  if (!editor) return
+  if (editorDriven !== null && Math.abs(editor.getScrollTop() - editorDriven) < 2) { editorDriven = null; return }
+  editorDriven = null
+  syncPreview()
+}
+
+/** Bring the preview to the editor's place (the editor leads). */
+function syncPreview() {
+  if (mdView.value !== 'split') return
+  const at = editorPlace()
+  if (at) preview.value?.scrollToLine(at.line, at.end)
+}
+
+/** The user scrolled the preview: the editor follows. */
+function previewScrolled(line: number, end: boolean) {
+  const model = editor?.getModel()
+  if (mdView.value !== 'split' || !editor || !model || !monaco) return
+  const max = editor.getScrollHeight() - editor.getLayoutInfo().height
+  let top = max
+  if (!end) {
+    const count = model.getLineCount()
+    const l = Math.max(1, Math.min(count, Math.floor(line)))
+    const at = editor.getTopForLineNumber(l)
+    const next = l < count ? editor.getTopForLineNumber(l + 1) : at
+    top = at + (line - l) * (next - at)
+  }
+  top = Math.round(Math.max(0, Math.min(max, top)))
+  if (Math.abs(editor.getScrollTop() - top) < 1) return
+  editorDriven = top
+  editor.setScrollTop(top, monaco.editor.ScrollType.Immediate)
+}
+
+/** Double-clicked in the preview: the editor shows that line, beside it. */
+function revealFromPreview(line: number) {
+  if (mdView.value === 'preview') files.setMarkdownView(props.tabId, 'split')
+  files.revealLine(props.tabId, line)
+  nextTick(() => editor?.focus())
 }
 
 onBeforeUnmount(() => {
@@ -426,6 +537,21 @@ function answerConsent(on: boolean) {
           <Code />{{ t('files.editor.code') }}
         </button>
       </div>
+      <div v-if="markdown" class="fe__view is-icons" role="radiogroup" :aria-label="t('files.editor.markdownAs')">
+        <button
+          v-for="v in mdViews"
+          :key="v"
+          type="button"
+          role="radio"
+          :aria-checked="mdView === v"
+          :aria-label="t(`files.editor.markdown.${v}`)"
+          :title="v === 'split' ? ws.withKey(t('files.editor.markdown.split'), 'markdown-preview') : t(`files.editor.markdown.${v}`)"
+          :class="{ 'is-on': mdView === v }"
+          @click="setMdView(v)"
+        >
+          <Code v-if="v === 'code'" /><Columns2 v-else-if="v === 'split'" /><Eye v-else />
+        </button>
+      </div>
       <UiButton v-if="kind !== 'raster' && !ws.editorAutoSave" size="sm" :disabled="!f?.dirty || f?.saving" :title="ws.withKey(t('common.actions.save'), 'save-file')" @click="save"><Save />{{ t('common.actions.save') }}</UiButton>
       <UiIconButton size="sm" :label="t('files.editor.showInFiles')" @click="revealInTree"><FolderTree /></UiIconButton>
       <UiIconButton v-if="split" size="sm" :label="t('files.editor.closePane')" @click.stop="threads.closePane(paneId)"><X /></UiIconButton>
@@ -459,8 +585,37 @@ function answerConsent(on: boolean) {
       <UiButton size="sm" variant="ghost" :title="t('files.consent.offTitle')" @click="answerConsent(false)">{{ consent.scope === 'folder' ? t('files.consent.offFolder') : t('files.consent.offProject') }}</UiButton>
     </div>
 
-    <div class="fe__body">
-      <div v-show="editable && !failed && !svgPreview" ref="host" class="fe__editor" :data-motion-full="motion ? '' : null" />
+    <div ref="body" class="fe__body" :class="{ 'is-md-split': markdown && !failed && mdView === 'split' }" :style="{ '--md-split': `${mdSplit * 100}%` }">
+      <div v-show="editable && !failed && !hidesEditor" ref="host" class="fe__editor" :data-motion-full="motion ? '' : null" />
+      <template v-if="markdown && !failed && mdView !== 'code' && tab">
+        <div
+          v-if="mdView === 'split'"
+          class="fe__divider"
+          role="separator"
+          aria-orientation="vertical"
+          tabindex="0"
+          :aria-label="t('files.editor.markdown.resize')"
+          :aria-valuenow="Math.round(mdSplit * 100)"
+          aria-valuemin="20"
+          aria-valuemax="80"
+          @pointerdown="onDividerDown"
+          @pointermove="onDividerMove"
+          @pointerup="onDividerUp"
+          @pointercancel="onDividerUp"
+          @keydown="onDividerKey"
+        />
+        <div class="fe__preview">
+          <FilesMarkdownPreview
+            ref="preview"
+            :text="mdText"
+            :project-path="tab.projectPath"
+            :file="tab.file"
+            @scrolled="previewScrolled"
+            @rendered="syncPreview"
+            @reveal="revealFromPreview"
+          />
+        </div>
+      </template>
       <FilesImageView
         v-if="picture && tab"
         :src="picture.src"
@@ -563,6 +718,9 @@ function answerConsent(on: boolean) {
 .fe__view button svg { width: 13px; height: 13px; stroke-width: 1.85; }
 .fe__view button:hover { color: var(--fg-muted); }
 .fe__view button.is-on { background: var(--bg-active); color: var(--fg); }
+.fe__view button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
+/* Markdown's three layouts: icons alone, named on hover, as JetBrains shows them. */
+.fe__view.is-icons button { width: 26px; padding: 0; justify-content: center; }
 .fe.is-split .fe__dir { display: none; }
 
 .fe__bar {
@@ -595,6 +753,34 @@ function answerConsent(on: boolean) {
 
 .fe__body { position: relative; flex: 1; min-height: 0; }
 .fe__editor { position: absolute; inset: 0; }
+
+/* Markdown: the preview alone fills the body; beside the editor it takes the right part, past a divider. */
+.fe__preview { position: absolute; inset: 0; }
+.fe__body.is-md-split .fe__editor { right: calc(100% - var(--md-split)); }
+.fe__body.is-md-split .fe__preview { left: var(--md-split); border-left: 1px solid var(--line-soft); }
+.fe__divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--md-split) - 3px);
+  z-index: 2;
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+.fe__divider::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 1px;
+  background: transparent;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+.fe__divider:hover::after, .fe__divider:active::after { background: var(--line-strong); }
+.fe__divider:focus-visible::after { left: 2px; width: 3px; background: var(--focus-ring); }
 
 .fe__skeleton { display: grid; gap: 9px; padding: 16px 0 0 64px; }
 .fe__skeleton span { height: 10px; border-radius: var(--radius-xs); background: var(--bg-hover); }

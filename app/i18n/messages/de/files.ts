@@ -64,6 +64,13 @@ export const files: Messages['files'] = {
     svgAs: 'SVG anzeigen als',
     preview: 'Vorschau',
     code: 'Code',
+    markdownAs: 'Markdown anzeigen als',
+    markdown: {
+      code: 'Nur Editor',
+      split: 'Editor und Vorschau',
+      preview: 'Nur Vorschau',
+      resize: 'Editor und Vorschau in der Breite ändern',
+    },
     showInFiles: 'In Dateien anzeigen',
     closePane: 'Bereich schließen',
     unsavedIn: 'Nicht gespeicherte Änderungen in {name}',
@@ -84,6 +91,13 @@ export const files: Messages['files'] = {
     bytes: '{n} Byte | {n} Byte',
     tryingAgain: '{kept} Erneuter Versuch: {error}',
     otherText: 'Die Datei enthält jetzt anderen Text. Versuche es erneut, um ihn zu überschreiben.',
+  },
+  markdown: {
+    label: 'Vorschau von {name}',
+    failed: 'Die Vorschau konnte nicht gezeichnet werden: {error}',
+    picture: 'Bild',
+    pictureMissing: 'Bild nicht im Projekt gefunden: {name}',
+    webPicture: 'Bilder aus dem Web werden nicht geladen: {url}',
   },
   consent: {
     label: 'Sprachserver in {name} verwenden',

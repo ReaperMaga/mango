@@ -18,6 +18,7 @@ Mango is built to be driven from the keyboard. On macOS, <kbd>⌘</kbd> replaces
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>B</kbd> | New browser tab |
 | <kbd>Ctrl</kbd> <kbd>F</kbd> | Find in the chat |
 | <kbd>Ctrl</kbd> <kbd>S</kbd> | Save the file in the active tab |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>V</kbd> | Show or hide the Markdown preview beside the editor (in a Markdown file; elsewhere it pastes as usual) |
 | <kbd>Ctrl</kbd> <kbd>B</kbd> | Show or hide the sidebar |
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>B</kbd> | Show or hide the tool window |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>E</kbd> | Show or hide the Files tool window |
