@@ -2,6 +2,18 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.15.0
+
+### New
+
+- Add single machines without Incus, set up with the same components, and move the Lore server setup into them.
+- The Git hosting section of Settings is now called just Git.
+- Preview Markdown files beside the editor, as in JetBrains IDEs.
+
+### Fixes
+
+- Live dictation no longer invents words.
+
 ## 0.14.0
 
 ### New
