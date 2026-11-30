@@ -4,7 +4,7 @@ export const links: Messages['links'] = {
   openOn: 'Открыть на {site}',
   reading: 'Чтение с {forge}',
   couldNotRefresh: 'Не удалось обновить: {error}',
-  hostingSettings: 'Открыть настройки Git-хостинга',
+  hostingSettings: 'Открыть настройки Git',
   noun: {
     pullRequest: 'Pull request',
     mergeRequest: 'Merge request',

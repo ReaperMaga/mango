@@ -21,7 +21,7 @@ export const settings: Messages['settings'] = {
     voice: 'Spracheingabe',
     shortcuts: 'Tastenkürzel',
     environments: 'Umgebungen',
-    hosting: 'Git-Hosting',
+    hosting: 'Git',
     lore: 'Lore',
     terminal: 'Terminal',
     mcp: 'MCP-Server',

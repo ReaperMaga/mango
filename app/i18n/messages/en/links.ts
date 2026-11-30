@@ -2,7 +2,7 @@ export const links = {
   openOn: 'Open on {site}',
   reading: 'Reading from {forge}',
   couldNotRefresh: 'Could not refresh: {error}',
-  hostingSettings: 'Open Git hosting settings',
+  hostingSettings: 'Open Git settings',
   noun: {
     pullRequest: 'Pull request',
     mergeRequest: 'Merge request',

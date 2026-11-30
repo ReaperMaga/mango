@@ -113,7 +113,7 @@ src-tauri/src/
                      from its git remotes (`project_forge`, nested groups), running `glab`. The `gh_*` commands dispatch here by forge
   gitlab_items.rs    merge requests (as `kind: 'pr'`), issues, merging, MR create and CI job logs through `glab` (GraphQL + REST)
   gitlab_releases.rs GitLab releases and pipelines (as runs): retry, run again, cancel
-  hosting.rs         Settings > Git hosting: `gh` / `glab` sign-in status, sign in (in a PTY, host validated) and sign out
+  hosting.rs         Settings > Git: `gh` / `glab` sign-in status, sign in (in a PTY, host validated) and sign out
   browser.rs         browser tabs: native child webviews over the main window (`browser_*`), http(s) only
   browser_mcp.rs     the browser tools agents get: an MCP server on 127.0.0.1, one secret URL per chat
   mcp.rs             the user's own MCP servers (`mcp_servers`, `mcp_servers_save`): mcp-servers.json, owner-only, checked on save

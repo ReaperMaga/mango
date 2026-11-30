@@ -11,7 +11,7 @@ import LoginTerminal from './LoginTerminal.vue'
 /**
  * Settings > Lore: the Lore CLI on this computer (installed with Epic's own installer, in a terminal here)
  * and the Lore servers Mango offers for new projects, each checked from this computer and signed in to
- * through the CLI. Its own section rather than part of Git hosting: Lore is a version control of its own,
+ * through the CLI. Its own section rather than part of Settings > Git: Lore is a version control of its own,
  * with its own CLI, servers and sign-in, not a forge for git repositories.
  *
  * Environments run `lore` inside themselves, with their own sign-in: this section manages this computer's.

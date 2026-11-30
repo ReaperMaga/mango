@@ -21,7 +21,7 @@ export const settings: Messages['settings'] = {
     voice: 'Голосовой ввод',
     shortcuts: 'Горячие клавиши',
     environments: 'Окружения',
-    hosting: 'Git-хостинг',
+    hosting: 'Git',
     lore: 'Lore',
     terminal: 'Терминал',
     mcp: 'MCP-серверы',

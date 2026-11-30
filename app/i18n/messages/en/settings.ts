@@ -19,7 +19,7 @@ export const settings = {
     voice: 'Voice',
     shortcuts: 'Shortcuts',
     environments: 'Environments',
-    hosting: 'Git hosting',
+    hosting: 'Git',
     lore: 'Lore',
     terminal: 'Terminal',
     mcp: 'MCP servers',

@@ -8,7 +8,7 @@ import { normalizeHost } from '~/utils/gitHosts'
 import LoginTerminal from './LoginTerminal.vue'
 
 /**
- * One forge CLI in Settings > Git hosting (`gh` or `glab`): installed or not, the hosts it is signed in
+ * One forge CLI in Settings > Git (`gh` or `glab`): installed or not, the hosts it is signed in
  * to, and the actions that change that. Installing and signing in run the tool's own installer and
  * sign-in in a terminal inside the row, as Settings > Agents does.
  */

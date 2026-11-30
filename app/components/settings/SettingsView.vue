@@ -309,7 +309,7 @@ onBeforeUnmount(() => {
               <Transition name="page">
                 <SettingsAgents v-show="section === 'agents'" :active="open && section === 'agents'" />
               </Transition>
-              <!-- Git hosting too: an install or a sign-in running there survives a look elsewhere. -->
+              <!-- Git too: an install or a sign-in running there survives a look elsewhere. -->
               <Transition name="page">
                 <SettingsHosting v-show="section === 'hosting'" :active="open && section === 'hosting'" />
               </Transition>

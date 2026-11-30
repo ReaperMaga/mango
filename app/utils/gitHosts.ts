@@ -1,7 +1,7 @@
 import { t } from '../i18n/index.ts'
 
 /**
- * Server names for Settings > Git hosting: what a person types for a GitHub Enterprise or self-managed
+ * Server names for Settings > Git: what a person types for a GitHub Enterprise or self-managed
  * GitLab server, cleaned up the way the backend stores it (`normalize_host` in src-tauri/src/gitlab.rs;
  * keep them in step). Plain Node testable.
  */

@@ -24,7 +24,7 @@ import SettingsSection from './SettingsSection.vue'
 import SettingsHostingRow from './SettingsHostingRow.vue'
 
 /**
- * Settings > Git hosting: the GitHub CLI and the GitLab CLI, which Mango reads pull requests, merge
+ * Settings > Git: the GitHub CLI and the GitLab CLI, which Mango reads pull requests, merge
  * requests, issues, checks, pipelines and releases through, and the self-managed GitLab servers whose
  * projects it treats as GitLab ones.
  */

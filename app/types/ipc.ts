@@ -119,7 +119,7 @@ export interface SetupTool {
   helpUrl: string
 }
 
-/* ---------- git hosting: the GitHub CLI and the GitLab CLI (Settings > Git hosting) ---------- */
+/* ---------- git hosting: the GitHub CLI and the GitLab CLI (Settings > Git) ---------- */
 
 export type HostingToolId = 'gh' | 'glab'
 

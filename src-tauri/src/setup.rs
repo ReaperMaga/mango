@@ -103,7 +103,7 @@ fn plan_for(tool: &str, os: Os, has: &dyn Fn(&str) -> bool) -> Option<Plan> {
             Plan::script(&["sh", "-c"], "curl -fsSL https://chatgpt.com/codex/install.sh | sh", "OpenAI's installer", CODEX_ENV)
         }),
 
-        // The forge CLIs (Settings > Git hosting). Linux has no one package source for them that Mango
+        // The forge CLIs (Settings > Git). Linux has no one package source for them that Mango
         // can run without adding repositories, so there it is Homebrew or the vendor's page.
         ("gh", Os::Windows) => has("winget")
             .then(|| Plan::direct(&["winget", "install", "--id", "GitHub.cli", "-e", "--source", "winget"], "WinGet")),
@@ -142,7 +142,7 @@ const TOOLS: [(&str, &str, &str, &str); 4] = [
     ("lore", "Lore", "lore", crate::lore_servers::HELP_URL),
 ];
 
-/// The forge CLIs Settings > Git hosting offers (not the setup dialog): same shape as `TOOLS`.
+/// The forge CLIs Settings > Git offers (not the setup dialog): same shape as `TOOLS`.
 pub(crate) const HOSTING_TOOLS: [(&str, &str, &str, &str); 2] = [
     ("gh", "GitHub CLI", "gh", "https://cli.github.com"),
     ("glab", "GitLab CLI", "glab", "https://gitlab.com/gitlab-org/cli#installation"),
