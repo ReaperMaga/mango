@@ -64,6 +64,13 @@ export const files: Messages['files'] = {
     svgAs: 'Показывать SVG как',
     preview: 'Просмотр',
     code: 'Код',
+    markdownAs: 'Показывать Markdown как',
+    markdown: {
+      code: 'Только редактор',
+      split: 'Редактор и просмотр',
+      preview: 'Только просмотр',
+      resize: 'Изменить ширину редактора и просмотра',
+    },
     showInFiles: 'Показать в «Файлах»',
     closePane: 'Закрыть область',
     unsavedIn: 'Несохранённые изменения в {name}',
@@ -84,6 +91,13 @@ export const files: Messages['files'] = {
     bytes: '{n} байт | {n} байта | {n} байт',
     tryingAgain: '{kept} Повторная попытка: {error}',
     otherText: 'в файле теперь другой текст. Повторите попытку, чтобы его перезаписать.',
+  },
+  markdown: {
+    label: 'Просмотр {name}',
+    failed: 'Не удалось показать просмотр: {error}',
+    picture: 'Изображение',
+    pictureMissing: 'Изображение не найдено в проекте: {name}',
+    webPicture: 'Изображения из интернета не загружаются: {url}',
   },
   consent: {
     label: 'Использовать языковые серверы в {name}',

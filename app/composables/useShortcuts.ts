@@ -4,6 +4,7 @@ import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 import { useFiles } from '~/stores/files'
 import { isFileTab } from '~/utils/fileTabs'
+import { isMarkdownFile } from '~/utils/markdownPreview'
 import { useBrowser } from '~/stores/browser'
 import { useGitLog } from '~/stores/gitLog'
 import { useRunConfigs } from '~/stores/run'
@@ -62,6 +63,13 @@ export function useShortcuts() {
   /** A chat window holds its one chat: new chats are made in a project's window. */
   const inChatWindow = () => useWindows().spec.kind === 'chat'
 
+  /** The active pane's tab, when it is a Markdown file shown as text. */
+  const markdownTab = () => {
+    const id = threads.activePane.threadId
+    const f = isFileTab(id) ? useFiles().file(id) : null
+    return f && isMarkdownFile(f.file) && f.disk !== null && !f.binary ? id : null
+  }
+
   /** What each action does; `scope` (in utils/shortcuts) decides where it may run. */
   const actions: Record<string, () => void> = {
     palette: () => { ws.paletteOpen = !ws.paletteOpen },
@@ -107,6 +115,11 @@ export function useShortcuts() {
       // The merge editor saves its Result, which is the file's own open copy.
       const target = isFileTab(id) ? id : mergeResultTab(id)
       if (target && useFiles().file(target)) void useFiles().save(target)
+    },
+    'markdown-preview': () => {
+      const id = markdownTab()
+      const f = id ? useFiles().file(id) : null
+      if (id && f) useFiles().setMarkdownView(id, (f.markdown ?? 'code') === 'code' ? 'split' : 'code')
     },
     'find-chat': () => { findRequest.value++ },
     'new-terminal': () => ws.newTerminal(),
@@ -154,6 +167,8 @@ export function useShortcuts() {
     if (id) {
       // Close tab only claims the key when there is a tab to close.
       if (id === 'close-tab' && !threads.activePane.threadId) return
+      // The Markdown preview only claims the key in front of a Markdown file.
+      if (id === 'markdown-preview' && !markdownTab()) return
       // Find in chat only claims the key in front of a chat: an editor, or a view with a search of its own, keeps its find.
       if (id === 'find-chat' && (!threads.byId(threads.activePane.threadId) || (e.target as HTMLElement | null)?.closest?.('[data-own-find]'))) return
       e.preventDefault()

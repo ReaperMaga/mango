@@ -427,6 +427,7 @@ export const shell: Messages['shell'] = {
       'new-terminal': 'Neues Terminal',
       'new-browser': 'Neuer Browser-Tab',
       'save-file': 'Datei speichern',
+      'markdown-preview': 'Markdown-Vorschau neben dem Editor',
     },
   },
   notify: {

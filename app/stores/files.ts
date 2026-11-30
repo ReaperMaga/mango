@@ -11,6 +11,7 @@ import { useLanguageServers } from '~/lsp/store'
 import { fileTabId, isFileTab, parseFileTab } from '~/utils/fileTabs'
 import { NOT_SAVED, disposeEditorModel, editorModel, moveEditorModel } from '~/utils/editorModels'
 import { imageKind, imageMime } from '~/utils/imageFiles'
+import type { MarkdownView } from '~/utils/markdownPreview'
 import { isWithin, movedPath, nameOf, parentOf, pathIn } from '~/utils/fileOps'
 import { requiredSuffixes } from '~/plugin-host/fileHooks'
 import { sameEntries } from '~/utils/filesSync'
@@ -87,6 +88,8 @@ export interface OpenFile {
   image: string | null
   /** An SVG shows as a picture or as its source. */
   view: 'preview' | 'code'
+  /** A Markdown file shows its editor, the editor with the preview beside it, or the preview alone; the editor alone when unset. */
+  markdown?: MarkdownView
 }
 
 const reason = (e: unknown) => (typeof e === 'string' ? e : e instanceof Error ? e.message : String(e)).trim() || t('files.op.wentWrong')
@@ -1001,6 +1004,12 @@ export const useFiles = defineStore('files', {
     setView(tabId: string, view: 'preview' | 'code') {
       const f = this.open[tabId]
       if (f) f.view = view
+    },
+
+    /** Show a Markdown file in its editor, with the preview beside it, or as the preview alone. */
+    setMarkdownView(tabId: string, view: MarkdownView) {
+      const f = this.open[tabId]
+      if (f) f.markdown = view
     },
 
     /** The pane's "save before closing?" bar. */

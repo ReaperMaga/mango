@@ -62,6 +62,13 @@ export const files = {
     svgAs: 'Show the SVG as',
     preview: 'Preview',
     code: 'Code',
+    markdownAs: 'Show the Markdown as',
+    markdown: {
+      code: 'Editor only',
+      split: 'Editor and preview',
+      preview: 'Preview only',
+      resize: 'Resize the editor and the preview',
+    },
     showInFiles: 'Show in Files',
     closePane: 'Close pane',
     unsavedIn: 'Unsaved changes in {name}',
@@ -82,6 +89,13 @@ export const files = {
     bytes: '{n} bytes | {n} bytes',
     tryingAgain: '{kept} Trying again: {error}',
     otherText: 'the file holds other text now. Try again to write over it.',
+  },
+  markdown: {
+    label: 'Preview of {name}',
+    failed: 'The preview could not be drawn: {error}',
+    picture: 'Picture',
+    pictureMissing: 'Picture not found in the project: {name}',
+    webPicture: 'Pictures from the web are not loaded: {url}',
   },
   consent: {
     label: 'Use language servers in {name}',
