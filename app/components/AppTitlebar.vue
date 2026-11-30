@@ -310,6 +310,8 @@ const branchTitle = computed(() => {
       >
         <Undo2 aria-hidden="true" /><span class="tb__return-label">{{ t('shell.windows.return') }}</span>
       </button>
+      <!-- The project's run configurations, like an IDE's: picker, Run, Run proxied (remote), Stop. -->
+      <RunWidget v-if="!chatWindow && ws.hasProject" class="tb__grp" />
       <PluginStatusItems location="titlebar" class="tb__grp" />
       <div class="tb__grp"><UpdateIndicator /></div>
       <div class="tb__grp"><AppActivity /></div>

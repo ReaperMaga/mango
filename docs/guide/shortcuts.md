@@ -11,6 +11,8 @@ Mango is built to be driven from the keyboard. On macOS, <kbd>⌘</kbd> replaces
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd> | New chat in its own git worktree (Unity VCS: its own workspace) |
 | <kbd>Ctrl</kbd> <kbd>O</kbd> | Open folder |
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>N</kbd> | New window |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>F10</kbd> | Run the configuration chosen in the titlebar (again, when it runs already) |
+| <kbd>Ctrl</kbd> <kbd>F2</kbd> | Stop the run in view (or the chosen configuration's); a second press ends it at once |
 | <kbd>Ctrl</kbd> <kbd>J</kbd> or <kbd>Ctrl</kbd> <kbd>`</kbd> | Show or hide the terminal |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>T</kbd> | New terminal |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>B</kbd> | New browser tab |

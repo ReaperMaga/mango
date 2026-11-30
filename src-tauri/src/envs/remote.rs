@@ -558,10 +558,13 @@ pub(crate) struct Tunnel {
 
 /// Which pages may use a tunnel: only its own (the desktop), or any page served from this
 /// computer's loopback (the browser's tunnels to dev servers, which call each other across ports).
+/// `Raw` checks nothing: a port the user forwarded (run configurations), like `ssh -L`, carrying
+/// any protocol. Nothing is read before the far end is dialled, and nothing is answered in its place.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Origins {
     Own,
     Loopback,
+    Raw,
 }
 
 impl Tunnel {
@@ -586,6 +589,18 @@ impl Tunnel {
 
     pub(crate) fn alive(&self) -> bool {
         !self.shared.stop.load(Ordering::SeqCst) && self.shared.serving.load(Ordering::SeqCst)
+    }
+
+    /// After [`Tunnel::stop`]: wait up to `limit` until the port is closed. True when it is.
+    pub(crate) fn wait_stopped(&self, limit: Duration) -> bool {
+        let until = std::time::Instant::now() + limit;
+        while self.shared.serving.load(Ordering::SeqCst) {
+            if std::time::Instant::now() >= until {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        true
     }
 
     /// Stop listening and end every open connection (and its ssh).
@@ -688,23 +703,32 @@ fn loopback_origin(origin: &str) -> bool {
 
 fn handle(mut client: TcpStream, shared: &Shared, dialer: &Dialer, port: u16, origins: Origins) {
     let _ = client.set_nodelay(true);
-    let _ = client.set_read_timeout(Some(Duration::from_secs(15)));
-    let Ok((head, end)) = read_head(&mut client) else { return };
-    if let Err(why) = check_request(&head[..end], port, origins) {
-        let body = format!("Mango refused this request ({why}).\n");
-        let _ = client.write_all(
-            format!("HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
-                .as_bytes(),
-        );
-        return;
-    }
-    let _ = client.set_read_timeout(None);
+    // A raw forward reads nothing first: in some protocols the server speaks first.
+    let head = if origins == Origins::Raw {
+        Vec::new()
+    } else {
+        let _ = client.set_read_timeout(Some(Duration::from_secs(15)));
+        let Ok((head, end)) = read_head(&mut client) else { return };
+        if let Err(why) = check_request(&head[..end], port, origins) {
+            let body = format!("Mango refused this request ({why}).\n");
+            let _ = client.write_all(
+                format!("HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+                    .as_bytes(),
+            );
+            return;
+        }
+        let _ = client.set_read_timeout(None);
+        head
+    };
     let up = match dialer() {
         Ok(up) => up,
         Err(e) => {
-            let _ = client.write_all(
-                format!("HTTP/1.1 502 Bad Gateway\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{e}", e.len()).as_bytes(),
-            );
+            // A raw forward just closes: an HTTP answer would be garbage in any other protocol.
+            if origins != Origins::Raw {
+                let _ = client.write_all(
+                    format!("HTTP/1.1 502 Bad Gateway\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{e}", e.len()).as_bytes(),
+                );
+            }
             return;
         }
     };
@@ -737,7 +761,7 @@ fn handle(mut client: TcpStream, shared: &Shared, dialer: &Dialer, port: u16, or
         })
     });
 
-    // Browser -> instance: the head we already read, then the rest.
+    // Browser -> instance: the head we already read (none for a raw forward), then the rest.
     if up_w.write_all(&head).and_then(|_| up_w.flush()).is_ok() {
         let _ = io::copy(&mut client, &mut up_w);
     }
@@ -1369,5 +1393,43 @@ mod tests {
         // `serving` turns false only after the listener is dropped, so the port is closed. Probing it
         // would be flaky: other tests running at the same time may already have bound the freed port.
         assert!(t.shared.conns.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn raw_tunnel_carries_any_bytes() {
+        let dials = Arc::new(AtomicU64::new(0));
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let t = Tunnel::serve_on(listener, echo_dialer(dials.clone()), Origins::Raw).unwrap();
+
+        // Not HTTP at all (a TLS hello, a database handshake): passed through untouched.
+        let mut c = connect(t.port);
+        let bytes = b"\x16\x03\x01garbage without any line ends";
+        c.write_all(bytes).unwrap();
+        c.shutdown(Shutdown::Write).unwrap();
+        let mut got = Vec::new();
+        c.read_to_end(&mut got).unwrap();
+        assert_eq!(got, bytes);
+        assert_eq!(dials.load(Ordering::SeqCst), 1);
+
+        // A foreign page's request is not refused either: a forward is the user's own `ssh -L`.
+        let mut c = connect(t.port);
+        let req = b"GET / HTTP/1.1\r\nHost: evil.example\r\nOrigin: https://evil.example\r\n\r\n";
+        c.write_all(req).unwrap();
+        c.shutdown(Shutdown::Write).unwrap();
+        let mut got = Vec::new();
+        c.read_to_end(&mut got).unwrap();
+        assert_eq!(got, req);
+
+        // The far end is dialled before the client says anything (servers that speak first).
+        let _quiet = connect(t.port);
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while dials.load(Ordering::SeqCst) < 3 {
+            assert!(std::time::Instant::now() < deadline, "a silent client was not connected through");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        t.stop();
+        assert!(t.wait_stopped(Duration::from_secs(10)));
+        assert!(!t.alive());
     }
 }

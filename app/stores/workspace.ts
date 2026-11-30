@@ -2,7 +2,7 @@ import { t } from '~/i18n'
 import { localePrefOf, type LocalePref } from '~/i18n/locales'
 import { defineStore } from 'pinia'
 import { toRaw } from 'vue'
-import type { AgentInfo, EnvRemote, ProjectInfo, TerminalProfile } from '~/types/ipc'
+import type { AgentInfo, EnvRemote, ProjectInfo, RunEnvVar, TerminalProfile } from '~/types/ipc'
 import type { PermissionMode } from '~/agents/types'
 import type { AgentId } from '~/types/chat'
 import { call } from '~/composables/useBackend'
@@ -55,6 +55,26 @@ export interface TerminalTab {
   shell: string | null
   /** Shown as a tab in the main area (see utils/terminalTabs.ts) instead of in the docked panel. */
   inEditor?: boolean
+  /** Set when the tab runs a run configuration (stores/run.ts) instead of a shell. */
+  run?: TerminalRun
+}
+
+/** What a run configuration's tab runs: a copy taken when it started, so editing the configuration meanwhile changes nothing. */
+export interface TerminalRun {
+  /** The project it belongs to (the tab's `cwd` is the configuration's folder in it). */
+  projectPath: string
+  configId: string
+  name: string
+  command: string
+  env: RunEnvVar[]
+  /** Started with its ports forwarded to this computer (a remote project only). */
+  proxied: boolean
+  ports: number[]
+  autoPorts: boolean
+  /** Bumped to run it again in the same tab (TerminalView watches it). */
+  restart: number
+  /** Stop was asked: Ctrl+C went in, and it is ended outright if still running soon after. */
+  stopping?: boolean
 }
 
 /** Where a terminal moved into the main area shows: before a tab of the strip, in a pane, or in a new right pane. */
@@ -1102,7 +1122,7 @@ export const useWorkspace = defineStore('workspace', {
         // A remote project's terminal is a shell in its environment: show one (open it when there is none yet).
         const path = this.activeProjectPath
         if (isEnvPath(path)) {
-          const tab = this.panelTerminals.find(t => t.cwd === path && !t.exited)
+          const tab = this.panelTerminals.find(t => t.cwd === path && !t.exited && !t.run)
           if (tab) this.activeTerminalId = tab.id
           else this.newTerminal()
         } else if (this.panelTerminals.length === 0) this.newTerminal()
@@ -1229,9 +1249,20 @@ export const useWorkspace = defineStore('workspace', {
       this.terminalFontSize = Math.min(22, Math.max(9, Math.round(size * 2) / 2))
       this.persist()
     },
-    /** `profileId` picks a shell for this one terminal; omitted, the default shell is used. */
     /**
-     * Open a terminal tab. `cwd` defaults to the working copy in view (the active chat's worktree, else the
+     * Open a tab in the panel that runs a run configuration (stores/run.ts) in `cwd`, and show it. TerminalView
+     * starts it with `run_start` instead of a shell. Returns the tab id.
+     */
+    newRunTerminal(cwd: string, run: TerminalRun) {
+      const id = `term-${++tabSeq}`
+      this.terminalTabs.push({ id, title: run.name, cwd, ptyId: null, exited: false, profileId: null, shell: null, run })
+      this.activeTerminalId = id
+      this.panelPluginTab = null
+      this.terminalOpen = true
+      return id
+    },
+    /**
+     * Open a terminal tab. `profileId` picks a shell for this one terminal; omitted, the default shell is used. `cwd` defaults to the working copy in view (the active chat's worktree, else the
      * active project): for a remote project that is a shell in its
      * environment. Picking a local shell (`profileId`) always runs on this computer, in the home folder when the
      * project is remote.

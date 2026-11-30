@@ -11,6 +11,7 @@ import { parseEnvPath } from '~/utils/envPath'
 import { useBrowser } from '~/stores/browser'
 import { useThreads } from '~/stores/threads'
 import { useConnectivity } from '~/stores/connectivity'
+import { useRunConfigs } from '~/stores/run'
 
 /**
  * One xterm bound to one PTY. The panel keeps every view mounted (v-show)
@@ -49,6 +50,8 @@ let term: Terminal | null = null
 let fitAddon: FitAddon | null = null
 let disposed = false
 let spawning = false
+/** A run tab asked to start again while its process still ran: it starts once that one has ended. */
+let restartPending = false
 
 /*
  * A remote tab whose `ssh` ended with 255 lost its connection (a deliberate exit has the shell's
@@ -190,6 +193,19 @@ function handleExit(e: PtyExitEvent) {
   }
   if (e.id !== props.tab.ptyId || props.tab.exited) return
   props.tab.exited = true
+  if (props.tab.run) {
+    props.tab.run.stopping = false
+    if (restartPending) {
+      restartPending = false
+      term?.reset()
+      void spawn()
+      return
+    }
+    // A run is not a shell: it does not start again by itself when its connection comes back.
+    const what = e.code == null ? t('run.output.ended') : t('run.output.endedCode', { code: e.code })
+    term?.write(`\r\n\x1b[2m${what}\x1b[0m\r\n\x1b[?25l`)
+    return
+  }
   const env = parseEnvPath(props.tab.cwd)
   const lived = Date.now() - shellStartedAt
   // A quick 255 on a first start is a sign-in or address problem, which waiting would not fix.
@@ -222,9 +238,14 @@ async function spawn(auto = false) {
     const command = profile ? [profile.path, ...profile.args] : null
     // A remote project's terminal is a login shell inside its instance; the rest works the same (a pty id).
     const remote = parseEnvPath(props.tab.cwd)
-    const id = remote
-      ? await call('env_shell', { hostId: remote.hostId, instance: remote.instance, cwd: remote.dir, cols, rows })
-      : await call('pty_spawn', { cwd: props.tab.cwd, cols, rows, command })
+    const run = props.tab.run
+    // A run configuration: its command line comes first, the way an IDE's run console shows it.
+    if (run) term?.write(`\x1b[2m${run.command.replace(/\r?\n/g, '\r\n')}\x1b[0m\r\n`)
+    const id = run && props.tab.cwd
+      ? await call('run_start', { cwd: props.tab.cwd, command: run.command, env: run.env, cols, rows })
+      : remote
+        ? await call('env_shell', { hostId: remote.hostId, instance: remote.instance, cwd: remote.dir, cols, rows })
+        : await call('pty_spawn', { cwd: props.tab.cwd, cols, rows, command })
     if (disposed) {
       call('pty_kill', { id }).catch(() => {})
       return
@@ -232,6 +253,7 @@ async function spawn(auto = false) {
     props.tab.ptyId = id
     props.tab.exited = false
     shellStartedAt = Date.now()
+    if (run) useRunConfigs().started(props.tab.id)
     term?.write('\x1b[?25h')
     ptySize = { cols, rows }
     const parked = backlog
@@ -246,7 +268,7 @@ async function spawn(auto = false) {
     backlog = null
     props.tab.exited = true
     const msg = err instanceof Error ? err.message : String(err)
-    term?.write(`\x1b[31m${t('terminal.output.couldNotStart')}\x1b[0m ${msg}\r\n\x1b[2m${t('terminal.output.retry')}\x1b[0m\r\n\x1b[?25l`)
+    term?.write(`\x1b[31m${props.tab.run ? t('run.output.couldNotStart') : t('terminal.output.couldNotStart')}\x1b[0m ${msg}\r\n\x1b[2m${t('terminal.output.retry')}\x1b[0m\r\n\x1b[?25l`)
   } finally {
     backlog = null
     spawning = false
@@ -302,7 +324,10 @@ onMounted(async () => {
 
   term.onData((data) => {
     if (props.tab.exited) {
-      if (data === '\r' && !spawning) spawn()
+      if (data === '\r' && !spawning) {
+        if (props.tab.run) term?.reset()
+        void spawn()
+      }
       return
     }
     const id = props.tab.ptyId
@@ -332,6 +357,19 @@ onMounted(async () => {
 })
 
 watch(settling, (moving) => { if (!moving) scheduleFit() })
+
+/* A run tab asked to run again (the picker's Run, Rerun): the process still running ends first, then it starts afresh. */
+watch(() => props.tab.run?.restart, (now, before) => {
+  if (now === undefined || before === undefined || now === before || !term || spawning) return
+  const id = props.tab.ptyId
+  if (id && !props.tab.exited) {
+    restartPending = true
+    call('pty_kill', { id }).catch(() => {})
+    return
+  }
+  term.reset()
+  void spawn()
+})
 
 // The server this tab lost is back: a fresh shell, in the same tab.
 watch(() => (waitingFor.value ? conn.backAt[waitingFor.value] ?? 0 : 0), (at, before) => {

@@ -97,6 +97,7 @@ onBeforeUnmount(() => unlistenJoin?.())
     <ProjectOpenEnvFolderDialog />
     <SetupGettingStarted />
     <UsageDialog />
+    <RunConfigsDialog />
     <ConfirmDialog />
     <OpenWhereDialog />
     <SettingsView />

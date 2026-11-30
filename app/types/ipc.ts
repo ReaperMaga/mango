@@ -1074,6 +1074,32 @@ export interface AgentConnectionEvent { id: string; state: 'lost' | 'back'; host
 export interface PtyDataEvent { id: string; data: string }
 export interface PtyExitEvent { id: string; code: number | null }
 
+/* ---------- run configurations ---------- */
+
+/** A file that says how a project (or one of its sub-projects) runs, as `run_manifests` found it. */
+export interface RunManifest {
+  /** Relative to the project folder, '/'-separated: 'package.json', 'frontend/package.json', 'cmd/api/main.go'. */
+  path: string
+  /** Its text, or null when only its presence counts (lockfiles, 'src/main.rs', 'main.go') or it is too large to read. */
+  content: string | null
+}
+
+/** One of a run configuration's environment variables. */
+export interface RunEnvVar {
+  name: string
+  value: string
+}
+
+/** A port of a remote project's environment, reachable on this computer's loopback (`run_forward`). */
+export interface RunForward {
+  /** The env:// project it belongs to. */
+  project: string
+  /** The port inside the environment. */
+  port: number
+  /** The port on 127.0.0.1 here: the same number when it was free. */
+  local: number
+}
+
 /** A newer release found on GitHub (`update_check`). */
 export interface UpdateInfo {
   version: string
@@ -2095,6 +2121,25 @@ export interface Commands {
   env_lore_auth: [{ hostId: string; instance: string; action: LoreSignInAction; signIn?: LoreSignIn | null; email?: string | null; cols: number; rows: number }, string]
   /** The addresses of a server's Incus host to publish at (for the create dialog). */
   env_host_addresses: [{ hostId: string }, EnvHostAddresses]
+  /**
+   * Files that say how a project runs (package.json, Cargo.toml, go.mod, pyproject.toml, Makefile, compose files, …)
+   * in its folder and its sub-projects up to three folders deep, skipping dependency and build folders. An env://
+   * project's are read inside its environment, in one round trip.
+   */
+  run_manifests: [{ path: string }, RunManifest[]]
+  /**
+   * Run a run configuration's command line through the shell (cmd.exe on Windows, the login shell elsewhere; in an
+   * env:// folder a login bash as the agent user inside its environment), in `cwd`, with `env` added. Returns the
+   * pty id: output and the exit code arrive as `pty://data` / `pty://exit`, and `pty_write` / `pty_kill` work on it.
+   */
+  run_start: [{ cwd: string; command: string; env: RunEnvVar[]; cols: number; rows: number }, string]
+  /**
+   * Forward `port` inside an env:// project's environment to 127.0.0.1 here, on the same port number when it is free
+   * (else any), as plain TCP. Forwarding a port that already is answers the existing forward.
+   */
+  run_forward: [{ project: string; port: number }, RunForward]
+  /** Stop forwarding `port` of the project's environment (nothing happens when it is not). */
+  run_unforward: [{ project: string; port: number }, void]
   /** A login shell as the agent user inside the instance; returns the pty id. */
   env_shell: [{ hostId: string; instance: string; cwd: string | null; cols: number; rows: number }, string]
   /** Run a CLI's own sign-in inside the instance, in a terminal; returns the pty id. */

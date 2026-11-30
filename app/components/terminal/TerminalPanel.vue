@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowUpToLine, ChevronDown, Maximize2, Minimize2, Plus, RefreshCw, Server, Settings, SquareTerminal, X } from 'lucide-vue-next'
+import { ArrowUpToLine, ChevronDown, Maximize2, Minimize2, Play, Plus, RefreshCw, RotateCw, Server, Settings, Square, SquareTerminal, X } from 'lucide-vue-next'
 import type { MenuItem } from '~/types/ui'
 import { useWorkspace, type TerminalTab } from '~/stores/workspace'
 import { envPath, isEnvPath, parseEnvPath } from '~/utils/envPath'
@@ -8,6 +8,7 @@ import { refreshEnvs } from '~/composables/envProjects'
 import { useEnvironments } from '~/stores/environments'
 import { holdOverlay } from '~/composables/useOverlay'
 import { useThreads } from '~/stores/threads'
+import { useRunConfigs } from '~/stores/run'
 import { terminalSlot } from '~/composables/useTerminalDrag'
 import { dragJustEnded, draggedPanelItem, pressPanelTab, pressTerminalTab } from '~/composables/useTabDrag'
 import { parseTerminalTab } from '~/utils/terminalTabs'
@@ -29,10 +30,14 @@ const { t } = useI18n()
 const ws = useWorkspace()
 const threads = useThreads()
 
-/** Hover text: the shell and folder, or for a shell in a remote environment, where it runs. */
+const runs = useRunConfigs()
+
+/** Hover text: the shell and folder, or for a shell in a remote environment, where it runs; for a run, its command too. */
 function tabTitle(tab: TerminalTab) {
   const place = remotePlace(tab.cwd)
-  const where = place ? t('terminal.shellInDir', { place: place.where, dir: place.dir }) : [tab.shell, tab.cwd ?? tab.title].filter(Boolean).join(' — ')
+  const where = tab.run
+    ? `${tab.run.command} — ${place ? `${place.where} ${place.dir}` : tab.cwd ?? ''}`
+    : place ?t('terminal.shellInDir', { place: place.where, dir: place.dir }) : [tab.shell, tab.cwd ?? tab.title].filter(Boolean).join(' — ')
   return tab.exited ? t('terminal.exitedTitle', { where }) : where
 }
 
@@ -275,10 +280,25 @@ const tabMenuItems = computed<MenuItem[]>(() => {
       { label: t('common.actions.close'), icon: X, divider: true, onSelect: () => ws.closePanelTab(id) },
     ]
   }
+  const term = ws.terminalTabs.find(x => x.id === id)
+  const runItems: MenuItem[] = term?.run
+    ? [
+        { label: t('run.rerun'), icon: RotateCw, onSelect: () => runs.rerun(id) },
+        { label: t('run.stop'), icon: Square, disabled: term.exited, onSelect: () => runs.stop(id) },
+      ]
+    : []
   return [
-    { label: moveLabel.value, icon: ArrowUpToLine, disabled: !canMoveToEditor.value, onSelect: () => ws.moveTerminalToEditor(id) },
+    ...runItems,
+    { label: moveLabel.value, icon: ArrowUpToLine, divider: runItems.length > 0, disabled: !canMoveToEditor.value, onSelect: () => ws.moveTerminalToEditor(id) },
     { label: t('common.actions.close'), icon: X, divider: true, onSelect: () => ws.closeTerminal(id) },
   ]
+})
+
+/** The run tab the panel shows, if it shows one. */
+const activeRun = computed(() => {
+  if (showingTab.value) return null
+  const tab = ws.panelTerminals.find(x => x.id === ws.activeTerminalId)
+  return tab?.run ? tab : null
 })
 
 /** The active project's environment, when it is remote: what a plain "new terminal" opens. */
@@ -418,7 +438,7 @@ const profileItems = computed<MenuItem[]>(() => {
             @keydown.space.prevent="activate(item.key)"
             @keydown="onTabKey($event, i)"
           >
-            <component :is="isEnvPath(item.term.cwd) ? Server : SquareTerminal" class="term-tab__icon" aria-hidden="true" />
+            <component :is="item.term.run ? Play : isEnvPath(item.term.cwd) ? Server : SquareTerminal" class="term-tab__icon" :class="{ 'is-running': item.term.run && !item.term.exited }" aria-hidden="true" />
             <span class="term-tab__title">{{ item.term.title }}</span>
             <span v-if="item.term.shell" class="term-tab__shell">{{ item.term.shell }}</span>
             <button
@@ -457,6 +477,23 @@ const profileItems = computed<MenuItem[]>(() => {
       </div>
 
       <div class="terminal-panel__actions">
+        <!-- A run's tab in view: run it again, or stop it (a second Stop ends it at once). -->
+        <template v-if="activeRun">
+          <UiIconButton :label="t('run.rerun')" size="sm" @click="runs.rerun(activeRun.id)">
+            <RotateCw />
+          </UiIconButton>
+          <UiIconButton
+            :label="activeRun.run?.stopping ? t('run.stopNow') : t('run.stop')"
+            :shortcut="ws.keyLabel('run-stop')"
+            size="sm"
+            class="terminal-panel__stop"
+            :disabled="activeRun.exited"
+            @click="runs.stop(activeRun.id)"
+          >
+            <Square />
+          </UiIconButton>
+          <span class="terminal-panel__sep" aria-hidden="true" />
+        </template>
         <UiIconButton
           :label="moveLabel"
           size="sm"
@@ -620,6 +657,19 @@ const profileItems = computed<MenuItem[]>(() => {
 .term-tab.is-active .term-tab__icon {
   color: var(--accent-ink);
   opacity: 1;
+}
+/* A run that is still going: its play mark in the done grade, like a running configuration in an IDE. */
+.term-tab__icon.is-running,
+.term-tab.is-active .term-tab__icon.is-running {
+  color: var(--ripe-done-fg);
+  opacity: 1;
+}
+.terminal-panel__stop:not(:disabled) :deep(svg) { color: var(--ripe-error-fg); }
+.terminal-panel__sep {
+  width: 1px;
+  height: 14px;
+  margin: 0 var(--space-1);
+  background: var(--line);
 }
 
 .term-tab__shell {
