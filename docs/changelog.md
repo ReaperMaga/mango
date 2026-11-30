@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.14.0
+
+### New
+
+- Run configurations in the titlebar, detected per sub-project, with ports forwarded from remote projects.
+
 ## 0.13.3
 
 ### Fixes
