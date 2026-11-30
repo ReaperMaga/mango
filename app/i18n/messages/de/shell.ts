@@ -409,6 +409,8 @@ export const shell: Messages['shell'] = {
       'new-chat-worktree': 'Neuer Chat in einem Worktree',
       'open-folder': 'Ordner öffnen',
       'new-window': 'Neues Fenster',
+      run: 'Gewählte Konfiguration ausführen',
+      'run-stop': 'Ausführung stoppen',
       sidebar: 'Seitenleiste ein-/ausblenden',
       'tool-panel': 'Werkzeugfenster ein-/ausblenden',
       terminal: 'Terminal ein-/ausblenden',

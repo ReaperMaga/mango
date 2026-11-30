@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {
-  CircleArrowUp, Columns2, Globe, Download, FlaskConical, Gauge, Folder, FolderOpen, FolderPlus, GitBranch, GitCommitHorizontal, GitFork, GitGraph, GitPullRequest, Laptop, Tag, Workflow, MessageSquarePlus, Settings,
+  CircleArrowUp, Columns2, Globe, Download, FlaskConical, Gauge, Folder, FolderOpen, FolderPlus, GitBranch, GitCommitHorizontal, GitFork, GitGraph, GitPullRequest, Laptop, Tag, Workflow, MessageSquarePlus, Settings, Settings2, Play, Cable,
   Bell, Keyboard, FolderCog, FileKey, FilePen, FolderGit2, Files, Link2, Moon, PanelBottom, PanelLeft, PanelTop, Search, Plug, Puzzle, Server, SquareTerminal, Sun, History, AppWindow,
 } from 'lucide-vue-next'
 import type { Component } from 'vue'
@@ -10,6 +10,7 @@ import { useUpdater } from '~/stores/updater'
 import { useEnvironments } from '~/stores/environments'
 import { useBrowser } from '~/stores/browser'
 import { useGitLog } from '~/stores/gitLog'
+import { useRunConfigs } from '~/stores/run'
 import { useWindows } from '~/stores/windows'
 import { useForge } from '~/stores/forge'
 import { AGENTS, hasUnreadResult } from '~/types/chat'
@@ -157,6 +158,18 @@ const actions = computed<Item[]>(() => {
     if (paneTerm) items.push({ id: 'terminal-to-panel', group: 'Actions', label: t('shell.palette.terminalToPanel'), icon: PanelBottom, keywords: 'terminal shell dock bottom panel editor tab', run: () => ws.moveTerminalToPanel(paneTerm) })
     const panelTerm = ws.terminalOpen ? ws.activeTerminalId : null
     if (panelTerm) items.push({ id: 'terminal-to-editor', group: 'Actions', label: t('shell.palette.terminalToEditor'), icon: PanelTop, keywords: 'terminal shell tab main pane editor area undock', run: () => ws.moveTerminalToEditor(panelTerm) })
+    // Every run configuration of the project, searchable by name, folder and command; and their dialog.
+    const project = ws.activeProjectPath
+    if (project) {
+      const runs = useRunConfigs()
+      const remote = isEnvPath(project)
+      for (const c of runs.configsFor(project)) {
+        const detail = c.dir ? `${c.dir}: ${c.command}` : c.command
+        items.push({ id: `run:${c.id}`, group: 'Actions', label: t('run.paletteRun', { name: c.name }), detail, icon: Play, keywords: `run start launch configuration ${c.kind} ${c.dir} ${c.command}`, run: () => runs.run(project, c.id) })
+        if (remote) items.push({ id: `run-proxied:${c.id}`, group: 'Actions', label: t('run.paletteRunProxied', { name: c.name }), detail, icon: Cable, keywords: `run proxied forward ports localhost tunnel ${c.dir} ${c.command}`, run: () => runs.run(project, c.id, true) })
+      }
+      items.push({ id: 'run-configs', group: 'Actions', label: t('run.edit'), icon: Settings2, keywords: 'run configurations edit add launch scripts', run: () => runs.openDialog(project) })
+    }
     items.push(
       { id: 'toggle-terminal', group: 'Actions', label: ws.terminalOpen ? t('shell.palette.hideTerminal') : t('shell.palette.showTerminal'), icon: PanelBottom, keys: ws.keyParts('terminal'), keywords: 'toggle terminal shell panel console', run: () => ws.toggleTerminal() },
       { id: 'new-terminal', group: 'Actions', label: t('shell.palette.newTerminal'), icon: SquareTerminal, keys: ws.keyParts('new-terminal'), keywords: 'shell tab console', run: () => ws.newTerminal() },

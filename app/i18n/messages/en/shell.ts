@@ -407,6 +407,8 @@ export const shell = {
       'new-chat-worktree': 'New chat in a worktree',
       'open-folder': 'Open folder',
       'new-window': 'New window',
+      run: 'Run the chosen configuration',
+      'run-stop': 'Stop the run',
       sidebar: 'Toggle sidebar',
       'tool-panel': 'Toggle tool window',
       terminal: 'Toggle terminal',

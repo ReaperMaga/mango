@@ -6,6 +6,7 @@ import { useFiles } from '~/stores/files'
 import { isFileTab } from '~/utils/fileTabs'
 import { useBrowser } from '~/stores/browser'
 import { useGitLog } from '~/stores/gitLog'
+import { useRunConfigs } from '~/stores/run'
 import { useForge } from '~/stores/forge'
 import { useWindows } from '~/stores/windows'
 import { pickFolder } from '~/composables/useBackend'
@@ -75,6 +76,20 @@ export function useShortcuts() {
       ws.activeProjectPath ? threads.create(ws.activeProjectPath) : (ws.dialog = 'new')
     },
     'open-folder': () => { void openFolderFlow() },
+    // The configuration chosen in the titlebar's picker; Stop ends the run in view, else that configuration's.
+    run: () => {
+      if (inChatWindow() || ws.settings || !ws.activeProjectPath) return
+      const config = useRunConfigs().selectedFor(ws.activeProjectPath)
+      if (config) useRunConfigs().run(ws.activeProjectPath, config.id)
+      else useRunConfigs().openDialog(ws.activeProjectPath)
+    },
+    'run-stop': () => {
+      const runs = useRunConfigs()
+      const shown = ws.terminalOpen && !ws.activePanelTab ? ws.panelTerminals.find(x => x.id === ws.activeTerminalId && x.run && !x.exited) : null
+      const config = runs.selectedFor(ws.activeProjectPath)
+      const tab = shown ?? (config && ws.activeProjectPath ? runs.liveRun(ws.activeProjectPath, config.id) : null)
+      if (tab) runs.stop(tab.id)
+    },
     'new-browser': () => { void useBrowser().openNew() },
     sidebar: () => ws.toggleSidebar(),
     'tool-panel': () => { if (ws.hasProject) ws.toggleToolPanel() },

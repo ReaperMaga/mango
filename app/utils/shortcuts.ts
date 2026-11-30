@@ -37,6 +37,9 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   { id: 'new-chat-worktree', get label() { return t('shell.shortcuts.labels.new-chat-worktree') }, group: 'General', scope: 'workspace', key: 'Mod+Shift+N' },
   { id: 'open-folder', get label() { return t('shell.shortcuts.labels.open-folder') }, group: 'General', scope: 'workspace', key: 'Mod+O' },
   { id: 'new-window', get label() { return t('shell.shortcuts.labels.new-window') }, group: 'General', scope: 'workspace', key: 'Mod+Alt+N' },
+  // As in JetBrains IDEs; 'always', so a run can be stopped from its own tab.
+  { id: 'run', get label() { return t('shell.shortcuts.labels.run') }, group: 'General', scope: 'always', key: 'Mod+Shift+F10' },
+  { id: 'run-stop', get label() { return t('shell.shortcuts.labels.run-stop') }, group: 'General', scope: 'always', key: 'Mod+F2' },
 
   { id: 'sidebar', get label() { return t('shell.shortcuts.labels.sidebar') }, group: 'Layout', scope: 'workspace', key: 'Mod+B' },
   { id: 'tool-panel', get label() { return t('shell.shortcuts.labels.tool-panel') }, group: 'Layout', scope: 'workspace', key: 'Mod+Alt+B' },

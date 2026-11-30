@@ -1,4 +1,4 @@
-import type { Commands, Events, ProjectInfo, AgentInfo, AttachmentInfo, LspServer, LspServerId, SetupTool, SetupToolId, VoiceModel, VoiceModelId } from '~/types/ipc'
+import type { Commands, Events, ProjectInfo, AgentInfo, AttachmentInfo, LspServer, LspServerId, RunManifest, SetupTool, SetupToolId, VoiceModel, VoiceModelId } from '~/types/ipc'
 import { t } from '~/i18n'
 import { attachmentKind, mimeFromName } from '~/utils/attachments'
 import { baseName } from '~/utils/paths'
@@ -261,6 +261,49 @@ const mock = (() => {
     out(prompt(p))
   }
 
+  /*
+   * Run configurations: a small monorepo's files (a Nuxt app at the root, a Vite frontend and a Rust backend
+   * beside it), and runs that print what a dev server prints, then wait to be stopped. Simulated: nothing runs.
+   */
+  function mockRunManifests(): RunManifest[] {
+    const json = (o: unknown) => JSON.stringify(o, null, 2)
+    return [
+      { path: 'package.json', content: json({ name: 'demo', scripts: { dev: 'nuxt dev', build: 'nuxt build', test: 'node --test', lint: 'eslint .' } }) },
+      { path: 'pnpm-lock.yaml', content: null },
+      { path: 'pnpm-workspace.yaml', content: 'packages:\n  - frontend\n' },
+      { path: 'frontend/package.json', content: json({ name: 'frontend', scripts: { dev: 'vite --port 5173', build: 'vite build', preview: 'vite preview' } }) },
+      { path: 'backend/Cargo.toml', content: '[package]\nname = "api"\nversion = "0.1.0"\n\n[dependencies]\naxum = "0.8"\n' },
+      { path: 'backend/src/main.rs', content: null },
+      { path: 'Makefile', content: 'up:\n\tdocker compose up\n\nclean:\n\trm -rf dist\n' },
+    ]
+  }
+  const runPtys = new Map<string, ReturnType<typeof setTimeout>[]>()
+  function mockRunStart(command: string, cwd: string): string {
+    const id = newPtyId()
+    const say = (at: number, line: string) => setTimeout(() => emit('pty://data', { id, data: `${line}\r\n` }), at)
+    const port = /--port[= ](\d+)/.exec(command)?.[1] ?? (/vite/.test(command) ? '5173' : /cargo/.test(command) ? '8080' : '3000')
+    const serves = /\b(dev|start|serve|preview|run)\b/.test(command) && !/\b(build|test|lint)\b/.test(command)
+    const note = `\x1b[2msimulated in the browser preview: ${command} runs for real in the Mango app (${cwd})\x1b[0m`
+    const timers = serves
+      ? [
+          say(120, note),
+          say(700, ''),
+          say(900, `  \x1b[32m➜\x1b[0m  \x1b[1mLocal\x1b[0m:   \x1b[36mhttp://localhost:\x1b[1m${port}\x1b[22m/\x1b[0m`),
+          say(1000, '  \x1b[2m➜  Network: use --host to expose\x1b[0m'),
+        ]
+      : [say(120, note), say(600, '\x1b[32m✓\x1b[0m done'), setTimeout(() => endRun(id, 0), 900)]
+    runPtys.set(id, timers)
+    return id
+  }
+  function endRun(id: string, code: number | null, line?: string) {
+    const timers = runPtys.get(id)
+    if (!timers) return
+    timers.forEach(clearTimeout)
+    runPtys.delete(id)
+    if (line) emit('pty://data', { id, data: `${line}\r\n` })
+    setTimeout(() => emit('pty://exit', { id, code }), 60)
+  }
+
   /* Setup: Codex starts out missing so the dialog has something to install. */
   const setupTools: SetupTool[] = [
     { id: 'git', name: 'Git', installed: true, version: 'git version 2.47.1', path: '/usr/bin/git', install: { command: 'sudo apt-get install -y git', via: 'apt' }, helpUrl: 'https://git-scm.com/downloads' },
@@ -450,7 +493,19 @@ const mock = (() => {
         setTimeout(() => emit('pty://data', { id, data: `\x1b[2mMango browser preview — a real login shell runs here inside the desktop app.\x1b[0m\r\n${prompt(p)}` }), 30)
         return id
       }
+      case 'run_manifests': return mockRunManifests()
+      case 'run_start': return mockRunStart(args.command, args.cwd)
+      case 'run_forward': {
+        // The same number unless a fake "something here" holds 3000 already, to show the other case.
+        const local = args.port === 3000 ? 3001 : args.port
+        return { project: args.project, port: args.port, local }
+      }
+      case 'run_unforward': return
       case 'pty_write': {
+        if (runPtys.has(args.id)) {
+          if (String(args.data).includes('\x03')) endRun(args.id, 130, '^C')
+          return
+        }
         const p = ptys.get(args.id)
         if (!p) return
         for (const ch of String(args.data)) {
@@ -468,7 +523,7 @@ const mock = (() => {
         { id: 'sh', name: 'sh', path: '/bin/sh', args: ['-l'], isDefault: false },
       ]
       case 'pty_resize': return
-      case 'pty_kill': ptys.delete(args.id); return
+      case 'pty_kill': ptys.delete(args.id); endRun(args.id, null); return
       case 'agent_auth_status': return {
         agent: args.agent, installed: !!setupTools.find(t => t.id === args.agent)?.installed, loggedIn: args.agent === 'claude',
         account: args.agent === 'claude' ? 'you@example.com' : null, plan: args.agent === 'claude' ? 'pro' : null, organization: null,

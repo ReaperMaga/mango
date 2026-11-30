@@ -32,6 +32,7 @@ mod plugin_data;
 mod plugins;
 mod projects;
 mod releases;
+mod run;
 mod pty;
 mod setup;
 mod shells;
@@ -271,6 +272,10 @@ pub fn run() {
             envs::lore::env_lore_auth,
             envs::lore::env_lore_unpublish,
             envs::lore::env_host_addresses,
+            run::run_manifests,
+            run::run_start,
+            run::run_forward,
+            run::run_unforward,
             envs::remote::env_shell,
             envs::remote::env_login,
             envs::remote::env_prepare_dir,

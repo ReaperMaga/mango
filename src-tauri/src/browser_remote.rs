@@ -31,6 +31,10 @@ use crate::envs::{hosts, parse_env_path, ssh, EnvFolder, EnvHost};
 pub struct RemoteBrowserState {
     /// Page tunnels by (host, instance, port inside).
     tunnels: Mutex<HashMap<(String, String, u16), Tunnel>>,
+    /// Ports the user forwarded (`run_forward`), plain TCP, by (host, instance, port inside).
+    /// The browser uses one of these for its pages too while it is there. Lock order: this
+    /// one before `tunnels`.
+    forwards: Mutex<HashMap<(String, String, u16), Tunnel>>,
     /// Reverse forwards for the agent tools, by (host, instance).
     back: Mutex<HashMap<(String, String), Back>>,
 }
@@ -50,6 +54,9 @@ struct Back {
 impl RemoteBrowserState {
     /// Mango quits: stop the forwards and take the proxy devices out again (briefly, best effort).
     pub fn kill_all(&self) {
+        for (_, t) in self.forwards.lock().unwrap_or_else(|e| e.into_inner()).drain() {
+            t.stop();
+        }
         for (_, t) in self.tunnels.lock().unwrap_or_else(|e| e.into_inner()).drain() {
             t.stop();
         }
@@ -112,9 +119,11 @@ pub fn display_url(app: &AppHandle, project: &str, url: &str) -> String {
     }
     let Some(local) = parsed.port() else { return url.to_string() };
     let state = app.state::<RemoteBrowserState>();
-    let tunnels = state.tunnels.lock().unwrap_or_else(|e| e.into_inner());
-    let found = tunnels.iter().find(|((h, i, _), t)| *h == f.host_id && *i == f.instance && t.port == local).map(|((_, _, p), _)| *p);
-    drop(tunnels);
+    let inside = |map: &HashMap<(String, String, u16), Tunnel>| {
+        map.iter().find(|((h, i, _), t)| *h == f.host_id && *i == f.instance && t.port == local).map(|((_, _, p), _)| *p)
+    };
+    let found = inside(&state.forwards.lock().unwrap_or_else(|e| e.into_inner()))
+        .or_else(|| inside(&state.tunnels.lock().unwrap_or_else(|e| e.into_inner())));
     match found {
         Some(inside) => {
             let _ = parsed.set_host(Some("localhost"));
@@ -128,6 +137,10 @@ pub fn display_url(app: &AppHandle, project: &str, url: &str) -> String {
 fn tunnel(app: &AppHandle, f: &EnvFolder, inside: u16) -> Result<u16, String> {
     let state = app.state::<RemoteBrowserState>();
     let key = (f.host_id.clone(), f.instance.clone(), inside);
+    // The user forwarded this port already: the page goes through that, on the port they know.
+    if let Some(port) = live_forward(&state, &key) {
+        return Ok(port);
+    }
     {
         let mut tunnels = state.tunnels.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(t) = tunnels.get(&key) {
@@ -172,6 +185,85 @@ fn bad_gateway(body: &str) -> String {
         "printf 'HTTP/1.1 502 Bad Gateway\\r\\nContent-Type: text/plain; charset=utf-8\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\n\\r\\n{body}\\n'",
         body.len() + 1,
     )
+}
+
+/* ---------- forwarded ports ---------- */
+
+/// How long a browser tunnel handing its port number over to a forward may take to close it.
+const HANDOVER: Duration = Duration::from_secs(1);
+
+fn live_forward(state: &RemoteBrowserState, key: &(String, String, u16)) -> Option<u16> {
+    state.forwards.lock().unwrap_or_else(|e| e.into_inner()).get(key).filter(|t| t.alive()).map(|t| t.port)
+}
+
+/// Forward `inside` (a port inside the project's environment) to 127.0.0.1 here, as plain TCP,
+/// on the same number when it is free, else any. Answers the existing forward when there is one.
+/// A browser tunnel to the same port holding that number gives it up. Blocking.
+pub fn open_forward(app: &AppHandle, f: &EnvFolder, inside: u16) -> Result<u16, String> {
+    let state = app.state::<RemoteBrowserState>();
+    let key = (f.host_id.clone(), f.instance.clone(), inside);
+    if let Some(port) = live_forward(&state, &key) {
+        return Ok(port);
+    }
+    let host = hosts::get(app, &f.host_id)?;
+    // Look once, so a missing socat is a message instead of connections that close at once.
+    let out = ssh::run(&host, &ssh::in_instance(&host, &f.instance, ssh::Mode::Batch, &socat_check())?, Duration::from_secs(30))?;
+    if out.lines().map(str::trim).filter(|l| !l.is_empty()).last() != Some("ok") {
+        return Err(format!("socat is missing in {}. Install (or update) its base component first.", f.instance));
+    }
+    let dialer = ssh_dialer_run(&host, &f.instance, &raw_relay(inside))?;
+
+    let mut forwards = state.forwards.lock().unwrap_or_else(|e| e.into_inner());
+    // Made by another call meanwhile.
+    if let Some(t) = forwards.get(&key).filter(|t| t.alive()) {
+        return Ok(t.port);
+    }
+    if let Some(old) = forwards.remove(&key) {
+        old.stop();
+    }
+    // The browser's tunnel to this port holds the same number here: hand it over, so the
+    // user gets localhost:3000 for 3000. Its pages reconnect through the forward.
+    let held = {
+        let mut tunnels = state.tunnels.lock().unwrap_or_else(|e| e.into_inner());
+        if tunnels.get(&key).is_some_and(|t| t.port == inside) {
+            tunnels.remove(&key)
+        } else {
+            None
+        }
+    };
+    if let Some(t) = held {
+        t.stop();
+        t.wait_stopped(HANDOVER);
+    }
+    let listener = TcpListener::bind(("127.0.0.1", inside))
+        .or_else(|_| TcpListener::bind("127.0.0.1:0"))
+        .map_err(|e| format!("Could not open a local port to forward port {inside} of {}: {e}", f.instance))?;
+    let t = Tunnel::serve_on(listener, dialer, Origins::Raw)?;
+    let port = t.port;
+    forwards.insert(key, t);
+    Ok(port)
+}
+
+/// Stop forwarding `inside` of the project's environment; nothing happens when it is not. Blocking.
+pub fn close_forward(app: &AppHandle, f: &EnvFolder, inside: u16) {
+    let state = app.state::<RemoteBrowserState>();
+    let t = state.forwards.lock().unwrap_or_else(|e| e.into_inner()).remove(&(f.host_id.clone(), f.instance.clone(), inside));
+    if let Some(t) = t {
+        t.stop();
+    }
+}
+
+/// Instance-side argv: is socat there? Prints `ok` or `no-socat`.
+fn socat_check() -> Vec<String> {
+    vec!["sh".into(), "-c".into(), "command -v socat >/dev/null 2>&1 && echo ok || echo no-socat".into()]
+}
+
+/// Instance-side argv relaying stdin and stdout to `port` there, for a forward: IPv4 loopback,
+/// then IPv6 (servers that listen on "localhost" may take only `[::1]`). Unlike [`relay`] it
+/// never answers itself: when nothing listens, the connection just closes, as `ssh -L` does.
+fn raw_relay(port: u16) -> Vec<String> {
+    let script = format!("socat - TCP4:127.0.0.1:{port} 2>/dev/null || socat - 'TCP6:[::1]:{port}' 2>/dev/null; exit 0");
+    vec!["sh".into(), "-c".into(), script]
 }
 
 /* ---------- agent tools ---------- */
@@ -382,6 +474,19 @@ mod tests {
         let v6 = script.find("'TCP6:[::1]:3000'").unwrap();
         assert!(v4 < v6);
         assert!(script.contains("answers on port 3000"));
+    }
+
+    #[test]
+    fn raw_relay_never_answers_itself() {
+        let line = raw_relay(5432);
+        assert_eq!(line[..2], ["sh".to_string(), "-c".to_string()]);
+        assert_eq!(
+            line[2],
+            "socat - TCP4:127.0.0.1:5432 2>/dev/null || socat - 'TCP6:[::1]:5432' 2>/dev/null; exit 0"
+        );
+        assert!(!line[2].contains("HTTP") && !line[2].contains("printf"));
+        let check = socat_check();
+        assert!(check[2].contains("command -v socat") && check[2].contains("echo ok"));
     }
 
     #[test]
