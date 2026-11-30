@@ -1270,6 +1270,7 @@ exit 0"#;
                 tailscale: None,
                 public_address: None,
                 direct: None,
+                machine: None,
             }
         }
 

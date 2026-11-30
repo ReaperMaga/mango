@@ -9,6 +9,12 @@
 //! `incus exec` through `sudo -n` there instead. Its connection takes nothing
 //! from the user's SSH configuration (`-F none`): the link describes it
 //! completely, and the environment's host key is pinned to the one in the link.
+//!
+//! A single machine (`EnvHost::machine`) has no master either: SSH lands on it as the
+//! agent user, with Mango's own key for it ([`login`]), and the same `sudo -n` runs what
+//! needs root. Unlike a joined environment it is the user's own: their SSH configuration
+//! applies (aliases, jump hosts, known hosts). Setting it up signs in to the user's own
+//! account instead (`machine::admin_argv`).
 
 use std::io::Read;
 use std::path::PathBuf;
@@ -118,11 +124,30 @@ pub fn ssh_args(host: &EnvHost, mode: Mode) -> Vec<String> {
             a.extend(["-o".into(), o]);
         }
     }
+    if let Some(m) = &host.machine {
+        // Mango's key for the machine and nothing else: no agent's keys, no password to ask for.
+        for o in ["IdentitiesOnly=yes", "PreferredAuthentications=publickey"] {
+            a.extend(["-o".into(), o.into()]);
+        }
+        a.extend(["-i".into(), m.key_file.clone()]);
+        a.push(login(host));
+        return a;
+    }
     if let Some(key) = key {
         a.extend(["-i".into(), key.to_string(), "-o".into(), "IdentitiesOnly=yes".into()]);
     }
     a.push(host.ssh.clone());
     a
+}
+
+/// The destination everyday commands sign in to: the saved one, except on a machine, where it is
+/// the agent user at the same host (or `~/.ssh/config` alias, whose settings still apply: a user
+/// in the destination wins over the alias's `User`).
+pub fn login(host: &EnvHost) -> String {
+    match &host.machine {
+        Some(_) => format!("{AGENT_USER}@{}", host.ssh.rsplit_once('@').map_or(host.ssh.as_str(), |(_, h)| h)),
+        None => host.ssh.clone(),
+    }
 }
 
 /// The pinned `known_hosts` file kept next to a joined environment's key.
@@ -282,15 +307,16 @@ fn incus_exec(host: &EnvHost, instance: &str, mode: Mode, inner: &[String]) -> V
 /// The remote argv (for [`argv`]/[`run`]) running `inner` as root inside `instance`.
 ///
 /// The one place that decides how to get into an instance: `incus exec` on a master, and
-/// `sudo -n` on a joined environment, where SSH already lands inside as the agent user
-/// (with passwordless sudo, from the base component). There an [`as_agent`] argv skips
+/// `sudo -n` on a joined environment or a machine, where SSH already lands inside as the agent
+/// user (with passwordless sudo, from the base component). There an [`as_agent`] argv skips
 /// `sudo` and `runuser` and runs as the SSH user itself.
 pub fn in_instance(host: &EnvHost, instance: &str, mode: Mode, inner: &[String]) -> Result<Vec<String>, String> {
-    let Some(d) = &host.direct else { return Ok(incus_exec(host, instance, mode, inner)) };
-    if instance != d.instance {
-        return Err(format!("{} gives access to {} only, not to {instance}.", host.name, d.instance));
+    let Some(only) = host.single() else { return Ok(incus_exec(host, instance, mode, inner)) };
+    if instance != only {
+        return Err(format!("{} gives access to {only} only, not to {instance}.", host.name));
     }
-    let ssh_user = host.ssh.rsplit_once('@').map(|(u, _)| u);
+    let dest = login(host);
+    let ssh_user = dest.rsplit_once('@').map(|(u, _)| u);
     let runuser = ["runuser", "-u", AGENT_USER, "--"];
     if ssh_user == Some(AGENT_USER) && inner.len() > runuser.len() && inner[..runuser.len()] == runuser {
         return Ok(inner[runuser.len()..].to_vec());
@@ -355,7 +381,7 @@ pub fn run_alone(host: &EnvHost, remote: &[String], timeout: Duration) -> Result
     run_argv(host, argv(host, Mode::Batch, remote)?, timeout)
 }
 
-fn run_argv(host: &EnvHost, argv: Vec<String>, timeout: Duration) -> Result<String, String> {
+pub(crate) fn run_argv(host: &EnvHost, argv: Vec<String>, timeout: Duration) -> Result<String, String> {
     let mut cmd = command(&argv);
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| format!("Could not start ssh: {e}"))?;
@@ -402,6 +428,11 @@ pub fn explain(host: &EnvHost, code: Option<i32>, stderr: &str, stdout: &str) ->
             return m;
         }
     }
+    if host.machine.is_some() {
+        if let Some(m) = explain_machine(host, code, &text.to_lowercase(), &tail) {
+            return m;
+        }
+    }
     let lower = tail.to_lowercase();
     // ssh itself exits 255 on connection and authentication problems.
     if code == Some(255) || lower.contains("permission denied (") || lower.contains("could not resolve hostname") {
@@ -427,6 +458,41 @@ pub fn explain(host: &EnvHost, code: Option<i32>, stderr: &str, stdout: &str) ->
     } else {
         tail
     }
+}
+
+/// [`explain`] for a machine, signed in to as its agent user with Mango's key: what fails there
+/// is mostly the machine not being set up (yet, or any more). `lower` is all of the output.
+fn explain_machine(host: &EnvHost, code: Option<i32>, lower: &str, tail: &str) -> Option<String> {
+    if lower.contains("sudo: a password is required") || lower.contains("sudo: a terminal is required") {
+        return Some(format!(
+            "The agent user on {} may not use sudo without a password, which Mango needs for this. Set the machine up again: it installs the Base system.",
+            host.name
+        ));
+    }
+    if code != Some(255) {
+        return None;
+    }
+    let with = |m: String| if tail.is_empty() { m } else { format!("{m}
+{tail}") };
+    if lower.contains("remote host identification has changed") {
+        return Some(with(format!(
+            "{}'s SSH host key changed since Mango last connected, so it did not connect: the machine may have been reinstalled, or someone is in between. If you expected that, remove the old key with `ssh-keygen -R` and set the machine up again.",
+            host.name
+        )));
+    }
+    if lower.contains("host key verification failed") {
+        return Some(with(format!(
+            "{} is not a known host yet. Set the machine up: its terminal lets you check and accept its key.",
+            host.name
+        )));
+    }
+    if lower.contains("permission denied (") || lower.contains("too many authentication failures") {
+        return Some(format!(
+            "{} does not let Mango in as the agent user yet. Set the machine up: it adds the agent user and Mango's key for it.",
+            host.name
+        ));
+    }
+    None
 }
 
 /// [`explain`] for a joined environment, where the usual advice (check your SSH setup,
@@ -504,6 +570,7 @@ mod tests {
             tailscale: None,
             public_address: None,
             direct: None,
+            machine: None,
         }
     }
 
@@ -568,6 +635,7 @@ mod tests {
                 share_id: "s1".into(),
                 expires_at: None,
             }),
+            machine: None,
         }
     }
 

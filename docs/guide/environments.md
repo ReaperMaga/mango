@@ -1,14 +1,25 @@
 # Remote environments
 
-Run agents inside [Incus](https://linuxcontainers.org/incus/) containers and VMs on a server you reach over SSH. A project in an environment works like one on your computer: chats, the terminal, Changes, Files, Pull requests and the browser all work there. Other computers and the [phone app](./ios) can pick up the same chats.
+Run agents on your own Linux machines, reached over SSH: a single machine as one environment, or [Incus](https://linuxcontainers.org/incus/) containers and VMs on a server. A project in an environment works like one on your computer: chats, the terminal, Changes, Files, Pull requests and the browser all work there. Other computers and the [phone app](./ios) can pick up the same chats.
 
-Nothing of Mango's keeps running on the server. Every action is one `ssh … incus …` call signed in with your own SSH keys and agent, and Mango never sees a password.
+Nothing of Mango's keeps running there. Every action is one `ssh` call, and Mango never sees a password.
 
-Everything starts in **Settings > Environments** (also **Environments** in the command palette and on the welcome screen).
+Everything starts in **Settings > Environments** (also **Environments** in the command palette and on the welcome screen). **Add machine** asks how to reach it (`user@host` or an alias from `~/.ssh/config`, an optional port, and your SSH keys, a key file or a password), looks at it when keys get in (its system, sudo, Docker, Incus and addresses, without changing anything), and asks how to use it: as **one environment**, or as an **Incus server** with many. A machine that has Incus is offered as an Incus server first.
 
-## Add a server
+## A single machine
 
-Add a server by its SSH destination: `user@host` or an alias from `~/.ssh/config`, with an optional port and key file. All it needs is SSH access and `sudo`.
+The machine itself is the environment, set up like a container: the `agent` user with passwordless `sudo` and a work folder, then the components you pick (the same ones as a [new environment](#create-an-environment)). Debian and Ubuntu only.
+
+- **Setting it up** signs in to your own account there, in a terminal in the dialog, where `ssh` asks for the machine's password (if you chose a password) and `sudo` for yours. It installs the base system and adds a key Mango made for this machine to the `agent` user, then installs the rest.
+- **Everyday work** (agents, git, files, terminals, installing more) signs in as `agent` with that key, so nothing asks for a password again. Your `~/.ssh/config` still applies (aliases, jump hosts, known hosts).
+- Agents can change anything on the machine through `agent`'s `sudo`: use a machine meant for this.
+- If Mango can't sign in as `agent` (the setup didn't finish, or the key went missing), its row and page say so and offer **Set up…** again. Running the setup again is safe.
+- Its page has no start, stop or sharing. Its ⋯ menu edits how Mango reaches your account (name, destination, port, key file or password), sets it up again, and removes it from Mango, which takes Mango's key off the machine when it answers and leaves the `agent` user, what is installed and the projects there.
+- A **Lore server** on a machine listens on the machine's own address and port, so it is set up with its own options: see [Lore](./lore#your-own-lore-server-on-a-linux-machine).
+
+## An Incus server
+
+All it needs is SSH access with your own keys and agent, and `sudo`.
 
 - **A plain Debian or Ubuntu server:** Mango installs Incus for you from the server's page: its packages, a storage pool, a network, and your SSH user in `incus-admin`.
 - **Incus installed but not initialised:** Mango sets it up.

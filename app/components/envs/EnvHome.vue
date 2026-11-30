@@ -1,27 +1,33 @@
 <script setup lang="ts">
-import { Box, ChevronRight, Link2, Plus, Server, TriangleAlert } from 'lucide-vue-next'
-import { directState, hostState, instanceKey, shareDay, shareExpired, useEnvironments } from '~/stores/environments'
+import { Box, ChevronRight, HardDrive, Link2, Plus, Server, TriangleAlert } from 'lucide-vue-next'
+import { directState, hostState, instanceKey, machineProblem, machineState, shareDay, shareExpired, useEnvironments } from '~/stores/environments'
 import type { EnvHost, EnvInstance } from '~/types/ipc'
 import { useNow } from '~/utils/time'
 import EnvStatus from './EnvStatus.vue'
 
 /**
- * The first page of Settings > Environments: every server with its state and,
- * where Incus is ready, its instances; then the environments others shared with
- * the user ("Shared with you"), each a row straight to its page. Adding a
- * server, creating an environment or joining one with a link opens its dialog.
+ * The first page of Settings > Environments: every Incus server with its state and,
+ * where Incus is ready, its instances; the single machines (each its own environment);
+ * then the environments others shared with the user ("Shared with you"), each a row
+ * straight to its page. Adding a machine (either kind), creating an environment or
+ * joining one with a link opens its dialog.
  */
 const { t } = useI18n()
 const envs = useEnvironments()
 const now = useNow()
 
-/** Only joined environments: they lead, and the pitch for a server of one's own follows. */
-const onlyJoined = computed(() => !envs.servers.length && envs.joined.length > 0)
+/** Machines of the user's own (Incus servers and single machines). */
+const own = computed(() => envs.servers.length + envs.machines.length)
+/** Only joined environments: they lead, and the pitch for a machine of one's own follows. */
+const onlyJoined = computed(() => !own.value && envs.joined.length > 0)
 
 const stateOf = (id: string) => {
   const h = envs.host(id)
-  return h?.direct ? directState(h, envs.probes[id], !!envs.probing[id]) : hostState(envs.probes[id], !!envs.probing[id])
+  if (h?.direct) return directState(h, envs.probes[id], !!envs.probing[id])
+  if (h?.machine) return machineState(envs.probes[id], !!envs.probing[id])
+  return hostState(envs.probes[id], !!envs.probing[id])
 }
+const addMachine = () => { envs.dialog = { kind: 'machine' } }
 /** "until 23 Nov", "access ended 15 Nov", or nothing for a share with no end. */
 const accessLine = (h: EnvHost) => {
   const at = h.direct?.expiresAt
@@ -42,6 +48,14 @@ function openSetup(id: string) {
   envs.intents[id] = 'setup-incus'
   envs.select(id)
 }
+
+/** A machine Mango can't sign in to as its agent user yet: its page, with the setup running. */
+function setUpMachine(id: string) {
+  const only = envs.host(id)?.machine?.instance
+  if (!only) return
+  envs.intents[instanceKey(id, only)] = 'setup-machine'
+  envs.select(id)
+}
 </script>
 
 <template>
@@ -55,12 +69,12 @@ function openSetup(id: string) {
       </div>
       <span v-if="envs.hosts.length" class="eh__head-actions">
         <UiButton variant="ghost" size="sm" @click="envs.openJoin()"><Link2 />{{ t('envs.home.join') }}</UiButton>
-        <UiButton v-if="envs.servers.length" size="sm" @click="envs.dialog = { kind: 'host', id: '' }"><Plus />{{ t('envs.common.addServer') }}</UiButton>
+        <UiButton v-if="own" size="sm" @click="addMachine"><Plus />{{ t('envs.common.addMachine') }}</UiButton>
       </span>
     </header>
 
-    <!-- no servers yet (with nothing joined either, or after what was shared) -->
-    <div v-if="envs.loaded && !envs.servers.length" class="eh__empty">
+    <!-- no machines of one's own yet (with nothing joined either, or after what was shared) -->
+    <div v-if="envs.loaded && !own" class="eh__empty">
       <h3 class="eh__empty-title">{{ t('envs.home.emptyTitle') }}</h3>
       <i18n-t keypath="envs.home.emptyText" tag="p" class="eh__empty-text" scope="global">
         <template #ssh><code>ssh</code></template>
@@ -68,7 +82,7 @@ function openSetup(id: string) {
       <p class="eh__empty-text eh__empty-text--quiet">
         {{ t('envs.home.emptyNeeds') }}
       </p>
-      <UiButton :variant="onlyJoined ? 'secondary' : 'primary'" @click="envs.dialog = { kind: 'host', id: '' }"><Plus />{{ t('envs.common.addServer') }}</UiButton>
+      <UiButton :variant="onlyJoined ? 'secondary' : 'primary'" @click="addMachine"><Plus />{{ t('envs.common.addMachine') }}</UiButton>
       <p v-if="!envs.hosts.length" class="eh__empty-join">
         {{ t('envs.home.haveLink') }}
         <button type="button" class="eh__link" @click="envs.openJoin()">{{ t('envs.home.joinShared') }}</button>
@@ -134,6 +148,35 @@ function openSetup(id: string) {
             <Plus aria-hidden="true" />{{ t('envs.common.newEnvironment') }}
           </button>
         </template>
+      </li>
+
+      <!-- single machines: each is its own environment, a row straight to its page -->
+      <li v-for="h in envs.machines" :key="h.id" class="host">
+        <button type="button" class="row row--host" :data-row="instanceKey(h.id, h.machine!.instance)" @click="envs.select(h.id)">
+          <HardDrive class="row__icon" aria-hidden="true" />
+          <span class="row__main">
+            <span class="row__name">{{ h.name }}</span>
+            <span class="row__meta">
+              <span>{{ t('envs.machine.kind') }}</span>
+              <span aria-hidden="true">·</span>
+              <span class="row__mono" :title="sshLine(h.id)">{{ sshLine(h.id) }}</span>
+              <template v-if="envs.probes[h.id]?.os">
+                <span aria-hidden="true">·</span><span class="row__clip">{{ envs.probes[h.id]?.os }}</span>
+              </template>
+            </span>
+          </span>
+          <span class="state" :class="`state--${stateOf(h.id).tone}`">
+            <span v-if="stateOf(h.id).tone === 'checking'" class="ring" aria-hidden="true" />
+            <TriangleAlert v-else-if="stateOf(h.id).tone === 'bad'" class="state__warn" aria-hidden="true" />
+            <span v-else class="state__mark" aria-hidden="true" />
+            <span class="state__word">{{ stateOf(h.id).label }}</span>
+          </span>
+          <ChevronRight class="row__go" aria-hidden="true" />
+        </button>
+        <div v-if="machineProblem(envs.probes[h.id]) === 'setup'" class="host__note">
+          <span>{{ t('envs.home.canSetUpMachine') }}</span>
+          <UiButton size="sm" @click="setUpMachine(h.id)">{{ t('envs.machine.setUpAction') }}</UiButton>
+        </div>
       </li>
     </ul>
 

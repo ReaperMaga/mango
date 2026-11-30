@@ -2,7 +2,8 @@ import { defineStore } from 'pinia'
 import type {
   EnvComponent, EnvComponentId, EnvCreateInput, EnvDesktop, EnvHost, EnvHostAddresses, EnvInstance, EnvInstanceAction, EnvJoinPreview,
   EnvLoginTool, EnvLoreServer,
-  EnvDirListing, EnvProbe, EnvResizeInput, EnvShare, EnvShareVia, EnvVersion, EnvVersions, LoreNew, LoreServer,
+  EnvDirListing, EnvMachineAccess, EnvMachineInput, EnvMachineLook, EnvProbe, EnvResizeInput, EnvShare, EnvShareVia, EnvVersion, EnvVersions,
+  LoreMachineAction, LoreNew, LoreServer, LoreSetup,
 } from '~/types/ipc'
 import { call } from '~/composables/useBackend'
 import { formatLocale, t } from '~/i18n'
@@ -50,6 +51,18 @@ export const ENV_COMPONENTS: ReadonlyArray<{ id: EnvComponentId; requires: EnvCo
   { id: 'tailscale', requires: ['base'] },
 ]
 
+/** What ticking `picked` installs: each with what it requires, in the catalogue's order. */
+export function effectiveComponents(picked: Iterable<EnvComponentId>): EnvComponentId[] {
+  const out = new Set<EnvComponentId>()
+  const add = (id: EnvComponentId) => {
+    if (out.has(id)) return
+    out.add(id)
+    ENV_COMPONENTS.find(c => c.id === id)?.requires.forEach(add)
+  }
+  for (const id of picked) add(id)
+  return ENV_COMPONENTS.map(c => c.id).filter(id => out.has(id))
+}
+
 /** A component's name, in the interface language. */
 export const envComponentName = (id: EnvComponentId) => t(`envs.components.${id}.name`)
 
@@ -69,13 +82,15 @@ export type EnvDialog =
   | { kind: 'host'; id: string } // id '' adds a server; a joined environment's id renames it
   | { kind: 'create'; hostId: string; preset?: 'lore-server' } // preset: a Lore server in one go (name, components, publishing)
   | { kind: 'join'; link: string } // link '' asks for one; a deep link fills it in
+  | { kind: 'machine'; preset?: 'lore-server' } // add a machine (an Incus server, or a single machine); preset: with a Lore server
+  | { kind: 'machine-lore'; hostId: string } // set up or change a single machine's Lore server
 
 /**
  * Something to do once a page shows: for an instance (keyed by `instanceKey`) a next step chosen
  * after creating it, or asked for from elsewhere (the chat's place menu, the clone dialog);
  * for a server (keyed by its id) leading to the Incus setup after adding it.
  */
-export type EnvIntent = 'login-claude' | 'login-gh' | `login-glab:${string}` | 'open-project' | 'open-desktop' | 'setup-incus'
+export type EnvIntent = 'login-claude' | 'login-gh' | `login-glab:${string}` | 'open-project' | 'open-desktop' | 'setup-incus' | 'setup-machine'
 
 /** How a server is doing, for its row and its page: reachability first, then Incus. */
 export type HostTone = 'ready' | 'setup' | 'bad' | 'checking' | 'unknown'
@@ -137,6 +152,35 @@ export function directState(host: EnvHost, probe: EnvProbe | null | undefined, p
   return { tone: 'ready', label: t('envs.state.connected') }
 }
 
+/** The one environment of a host without Incus (joined from a link, or a single machine); null for an Incus server. */
+export const singleOf = (host: EnvHost | null | undefined): string | null => host?.direct?.instance ?? host?.machine?.instance ?? null
+
+/**
+ * Why a single machine can't be used, from what the backend said: it does not let Mango in as its agent user
+ * yet (`setup`: not set up, or its key went missing; setting it up again fixes both), its SSH host key changed
+ * (`host-key`), or it didn't answer.
+ */
+export type MachineProblem = 'setup' | 'host-key' | 'unreachable'
+export function machineProblem(probe: EnvProbe | null | undefined): MachineProblem | null {
+  if (!probe || probe.reachable) return null
+  const e = (probe.error ?? '').toLowerCase()
+  if (/identification has changed|host key changed/.test(e)) return 'host-key'
+  if (/set the machine up|not a known host|permission denied|publickey/.test(e)) return 'setup'
+  return 'unreachable'
+}
+
+/** How a single machine is doing, for its row and its page. */
+export function machineState(probe: EnvProbe | null | undefined, probing: boolean): { tone: HostTone; label: string } {
+  if (probing && !probe) return { tone: 'checking', label: t('envs.state.checking') }
+  if (!probe) return { tone: 'unknown', label: t('envs.state.notChecked') }
+  switch (machineProblem(probe)) {
+    case 'setup': return { tone: 'setup', label: t('envs.state.machineSetup') }
+    case 'host-key': return { tone: 'bad', label: t('envs.state.identityChanged') }
+    case 'unreachable': return { tone: 'bad', label: t('envs.state.cantReach') }
+  }
+  return { tone: 'ready', label: t('envs.state.connected') }
+}
+
 /**
  * What "Use as Lore server" on a Lore server instance's page hands over (`useAsLoreServer`): an entry
  * for the saved Lore servers, with where it runs. `url` is what this computer uses (the published,
@@ -152,9 +196,9 @@ export interface EnvLoreServerEntry {
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
-/** A joined environment before (or without) the backend listing it: just its name and whether it answers. */
-const directInstance = (host: EnvHost, reachable: boolean): EnvInstance => ({
-  name: host.direct!.instance,
+/** A joined environment or a machine before (or without) the backend listing it: its name and whether it answers. */
+const singleInstance = (host: EnvHost, reachable: boolean): EnvInstance => ({
+  name: singleOf(host)!,
   kind: 'container',
   status: reachable ? 'running' : 'unknown',
   image: null,
@@ -221,8 +265,10 @@ export const useEnvironments = defineStore('environments', {
 
   getters: {
     host: s => (id: string) => s.hosts.find(h => h.id === id) ?? null,
-    /** The user's own servers (masters). */
-    servers: s => s.hosts.filter(h => !h.direct),
+    /** The user's own Incus servers (masters). */
+    servers: s => s.hosts.filter(h => !h.direct && !h.machine),
+    /** The user's single machines, each its own one environment. */
+    machines: s => s.hosts.filter(h => !!h.machine),
     /** Environments joined from a share link ("Shared with you"). */
     joined: s => s.hosts.filter(h => !!h.direct),
     instance: s => (hostId: string, name: string) => s.instances[hostId]?.find(i => i.name === name) ?? null,
@@ -238,9 +284,9 @@ export const useEnvironments = defineStore('environments', {
       useWorkspace().openSettings('environments')
     },
     select(hostId: string, instance: string | null = null) {
-      // A joined environment has no server page: it is its one instance.
-      const direct = this.hosts.find(h => h.id === hostId)?.direct
-      this.selected = { hostId, instance: direct ? direct.instance : instance }
+      // A joined environment or a machine has no server page: it is its one instance.
+      const only = singleOf(this.hosts.find(h => h.id === hostId))
+      this.selected = { hostId, instance: only ?? instance }
     },
     /** The join dialog over Settings > Environments, filled in with `link` (from a deep link) or empty. */
     openJoin(link = '') {
@@ -305,9 +351,9 @@ export const useEnvironments = defineStore('environments', {
      */
     async refreshHost(hostId: string) {
       const host = this.host(hostId)
-      if (host?.direct) {
+      if (singleOf(host)) {
         // There at once (not checked yet), so its page has something to stand on while it connects.
-        if (!this.instances[hostId]) this.instances[hostId] = [directInstance(host, false)]
+        if (!this.instances[hostId]) this.instances[hostId] = [singleInstance(host!, false)]
         const p = await this.probe(hostId)
         await this.refreshInstances(hostId)
         return p
@@ -320,11 +366,12 @@ export const useEnvironments = defineStore('environments', {
 
     async refreshInstances(hostId: string) {
       const host = this.host(hostId)
-      if (host?.direct) {
+      const only = singleOf(host)
+      if (only) {
         // Listed by the backend when it can say more (image, addresses); otherwise it is just there.
         const reachable = this.probes[hostId]?.reachable === true
         const list = reachable ? await call('env_instances', { hostId }).catch(() => [] as EnvInstance[]) : []
-        this.instances[hostId] = [list.find(i => i.name === host.direct!.instance) ?? directInstance(host, reachable)]
+        this.instances[hostId] = [list.find(i => i.name === only) ?? singleInstance(host!, reachable)]
         this.errors[hostId] = null
         return
       }
@@ -597,6 +644,41 @@ export const useEnvironments = defineStore('environments', {
       })
       if (show) useWorkspace().openSettings('lore')
       if (saved) void lore.check(saved.url)
+      return saved
+    },
+
+    /* ---- single machines ---- */
+
+    /**
+     * A look at a machine: as the user's own account (`access`, keys only), or as the agent user of a saved
+     * machine that is set up (its id). Throws with a readable message.
+     */
+    lookMachine(at: EnvMachineAccess | string): Promise<EnvMachineLook> {
+      return call('env_machine_look', typeof at === 'string' ? { hostId: at } : { access: at })
+    },
+
+    /** Add a single machine (nothing changes on it until it is set up). Throws with a readable message. */
+    async addMachine(input: EnvMachineInput) {
+      const host = await call('env_machine_add', { input })
+      this.hosts.push(host)
+      return host
+    },
+
+    /** Set a machine up (base system, Mango's key, `components`), in a terminal; returns the pty id. */
+    setupMachine(hostId: string, components: EnvComponentId[], cols: number, rows: number, versions?: EnvVersions) {
+      return call('env_machine_setup', { hostId, components, ...(versions && Object.keys(versions).length ? { versions } : {}), cols, rows })
+    },
+
+    /** Something done to a machine's Lore server, in a terminal; returns the pty id. */
+    machineLore(hostId: string, lore: LoreSetup, action: LoreMachineAction, cols: number, rows: number, opts: { email?: string | null; admin?: boolean } = {}) {
+      return call('env_machine_lore', { hostId, lore, action, email: opts.email ?? null, ...(opts.admin ? { admin: true } : {}), cols, rows })
+    },
+
+    /** Remember a machine's Lore server setup (null: removed). */
+    async saveMachineLore(hostId: string, lore: LoreSetup | null) {
+      const saved = await call('env_machine_lore_save', { hostId, lore })
+      const i = this.hosts.findIndex(h => h.id === saved.id)
+      if (i >= 0) this.hosts.splice(i, 1, saved)
       return saved
     },
 

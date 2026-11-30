@@ -106,12 +106,13 @@ fn host_from_token(t: &ShareToken, id: &str, name: &str, key_file: &str) -> EnvH
             share_id: t.id.clone(),
             expires_at: expires_ms(t),
         }),
+        machine: None,
     }
 }
 
 /* ---------- key files ---------- */
 
-fn keys_dir(app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn keys_dir(app: &AppHandle) -> Result<PathBuf, String> {
     app.path()
         .app_data_dir()
         .map(|d| d.join(KEYS_DIR))
@@ -119,7 +120,7 @@ fn keys_dir(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 /// A folder only this user can open.
-fn private_dir(dir: &Path) -> Result<(), String> {
+pub(crate) fn private_dir(dir: &Path) -> Result<(), String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
@@ -138,7 +139,7 @@ fn private_dir(dir: &Path) -> Result<(), String> {
 }
 
 /// Write `content` to `path` (replacing it) so that only this user can read it.
-fn write_private(path: &Path, content: &str) -> Result<(), String> {
+pub(crate) fn write_private(path: &Path, content: &str) -> Result<(), String> {
     let tmp = path.with_extension("tmp");
     let fail = |e: std::io::Error| format!("Could not write {}: {e}", path.display());
     let _ = fs::remove_file(&tmp);

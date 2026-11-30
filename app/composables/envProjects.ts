@@ -1,6 +1,6 @@
 import type { EnvInstanceStatus, EnvRemote } from '~/types/ipc'
 import { t } from '~/i18n'
-import { directProblem, directState, instanceKey, useEnvironments } from '~/stores/environments'
+import { directProblem, directState, instanceKey, machineProblem, machineState, useEnvironments } from '~/stores/environments'
 import { useWorkspace } from '~/stores/workspace'
 import { parseEnvPath } from '~/utils/envPath'
 
@@ -28,6 +28,8 @@ export function envLabels(hostId: string, instance: string): Omit<RemotePlace, '
   const host = saved?.name ?? t('envs.place.unknownServer')
   // A joined environment has no server of the user's: it is known by its own name ("review, shared").
   if (saved?.direct) return { hostId, instance, host, where: t('envs.place.whereShared', { name: saved.name }), label: saved.name, sub: t('envs.place.shared'), shared: true }
+  // A machine is its own environment: known by its name ("build-box, a machine").
+  if (saved?.machine) return { hostId, instance, host, where: t('envs.place.whereMachine', { name: saved.name }), label: saved.name, sub: t('envs.place.machine'), shared: false }
   return {
     hostId,
     instance,
@@ -66,6 +68,12 @@ export function envState(hostId: string, instance: string): EnvState {
   if (host?.direct) {
     const s = directState(host, probe, !!envs.probing[hostId])
     if (directProblem(host, probe)) return { tone: 'bad', label: s.label, status: 'error' }
+    if (s.tone === 'ready') return { tone: 'ready', label: t('envs.state.connected'), status: 'running' }
+    return { tone: 'unknown', label: s.label, status: 'unknown' }
+  }
+  if (host?.machine) {
+    const s = machineState(probe, !!envs.probing[hostId])
+    if (machineProblem(probe)) return { tone: 'bad', label: s.label, status: 'error' }
     if (s.tone === 'ready') return { tone: 'ready', label: t('envs.state.connected'), status: 'running' }
     return { tone: 'unknown', label: s.label, status: 'unknown' }
   }

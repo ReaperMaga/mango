@@ -65,10 +65,13 @@ pub struct EnvShareLink {
 /* ---------- validation ---------- */
 
 fn refuse_direct(host: &EnvHost) -> Result<(), String> {
-    match host.direct {
-        Some(_) => Err("Only the environment's owner can share it.".into()),
-        None => Ok(()),
+    if host.direct.is_some() {
+        return Err("Only the environment's owner can share it.".into());
     }
+    if host.machine.is_some() {
+        return Err(format!("{} is a single machine: Mango shares environments on an Incus server only.", host.name));
+    }
+    Ok(())
 }
 
 fn clean_label(label: &str) -> Result<String, String> {
@@ -723,6 +726,7 @@ mod tests {
             tailscale: None,
             public_address: None,
             direct: None,
+            machine: None,
         }
     }
 

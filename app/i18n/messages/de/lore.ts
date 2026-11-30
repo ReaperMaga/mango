@@ -48,6 +48,7 @@ export const lore = {
     loginHint: 'Schließe die Anmeldung auf der Seite ab, die lore im Browser geöffnet hat. Wenn keine aufging, öffne den Link, den es ausgegeben hat.',
     loginClosed: 'lore wurde beendet, bevor {name} die Anmeldung bestätigt hat.',
     loginExited: 'lore login wurde mit Exit-Code {code} beendet.',
+    openOrigin: 'Seine Seite unter Umgebungen öffnen',
   },
   state: {
     checking: 'Wird geprüft…',
@@ -65,7 +66,7 @@ export const lore = {
   },
   machine: {
     own: 'Eigenen Server betreiben',
-    ownText: 'Mango kann einen Lore-Server auf einem Rechner einrichten, den du per SSH erreichst: in Docker, wenn er es hat, sonst als systemd-Dienst.',
+    ownText: 'Mango richtet einen unter Umgebungen auf einer Maschine ein, die du per SSH erreichst: in Docker oder als Dienst auf einer einzelnen Maschine, oder in einem eigenen Container auf einem Incus-Server.',
     setUp: 'Server einrichten…',
     title: 'Lore-Server einrichten',
     titleChange: '{name} ändern',

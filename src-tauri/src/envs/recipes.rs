@@ -875,7 +875,23 @@ fn valid_version(id: &str, v: &str) -> Result<(), String> {
 /// Build the install script for `ids` (with their requirements) in `instance`, with the
 /// `versions` picked for some of them (none: the default, or what is installed on an update).
 pub(crate) fn install_plan(host: &EnvHost, instance: &str, ids: &[String], versions: &Versions) -> Result<InstallPlan, String> {
+    install_plan_with(host, instance, ids, versions, "")
+}
+
+/// [`install_plan`], with `after_base` (a constant bash snippet) run right after the base system:
+/// setting a machine up authorizes Mango's key for the agent user there (`machine`).
+pub(crate) fn install_plan_with(
+    host: &EnvHost,
+    instance: &str,
+    ids: &[String],
+    versions: &Versions,
+    after_base: &str,
+) -> Result<InstallPlan, String> {
     valid_instance(instance)?;
+    if host.machine.is_some() && ids.iter().any(|id| id == "lore-server") {
+        // On a machine it listens on the machine's own addresses: set up with its address, port and sign-in.
+        return Err("On a single machine, set the Lore server up from the machine's page: it asks where it listens and who may sign in.".into());
+    }
     for (id, v) in versions {
         valid_version(id, v)?;
     }
@@ -893,7 +909,7 @@ pub(crate) fn install_plan(host: &EnvHost, instance: &str, ids: &[String], versi
         // The key file lives on a master; a joined environment has none.
         key_file = ts
             .and_then(|t| t.auth_key_file.clone())
-            .filter(|k| !k.trim().is_empty() && host.direct.is_none());
+            .filter(|k| !k.trim().is_empty() && host.single().is_none());
         if let Some(k) = &key_file {
             valid_master_path(k)?;
         }
@@ -913,6 +929,9 @@ pub(crate) fn install_plan(host: &EnvHost, instance: &str, ids: &[String], versi
     }
     for r in &recipes {
         s.push_str(r.script);
+        if r.id == "base" {
+            s.push_str(after_base);
+        }
     }
     s.push_str(FOOTER);
     Ok(InstallPlan { script: s, tailscale, key_file, nesting })
@@ -931,7 +950,7 @@ pub(crate) fn master_install_args(target: &str, plan: &InstallPlan) -> Vec<Strin
 
 /// The remote argv (for `ssh::argv`) installing `plan` into `instance`.
 pub(crate) fn install_remote(host: &EnvHost, instance: &str, plan: &InstallPlan) -> Result<Vec<String>, String> {
-    if host.direct.is_some() {
+    if host.single().is_some() {
         let inner = ["bash".to_string(), "-c".into(), plan.script.clone()];
         return ssh::in_instance(host, instance, ssh::Mode::Tty, &inner);
     }
@@ -966,6 +985,10 @@ command -v gh >/dev/null 2>&1 && row gh "$(gh --version 2>/dev/null | first)"
 if [ -x /usr/local/bin/loreserver ] && [ -f /etc/systemd/system/lore.service ]; then
   row lore-server "$(/usr/local/bin/loreserver --version 2>/dev/null | first)"
   row lore-server.state "$(systemctl is-active lore.service 2>/dev/null | first)"
+elif command -v docker >/dev/null 2>&1 && docker container inspect mango-lore >/dev/null 2>&1; then
+  # A single machine's Lore server in Docker (lore_machines): Epic's image, pinned.
+  row lore-server docker
+  [ "$(docker container inspect -f '{{.State.Running}}' mango-lore 2>/dev/null)" = true ] && row lore-server.state active
 fi
 command -v glab >/dev/null 2>&1 && row glab "$(GLAB_CHECK_UPDATE=false glab --version 2>/dev/null | first)"
 if [ -x /usr/local/bin/mango-chromium-mcp ]; then
@@ -1232,6 +1255,7 @@ mod tests {
             tailscale: ts,
             public_address: None,
             direct: None,
+            machine: None,
         }
     }
 

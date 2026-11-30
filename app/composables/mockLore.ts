@@ -1,4 +1,4 @@
-import type { LoreCli, LoreMachine, LoreMachineAccess, LoreMachineAction, LoreMachineProbe, LoreServer, LoreServerCheck, LoreServerInput } from '~/types/ipc'
+import type { EnvMachineAccess, EnvMachineLook, LoreCli, LoreMachineAction, LoreServer, LoreServerCheck, LoreServerInput, LoreSetup } from '~/types/ipc'
 import { normalizeLoreServer, parseLoreRepoUrl } from '~/utils/lore'
 
 /**
@@ -20,6 +20,7 @@ let servers: LoreServer[] = [
   { id: 'studio', name: 'Studio', url: 'lore://lore.fruit.dev', insideUrl: null, origin: null },
   { id: 'build', name: 'Build farm', url: 'lore://10.0.4.20:41400', insideUrl: null, origin: null },
   { id: 'old', name: 'Old office', url: 'lore://lore.old-office.lan', insideUrl: null, origin: null },
+  { id: 'box', name: 'Lore on studio-box.lan', url: 'lore://studio-box.lan', insideUrl: null, origin: { hostId: 'h-machine-studio', instance: 'studio-box' } },
 ]
 /** Who is signed in where (by URL). */
 const signedIn = new Map<string, string>([['lore://lore.fruit.dev', 'you']])
@@ -30,7 +31,7 @@ const repos: Record<string, string[]> = {
 }
 
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms))
-const copy = (s: LoreServer): LoreServer => ({ ...s, origin: s.origin ? { ...s.origin } : null, machine: s.machine ? { ...s.machine } : null })
+const copy = (s: LoreServer): LoreServer => ({ ...s, origin: s.origin ? { ...s.origin } : null })
 
 export const mockLoreCli = (): LoreCli => ({ ...cli })
 export const mockLoreServers = () => servers.map(copy)
@@ -47,7 +48,7 @@ export function mockLoreUpsert(input: LoreServerInput): LoreServer[] {
   if (other) throw new Error(`${url} is already in the list as "${other.name}".`)
   const entry: LoreServer = {
     id, name: input.name.trim() || url.slice(7).split(':')[0]!, url,
-    insideUrl: input.insideUrl ? normalizeLoreServer(input.insideUrl) : null, origin: input.origin ?? null, machine: input.machine ?? null,
+    insideUrl: input.insideUrl ? normalizeLoreServer(input.insideUrl) : null, origin: input.origin ?? null,
   }
   servers = at >= 0 ? servers.map((s, i) => (i === at ? entry : s)) : [...servers, entry]
   return mockLoreServers()
@@ -156,10 +157,10 @@ export function mockLoreCloneLines(url: string): string[] {
   ]
 }
 
-/* ---------- a Lore server on a machine over SSH ---------- */
+/* ---------- a single machine, and the Lore server on it ---------- */
 
-/** The preview's look at a machine: a name with "docker" has Docker, "incus" has Incus; "nokey" refuses keys. */
-export async function mockLoreMachineProbe(access: LoreMachineAccess): Promise<LoreMachineProbe> {
+/** The preview's look at a machine: a name with "docker" has Docker, "incus" has Incus, "fedora" no apt; "nokey" refuses keys. */
+export async function mockMachineLook(access: EnvMachineAccess): Promise<EnvMachineLook> {
   await wait(700)
   const host = access.ssh.slice(access.ssh.lastIndexOf('@') + 1)
   if (host.includes('nokey')) {
@@ -167,8 +168,8 @@ export async function mockLoreMachineProbe(access: LoreMachineAccess): Promise<L
   }
   const docker = host.includes('docker')
   return {
-    os: 'Ubuntu 24.04.1 LTS', arch: 'x86_64', sudo: access.ssh.startsWith('root@') ? 'root' : 'password',
-    systemd: true, incus: host.includes('incus'), docker, dockerReady: docker, dockerImage: true, installed: null,
+    os: host.includes('fedora') ? 'Fedora Linux 43' : 'Ubuntu 24.04.1 LTS', arch: 'x86_64', sudo: access.ssh.startsWith('root@') ? 'root' : 'password',
+    systemd: true, apt: !host.includes('fedora'), incus: host.includes('incus'), docker, dockerReady: docker, dockerImage: true, lore: null, agent: false,
     addresses: [
       { address: '100.88.12.4', kind: 'tailscale', interface: 'tailscale0' },
       { address: '192.168.1.30', kind: 'private', interface: 'enp3s0' },
@@ -177,17 +178,23 @@ export async function mockLoreMachineProbe(access: LoreMachineAccess): Promise<L
   }
 }
 
-/** The preview's setup, restart or removal, played into the terminal (a password asked first, when it wants one). */
-export function mockLoreMachineRun(emit: Emit, id: string, m: LoreMachine, action: LoreMachineAction, email: string | null = null) {
+/** Who a Lore action on a machine runs as: its agent user (no prompts), or the user's own account. */
+export interface MockMachineRun { ssh: string; password: boolean; admin: boolean; setup: LoreSetup }
+
+/** The preview's setup, restart or removal, played into the terminal (passwords asked first, as the user's own account). */
+export function mockMachineLoreRun(emit: Emit, id: string, m: MockMachineRun, action: LoreMachineAction, email: string | null = null) {
   const host = m.ssh.slice(m.ssh.lastIndexOf('@') + 1)
-  const docker = m.runtime === 'docker' || (m.runtime === 'auto' && host.includes('docker'))
-  const lines = [
-    ...(m.password ? [`${m.ssh}'s password: \x1b[2m(simulated)\x1b[0m`] : []),
-    'This needs root: sudo asks for your password below.',
-    `[sudo] password for ${m.ssh.split('@')[0] || 'you'}: \x1b[2m(simulated)\x1b[0m`,
-  ]
+  const s = m.setup
+  const docker = s.runtime === 'docker' || (s.runtime === 'auto' && host.includes('docker'))
+  const lines = m.admin
+    ? [
+        ...(m.password ? [`${m.ssh}'s password: \x1b[2m(simulated)\x1b[0m`] : []),
+        'This needs root: sudo asks for your password below.',
+        `[sudo] password for ${m.ssh.split('@')[0] || 'you'}: \x1b[2m(simulated)\x1b[0m`,
+      ]
+    : [`\x1b[2m$ ssh agent@${host}  # Mango's key for this machine; its sudo asks nothing\x1b[0m`]
   const typed = (what: string) => `${what}: \x1b[2m(simulated: typed here, on the server)\x1b[0m`
-  const a = m.auth
+  const a = s.auth
   if (action === 'setup') {
     if (a) {
       lines.push(
@@ -200,13 +207,13 @@ export function mockLoreMachineRun(emit: Emit, id: string, m: LoreMachine, actio
         'Caddy has the certificate.',
       )
     }
-    const url = a ? `lores://${a.domain}${m.listenPort === 443 ? '' : `:${m.listenPort}`}` : ''
+    const url = a ? `lores://${a.domain}${s.listenPort === 443 ? '' : `:${s.listenPort}`}` : ''
     lines.push(
       docker ? '\x1b[1m==> Lore server in Docker (Epic\'s image for 0.14.0, pinned)\x1b[0m' : '\x1b[1m==> Lore server (loreserver, a pinned release from GitHub, as a service)\x1b[0m',
       docker ? 'Pulling ghcr.io/epicgames/lore/loreserver…' : 'Downloading loreserver-v0.14.0-x86_64-unknown-linux-gnu.tar.gz',
       a
-        ? `The Lore server listens on ${m.address} port ${m.listenPort} (UDP and TCP), and only signed-in people get in: ${url}`
-        : `The Lore server listens on ${m.address} port ${m.listenPort} (UDP and TCP). It has no sign-in: anyone who reaches that port can read and write.`,
+        ? `The Lore server listens on ${s.address} port ${s.listenPort} (UDP and TCP), and only signed-in people get in: ${url}`
+        : `The Lore server listens on ${s.address} port ${s.listenPort} (UDP and TCP). It has no sign-in: anyone who reaches that port can read and write.`,
     )
   } else if (action === 'user-add') {
     lines.push(`Choose the password ${email} signs in to Lore with (it is not shown).`, typed('Enter password'), typed('Confirm password'), `${email} can sign in with that password.`)
@@ -215,7 +222,7 @@ export function mockLoreMachineRun(emit: Emit, id: string, m: LoreMachine, actio
   } else if (action === 'github-secret') {
     lines.push(`Paste the client secret of the GitHub OAuth app ${a?.github?.clientId ?? ''} (it is not shown; Enter when done).`, typed('Client secret'), 'Dex uses the new secret.')
   } else if (action === 'restart') {
-    lines.push('\x1b[1m==> Restarting the Lore server\x1b[0m', `The Lore server listens on ${m.address} port ${m.listenPort} (UDP and TCP).`)
+    lines.push('\x1b[1m==> Restarting the Lore server\x1b[0m', `The Lore server listens on ${s.address} port ${s.listenPort} (UDP and TCP).`)
   } else {
     lines.push('\x1b[1m==> Removing the Lore server\x1b[0m', docker
       ? 'Removed the container. Its data stays in the Docker volume mango-lore-data and your settings in /etc/mango-lore.'
@@ -223,14 +230,14 @@ export function mockLoreMachineRun(emit: Emit, id: string, m: LoreMachine, actio
   }
   lines.push('\x1b[1m==> Done.\x1b[0m \x1b[2m(simulated: the browser preview connects to nothing)\x1b[0m')
   play(emit, id, lines, () => {
-    if (action === 'setup') repos[loreUrlOfMachine(m)] ??= []
+    if (action === 'setup') repos[loreUrlOfMachine(m.ssh, s)] ??= []
     return 0
   })
 }
 
-function loreUrlOfMachine(m: LoreMachine) {
+function loreUrlOfMachine(ssh: string, m: LoreSetup) {
   if (m.auth) return m.listenPort === 443 ? `lores://${m.auth.domain}` : `lores://${m.auth.domain}:${m.listenPort}`
   const everywhere = m.address === '0.0.0.0' || m.address === '[::]'
-  const host = everywhere ? m.ssh.slice(m.ssh.lastIndexOf('@') + 1) : m.address
+  const host = everywhere ? ssh.slice(ssh.lastIndexOf('@') + 1) : m.address
   return m.listenPort === 41337 ? `lore://${host}` : `lore://${host}:${m.listenPort}`
 }

@@ -3,7 +3,9 @@ import type {
   EnvHostAddress, EnvHostAddresses, EnvLoreServer, EnvProbe, EnvShare, EnvShareLink, EnvShareVia, EnvVersion, EnvVersions, LoreSignIn, LoreSignInState,
 } from '~/types/ipc'
 import { GITLAB_COM, normalizeHost } from '~/utils/gitHosts'
+import { machineInstanceName } from '~/utils/loreMachine'
 import { mockGitlabHosts, mockGitlabHostsSave } from '~/composables/mockHosting'
+import { mockMachineLook, mockMachineLoreRun } from '~/composables/mockLore'
 
 /**
  * Remote environments for the browser preview (no Tauri): the `env_*` commands from
@@ -13,6 +15,8 @@ import { mockGitlabHosts, mockGitlabHostsSave } from '~/composables/mockHosting'
  * then change the state the way the real thing would. Nothing leaves the browser.
  * Sharing works too: a share makes a real-looking `mango://join/…` link (made-up keys), and
  * joining one adds a direct host whose one instance is the very instance it was shared from.
+ * Single machines (`env_machine_*`) are hosts whose one instance is the machine: one set up
+ * with a Lore server in Docker, and new ones that let Mango in once their setup ran.
  */
 
 export interface MockEnvContext {
@@ -81,6 +85,8 @@ interface MockHost {
   /** null: Incus is not installed yet. */
   incusVersion: string | null
   os: string
+  /** A single machine: Mango's key is on it (its setup ran), so it signs in as the agent user. */
+  machineReady?: boolean
 }
 
 /**
@@ -203,6 +209,35 @@ const hosts: MockHost[] = [
     incusVersion: null,
     os: 'Ubuntu 24.04.3 LTS',
     instances: [],
+  },
+  {
+    // A single machine of the user's, set up, with a Lore server in Docker: the machine is the environment.
+    host: {
+      id: 'h-machine-studio',
+      name: 'studio-box',
+      ssh: 'you@studio-box.lan',
+      port: null,
+      identityFile: null,
+      incusRemote: null,
+      tailscale: null,
+      machine: {
+        instance: 'studio-box',
+        keyFile: '/home/you/.local/share/dev.mango.app/env-keys/h-machine-studio',
+        publicKey: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPreviewMachineKey mango-machine:h-machine-studio',
+        password: false,
+        lore: { runtime: 'docker', address: '0.0.0.0', listenPort: 41337, auth: null },
+      },
+    },
+    incusVersion: null,
+    os: 'Debian GNU/Linux 13 (trixie)',
+    machineReady: true,
+    instances: [
+      {
+        name: 'studio-box', kind: 'container', status: 'running', image: 'Debian GNU/Linux 13 (trixie)',
+        addr: '192.168.1.40', tsIp: null, cpus: 16, memory: '64GiB', createdAt: 0,
+        installed: all(['base', 'node', 'claude', 'codex', 'gh', 'docker', 'lore-server']),
+      },
+    ],
   },
   {
     // Joined from someone else's link: one environment, no server, no Incus.
@@ -619,6 +654,15 @@ export function createMockEnvs(ctx: MockEnvContext) {
           return structuredClone(h.host)
         }
         if (!given.id && given.direct) throw new Error('Join a shared environment with its link instead.')
+        if (!given.id && given.machine) throw new Error('Add a single machine with Add machine instead.')
+        if (given.id && hostOf(given.id).host.machine) {
+          // A machine: its name and how to reach the user's own account change; its key and Lore server stay.
+          const h = hostOf(given.id)
+          const checked = validHost({ ...given, machine: null })
+          if (given.machine?.password && checked.identityFile) throw new Error('Pick a key file or a password, not both.')
+          h.host = { ...checked, incusRemote: null, publicAddress: null, machine: { ...h.host.machine!, password: !!given.machine?.password } }
+          return structuredClone(h.host)
+        }
         const host = validHost(given)
         if (!host.id) {
           const saved = { ...host, id: `h-${rid()}` }
@@ -628,6 +672,83 @@ export function createMockEnvs(ctx: MockEnvContext) {
         const h = hostOf(host.id)
         h.host = host
         return structuredClone(host)
+      }
+
+      case 'env_machine_look': {
+        if (args.hostId) {
+          const h = hostOf(args.hostId)
+          if (!h.machineReady) throw new Error(`${h.host.name} does not let Mango in as the agent user yet. (simulated)`)
+          return { ...(await mockMachineLook({ ssh: h.host.ssh, port: h.host.port, identityFile: null, password: false })), agent: true, lore: h.host.machine?.lore?.runtime === 'service' ? 'service' : h.host.machine?.lore ? 'docker' : null }
+        }
+        if (args.access?.password) throw new Error('Mango can\'t look at a machine that wants a password without a terminal: its setup shows what it finds.')
+        return mockMachineLook(args.access)
+      }
+
+      case 'env_machine_add': {
+        await latency(150)
+        const input = args.input as { name: string; ssh: string; port: number | null; identityFile: string | null; password: boolean }
+        const name = input.name.trim() || input.ssh.trim().slice(input.ssh.trim().lastIndexOf('@') + 1)
+        const checked = validHost({ id: '', name, ssh: input.ssh, port: input.port, identityFile: input.identityFile, incusRemote: null, tailscale: null })
+        if (input.password && checked.identityFile) throw new Error('Pick a key file or a password, not both.')
+        const same = hosts.find(x => x.host.machine && x.host.ssh === checked.ssh && x.host.port === checked.port)
+        if (same) throw new Error(`${checked.ssh} is in the list already, as "${same.host.name}".`)
+        const id = `h-${rid()}`
+        const instance = machineInstanceName(checked.name)
+        const host: EnvHost = {
+          ...checked, id,
+          machine: { instance, keyFile: `/home/you/.local/share/dev.mango.app/env-keys/${id}`, publicKey: `ssh-ed25519 AAAAC3Nza${rid(12)} mango-machine:${id}`, password: input.password, lore: null },
+        }
+        hosts.push({
+          host, incusVersion: null, os: 'Ubuntu 24.04.3 LTS', machineReady: false,
+          instances: [{ name: instance, kind: 'container', status: 'running', image: 'Ubuntu 24.04.3 LTS', addr: '192.168.1.77', tsIp: null, cpus: 8, memory: '32GiB', createdAt: 0, installed: {} }],
+        })
+        return structuredClone(host)
+      }
+
+      case 'env_machine_setup': {
+        const h = hostOf(args.hostId)
+        const m = h.host.machine
+        if (!m) throw new Error(`${h.host.name} is not a single machine.`)
+        if ((args.components as EnvComponentId[]).includes('lore-server')) throw new Error('On a single machine, set the Lore server up from the machine\'s page: it asks where it listens and who may sign in.')
+        const i = h.instances[0]!
+        const ids = withRequired(['base', ...(args.components as EnvComponentId[])])
+        await latency(150)
+        const id = ctx.newPty()
+        const user = h.host.ssh.includes('@') ? h.host.ssh.split('@')[0] : 'you'
+        play(id, [
+          [0, dim(`$ ssh ${h.host.ssh}  # your own account there, to set it up`)],
+          ...(m.password ? [[300, `${h.host.ssh}'s password: ${dim('(simulated)')}`]] as Array<[number, string]> : []),
+          [300, 'This needs root: sudo asks for your password below.'],
+          [300, `[sudo] password for ${user}: ${dim('(simulated)')}`],
+          ...installSteps(id, i, ids.slice(0, 1), args.versions),
+          [300, head('Mango\'s key for this machine (it signs in as the agent user)')],
+          [300, 'Added Mango\'s key for this machine to the agent user.'],
+          [0, () => { h.machineReady = true }],
+          ...installSteps(id, i, ids.slice(1), args.versions),
+          [300, ok(`Done ${dim('(simulated: the browser preview installs nothing)')}`)],
+        ])
+        return id
+      }
+
+      case 'env_machine_lore': {
+        const h = hostOf(args.hostId)
+        if (!h.host.machine) throw new Error(`${h.host.name} is not a single machine.`)
+        if (!args.admin && !h.machineReady) throw new Error(`${h.host.name} does not let Mango in as the agent user yet. Set the machine up first. (simulated)`)
+        await latency(150)
+        const id = ctx.newPty()
+        const i = h.instances[0]!
+        mockMachineLoreRun(ctx.emit, id, { ssh: h.host.ssh, password: h.host.machine.password, admin: !!args.admin, setup: args.lore }, args.action, args.email ?? null)
+        if (args.action === 'setup') setTimeout(() => { i.installed['lore-server'] = '0.14.0' }, 1500)
+        if (args.action === 'remove') setTimeout(() => { delete i.installed['lore-server'] }, 1500)
+        return id
+      }
+
+      case 'env_machine_lore_save': {
+        const h = hostOf(args.hostId)
+        if (!h.host.machine) throw new Error(`${h.host.name} is not a single machine.`)
+        await latency(60)
+        h.host = { ...h.host, machine: { ...h.host.machine, lore: args.lore ? { ...args.lore } : null } }
+        return structuredClone(h.host)
       }
 
       case 'env_host_remove': {
@@ -642,6 +763,7 @@ export function createMockEnvs(ctx: MockEnvContext) {
         await latency(200)
         const d = h.host.direct
         if (d) return !revoked.has(d.shareId) && h.instances[0]!.status === 'running'
+        if (h.host.machine) return !!h.machineReady && !unreachable(h.host)
         return !unreachable(h.host)
       }
 
@@ -658,6 +780,16 @@ export function createMockEnvs(ctx: MockEnvContext) {
           })
           if (revoked.has(d.shareId) || (d.expiresAt && d.expiresAt <= Date.now())) return fail(`${h.host.ssh}: Permission denied (publickey). (simulated)`)
           if (i.status !== 'running') return fail(`ssh: connect to host ${where}: Connection refused (simulated)`)
+          return { ok: true, reachable: true, incus: null, incusVersion: null, os: h.os, canSetup: false, setupNote: null, remotes: [], error: null }
+        }
+        if (h.host.machine) {
+          // As the agent user, with Mango's key for the machine: it lets Mango in once set up.
+          const fail = (error: string): EnvProbe => ({
+            ok: false, reachable: false, incus: null, incusVersion: null, os: null, canSetup: false, setupNote: null, remotes: [], error,
+          })
+          const where = h.host.ssh.replace(/^[^@]*@/, '')
+          if (unreachable(h.host)) return fail(`Could not reach ${h.host.name} at ${where} port ${h.host.port ?? 22}. (simulated)`)
+          if (!h.machineReady) return fail(`${h.host.name} does not let Mango in as the agent user yet. Set the machine up: it adds the agent user and Mango's key for it.\nagent@${where}: Permission denied (publickey). (simulated)`)
           return { ok: true, reachable: true, incus: null, incusVersion: null, os: h.os, canSetup: false, setupNote: null, remotes: [], error: null }
         }
         if (unreachable(h.host)) {
@@ -682,6 +814,7 @@ export function createMockEnvs(ctx: MockEnvContext) {
       case 'env_server_setup': {
         const h = hostOf(args.hostId)
         if (h.host.direct) throw new Error('A shared environment has no server of yours to set up.')
+        if (h.host.machine) throw new Error(`${h.host.name} is a single machine without Incus, so Mango can't set up the server of this environment.`)
         if (unreachable(h.host)) throw new Error(`Could not reach ${h.host.name} over SSH: connection timed out (simulated).`)
         await latency(150)
         const id = ctx.newPty()
@@ -712,6 +845,10 @@ export function createMockEnvs(ctx: MockEnvContext) {
         const h = hostOf(args.hostId)
         await latency(450)
         if (h.host.direct) return h.instances.map(view)
+        if (h.host.machine) {
+          if (!h.machineReady) throw new Error(`${h.host.name} does not let Mango in as the agent user yet. (simulated)`)
+          return h.instances.map(view)
+        }
         if (unreachable(h.host)) throw new Error(`Could not reach ${h.host.name} over SSH: connection timed out (simulated).`)
         if (!h.incusVersion) throw new Error(`Incus is not installed on ${h.host.name} yet.`)
         return h.instances.map(view)

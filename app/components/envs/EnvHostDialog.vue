@@ -23,6 +23,10 @@ const adding = ref(true)
 
 /** Renaming an environment joined from a link: its name is all that is the user's to change. */
 const direct = computed(() => (hostId.value ? envs.host(hostId.value)?.direct ?? null : null))
+/** Editing a single machine: how Mango reaches the user's own account there (setting it up), and its name. */
+const machine = computed(() => (hostId.value ? envs.host(hostId.value)?.machine ?? null : null))
+/** A machine whose setup signs in with a password, which ssh asks for in the terminal. */
+const password = ref(false)
 
 const name = ref('')
 const ssh = ref('')
@@ -81,6 +85,7 @@ watch(open, (isOpen) => {
   tsOn.value = !!h?.tailscale
   tsTags.value = h?.tailscale?.tags.join(' ') ?? 'tag:mango'
   tsKeyFile.value = h?.tailscale?.authKeyFile ?? ''
+  password.value = !!h?.machine?.password
   touched.value = false
   busy.value = null
   serverError.value = null
@@ -157,6 +162,18 @@ function build(): EnvHost {
   const saved = hostId.value ? envs.host(hostId.value) : null
   // A joined environment keeps everything from its link; only the name changes.
   if (saved?.direct) return { ...saved, name: name.value.trim() }
+  // A machine keeps its environment name, Mango's key and its Lore server; it has no Incus.
+  if (saved?.machine) {
+    return {
+      ...saved,
+      name: name.value.trim(),
+      ssh: ssh.value.trim(),
+      port: port.value.trim() ? Number(port.value) : null,
+      identityFile: password.value ? null : identityFile.value.trim() || null,
+      tailscale: tsOn.value ? { tags: tags.value, authKeyFile: null } : null,
+      machine: { ...saved.machine, password: password.value },
+    }
+  }
   return {
     publicAddress: publicAddress.value.trim() || null,
     id: hostId.value,
@@ -193,7 +210,7 @@ async function submit() {
   const id = hostId.value
   envs.dialog = null
   // A new server that needs Incus: its page leads with the setup, focused.
-  if (adding.value) envs.intents[id] = 'setup-incus'
+  if (adding.value && !machine.value) envs.intents[id] = 'setup-incus'
   envs.select(id)
   // Fresh settings: look again.
   envs.refreshHost(id)
@@ -219,7 +236,7 @@ function close() {
 </script>
 
 <template>
-  <UiDialog :open="open" :title="direct ? t('common.actions.rename') : adding ? t('envs.common.addServer') : t('envs.host.titleEdit')" :width="direct ? 420 : 520" @close="close">
+  <UiDialog :open="open" :title="direct ? t('common.actions.rename') : machine ? t('envs.machine.editTitle') : adding ? t('envs.common.addServer') : t('envs.host.titleEdit')" :width="direct ? 420 : 520" @close="close">
     <form v-if="direct" id="env-host-form" class="hf" novalidate @submit.prevent="submit">
       <UiField
         :label="t('envs.common.name')"
@@ -235,7 +252,8 @@ function close() {
       </p>
     </form>
     <form v-else id="env-host-form" class="hf" novalidate @submit.prevent="submit">
-      <i18n-t keypath="envs.host.lede" tag="p" class="hf__lede" scope="global">
+      <p v-if="machine" class="hf__lede">{{ t('envs.machine.editLede', { instance: machine.instance }) }}</p>
+      <i18n-t v-else keypath="envs.host.lede" tag="p" class="hf__lede" scope="global">
         <template #ssh><code>ssh</code></template>
         <template #sudo><code>sudo</code></template>
       </i18n-t>
@@ -291,12 +309,22 @@ function close() {
             placeholder="~/.ssh/id_ed25519"
             autocomplete="off"
             spellcheck="false"
+            :disabled="password"
           >
-          <UiButton v-if="canBrowse" @click="browseKey">{{ t('envs.host.browse') }}</UiButton>
+          <UiButton v-if="canBrowse" :disabled="password" @click="browseKey">{{ t('envs.host.browse') }}</UiButton>
         </div>
       </UiField>
 
+      <label v-if="machine" class="hf__password">
+        <input v-model="password" type="checkbox">
+        <span class="hf__password-text">
+          <span class="hf__password-label">{{ t('envs.machine.passwordLabel') }}</span>
+          <span class="hf__hint">{{ t('envs.machine.passwordHint') }}</span>
+        </span>
+      </label>
+
       <UiField
+        v-if="!machine"
         :label="t('envs.host.remote')"
         for="hf-remote"
         :hint="t('envs.host.remoteHint')"
@@ -314,6 +342,7 @@ function close() {
       </UiField>
 
       <UiField
+        v-if="!machine"
         :label="t('envs.common.publicAddress')"
         for="hf-public"
         :hint="t('envs.host.publicHint')"
@@ -454,6 +483,10 @@ function close() {
   line-height: var(--leading-tight);
 }
 .hf__picker { display: flex; gap: var(--space-2); }
+.hf__password { display: flex; align-items: flex-start; gap: var(--space-2); margin-top: var(--space-3); cursor: pointer; }
+.hf__password input { flex: none; margin-top: 3px; accent-color: var(--accent); }
+.hf__password-text { display: grid; gap: 2px; min-width: 0; }
+.hf__password-label { font-size: var(--text-sm); color: var(--fg); }
 /* Checks the whole server, not one field: it leads the footer. */
 .hf__check { margin-right: auto; }
 .hf__picker .input { flex: 1; min-width: 0; }

@@ -132,6 +132,9 @@ pub async fn env_host_save(app: AppHandle, host: EnvHost) -> Result<EnvHost, Str
             if h.direct.is_some() {
                 return Err("Join a shared environment with its link instead.".into());
             }
+            if h.machine.is_some() {
+                return Err("Add a single machine with Add machine instead.".into());
+            }
             h.id = uuid::Uuid::new_v4().to_string();
             list.push(h.clone());
         } else if let Some(slot) = list.iter_mut().find(|x| x.id == h.id) {
@@ -139,8 +142,21 @@ pub async fn env_host_save(app: AppHandle, host: EnvHost) -> Result<EnvHost, Str
                 // A joined environment: only its name is the user's to change; the rest came from the link.
                 slot.name = h.name.clone();
                 h = slot.clone();
+            } else if let Some(mut m) = slot.machine.clone() {
+                // A machine: how to reach the user's own account there is theirs to change (and its name);
+                // its environment name, Mango's key and its Lore server stay. No Incus to point at.
+                m.password = h.machine.as_ref().map_or(m.password, |x| x.password);
+                if m.password && h.identity_file.is_some() {
+                    return Err("Pick a key file or a password, not both.".into());
+                }
+                h.machine = Some(m);
+                h.direct = None;
+                h.incus_remote = None;
+                h.public_address = None;
+                *slot = h.clone();
             } else {
                 h.direct = None;
+                h.machine = None;
                 *slot = h.clone();
             }
         } else {
@@ -153,10 +169,13 @@ pub async fn env_host_save(app: AppHandle, host: EnvHost) -> Result<EnvHost, Str
 }
 
 /// Forget a server. Its instances are untouched. A joined environment's key and
-/// pinned host key go with it.
+/// pinned host key go with it; a machine's key too, taken off the machine first when it answers.
 #[tauri::command]
 pub async fn env_host_remove(app: AppHandle, id: String) -> Result<(), String> {
     super::blocking(move || {
+        if let Some(h) = load(&app)?.into_iter().find(|h| h.id == id && h.machine.is_some()) {
+            super::machine::forget(&app, &h);
+        }
         let removed = update(&app, |list| {
             let (gone, keep): (Vec<EnvHost>, Vec<EnvHost>) = list.drain(..).partition(|h| h.id == id);
             *list = keep;
@@ -386,7 +405,7 @@ pub(crate) fn probe_remote(host: &EnvHost) -> Vec<String> {
     vec!["sh".into(), "-c".into(), script, "mango-probe".into(), remote]
 }
 
-/// The probe of a joined environment (as its agent user): it answers, and runs what.
+/// The probe of a joined environment or a machine (as its agent user): it answers, and runs what.
 const DIRECT_PROBE: &str = r#"PRETTY_NAME= NAME=
 [ -r /etc/os-release ] && . /etc/os-release
 printf 'os=%s
@@ -430,7 +449,7 @@ pub async fn env_ping(app: AppHandle, host_id: String) -> Result<bool, String> {
 pub async fn env_probe(app: AppHandle, host_id: String) -> Result<EnvProbe, String> {
     super::blocking(move || {
         let host = get(&app, &host_id)?;
-        if host.direct.is_some() {
+        if host.single().is_some() {
             let remote = ["sh".to_string(), "-c".into(), DIRECT_PROBE.into()];
             return Ok(direct_probe(ssh::run_alone(&host, &remote, Duration::from_secs(30))));
         }
@@ -471,6 +490,7 @@ mod tests {
             tailscale: Some(EnvTailscale { tags: vec![" tag:mango ".into(), "".into()], auth_key_file: Some(" ".into()) }),
             public_address: None,
             direct: None,
+            machine: None,
         }
     }
 

@@ -3514,7 +3514,7 @@ bbbb\x1fbb\x1f\x1fBob\x1fbob@x.org\x1f1700000060\x1f\x1fsub\x1fwith a stray sepa
     fn remote_folders_run_git_as_the_agent() {
         let host = EnvHost {
             id: "h".into(), name: "Lab".into(), ssh: "me@lab".into(), port: None, identity_file: None,
-            incus_remote: None, tailscale: None, public_address: None, direct: None,
+            incus_remote: None, tailscale: None, public_address: None, direct: None, machine: None,
         };
         let at = At::Env(Box::new(EnvAt { host, instance: "dev".into(), dir: "/home/agent/work/my shop".into() }));
         let root = at.moved("/home/agent/work".into());
