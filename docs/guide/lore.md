@@ -49,17 +49,19 @@ In an environment, creating and cloning run the Lore CLI inside it, signed in th
 
 ## Your own Lore server on a Linux machine
 
-**Set up a server…** in **Settings > Lore** runs a Lore server on any Linux machine you reach over SSH, with your SSH keys, a key file or a password.
+A Lore server runs on a machine in [Environments](./environments): **Add machine** there with the Lore server component ticked (**Set up a server…** in **Settings > Lore** opens that same dialog), or **Set up…** in the Lore server section of a machine already there.
 
 1. **Mango looks first.** With keys, it checks the machine (Docker, Incus, systemd, sudo, its addresses) without changing anything. With a password it can't, and you decide.
 2. **Pick how it runs:** in Docker (Epic's own server image, pinned by digest; x86_64) or as a systemd service (the pinned, checksum-checked release).
 3. **Pick the address and port** it listens on. Its HTTP endpoint stays off.
 
-Every step runs in a terminal in the dialog, where `ssh` asks for the machine's password and `sudo` for yours. Mango never sees or keeps a password.
+Every step runs in a terminal in the dialog. The machine's own setup signs in to your account, where `ssh` asks for the machine's password and `sudo` for yours; the Lore server then runs as the machine's `agent` user, which needs no password. Mango never sees or keeps a password. It joins Settings > Lore, where its row leads back to the machine.
 
-The server's row then offers **Change…**, **Update**, **Restart** and **Remove from the machine**. Removing asks first and keeps the data: the `mango-lore-data` volume or `/var/lib/lore`.
+The Lore server section on the machine's page shows how it runs, where it listens and its address for clients, with **Change…**, **Update**, **Restart** and **Remove from the machine**. Removing asks first and keeps the data: the `mango-lore-data` volume or `/var/lib/lore`.
 
-A machine with Incus can join [Environments](./environments) instead, where the Lore server gets its own container.
+A machine with Incus can be an Incus server instead, where the Lore server gets its own container.
+
+Lore servers set up on a machine by Mango 0.14 or earlier move to Environments by themselves: each machine becomes a single machine there, with its Lore server and a key Mango made for it. Until that machine is set up (**Set up…** on its page), its Lore server is updated, restarted and removed as before, signing in to your own account.
 
 ## A Lore server in an environment
 
