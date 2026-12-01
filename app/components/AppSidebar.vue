@@ -94,6 +94,33 @@ function toggleNewChatMenu(toggle: () => void, open: boolean) {
   toggle()
 }
 
+/* ---------- right-click on the sidebar outside a chat's row: the app's own menu instead of the webview's ---------- */
+const listMenu = ref<{ showAt: (x: number, y: number) => void } | null>(null)
+const listMenuItems = computed<MenuItem[]>(() => {
+  const path = ws.activeProjectPath
+  const items: MenuItem[] = []
+  if (path) {
+    items.push({ label: t('shell.chat.new'), icon: Plus, kbd: ws.keyLabel('new-chat'), onSelect: () => newChat() })
+    if (canWorktree.value) items.push({ label: t('shell.chat.newInTerm', { term: wts.term.value }), icon: FolderGit2, kbd: ws.keyLabel('new-chat-worktree'), onSelect: () => threads.createAwaitingWorktree(path) })
+  }
+  // The sections that fold, while they have chats to show.
+  sections.value.filter(sec => sec.foldable).forEach((sec, i) => items.push({
+    label: t(sec.id === 'settled' ? 'shell.sidebar.showSettled' : 'shell.sidebar.showArchived'),
+    check: 'checkbox',
+    checked: sec.open,
+    divider: i === 0 && items.length > 0,
+    onSelect: () => toggleSection(sec.id),
+  }))
+  items.push({ label: t('shell.sidebar.hide'), icon: PanelLeftClose, kbd: ws.keyLabel('sidebar'), divider: items.length > 0, onSelect: () => ws.toggleSidebar() })
+  return items
+})
+function onSidebarContext(e: MouseEvent) {
+  // A chat's row (or a sub-agent's) opened its own menu; a text field keeps the webview's, for cut, copy and paste.
+  if (e.defaultPrevented || (e.target as HTMLElement).closest('input, textarea, [contenteditable="true"]')) return
+  e.preventDefault()
+  listMenu.value?.showAt(e.clientX, e.clientY)
+}
+
 function open(t: Thread) {
   if (justDragged) return // the click that ends a drag is not a click
   if (t.projectPath !== ws.activeProjectPath) ws.setActiveProject(t.projectPath)
@@ -286,7 +313,7 @@ function endResize() {
 </script>
 
 <template>
-  <aside ref="rail" class="sb" :style="{ width: `${width}px`, '--rail-w': `${width}px` }" :aria-label="t('shell.sidebar.label')">
+  <aside ref="rail" class="sb" :style="{ width: `${width}px`, '--rail-w': `${width}px` }" :aria-label="t('shell.sidebar.label')" @contextmenu="onSidebarContext">
     <div class="sb__top">
       <button type="button" class="sb__new" @click="newChat()">
         <MessageSquarePlus />
@@ -374,6 +401,8 @@ function endResize() {
         </TransitionGroup>
       </section>
     </nav>
+
+    <UiMenu ref="listMenu" class="sb__ctx" :items="listMenuItems" :width="260" :label="t('shell.sidebar.label')" />
 
     <PluginStatusItems location="sidebar" />
     <AppSidebarFoot />

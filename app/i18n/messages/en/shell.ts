@@ -128,6 +128,8 @@ export const shell = {
     awaitingShort: ', {term} made on the first message',
     startNew: 'Start a new chat',
     startFirst: 'Start the first chat',
+    showSettled: 'Show settled chats',
+    showArchived: 'Show archived chats',
   },
   remove: {
     menu: 'Remove {term}…',
