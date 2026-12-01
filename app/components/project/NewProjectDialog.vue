@@ -139,10 +139,10 @@ watch([vcs, loreUrl, where], ([v, url, w]) => {
 function openLoreSettings() {
   if (busy.value) return
   ws.dialog = null
-  ws.openSettings('lore')
+  ws.openVcs('lore')
 }
 
-/** Settings > Lore, with the sign-in for the chosen server already started in its row. */
+/** Settings > Version control system > Lore, with the sign-in for the chosen server already started in its row. */
 function signInLore() {
   if (!loreUrl.value) return
   lore.signInAsked = loreUrl.value

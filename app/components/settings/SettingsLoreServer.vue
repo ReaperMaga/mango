@@ -8,7 +8,7 @@ import LoreLoginJob from './LoreLoginJob.vue'
 import SettingsLoreForm from './SettingsLoreForm.vue'
 
 /**
- * One saved Lore server in Settings > Lore: how it answered this computer (TCP, UDP, sign-in), signing in
+ * One saved Lore server in Settings > Version control system > Lore: how it answered this computer (TCP, UDP, sign-in), signing in
  * and out through the CLI (in a terminal inside the row), and changing or removing the entry. One Mango set
  * up (in an environment, or on a machine) leads to its page in Environments, where it is updated and changed.
  */
@@ -160,7 +160,7 @@ onMounted(() => { if (!state.value) void lore.check(props.server.url) })
     <template v-else>
       <div class="srv__head">
         <span class="srv__lead" aria-hidden="true"><Server class="srv__mark" /></span>
-        <h4 class="srv__name">{{ server.name }}</h4>
+        <h5 class="srv__name">{{ server.name }}</h5>
         <code class="srv__url selectable" :title="server.url">{{ server.url }}</code>
         <button
           v-if="place"

@@ -9,7 +9,7 @@ import EnvTerminal from './EnvTerminal.vue'
 
 /**
  * A single machine's Lore server, on the machine's page: how it runs and where it listens (as Mango set it
- * up there), its sign-in and its entry in Settings > Lore. Updating, restarting and removing it run in a
+ * up there), its sign-in and its entry in Settings > Version control system > Lore. Updating, restarting and removing it run in a
  * terminal here; setting it up or changing it is the Lore server dialog. Removing keeps its data.
  */
 const props = defineProps<{ hostId: string; instance: string; running: boolean; jobBusy: boolean }>()
@@ -164,7 +164,7 @@ const moreItems = computed<MenuItem[]>(() => [
               </UiIconButton>
             </span>
             <span v-else class="mlo__sub">{{ t('envs.machine.loreNoEntry') }}</span>
-            <button type="button" class="mlo__link" @click="ws.openSettings('lore')">{{ t('envs.machine.loreInSettings') }}</button>
+            <button type="button" class="mlo__link" @click="ws.openVcs('lore')">{{ t('envs.machine.loreInSettings') }}</button>
           </dd>
         </div>
         <div v-if="setup.auth" class="mlo__row">

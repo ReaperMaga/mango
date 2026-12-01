@@ -89,8 +89,6 @@ export const agents = {
     noReset: 'No early reset noticed. If a limit is reset before its time, a note appears under the agent\'s name here, and a dot on the gauge in the title bar.',
   },
   hosting: {
-    description: 'Mango reads pull requests, merge requests, issues, checks and releases through the GitHub CLI and the GitLab CLI on this computer. You sign in with each tool\'s own sign-in, so your credentials stay with it.',
-    tools: 'Git hosting tools',
     ghOther: 'A GitHub Enterprise Server, by its name.',
     glabOther: 'A self-managed GitLab server, by its name. It joins the GitLab servers below.',
     servers: 'GitLab servers',
