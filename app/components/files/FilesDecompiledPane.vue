@@ -139,7 +139,7 @@ onBeforeUnmount(() => {
     </header>
 
     <div class="dcp__body">
-      <div v-show="source && !failed" ref="host" class="dcp__editor" />
+      <div v-show="source && !failed" ref="host" class="dcp__editor monaco-component" />
       <div v-if="!source" class="dcp__empty">
         <FileCode aria-hidden="true" />
         <p>{{ t('files.decompiled.gone') }}</p>

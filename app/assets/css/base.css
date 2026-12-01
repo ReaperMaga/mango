@@ -176,3 +176,14 @@ body.is-reordering .sb__actions { opacity: 0 !important; }
 /* Find in chat: every hit, and the one the arrows are on. One pair per pane (pane-a, pane-b). */
 ::highlight(mango-find-pane-a), ::highlight(mango-find-pane-b) { background-color: var(--accent-soft); color: inherit; }
 ::highlight(mango-find-now-pane-a), ::highlight(mango-find-now-pane-b) { background-color: var(--accent); color: var(--accent-fg); }
+
+/* Monaco's right-click menu is drawn in a shadow root hung on the editor's host (fixed overflow widgets), outside
+   `.monaco-editor`, so only what the host passes down reaches it. Every host has `monaco-component`, which carries
+   the theme's colours (`composables/monaco.ts`); standalone Monaco leaves the menu's shape undefined, so it is given here. */
+.monaco-component {
+  --vscode-cornerRadius-large: var(--radius-md);
+  --vscode-cornerRadius-medium: var(--radius-sm);
+  --vscode-cornerRadius-small: var(--radius-xs);
+  --vscode-strokeThickness: 1px;
+  --vscode-shadow-lg: var(--shadow-pop);
+}

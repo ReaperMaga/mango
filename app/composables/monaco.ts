@@ -253,6 +253,12 @@ function applyTheme(monaco: MonacoApi) {
       'list.highlightForeground': accentInk,
       'list.focusHighlightForeground': accentInk,
       'toolbar.hoverBackground': hover,
+      // The right-click menu, as `UiMenu` (its row under the pointer takes `list.hoverBackground`).
+      'menu.background': raised,
+      'menu.foreground': fg,
+      'menu.border': line,
+      'menu.separatorBackground': c('--line-soft', '#ffffff14'),
+      'disabledForeground': faint,
       'textLink.foreground': accentInk,
       'textLink.activeForeground': accentInk,
       'editorLink.activeForeground': accentInk,
