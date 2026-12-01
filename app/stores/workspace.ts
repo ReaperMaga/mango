@@ -64,12 +64,19 @@ export interface TerminalRun {
   /** The project it belongs to (the tab's `cwd` is the configuration's folder in it). */
   projectPath: string
   configId: string
+  /** Which of the configuration's commands this tab runs (0: the first; absent in tabs of older builds). */
+  part?: number
   name: string
   command: string
   env: RunEnvVar[]
   /** Started with its ports forwarded to this computer (a remote project only). */
   proxied: boolean
+  /** The command's ports as configured, its own first. */
   ports: number[]
+  /** The variables that give it another port when its own is taken (`PORT`); empty: it keeps its own. */
+  portVars?: string[]
+  /** The ports it was started with: `ports`, with the first one moved when something else held it. */
+  livePorts?: number[]
   autoPorts: boolean
   /** Bumped to run it again in the same tab (TerminalView watches it). */
   restart: number

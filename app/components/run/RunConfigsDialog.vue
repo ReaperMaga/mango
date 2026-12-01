@@ -1,17 +1,19 @@
 <script setup lang="ts">
-import { Copy, Minus, Play, Plus, RefreshCw, X } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, Copy, Minus, Play, Plus, RefreshCw, Search, X } from 'lucide-vue-next'
 import type { RunConfig } from '~/types/run'
+import type { MenuItem } from '~/types/ui'
 import { useWorkspace } from '~/stores/workspace'
 import { useRunConfigs } from '~/stores/run'
 import { isEnvPath } from '~/utils/envPath'
 import { baseName } from '~/utils/paths'
-import { runKindIcon } from '~/utils/runKinds'
-import { copyOf, formatPorts, newConfigId, parsePorts, validEnvName } from '~/utils/runConfigs'
+import { RUN_KIND_NAMES, runConfigIcon, runGroupIcon } from '~/utils/runKinds'
+import { commandsOf, configTree, copyOf, formatPorts, newConfigId, parsePorts, validEnvName, withCommands, type RunGroupKind } from '~/utils/runConfigs'
 
 /**
- * Run configurations of one project, like an IDE's "Edit configurations": the list on the left (grouped by
- * sub-project, detected ones among them), the chosen one's settings on the right. Everything is a draft until
- * Save; a detected configuration that is changed becomes the user's own, one that is removed is hidden.
+ * Run configurations of one project, like an IDE's "Edit configurations": the list on the left as a tree
+ * (a group per kind, the ones with several commands first, folders inside), the chosen one's settings on the
+ * right. A configuration runs one command or several, each with its folder and ports. Everything is a draft
+ * until Save; a detected configuration that is changed becomes the user's own, one that is removed is hidden.
  */
 const { t } = useI18n()
 const ws = useWorkspace()
@@ -22,24 +24,142 @@ const path = computed(() => runs.dialog?.projectPath ?? null)
 const remote = computed(() => isEnvPath(path.value))
 const projectName = computed(() => ws.openProjects.find(p => p.path === path.value)?.name ?? (path.value ? baseName(path.value) : ''))
 
-/** The configurations as the dialog shows them, with the ports field as typed. */
-interface Draft extends RunConfig { portsText: string }
+/** One command as the dialog shows it, with the ports field as typed. */
+interface CmdDraft { command: string; dir: string; portsText: string }
+/** A configuration as the dialog shows it: its commands as typed. */
+interface Draft extends Omit<RunConfig, 'command' | 'dir' | 'ports' | 'also'> { cmds: CmdDraft[] }
+
 const drafts = ref<Draft[]>([])
 const chosen = ref<string | null>(null)
 const touched = ref(false)
 
-const toDraft = (c: RunConfig): Draft => ({ ...c, env: c.env.map(e => ({ ...e })), ports: [...c.ports], portsText: formatPorts(c.ports) })
+function toDraft(c: RunConfig): Draft {
+  return {
+    id: c.id,
+    name: c.name,
+    kind: c.kind,
+    env: c.env.map(e => ({ ...e })),
+    autoPorts: c.autoPorts,
+    ...(c.detected ? { detected: true } : {}),
+    cmds: commandsOf(c).map(x => ({ command: x.command, dir: x.dir, portsText: formatPorts(x.ports) })),
+  }
+}
+
+const cleanDir = (dir: string) => dir.trim().replace(/\\/g, '/').replace(/^\.\/?/, '').replace(/\/+$/, '')
+
+/** The draft as a configuration: trimmed, ports read from their fields. */
+function finished(d: Draft): RunConfig {
+  const { cmds, ...rest } = d
+  const base: RunConfig = {
+    ...rest,
+    name: d.name.trim(),
+    env: d.env.map(e => ({ name: e.name.trim(), value: e.value })).filter(e => e.name),
+    command: '',
+    dir: '',
+    ports: [],
+  }
+  return withCommands(base, cmds.map(c => ({ command: c.command.trim(), dir: cleanDir(c.dir), ports: parsePorts(c.portsText) ?? [] })))
+}
 
 function blank(dir = ''): Draft {
   return toDraft({ id: newConfigId(), name: t('run.dialog.unnamed'), kind: 'shell', command: '', dir, env: [], ports: [], autoPorts: true })
 }
 
+const current = computed(() => drafts.value.find(c => c.id === chosen.value) ?? null)
+
+/* ---------- the tree ---------- */
+
+const query = ref('')
+/** Groups the user opened or closed; the rest follow the default (all open in a short list). */
+const opened = ref(new Set<string>())
+const closed = ref(new Set<string>())
+/** A long list starts folded, but for the groups of the configuration in view. */
+const LONG = 12
+
+const kindLabel = (kind: RunGroupKind) =>
+  kind === 'compound' ? t('run.kinds.compound') : kind === 'shell' ? t('run.kinds.shell') : RUN_KIND_NAMES[kind]
+const folderLabel = (dir: string) => dir || projectName.value
+
+/** A view of each draft as a configuration, for grouping (ports as far as they read). */
+const views = computed(() => drafts.value.map(d => ({ ...finished(d), draft: d })))
+const tree = computed(() => configTree(views.value, kindLabel))
+const groupKey = (kind: RunGroupKind) => `k:${kind}`
+const folderKey = (kind: RunGroupKind, dir: string) => `f:${kind}:${dir}`
+
+function isOpen(key: string): boolean {
+  if (query.value.trim()) return true
+  if (opened.value.has(key)) return true
+  if (closed.value.has(key)) return false
+  return drafts.value.length <= LONG
+}
+function toggle(key: string) {
+  const now = isOpen(key)
+  const o = new Set(opened.value)
+  const c = new Set(closed.value)
+  if (now) { o.delete(key); c.add(key) } else { c.delete(key); o.add(key) }
+  opened.value = o
+  closed.value = c
+}
+/** Open the groups a configuration is in, so it shows. */
+function reveal(id: string) {
+  for (const g of tree.value) {
+    for (const f of g.folders) {
+      if (!f.items.some(v => v.id === id)) continue
+      const o = new Set(opened.value)
+      o.add(groupKey(g.kind))
+      o.add(folderKey(g.kind, f.dir))
+      opened.value = o
+      const c = new Set(closed.value)
+      c.delete(groupKey(g.kind))
+      c.delete(folderKey(g.kind, f.dir))
+      closed.value = c
+    }
+  }
+}
+
+type Row =
+  | { type: 'group'; key: string; kind: RunGroupKind; label: string; count: number; open: boolean }
+  | { type: 'folder'; key: string; label: string; mono: boolean; count: number; open: boolean }
+  | { type: 'item'; key: string; draft: Draft; config: RunConfig; level: number }
+
+/** The tree as rows: a group, its folders when it spans several, the configurations; filtered by the query. */
+const rows = computed<Row[]>(() => {
+  const q = query.value.trim().toLowerCase()
+  const matches = (v: RunConfig) => !q || [v.name, v.dir, ...commandsOf(v).flatMap(x => [x.command, x.dir])].some(s => s.toLowerCase().includes(q))
+  const out: Row[] = []
+  for (const g of tree.value) {
+    const folders = g.folders.map(f => ({ ...f, items: f.items.filter(matches) })).filter(f => f.items.length)
+    if (!folders.length) continue
+    const gKey = groupKey(g.kind)
+    const gOpen = isOpen(gKey)
+    out.push({ type: 'group', key: gKey, kind: g.kind, label: kindLabel(g.kind), count: folders.reduce((n, f) => n + f.items.length, 0), open: gOpen })
+    if (!gOpen) continue
+    const nested = folders.length > 1
+    for (const f of folders) {
+      const fKey = folderKey(g.kind, f.dir)
+      if (nested) {
+        const fOpen = isOpen(fKey)
+        out.push({ type: 'folder', key: fKey, label: folderLabel(f.dir), mono: !!f.dir, count: f.items.length, open: fOpen })
+        if (!fOpen) continue
+      }
+      for (const v of f.items) out.push({ type: 'item', key: v.id, draft: v.draft, config: v, level: nested ? 2 : 1 })
+    }
+  }
+  return out
+})
+
+/* ---------- opening ---------- */
+
 watch(() => runs.dialog, (d) => {
   if (!d) return
   touched.value = false
+  query.value = ''
+  opened.value = new Set()
+  closed.value = new Set()
   drafts.value = runs.configsFor(d.projectPath).map(toDraft)
   if (d.select === 'new') add()
   else chosen.value = drafts.value.find(c => c.id === d.select)?.id ?? drafts.value[0]?.id ?? null
+  if (chosen.value) reveal(chosen.value)
 }, { immediate: true })
 
 /* Detection may finish after the dialog opened: detected configurations it did not show yet join the list. */
@@ -50,76 +170,128 @@ watch(() => (path.value ? runs.detected[path.value] : undefined), (found) => {
   const fresh = found.filter(c => !have.has(c.id) && !hidden.has(c.id)).map(toDraft)
   if (fresh.length) drafts.value.push(...fresh)
   if (!chosen.value) chosen.value = drafts.value[0]?.id ?? null
+  if (chosen.value) reveal(chosen.value)
 })
 
-const current = computed(() => drafts.value.find(c => c.id === chosen.value) ?? null)
+/** Folders the project's configurations run in, offered for a command's folder. */
+const knownDirs = computed(() => [...new Set(drafts.value.flatMap(d => d.cmds.map(c => cleanDir(c.dir))).filter(Boolean))].sort())
 
-/** The list, grouped by folder: the project's own first, then each sub-project. */
-const groups = computed(() => {
-  const out: { dir: string; label: string; items: Draft[] }[] = []
-  for (const c of drafts.value) {
-    let g = out.find(x => x.dir === c.dir)
-    if (!g) out.push(g = { dir: c.dir, label: c.dir || projectName.value, items: [] })
-    g.items.push(c)
-  }
-  return out.sort((a, b) => (a.dir === '' ? -1 : b.dir === '' ? 1 : a.dir.localeCompare(b.dir)))
-})
-/** Folders the project's configurations run in, offered for a new one. */
-const knownDirs = computed(() => [...new Set(drafts.value.map(c => c.dir).filter(Boolean))].sort())
+/* ---------- the list's actions ---------- */
 
+function choose(id: string) {
+  chosen.value = id
+}
 function add() {
-  const d = blank(current.value?.dir ?? '')
+  const d = blank(current.value?.cmds[0]?.dir ?? '')
   drafts.value.push(d)
   chosen.value = d.id
-  nextTick(() => (document.getElementById('run-name') as HTMLInputElement | null)?.select())
+  query.value = ''
+  nextTick(() => {
+    reveal(d.id)
+    ;(document.getElementById('run-name') as HTMLInputElement | null)?.select()
+  })
 }
 function duplicate() {
   const c = current.value
   if (!c) return
-  const d = toDraft(copyOf(c, t('run.dialog.copyName', { name: c.name })))
+  const d = toDraft(copyOf(finished(c), t('run.dialog.copyName', { name: c.name })))
   drafts.value.splice(drafts.value.indexOf(c) + 1, 0, d)
   chosen.value = d.id
+  nextTick(() => reveal(d.id))
 }
 function remove() {
   const c = current.value
   if (!c) return
-  const i = drafts.value.indexOf(c)
-  drafts.value.splice(i, 1)
-  chosen.value = (drafts.value[i] ?? drafts.value[i - 1])?.id ?? null
+  // The next one in the list as shown, else the one before.
+  const items = rows.value.filter((r): r is Extract<Row, { type: 'item' }> => r.type === 'item')
+  const at = items.findIndex(r => r.draft === c)
+  const next = items[at + 1] ?? items[at - 1]
+  drafts.value.splice(drafts.value.indexOf(c), 1)
+  chosen.value = next?.draft.id ?? drafts.value[0]?.id ?? null
 }
 
+/* ---------- commands ---------- */
+
+function addCommand(from?: CmdDraft) {
+  let c = current.value
+  if (!c) return
+  if (c.detected) {
+    // A detected configuration stays what the files say: the one with several commands is the user's own,
+    // made from it as it is now (edits included), beside it.
+    const own = toDraft(copyOf(finished(c), c.name.trim() || t('run.dialog.unnamed')))
+    const found = path.value ? runs.detected[path.value]?.find(x => x.id === c!.id) : undefined
+    if (found) Object.assign(c, toDraft(found))
+    drafts.value.splice(drafts.value.indexOf(c) + 1, 0, own)
+    chosen.value = own.id
+    // The list's own (reactive) copy, so the change shows.
+    c = drafts.value.find(d => d.id === own.id) ?? own
+  }
+  const target = c
+  target.cmds.push(from ? { ...from } : { command: '', dir: target.cmds[0]?.dir ?? '', portsText: '' })
+  nextTick(() => {
+    reveal(target.id)
+    ;(document.getElementById(`run-command-${target.cmds.length - 1}`) as HTMLInputElement | null)?.focus()
+  })
+}
+function removeCommand(i: number) {
+  const c = current.value
+  if (!c || c.cmds.length < 2) return
+  c.cmds.splice(i, 1)
+}
+
+/** "Add command": an empty one, or a copy of another configuration's command (to start a frontend with its backend). */
+const addCommandItems = computed<MenuItem[]>(() => {
+  const c = current.value
+  if (!c) return []
+  const out: MenuItem[] = [{ label: t('run.dialog.emptyCommand'), icon: Plus, onSelect: () => addCommand() }]
+  const others = views.value.filter(v => v.id !== c.id && v.draft.cmds.length === 1 && v.command.trim())
+  const dirs = [...new Set(others.map(v => v.dir))].sort((a, b) => (a === b ? 0 : a === '' ? -1 : b === '' ? 1 : a < b ? -1 : 1))
+  let first = true
+  for (const dir of dirs) {
+    others.filter(v => v.dir === dir).forEach((v, i) => {
+      out.push({
+        ...(i === 0 ? { group: first ? `${t('run.dialog.fromConfig')}: ${folderLabel(dir)}` : folderLabel(dir), divider: first } : {}),
+        label: v.name,
+        hint: v.command,
+        hintMono: true,
+        icon: runConfigIcon(v),
+        onSelect: () => addCommand({ ...v.draft.cmds[0]! }),
+      })
+      first = false
+    })
+  }
+  return out
+})
+
 /* ---------- checks ---------- */
+interface CmdProblems { command?: string; dir?: string; ports?: string }
 function problemsOf(c: Draft) {
-  const p: Partial<Record<'name' | 'command' | 'dir' | 'ports' | 'env', string>> = {}
+  const p: { name?: string; env?: string; cmds: CmdProblems[] } = { cmds: [] }
   if (!c.name.trim()) p.name = t('run.dialog.needName')
-  if (!c.command.trim()) p.command = t('run.dialog.needCommand')
-  const dir = c.dir.trim()
-  if (/^([\\/]|[A-Za-z]:)/.test(dir) || dir.split(/[\\/]/).includes('..')) p.dir = t('run.dialog.badDir')
-  if (parsePorts(c.portsText) === null) p.ports = t('run.dialog.badPorts')
+  p.cmds = c.cmds.map((x) => {
+    const q: CmdProblems = {}
+    if (!x.command.trim()) q.command = t('run.dialog.needCommand')
+    const dir = x.dir.trim()
+    if (/^([\\/]|[A-Za-z]:)/.test(dir) || dir.split(/[\\/]/).includes('..')) q.dir = t('run.dialog.badDir')
+    if (parsePorts(x.portsText) === null) q.ports = t('run.dialog.badPorts')
+    return q
+  })
   const bad = c.env.find(e => !validEnvName(e.name.trim()))
   if (bad) p.env = t('run.dialog.badEnv', { name: bad.name.trim() || '…' })
   return p
 }
-const problems = computed(() => (current.value ? problemsOf(current.value) : {}))
-const invalid = computed(() => drafts.value.find(c => Object.keys(problemsOf(c)).length > 0) ?? null)
-
-/** The draft as a configuration: trimmed, ports read from their field. */
-function finished(c: Draft): RunConfig {
-  const { portsText, ...rest } = c
-  return {
-    ...rest,
-    name: c.name.trim(),
-    command: c.command.trim(),
-    dir: c.dir.trim().replace(/\\/g, '/').replace(/^\.\/?/, '').replace(/\/+$/, ''),
-    env: c.env.map(e => ({ name: e.name.trim(), value: e.value })).filter(e => e.name),
-    ports: parsePorts(portsText) ?? [],
-  }
+const hasProblems = (c: Draft) => {
+  const p = problemsOf(c)
+  return !!(p.name || p.env || p.cmds.some(x => Object.keys(x).length))
 }
+const problems = computed(() => (current.value ? problemsOf(current.value) : { cmds: [] as CmdProblems[] } as ReturnType<typeof problemsOf>))
+const invalid = computed(() => drafts.value.find(hasProblems) ?? null)
 
 function save(andRun = false) {
   touched.value = true
   if (invalid.value) {
     chosen.value = invalid.value.id
+    reveal(invalid.value.id)
     return
   }
   const p = path.value
@@ -135,16 +307,16 @@ const close = () => { runs.dialog = null }
 function addVar() {
   current.value?.env.push({ name: '', value: '' })
   nextTick(() => {
-    const rows = document.querySelectorAll<HTMLInputElement>('.rcd__var-name')
-    rows[rows.length - 1]?.focus()
+    const vars = document.querySelectorAll<HTMLInputElement>('.rcd__var-name')
+    vars[vars.length - 1]?.focus()
   })
 }
 </script>
 
 <template>
-  <UiDialog :open="open" :title="t('run.dialog.title', { project: projectName })" :width="820" @close="close">
+  <UiDialog :open="open" :title="t('run.dialog.title', { project: projectName })" :width="860" @close="close">
     <div class="rcd">
-      <!-- The list: grouped by folder, with add, copy and remove above it. -->
+      <!-- The list: a tree by kind and folder, with add, remove and copy above it. -->
       <div class="rcd__side">
         <div class="rcd__tools" role="toolbar" :aria-label="t('run.dialog.listActions')">
           <UiIconButton size="sm" :label="t('run.dialog.add')" @click="add"><Plus /></UiIconButton>
@@ -161,27 +333,55 @@ function addVar() {
             <RefreshCw />
           </UiIconButton>
         </div>
-        <div class="rcd__list" role="listbox" :aria-label="t('run.configurations')">
-          <template v-for="g in groups" :key="g.dir">
-            <div class="rcd__group" :class="{ 'is-mono': !!g.dir }">{{ g.label }}</div>
+        <label class="rcd__filter">
+          <Search class="rcd__filter-icon" aria-hidden="true" />
+          <input v-model="query" type="search" class="rcd__filter-input" :placeholder="t('run.dialog.filter')" :aria-label="t('run.dialog.filter')" autocomplete="off" spellcheck="false">
+        </label>
+        <div class="rcd__list" role="tree" :aria-label="t('run.configurations')">
+          <template v-for="r in rows" :key="r.key">
             <button
-              v-for="c in g.items"
-              :key="c.id"
+              v-if="r.type === 'group'"
               type="button"
-              role="option"
-              class="rcd__item"
-              :class="{ 'is-chosen': c.id === chosen, 'is-bad': touched && Object.keys(problemsOf(c)).length > 0 }"
-              :aria-selected="c.id === chosen"
-              @click="chosen = c.id"
+              role="treeitem"
+              class="rcd__row rcd__row--group"
+              :aria-expanded="r.open"
+              @click="toggle(r.key)"
             >
-              <component :is="runKindIcon(c.kind)" class="rcd__item-icon" aria-hidden="true" />
-              <span class="rcd__item-name">{{ c.name || t('run.dialog.unnamed') }}</span>
-              <span v-if="c.detected" class="rcd__item-tag">{{ t('run.dialog.detected') }}</span>
+              <component :is="r.open ? ChevronDown : ChevronRight" class="rcd__chev" aria-hidden="true" />
+              <component :is="runGroupIcon(r.kind)" class="rcd__row-icon" aria-hidden="true" />
+              <span class="rcd__row-name">{{ r.label }}</span>
+              <span class="rcd__row-count">{{ r.count }}</span>
+            </button>
+            <button
+              v-else-if="r.type === 'folder'"
+              type="button"
+              role="treeitem"
+              class="rcd__row rcd__row--folder"
+              :aria-expanded="r.open"
+              @click="toggle(r.key)"
+            >
+              <component :is="r.open ? ChevronDown : ChevronRight" class="rcd__chev" aria-hidden="true" />
+              <span class="rcd__row-name" :class="{ 'is-mono': r.mono }">{{ r.label }}</span>
+              <span class="rcd__row-count">{{ r.count }}</span>
+            </button>
+            <button
+              v-else
+              type="button"
+              role="treeitem"
+              class="rcd__row rcd__row--item"
+              :class="[`is-level-${r.level}`, { 'is-chosen': r.draft.id === chosen, 'is-bad': touched && hasProblems(r.draft) }]"
+              :aria-selected="r.draft.id === chosen"
+              @click="choose(r.draft.id)"
+            >
+              <component :is="runConfigIcon(r.config)" class="rcd__row-icon" aria-hidden="true" />
+              <span class="rcd__row-name">{{ r.draft.name || t('run.dialog.unnamed') }}</span>
+              <span v-if="!r.draft.detected" class="rcd__row-tag">{{ t('run.dialog.yours') }}</span>
             </button>
           </template>
           <p v-if="!drafts.length" class="rcd__empty">
             {{ path && runs.detecting[path] ? t('run.looking') : t('run.dialog.empty') }}
           </p>
+          <p v-else-if="!rows.length" class="rcd__empty">{{ t('run.dialog.noMatch') }}</p>
         </div>
       </div>
 
@@ -191,15 +391,57 @@ function addVar() {
         <UiField :label="t('run.dialog.name')" for="run-name" :error="touched ? problems.name : null">
           <input id="run-name" v-model="current.name" class="input" type="text" autocomplete="off" spellcheck="false">
         </UiField>
-        <UiField :label="t('run.dialog.command')" for="run-command" :hint="remote ? t('run.dialog.commandHintRemote') : t('run.dialog.commandHint')" :error="touched ? problems.command : null">
-          <input id="run-command" v-model="current.command" class="input input--mono" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="pnpm run dev">
-        </UiField>
-        <UiField :label="t('run.dialog.dir')" for="run-dir" :hint="t('run.dialog.dirHint')" :error="touched ? problems.dir : null">
-          <input id="run-dir" v-model="current.dir" class="input input--mono" type="text" list="run-dirs" autocomplete="off" autocapitalize="off" spellcheck="false" :placeholder="t('run.dialog.dirPlaceholder')">
+
+        <!-- What it runs: one command, or several started together, each in a tab of its own. -->
+        <div class="rcd__section rcd__section--first">
+          <div class="rcd__section-head">
+            <span id="run-commands-label" class="rcd__label">{{ current.cmds.length > 1 ? t('run.dialog.commands') : t('run.dialog.command') }}</span>
+            <UiMenu :items="addCommandItems" placement="bottom-end" :width="300" :max-width="440" :max-height="360" :label="t('run.dialog.addCommand')">
+              <template #default="{ toggle: toggleAdd }">
+                <UiButton size="sm" variant="ghost" @click="toggleAdd"><Plus class="rcd__btn-icon" aria-hidden="true" />{{ t('run.dialog.addCommand') }}</UiButton>
+              </template>
+            </UiMenu>
+          </div>
+          <p v-if="current.cmds.length > 1" class="rcd__hint">{{ t('run.dialog.severalHint') }}</p>
+          <div class="rcd__cmds" role="group" aria-labelledby="run-commands-label">
+            <div v-for="(cmd, i) in current.cmds" :key="i" class="rcd__cmd" :class="{ 'is-several': current.cmds.length > 1 }">
+              <div v-if="current.cmds.length > 1" class="rcd__cmd-head">
+                <span class="rcd__cmd-num">{{ i + 1 }}</span>
+                <UiIconButton size="sm" :label="t('run.dialog.removeCommand', { n: i + 1 })" @click="removeCommand(i)"><X /></UiIconButton>
+              </div>
+              <UiField
+                :label="current.cmds.length > 1 ? t('run.dialog.commandLine') : ''"
+                :for="`run-command-${i}`"
+                :hint="i === 0 ? (remote ? t('run.dialog.commandHintRemote') : t('run.dialog.commandHint')) : undefined"
+                :error="touched ? problems.cmds[i]?.command : null"
+              >
+                <input
+                  :id="`run-command-${i}`"
+                  v-model="cmd.command"
+                  class="input input--mono"
+                  type="text"
+                  autocomplete="off"
+                  autocapitalize="off"
+                  spellcheck="false"
+                  :aria-label="current.cmds.length > 1 ? undefined : t('run.dialog.command')"
+                  placeholder="pnpm run dev"
+                >
+              </UiField>
+              <div class="rcd__cmd-row">
+                <UiField :label="t('run.dialog.dir')" :for="`run-dir-${i}`" :hint="i === 0 ? t('run.dialog.dirHint') : undefined" :error="touched ? problems.cmds[i]?.dir : null">
+                  <input :id="`run-dir-${i}`" v-model="cmd.dir" class="input input--mono" type="text" list="run-dirs" autocomplete="off" autocapitalize="off" spellcheck="false" :placeholder="t('run.dialog.dirPlaceholder')">
+                </UiField>
+                <UiField :label="t('run.dialog.ports')" :for="`run-ports-${i}`" :error="touched ? problems.cmds[i]?.ports : null">
+                  <input :id="`run-ports-${i}`" v-model="cmd.portsText" class="input input--mono" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="3000">
+                </UiField>
+              </div>
+            </div>
+          </div>
           <datalist id="run-dirs">
             <option v-for="d in knownDirs" :key="d" :value="d" />
           </datalist>
-        </UiField>
+          <p class="rcd__hint">{{ remote ? t('run.dialog.portsHintRemote') : t('run.dialog.portsHint') }}</p>
+        </div>
 
         <div class="rcd__section">
           <div class="rcd__section-head">
@@ -218,11 +460,8 @@ function addVar() {
           <p v-if="touched && problems.env" class="rcd__error" role="alert">{{ problems.env }}</p>
         </div>
 
-        <!-- Forwarding: only where the project runs elsewhere. -->
+        <!-- Forwarding the ports it announces: only where the project runs elsewhere. -->
         <div v-if="remote" class="rcd__section">
-          <UiField :label="t('run.dialog.ports')" for="run-ports" :hint="t('run.dialog.portsHint')" :error="touched ? problems.ports : null">
-            <input id="run-ports" v-model="current.portsText" class="input input--mono" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="3000, 5173">
-          </UiField>
           <div class="rcd__switch-row">
             <span id="run-auto-label" class="rcd__switch-text">
               <span class="rcd__label">{{ t('run.dialog.autoPorts') }}</span>
@@ -250,9 +489,9 @@ function addVar() {
 <style scoped>
 .rcd {
   display: grid;
-  grid-template-columns: 236px minmax(0, 1fr);
+  grid-template-columns: 252px minmax(0, 1fr);
   gap: var(--space-5);
-  min-height: 380px;
+  min-height: 420px;
 }
 
 /* ---------- list ---------- */
@@ -273,6 +512,29 @@ function addVar() {
   border-bottom: 1px solid var(--line-soft);
 }
 .rcd__tools-gap { flex: 1; }
+.rcd__filter {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 30px;
+  padding: 0 var(--space-2);
+  border-bottom: 1px solid var(--line-soft);
+  color: var(--fg-subtle);
+}
+.rcd__filter:focus-within { color: var(--fg-muted); }
+.rcd__filter-icon { width: 13px; height: 13px; flex: none; stroke-width: 1.85; }
+.rcd__filter-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font-size: var(--text-xs);
+  outline: none;
+}
+.rcd__filter-input::placeholder { color: var(--fg-faint); }
+.rcd__filter-input::-webkit-search-cancel-button { display: none; }
 .rcd__list {
   flex: 1;
   min-height: 0;
@@ -280,23 +542,12 @@ function addVar() {
   overflow-y: auto;
   padding: var(--space-1);
 }
-.rcd__group {
-  padding: var(--space-3) var(--space-2) var(--space-1);
-  font-size: var(--text-2xs);
-  font-weight: 560;
-  color: var(--fg-subtle);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.rcd__group:first-child { padding-top: var(--space-1); }
-.rcd__group.is-mono { font-family: var(--font-mono); }
-.rcd__item {
+.rcd__row {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   width: 100%;
-  height: 28px;
+  height: 26px;
   padding: 0 var(--space-2);
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
@@ -304,13 +555,20 @@ function addVar() {
   text-align: left;
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
-.rcd__item:hover { background: var(--bg-hover); color: var(--fg); }
-.rcd__item.is-chosen { background: var(--bg-active); color: var(--fg); }
-.rcd__item.is-bad .rcd__item-name { color: var(--ripe-error-fg); }
-.rcd__item-icon { width: 14px; height: 14px; flex: none; stroke-width: 1.85; color: var(--fg-subtle); }
-.rcd__item.is-chosen .rcd__item-icon { color: var(--accent-ink); }
-.rcd__item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rcd__item-tag { flex: none; font-size: var(--text-2xs); color: var(--fg-faint); }
+.rcd__row:hover { background: var(--bg-hover); color: var(--fg); }
+.rcd__row--group { color: var(--fg); font-weight: 520; }
+.rcd__row--folder { padding-left: calc(var(--space-2) + 16px); font-size: var(--text-xs); color: var(--fg-subtle); }
+.rcd__row--item { padding-left: calc(var(--space-2) + 18px); }
+.rcd__row--item.is-level-2 { padding-left: calc(var(--space-2) + 34px); }
+.rcd__row--item.is-chosen { background: var(--bg-active); color: var(--fg); }
+.rcd__row--item.is-bad .rcd__row-name { color: var(--ripe-error-fg); }
+.rcd__chev { width: 13px; height: 13px; flex: none; margin-right: -3px; color: var(--fg-subtle); stroke-width: 2; }
+.rcd__row-icon { width: 14px; height: 14px; flex: none; stroke-width: 1.85; color: var(--fg-subtle); }
+.rcd__row--item.is-chosen .rcd__row-icon { color: var(--accent-ink); }
+.rcd__row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rcd__row-name.is-mono { font-family: var(--font-mono); }
+.rcd__row-count { flex: none; font-size: var(--text-2xs); font-weight: 400; color: var(--fg-faint); font-variant-numeric: tabular-nums; }
+.rcd__row-tag { flex: none; font-size: var(--text-2xs); color: var(--fg-faint); }
 .rcd__empty { margin: 0; padding: var(--space-3) var(--space-2); font-size: var(--text-xs); color: var(--fg-subtle); }
 
 /* ---------- form ---------- */
@@ -320,10 +578,26 @@ function addVar() {
 .rcd__note { margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); line-height: var(--leading-tight); }
 .input--mono { font-family: var(--font-mono); font-size: var(--text-xs); }
 .rcd__section { display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--line-soft); }
-.rcd__section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.rcd__section--first { padding-top: 0; border-top: 0; }
+.rcd__section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: 28px; }
 .rcd__label { font-size: var(--text-xs); font-weight: 560; color: var(--fg-muted); }
 .rcd__hint { margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); line-height: var(--leading-tight); }
 .rcd__error { margin: 0; font-size: var(--text-xs); color: var(--ripe-error); }
+
+.rcd__cmds { display: flex; flex-direction: column; gap: var(--space-3); }
+.rcd__cmd { display: flex; flex-direction: column; gap: var(--space-3); }
+/* One command: the section names it, so its field has no label of its own. */
+.rcd__cmd :deep(.field__label:empty) { display: none; }
+/* Several commands: each in a quiet box of its own, numbered in the order they start. */
+.rcd__cmd.is-several {
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-md);
+}
+.rcd__cmd-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: calc(var(--space-2) * -1); }
+.rcd__cmd-num { font-size: var(--text-xs); font-weight: 560; color: var(--fg-subtle); font-variant-numeric: tabular-nums; }
+.rcd__cmd-row { display: grid; grid-template-columns: minmax(0, 1fr) 148px; gap: var(--space-3); align-items: start; }
+
 .rcd__vars { display: flex; flex-direction: column; gap: var(--space-1); }
 .rcd__var { display: grid; grid-template-columns: minmax(0, 2fr) auto minmax(0, 3fr) auto; align-items: center; gap: var(--space-2); }
 .rcd__var .input {
@@ -337,12 +611,13 @@ function addVar() {
 .rcd__var .input:focus-visible { outline: none; }
 .rcd__var .input:focus { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
 .rcd__eq { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg-faint); }
-.rcd__switch-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin-top: var(--space-1); }
+.rcd__switch-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
 .rcd__switch-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .rcd__btn-icon { width: 14px; height: 14px; stroke-width: 1.85; }
 .rcd__foot-error { margin: 0 auto 0 0; font-size: var(--text-xs); color: var(--ripe-error); }
 
 @media (max-width: 900px) {
-  .rcd { grid-template-columns: 200px minmax(0, 1fr); gap: var(--space-4); }
+  .rcd { grid-template-columns: 212px minmax(0, 1fr); gap: var(--space-4); }
+  .rcd__cmd-row { grid-template-columns: minmax(0, 1fr) 112px; }
 }
 </style>

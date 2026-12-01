@@ -95,8 +95,8 @@ export function useShortcuts() {
       const runs = useRunConfigs()
       const shown = ws.terminalOpen && !ws.activePanelTab ? ws.panelTerminals.find(x => x.id === ws.activeTerminalId && x.run && !x.exited) : null
       const config = runs.selectedFor(ws.activeProjectPath)
-      const tab = shown ?? (config && ws.activeProjectPath ? runs.liveRun(ws.activeProjectPath, config.id) : null)
-      if (tab) runs.stop(tab.id)
+      if (shown) runs.stop(shown.id)
+      else if (config && ws.activeProjectPath) runs.stopConfig(ws.activeProjectPath, config.id)
     },
     'new-browser': () => { void useBrowser().openNew() },
     sidebar: () => ws.toggleSidebar(),

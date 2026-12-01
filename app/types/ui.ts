@@ -28,6 +28,10 @@ export interface MenuItem {
   /** small muted text on the right (e.g. a shortcut) */
   kbd?: string
   onSelect?: () => void
+  /** Choosing it runs `onSelect` and leaves the menu open: a row that shows or hides others ("More configurations"). */
+  keepOpen?: boolean
+  /** The row shows or hides others, which are shown now: screen readers hear it (with `keepOpen`). */
+  expanded?: boolean
   /** A second action on the row's far end, shown on hover or keyboard focus (e.g. close a project, or take a recent one off the list). Delete runs it from the keyboard. The menu stays open. */
   remove?: { label: string; onSelect: () => void }
   /** Another action on the row, as an icon before its end, shown on hover or keyboard focus (e.g. open in a new window). Shift+Enter runs it. The menu closes. */

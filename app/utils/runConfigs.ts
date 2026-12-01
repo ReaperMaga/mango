@@ -2,13 +2,14 @@
  * Run configurations found in a project's files (`run_manifests`): npm-style scripts, deno tasks, cargo,
  * go, Python, Make and just targets, Procfile entries, compose, Gradle, Maven, dotnet, Ruby and composer
  * scripts, in the project folder and its sub-projects (`frontend/`, `backend/`). Plus the small helpers the
- * picker and its dialog use: ports in a command line or in a process's output, the ports field, ids.
+ * picker and its dialog use: ports in a command line or in a process's output, the ports field, ids,
+ * configurations with several commands, what the picker shows first and how the dialog groups them.
  *
  * Plain functions with type-only imports, so `tests/` can run them in Node. Manifests are untrusted text
  * that may be missing (null) or malformed: nothing here throws on them.
  */
-import type { RunManifest } from '~/types/ipc'
-import type { RunConfig, RunKind } from '~/types/run'
+import type { RunEnvVar, RunManifest } from '~/types/ipc'
+import type { RunCommand, RunConfig, RunKind } from '~/types/run'
 
 /* ---------- small helpers ---------- */
 
@@ -269,9 +270,143 @@ export const newConfigId = () => `cfg-${Date.now().toString(36)}${Math.random().
 
 /** The user's own copy of a configuration (a detected one, usually): a new id and name, nothing shared. */
 export function copyOf(config: RunConfig, name: string): RunConfig {
-  const copy: RunConfig = { ...config, id: newConfigId(), name, env: config.env.map(v => ({ ...v })), ports: [...config.ports] }
+  const copy: RunConfig = withCommands({ ...config, id: newConfigId(), name, env: config.env.map(v => ({ ...v })) }, commandsOf(config))
   delete copy.detected
   return copy
+}
+
+/* ---------- several commands ---------- */
+
+/** A configuration's commands, its first one first. */
+export function commandsOf(c: RunConfig): RunCommand[] {
+  return [{ command: c.command, dir: c.dir, ports: c.ports }, ...(Array.isArray(c.also) ? c.also : [])]
+}
+
+/** Does it start more than one command? */
+export const isCompound = (c: RunConfig) => (c.also?.length ?? 0) > 0
+
+/** The configuration with these commands (at least one): the first becomes its own, the rest `also`. Copies them. */
+export function withCommands(c: RunConfig, list: RunCommand[]): RunConfig {
+  const [first, ...rest] = list
+  const out: RunConfig = { ...c, command: first?.command ?? '', dir: first?.dir ?? '', ports: [...(first?.ports ?? [])] }
+  if (rest.length) out.also = rest.map(x => ({ command: x.command, dir: x.dir, ports: [...x.ports] }))
+  else delete out.also
+  return out
+}
+
+/** Do two configurations say the same (whatever their fields' order, and whether found or the user's)? */
+export function sameConfig(a: RunConfig, b: RunConfig): boolean {
+  const view = (c: RunConfig) => JSON.stringify([
+    c.id, c.name, c.kind, c.autoPorts !== false,
+    c.env.map(e => [e.name, e.value]),
+    commandsOf(c).map(x => [x.command, x.dir, x.ports]),
+  ])
+  return view(a) === view(b)
+}
+
+/** The folder a configuration is listed under: its command's, or the project's for one with several. */
+export const groupDir = (c: RunConfig) => (isCompound(c) ? '' : c.dir)
+
+/** The first words of a command line, to tell it apart: `pnpm run dev`, `./gradlew bootRun`. */
+const headOf = (command: string) => command.trim().split(/\s+/).slice(0, 3).join(' ')
+
+/**
+ * The title of the tab one command of a configuration runs in: the configuration's name, and for one with
+ * several commands, which one (its folder, or its first words where two share a folder).
+ */
+export function partTitle(c: RunConfig, part: number): string {
+  if (!isCompound(c)) return c.name
+  const all = commandsOf(c)
+  const cmd = all[part]
+  if (!cmd) return c.name
+  const shared = all.some((x, i) => i !== part && x.dir === cmd.dir)
+  const what = (!shared && cmd.dir) || headOf(cmd.command) || String(part + 1)
+  return `${c.name} · ${what}`
+}
+
+/* ---------- a port that is taken ---------- */
+
+/** Variables a process reads its port from. One of them set by the user: their choice stands. */
+const PORT_VARS = new Set(['PORT', 'NUXT_PORT', 'NITRO_PORT', 'SERVER_PORT', 'QUARKUS_HTTP_PORT', 'FLASK_RUN_PORT', 'HTTP_PORT'])
+
+/**
+ * The variables that give a command another port when its own is taken: `PORT` (Nuxt, Next, Remix,
+ * Express, Rails and most others read it), and `SERVER_PORT` too for Spring Boot. None when the command line
+ * names its port itself (`--port 3000`) or the configuration's variables set one: a variable cannot move it then.
+ */
+export function portVars(command: string, env: RunEnvVar[]): string[] {
+  if (env.some(e => PORT_VARS.has(e.name.trim()))) return []
+  if (matchesInOrder(command, EXPLICIT).length) return []
+  const vars = ['PORT']
+  if (/(?<![\w-])(?:bootRun|spring-boot:run)(?![\w-])/.test(command)) vars.push('SERVER_PORT')
+  return vars
+}
+
+/* ---------- the picker ---------- */
+
+/** How many configurations the picker shows before its "more" row, without recent ones to show. */
+export const PICKER_SUGGESTED = 4
+/** How many recently run configurations it shows at most. */
+export const PICKER_RECENT = 5
+/** How many recently run configurations are remembered per project. */
+const RECENT_KEPT = 10
+
+/** A project's recent list after running `id`: it comes first, once. */
+export const remember = (recent: string[], id: string): string[] => [id, ...recent.filter(x => x !== id)].slice(0, RECENT_KEPT)
+
+/** Names of configurations that start something that keeps running (a server, a watcher). */
+const SERVING = /^(?:dev|start|serve|watch|preview|run|bootRun|runserver|rackup|compose up)(?![\w-])/
+
+/**
+ * What the picker shows first, and what it folds under "more": the configurations run last (newest first),
+ * else a few to start with (the user's own, then ones that serve something, in the list's order). The
+ * chosen one is always among the first. `recent` says which of the two the first ones are.
+ */
+export function pickerSections<T extends RunConfig>(configs: T[], recent: string[], selected: string | null): { top: T[]; rest: T[]; recent: boolean } {
+  const byId = new Map(configs.map(c => [c.id, c]))
+  let top = recent.map(id => byId.get(id)).filter((c): c is T => !!c).slice(0, PICKER_RECENT)
+  const isRecent = top.length > 0
+  if (!isRecent) {
+    const rank = (c: T) => (!c.detected ? 0 : isCompound(c) || c.ports.length > 0 || SERVING.test(c.name) ? 1 : 2)
+    top = configs.map((c, i) => [c, i] as const).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).slice(0, PICKER_SUGGESTED).map(x => x[0])
+  }
+  const chosen = selected ? byId.get(selected) : undefined
+  if (chosen && !top.includes(chosen)) top.push(chosen)
+  const shown = new Set<T>(top)
+  return { top, rest: configs.filter(c => !shown.has(c)), recent: isRecent }
+}
+
+/* ---------- the dialog's tree ---------- */
+
+/** What the dialog groups configurations by: their kind, and one group for those with several commands. */
+export type RunGroupKind = RunKind | 'compound'
+
+export interface RunTreeGroup<T> {
+  kind: RunGroupKind
+  /** Its configurations by folder ('' the project's own first, then by path), in the list's order within one. */
+  folders: { dir: string; items: T[] }[]
+  count: number
+}
+
+/**
+ * The dialog's list as a tree, the way an IDE lists run configurations: a group per kind (the ones with
+ * several commands first, then the kinds by `label`), the folders in it, the configurations in those.
+ */
+export function configTree<T extends RunConfig>(configs: T[], label: (kind: RunGroupKind) => string): RunTreeGroup<T>[] {
+  const groups = new Map<RunGroupKind, RunTreeGroup<T>>()
+  for (const c of configs) {
+    const kind: RunGroupKind = isCompound(c) ? 'compound' : c.kind
+    let g = groups.get(kind)
+    if (!g) groups.set(kind, g = { kind, folders: [], count: 0 })
+    const dir = groupDir(c)
+    let f = g.folders.find(x => x.dir === dir)
+    if (!f) g.folders.push(f = { dir, items: [] })
+    f.items.push(c)
+    g.count++
+  }
+  const out = [...groups.values()]
+  for (const g of out) g.folders.sort((a, b) => (a.dir === b.dir ? 0 : a.dir === '' ? -1 : b.dir === '' ? 1 : a.dir < b.dir ? -1 : 1))
+  return out.sort((a, b) => (a.kind === 'compound' ? -1 : b.kind === 'compound' ? 1 : label(a.kind).localeCompare(label(b.kind))))
 }
 
 /** What the picker shows for a sub-project: its folder ('' is the project's own, shown by its name). */

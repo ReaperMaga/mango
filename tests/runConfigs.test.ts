@@ -8,7 +8,8 @@ import assert from 'node:assert/strict'
 import type { RunManifest } from '../app/types/ipc.ts'
 import type { RunConfig } from '../app/types/run.ts'
 import {
-  copyOf, detectRunConfigs, formatPorts, guessPorts, newConfigId, parsePorts, portsInOutput, subprojectLabel, validEnvName,
+  commandsOf, configTree, copyOf, detectRunConfigs, formatPorts, groupDir, guessPorts, isCompound, newConfigId, parsePorts, partTitle,
+  pickerSections, portsInOutput, portVars, remember, sameConfig, subprojectLabel, validEnvName, withCommands,
 } from '../app/utils/runConfigs.ts'
 
 const files = (map: Record<string, string | null>): RunManifest[] => Object.entries(map).map(([path, content]) => ({ path, content }))
@@ -374,4 +375,100 @@ test('env names, ids and copies', () => {
   copy.ports.push(1)
   assert.equal(detected.env[0]!.value, '1')
   assert.deepEqual(detected.ports, [5173])
+})
+
+const cfg = (over: Partial<RunConfig> & { id: string }): RunConfig =>
+  ({ name: over.id, kind: 'npm', command: 'pnpm run dev', dir: '', env: [], ports: [], autoPorts: true, detected: true, ...over })
+
+test('several commands: the first is the configuration own, the rest `also`', () => {
+  const one = cfg({ id: 'a', command: 'pnpm run dev', dir: 'frontend', ports: [3000] })
+  assert.equal(isCompound(one), false)
+  assert.deepEqual(commandsOf(one), [{ command: 'pnpm run dev', dir: 'frontend', ports: [3000] }])
+  assert.equal(groupDir(one), 'frontend')
+  assert.equal(partTitle(one, 0), 'a')
+
+  const both = withCommands({ ...one, name: 'stack' }, [
+    { command: 'pnpm run dev', dir: 'frontend', ports: [3000] },
+    { command: './gradlew bootRun', dir: 'backend/app', ports: [8080] },
+  ])
+  assert.equal(isCompound(both), true)
+  assert.equal(both.command, 'pnpm run dev')
+  assert.deepEqual(both.also, [{ command: './gradlew bootRun', dir: 'backend/app', ports: [8080] }])
+  assert.equal(groupDir(both), '', 'listed under the project')
+  assert.equal(partTitle(both, 0), 'stack · frontend')
+  assert.equal(partTitle(both, 1), 'stack · backend/app')
+  assert.equal(partTitle(both, 5), 'stack')
+  // Two in one folder: told apart by their first words.
+  const same = withCommands(both, [{ command: 'pnpm run dev', dir: 'web', ports: [] }, { command: 'pnpm run storybook --ci', dir: 'web', ports: [] }])
+  assert.equal(partTitle(same, 1), 'stack · pnpm run storybook')
+  // Back to one: no `also` left.
+  assert.equal('also' in withCommands(both, [commandsOf(both)[1]!]), false)
+  // Copies share nothing.
+  const copy = copyOf(both, 'stack (copy)')
+  copy.also![0]!.ports.push(9)
+  assert.deepEqual(both.also![0]!.ports, [8080])
+  // Field order and found-or-own do not matter; a command does.
+  assert.equal(sameConfig(both, { ...withCommands({ ...both }, commandsOf(both)), detected: undefined }), true)
+  assert.equal(sameConfig(both, withCommands(both, [commandsOf(both)[0]!])), false)
+})
+
+test('the variables that move a taken port', () => {
+  assert.deepEqual(portVars('pnpm run dev', []), ['PORT'])
+  assert.deepEqual(portVars('./gradlew bootRun', []), ['PORT', 'SERVER_PORT'])
+  assert.deepEqual(portVars('mvn spring-boot:run', []), ['PORT', 'SERVER_PORT'])
+  assert.deepEqual(portVars('pnpm run dev', [{ name: 'PORT', value: '4000' }]), [], 'the user chose one')
+  assert.deepEqual(portVars('pnpm run dev', [{ name: 'NUXT_PORT', value: '4000' }]), [])
+  assert.deepEqual(portVars('vite --port 3000', []), [], 'named on the command line')
+  assert.deepEqual(portVars('python -m http.server -p 8000', []), [])
+})
+
+test('the picker: recent first, else a few to start with; the rest folded', () => {
+  const list = [
+    cfg({ id: 'lint', name: 'lint' }),
+    cfg({ id: 'typecheck', name: 'typecheck' }),
+    cfg({ id: 'mine', name: 'Mine', kind: 'shell', detected: undefined }),
+    cfg({ id: 'api-build', name: 'build', dir: 'backend/api' }),
+    cfg({ id: 'api-run', name: 'run', dir: 'backend/api' }),
+    cfg({ id: 'web-dev', name: 'dev', dir: 'frontend', ports: [3000] }),
+    cfg({ id: 'web-test', name: 'test', dir: 'frontend' }),
+    cfg({ id: 'web-preview', name: 'preview', dir: 'frontend' }),
+  ]
+  // Nothing run yet: the user's own, then what serves something, in order.
+  let s = pickerSections(list, [], null)
+  assert.equal(s.recent, false)
+  assert.deepEqual(s.top.map(c => c.id), ['mine', 'api-run', 'web-dev', 'web-preview'])
+  assert.deepEqual(s.rest.map(c => c.id), ['lint', 'typecheck', 'api-build', 'web-test'])
+  // The chosen one always shows.
+  s = pickerSections(list, [], 'lint')
+  assert.deepEqual(s.top.map(c => c.id), ['mine', 'api-run', 'web-dev', 'web-preview', 'lint'])
+  assert.equal(s.rest.some(c => c.id === 'lint'), false)
+  // Run lately: those, newest first, gone ones skipped, at most five.
+  let recent: string[] = []
+  for (const id of ['lint', 'web-dev', 'gone', 'lint']) recent = remember(recent, id)
+  assert.deepEqual(recent, ['lint', 'gone', 'web-dev'])
+  s = pickerSections(list, recent, 'web-dev')
+  assert.equal(s.recent, true)
+  assert.deepEqual(s.top.map(c => c.id), ['lint', 'web-dev'])
+  assert.equal(s.top.length + s.rest.length, list.length)
+  s = pickerSections(list, list.map(c => c.id), null)
+  assert.equal(s.top.length, 5)
+  for (let i = 0; i < 20; i++) recent = remember(recent, `x${i}`)
+  assert.equal(recent.length, 10)
+})
+
+test('the dialog tree: several commands first, then kinds by name, folders inside', () => {
+  const names: Record<string, string> = { compound: 'Compound', npm: 'npm', gradle: 'Gradle', shell: 'Shell commands', cargo: 'Cargo' }
+  const tree = configTree([
+    cfg({ id: 'g1', kind: 'gradle', dir: 'backend/b' }),
+    cfg({ id: 'n1', kind: 'npm', dir: 'frontend' }),
+    cfg({ id: 'g2', kind: 'gradle', dir: 'backend/a' }),
+    cfg({ id: 's1', kind: 'shell', dir: '' }),
+    cfg({ id: 'n2', kind: 'npm', dir: '' }),
+    cfg({ id: 'g3', kind: 'gradle', dir: 'backend/a' }),
+    cfg({ id: 'c1', kind: 'shell', dir: 'frontend', also: [{ command: 'x', dir: 'backend', ports: [] }] }),
+  ], k => names[k]!)
+  assert.deepEqual(tree.map(g => [g.kind, g.count]), [['compound', 1], ['gradle', 3], ['npm', 2], ['shell', 1]])
+  assert.deepEqual(tree[1]!.folders.map(f => [f.dir, f.items.map(c => c.id)]), [['backend/a', ['g2', 'g3']], ['backend/b', ['g1']]])
+  assert.deepEqual(tree[2]!.folders.map(f => f.dir), ['', 'frontend'], 'the project folder first')
+  assert.deepEqual(tree[0]!.folders.map(f => f.dir), [''])
 })

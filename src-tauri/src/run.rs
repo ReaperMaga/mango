@@ -509,26 +509,152 @@ fn remote_line(host: &EnvHost, f: &EnvFolder, command: &str, env: &[(String, Str
     ssh::in_instance(host, &f.instance, Mode::Tty, &inner)
 }
 
+/* ---------- a port that is taken ---------- */
+
+/// How far past a taken port a free one is looked for.
+const PORT_SEARCH: u16 = 100;
+/// A rerun's last process may hold its port a moment after it ended: looked at again this often here…
+const SETTLE_STEP: Duration = Duration::from_millis(250);
+const SETTLE_LOCAL: usize = 8;
+/// …and inside an environment, where each look is a round trip.
+const SETTLE_REMOTE_STEP: Duration = Duration::from_millis(700);
+const SETTLE_REMOTE: usize = 2;
+
+/// The first port from `want` on that `busy` does not report, within [`PORT_SEARCH`]; `want` when all are.
+fn first_free(want: u16, busy: impl Fn(u16) -> bool) -> u16 {
+    (want..=want.saturating_add(PORT_SEARCH)).find(|p| !busy(*p)).unwrap_or(want)
+}
+
+/// Does something hold `port` on this computer? Something answers on it at either loopback address, or it
+/// cannot be bound on all addresses (another listener, or a port Windows keeps for itself).
+pub(crate) fn local_port_busy(port: u16) -> bool {
+    use std::io::ErrorKind;
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
+    // A closed port on Windows answers only after retries: no answer this soon is no listener.
+    let answers = |ip: IpAddr| TcpStream::connect_timeout(&SocketAddr::new(ip, port), Duration::from_millis(150)).is_ok();
+    let held = |ip: IpAddr| {
+        matches!(TcpListener::bind(SocketAddr::new(ip, port)), Err(e) if matches!(e.kind(), ErrorKind::AddrInUse | ErrorKind::PermissionDenied))
+    };
+    answers(Ipv4Addr::LOCALHOST.into())
+        || answers(Ipv6Addr::LOCALHOST.into())
+        || held(Ipv4Addr::UNSPECIFIED.into())
+        || held(Ipv6Addr::UNSPECIFIED.into())
+}
+
+/// The port a run on this computer gets: `want` when it is free, else the next free one. A rerun
+/// (`settle`) first gives the process it replaces a moment to let go of it. Blocking.
+fn pick_local_port(want: u16, settle: bool) -> u16 {
+    if settle && local_port_busy(want) {
+        for _ in 0..SETTLE_LOCAL {
+            std::thread::sleep(SETTLE_STEP);
+            if !local_port_busy(want) {
+                return want;
+            }
+        }
+    }
+    first_free(want, local_port_busy)
+}
+
+/// Instance-side script printing the TCP ports something listens on (IPv4 and IPv6), one per line,
+/// then `end`. Read from /proc, so it needs nothing installed; a constant, it takes no arguments.
+const LISTENING: &str = r#"for f in /proc/net/tcp /proc/net/tcp6; do
+  [ -r "$f" ] || continue
+  while read -r _ l _ s _; do [ "$s" = 0A ] && echo $((16#${l##*:})); done < "$f"
+done
+echo end"#;
+
+/// [`LISTENING`]'s output: the ports, or `None` when it did not finish.
+fn parse_listening(out: &str) -> Option<std::collections::HashSet<u16>> {
+    let lines: Vec<&str> = out.lines().map(str::trim).collect();
+    let end = lines.iter().rposition(|l| *l == "end")?;
+    Some(lines[..end].iter().filter_map(|l| l.parse().ok()).collect())
+}
+
+fn remote_listening(host: &EnvHost, f: &EnvFolder) -> Option<std::collections::HashSet<u16>> {
+    let inner = ssh::as_agent_plain(None, &[], &["bash".into(), "-c".into(), LISTENING.into()]);
+    let argv = ssh::in_instance(host, &f.instance, Mode::Batch, &inner).ok()?;
+    parse_listening(&ssh::run(host, &argv, Duration::from_secs(20)).ok()?)
+}
+
+/// [`pick_local_port`] inside a remote project's environment. A look that fails keeps `want`: the run
+/// itself says what is wrong. Blocking.
+fn pick_remote_port(host: &EnvHost, f: &EnvFolder, want: u16, settle: bool) -> u16 {
+    let Some(mut held) = remote_listening(host, f) else { return want };
+    if settle && held.contains(&want) {
+        for _ in 0..SETTLE_REMOTE {
+            std::thread::sleep(SETTLE_REMOTE_STEP);
+            match remote_listening(host, f) {
+                Some(now) => held = now,
+                None => break,
+            }
+            if !held.contains(&want) {
+                break;
+            }
+        }
+    }
+    first_free(want, |p| held.contains(&p))
+}
+
+/// A run that started.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunStarted {
+    /// Its terminal's pty id.
+    pub id: String,
+    /// The port it was given (`None`: none was asked for).
+    pub port: Option<u16>,
+}
+
+fn valid_port_ask(port: Option<i64>, vars: &[String]) -> Result<Option<u16>, String> {
+    if let Some(v) = vars.iter().find(|v| !valid_env_key(v)) {
+        return Err(format!("\"{v}\" can't be an environment variable name: use letters, digits and _, not starting with a digit."));
+    }
+    port.map(|p| u16::try_from(p).ok().filter(|p| *p > 0).ok_or_else(|| format!("{p} is not a port: use a number from 1 to 65535.")))
+        .transpose()
+}
+
+/// The variables that give the process `given` in place of `want` (nothing when it got its own).
+fn moved_env(env: &mut Vec<(String, String)>, want: Option<u16>, given: Option<u16>, vars: &[String]) {
+    if let (Some(want), Some(given)) = (want, given) {
+        if want != given {
+            env.extend(vars.iter().map(|v| (v.clone(), given.to_string())));
+        }
+    }
+}
+
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn run_start(
     app: AppHandle,
     state: State<'_, crate::pty::PtyState>,
     cwd: String,
     command: String,
     env: Vec<RunEnvVar>,
+    port: Option<i64>,
+    port_vars: Vec<String>,
+    settle: bool,
     cols: u16,
     rows: u16,
-) -> Result<String, String> {
+) -> Result<RunStarted, String> {
     valid_command(&command)?;
-    let env = valid_env(&env)?;
+    let mut env = valid_env(&env)?;
+    // A port is looked at only where it can be moved: without a variable to pass it, the run keeps its own.
+    let want = valid_port_ask(port, &port_vars)?.filter(|_| !port_vars.is_empty());
     if let Some(folder) = parse_env_path(&cwd) {
         let f = folder?;
-        let host = {
-            let (app, id) = (app.clone(), f.host_id.clone());
-            blocking(move || hosts::get(&app, &id)).await?
+        let (host, given) = {
+            let (app, f) = (app.clone(), f.clone());
+            blocking(move || {
+                let host = hosts::get(&app, &f.host_id)?;
+                let given = want.map(|w| pick_remote_port(&host, &f, w, settle));
+                Ok((host, given))
+            })
+            .await?
         };
+        moved_env(&mut env, want, given, &port_vars);
         let argv = ssh::argv(&host, Mode::Tty, &remote_line(&host, &f, &command, &env)?)?;
-        return crate::pty::start(app, &state, None, cols, rows, Some(argv), &[]);
+        let id = crate::pty::start(app, &state, None, cols, rows, Some(argv), &[])?;
+        return Ok(RunStarted { id, port: given });
     }
     let dir = PathBuf::from(cwd.trim());
     if cwd.trim().is_empty() || !dir.is_absolute() {
@@ -537,12 +663,18 @@ pub async fn run_start(
     if !dir.is_dir() {
         return Err(format!("The folder {} does not exist (any more). Choose another one to run in.", dir.display()));
     }
+    let given = match want {
+        Some(w) => Some(blocking(move || Ok(pick_local_port(w, settle))).await?),
+        None => None,
+    };
+    moved_env(&mut env, want, given, &port_vars);
     let (argv, var) = local_argv(&command)?;
     let mut pairs: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     if let Some((k, v)) = &var {
         pairs.push((k.as_str(), v.as_str()));
     }
-    crate::pty::start(app, &state, Some(dir.to_string_lossy().into_owned()), cols, rows, Some(argv), &pairs)
+    let id = crate::pty::start(app, &state, Some(dir.to_string_lossy().into_owned()), cols, rows, Some(argv), &pairs)?;
+    Ok(RunStarted { id, port: given })
 }
 
 /* ---------- forwarded ports ---------- */
@@ -857,6 +989,59 @@ mod tests {
             assert_eq!(words, remote);
         } else {
             eprintln!("remote_values_are_quoted: no sh here, the round trip through a shell was skipped");
+        }
+    }
+
+    #[test]
+    fn taken_ports() {
+        let held = [3000u16, 3001, 3003];
+        assert_eq!(first_free(3000, |p| held.contains(&p)), 3002);
+        assert_eq!(first_free(5173, |p| held.contains(&p)), 5173);
+        assert_eq!(first_free(65535, |_| true), 65535, "nothing free: it keeps its own");
+        assert_eq!(first_free(65534, |p| p == 65534), 65535);
+
+        // A real listener here: its port is busy, the next one is chosen.
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        assert!(local_port_busy(port));
+        assert_ne!(pick_local_port(port, false), port);
+        drop(l);
+
+        let ask = |p: Option<i64>, vars: &[&str]| valid_port_ask(p, &vars.iter().map(|v| v.to_string()).collect::<Vec<_>>());
+        assert_eq!(ask(Some(3000), &["PORT"]).unwrap(), Some(3000));
+        assert_eq!(ask(None, &["PORT"]).unwrap(), None);
+        assert!(ask(Some(0), &["PORT"]).is_err());
+        assert!(ask(Some(70000), &["PORT"]).is_err());
+        assert!(ask(Some(3000), &["NOT-A-NAME"]).is_err());
+
+        let vars = vec!["PORT".to_string(), "SERVER_PORT".to_string()];
+        let mut env = vec![("A".to_string(), "1".to_string())];
+        moved_env(&mut env, Some(3000), Some(3000), &vars);
+        assert_eq!(env.len(), 1, "its own port: nothing is added");
+        moved_env(&mut env, Some(3000), Some(3002), &vars);
+        assert_eq!(env[1..], [("PORT".to_string(), "3002".to_string()), ("SERVER_PORT".to_string(), "3002".to_string())]);
+    }
+
+    #[test]
+    fn listening_ports_from_proc() {
+        let out = "Welcome!\n3000\n22\n\n5432\nend\n";
+        assert_eq!(parse_listening(out).unwrap(), [3000, 22, 5432].into_iter().collect());
+        assert!(parse_listening("3000\n22\n").is_none(), "cut short");
+        assert!(parse_listening("").is_none());
+        // The script itself, against a /proc/net/tcp-shaped file (bash only; skipped where there is none).
+        if let Some(bash) = crate::bin::find("bash").filter(|b| !b.to_string_lossy().to_lowercase().contains("system32")) {
+            let dir = std::env::temp_dir().join(format!("mango-listen-{}", uuid::Uuid::new_v4().simple()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let tcp = dir.join("tcp");
+            std::fs::write(
+                &tcp,
+                "  sl  local_address rem_address   st tx_queue rx_queue\n   0: 0100007F:0BB8 00000000:0000 0A 00000000:00000000\n   1: 0100007F:A1B2 0100007F:0BB8 01 00000000:00000000\n",
+            )
+            .unwrap();
+            let script = LISTENING.replace("/proc/net/tcp /proc/net/tcp6", &format!("{} /nope", tcp.to_string_lossy().replace('\\', "/")));
+            let out = std::process::Command::new(bash).arg("-c").arg(script).output().unwrap();
+            let _ = std::fs::remove_dir_all(&dir);
+            assert_eq!(parse_listening(&String::from_utf8_lossy(&out.stdout)), Some([3000].into_iter().collect()));
         }
     }
 
