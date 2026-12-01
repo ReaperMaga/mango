@@ -31,6 +31,8 @@ pnpm app        # the desktop app (tauri dev): starts Nuxt on :1420 and opens th
 pnpm app:build  # release build and installers
 ```
 
+`pnpm app` runs under its own identifier, `dev.mango.app.dev` (`src-tauri/tauri.dev.conf.json`), so it opens beside an installed Mango instead of handing over to it, and keeps its own app data (chats, environments, settings) apart from the installed app's. Copy files from the installed app's data folder into the dev one if you want them there.
+
 ### The browser preview
 
 `pnpm dev` serves the frontend in a browser with no Rust backend behind it. A mock backend supplies projects, a git repository and simulated agents, which is handy for working on the UI:

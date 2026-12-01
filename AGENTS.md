@@ -19,7 +19,7 @@ calm, dense, keyboard-first.
 ```bash
 pnpm install
 pnpm dev            # UI only at http://localhost:1420, with an in-memory mock backend
-pnpm app            # the desktop app (tauri dev)
+pnpm app            # the desktop app (tauri dev), as dev.mango.app.dev: beside an installed Mango, its own app data
 pnpm app:build      # release build + installers
 
 pnpm bump patch|minor|major|1.2.3   # set the version everywhere (prints the commit + tag commands)

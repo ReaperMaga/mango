@@ -12,7 +12,7 @@
     "typecheck": "nuxt typecheck",
     "test": "node --test tests/*.test.ts",
     "tauri": "tauri",
-    "app": "tauri dev",
+    "app": "tauri dev --config src-tauri/tauri.dev.conf.json",
     "app:build": "tauri build",
     "bump": "node scripts/version.ts",
     "version:check": "node scripts/version.ts --check",
