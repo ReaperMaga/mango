@@ -7,6 +7,7 @@ import { untrusted } from '~/lsp/builtins'
 import { registerBasicCompletion } from '~/composables/editorCompletion'
 import { gateBuiltIns } from '~/lsp/providers'
 import { languageService, startLanguageService } from '~/lsp/service'
+import { registerVue } from '~/composables/vueLanguage'
 
 /**
  * Monaco, loaded the first time a file is opened (it is a few megabytes and
@@ -33,6 +34,7 @@ export function loadMonaco(): Promise<MonacoApi> {
       },
     }
     const monaco = await import('monaco-editor')
+    registerVue(monaco)
     const ts = monaco.typescript
     // Before the first model: the worker registers its providers when its language first shows up.
     gateBuiltIns(monaco, (model, feature) => !!languageService()?.served(model, feature))
@@ -304,7 +306,7 @@ export const MONACO_THEME = THEME
 /** Monaco's language id for a file name; plaintext when it has none. */
 export function languageFor(monaco: MonacoApi, file: string): string {
   const name = file.slice(file.lastIndexOf('/') + 1).toLowerCase()
-  if (name.endsWith('.vue') || name.endsWith('.svelte')) return 'html'
+  if (name.endsWith('.svelte')) return 'html'
   if (name === 'dockerfile' || name.startsWith('dockerfile.')) return 'dockerfile'
   if (name.endsWith('.jsonc') || name === 'tsconfig.json' || name.endsWith('.json5')) return 'json'
   if (name.endsWith('.toml') || name.endsWith('.lock') && name.startsWith('cargo')) return 'ini'

@@ -149,6 +149,8 @@ export function fenceLanguage(
 ): string | null {
   const name = info.trim().split(/[\s{]/)[0]?.toLowerCase() ?? ''
   if (!name) return null
+  // A language of its own wins over a stand-in (`vue`, once Monaco knows it).
+  for (const l of languages) if (l.id === name) return l.id
   const alias = ALIASES[name] ?? name
   for (const l of languages) if (l.id === alias) return l.id
   for (const l of languages) if (l.aliases?.some(a => a.toLowerCase() === alias)) return l.id
