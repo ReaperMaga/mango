@@ -2,6 +2,17 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.16.0
+
+### New
+
+- Settings merges Git and Lore into one Version control system section.
+- Run several commands in one run configuration, and move a run off a port that is already taken.
+
+### Fixes
+
+- The new chat menu shows its rows in full.
+
 ## 0.15.0
 
 ### New
