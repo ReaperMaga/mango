@@ -13,7 +13,7 @@ import EnvLorePublishFields from './EnvLorePublishFields.vue'
 
 /**
  * A single machine's Lore server, as fields: how it runs (Docker or a service), where it listens, its
- * sign-in, and its entry in Settings > Lore. What a look at the machine found (`look`) picks the address
+ * sign-in, and its entry in Settings > Version control system > Lore. What a look at the machine found (`look`) picks the address
  * and the way it runs until the user does. `ssh` names the machine for the address clients use.
  */
 const props = defineProps<{

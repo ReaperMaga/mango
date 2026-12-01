@@ -20,7 +20,7 @@ import EnvTerminal from './EnvTerminal.vue'
  *
  * One environment: the machine is saved (with a key Mango makes for it), then set up in a terminal here,
  * where ssh and sudo ask for their passwords themselves (`env_machine_setup`); the Lore server, when
- * picked, follows in a second terminal as the agent user (`env_machine_lore`) and joins Settings > Lore.
+ * picked, follows in a second terminal as the agent user (`env_machine_lore`) and joins Settings > Version control system > Lore.
  * An Incus server is saved and its page takes over (the Incus setup, then a Lore server when that was asked).
  */
 const { t } = useI18n()

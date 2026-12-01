@@ -8,7 +8,7 @@ import { normalizeHost } from '~/utils/gitHosts'
 import LoginTerminal from './LoginTerminal.vue'
 
 /**
- * One forge CLI in Settings > Git (`gh` or `glab`): installed or not, the hosts it is signed in
+ * One forge CLI in Settings > Version control system (`gh` under GitHub, `glab` under GitLab): installed or not, the hosts it is signed in
  * to, and the actions that change that. Installing and signing in run the tool's own installer and
  * sign-in in a terminal inside the row, as Settings > Agents does.
  */
@@ -226,7 +226,7 @@ onBeforeUnmount(() => clearTimeout(copiedTimer))
   <li ref="root" class="cli" :class="`cli--${view}`">
     <div class="cli__head">
       <span class="cli__lead" aria-hidden="true"><component :is="icon" class="cli__mark" /></span>
-      <h3 class="cli__name">{{ name }}</h3>
+      <h4 class="cli__name">{{ name }}</h4>
       <template v-if="cli?.installed">
         <span v-if="cli.version" class="cli__version tabular">{{ cli.version }}</span>
         <code v-if="cli.path" class="cli__path selectable" :title="cli.path">{{ cli.path }}</code>

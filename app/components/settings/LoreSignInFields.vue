@@ -7,7 +7,7 @@ import { type LoreSignInDraft, MAX_ORGS, draftProblems, githubCallback, sslipNam
  * A Lore server's sign-in as a form (`utils/loreSignIn.ts` checks it as the backend does): the domain
  * that points at the server, who may sign in (password users, members of GitHub organisations), the
  * GitHub OAuth app's client ID and callback URL, and optionally a first password user. Used by
- * Settings > Lore > Set up a server and by an environment's Lore server. The secret and passwords
+ * Settings > Version control system > Lore > Set up a server and by an environment's Lore server. The secret and passwords
  * are never fields: the terminal on the server asks for them.
  */
 const props = defineProps<{

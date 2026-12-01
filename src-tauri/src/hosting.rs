@@ -1,4 +1,4 @@
-//! Settings > Git: the GitHub CLI (`gh`) and the GitLab CLI (`glab`) on this computer.
+//! Settings > Version control system: the GitHub CLI (`gh`) and the GitLab CLI (`glab`) on this computer.
 //! Which hosts each is signed in to, signing in (the CLI's own flow, in a terminal the user
 //! watches) and signing out.
 //!

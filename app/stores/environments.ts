@@ -624,11 +624,11 @@ export const useEnvironments = defineStore('environments', {
     },
 
     /**
-     * "Use as Lore server" on a Lore server instance's page: save it to Settings > Lore (the entry whose
+     * "Use as Lore server" on a Lore server instance's page: save it to Settings > Version control system > Lore (the entry whose
      * `origin` matches is updated, not added again) and show it there. Unpublished, its inside address is
      * all there is: it then works for projects in this server's environments only. Throws the backend's message.
      */
-    /** Saves it (or updates the entry with the same origin) and shows Settings > Lore, unless `show` is false. */
+    /** Saves it (or updates the entry with the same origin) and shows Settings > Version control system > Lore, unless `show` is false. */
     async useAsLoreServer(entry: EnvLoreServerEntry, show = true): Promise<LoreServer | null> {
       const url = entry.url ?? entry.insideUrl
       if (!url) throw new Error(t('envs.lore.noAddress'))
@@ -642,7 +642,7 @@ export const useEnvironments = defineStore('environments', {
         insideUrl: entry.insideUrl,
         origin: entry.origin,
       })
-      if (show) useWorkspace().openSettings('lore')
+      if (show) useWorkspace().openVcs('lore')
       if (saved) void lore.check(saved.url)
       return saved
     },

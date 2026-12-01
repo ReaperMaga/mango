@@ -90,8 +90,6 @@ export const agents: Messages['agents'] = {
     noReset: 'Keine vorzeitige Zurücksetzung bemerkt. Wird ein Limit vorzeitig zurückgesetzt, erscheint hier ein Hinweis unter dem Namen des Agenten und ein Punkt an der Anzeige in der Titelleiste.',
   },
   hosting: {
-    description: 'Mango liest Pull Requests, Merge Requests, Issues, Checks und Releases über das GitHub CLI und das GitLab CLI auf diesem Computer. Du meldest dich direkt beim jeweiligen Tool an, deine Zugangsdaten bleiben also dort.',
-    tools: 'Git-Hosting-Tools',
     ghOther: 'Der Name eines GitHub Enterprise Servers.',
     glabOther: 'Der Name eines selbst verwalteten GitLab-Servers. Er kommt zu den GitLab-Servern unten hinzu.',
     servers: 'GitLab-Server',

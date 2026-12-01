@@ -531,7 +531,7 @@ const mock = (() => {
       }
       case 'agent_logout': return
       case 'setup_check': {
-        // Lore's row is the same CLI Settings > Lore shows (`__mangoLoreMissing()` for the missing state).
+        // Lore's row is the same CLI Settings > Version control system > Lore shows (`__mangoLoreMissing()` for the missing state).
         const lore = mockLoreCli()
         return [...setupTools.map(t => ({ ...t })), {
           id: 'lore' as const, name: 'Lore', installed: lore.installed, version: lore.installed ? `lore ${lore.version}+2389` : null,

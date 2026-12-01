@@ -9,11 +9,11 @@ Three tool windows on the right use them: **Pull requests**, **Releases** and **
 
 ## Sign in
 
-**Settings > Git** shows `gh` and `glab`: installed or not, and every server each is signed in to, with **Sign out**.
+**Settings > Version control system** has three parts: **GitHub** shows `gh`, **GitLab** shows `glab`, and **Lore** is described in [Lore](./lore). GitHub and GitLab show their CLI: installed or not, and every server each is signed in to, with **Sign out**.
 
 - **Install:** Mango installs a missing CLI with WinGet or Homebrew and finds it as soon as the installer is done, without a restart.
 - **Sign in** runs the tool's own sign-in in a terminal right there: github.com or a GitHub Enterprise server, gitlab.com or a self-managed GitLab server.
-- **GitLab servers:** the list names self-managed servers whose projects get merge requests, issues, pipelines and releases. Servers named `gitlab.…` and those `glab` is signed in to are recognised on their own. Mango only asks servers you added.
+- **GitLab servers:** the list in the GitLab part names self-managed servers whose projects get merge requests, issues, pipelines and releases. Servers named `gitlab.…` and those `glab` is signed in to are recognised on their own. Mango only asks servers you added.
 
 For a [remote project](./environments), Mango runs the `glab` installed and signed in inside its environment (this computer's only when the environment has none). GitHub reads use `gh` on this computer.
 

@@ -103,7 +103,7 @@ fn plan_for(tool: &str, os: Os, has: &dyn Fn(&str) -> bool) -> Option<Plan> {
             Plan::script(&["sh", "-c"], "curl -fsSL https://chatgpt.com/codex/install.sh | sh", "OpenAI's installer", CODEX_ENV)
         }),
 
-        // The forge CLIs (Settings > Git). Linux has no one package source for them that Mango
+        // The forge CLIs (Settings > Version control system). Linux has no one package source for them that Mango
         // can run without adding repositories, so there it is Homebrew or the vendor's page.
         ("gh", Os::Windows) => has("winget")
             .then(|| Plan::direct(&["winget", "install", "--id", "GitHub.cli", "-e", "--source", "winget"], "WinGet")),
@@ -112,7 +112,7 @@ fn plan_for(tool: &str, os: Os, has: &dyn Fn(&str) -> bool) -> Option<Plan> {
         ("gh", _) => has("brew").then(|| Plan::direct(&["brew", "install", "gh"], "Homebrew")),
         ("glab", _) => has("brew").then(|| Plan::direct(&["brew", "install", "glab"], "Homebrew")),
 
-        // Lore (Settings > Lore): Epic's own installers, which fetch the release for this platform into
+        // Lore (Settings > Version control system > Lore): Epic's own installers, which fetch the release for this platform into
         // ~/.local/bin (macOS, Linux) or %USERPROFILE%\bin (Windows) and put it on PATH. Releases exist for
         // Windows x64, macOS arm64 and Linux x64/arm64 only.
         ("lore", Os::Windows) if cfg!(target_arch = "x86_64") => {
@@ -133,7 +133,7 @@ const LORE_SH: &str = "curl -fsSL https://raw.githubusercontent.com/EpicGames/lo
 const LORE_PS1: &str = "irm https://raw.githubusercontent.com/EpicGames/lore/main/scripts/install.ps1 | iex";
 
 /// The tools the setup dialog offers: (id, name, binary, page to install by hand). Lore is optional
-/// there (only for Lore repositories); Settings > Lore installs it through this same entry, and
+/// there (only for Lore repositories); Settings > Version control system > Lore installs it through this same entry, and
 /// `lore_cli` reports it with the same `install_plan`.
 const TOOLS: [(&str, &str, &str, &str); 4] = [
     ("git", "Git", "git", "https://git-scm.com/downloads"),
@@ -142,7 +142,7 @@ const TOOLS: [(&str, &str, &str, &str); 4] = [
     ("lore", "Lore", "lore", crate::lore_servers::HELP_URL),
 ];
 
-/// The forge CLIs Settings > Git offers (not the setup dialog): same shape as `TOOLS`.
+/// The forge CLIs Settings > Version control system offers (not the setup dialog): same shape as `TOOLS`.
 pub(crate) const HOSTING_TOOLS: [(&str, &str, &str, &str); 2] = [
     ("gh", "GitHub CLI", "gh", "https://cli.github.com"),
     ("glab", "GitLab CLI", "glab", "https://gitlab.com/gitlab-org/cli#installation"),
@@ -331,7 +331,7 @@ mod tests {
 
     #[test]
     fn lore_is_offered_once() {
-        // Get started and Settings > Lore install it through the one entry, with Epic's installer.
+        // Get started and Settings > Version control system > Lore install it through the one entry, with Epic's installer.
         assert_eq!(TOOLS.iter().filter(|t| t.0 == "lore").count(), 1);
         assert!(HOSTING_TOOLS.iter().all(|t| t.0 != "lore"));
         let lore = TOOLS.iter().find(|t| t.0 == "lore").unwrap();

@@ -522,7 +522,7 @@ fn machine_for_in(keys: &Path, list: &mut Vec<EnvHost>, old: &lore_machines::Lor
     Ok(LoreOrigin { host_id: id, instance })
 }
 
-/// Move the Lore servers older builds set up on machines (Settings > Lore) to Environments machines.
+/// Move the Lore servers older builds set up on machines (Settings > Version control system > Lore) to Environments machines.
 /// Runs once at start-up; an entry it can't move stays as it was and is tried again next time.
 pub fn migrate(app: &AppHandle) {
     let keys = match join::keys_dir(app) {

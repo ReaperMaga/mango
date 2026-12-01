@@ -138,7 +138,7 @@ watch([open, loreUrl], ([o, url]) => {
 function openLoreSettings() {
   if (busy.value) return
   lore.initFor = null
-  ws.openSettings('lore')
+  ws.openVcs('lore')
 }
 function signInLore() {
   if (!loreUrl.value) return

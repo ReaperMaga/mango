@@ -19,8 +19,7 @@ export const settings = {
     voice: 'Voice',
     shortcuts: 'Shortcuts',
     environments: 'Environments',
-    hosting: 'Git',
-    lore: 'Lore',
+    vcs: 'Version control system',
     terminal: 'Terminal',
     mcp: 'MCP servers',
     plugins: 'Plugins',
@@ -29,6 +28,13 @@ export const settings = {
     agents: 'Agents',
     archive: 'Archive',
     changelog: 'Changelog',
+  },
+  vcs: {
+    description: 'Where your projects\' history lives, and where their pull requests, issues and releases come from. Each tool signs you in with its own sign-in, so your credentials stay with it.',
+    github: 'Pull requests, issues, checks and releases come through the GitHub CLI on this computer.',
+    gitlab: 'Merge requests, issues, pipelines and releases come through the GitLab CLI on this computer, for gitlab.com and your own servers.',
+    githubTools: 'GitHub tools',
+    gitlabTools: 'GitLab tools',
   },
   projects: {
     description: 'Settings for one project. What you leave alone follows the defaults in Preferences.',

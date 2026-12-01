@@ -21,8 +21,7 @@ export const settings: Messages['settings'] = {
     voice: 'Голосовой ввод',
     shortcuts: 'Горячие клавиши',
     environments: 'Окружения',
-    hosting: 'Git',
-    lore: 'Lore',
+    vcs: 'Система контроля версий',
     terminal: 'Терминал',
     mcp: 'MCP-серверы',
     plugins: 'Плагины',
@@ -31,6 +30,13 @@ export const settings: Messages['settings'] = {
     agents: 'Агенты',
     archive: 'Архив',
     changelog: 'Список изменений',
+  },
+  vcs: {
+    description: 'Где хранится история ваших проектов и откуда приходят их pull requests, issues и релизы. Вход выполняется средствами самого инструмента, поэтому ваши учётные данные остаются у него.',
+    github: 'Pull requests, issues, проверки и релизы приходят через GitHub CLI на этом компьютере.',
+    gitlab: 'Merge requests, issues, пайплайны и релизы приходят через GitLab CLI на этом компьютере, для gitlab.com и ваших собственных серверов.',
+    githubTools: 'Инструменты GitHub',
+    gitlabTools: 'Инструменты GitLab',
   },
   projects: {
     description: 'Настройки одного проекта. Всё, что не изменено, берётся из раздела «Предпочтения».',

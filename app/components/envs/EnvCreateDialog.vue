@@ -47,7 +47,7 @@ const kinds = computed(() => [
 ])
 
 watch(open, (isOpen) => { if (isOpen) init() })
-// Asked for before this page mounted (Settings > Lore sends a machine with Incus here): start from it too.
+// Asked for before this page mounted (Settings > Version control system > Lore sends a machine with Incus here): start from it too.
 onMounted(() => { if (open.value) init() })
 
 /** Fill the form from `envs.dialog` (its server, and a preset). */

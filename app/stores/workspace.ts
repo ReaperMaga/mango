@@ -150,8 +150,10 @@ export interface ConfirmAsk { title: string; body: string; label: string; danger
 /** "Open project: this window or a new one?" waiting for its answer (null: cancelled). */
 export interface OpenWhereAsk { name: string; answer: (choice: 'this' | 'new' | null) => void }
 export type AgentsTab = 'agents' | 'subscription' | 'usage'
+/** The parts of Settings > Version control system. */
+export type VcsPart = 'github' | 'gitlab' | 'lore'
 /** Built-in sections, plus `plugin:<pluginId>.<pageId>` for a settings page a plugin registered (Settings > Plugins when it is gone). */
-export type SettingsSection = 'agents' | 'environments' | 'hosting' | 'lore' | 'terminal' | 'mcp' | 'voice' | 'appearance' | 'general' | 'editor' | 'projects' | 'behavior' | 'notifications' | 'shortcuts' | 'maintenance' | 'archive' | 'changelog' | 'plugins' | `plugin:${string}`
+export type SettingsSection = 'agents' | 'environments' | 'vcs' | 'terminal' | 'mcp' | 'voice' | 'appearance' | 'general' | 'editor' | 'projects' | 'behavior' | 'notifications' | 'shortcuts' | 'maintenance' | 'archive' | 'changelog' | 'plugins' | `plugin:${string}`
 /** How Settings > Projects > Environment variables edits a file: as key/value rows or as plain text. */
 export type EnvEditMode = 'fields' | 'raw'
 
@@ -396,7 +398,7 @@ const initialState = () => {
       /** Settings view; the value is the section to show. */
       settings: null as null | SettingsSection,
       /** A block of the section to scroll to once it shows (Projects > Environment variables). Not persisted. */
-      settingsAnchor: null as null | 'project-env' | 'project-mcp',
+      settingsAnchor: null as null | 'project-env' | 'project-mcp' | `vcs-${VcsPart}`,
       /** which tab of Settings > Agents shows; not persisted */
       agentsTab: 'agents' as AgentsTab,
 
@@ -1075,6 +1077,11 @@ export const useWorkspace = defineStore('workspace', {
       this.settings = section
       if (tab) this.agentsTab = tab
       this.paletteOpen = false
+    },
+    /** Settings > Version control system, scrolled to one of its parts (GitHub, GitLab, Lore) when named. */
+    openVcs(part?: VcsPart) {
+      this.settingsAnchor = part ? `vcs-${part}` : null
+      this.openSettings('vcs')
     },
     /** Settings > Projects for the active project, scrolled to its environment variables. */
     openProjectEnv() {

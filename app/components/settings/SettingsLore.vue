@@ -3,16 +3,15 @@ import { CircleDashed, ExternalLink, Layers, RefreshCw, Server, TriangleAlert } 
 import { call, openExternal } from '~/composables/useBackend'
 import { useLore } from '~/stores/lore'
 import { useEnvironments } from '~/stores/environments'
-import SettingsSection from './SettingsSection.vue'
 import SettingsLoreForm from './SettingsLoreForm.vue'
 import SettingsLoreServer from './SettingsLoreServer.vue'
 import LoginTerminal from './LoginTerminal.vue'
 
 /**
- * Settings > Lore: the Lore CLI on this computer (installed with Epic's own installer, in a terminal here)
- * and the Lore servers Mango offers for new projects, each checked from this computer and signed in to
- * through the CLI. Its own section rather than part of Settings > Git: Lore is a version control of its own,
- * with its own CLI, servers and sign-in, not a forge for git repositories.
+ * Settings > Version control system > Lore: the Lore CLI on this computer (installed with Epic's own
+ * installer, in a terminal here) and the Lore servers Mango offers for new projects, each checked from this
+ * computer and signed in to through the CLI. Its own part beside GitHub and GitLab: Lore is a version control
+ * of its own, with its own CLI, servers and sign-in, not a forge for git repositories.
  *
  * Environments run `lore` inside themselves, with their own sign-in: this section manages this computer's.
  */
@@ -21,6 +20,7 @@ const props = defineProps<{ active: boolean }>()
 
 const { t } = useI18n()
 const lore = useLore()
+const serversId = useId()
 const envs = useEnvironments()
 
 /** A server of one's own: a machine in Environments, with the Lore server picked (Incus or a single machine). */
@@ -122,11 +122,11 @@ async function add(name: string, url: string) {
 </script>
 
 <template>
-  <SettingsSection :title="t('settings.nav.lore')" :description="t('lore.description')">
+  <div>
     <div class="cli" :class="`cli--${view}`">
       <div class="cli__head">
         <span class="cli__lead" aria-hidden="true"><Layers class="cli__mark" /></span>
-        <h3 class="cli__name">{{ t('lore.cli.name') }}</h3>
+        <h4 class="cli__name">{{ t('lore.cli.name') }}</h4>
         <template v-if="lore.cli?.installed">
           <span v-if="lore.cli.version" class="cli__version tabular">{{ lore.cli.version }}</span>
           <code v-if="lore.cli.path" class="cli__path selectable" :title="lore.cli.path">{{ lore.cli.path }}</code>
@@ -196,8 +196,8 @@ async function add(name: string, url: string) {
       </section>
     </div>
 
-    <section class="servers" aria-labelledby="lore-servers">
-      <h3 id="lore-servers" class="servers__title">{{ t('lore.servers.title') }}</h3>
+    <section class="servers" :aria-labelledby="serversId">
+      <h4 :id="serversId" class="servers__title">{{ t('lore.servers.title') }}</h4>
       <p class="servers__note">{{ t('lore.servers.note') }}</p>
 
       <ul v-if="lore.servers?.length" class="servers__list" :aria-label="t('lore.servers.list')">
@@ -206,10 +206,10 @@ async function add(name: string, url: string) {
       <p v-else-if="lore.servers" class="servers__empty">{{ t('lore.servers.empty') }}</p>
       <p v-if="lore.serversError" class="servers__error selectable" role="alert">{{ lore.serversError }}</p>
 
-      <h4 class="servers__add">{{ t('lore.servers.add') }}</h4>
+      <h5 class="servers__add">{{ t('lore.servers.add') }}</h5>
       <SettingsLoreForm ref="form" class="servers__form" :server="null" :list="lore.servers ?? []" :saving="saving" :error="saveError" @edit="saveError = null" @save="add" />
 
-      <h4 class="servers__add">{{ t('lore.machine.own') }}</h4>
+      <h5 class="servers__add">{{ t('lore.machine.own') }}</h5>
       <div class="servers__own">
         <p class="servers__own-text">{{ t('lore.machine.ownText') }}</p>
         <UiButton size="sm" @click="setUpOwn"><Server />{{ t('lore.machine.setUp') }}</UiButton>
@@ -221,7 +221,7 @@ async function add(name: string, url: string) {
         </i18n-t>
       </p>
     </section>
-  </SettingsSection>
+  </div>
 </template>
 
 <style scoped>
@@ -252,7 +252,7 @@ async function add(name: string, url: string) {
 .cli__after { display: flex; align-items: center; gap: var(--space-3); margin: var(--space-1) 0 0 22px; font-size: var(--text-xs); }
 .cli__after .cli__more { color: var(--fg-subtle); }
 
-.servers { margin-top: var(--space-8); }
+.servers { margin-top: var(--space-6); }
 .servers__title { margin: 0; font-size: var(--text-md); font-weight: 600; letter-spacing: -0.005em; color: var(--fg); }
 .servers__note { margin: var(--space-1) 0 var(--space-3); max-width: 62ch; font-size: var(--text-xs); color: var(--fg-subtle); text-wrap: pretty; }
 .servers__list { margin: 0 0 var(--space-3); padding: 0; list-style: none; border-top: 1px solid var(--line-soft); }

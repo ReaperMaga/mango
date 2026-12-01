@@ -90,8 +90,6 @@ export const agents: Messages['agents'] = {
     noReset: 'Досрочных сбросов не замечено. Если лимит сбросится раньше срока, здесь под именем агента появится заметка, а на индикаторе в заголовке окна — точка.',
   },
   hosting: {
-    description: 'Mango читает pull requests, merge requests, issues, проверки и релизы через GitHub CLI и GitLab CLI на этом компьютере. Вход выполняется средствами самого инструмента, поэтому ваши учётные данные остаются у него.',
-    tools: 'Инструменты Git-хостинга',
     ghOther: 'Имя сервера GitHub Enterprise Server.',
     glabOther: 'Имя собственного сервера GitLab. Он добавится к серверам GitLab ниже.',
     servers: 'Серверы GitLab',

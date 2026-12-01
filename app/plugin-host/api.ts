@@ -454,6 +454,8 @@ export function createApi(host: ApiHost): MangoPluginApi {
       openSettings(section) {
         // A plugin page (`<pluginId>.<pageId>`, or one of this plugin's by its own id; Settings keys it `plugin:<fullId>`) or a built-in section.
         const page = host.settingsPages.find(p => p.fullId === section) ?? host.settingsPages.find(p => p.pluginId === id && p.id === section)
+        // Sections that became parts of Version control system keep working by their old names.
+        if (!page && (section === 'hosting' || section === 'lore')) return ws().openVcs(section === 'lore' ? 'lore' : undefined)
         ws().openSettings((page ? `plugin:${page.fullId}` : section ?? 'general') as Parameters<ReturnType<typeof useWorkspace>['openSettings']>[0])
       },
     },

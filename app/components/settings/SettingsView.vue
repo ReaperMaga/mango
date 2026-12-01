@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Archive, Bell, Bot, FilePen, Folder, GitPullRequest, History, Keyboard, Layers, MessageSquareMore, Mic, Plug, Puzzle, Server, SlidersHorizontal, SquareTerminal, SunMoon, Wrench, X } from 'lucide-vue-next'
+import { Archive, Bell, Bot, FilePen, Folder, GitBranch, History, Keyboard, MessageSquareMore, Mic, Plug, Puzzle, Server, SlidersHorizontal, SquareTerminal, SunMoon, Wrench, X } from 'lucide-vue-next'
 import { useWorkspace } from '~/stores/workspace'
 import SettingsAgents from './SettingsAgents.vue'
 import SettingsArchive from './SettingsArchive.vue'
@@ -9,8 +9,6 @@ import SettingsChangelog from './SettingsChangelog.vue'
 import SettingsEditor from './SettingsEditor.vue'
 import SettingsEnvironments from './SettingsEnvironments.vue'
 import SettingsGeneral from './SettingsGeneral.vue'
-import SettingsHosting from './SettingsHosting.vue'
-import SettingsLore from './SettingsLore.vue'
 import SettingsMaintenance from './SettingsMaintenance.vue'
 import SettingsMcp from './SettingsMcp.vue'
 import SettingsNotifications from './SettingsNotifications.vue'
@@ -19,6 +17,7 @@ import SettingsSection from './SettingsSection.vue'
 import SettingsProjects from './SettingsProjects.vue'
 import SettingsShortcuts from './SettingsShortcuts.vue'
 import SettingsTerminal from './SettingsTerminal.vue'
+import SettingsVcs from './SettingsVcs.vue'
 import SettingsVoice from './SettingsVoice.vue'
 import { useOverlay } from '~/composables/useOverlay'
 import { usePluginRuntime } from '~/plugin-host/runtime'
@@ -64,8 +63,7 @@ const groups: Array<{ id: 'general' | 'technical'; items: Item[] }> = [
     id: 'technical',
     items: [
       { id: 'environments', icon: Server },
-      { id: 'hosting', icon: GitPullRequest },
-      { id: 'lore', icon: Layers },
+      { id: 'vcs', icon: GitBranch },
       { id: 'terminal', icon: SquareTerminal },
       { id: 'mcp', icon: Plug },
       { id: 'plugins', icon: Puzzle },
@@ -309,13 +307,9 @@ onBeforeUnmount(() => {
               <Transition name="page">
                 <SettingsAgents v-show="section === 'agents'" :active="open && section === 'agents'" />
               </Transition>
-              <!-- Git too: an install or a sign-in running there survives a look elsewhere. -->
+              <!-- Version control too: CLI installers and sign-ins (GitHub, GitLab, Lore) run there and survive a look elsewhere. -->
               <Transition name="page">
-                <SettingsHosting v-show="section === 'hosting'" :active="open && section === 'hosting'" />
-              </Transition>
-              <!-- Lore too, for the same reason (its CLI installer and server sign-ins run in the section). -->
-              <Transition name="page">
-                <SettingsLore v-show="section === 'lore'" :active="open && section === 'lore'" />
+                <SettingsVcs v-show="section === 'vcs'" :active="open && section === 'vcs'" />
               </Transition>
               <Transition name="page">
                 <SettingsTerminal v-if="section === 'terminal'" />

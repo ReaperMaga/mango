@@ -111,7 +111,7 @@ async function unpublish() {
 
 const using = ref(false)
 const useError = ref<string | null>(null)
-/** Saves it as a Lore server; `show` moves on to Settings > Lore. Answers the saved entry. */
+/** Saves it as a Lore server; `show` moves on to Settings > Version control system > Lore. Answers the saved entry. */
 async function use(show = true) {
   const l = lore.value
   if (!l || !host.value) return null

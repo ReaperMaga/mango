@@ -1,99 +1,31 @@
-<script lang="ts">
-import { reactive } from 'vue'
-import type { HostingCli } from '~/types/ipc'
-
-/**
- * What Mango last knew about gh, glab and the GitLab servers. Kept for the life of the window so
- * reopening Settings shows it while the fresh answer comes in.
- */
-const state = reactive({
-  clis: null as HostingCli[] | null,
-  loading: false,
-  error: null as string | null,
-  hosts: null as string[] | null,
-})
-let seq = 0
-</script>
-
 <script setup lang="ts">
-import { Github, Gitlab, X } from 'lucide-vue-next'
-import type { HostingToolId } from '~/types/ipc'
+import { Gitlab, X } from 'lucide-vue-next'
 import { call } from '~/composables/useBackend'
-import { GITHUB_COM, GITLAB_COM, gitlabHostProblem, normalizeHost } from '~/utils/gitHosts'
-import SettingsSection from './SettingsSection.vue'
+import { hostingCli, hostingState, loadGitlabHosts, refreshHosting } from '~/composables/hostingStatus'
+import { GITLAB_COM, gitlabHostProblem, normalizeHost } from '~/utils/gitHosts'
 import SettingsHostingRow from './SettingsHostingRow.vue'
 
 /**
- * Settings > Git: the GitHub CLI and the GitLab CLI, which Mango reads pull requests, merge
- * requests, issues, checks, pipelines and releases through, and the self-managed GitLab servers whose
- * projects it treats as GitLab ones.
+ * Settings > Version control system > GitLab: the GitLab CLI, which Mango reads merge requests, issues,
+ * pipelines and releases through, and the self-managed GitLab servers whose projects it treats as GitLab
+ * ones. The page asks both CLIs (`refreshHosting`).
  */
-/** `active`: this section is the one on screen (it stays mounted while Settings is open). */
-const props = defineProps<{ active: boolean }>()
-
 const { t } = useI18n()
-
-const TOOLS = computed<Array<{ id: HostingToolId; name: string; icon: typeof Github; defaultHost: string; otherHint: string; otherPlaceholder: string }>>(() => [
-  {
-    id: 'gh', name: 'GitHub CLI', icon: Github, defaultHost: GITHUB_COM,
-    otherHint: t('agents.hosting.ghOther'), otherPlaceholder: 'github.example.com',
-  },
-  {
-    id: 'glab', name: 'GitLab CLI', icon: Gitlab, defaultHost: GITLAB_COM,
-    otherHint: t('agents.hosting.glabOther'), otherPlaceholder: 'gitlab.example.com',
-  },
-])
-
-const cliOf = (id: HostingToolId) => state.clis?.find(c => c.id === id) ?? null
-
-async function loadHosts() {
-  try {
-    state.hosts = await call('gitlab_hosts', {})
-  } catch (err) {
-    hostsError.value = err instanceof Error ? err.message : String(err)
-  }
-}
-
-async function refresh(): Promise<HostingCli[] | null> {
-  const n = ++seq
-  state.loading = true
-  try {
-    const clis = await call('hosting_status', {})
-    if (n === seq) {
-      state.clis = clis
-      state.error = null
-    }
-    // Servers glab is signed in to join the list as the status is read.
-    await loadHosts()
-    return clis
-  } catch (err) {
-    if (n === seq) state.error = err instanceof Error ? err.message : String(err)
-    return null
-  } finally {
-    if (n === seq) state.loading = false
-  }
-}
-
-onMounted(() => { if (props.active) void refresh() })
-watch(() => props.active, (on) => { if (on) void refresh() })
-
-/* ---------- GitLab servers ---------- */
 
 const draft = ref('')
 const draftError = ref<string | null>(null)
-const hostsError = ref<string | null>(null)
 const saving = ref(false)
 const removing = ref<string | null>(null)
 const fieldId = useId()
 const hintId = useId()
-const listEl = ref<HTMLElement | null>(null)
 const input = ref<HTMLInputElement | null>(null)
+const serversId = useId()
 
 /** Servers glab holds a sign-in for: they would come straight back, so they can't be removed here. */
-const glabHosts = computed(() => new Set(cliOf('glab')?.accounts.map(a => a.host) ?? []))
+const glabHosts = computed(() => new Set(hostingCli('glab')?.accounts.map(a => a.host) ?? []))
 
 async function add() {
-  const list = state.hosts ?? []
+  const list = hostingState.hosts ?? []
   const problem = gitlabHostProblem(draft.value, list)
   if (problem) {
     draftError.value = problem
@@ -101,9 +33,9 @@ async function add() {
   }
   saving.value = true
   try {
-    state.hosts = await call('gitlab_hosts_save', { hosts: [...list, normalizeHost(draft.value)!] })
+    hostingState.hosts = await call('gitlab_hosts_save', { hosts: [...list, normalizeHost(draft.value)!] })
     draft.value = ''
-    hostsError.value = null
+    hostingState.hostsError = null
   } catch (err) {
     draftError.value = err instanceof Error ? err.message : String(err)
   } finally {
@@ -115,53 +47,48 @@ async function remove(host: string) {
   if (removing.value) return
   removing.value = host
   try {
-    state.hosts = await call('gitlab_hosts_save', { hosts: (state.hosts ?? []).filter(h => h !== host) })
-    hostsError.value = null
+    hostingState.hosts = await call('gitlab_hosts_save', { hosts: (hostingState.hosts ?? []).filter(h => h !== host) })
+    hostingState.hostsError = null
     await nextTick()
     // The button that had the keyboard is gone: land in the field.
     input.value?.focus()
   } catch (err) {
-    hostsError.value = t('agents.hosting.removeFailed', { host, message: err instanceof Error ? err.message : String(err) })
+    hostingState.hostsError = t('agents.hosting.removeFailed', { host, message: err instanceof Error ? err.message : String(err) })
   } finally {
     removing.value = null
   }
 }
 
-onMounted(() => { if (!state.hosts) void loadHosts() })
+onMounted(() => { if (!hostingState.hosts) void loadGitlabHosts() })
 </script>
 
 <template>
-  <SettingsSection
-    :title="t('settings.nav.hosting')"
-    :description="t('agents.hosting.description')"
-  >
-    <ul class="clis" :aria-label="t('agents.hosting.tools')">
+  <div>
+    <ul class="clis" :aria-label="t('settings.vcs.gitlabTools')">
       <SettingsHostingRow
-        v-for="tool in TOOLS"
-        :key="tool.id"
-        :tool="tool.id"
-        :name="tool.name"
-        :icon="tool.icon"
-        :default-host="tool.defaultHost"
-        :other-hint="tool.otherHint"
-        :other-placeholder="tool.otherPlaceholder"
-        :cli="cliOf(tool.id)"
-        :loading="state.loading"
-        :error="state.error"
-        :refresh="refresh"
+        tool="glab"
+        name="GitLab CLI"
+        :icon="Gitlab"
+        :default-host="GITLAB_COM"
+        :other-hint="t('agents.hosting.glabOther')"
+        other-placeholder="gitlab.example.com"
+        :cli="hostingCli('glab')"
+        :loading="hostingState.loading"
+        :error="hostingState.error"
+        :refresh="refreshHosting"
       />
     </ul>
 
-    <section class="servers" aria-labelledby="hosting-servers">
-      <h3 id="hosting-servers" class="servers__title">{{ t('agents.hosting.servers') }}</h3>
+    <section class="servers" :aria-labelledby="serversId">
+      <h4 :id="serversId" class="servers__title">{{ t('agents.hosting.servers') }}</h4>
       <p class="servers__note">
         <i18n-t keypath="agents.hosting.serversNote" scope="global">
           <template #something><i>{{ t('agents.hosting.something') }}</i></template>
         </i18n-t>
       </p>
 
-      <ul v-if="state.hosts?.length" ref="listEl" class="servers__list" :aria-label="t('agents.hosting.serversLabel')">
-        <li v-for="h in state.hosts" :key="h" class="server">
+      <ul v-if="hostingState.hosts?.length" class="servers__list" :aria-label="t('agents.hosting.serversLabel')">
+        <li v-for="h in hostingState.hosts" :key="h" class="server">
           <Gitlab class="server__mark" aria-hidden="true" />
           <span class="server__host selectable">{{ h }}</span>
           <span v-if="glabHosts.has(h)" class="server__meta">{{ t('agents.hosting.known') }}</span>
@@ -174,9 +101,9 @@ onMounted(() => { if (!state.hosts) void loadHosts() })
           ><X /></UiIconButton>
         </li>
       </ul>
-      <p v-else-if="state.hosts" class="servers__empty">{{ t('agents.hosting.empty') }}</p>
+      <p v-else-if="hostingState.hosts" class="servers__empty">{{ t('agents.hosting.empty') }}</p>
 
-      <p v-if="hostsError" class="servers__error selectable" role="alert">{{ hostsError }}</p>
+      <p v-if="hostingState.hostsError" class="servers__error selectable" role="alert">{{ hostingState.hostsError }}</p>
 
       <form class="add" @submit.prevent="add">
         <label class="add__label" :for="fieldId">{{ t('agents.hosting.add') }}</label>
@@ -201,7 +128,7 @@ onMounted(() => { if (!state.hosts) void loadHosts() })
         <p v-else :id="hintId" class="add__hint">{{ t('agents.hosting.addHint') }}</p>
       </form>
     </section>
-  </SettingsSection>
+  </div>
 </template>
 
 <style scoped>
@@ -211,7 +138,7 @@ onMounted(() => { if (!state.hosts) void loadHosts() })
   list-style: none;
 }
 
-.servers { margin-top: var(--space-8); }
+.servers { margin-top: var(--space-6); }
 .servers__title {
   margin: 0;
   font-size: var(--text-md);

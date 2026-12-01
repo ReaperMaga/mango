@@ -21,8 +21,7 @@ export const settings: Messages['settings'] = {
     voice: 'Spracheingabe',
     shortcuts: 'Tastenkürzel',
     environments: 'Umgebungen',
-    hosting: 'Git',
-    lore: 'Lore',
+    vcs: 'Versionsverwaltung',
     terminal: 'Terminal',
     mcp: 'MCP-Server',
     plugins: 'Plugins',
@@ -31,6 +30,13 @@ export const settings: Messages['settings'] = {
     agents: 'Agenten',
     archive: 'Archiv',
     changelog: 'Änderungen',
+  },
+  vcs: {
+    description: 'Wo die Historie deiner Projekte liegt und woher ihre Pull Requests, Issues und Releases kommen. Du meldest dich direkt beim jeweiligen Tool an, deine Zugangsdaten bleiben also dort.',
+    github: 'Pull Requests, Issues, Checks und Releases kommen über das GitHub CLI auf diesem Computer.',
+    gitlab: 'Merge Requests, Issues, Pipelines und Releases kommen über das GitLab CLI auf diesem Computer, für gitlab.com und deine eigenen Server.',
+    githubTools: 'GitHub-Tools',
+    gitlabTools: 'GitLab-Tools',
   },
   projects: {
     description: 'Einstellungen für ein einzelnes Projekt. Was du nicht änderst, folgt den Vorgaben unter „Präferenzen“.',
