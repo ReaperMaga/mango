@@ -313,7 +313,7 @@ function endResize() {
             <span v-if="!sec.open && sec.unseen" class="sb__unseen" :title="t('shell.sidebar.newResults', sec.unseen)" />
           </component>
           <div v-if="sec.id === 'active'" class="sb__group-actions">
-            <UiMenu :items="newChatItems" placement="bottom-end" :width="280" :label="t('shell.chat.new')">
+            <UiMenu :items="newChatItems" placement="bottom-end" :width="280" :max-width="440" :label="t('shell.chat.new')">
               <template #default="{ open: menuOpen, toggle }">
                 <div class="sb__split" :class="{ 'is-open': menuOpen }">
                   <button type="button" class="sb__split-main" :aria-label="ws.withKey(t('shell.chat.new'), 'new-chat')" :title="ws.withKey(t('shell.chat.new'), 'new-chat')" @click="newChat()"><Plus /></button>
