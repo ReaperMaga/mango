@@ -3,7 +3,7 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "version": "0.16.1",
+  "version": "0.17.0",
   "scripts": {
     "dev": "nuxt dev",
     "build": "nuxt generate",
