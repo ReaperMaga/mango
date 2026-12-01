@@ -2,6 +2,10 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## Unreleased
+
+- The Focus timer, Scratchpad, CSV preview, Turn chime and Copy as Markdown plugins are no longer in the official catalog. Installed copies keep working but get no updates.
+
 ## 0.16.0
 
 ### New
