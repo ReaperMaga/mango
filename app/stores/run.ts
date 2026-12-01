@@ -6,7 +6,7 @@ import { call, on } from '~/composables/useBackend'
 import { useWorkspace, type TerminalTab } from '~/stores/workspace'
 import { isEnvPath, parseEnvPath } from '~/utils/envPath'
 import { sepOf } from '~/utils/paths'
-import { detectRunConfigs, portsInOutput } from '~/utils/runConfigs'
+import { commandsOf, detectRunConfigs, partTitle, portsInOutput, portVars, remember, sameConfig } from '~/utils/runConfigs'
 
 /**
  * Run configurations, like an IDE's: what a project's picker in the titlebar offers, and the runs going on.
@@ -15,7 +15,9 @@ import { detectRunConfigs, portsInOutput } from '~/utils/runConfigs'
  *   its sub-projects included. They are not saved: they follow the files.
  * - **Saved** ones are the user's: made in the dialog, or a detected one changed there (it keeps its id and
  *   then shadows the detected one). Deleting a detected one hides it. Kept per project in localStorage.
- * - A **run** is a terminal tab (`TerminalTab.run`) that runs the command instead of a shell.
+ * - A **run** is a terminal tab (`TerminalTab.run`) that runs the command instead of a shell; a configuration
+ *   with several commands runs each in a tab of its own (`TerminalRun.part`), started and stopped together.
+ * - A command whose own port something else holds when it starts gets the next free one (`run_start`).
  * - In a remote project a run can be **proxied**: its ports inside the environment are forwarded to the
  *   same ports on this computer (`run_forward`), the listed ones at once and, when asked, every port its
  *   output names. A forward lasts while a run that wanted it is running.
@@ -31,6 +33,8 @@ interface Stored {
   configs?: Record<string, RunConfig[]>
   selected?: Record<string, string>
   hidden?: Record<string, string[]>
+  /** The configurations run last per project, newest first (what the picker shows first). */
+  recent?: Record<string, string[]>
 }
 
 function readStored(): Stored {
@@ -42,6 +46,9 @@ function readStored(): Stored {
   }
 }
 
+const cleanPorts = (ports: unknown): number[] =>
+  Array.isArray(ports) ? ports.filter((p): p is number => Number.isInteger(p) && p > 0 && p < 65536) : []
+
 /** Older or hand-edited entries: keep the ones that make sense, with every field present. */
 function normalize(list: unknown): RunConfig[] {
   if (!Array.isArray(list)) return []
@@ -49,17 +56,32 @@ function normalize(list: unknown): RunConfig[] {
     if (!c || typeof c !== 'object') return []
     const x = c as Partial<RunConfig>
     if (typeof x.id !== 'string' || typeof x.name !== 'string' || typeof x.command !== 'string') return []
-    return [{
+    const config: RunConfig = {
       id: x.id,
       name: x.name,
       kind: x.kind ?? 'shell',
       command: x.command,
       dir: typeof x.dir === 'string' ? x.dir : '',
       env: Array.isArray(x.env) ? x.env.filter(e => e && typeof e.name === 'string' && typeof e.value === 'string') : [],
-      ports: Array.isArray(x.ports) ? x.ports.filter(p => Number.isInteger(p) && p > 0 && p < 65536) : [],
+      ports: cleanPorts(x.ports),
       autoPorts: x.autoPorts !== false,
-    }]
+    }
+    const also = Array.isArray(x.also)
+      ? x.also.flatMap(a => (a && typeof a === 'object' && typeof a.command === 'string'
+        ? [{ command: a.command, dir: typeof a.dir === 'string' ? a.dir : '', ports: cleanPorts(a.ports) }]
+        : []))
+      : []
+    if (also.length) config.also = also
+    return [config]
   })
+}
+
+/** A stored map of id lists, with anything else left out. */
+function stringLists(v: unknown): Record<string, string[]> {
+  if (!v || typeof v !== 'object') return {}
+  const out: Record<string, string[]> = {}
+  for (const [k, list] of Object.entries(v)) if (Array.isArray(list)) out[k] = list.filter(x => typeof x === 'string')
+  return out
 }
 
 /** The folder a configuration runs in: the project's, or a sub-folder of it in the project path's own style. */
@@ -92,7 +114,8 @@ export const useRunConfigs = defineStore('run', {
     return {
       saved: configs,
       selected: (stored.selected ?? {}) as Record<string, string>,
-      hidden: (stored.hidden ?? {}) as Record<string, string[]>,
+      hidden: stringLists(stored.hidden),
+      recent: stringLists(stored.recent),
       detected: {} as Record<string, RunConfig[]>,
       /** When each project was last looked at, and the looks in flight. */
       detectedAt: {} as Record<string, number>,
@@ -159,11 +182,10 @@ export const useRunConfigs = defineStore('run', {
      */
     applyAll(path: string, list: RunConfig[]) {
       const detected = new Map((this.detected[path] ?? []).map(c => [c.id, c]))
-      const same = (a: RunConfig, b: RunConfig) => JSON.stringify({ ...a, detected: undefined }) === JSON.stringify({ ...b, detected: undefined })
       const keep: RunConfig[] = []
       for (const c of list) {
         const found = detected.get(c.id)
-        if (found && same(found, c)) continue
+        if (found && sameConfig(found, c)) continue
         keep.push({ ...c, detected: undefined })
       }
       const shown = new Set(list.map(c => c.id))
@@ -199,6 +221,7 @@ export const useRunConfigs = defineStore('run', {
         configs: merge(this.saved, stored.configs),
         selected: merge(this.selected, stored.selected),
         hidden: merge(this.hidden, stored.hidden),
+        recent: merge(this.recent, stored.recent),
       }
       // A project emptied here must not come back from the stored copy.
       for (const path of Object.keys(stored.configs ?? {})) if (!this.saved[path]) delete out.configs![path]
@@ -210,45 +233,64 @@ export const useRunConfigs = defineStore('run', {
 
     /* ---------- runs ---------- */
 
-    /** The live run of a configuration in a project, if one is going on. */
+    /** The live run of a configuration in a project, if one is going on (its first tab that still runs). */
     liveRun(path: string, configId: string): TerminalTab | null {
-      return this.runTabs.find(x => x.run!.projectPath === path && x.run!.configId === configId && !x.exited) ?? null
+      return this.liveRuns(path, configId)[0] ?? null
+    },
+    /** Every tab of a configuration's run that still runs: one per command. */
+    liveRuns(path: string, configId: string): TerminalTab[] {
+      return this.runTabs.filter(x => x.run!.projectPath === path && x.run!.configId === configId && !x.exited)
     },
 
     /**
-     * Run a configuration of a project in a tab of the panel. One already running is started again in its own
-     * tab, and so is an ended run's tab (like an IDE's rerun). `proxied` forwards its ports here (remote projects).
+     * Run a configuration of a project: each of its commands in a tab of the panel. One already running is
+     * started again in its own tab, and so is an ended run's tab (like an IDE's rerun). `proxied` forwards its
+     * ports here (remote projects). `part` runs only that one of its commands.
      */
-    run(path: string, configId: string, proxied = false) {
+    run(path: string, configId: string, proxied = false, part: number | null = null) {
       const config = this.configsFor(path).find(c => c.id === configId)
       if (!config) return
-      this.select(path, configId)
+      this.selected[path] = configId
+      this.recent[path] = remember(this.recent[path] ?? [], configId)
+      this.save()
       void this.listen()
       const ws = useWorkspace()
       const remote = isEnvPath(path)
-      const spec = {
-        projectPath: path,
-        configId,
-        name: config.name,
-        command: config.command,
-        env: config.env.map(e => ({ ...e })),
-        proxied: proxied && remote,
-        ports: [...config.ports],
-        autoPorts: config.autoPorts,
-      }
-      const tab = this.runTabs.find(x => x.run!.projectPath === path && x.run!.configId === configId)
-      if (tab) {
-        // The same tab, with what the configuration says now.
-        const restart = tab.run!.restart + 1
-        tab.run = { ...spec, restart }
-        tab.title = config.name
-        tab.cwd = runFolder(path, config.dir)
-        this.release(tab.id)
-        if (tab.inEditor) ws.moveTerminalToPanel(tab.id)
-        else ws.showTerminals(tab.id)
-      } else {
-        ws.newRunTerminal(runFolder(path, config.dir), { ...spec, restart: 0 })
-      }
+      const commands = commandsOf(config)
+      const mine = this.runTabs.filter(x => x.run!.projectPath === path && x.run!.configId === configId)
+      // A command the configuration no longer has: its run ends.
+      if (part === null) for (const tab of mine) if ((tab.run!.part ?? 0) >= commands.length && !tab.exited) this.stop(tab.id)
+      let first: string | null = null
+      commands.forEach((cmd, i) => {
+        if (part !== null && i !== part) return
+        const spec = {
+          projectPath: path,
+          configId,
+          part: i,
+          name: partTitle(config, i),
+          command: cmd.command,
+          env: config.env.map(e => ({ ...e })),
+          proxied: proxied && remote,
+          ports: [...cmd.ports],
+          portVars: portVars(cmd.command, config.env),
+          autoPorts: config.autoPorts,
+        }
+        const tab = mine.find(x => (x.run!.part ?? 0) === i)
+        if (tab) {
+          // The same tab, with what the configuration says now.
+          tab.run = { ...spec, restart: tab.run!.restart + 1 }
+          tab.title = spec.name
+          tab.cwd = runFolder(path, cmd.dir)
+          this.release(tab.id)
+          if (tab.inEditor) ws.moveTerminalToPanel(tab.id)
+          first ??= tab.id
+        } else {
+          const id = ws.newRunTerminal(runFolder(path, cmd.dir), { ...spec, restart: 0 })
+          first ??= id
+        }
+      })
+      // The panel shows the first command's tab.
+      if (first) ws.showTerminals(first)
     },
 
     /** Stop a run: Ctrl+C, so it can tidy up; ended outright when it is still running a moment later, or asked twice. */
@@ -267,11 +309,18 @@ export const useRunConfigs = defineStore('run', {
       }, STOP_GRACE_MS)
     },
 
+    /** Stop every command of a configuration's run. */
+    stopConfig(path: string, configId: string) {
+      for (const tab of this.liveRuns(path, configId)) this.stop(tab.id)
+    },
+
     /** Run the tab's configuration again in it (stopping it first when it still runs). */
     rerun(tabId: string) {
       const tab = useWorkspace().terminalTabs.find(x => x.id === tabId)
       if (!tab?.run) return
-      if (this.configsFor(tab.run.projectPath).some(c => c.id === tab.run!.configId)) this.run(tab.run.projectPath, tab.run.configId, tab.run.proxied)
+      const config = this.configsFor(tab.run.projectPath).find(c => c.id === tab.run!.configId)
+      const part = tab.run.part ?? 0
+      if (config && part < commandsOf(config).length) this.run(tab.run.projectPath, tab.run.configId, tab.run.proxied, part)
       else tab.run.restart++
     },
 
@@ -333,7 +382,7 @@ export const useRunConfigs = defineStore('run', {
       const run = tab?.run
       if (!run) return
       run.stopping = false
-      if (run.proxied) for (const port of run.ports) void this.forward(run.projectPath, port, tabId)
+      if (run.proxied) for (const port of run.livePorts ?? run.ports) void this.forward(run.projectPath, port, tabId)
     },
 
     /**

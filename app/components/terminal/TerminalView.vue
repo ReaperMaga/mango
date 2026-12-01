@@ -4,7 +4,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { call, on, openExternal } from '~/composables/useBackend'
 import { useWorkspace, type TerminalTab } from '~/stores/workspace'
-import type { PtyDataEvent, PtyExitEvent } from '~/types/ipc'
+import type { PtyDataEvent, PtyExitEvent, RunStarted } from '~/types/ipc'
 import { enhanceTerminal, terminalFontFamily } from '~/utils/xtermSetup'
 import { cssVar, hex2, toHex } from '~/utils/cssColor'
 import { parseEnvPath } from '~/utils/envPath'
@@ -241,8 +241,20 @@ async function spawn(auto = false) {
     const run = props.tab.run
     // A run configuration: its command line comes first, the way an IDE's run console shows it.
     if (run) term?.write(`\x1b[2m${run.command.replace(/\r?\n/g, '\r\n')}\x1b[0m\r\n`)
-    const id = run && props.tab.cwd
-      ? await call('run_start', { cwd: props.tab.cwd, command: run.command, env: run.env, cols, rows })
+    let started: RunStarted | null = null
+    if (run && props.tab.cwd) {
+      // Its own port, when a variable can move it: something else holding that one gets it the next free one.
+      const vars = run.portVars ?? []
+      const port = vars.length ? run.ports[0] ?? null : null
+      started = await call('run_start', { cwd: props.tab.cwd, command: run.command, env: run.env, port, portVars: vars, settle: run.restart > 0, cols, rows })
+      run.livePorts = started.port != null && port != null ? [started.port, ...run.ports.slice(1)] : [...run.ports]
+      if (started.port != null && port != null && started.port !== port) {
+        const set = vars.map(v => `${v}=${started!.port}`).join(' ')
+        term?.write(`\x1b[2m${t('run.output.portMoved', { from: port, to: started.port, set })}\x1b[0m\r\n`)
+      }
+    }
+    const id = started
+      ? started.id
       : remote
         ? await call('env_shell', { hostId: remote.hostId, instance: remote.instance, cwd: remote.dir, cols, rows })
         : await call('pty_spawn', { cwd: props.tab.cwd, cols, rows, command })

@@ -197,7 +197,7 @@ fn live_forward(state: &RemoteBrowserState, key: &(String, String, u16)) -> Opti
 }
 
 /// Forward `inside` (a port inside the project's environment) to 127.0.0.1 here, as plain TCP,
-/// on the same number when it is free, else any. Answers the existing forward when there is one.
+/// on the same number when it is free, else the next free one. Answers the existing forward when there is one.
 /// A browser tunnel to the same port holding that number gives it up. Blocking.
 pub fn open_forward(app: &AppHandle, f: &EnvFolder, inside: u16) -> Result<u16, String> {
     let state = app.state::<RemoteBrowserState>();
@@ -235,13 +235,30 @@ pub fn open_forward(app: &AppHandle, f: &EnvFolder, inside: u16) -> Result<u16, 
         t.stop();
         t.wait_stopped(HANDOVER);
     }
-    let listener = TcpListener::bind(("127.0.0.1", inside))
-        .or_else(|_| TcpListener::bind("127.0.0.1:0"))
-        .map_err(|e| format!("Could not open a local port to forward port {inside} of {}: {e}", f.instance))?;
+    let listener =
+        forward_listener(inside).map_err(|e| format!("Could not open a local port to forward port {inside} of {}: {e}", f.instance))?;
     let t = Tunnel::serve_on(listener, dialer, Origins::Raw)?;
     let port = t.port;
     forwards.insert(key, t);
     Ok(port)
+}
+
+/// How far past a taken port a forward looks for a free one before taking any.
+const FORWARD_SEARCH: u16 = 20;
+
+/// The local listener of a forward of `inside`: on the same number when nothing here holds it, else the
+/// next free one, else any. A number something else listens on (at `[::1]` too, where `localhost` would
+/// reach that instead of the forward) is skipped. Blocking.
+fn forward_listener(inside: u16) -> std::io::Result<TcpListener> {
+    for port in inside..=inside.saturating_add(FORWARD_SEARCH) {
+        if crate::run::local_port_busy(port) {
+            continue;
+        }
+        if let Ok(l) = TcpListener::bind(("127.0.0.1", port)) {
+            return Ok(l);
+        }
+    }
+    TcpListener::bind("127.0.0.1:0")
 }
 
 /// Stop forwarding `inside` of the project's environment; nothing happens when it is not. Blocking.

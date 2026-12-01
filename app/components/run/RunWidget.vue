@@ -1,16 +1,19 @@
 <script setup lang="ts">
-import { Cable, ChevronDown, Plus, RefreshCw, RotateCw, Settings2, Square, Undo2, Play } from 'lucide-vue-next'
+import { Cable, ChevronDown, ChevronRight, Plus, RefreshCw, RotateCw, Settings2, Square, Undo2, Play } from 'lucide-vue-next'
 import type { MenuItem } from '~/types/ui'
 import { useWorkspace } from '~/stores/workspace'
 import { useRunConfigs } from '~/stores/run'
 import { openExternal } from '~/composables/useBackend'
 import { isEnvPath, parseEnvPath } from '~/utils/envPath'
-import { runKindIcon } from '~/utils/runKinds'
+import type { RunConfig } from '~/types/run'
+import { commandsOf, groupDir, isCompound, pickerSections } from '~/utils/runConfigs'
+import { runConfigIcon } from '~/utils/runKinds'
 
 /**
  * The run configurations of the project in view, top right in the titlebar like an IDE's: the configuration
  * picker, Run (Rerun while it runs), Run proxied in a remote project (its ports forwarded to the same ports
- * here), and Stop while it runs. The picker also lists the forwarded ports and opens the configurations dialog.
+ * here), and Stop while it runs. The picker shows the configurations run last (or a few to start with) and folds
+ * the rest under "More configurations"; it also lists the forwarded ports and opens the configurations dialog.
  */
 const { t } = useI18n()
 const ws = useWorkspace()
@@ -36,6 +39,30 @@ onBeforeUnmount(() => window.removeEventListener('focus', onFocus))
 /** The project's name heads its own folder's group; a sub-project's folder heads its. */
 const groupName = (dir: string) => dir || ws.activeProject?.name || t('run.project')
 
+/** The rest of the configurations are folded under one row until it is opened (kept while the app runs). */
+const showAll = ref(false)
+const sections = computed(() => pickerSections(configs.value, path.value ? runs.recent[path.value] ?? [] : [], selected.value?.id ?? null))
+
+/** What a configuration's row says under its name: its command line, or each of them. */
+const commandHint = (c: RunConfig) => (isCompound(c) ? commandsOf(c).map(x => x.command).join('  +  ') : c.command)
+
+function configItem(p: string, c: RunConfig, withDir: boolean): MenuItem {
+  const running = !!runs.liveRun(p, c.id)
+  const dir = groupDir(c)
+  return {
+    label: c.name,
+    hint: commandHint(c),
+    hintMono: true,
+    ...(withDir && dir ? { aside: dir, asideMono: true } : {}),
+    icon: runConfigIcon(c),
+    checked: c.id === selected.value?.id,
+    check: 'radio',
+    open: running,
+    onSelect: () => runs.select(p, c.id),
+    action: { label: running ? t('run.rerunNamed', { name: c.name }) : t('run.runNamed', { name: c.name }), icon: running ? RotateCw : Play, onSelect: () => runs.run(p, c.id) },
+  }
+}
+
 const items = computed<MenuItem[]>(() => {
   const p = path.value
   if (!p) return []
@@ -50,23 +77,31 @@ const items = computed<MenuItem[]>(() => {
     onSelect: () => { openExternal(`http://localhost:${f.local}`).catch(() => {}) },
     remove: { label: t('run.unforward', { port: f.local }), onSelect: () => void runs.unforward(f.key) },
   }))
-  let group: string | null = null
-  for (const c of configs.value) {
-    const g = groupName(c.dir)
-    const running = !!runs.liveRun(p, c.id)
+  // The configurations run last, or a few to start with; their folder beside them, as they come from several.
+  const { top, rest, recent } = sections.value
+  top.forEach((c, i) => out.push({
+    ...(i === 0 ? { ...(recent ? { group: t('run.recent') } : {}), divider: out.length > 0 } : {}),
+    ...configItem(p, c, true),
+  }))
+  // The rest, folded: by folder once shown, the project's own first.
+  if (rest.length) {
     out.push({
-      ...(g !== group ? { group: g, divider: out.length > 0 } : {}),
-      label: c.name,
-      hint: c.command,
-      hintMono: true,
-      icon: runKindIcon(c.kind),
-      checked: c.id === selected.value?.id,
-      check: 'radio',
-      open: running,
-      onSelect: () => runs.select(p, c.id),
-      action: { label: running ? t('run.rerunNamed', { name: c.name }) : t('run.runNamed', { name: c.name }), icon: running ? RotateCw : Play, onSelect: () => runs.run(p, c.id) },
+      label: t('run.more'),
+      aside: String(rest.length),
+      icon: showAll.value ? ChevronDown : ChevronRight,
+      divider: top.length > 0,
+      keepOpen: true,
+      expanded: showAll.value,
+      onSelect: () => { showAll.value = !showAll.value },
     })
-    group = g
+    if (showAll.value) {
+      let group: string | null = null
+      for (const c of rest) {
+        const g = groupName(groupDir(c))
+        out.push({ ...(g !== group ? { group: g } : {}), ...configItem(p, c, false) })
+        group = g
+      }
+    }
   }
   if (!configs.value.length) {
     out.push({ label: detecting.value ? t('run.looking') : runs.detectError[p] ? t('run.lookFailed') : t('run.none'), hint: runs.detectError[p] ?? undefined, disabled: true })
@@ -87,11 +122,12 @@ function toggleMenu(toggle: () => void, open: boolean) {
 
 /** The picker's words: the chosen configuration, with its sub-project before it. */
 const pickLabel = computed(() => selected.value?.name ?? t('run.addShort'))
-const pickDir = computed(() => selected.value?.dir ?? '')
+const pickDir = computed(() => (selected.value ? groupDir(selected.value) : ''))
 const pickTitle = computed(() => {
   const c = selected.value
   if (!c) return t('run.pickTitle')
-  return `${c.dir ? `${c.dir}: ` : ''}${c.name}\n${c.command}`
+  const dir = groupDir(c)
+  return `${dir ? `${dir}: ` : ''}${c.name}\n${commandHint(c)}`
 })
 
 function runSelected(proxied = false) {
@@ -101,8 +137,9 @@ function runSelected(proxied = false) {
   if (!c) { runs.openDialog(p, 'new'); return }
   runs.run(p, c.id, proxied)
 }
+/** Stop every command of the chosen configuration's run. */
 function stopSelected() {
-  if (live.value) runs.stop(live.value.id)
+  if (path.value && selected.value) runs.stopConfig(path.value, selected.value.id)
 }
 
 const runLabel = computed(() => (live.value ? t('run.rerunNamed', { name: selected.value!.name }) : selected.value ? t('run.runNamed', { name: selected.value.name }) : t('run.run')))
@@ -129,7 +166,7 @@ const proxied = computed(() => !!live.value?.run?.proxied)
           :title="open ? undefined : pickTitle"
           @click="toggleMenu(toggle, open)"
         >
-          <component :is="selected ? runKindIcon(selected.kind) : Play" class="run__kind" :class="{ 'is-running': !!live }" aria-hidden="true" />
+          <component :is="selected ? runConfigIcon(selected) : Play" class="run__kind" :class="{ 'is-running': !!live }" aria-hidden="true" />
           <span v-if="pickDir" class="run__dir">{{ pickDir }}</span>
           <span class="run__name">{{ pickLabel }}</span>
           <ChevronDown class="run__chev" aria-hidden="true" />

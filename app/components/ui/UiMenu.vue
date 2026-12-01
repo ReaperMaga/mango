@@ -113,6 +113,17 @@ function close(refocus = false) {
 function select(i: number) {
   const it = props.items[i]
   if (!it || it.disabled) return
+  if (it.keepOpen) {
+    // The rows change under the menu: it is placed again for its new height, and keeps the keyboard.
+    it.onSelect?.()
+    nextTick(() => {
+      if (!open.value) return
+      place()
+      list.value?.focus({ preventScroll: true })
+      revealActive()
+    })
+    return
+  }
   close()
   it.onSelect?.()
 }
@@ -212,6 +223,7 @@ defineExpose({ show: () => show(), showAt, close, toggle })
               :class="{ 'is-active': i === active, 'is-danger': it.danger }"
               :role="it.check ? `menuitem${it.check}` : 'menuitem'"
               :aria-checked="it.check ? !!it.checked : undefined"
+              :aria-expanded="it.keepOpen && it.expanded !== undefined ? it.expanded : undefined"
               :disabled="it.disabled"
               @mouseenter="!it.disabled && (active = i)"
               @click="select(i)"

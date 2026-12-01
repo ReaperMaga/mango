@@ -1056,6 +1056,14 @@ export interface RunEnvVar {
   value: string
 }
 
+/** A run that started (`run_start`). */
+export interface RunStarted {
+  /** Its terminal's pty id. */
+  id: string
+  /** The port it was given: the one asked for, or the next free one when something else held that (null: none asked for). */
+  port: number | null
+}
+
 /** A port of a remote project's environment, reachable on this computer's loopback (`run_forward`). */
 export interface RunForward {
   /** The env:// project it belongs to. */
@@ -2161,11 +2169,13 @@ export interface Commands {
    * Run a run configuration's command line through the shell (cmd.exe on Windows, the login shell elsewhere; in an
    * env:// folder a login bash as the agent user inside its environment), in `cwd`, with `env` added. Returns the
    * pty id: output and the exit code arrive as `pty://data` / `pty://exit`, and `pty_write` / `pty_kill` work on it.
+   * `port` is the command's own port: when something already listens on it where the command runs, the run gets the
+   * next free one, set in each of `portVars` (`PORT`). `settle` (a rerun) first gives the last run a moment to let go of it.
    */
-  run_start: [{ cwd: string; command: string; env: RunEnvVar[]; cols: number; rows: number }, string]
+  run_start: [{ cwd: string; command: string; env: RunEnvVar[]; port: number | null; portVars: string[]; settle: boolean; cols: number; rows: number }, RunStarted]
   /**
    * Forward `port` inside an env:// project's environment to 127.0.0.1 here, on the same port number when it is free
-   * (else any), as plain TCP. Forwarding a port that already is answers the existing forward.
+   * (else the next free one, else any), as plain TCP. Forwarding a port that already is answers the existing forward.
    */
   run_forward: [{ project: string; port: number }, RunForward]
   /** Stop forwarding `port` of the project's environment (nothing happens when it is not). */

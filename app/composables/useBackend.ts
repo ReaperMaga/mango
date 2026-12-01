@@ -278,10 +278,20 @@ const mock = (() => {
     ]
   }
   const runPtys = new Map<string, ReturnType<typeof setTimeout>[]>()
-  function mockRunStart(command: string, cwd: string): string {
+  /** The ports simulated runs serve on, by pty id: a run asking for one of them gets the next free one. */
+  const runPorts = new Map<string, number>()
+  function mockRunStart(command: string, cwd: string, asked: number | null, vars: string[]): { id: string; port: number | null } {
     const id = newPtyId()
     const say = (at: number, line: string) => setTimeout(() => emit('pty://data', { id, data: `${line}\r\n` }), at)
-    const port = /--port[= ](\d+)/.exec(command)?.[1] ?? (/vite/.test(command) ? '5173' : /cargo/.test(command) ? '8080' : '3000')
+    let given: number | null = null
+    if (asked != null) {
+      const held = new Set(runPorts.values())
+      given = asked
+      while (held.has(given) && given < 65535) given++
+    }
+    const port = (given != null && vars.length ? String(given) : null)
+      ?? /--port[= ](\d+)/.exec(command)?.[1] ?? (/vite/.test(command) ? '5173' : /cargo/.test(command) ? '8080' : '3000')
+    runPorts.set(id, Number(port))
     const serves = /\b(dev|start|serve|preview|run)\b/.test(command) && !/\b(build|test|lint)\b/.test(command)
     const note = `\x1b[2msimulated in the browser preview: ${command} runs for real in the Mango app (${cwd})\x1b[0m`
     const timers = serves
@@ -293,13 +303,14 @@ const mock = (() => {
         ]
       : [say(120, note), say(600, '\x1b[32m✓\x1b[0m done'), setTimeout(() => endRun(id, 0), 900)]
     runPtys.set(id, timers)
-    return id
+    return { id, port: given }
   }
   function endRun(id: string, code: number | null, line?: string) {
     const timers = runPtys.get(id)
     if (!timers) return
     timers.forEach(clearTimeout)
     runPtys.delete(id)
+    runPorts.delete(id)
     if (line) emit('pty://data', { id, data: `${line}\r\n` })
     setTimeout(() => emit('pty://exit', { id, code }), 60)
   }
@@ -494,7 +505,7 @@ const mock = (() => {
         return id
       }
       case 'run_manifests': return mockRunManifests()
-      case 'run_start': return mockRunStart(args.command, args.cwd)
+      case 'run_start': return mockRunStart(args.command, args.cwd, args.port, args.portVars)
       case 'run_forward': {
         // The same number unless a fake "something here" holds 3000 already, to show the other case.
         const local = args.port === 3000 ? 3001 : args.port

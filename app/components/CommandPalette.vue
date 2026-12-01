@@ -24,6 +24,7 @@ import { pluginNames, reg, setBuiltinCommands, shown } from '~/plugin-host/regis
 import { iconComponent } from '~/plugin-host/icons'
 import { vcsTerms } from '~/utils/vcs'
 import { isEnvPath } from '~/utils/envPath'
+import { commandsOf } from '~/utils/runConfigs'
 import { useLore } from '~/stores/lore'
 
 /**
@@ -165,9 +166,11 @@ const actions = computed<Item[]>(() => {
       const runs = useRunConfigs()
       const remote = isEnvPath(project)
       for (const c of runs.configsFor(project)) {
-        const detail = c.dir ? `${c.dir}: ${c.command}` : c.command
-        items.push({ id: `run:${c.id}`, group: 'Actions', label: t('run.paletteRun', { name: c.name }), detail, icon: Play, keywords: `run start launch configuration ${c.kind} ${c.dir} ${c.command}`, run: () => runs.run(project, c.id) })
-        if (remote) items.push({ id: `run-proxied:${c.id}`, group: 'Actions', label: t('run.paletteRunProxied', { name: c.name }), detail, icon: Cable, keywords: `run proxied forward ports localhost tunnel ${c.dir} ${c.command}`, run: () => runs.run(project, c.id, true) })
+        const cmds = commandsOf(c)
+        const detail = cmds.map(x => (x.dir ? `${x.dir}: ${x.command}` : x.command)).join('  +  ')
+        const words = cmds.map(x => `${x.dir} ${x.command}`).join(' ')
+        items.push({ id: `run:${c.id}`, group: 'Actions', label: t('run.paletteRun', { name: c.name }), detail, icon: Play, keywords: `run start launch configuration ${c.kind} ${words}`, run: () => runs.run(project, c.id) })
+        if (remote) items.push({ id: `run-proxied:${c.id}`, group: 'Actions', label: t('run.paletteRunProxied', { name: c.name }), detail, icon: Cable, keywords: `run proxied forward ports localhost tunnel ${words}`, run: () => runs.run(project, c.id, true) })
       }
       items.push({ id: 'run-configs', group: 'Actions', label: t('run.edit'), icon: Settings2, keywords: 'run configurations edit add launch scripts', run: () => runs.openDialog(project) })
     }
