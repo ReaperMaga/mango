@@ -130,6 +130,8 @@ export const shell: Messages['shell'] = {
     awaitingShort: ', {term} появится с первым сообщением',
     startNew: 'Начать новый чат',
     startFirst: 'Начать первый чат',
+    showSettled: 'Показывать завершённые чаты',
+    showArchived: 'Показывать архивные чаты',
   },
   remove: {
     menu: 'Удалить {term}…',

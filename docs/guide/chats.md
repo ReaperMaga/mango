@@ -86,7 +86,7 @@ New chats arrive on top. Arrange them by hand by dragging a row, with <kbd>Alt</
 
 ### The chat menu
 
-The **...** button on a row opens:
+The **...** button on a row, or a right-click on it, opens:
 
 - **Rename**: edit the title in place (<kbd>Enter</kbd> saves, <kbd>Esc</kbd> cancels). Otherwise a chat is named after its first message.
 - **Open to the side**: show it in the second pane of a split.
@@ -94,6 +94,8 @@ The **...** button on a row opens:
 - **Working** / **Archived**: set the status by hand.
 - **Remove worktree…** (**Remove workspace…** for Unity VCS): for a chat in its own worktree (see below).
 - **Delete chat**.
+
+Right-click anywhere else in the sidebar for **New chat**, **New chat in a worktree**, **Show settled chats** / **Show archived chats** (while those groups have chats) and **Hide sidebar**.
 
 An archived chat has an **Unarchive** button on its row. Sending a message in an archived chat also brings it back.
 
