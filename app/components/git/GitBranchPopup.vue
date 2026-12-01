@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import {
   ArrowDown, ArrowDownToLine, ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CloudDownload, CloudUpload,
-  Folder, GitBranch,
-  GitBranchPlus, GitMerge, ListCheck, LogIn, Pencil, Search, Trash2, Waypoints,
+  Folder, FolderGit2, GitBranch,
+  GitBranchPlus, GitMerge, ListCheck, LogIn, MessageSquare, MessageSquarePlus, Pencil, Search, Trash2, Waypoints,
 } from 'lucide-vue-next'
 import type { Component } from 'vue'
-import type { GitBranchList, GitLocalBranch, GitRemoteBranch, MergePreview } from '~/types/ipc'
+import type { GitBranchList, GitLocalBranch, GitRemoteBranch, GitWorktree, MergePreview } from '~/types/ipc'
 import { call } from '~/composables/useBackend'
 import { useWorkspace } from '~/stores/workspace'
 import { useGit } from '~/stores/git'
@@ -15,6 +15,7 @@ import { useThreads } from '~/stores/threads'
 import { shortAgo } from '~/utils/time'
 import { useOverlay } from '~/composables/useOverlay'
 import { resultLines, vcsTerms } from '~/utils/vcs'
+import { useWorktrees } from '~/composables/useWorktrees'
 
 /**
  * Branch popup in the manner of JetBrains IDEs: one column with a search field,
@@ -27,6 +28,9 @@ import { resultLines, vcsTerms } from '~/utils/vcs'
  * branch is a child of the one it starts from, merge asks first with what it
  * brings (the result is pending changes to check in), and the git-only
  * actions (fetch, push, rebase, remote branches) are left out.
+ *
+ * The project's worktrees (Unity VCS: its workspaces) lead the tree, and a branch checked out in
+ * another one is marked: git won't check it out twice, so its flyout goes there instead.
  */
 const props = defineProps<{ path: string | null }>()
 
@@ -70,6 +74,51 @@ const terms = computed(() => vcsTerms(status.value?.vcs ?? ws.openProjects.find(
 const current = computed(() => list.value?.current ?? null)
 const currentBranch = computed(() => list.value?.local.find(b => b.isCurrent) ?? null)
 const q = computed(() => query.value.trim().toLowerCase())
+
+/* ---------- worktrees ---------- */
+
+const wts = useWorktrees()
+/** Folders compared as folders: which separator, or a trailing one, doesn't matter. */
+const folderKey = (path: string) => path.replace(/\\/g, '/').replace(/\/+$/, '')
+/** The working tree in view, when it is one of the active project's (else no worktree is shown). */
+const hereTree = computed(() => {
+  const at = props.path
+  return at ? wts.list.value.find(w => folderKey(w.path) === folderKey(at)) ?? null : null
+})
+/** The project's working trees: shown once there is more than the one in view. */
+const treeList = computed(() => (hereTree.value && wts.list.value.length > 1 ? wts.list.value : []))
+/** The other working trees, by the branch they have checked out (a folder that is gone is left out). */
+const treeOfBranch = computed(() => {
+  const map = new Map<string, GitWorktree>()
+  for (const w of treeList.value) if (w.branch && w !== hereTree.value && !w.prunable) map.set(w.branch, w)
+  return map
+})
+const treeOf = (row: Row) => (row.kind === 'local' ? treeOfBranch.value.get(row.b.name) ?? null : null)
+/** Git checks a branch out in one working tree only: one checked out elsewhere is gone to instead. */
+const goesToTree = (row: Row) => !!treeOf(row) && terms.value.remotes
+/** The project folder, or "worktree" / "workspace". */
+const treeTag = (w: GitWorktree) => (w.isCurrent ? t('git.branches.projectTag') : wts.term.value)
+const treeName = (w: GitWorktree) => wts.label(w)
+const treeTitle = (row: Row) => {
+  const w = treeOf(row)
+  return [row.b.subject, w && t('git.branches.checkedOutIn', { name: w.path })].filter(Boolean).join('\n') || undefined
+}
+
+/** Show the latest chat working in `w` (or start one there); `fresh` always starts a new one. */
+async function goToTree(w: GitWorktree, fresh = false) {
+  const project = ws.activeProjectPath
+  if (!project || w.prunable || busy.value) return
+  message.value = null
+  try {
+    if (!fresh) await wts.goTo(w)
+    else if (w.isCurrent) threads.create(project)
+    else await threads.createInWorktree(project, { existing: w.path })
+    close()
+  } catch (e) {
+    closeSub()
+    message.value = { error: true, text: reason(e) }
+  }
+}
 const matches = (text: string) => !q.value || text.toLowerCase().includes(q.value)
 
 /* ---------- actions for the current branch ---------- */
@@ -125,6 +174,7 @@ type TreeNode =
   | { kind: 'section'; key: string; name: string; open: boolean; count: number }
   | { kind: 'folder'; key: string; name: string; depth: number; open: boolean }
   | { kind: 'branch'; key: string; label: string; depth: number; row: Row }
+  | { kind: 'tree'; key: string; w: GitWorktree; here: boolean; chats: number }
 
 /** Folded sections and folders, by key. Searching unfolds everything. The sections start folded. */
 const folded = ref(new Set<string>(['local', 'remote']))
@@ -173,6 +223,14 @@ const rowsByKey = computed(() => new Map([...locals.value, ...remotes.value].map
 
 const nodes = computed<TreeNode[]>(() => {
   const out: TreeNode[] = []
+  const trees = treeList.value.filter(w => matches(treeName(w)) || matches(w.branch ?? ''))
+  if (trees.length) {
+    const open = isOpen('trees')
+    out.push({ kind: 'section', key: 'trees', name: terms.value.remotes ? t('git.branches.trees') : t('git.branches.workspaces'), open, count: trees.length })
+    if (open) {
+      for (const w of trees) out.push({ kind: 'tree', key: `w:${w.path}`, w, here: w === hereTree.value, chats: wts.chatsIn(w).length })
+    }
+  }
   const localName = terms.value.remotes ? t('git.branches.local') : t('git.branches.title')
   for (const [key, name, rows] of [['local', localName, locals.value], ['remote', t('git.branches.remote'), remotes.value]] as const) {
     if (!rows.length) continue
@@ -246,6 +304,8 @@ async function show() {
   active.value = null
   // The kept list shows at once; a read the hover started moments ago is fresh enough.
   void load(Date.now() - FRESH_MS)
+  // Worktrees may come and go outside Mango: read them again as the popup opens.
+  if (wts.supported.value && ws.activeProjectPath) void git.loadWorktrees(ws.activeProjectPath)
   await nextTick()
   place()
   search.value?.focus()
@@ -349,6 +409,12 @@ async function checkout(row: Row) {
     : await run('checkout', path => call('git_checkout_remote', { path, branch: row.b.name }))
   if (ok) close()
 }
+/** Enter or a double click: check the branch out, or go to the worktree that has it. */
+function primary(row: Row) {
+  const w = goesToTree(row) ? treeOf(row) : null
+  return w ? goToTree(w) : checkout(row)
+}
+const subTree = computed(() => (subRow.value ? treeOf(subRow.value) : null))
 const update = () => run('pull', path => call('git_pull', { path }), out => out || t('git.result.upToDate'))
 const fetchAll = () => run('fetch', path => call('git_fetch', { path }), out => out || t('git.branches.fetched'))
 const push = () => run('push', path => call('git_push', { path }), out => out || t('git.result.pushed'))
@@ -559,7 +625,8 @@ function activate(key: string) {
   }
   const node = nodes.value.find(n => n.key === key)
   if (!node) return
-  if (node.kind === 'branch') void checkout(node.row)
+  if (node.kind === 'branch') void primary(node.row)
+  else if (node.kind === 'tree') { if (!node.here) void goToTree(node.w) }
   else toggleFold(node.key)
 }
 
@@ -582,8 +649,8 @@ function onKey(e: KeyboardEvent) {
   else if (e.key === 'ArrowRight' && node && !query.value.length) {
     e.preventDefault()
     if (node.kind === 'branch') void openSub(node.key, true)
-    else if (!node.open) toggleFold(node.key)
-  } else if (e.key === 'ArrowLeft' && node && node.kind !== 'branch' && node.open && !query.value.length) {
+    else if (node.kind !== 'tree' && !node.open) toggleFold(node.key)
+  } else if (e.key === 'ArrowLeft' && node && (node.kind === 'section' || node.kind === 'folder') && node.open && !query.value.length) {
     e.preventDefault()
     toggleFold(node.key)
   }
@@ -684,6 +751,28 @@ defineExpose({ show, close })
                   </UiIconButton>
                 </div>
                 <button
+                  v-else-if="n.kind === 'tree'"
+                  type="button"
+                  class="bp__item bp__item--branch bp__item--tree"
+                  :class="{ 'is-active': active === n.key, 'is-current': n.here, 'is-gone': n.w.prunable }"
+                  :style="{ '--depth': 1 }"
+                  role="option"
+                  :aria-selected="active === n.key"
+                  :aria-current="n.here || undefined"
+                  :aria-disabled="n.w.prunable || undefined"
+                  :data-key="n.key"
+                  :title="n.here ? `${n.w.path}\n${t('git.branches.treeHere')}` : n.w.path"
+                  @mousemove="active = n.key"
+                  @click="closeSub(); n.here || goToTree(n.w)"
+                >
+                  <Check v-if="n.here" class="bp__branch-icon bp__branch-icon--current" />
+                  <FolderGit2 v-else class="bp__branch-icon bp__branch-icon--tree" />
+                  <span class="bp__label" :class="{ 'bp__label--mono': !n.w.isCurrent }">{{ treeName(n.w) }}</span>
+                  <span v-if="n.chats" class="bp__track tabular" :title="t('git.branches.treeChats', n.chats)"><MessageSquare />{{ n.chats }}</span>
+                  <span v-if="n.w.prunable" class="bp__tree-note">{{ t('git.branches.treeGone') }}</span>
+                  <span v-else class="bp__upstream">{{ n.w.branch ?? (n.w.head ? t('chat.worktrees.detachedAt', { head: n.w.head }) : t('chat.worktrees.detached')) }}</span>
+                </button>
+                <button
                   v-else
                   type="button"
                   class="bp__item bp__item--branch"
@@ -697,14 +786,16 @@ defineExpose({ show, close })
                   aria-haspopup="menu"
                   :aria-expanded="sub?.key === n.key"
                   :data-key="n.key"
-                  :title="n.row.b.subject || undefined"
+                  :title="treeTitle(n.row)"
                   @mousemove="active = n.key"
                   @click="onRowClick(n.key)"
-                  @dblclick="checkout(n.row)"
+                  @dblclick="primary(n.row)"
                 >
                   <Check v-if="n.row.kind === 'local' && n.row.b.isCurrent" class="bp__branch-icon bp__branch-icon--current" />
+                  <FolderGit2 v-else-if="treeOf(n.row)" class="bp__branch-icon bp__branch-icon--tree" />
                   <GitBranch v-else class="bp__branch-icon" />
                   <span class="bp__label bp__label--mono">{{ n.label }}</span>
+                  <span v-if="treeOf(n.row)" class="bp__tree-note">{{ treeTag(treeOf(n.row)!) }}</span>
                   <template v-if="n.row.kind === 'local'">
                     <span v-if="n.row.b.ahead || n.row.b.behind" class="bp__track tabular">
                       <template v-if="n.row.b.ahead"><ArrowUp />{{ n.row.b.ahead }}</template>
@@ -848,6 +939,7 @@ defineExpose({ show, close })
             <div class="bp-sub__meta">
               <template v-if="subRow.kind === 'local'">
                 <span v-if="subRow.b.isCurrent">{{ t('git.branches.current') }}</span>
+                <span v-if="subTree">{{ t('git.branches.checkedOutIn', { name: treeName(subTree) }) }}</span>
                 <span v-if="subRow.b.upstream">{{ subRow.b.upstreamGone ? t('git.branches.upstreamGone', { upstream: subRow.b.upstream }) : t('git.branches.tracks', { upstream: subRow.b.upstream }) }}</span>
                 <span v-else-if="terms.remotes">{{ t('git.branches.notPublished') }}</span>
               </template>
@@ -857,7 +949,17 @@ defineExpose({ show, close })
             <p v-if="subRow.b.subject" class="bp-sub__subject">{{ subRow.b.subject }}</p>
           </div>
           <div class="bp__sep" role="separator" />
-          <button v-if="!(subRow.kind === 'local' && subRow.b.isCurrent)" type="button" role="menuitem" class="bp__item" :disabled="!!busy" @click="checkout(subRow)">
+          <template v-if="subTree">
+            <button type="button" role="menuitem" class="bp__item" :disabled="!!busy" @click="goToTree(subTree)">
+              <span class="bp__icon"><FolderGit2 /></span>
+              <span class="bp__label">{{ t('git.branches.goToTree', { term: wts.term.value }) }}</span>
+            </button>
+            <button type="button" role="menuitem" class="bp__item" :disabled="!!busy" @click="goToTree(subTree, true)">
+              <span class="bp__icon"><MessageSquarePlus /></span>
+              <span class="bp__label">{{ t('git.branches.newChatThere') }}</span>
+            </button>
+          </template>
+          <button v-if="!(subRow.kind === 'local' && subRow.b.isCurrent) && !goesToTree(subRow)" type="button" role="menuitem" class="bp__item" :disabled="!!busy" @click="checkout(subRow)">
             <span class="bp__icon"><span v-if="busy === 'checkout'" class="bp__spin" /><LogIn v-else /></span>
             <span class="bp__label">{{ t('git.branches.checkout') }}</span>
           </button>
@@ -985,6 +1087,11 @@ defineExpose({ show, close })
 .bp__item--branch.is-current .bp__label { font-weight: 600; }
 .bp__branch-icon { width: 14px; height: 14px; flex: none; stroke-width: 1.75; color: var(--fg-faint); }
 .bp__branch-icon--current { color: var(--accent-ink); stroke-width: 2.25; }
+.bp__branch-icon--tree { color: var(--fg-subtle); }
+/* What a branch's worktree is, or that a worktree's folder is gone: a quiet qualifier, not machine text. */
+.bp__tree-note { flex: none; font-size: var(--text-2xs); color: var(--fg-subtle); white-space: nowrap; }
+.bp__item--tree.is-current .bp__label { font-weight: 600; }
+.bp__item--tree.is-gone .bp__label { color: var(--fg-faint); text-decoration: line-through; text-decoration-color: var(--fg-faint); }
 .bp__track { flex: none; display: inline-flex; align-items: center; gap: 1px; font-size: var(--text-2xs); color: var(--fg-subtle); }
 .bp__track svg { width: 11px; height: 11px; }
 .bp__upstream {
