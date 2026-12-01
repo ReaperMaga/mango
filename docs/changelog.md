@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.17.1
+
+### Fixes
+
+- The sidebar's right-click menu is wide enough for its full labels.
+
 ## 0.17.0
 
 ### New
