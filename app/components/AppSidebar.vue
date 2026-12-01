@@ -402,7 +402,7 @@ function endResize() {
       </section>
     </nav>
 
-    <UiMenu ref="listMenu" class="sb__ctx" :items="listMenuItems" :width="260" :label="t('shell.sidebar.label')" />
+    <UiMenu ref="listMenu" class="sb__ctx" :items="listMenuItems" :width="260" :max-width="440" :label="t('shell.sidebar.label')" />
 
     <PluginStatusItems location="sidebar" />
     <AppSidebarFoot />
