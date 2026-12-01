@@ -212,11 +212,6 @@ function fakeApi(id: string) {
 const expected: Record<string, string[]> = {
   'prompt-templates': ['slashCommands', 'settingsChange'],
   'secret-guard': ['beforeSend'],
-  'focus-timer': ['statusItems', 'commands', 'settingsChange'],
-  'scratchpad': ['toolWindows', 'commands'],
-  'csv-preview': ['codeBlocks'],
-  'turn-chime': ['turnEnd', 'commands'],
-  'copy-as-markdown': ['messageActions', 'menus', 'commands'],
   'unity': ['fileFilters', 'fileCompanions', 'fileIcons', 'fileLanguages', 'toolWindows', 'statusItems', 'menus', 'commands', 'systemPrompt', 'turnEnd'],
   'planner': ['tabs', 'navItems', 'shortcuts', 'commands', 'menus', 'dataChange', 'projectChange'],
 }
@@ -274,39 +269,4 @@ test('secret-guard: finds common secrets, masks only them, leaves placeholders a
   assert.doesNotMatch(masked, /s3cret|bbbb/)
   assert.equal(summarize(found), 'a password and a GitHub token')
   assert.equal(summarize([{ kind: 'API key' }, { kind: 'API key' }, { kind: 'AWS access key' }]), '2 API keys and an AWS access key')
-})
-
-test('csv-preview: parses quoted fields and spots number columns', async () => {
-  const { parseDelimited, numericColumns } = await load('csv-preview')
-  assert.deepEqual(parseDelimited('a,b\n1,"x, ""y"""\r\n2,"two\nlines"\n', ','), [['a', 'b'], ['1', 'x, "y"'], ['2', 'two\nlines']])
-  assert.deepEqual(parseDelimited('a\tb\n1\t2', '\t'), [['a', 'b'], ['1', '2']])
-  assert.deepEqual(numericColumns([['1', 'x', '1,200.5'], ['-3', '4', '7%']], 3), [true, false, true])
-})
-
-test('copy-as-markdown: builds a transcript with safe fences', async () => {
-  const { threadMarkdown, fence } = await load('copy-as-markdown')
-  assert.equal(fence('a ``` b'), '````\na ``` b\n````')
-  const md = threadMarkdown({
-    title: 'Fix the parser', agent: 'claude', model: 'default', createdAt: 0,
-    messages: [
-      { id: '1', role: 'user', createdAt: 0, parts: [{ type: 'text', text: 'Why does it fail?' }], attachments: [{ name: 'log.txt' }] },
-      { id: '2', role: 'agent', createdAt: 0, parts: [
-        { type: 'thinking', text: 'hmm', seconds: 1 },
-        { type: 'tool', tool: 'read', target: 'src/parse.ts', status: 'ok' },
-        { type: 'tool', tool: 'bash', target: 'pnpm test', status: 'error', output: 'boom' },
-        { type: 'text', text: 'It reads past the end.' },
-      ] },
-    ],
-  }, { tools: 'list', thinking: false })
-  assert.match(md, /^# Fix the parser\n/)
-  assert.match(md, /## You\n\n- Attached `log\.txt`\n\nWhy does it fail\?/)
-  assert.match(md, /## Claude Code\n\n- Read `src\/parse\.ts`\n- Ran `pnpm test` \(failed\)\n\nIt reads past the end\./)
-  assert.doesNotMatch(md, /hmm|boom/)
-})
-
-test('focus-timer: formats the clock', async () => {
-  const { formatClock } = await load('focus-timer')
-  assert.equal(formatClock(25 * 60_000), '25:00')
-  assert.equal(formatClock(61_001), '01:02')
-  assert.equal(formatClock(-5), '00:00')
 })

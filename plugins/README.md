@@ -14,11 +14,6 @@ How to write a plugin is in [docs/plugins.md](../docs/plugins.md).
 |---|---|---|
 | [prompt-templates](prompt-templates/) | Your own slash commands from prompt templates | slash commands, settings |
 | [secret-guard](secret-guard/) | Catches keys and tokens before a message is sent | `onBeforeSend`, confirm |
-| [focus-timer](focus-timer/) | A work and break timer in the titlebar | status items, notifications, storage |
-| [scratchpad](scratchpad/) | A notes tool window per project | tool windows, a Vue component |
-| [csv-preview](csv-preview/) | csv and tsv blocks in replies as tables | code block renderers, styles |
-| [turn-chime](turn-chime/) | A chime when an agent finishes | `onTurnEnd`, WebAudio |
-| [copy-as-markdown](copy-as-markdown/) | Copy a reply or a chat as Markdown | message actions, menus |
 | [unity](unity/) | Unity projects: hidden `.meta` files that follow their assets, icons, project details, checks | `ui.files`, project status item, `appendSystemPrompt` |
 | [planner](planner/) | Boards, tables and pages of your own items, linked to chats | `data`, navigation, own-drawn tabs, Vue components, a build |
 
