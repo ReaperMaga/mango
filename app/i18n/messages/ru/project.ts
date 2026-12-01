@@ -85,7 +85,7 @@ export const project: Messages['project'] = {
     signIn: 'Войти в {server} в {place}…',
     urlBadLore: 'Используйте lore://server/repository, с :port после сервера, если порт не 41337.',
     noteLore: 'Клонирует Lore CLI внутри {place}, со входом там.',
-    hintLore: 'В Настройки > Lore можно проверить сервер и войти.',
+    hintLore: 'В Настройки > Система контроля версий > Lore можно проверить сервер и войти.',
     destination: 'Папка назначения',
     destinationEnv: 'Папка назначения в окружении',
     parentMissing: 'Выберите, куда поместить клон.',

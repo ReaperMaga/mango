@@ -119,7 +119,7 @@ export interface SetupTool {
   helpUrl: string
 }
 
-/* ---------- git hosting: the GitHub CLI and the GitLab CLI (Settings > Git) ---------- */
+/* ---------- git hosting: the GitHub CLI and the GitLab CLI (Settings > Version control system) ---------- */
 
 export type HostingToolId = 'gh' | 'glab'
 
@@ -153,7 +153,7 @@ export interface HostingCli {
   helpUrl: string
 }
 
-/* ---------- Lore: Epic Games' version control (Settings > Lore, New project, Clone) ---------- */
+/* ---------- Lore: Epic Games' version control (Settings > Version control system > Lore, New project, Clone) ---------- */
 
 /** The `lore` CLI on this computer. */
 export interface LoreCli {
@@ -1671,7 +1671,7 @@ export interface Commands {
   hosting_login: [{ tool: HostingToolId; host: string; cols: number; rows: number }, string]
   /** Sign `tool` out of `host`; for gh, of `user` there (it can hold several accounts per host). */
   hosting_logout: [{ tool: HostingToolId; host: string; user: string | null }, void]
-  /** Settings > Lore: the CLI on this computer. */
+  /** Settings > Version control system > Lore: the CLI on this computer. */
   lore_cli: [Record<string, never>, LoreCli]
   lore_servers: [Record<string, never>, LoreServer[]]
   /** Add or change a saved server (validated); answers the whole list. */

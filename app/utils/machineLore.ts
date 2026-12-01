@@ -1,6 +1,6 @@
 /**
  * A single machine's Lore server as the form has it (Add machine, and the machine's Lore server dialog):
- * how it runs, where it listens, its sign-in and its entry in Settings > Lore. Turned into the
+ * how it runs, where it listens, its sign-in and its entry in Settings > Version control system > Lore. Turned into the
  * `LoreSetup` the backend checks again (`lore_machines::clean_setup`). Plain TypeScript, no Vue.
  */
 import type { LoreMachineRuntime, LoreSetup } from '../types/ipc'
@@ -15,7 +15,7 @@ export interface MachineLoreDraft {
   port: string
   signInOn: boolean
   signIn: LoreSignInDraft
-  /** Its entry in Settings > Lore. */
+  /** Its entry in Settings > Version control system > Lore. */
   name: string
   url: string
   /** The user typed these: they stop following the machine's name and address. */

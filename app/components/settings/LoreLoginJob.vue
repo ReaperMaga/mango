@@ -7,7 +7,7 @@ import LoginTerminal from './LoginTerminal.vue'
 /**
  * Signing this computer in to one Lore server: `lore login` in a terminal (the CLI opens the browser and
  * keeps its own token; Mango never sees it), then a check. It starts when it shows and closes itself
- * once the server lets this computer in. Settings > Lore and a Lore server's environment page use it.
+ * once the server lets this computer in. Settings > Version control system > Lore and a Lore server's environment page use it.
  */
 const props = defineProps<{ url: string; name: string }>()
 const emit = defineEmits<{ close: [signedIn: boolean] }>()

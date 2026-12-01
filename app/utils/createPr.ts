@@ -46,7 +46,7 @@ function gitlabPrompt(notes: string | undefined): string {
     '',
     '1. **Conventions.** Read the project\'s own instructions first (AGENTS.md, CLAUDE.md, CONTRIBUTING.md, the templates in .gitlab/merge_request_templates/, whichever exist) and follow them for branch names, commit messages, merge request titles and the checks to run. Look at the last few merged merge requests (`glab mr list --merged --per-page 3`, then `glab mr view <number>`) and match their title and description style.',
     '2. **State.** Find the current branch, the default branch (`git symbolic-ref --short refs/remotes/origin/HEAD`, or `glab repo view`), uncommitted changes and the commits ahead of the default branch.',
-    '   - If `glab` is missing or not signed in to this server, stop and tell me to install it or sign in to GitLab in Mango (Settings > Git), or run `glab auth login` in the terminal. Do not try to sign in yourself.',
+    '   - If `glab` is missing or not signed in to this server, stop and tell me to install it or sign in to GitLab in Mango (Settings > Version control system > GitLab), or run `glab auth login` in the terminal. Do not try to sign in yourself.',
     '   - If this branch already has an open merge request (`glab mr view`), do not open another: push any new commits and give me its link.',
     '   - If there is nothing to propose (no commits ahead and a clean tree), say so and stop.',
     '3. **Branch.** If you are on the default branch, create a new branch named for the change, in the project\'s naming style.',

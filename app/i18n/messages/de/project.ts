@@ -85,7 +85,7 @@ export const project: Messages['project'] = {
     signIn: 'In {place} bei {server} anmelden …',
     urlBadLore: 'Verwende lore://server/repository, mit :port nach dem Server, wenn der Port nicht 41337 ist.',
     noteLore: 'Wird von der Lore CLI in {place} geklont, mit der Anmeldung dort.',
-    hintLore: 'Unter Einstellungen > Lore prüfst du den Server und meldest dich an.',
+    hintLore: 'Unter Einstellungen > Versionsverwaltung > Lore prüfst du den Server und meldest dich an.',
     destination: 'Zielordner',
     destinationEnv: 'Zielordner in der Umgebung',
     parentMissing: 'Wähle, wo der Klon abgelegt werden soll.',

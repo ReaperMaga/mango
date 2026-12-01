@@ -3,7 +3,7 @@ import type { LoreServer } from '~/types/ipc'
 import { loreServerProblem, normalizeLoreServer } from '~/utils/lore'
 
 /**
- * A Lore server's name and address, for adding one (Settings > Lore) or changing it in its row. Checks
+ * A Lore server's name and address, for adding one (Settings > Version control system > Lore) or changing it in its row. Checks
  * the address as it is typed the way the backend does; the backend's own refusal comes in as `error`.
  */
 const props = defineProps<{

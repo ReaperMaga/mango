@@ -11,7 +11,7 @@ import { parseRemotes, validGhOwner, validGhRepo } from './github'
  *
  * Which hosts are GitLab: gitlab.com, names whose first label is `gitlab` (`gitlab.example.com`),
  * and the self-managed servers the environment's `glab` is configured for (read from its config
- * file, host names only: `GLAB_HOSTS`). The desktop's own list of servers (Settings > Git)
+ * file, host names only: `GLAB_HOSTS`). The desktop's own list of servers (Settings > Version control system > GitLab)
  * lives on that computer; the phone has `glab`'s list instead.
  *
  * Every value from a chat file, a link or the UI passes the validators here before an argv

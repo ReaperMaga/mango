@@ -119,7 +119,7 @@ async function onExit(code: number | null) {
   const now = tools.value?.find(f => f.id === j.tool.id)
   const bin = isAgent(j.tool.id) ? AGENT_CLI[j.tool.id]?.bin ?? j.tool.name : j.tool.id
   if (j.kind === 'install') {
-    // Settings > Lore and the New project dialog read the CLI from the Lore store: tell them too.
+    // Settings > Version control system > Lore and the New project dialog read the CLI from the Lore store: tell them too.
     if (j.tool.id === 'lore' && lore.cli) lore.loadCli()
     if (now?.installed) return finish()
     j.note = code === 0

@@ -13,7 +13,7 @@ import EnvTerminal from './EnvTerminal.vue'
  * in (with sign-in, also add and remove password users or type the GitHub secret again). Each runs in
  * a terminal here: as the machine's agent user once it is set up, otherwise as the user's own account,
  * where ssh and sudo ask for their passwords. Afterwards the setup is saved with the machine and its
- * entry in Settings > Lore points at it.
+ * entry in Settings > Version control system > Lore points at it.
  */
 const { t } = useI18n()
 const envs = useEnvironments()
@@ -24,7 +24,7 @@ const hostId = ref('')
 const host = computed(() => envs.host(hostId.value))
 const saved = computed(() => host.value?.machine?.lore ?? null)
 const instance = computed(() => host.value?.machine?.instance ?? '')
-/** Its entry in Settings > Lore, by where it runs. */
+/** Its entry in Settings > Version control system > Lore, by where it runs. */
 const entry = computed(() => (lore.servers ?? []).find(s => s.origin?.hostId === hostId.value && s.origin.instance === instance.value) ?? null)
 /** Mango can't sign in as its agent user yet: the user's own account runs it (ssh and sudo may ask). */
 const asAdmin = computed(() => machineProblem(envs.probes[hostId.value]) === 'setup')
