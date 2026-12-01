@@ -51,13 +51,15 @@ The gutter marks what changed since the last commit, as you type: a green bar fo
 
 Completion works as you type in every project, remote ones too, from each language's keywords, the words in the project's open files, and paths.
 
-For projects on this computer, Mango can also use **language servers** for TypeScript and JavaScript, Rust, Python, Go, C and C++, and C#:
+For projects on this computer, Mango can also use **language servers** for TypeScript and JavaScript, Vue, Rust, Python, Go, C and C++, and C#:
 
 - type-aware completion with automatic imports,
 - documentation on hover and parameter hints,
 - errors,
 - colours for what each name is (types, methods, constants, as the server knows them),
 - go to definition (<kbd>F12</kbd>, or <kbd>Ctrl</kbd> + click) within the project. In C#, Unity projects included, going to a type from a compiled library (UnityEngine, a NuGet package, .NET itself) opens the source the server decompiles, read-only, in a tab of its own.
+
+In a Vue single-file component (`.vue`) this covers both halves: the script, and the template's tags, attributes and expressions, Nuxt's auto-imports included. It takes two servers, the Vue server for the template and the TypeScript server, which reads `.vue` files through the Vue server's plugin; installing the Vue server from Settings > Editor installs both. Without them, a `.vue` file is still highlighted: TypeScript or JavaScript in the script, CSS, SCSS or Less in the style, and the template's expressions.
 
 Without a language server, go to definition works within the file. Rename (<kbd>F2</kbd>) works within the file too, and refuses names that are exported or are members other files could use.
 

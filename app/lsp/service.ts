@@ -4,6 +4,7 @@ import type { LspServerId } from '~/types/ipc'
 import { Session, type Connect } from '~/lsp/session'
 import { Pool, poolKey, type PoolKey } from '~/lsp/pool'
 import { PROFILES, lspLanguage } from '~/lsp/languages'
+import { forwardTsserver } from '~/lsp/vue'
 import { FILE_CHANGED, FILE_CREATED, FILE_DELETED, type FileChange } from '~/lsp/watched'
 import { joinRoot, relativeTo } from '~/lsp/uri'
 import { PROVIDES, languageProviders, type Feature, type Served } from '~/lsp/providers'
@@ -25,7 +26,8 @@ import type { MonacoApi } from '~/composables/monaco'
  * so a project is indexed once. Loaded with the editor and lives as long as the window.
  */
 
-const MARKERS = 'mango-lsp'
+/** Each server's markers have their owner: a .vue file has two servers' (`lsp/vue.ts`). */
+const markers = (server: LspServerId) => `mango-lsp:${server}`
 /** The markers Monaco's TypeScript worker sets, by their owner. */
 const WORKER_MARKERS = ['typescript', 'javascript']
 /** After focus or an agent's turn, git's list catches up before servers are told. */
@@ -34,7 +36,11 @@ const CATCH_UP_MS = 1500
 const MAX_FILE_EVENTS = 500
 
 interface Binding extends PoolKey<LspServerId> {
+  /** `tabId` and `server`: a tab may have more than one server. */
+  key: string
   tabId: string
+  /** Its server's place among the file's: the first answers where only one may (colours). */
+  rank: number
   /** The file's name when it was bound: a rename binds it again. */
   file: string
   language: string
@@ -48,7 +54,8 @@ interface Binding extends PoolKey<LspServerId> {
 interface LanguageService {
   /** A tab's model was made or replaced. */
   track(): void
-  served(model: Monaco.editor.ITextModel, feature: Feature): Served | null
+  /** The running servers answering for a model with this feature, the file's own first. */
+  served(model: Monaco.editor.ITextModel, feature: Feature): Served[]
   retry(key: PoolKey<LspServerId>): void
 }
 
@@ -89,13 +96,14 @@ function connector(key: PoolKey<LspServerId>): Connect {
     processes.set(id, handlers)
     try {
       const watch = !!PROFILES[key.server].clientWatches
-      const { root, pid, watching } = await call('lsp_start', { id, root: key.root, server: key.server, watch })
+      const { root, pid, watching, plugins } = await call('lsp_start', { id, root: key.root, server: key.server, watch })
       let queue: Promise<unknown> = Promise.resolve()
       let killed = false
       return {
         root,
         pid,
         watching,
+        initializationOptions: plugins?.length ? { plugins } : undefined,
         // One after another: a change that overtook the one before would corrupt the server's copy.
         send(message) {
           queue = queue.then(() => (killed ? undefined : call('lsp_send', { id, message }))).catch(() => {})
@@ -124,11 +132,13 @@ function create(monaco: MonacoApi): LanguageService {
   const git = useGit()
 
   const bindings = new Map<string, Binding>()
-  const byModel = new Map<Monaco.editor.ITextModel, Binding>()
+  /** By model, in rank order. */
+  const byModel = new Map<Monaco.editor.ITextModel, Binding[]>()
 
-  function served(model: Monaco.editor.ITextModel, feature: Feature): Served | null {
-    const b = byModel.get(model)
-    return b?.session.ready && PROVIDES[feature](b.session.caps) ? { session: b.session, file: b.file, project: b.root } : null
+  function served(model: Monaco.editor.ITextModel, feature: Feature): Served[] {
+    return (byModel.get(model) ?? [])
+      .filter(b => b.session.ready && PROVIDES[feature](b.session.caps))
+      .map(b => ({ session: b.session, file: b.file, project: b.root }))
   }
   const { ensure: ensureProviders, refreshTokens } = languageProviders(monaco, served)
 
@@ -141,7 +151,7 @@ function create(monaco: MonacoApi): LanguageService {
 
   /** Monaco's worker checks files a server checks too: the server's word is enough. */
   function hushWorker(model: Monaco.editor.ITextModel) {
-    if (!byModel.get(model)?.session.ready) return
+    if (!byModel.get(model)?.some(b => b.session.ready)) return
     for (const owner of WORKER_MARKERS) {
       if (monaco.editor.getModelMarkers({ resource: model.uri, owner }).length) monaco.editor.setModelMarkers(model, owner, [])
     }
@@ -180,7 +190,7 @@ function create(monaco: MonacoApi): LanguageService {
           busy = !!view.busy
           if (ready === (view.state === 'ready')) return
           ready = view.state === 'ready'
-          for (const b of byModel.values()) {
+          for (const b of bindings.values()) {
             if (b.session !== session) continue
             if (ready) {
               ensureProviders(b.model.getLanguageId(), session.caps)
@@ -193,23 +203,31 @@ function create(monaco: MonacoApi): LanguageService {
         tokensChanged: recolourSoon,
         // Its folder's watch missed some: git knows at least what it lists as changed.
         filesLost: () => fromGit(key.root, true, true),
-        diagnostics(file, markers) {
-          for (const b of byModel.values()) {
-            if (b.session === session && b.file === file && !b.model.isDisposed()) monaco.editor.setModelMarkers(b.model, MARKERS, markers)
+        diagnostics(file, found) {
+          for (const b of bindings.values()) {
+            if (b.session === session && b.file === file && !b.model.isDisposed()) monaco.editor.setModelMarkers(b.model, markers(key.server), found)
           }
         },
+        // The Vue server's questions for the TypeScript server in the same folder.
+        notification: key.server === 'vue'
+          ? (method, params) => {
+              if (method === 'tsserver/request') void forwardTsserver(session, () => pool.get({ server: 'typescript', root: key.root }), params)
+            }
+          : undefined,
       })
       return session
     },
   })
 
   function unbind(b: Binding, disposing = false) {
-    if (bindings.get(b.tabId) === b) bindings.delete(b.tabId)
-    if (byModel.get(b.model) === b) byModel.delete(b.model)
+    if (bindings.get(b.key) === b) bindings.delete(b.key)
+    const left = byModel.get(b.model)?.filter(x => x !== b) ?? []
+    if (left.length) byModel.set(b.model, left)
+    else byModel.delete(b.model)
     b.subs.forEach(sub => sub.dispose())
     b.session.close(b.file)
     if (disposing || b.model.isDisposed()) return
-    monaco.editor.setModelMarkers(b.model, MARKERS, [])
+    monaco.editor.setModelMarkers(b.model, markers(b.server), [])
     // Its server may run on a while for other files: what it said of this one goes.
     recolourSoon()
     if (b.server === 'typescript' && b.session.ready) wakeWorker()
@@ -218,8 +236,8 @@ function create(monaco: MonacoApi): LanguageService {
   function bind(want: Omit<Binding, 'session' | 'subs' | 'modifiedMs' | 'disk'>, session: Session) {
     const f = files.open[want.tabId]!
     const b: Binding = { ...want, session, modifiedMs: f.modifiedMs, disk: f.disk, subs: [] }
-    bindings.set(b.tabId, b)
-    byModel.set(b.model, b)
+    bindings.set(b.key, b)
+    byModel.set(b.model, [...byModel.get(b.model) ?? [], b].sort((x, y) => x.rank - y.rank))
     b.subs.push(
       b.model.onDidChangeContent(e => session.change(b.file, e.isFlush || e.isEolChange ? null : e.changes)),
       // While its text can still be read.
@@ -240,26 +258,29 @@ function create(monaco: MonacoApi): LanguageService {
       const model = editorModel(tabId)?.model
       if (!model || model.isDisposed() || !store.allowed(f.projectPath)) continue
       const language = lspLanguage(f.file, model.getLanguageId())
-      const server = store.serverFor(language)
-      if (server) wanted.set(tabId, { tabId, file: f.file, language, model, server: server.id, root: f.projectPath })
+      store.serversFor(language).forEach((server, rank) => {
+        const key = `${tabId}\0${server.id}`
+        wanted.set(key, { key, tabId, rank, file: f.file, language, model, server: server.id, root: f.projectPath })
+      })
     }
-    const renamed: Array<{ root: string; from: string; to: string }> = []
+    // Once per file, however many servers it had.
+    const renamed = new Map<string, { root: string; from: string; to: string }>()
     for (const b of [...bindings.values()]) {
-      const w = wanted.get(b.tabId)
-      if (w && w.model === b.model && w.server === b.server && w.language === b.language) continue
+      const w = wanted.get(b.key)
+      if (w && w.model === b.model && w.language === b.language && w.rank === b.rank) continue
       for (const next of wanted.values()) {
-        if (next.model === b.model && next.file !== b.file) renamed.push({ root: b.root, from: b.file, to: next.file })
+        if (next.model === b.model && next.file !== b.file) renamed.set(`${b.root}\0${b.file}`, { root: b.root, from: b.file, to: next.file })
       }
       unbind(b)
     }
     // Every time: this also starts and ends the idle waits.
     pool.update(wanted.values())
     for (const want of wanted.values()) {
-      if (bindings.has(want.tabId)) continue
+      if (bindings.has(want.key)) continue
       const session = pool.get(want)
       if (session) bind(want, session)
     }
-    for (const r of renamed) {
+    for (const r of renamed.values()) {
       tellFiles(r.root, [{ file: r.from, type: FILE_DELETED }, { file: r.to, type: FILE_CREATED }])
     }
   }
@@ -283,6 +304,18 @@ function create(monaco: MonacoApi): LanguageService {
   // Installed or updated in Settings: what could not run may now.
   watch(() => store.servers, () => {
     for (const { key, session } of pool.all()) if (store.servers?.some(s => s.id === key.server && s.installed)) session.retry()
+  })
+  // The Vue server installed, moved or gone: the TypeScript servers start again with its plugin, or
+  // without, and then the Vue servers, which keep what the TypeScript server said of each file.
+  watch(() => (store.servers ? store.servers.find(s => s.id === 'vue')?.path ?? null : undefined), async (now, before) => {
+    if (before === undefined || now === undefined) return
+    const again = (server: LspServerId) => pool.all().filter(({ key, session }) => key.server === server && session.view.state !== 'failed')
+    // Starting, not ready: the Vue server's questions wait for it from there (`forwardTsserver`).
+    await Promise.all(again('typescript').map(async ({ session }) => {
+      await session.stop()
+      void session.start()
+    }))
+    for (const { session } of again('vue')) void session.stop().then(() => session.start())
   })
 
   monaco.editor.onDidChangeMarkers((uris) => {

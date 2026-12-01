@@ -22,8 +22,8 @@ import { LEGEND, kindMap, toSemanticTokens } from '~/lsp/semanticTokens'
 
 export interface Served { session: Session; file: string; project: string }
 export type Feature = 'completion' | 'hover' | 'signature' | 'definition' | 'semanticTokens'
-/** The running server answering for a model, if one has this feature. */
-export type ServedBy = (model: Monaco.editor.ITextModel, feature: Feature) => Served | null
+/** The running servers answering for a model with this feature, the file's own first (a .vue file has two). */
+export type ServedBy = (model: Monaco.editor.ITextModel, feature: Feature) => Served[]
 
 export const PROVIDES: Record<Feature, (caps: ServerCapabilities) => boolean> = {
   completion: caps => !!caps.completionProvider,
@@ -121,46 +121,52 @@ export function languageProviders(monaco: MonacoApi, servedBy: ServedBy) {
     return model.uri
   }
 
+  /** One server's completions. */
+  async function complete(at: Served, model: Monaco.editor.ITextModel, position: Monaco.Position, context: Monaco.languages.CompletionContext, token: Monaco.CancellationToken) {
+    const char = context.triggerCharacter
+    const incomplete = context.triggerKind === languages.CompletionTriggerKind.TriggerForIncompleteCompletions
+    const result = await at.session.request<CompletionList | CompletionItem[]>('textDocument/completion', at.file, {
+      position: toPosition(position),
+      context: char ? { triggerKind: 2, triggerCharacter: char } : { triggerKind: incomplete ? 3 : 1 },
+    }, { token, timeout: 8000 })
+    if (!result || token.isCancellationRequested || model.isDisposed()) return null
+    const word = model.getWordUntilPosition(position)
+    const whole = model.getWordAtPosition(position)
+    const line = position.lineNumber
+    const { items, incomplete: more } = toCompletions(result, {
+      insert: { startLineNumber: line, startColumn: word.startColumn, endLineNumber: line, endColumn: position.column },
+      replace: { startLineNumber: line, startColumn: word.startColumn, endLineNumber: line, endColumn: whole?.endColumn ?? position.column },
+    })
+    const Rule = languages.CompletionItemInsertTextRule
+    const suggestions = items.map((c): Suggestion => ({
+      label: c.label,
+      kind: languages.CompletionItemKind[c.kind],
+      insertText: c.insertText,
+      insertTextRules: (c.snippet ? Rule.InsertAsSnippet : 0) | (c.keepIndentation ? Rule.KeepWhitespace : 0),
+      range: c.range,
+      sortText: c.sortText,
+      filterText: c.filterText,
+      preselect: c.preselect,
+      tags: c.deprecated ? [languages.CompletionItemTag.Deprecated] : undefined,
+      detail: c.detail,
+      documentation: c.documentation,
+      additionalTextEdits: c.additionalTextEdits,
+      command: c.command,
+      from: { session: at.session, item: c.item, start: { lineNumber: line, column: c.range.insert.startColumn } },
+    }))
+    return { suggestions, incomplete: more }
+  }
+
   const completion = (triggerCharacters: string[]): Monaco.languages.CompletionItemProvider => ({
     triggerCharacters,
     async provideCompletionItems(model, position, context, token) {
-      const at = servedBy(model, 'completion')
-      if (!at) return null
-      const own = at.session.caps.completionProvider?.triggerCharacters ?? []
       const char = context.triggerCharacter
-      // Another server's character.
-      if (char && !own.includes(char)) return null
-      const incomplete = context.triggerKind === languages.CompletionTriggerKind.TriggerForIncompleteCompletions
-      const result = await at.session.request<CompletionList | CompletionItem[]>('textDocument/completion', at.file, {
-        position: toPosition(position),
-        context: char ? { triggerKind: 2, triggerCharacter: char } : { triggerKind: incomplete ? 3 : 1 },
-      }, { token, timeout: 8000 })
-      if (!result || token.isCancellationRequested || model.isDisposed()) return null
-      const word = model.getWordUntilPosition(position)
-      const whole = model.getWordAtPosition(position)
-      const line = position.lineNumber
-      const { items, incomplete: more } = toCompletions(result, {
-        insert: { startLineNumber: line, startColumn: word.startColumn, endLineNumber: line, endColumn: position.column },
-        replace: { startLineNumber: line, startColumn: word.startColumn, endLineNumber: line, endColumn: whole?.endColumn ?? position.column },
-      })
-      const Rule = languages.CompletionItemInsertTextRule
-      const suggestions = items.map((c): Suggestion => ({
-        label: c.label,
-        kind: languages.CompletionItemKind[c.kind],
-        insertText: c.insertText,
-        insertTextRules: (c.snippet ? Rule.InsertAsSnippet : 0) | (c.keepIndentation ? Rule.KeepWhitespace : 0),
-        range: c.range,
-        sortText: c.sortText,
-        filterText: c.filterText,
-        preselect: c.preselect,
-        tags: c.deprecated ? [languages.CompletionItemTag.Deprecated] : undefined,
-        detail: c.detail,
-        documentation: c.documentation,
-        additionalTextEdits: c.additionalTextEdits,
-        command: c.command,
-        from: { session: at.session, item: c.item, start: { lineNumber: line, column: c.range.insert.startColumn } },
-      }))
-      return { suggestions, incomplete: more }
+      // A character is asked only of the servers it is one of.
+      const asked = servedBy(model, 'completion').filter(at => !char || (at.session.caps.completionProvider?.triggerCharacters ?? []).includes(char))
+      if (!asked.length) return null
+      const lists = (await Promise.all(asked.map(at => complete(at, model, position, context, token)))).filter(l => !!l)
+      if (!lists.length) return null
+      return { suggestions: lists.flatMap(l => l.suggestions), incomplete: lists.some(l => l.incomplete) }
     },
     async resolveCompletionItem(suggestion: Suggestion) {
       const from = suggestion.from
@@ -181,8 +187,10 @@ export function languageProviders(monaco: MonacoApi, servedBy: ServedBy) {
 
   const hover: Monaco.languages.HoverProvider = {
     async provideHover(model, position, token) {
-      const at = servedBy(model, 'hover')
-      return at ? toHover(await at.session.request<Hover>('textDocument/hover', at.file, { position: toPosition(position) }, { token })) : null
+      const answers = await Promise.all(servedBy(model, 'hover').map(async at =>
+        toHover(await at.session.request<Hover>('textDocument/hover', at.file, { position: toPosition(position) }, { token }))))
+      const found = answers.filter(h => !!h)
+      return found.length ? { contents: found.flatMap(h => h.contents), range: found[0]!.range } : null
     },
   }
 
@@ -190,58 +198,68 @@ export function languageProviders(monaco: MonacoApi, servedBy: ServedBy) {
     signatureHelpTriggerCharacters: trigger,
     signatureHelpRetriggerCharacters: retrigger,
     async provideSignatureHelp(model, position, token, context) {
-      const at = servedBy(model, 'signature')
-      if (!at) return null
-      const value = toSignatureHelp(await at.session.request<SignatureHelp>('textDocument/signatureHelp', at.file, {
+      // The first server with hints has its say.
+      const answers = await Promise.all(servedBy(model, 'signature').map(async at => toSignatureHelp(await at.session.request<SignatureHelp>('textDocument/signatureHelp', at.file, {
         position: toPosition(position),
         // Monaco's trigger kinds are the protocol's.
         context: { triggerKind: context.triggerKind, triggerCharacter: context.triggerCharacter, isRetrigger: context.isRetrigger },
-      }, { token }))
+      }, { token }))))
+      const value = answers.find(v => !!v)
       return value ? { value, dispose() {} } : null
     },
   })
 
+  /** One server's definitions, as Monaco's locations. */
+  async function definitionsFrom(at: Served, position: Monaco.Position, token: Monaco.CancellationToken): Promise<Monaco.languages.LocationLink[] | null> {
+    const targets = toTargets(await at.session.request<Location | Array<Location | LocationLink>>(
+      'textDocument/definition', at.file, { position: toPosition(position) }, { token },
+    ))
+    const root = at.session.root
+    if (!root || !targets.length || token.isCancellationRequested) return null
+    // Go to definition stays in the project: a library's files on disk are not opened. What a
+    // server decompiled from a compiled library is asked of it and shown read-only.
+    const inside = targets.flatMap((target) => {
+      const file = uriToFile(root, target.uri)
+      return file === null ? [] : [{ target, file }]
+    })
+    const compiled = at.session.metadataUris ? targets.filter(t => isMetadataUri(t.uri)).slice(0, MAX_DECOMPILED_TARGETS) : []
+    const libraries = (await Promise.all(compiled.map(async (target) => {
+      const source = await decompile(monaco, at.session, at.project, target.uri, token)
+      return source ? [{ uri: source.model.uri, range: target.range, targetSelectionRange: target.selection, originSelectionRange: target.origin }] : []
+    }))).flat()
+    if (token.isCancellationRequested) return null
+    const open = Object.entries(useFiles().open).filter(([, f]) => f.projectPath === at.project)
+    const uris = new Map<string, Promise<Monaco.Uri>>()
+    const uriOf = (file: string) => {
+      const key = fileKey(root, file)
+      let uri = uris.get(key)
+      if (!uri) {
+        const tab = open.find(([, f]) => fileKey(root, f.file) === key)
+        const shown = tab ? editorModel(tab[0])?.model : null
+        uri = shown && !shown.isDisposed() ? Promise.resolve(shown.uri) : peek(at.project, root, tab?.[1].file ?? file, uris.size < PREVIEWS)
+        uris.set(key, uri)
+      }
+      return uri
+    }
+    const own = await Promise.all(inside.map(async ({ target, file }) => ({
+      uri: await uriOf(file),
+      range: target.range,
+      targetSelectionRange: target.selection,
+      originSelectionRange: target.origin,
+    })))
+    return [...own, ...libraries]
+  }
+
   const definition: Monaco.languages.DefinitionProvider = {
     async provideDefinition(model, position, token) {
-      const at = servedBy(model, 'definition')
-      if (!at) return null
-      const targets = toTargets(await at.session.request<Location | Array<Location | LocationLink>>(
-        'textDocument/definition', at.file, { position: toPosition(position) }, { token },
-      ))
-      const root = at.session.root
-      if (!root || !targets.length || token.isCancellationRequested) return null
-      // Go to definition stays in the project: a library's files on disk are not opened. What a
-      // server decompiled from a compiled library is asked of it and shown read-only.
-      const inside = targets.flatMap((target) => {
-        const file = uriToFile(root, target.uri)
-        return file === null ? [] : [{ target, file }]
+      const found = (await Promise.all(servedBy(model, 'definition').map(at => definitionsFrom(at, position, token)))).flatMap(d => d ?? [])
+      if (token.isCancellationRequested || !found.length) return null
+      // Two servers may name the same place.
+      const seen = new Set<string>()
+      return found.filter((l) => {
+        const key = `${l.uri.toString()}#${l.range.startLineNumber}:${l.range.startColumn}`
+        return !seen.has(key) && !!seen.add(key)
       })
-      const compiled = at.session.metadataUris ? targets.filter(t => isMetadataUri(t.uri)).slice(0, MAX_DECOMPILED_TARGETS) : []
-      const libraries = (await Promise.all(compiled.map(async (target) => {
-        const source = await decompile(monaco, at.session, at.project, target.uri, token)
-        return source ? [{ uri: source.model.uri, range: target.range, targetSelectionRange: target.selection, originSelectionRange: target.origin }] : []
-      }))).flat()
-      if (token.isCancellationRequested) return null
-      const open = Object.entries(useFiles().open).filter(([, f]) => f.projectPath === at.project)
-      const uris = new Map<string, Promise<Monaco.Uri>>()
-      const uriOf = (file: string) => {
-        const key = fileKey(root, file)
-        let uri = uris.get(key)
-        if (!uri) {
-          const tab = open.find(([, f]) => fileKey(root, f.file) === key)
-          const shown = tab ? editorModel(tab[0])?.model : null
-          uri = shown && !shown.isDisposed() ? Promise.resolve(shown.uri) : peek(at.project, root, tab?.[1].file ?? file, uris.size < PREVIEWS)
-          uris.set(key, uri)
-        }
-        return uri
-      }
-      const own = await Promise.all(inside.map(async ({ target, file }) => ({
-        uri: await uriOf(file),
-        range: target.range,
-        targetSelectionRange: target.selection,
-        originSelectionRange: target.origin,
-      })))
-      return [...own, ...libraries]
     },
   }
 
@@ -253,7 +271,8 @@ export function languageProviders(monaco: MonacoApi, servedBy: ServedBy) {
     onDidChange: tokensChanged.event,
     getLegend: () => LEGEND,
     async provideDocumentSemanticTokens(model, _lastResultId, token) {
-      const at = servedBy(model, 'semanticTokens')
+      // One server colours a file: its own, where it can.
+      const at = servedBy(model, 'semanticTokens')[0]
       if (!at) return null
       const caps = at.session.caps
       if (!kindMaps.has(caps)) kindMaps.set(caps, kindMap(caps.semanticTokensProvider?.legend))

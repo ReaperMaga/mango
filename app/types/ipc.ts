@@ -63,7 +63,7 @@ export interface AuthStatus {
 }
 
 /** A language server Mango knows how to run (`lsp_servers`). The backend owns each one's command line. */
-export type LspServerId = 'typescript' | 'rust' | 'python' | 'go' | 'clangd' | 'csharp'
+export type LspServerId = 'typescript' | 'rust' | 'python' | 'go' | 'clangd' | 'csharp' | 'vue'
 
 export interface LspServer {
   id: LspServerId
@@ -86,6 +86,17 @@ export interface LspStarted {
   pid: number
   /** Its folder is watched (it was asked to, and could be): changes on disk come as `lsp://files`. */
   watching: boolean
+  /** The tsserver plugins the TypeScript server is to load: Vue's, where the Vue server is installed. Empty for other servers. */
+  plugins: LspTsPlugin[]
+}
+
+/** A tsserver plugin, found by the backend outside the project (`initializationOptions.plugins`). */
+export interface LspTsPlugin {
+  name: string
+  /** The folder tsserver looks for it in. */
+  location: string
+  /** The languages of the documents it reads, beside TypeScript's own. */
+  languages: string[]
 }
 
 /** One JSON-RPC message from a language server, its framing already removed. */

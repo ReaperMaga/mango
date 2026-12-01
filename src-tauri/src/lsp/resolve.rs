@@ -10,7 +10,7 @@ use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
-use super::servers::{Program, Server};
+use super::servers::{self, Program, Server};
 
 /// The variable that stops Windows from looking for programs in the current directory.
 pub const NO_CWD_SEARCH: &str = "NoDefaultCurrentDirectoryInExePath";
@@ -167,6 +167,16 @@ impl Search {
         })
     }
 
+    /// The folder tsserver is to find Vue's plugin in: the installed Vue server's package, which has
+    /// it among its dependencies. Only one outside the project, as for any program.
+    pub fn vue_plugin(&self) -> Option<PathBuf> {
+        let (program, found) = self.find(servers::by_id("vue").ok()?)?;
+        let package = package_of(program, &found)?;
+        // typescript-language-server hands tsserver its probe locations as one comma-separated list.
+        let fits = package.to_str().is_some_and(|p| !p.contains(','));
+        (fits && self.outside(&package) && is_package(&package, "@vue/language-server")).then_some(package)
+    }
+
     /// rustup's proxy is there whether or not the component is, and follows the project's
     /// rust-toolchain.toml, which can name a program inside the project. So a proxy stands for the
     /// default toolchain's own rust-analyzer. Read from disk: asking rustup is slow and may download.
@@ -286,6 +296,29 @@ impl Launch {
         cmd.args(&self.script).args(self.args);
         cmd
     }
+}
+
+/// The npm package a server's program belongs to: its script is `<package>/bin/<name>.js`, reached
+/// through npm's .cmd shim (Windows) or the link npm puts on PATH.
+fn package_of(program: &Program, found: &Path) -> Option<PathBuf> {
+    #[cfg(windows)]
+    let script = if is_batch(found) { found.parent()?.join(program.module?) } else { real_path(found)? };
+    #[cfg(not(windows))]
+    let script = {
+        program.module?;
+        real_path(found)?
+    };
+    let bin = script.parent()?;
+    if bin.file_name()? != "bin" {
+        return None;
+    }
+    bin.parent().map(Path::to_path_buf)
+}
+
+/// `dir` holds the npm package `name`, as its package.json says.
+fn is_package(dir: &Path, name: &str) -> bool {
+    let Ok(text) = std::fs::read_to_string(dir.join("package.json")) else { return false };
+    serde_json::from_str::<serde_json::Value>(&text).is_ok_and(|json| json["name"] == name)
 }
 
 /// On macOS `/usr/bin/clangd` is there without the Command Line Tools, and running it opens

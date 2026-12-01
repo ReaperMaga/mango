@@ -37,7 +37,7 @@ export function loadMonaco(): Promise<MonacoApi> {
     registerVue(monaco)
     const ts = monaco.typescript
     // Before the first model: the worker registers its providers when its language first shows up.
-    gateBuiltIns(monaco, (model, feature) => !!languageService()?.served(model, feature))
+    gateBuiltIns(monaco, (model, feature) => !!languageService()?.served(model, feature).length)
     for (const defaults of [ts.typescriptDefaults, ts.javascriptDefaults]) {
       // There is no project context (tsconfig, node_modules) in the editor, so semantic errors and
       // suggestions would flag every import. Keep syntax errors only.
@@ -67,7 +67,7 @@ export function loadMonaco(): Promise<MonacoApi> {
       previewReadOnly(editor)
     }))
     routeEditorLinks(monaco)
-    registerBasicCompletion(monaco, model => !!languageService()?.served(model, 'completion'))
+    registerBasicCompletion(monaco, model => !!languageService()?.served(model, 'completion').length)
     startLanguageService(monaco)
     applyTheme(monaco)
     new MutationObserver(() => applyTheme(monaco))

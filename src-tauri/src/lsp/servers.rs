@@ -21,7 +21,7 @@ pub struct Server {
     pub help_url: &'static str,
 }
 
-pub const SERVERS: [Server; 6] = [
+pub const SERVERS: [Server; 7] = [
     Server {
         id: "typescript",
         name: "typescript-language-server",
@@ -76,7 +76,25 @@ pub const SERVERS: [Server; 6] = [
         programs: &[Program { bin: "csharp-ls", args: &[], module: None }],
         help_url: "https://github.com/razzmatazz/csharp-language-server",
     },
+    // For the TypeScript in a .vue file it asks the TypeScript server, which loads the plugin of
+    // the same package (`Search::vue_plugin`); the page carries the requests between the two.
+    Server {
+        id: "vue",
+        name: "vue-language-server",
+        languages: &["vue"],
+        programs: &[Program {
+            bin: "vue-language-server",
+            args: &["--stdio"],
+            module: Some(VUE_MODULE),
+        }],
+        help_url: "https://github.com/vuejs/language-tools/tree/master/packages/language-server",
+    },
 ];
+
+/// The Vue server's script, relative to the folder of npm's shims (Windows).
+const VUE_MODULE: &str = "node_modules/@vue/language-server/bin/vue-language-server.js";
+/// The TypeScript server plugin that reads .vue files. It ships with the Vue server.
+pub const VUE_TS_PLUGIN: &str = "@vue/typescript-plugin";
 
 pub fn by_id(id: &str) -> Result<&'static Server, String> {
     SERVERS.iter().find(|s| s.id == id).ok_or_else(|| format!("Unknown language server \"{id}\"."))
@@ -97,6 +115,8 @@ pub fn plan_for(server: &Server, os: Os, find: &dyn Fn(&str) -> Option<PathBuf>)
         // TypeScript 7 has no tsserver, which the server drives; 6 is what its README installs.
         "typescript" => npm(os, &find("npm")?, &["typescript-language-server", "typescript@6"]),
         "python" => npm(os, &find("npm")?, &["pyright"]),
+        // The TypeScript server answers for the script in a .vue file: installed with it.
+        "vue" => npm(os, &find("npm")?, &["@vue/language-server", "typescript-language-server", "typescript@6"]),
         "rust" => has("rustup").then(|| Plan::direct(&["rustup", "component", "add", "rust-analyzer"], "rustup")),
         "go" => has("go").then(|| Plan::direct(&["go", "install", "golang.org/x/tools/gopls@latest"], "Go")),
         "csharp" => csharp_ls(dotnet_sdk(&find("dotnet")?)?),
@@ -191,7 +211,7 @@ mod tests {
     #[test]
     fn only_known_ids() {
         let ids: Vec<&str> = SERVERS.iter().map(|s| s.id).collect();
-        assert_eq!(ids, ["typescript", "rust", "python", "go", "clangd", "csharp"]);
+        assert_eq!(ids, ["typescript", "rust", "python", "go", "clangd", "csharp", "vue"]);
         for bad in ["", "sh", "gopls", "../go", "go ", "GO", "go\0", "rust-analyzer; calc"] {
             assert!(by_id(bad).is_err(), "{bad:?}");
         }
@@ -223,6 +243,10 @@ mod tests {
                 Some("npm install -g typescript-language-server typescript@6")
             );
             assert_eq!(shown("python", os, &["npm"]).as_deref(), Some("npm install -g pyright"));
+            assert_eq!(
+                shown("vue", os, &["npm"]).as_deref(),
+                Some("npm install -g @vue/language-server typescript-language-server typescript@6")
+            );
             assert_eq!(shown("rust", os, &["rustup"]).as_deref(), Some("rustup component add rust-analyzer"));
             assert_eq!(shown("go", os, &["go"]).as_deref(), Some("go install golang.org/x/tools/gopls@latest"));
             assert_eq!(shown("csharp", os, &["dotnet"]).as_deref(), Some("dotnet tool install --global csharp-ls"));

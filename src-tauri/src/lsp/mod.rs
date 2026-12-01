@@ -268,6 +268,28 @@ pub struct LspStarted {
     pid: u32,
     /// Its folder is watched: changes on disk come as `lsp://files`.
     watching: bool,
+    /// The tsserver plugins the TypeScript server is to load (`initializationOptions.plugins`).
+    plugins: Vec<TsPlugin>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TsPlugin {
+    name: &'static str,
+    /// Where tsserver looks for it: a folder outside the project, never the page's word.
+    location: String,
+    /// The languages of the documents it reads, beside TypeScript's own.
+    languages: &'static [&'static str],
+}
+
+/// For the TypeScript server, Vue's plugin where the Vue server is installed: .vue files then read
+/// as TypeScript there, and imports of them resolve in .ts files.
+fn ts_plugins(server: &servers::Server, search: &Search) -> Vec<TsPlugin> {
+    if server.id != "typescript" {
+        return Vec::new();
+    }
+    let vue = search.vue_plugin().and_then(|dir| dir.to_str().map(String::from));
+    vue.map(|location| TsPlugin { name: servers::VUE_TS_PLUGIN, location, languages: &["vue"] }).into_iter().collect()
 }
 
 #[derive(Clone, Serialize)]
@@ -390,7 +412,12 @@ fn start(
     let (session, io) = spawn_server(&search, server, &root)?;
     // Not being able to watch (too many watches on Linux, say) leaves the page to its fallback.
     let watch = watch.then(|| watch_folder(&app, &owner, &id, &root.real).ok()).flatten();
-    let started = LspStarted { root: root.real.to_string_lossy().into_owned(), pid: std::process::id(), watching: watch.is_some() };
+    let started = LspStarted {
+        root: root.real.to_string_lossy().into_owned(),
+        pid: std::process::id(),
+        watching: watch.is_some(),
+        plugins: ts_plugins(server, &search),
+    };
     let attached = app.state::<LspState>().lock().attach(&id, token, &session, watch);
     if let Err(watch) = attached {
         drop(watch);
