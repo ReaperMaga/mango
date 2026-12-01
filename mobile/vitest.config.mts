@@ -6,6 +6,9 @@ import { defineConfig } from 'vitest/config'
  * `~/…` is the desktop's shared code (`../app`), `@/…` this app's `src`.
  */
 export default defineConfig({
+  // Every file compiles with this app's tsconfig, the shared `../app` ones too: the nearest one to
+  // those is the repository's, which points at `.nuxt/`, generated only for the desktop.
+  tsconfig: fileURLToPath(new URL('./tsconfig.json', import.meta.url)),
   resolve: {
     alias: [
       { find: /^~\//, replacement: fileURLToPath(new URL('../app/', import.meta.url)) },
