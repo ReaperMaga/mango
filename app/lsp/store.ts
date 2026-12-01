@@ -3,6 +3,7 @@ import { watch } from 'vue'
 import type { LspServer, LspServerId } from '~/types/ipc'
 import type { SessionView } from '~/lsp/session'
 import { poolKey } from '~/lsp/pool'
+import { ALSO_SERVED } from '~/lsp/vue'
 import { call } from '~/composables/useBackend'
 import { useFiles } from '~/stores/files'
 import { useGit } from '~/stores/git'
@@ -71,6 +72,18 @@ export const useLanguageServers = defineStore('languageServers', {
     /** The installed server for a language (an LSP language id). */
     serverFor: s => (language: string | null | undefined): LspServer | null =>
       (language ? s.servers?.find(x => x.installed && x.languages.includes(language)) : null) ?? null,
+    /**
+     * Every installed server that answers for a language, its own first: a .vue file also has the
+     * TypeScript server (`ALSO_SERVED`), once the Vue server is there to bring its plugin.
+     */
+    serversFor(): (language: string | null | undefined) => LspServer[] {
+      return (language) => {
+        const own = this.serverFor(language)
+        if (!own) return []
+        const also = this.servers?.find(x => x.installed && x.id === ALSO_SERVED[language!])
+        return also ? [own, also] : [own]
+      }
+    },
     /**
      * The user's answer that counts in a folder: its own no, else its project's in a linked git worktree
      * of that (a yes only where that worktree is bound to it), else the folder's own. Null: not asked

@@ -27,6 +27,7 @@ const LANGUAGES = computed<Record<LspServerId, string>>(() => ({
   go: 'Go',
   clangd: t('agents.languageServers.clangd'),
   csharp: 'C#',
+  vue: 'Vue',
 }))
 
 const project = computed(() => ws.activeProject)

@@ -128,6 +128,7 @@ test('a fenced block\'s language as Monaco names it', () => {
   assert.equal(fenceLanguage('rust {.numberLines}', langs), 'rust')
   assert.equal(fenceLanguage('bash', langs), 'shell')
   assert.equal(fenceLanguage('vue', langs), 'html')
+  assert.equal(fenceLanguage('vue', [...langs, { id: 'vue', aliases: ['Vue'], extensions: ['.vue'] }]), 'vue')
   assert.equal(fenceLanguage('toml', langs), 'ini')
   assert.equal(fenceLanguage('', langs), null)
   assert.equal(fenceLanguage('brainfuck', langs), null)

@@ -346,6 +346,7 @@ const mock = (() => {
     ['go', 'gopls', ['go'], 'go install golang.org/x/tools/gopls@latest', 'https://go.dev/gopls/#installation'],
     ['clangd', 'clangd', ['c', 'cpp'], null, 'https://clangd.llvm.org/installation'],
     ['csharp', 'csharp-ls', ['csharp'], 'dotnet tool install --global csharp-ls', 'https://github.com/razzmatazz/csharp-language-server'],
+    ['vue', 'vue-language-server', ['vue'], 'npm install -g @vue/language-server typescript-language-server typescript@6', 'https://github.com/vuejs/language-tools/tree/master/packages/language-server'],
   ] satisfies [LspServerId, string, string[], string | null, string][])
     .map(([id, name, languages, install, helpUrl]) => ({ id, name, languages, installed: false, path: null, install, helpUrl }))
   function fakeLspInstall(id: string, server: LspServerId) {

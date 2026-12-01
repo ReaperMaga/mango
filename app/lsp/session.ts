@@ -19,6 +19,8 @@ export interface Connection {
   pid: number
   /** Its folder is watched for it: changes on disk come through `files`. */
   watching?: boolean
+  /** What the backend adds to the profile's `initializationOptions` (the TypeScript server's plugins). */
+  initializationOptions?: Record<string, unknown>
   send(message: string): void
   kill(): void
 }
@@ -60,6 +62,8 @@ export interface SessionOptions {
   backoff?: number[]
   /** Its folder's watch missed changes: the host tells it what else it knows. */
   filesLost?(): void
+  /** A notification of the server's own, beyond the protocol's (the Vue server's `tsserver/request`). */
+  notification?(method: string, params: unknown): void
 }
 
 interface Doc extends Document {
@@ -81,6 +85,12 @@ const STABLE = 180_000
 /** Diagnostics kept for files that are not open (a server may not send them again on opening). */
 const MAX_REPORTED = 2000
 const MAX_REASON = 300
+
+/** The profile's options with the backend's on top, one level deep; nothing when neither has any. */
+export function initializationOptions(profile: unknown, backend: Record<string, unknown> | undefined): unknown {
+  if (!backend || !Object.keys(backend).length) return profile
+  return { ...(profile && typeof profile === 'object' ? profile : {}), ...backend }
+}
 
 /** A failed server's stderr in one line: the line that says what went wrong, else the last one. */
 export function crashReason(name: string, code: number | null, stderr: string): string {
@@ -128,6 +138,32 @@ export class Session {
   private set(view: Partial<SessionView>) {
     this.view = { ...this.view, ...view }
     this.options.changed(this.view)
+    for (const waiter of [...this.waiters]) waiter()
+  }
+
+  /** Called on every change of the view, by `whenReady`. */
+  private waiters = new Set<() => void>()
+
+  /**
+   * True once it is ready, at once if it is; false if it fails, stops or is not ready within
+   * `timeout` (starting and restarting are waited out).
+   */
+  whenReady(timeout: number): Promise<boolean> {
+    if (this.ready) return Promise.resolve(true)
+    return new Promise((resolve) => {
+      const done = (ready: boolean) => {
+        clearTimeout(timer)
+        this.waiters.delete(check)
+        resolve(ready)
+      }
+      const check = () => {
+        if (this.ready) done(true)
+        else if (this.view.state === 'failed' || this.view.state === 'stopped') done(false)
+      }
+      const timer = setTimeout(() => done(false), timeout)
+      this.waiters.add(check)
+      check()
+    })
   }
 
   private key(file: string) {
@@ -193,7 +229,7 @@ export class Session {
         rootUri: uri,
         workspaceFolders: [{ uri, name: root.split(/[\\/]/).filter(Boolean).pop() ?? root }],
         capabilities: clientCapabilities(this.options.profile),
-        initializationOptions: this.options.profile.initializationOptions,
+        initializationOptions: initializationOptions(this.options.profile.initializationOptions, this.connection!.initializationOptions),
         trace: 'off',
       }, { timeout: INITIALIZE_TIMEOUT })
       if (attempt !== this.attempt) return
@@ -377,6 +413,11 @@ export class Session {
     return this.trySend<T>(method, { textDocument: { uri: doc.uri }, ...params }, options)
   }
 
+  /** A notification of the client's own (an answer to the server's `tsserver/request`). Dropped while it is not ready. */
+  notify(method: string, params: unknown) {
+    if (this.ready) this.rpc?.notify(method, params)
+  }
+
   /** A request that names no document itself (`completionItem/resolve`). */
   async send<T>(method: string, params: unknown, options: RequestOptions = {}): Promise<T | null> {
     return (await this.trySend<T>(method, params, options)) ?? null
@@ -434,6 +475,7 @@ export class Session {
   private hear(method: string, params: any) {
     if (method === 'textDocument/publishDiagnostics') return this.publish(params)
     if (method === '$/progress') return this.progressed(params)
+    this.options.notification?.(method, params)
   }
 
   private publish(params: any) {

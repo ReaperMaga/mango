@@ -425,12 +425,67 @@ fn a_window_has_a_limit() {
 fn the_contract_uses_camel_case() {
     let list = list_servers(&Search::new([], None));
     let value = serde_json::to_value(&list).unwrap();
-    assert_eq!(value.as_array().unwrap().len(), 6);
+    assert_eq!(value.as_array().unwrap().len(), 7);
     let first = &value[0];
     assert_eq!(first["id"], "typescript");
     assert_eq!(first["installed"], false);
     assert!(first["path"].is_null() && first["install"].is_null(), "nothing to install it with");
     assert!(first["helpUrl"].as_str().unwrap().starts_with("https://"));
+}
+
+/// npm's global layout in `prefix`: the Vue server's package and what runs it (a .cmd shim beside
+/// `node_modules` on Windows, a link in `bin` to the script elsewhere). Returns the shims' folder.
+fn npm_vue(scratch: &Scratch, prefix: &str, name: &str) -> PathBuf {
+    let lib = if cfg!(windows) { prefix.to_string() } else { format!("{prefix}/lib") };
+    let package = format!("{lib}/node_modules/@vue/language-server");
+    scratch.write(&format!("{package}/package.json"), &format!(r#"{{ "name": "{name}", "version": "3.3.14" }}"#));
+    let script = scratch.write(&format!("{package}/bin/vue-language-server.js"), "#!/usr/bin/env node
+");
+    #[cfg(windows)]
+    {
+        drop(script);
+        scratch.write(&format!("{prefix}/vue-language-server.cmd"), "@echo off
+");
+        scratch.path().join(prefix.split('/').collect::<PathBuf>())
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let bin = scratch.dir(&format!("{prefix}/bin"));
+        std::os::unix::fs::symlink(&script, bin.join("vue-language-server")).unwrap();
+        bin
+    }
+}
+
+#[test]
+fn vue_plugin_is_the_installed_servers_package() {
+    let scratch = Scratch::new("vue");
+    let project = scratch.dir("app");
+    let root = Root::open(project.to_str().unwrap()).unwrap();
+    let typescript = servers::by_id("typescript").unwrap();
+
+    let shims = npm_vue(&scratch, "npm", "@vue/language-server");
+    let search = Search::new([shims.clone()], Some(&root));
+    let package = shims.join(if cfg!(windows) { "" } else { "../lib" }).join("node_modules/@vue/language-server");
+    let found = search.vue_plugin().expect("the installed package");
+    assert_eq!(found.canonicalize().unwrap(), package.canonicalize().unwrap());
+    let plugins = serde_json::to_value(ts_plugins(typescript, &search)).unwrap();
+    assert_eq!(plugins[0]["name"], "@vue/typescript-plugin");
+    assert_eq!(plugins[0]["languages"], serde_json::json!(["vue"]));
+    assert_eq!(plugins[0]["location"], found.to_str().unwrap());
+    assert!(ts_plugins(servers::by_id("vue").unwrap(), &search).is_empty(), "only the TypeScript server loads plugins");
+
+    assert!(Search::new([], Some(&root)).vue_plugin().is_none(), "not installed");
+    assert!(ts_plugins(typescript, &Search::new([], Some(&root))).is_empty());
+    let other = npm_vue(&scratch, "other", "something-else");
+    assert!(Search::new([other], Some(&root)).vue_plugin().is_none(), "another package at that place");
+    let comma = npm_vue(&scratch, "a,b", "@vue/language-server");
+    assert!(Search::new([comma], Some(&root)).vue_plugin().is_none(), "tsserver splits its probe locations at commas");
+
+    // The project's own copy never counts, also through a search folder outside it that links in.
+    let inside = Root::open(scratch.path().to_str().unwrap()).unwrap();
+    assert!(Search::new([shims], Some(&inside)).vue_plugin().is_none());
 }
 
 // ---------------------------------------------------------------------------
