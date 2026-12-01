@@ -1,0 +1,14 @@
+{
+  // The docs site's own TypeScript settings. Without this file Vite would use the root
+  // tsconfig.json, whose references only exist after `nuxt prepare`, which the Docs
+  // workflow skips.
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": ["**/*.ts", "**/*.vue"]
+}
