@@ -586,7 +586,7 @@ function answerConsent(on: boolean) {
     </div>
 
     <div ref="body" class="fe__body" :class="{ 'is-md-split': markdown && !failed && mdView === 'split' }" :style="{ '--md-split': `${mdSplit * 100}%` }">
-      <div v-show="editable && !failed && !hidesEditor" ref="host" class="fe__editor" :data-motion-full="motion ? '' : null" />
+      <div v-show="editable && !failed && !hidesEditor" ref="host" class="fe__editor monaco-component" :data-motion-full="motion ? '' : null" />
       <template v-if="markdown && !failed && mdView !== 'code' && tab">
         <div
           v-if="mdView === 'split'"

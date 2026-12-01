@@ -589,7 +589,7 @@ async function overwrite() {
             <span class="mp__spacer" />
             <UiButton v-if="inConflict" size="sm" variant="ghost" class="mp__use" :disabled="busy" :title="t('git.merge.useTitle')" @click="take('ours')">{{ acceptWords.useOurs }}</UiButton>
           </div>
-          <div ref="oursHost" class="mp__ed" />
+          <div ref="oursHost" class="mp__ed monaco-component" />
         </div>
         <div class="mp__side">
           <div class="mp__side-head">
@@ -598,7 +598,7 @@ async function overwrite() {
             <span class="mp__spacer" />
             <UiButton v-if="inConflict" size="sm" variant="ghost" class="mp__use" :disabled="busy" :title="t('git.merge.useTitle')" @click="take('theirs')">{{ acceptWords.useTheirs }}</UiButton>
           </div>
-          <div ref="theirsHost" class="mp__ed" />
+          <div ref="theirsHost" class="mp__ed monaco-component" />
         </div>
       </div>
 
@@ -614,7 +614,7 @@ async function overwrite() {
           <UiButton size="sm" variant="ghost" :aria-label="acceptWords.both" :title="`${acceptWords.both} (Alt+3)`" @click="accept('both')"><span class="mp__wide">{{ acceptWords.both }}</span><span class="mp__narrow">{{ acceptWords.bothShort }}</span></UiButton>
         </template>
       </div>
-      <div ref="resultHost" class="mp__ed mp__result" />
+      <div ref="resultHost" class="mp__ed mp__result monaco-component" />
     </div>
   </section>
 </template>
