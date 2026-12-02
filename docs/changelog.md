@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.19.0
+
+### New
+
+- Right-click a file in Changes for its menu: open the diff or the file, stage, unstage or discard it, show it in the file manager, copy its path, delete it, or add a new file to `.gitignore`.
+
 ## 0.18.0
 
 ### New
