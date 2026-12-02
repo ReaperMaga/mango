@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.18.0
+
+### New
+
+- Run Claude Code on other model providers beside your Claude subscription: DeepSeek, the GLM Coding Plan, Kimi Code, MiniMax or a custom Anthropic-compatible endpoint, set up with your key in Settings > Agents > Other providers.
+
 ## 0.17.1
 
 ### Fixes
