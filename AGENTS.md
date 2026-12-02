@@ -81,6 +81,7 @@ app/
                      browser.ts (browser tabs: webviews, bounds sync, agent-opened browsers),
                      projectEnv.ts (Settings > Projects > Environment variables: env files, in-memory drafts; values never persisted)
                      plugins.ts (installed plugins, the catalog, each plugin's settings values), lore.ts (the Lore CLI, saved servers, their last checks)
+                     providers.ts (Anthropic-compatible providers: whether a key is saved, never the key; the custom endpoint; DeepSeek's balance)
   plugin-host/       the plugin runtime: types.ts (the public plugin API, the contract), runtime.ts (loading, activating, safe mode), api.ts (the `mango` object),
                      registry.ts (everything plugins registered), fileHooks.ts (what plugins add to project files, as the app reads it), scope.ts, hooks.ts, ids.ts, semver.ts, data.ts (`mango.data`, saved documents) (plain-Node testable), ui/ (icons, toasts and dialogs, tool windows, tabs, status items)
   types/             ipc.ts (the frontend <-> Rust contract), chat.ts (threads, messages, statuses)
@@ -96,6 +97,8 @@ src-tauri/src/
   agent_proc.rs      starts agent CLIs, forwards stdio line by line as events
   agent_sessions.rs  `agent_transcript`: the end of a Claude Code session's transcript, read only
   auth.rs            agent sign-in status / sign-out
+  providers.rs       Anthropic-compatible providers (DeepSeek, coding plans, a custom endpoint): Claude Code with the provider's
+                     endpoint, models and key in its environment; keys in the OS keychain (`keyring`), DeepSeek's balance
   setup.rs           "Get started": what is installed, per-OS installer recipes run in a PTY (`setup_install`)
   vcs.rs             the `git_*` commands: detects git or Unity VCS per folder and dispatches; an `env://` path runs git in its environment (`git::At`)
   git.rs             everything the Changes view and branch popup need (shells out to git)
@@ -190,6 +193,15 @@ mobile/              the iOS app (Expo SDK 58, React Native, expo-router): its o
 - Prove adapter changes against the real CLI with `scripts/try-agent.ts` in a scratch folder (never in this
   repo). Keep prompts tiny: every run spends the user's quota.
 - Mango never handles credentials. Sign-in is the CLI's own flow, run in an embedded terminal.
+- The one exception is a provider's API key (`providers.rs`, `stores/providers.ts`): providers have no CLI sign-in, so the key is
+  saved in the OS keychain (service = the app's identifier, so the dev build keeps its own) and goes nowhere else: not to a file,
+  a log, an error message, a command line or back to the webview, which sends it once on save. `agent_spawn` reads it for a
+  provider id and sets the provider's variables last, after removing inherited Anthropic settings (`CLEARED`), so neither the
+  frontend's `env` nor the user's shell can redirect the key. Endpoints and env live only in `providers.rs`'s presets (the
+  frontend names an id; vendor values checked against their own docs, keep the date in the comment). Providers run only locally:
+  a remote run's environment travels on the ssh command line. A provider is Claude Code (`cliOf`): use `cliOf(agent)` wherever
+  the code means the CLI, `isProvider` where Claude's own account is meant (usage, sign-in, cost: Claude Code's cost for another
+  vendor's model is a guess). Saving or clearing a key or the custom endpoint calls `releaseAgents` for that provider.
 - Installing works the same way: `setup.rs` picks the vendor's own installer per OS and runs it in a PTY the
   user watches. The frontend only names a tool id; never build an install command line from webview input.
 - Agent output is untrusted text: `ChatMarkdown.vue` escapes raw HTML. Do not weaken that. Pictures in a

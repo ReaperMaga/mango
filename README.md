@@ -28,12 +28,15 @@ and keep a real terminal docked at the bottom.
 
 Mango is not another agent. It is a calm, keyboard-first workspace around the agent CLIs you already use:
 every chat runs your own installed `claude` or `codex`, signed in with that tool's own sign-in. Mango never
-sees or stores your credentials.
+sees or stores those credentials. Another model provider's API key (DeepSeek, a coding plan) goes into your
+system's keychain, and only to the Claude Code runs that use it.
 
 ## Features
 
 - **Parallel chats.** As many chats per project as you like, in tabs or split side by side, grouped by status
   (Working, Settled, Archived) so you can see which ones need you.
+- **Other model providers.** DeepSeek, the GLM, Kimi and MiniMax coding plans or any Anthropic-compatible
+  endpoint, each as an agent of its own beside your Claude subscription.
 - **You decide what an agent may do.** Plan, Ask first, Accept edits or Full auto per chat, with approvals inline.
 - **Worktrees.** Give a chat its own git worktree and branch, so parallel agents never step on each other.
 - **Review and commit in place.** Changes view, side-by-side diffs, branch popup, merge conflict help and a
