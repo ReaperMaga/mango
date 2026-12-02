@@ -2016,8 +2016,9 @@ export interface Commands {
   env_files: [{ root: string; extra: string[] }, EnvFile[]]
   /**
    * Append `/<name>` on its own line to the project's root .gitignore (creating it; adds a leading newline
-   * if the file doesn't end with one; no-op if that exact line is already there). Glob characters in the
-   * name are escaped (`\*`), and a CRLF file gets CRLF.
+   * if the file doesn't end with one; no-op if that exact line is already there). `name` is a project-relative
+   * path with `/` (a folder ends in `/`); glob characters in it are escaped (`\*`). `*.<ext>` (letters, digits,
+   * `_`, `-`) is written as it is: that extension anywhere. A CRLF file gets CRLF.
    */
   env_gitignore_add: [{ root: string; name: string }, void]
 

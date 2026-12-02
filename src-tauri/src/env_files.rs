@@ -95,16 +95,35 @@ pub(crate) fn list(root: &str, extra: &[String]) -> Result<Vec<EnvFile>, String>
     Ok(files)
 }
 
-/// The `.gitignore` line for one root file: `/<name>`, with glob characters and trailing
-/// spaces escaped so git matches the name literally.
+/// The `.gitignore` line for `name`. A project-relative path (`.env`, `logs/a.log`, a folder
+/// `build/`) becomes `/<path>`, with glob characters and trailing spaces escaped so git matches
+/// it literally. `*.<ext>` (letters, digits, `_` and `-` only) is kept as it is: every file
+/// with that extension, anywhere.
 pub(crate) fn gitignore_line(name: &str) -> Result<String, String> {
-    plain_name(name)?;
+    if let Some(ext) = name.strip_prefix("*.") {
+        if ext.is_empty() || !ext.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-') {
+            return Err(format!("\"{}\" is not a file extension", ext.escape_debug()));
+        }
+        return Ok(name.to_string());
+    }
+    let (rel, dir) = match name.strip_suffix('/') {
+        Some(rel) => (rel, true),
+        None => (name, false),
+    };
+    let bad = || format!("\"{}\" is not a path inside the project", name.escape_debug());
+    if rel.split('/').any(|part| plain_name(part).is_err() || part == "." || part == "..") {
+        return Err(bad());
+    }
     let mut line = String::from("/");
-    for c in name.chars() {
+    for c in rel.chars() {
         if matches!(c, '*' | '?' | '[') {
             line.push('\\');
         }
         line.push(c);
+    }
+    if dir {
+        line.push('/');
+        return Ok(line);
     }
     let kept = line.trim_end_matches(' ').len();
     let spaces = line.len() - kept;
@@ -415,7 +434,10 @@ mod tests {
         let root = path_of(&dir);
         for bad in ["", ".", "..", "a/b", "a\\b", "../x", "a\0b", "a\nb"] {
             assert!(list(&root, &[bad.into()]).is_err(), "{bad:?}");
-            assert!(gitignore_add(&root, bad).is_err(), "{bad:?}");
+            // A path inside the project is a fine .gitignore line, though not an extra name.
+            if bad != "a/b" {
+                assert!(gitignore_add(&root, bad).is_err(), "{bad:?}");
+            }
         }
         assert!(!dir.join(".gitignore").exists());
         fs::remove_dir_all(&dir).ok();
@@ -443,6 +465,13 @@ mod tests {
         assert_eq!(gitignore_line("#x.env").unwrap(), "/#x.env");
         assert_eq!(gitignore_line("a*[b]?.env").unwrap(), "/a\\*\\[b]\\?.env");
         assert_eq!(gitignore_line("x.env  ").unwrap(), "/x.env\\ \\ ");
+        assert_eq!(gitignore_line("backend/hs_err_pid1.log").unwrap(), "/backend/hs_err_pid1.log");
+        assert_eq!(gitignore_line("a [x]/b*.log").unwrap(), "/a \\[x]/b\\*.log");
+        assert_eq!(gitignore_line("build/out/").unwrap(), "/build/out/");
+        assert_eq!(gitignore_line("*.log").unwrap(), "*.log");
+        for bad in ["", "/", "/abs", "a//b", "a/../b", "../x", "./x", "a\\b", "a\nb", "*.", "*.a b", "*.l*g", "*./x"] {
+            assert!(gitignore_line(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

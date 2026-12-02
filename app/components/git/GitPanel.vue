@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import {
   Archive, ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert, CloudDownload, CloudUpload,
-  Bot, FolderGit2, FolderMinus, FolderOpen, GitBranch, GitCompareArrows, GitMerge, GitPullRequestArrow, Lock, LockOpen, Minus, MoreHorizontal, Plus, RefreshCw, SquareTerminal, Undo2, X,
+  Bot, Copy, EyeOff, FileText, FolderGit2, FolderMinus, FolderOpen, FolderSearch, GitBranch, GitCompareArrows, GitMerge, GitPullRequestArrow, Lock, LockOpen, Minus,
+  MoreHorizontal, Plus, RefreshCw, SquareTerminal, Trash2, Undo2, X,
 } from 'lucide-vue-next'
 import type { GitFile, VcsLock } from '~/types/ipc'
 import type { MenuItem } from '~/types/ui'
@@ -21,9 +22,11 @@ import { isMod, modLabel } from '~/composables/useShortcuts'
 import { shortAgo, useNow } from '~/utils/time'
 import { lockHolder, lockSummary, resultLines, vcsTerms } from '~/utils/vcs'
 import { rowWindow, scrollToRow, type RowRange } from '~/utils/rowWindow'
-import { isEnvPath } from '~/utils/envPath'
+import { isEnvPath, parseEnvPath } from '~/utils/envPath'
 import { worktreeName } from '~/utils/worktrees'
-import { baseName } from '~/utils/paths'
+import { baseName, sepOf, withTrailingSep } from '~/utils/paths'
+import { copyText } from '~/utils/clipboard'
+import { fileManager, useFileActions } from '~/composables/useFileActions'
 import { useLore } from '~/stores/lore'
 import { mergeTabFor, openMergeEditor } from '~/composables/mergeEditor'
 import { chatForConflicts, solveConflicts } from '~/composables/solveConflicts'
@@ -528,18 +531,96 @@ function conflictMenu(file: GitFile): MenuItem[] {
   ]
 }
 
-/** A file row's context menu: open, stage, and (Unity VCS) lock or release it. */
+/* ---------- a file row's other actions ---------- */
+
+const fileActions = useFileActions(path, () => {})
+
+/** The file is there to open, show or delete: deleted on neither side. */
+const onDisk = (f: GitFile) => f.index !== 'D' && f.worktree !== 'D'
+/** An extension `.gitignore` can take as `*.<ext>` (what the backend accepts). */
+function extOf(rel: string) {
+  const name = fileName(rel)
+  const dot = name.lastIndexOf('.')
+  const ext = dot > 0 ? name.slice(dot + 1) : ''
+  return /^[\p{L}\p{N}_-]+$/u.test(ext) ? ext : null
+}
+
+function openWorkingFile(rel: string) {
+  if (path.value) void useFiles().openFile(path.value, rel, true)
+}
+
+async function copyPath(text: string) {
+  if (!(await copyText(text))) ws.notify(t('files.menu.copyFailed'), text)
+}
+/** The full path, inside its environment for a remote project. */
+function fullPath(at: string, rel: string) {
+  const env = parseEnvPath(at)
+  if (env) return withTrailingSep(env.dir) + rel
+  return withTrailingSep(at) + (sepOf(at) === '\\' ? rel.replace(/\//g, '\\') : rel)
+}
+
+async function ignore(name: string) {
+  const at = path.value
+  if (!at) return
+  try {
+    await call('env_gitignore_add', { root: at, name })
+  } catch (e) {
+    ws.notify(t('git.panel.ignoreFailed'), reason(e))
+  }
+  await git.refresh(at)
+}
+
+/** Delete from the disk, through the trash where there is one (asks first, like the Files view). */
+function deleteFile(file: GitFile) {
+  const at = path.value
+  if (!at) return
+  const isDir = file.path.endsWith('/')
+  const rel = file.path.replace(/\/+$/, '')
+  void fileActions.askDelete({ name: fileName(rel), path: rel, isDir, ignored: false }, () => void git.refresh(at), () => {})
+}
+
+/** A file row's context menu: open, stage, discard, ignore, copy its path, delete, and (Unity VCS) lock or release it. */
 function fileMenu(file: GitFile, isStaged: boolean): MenuItem[] | null {
   if (file.conflicted && !isStaged && path.value && status.value?.vcs !== 'plastic') return conflictMenu(file)
-  if (!terms.value.locks) return null
+  const at = path.value
+  if (!at) return null
   const code = isStaged ? file.index : file.worktree
+  const isDir = file.path.endsWith('/')
+  const rel = file.path.replace(/\/+$/, '')
+  const there = onDisk(file)
+  const untracked = !isStaged && code === '?'
+  const items: MenuItem[] = [{ label: t('git.panel.openDiff'), icon: GitCompareArrows, onSelect: () => toggle(file, isStaged) }]
+  if (there && !isDir) items.push({ label: t('git.diff.openFile'), icon: FileText, onSelect: () => openWorkingFile(rel) })
+  items.push(isStaged
+    ? { label: t('git.unstage'), icon: Minus, divider: true, disabled: waiting.value, onSelect: () => unstage(file) }
+    : { label: t('git.stage'), icon: Plus, divider: true, disabled: waiting.value, onSelect: () => stage(file) })
+  if (!isStaged && !untracked && !file.conflicted) {
+    items.push({ label: t('git.panel.discardItem'), icon: Undo2, disabled: waiting.value, onSelect: () => { confirming.value = gitFileKey(file.path, false) } })
+  }
+  if (untracked && status.value?.vcs === 'git') {
+    items.push({ label: t('git.panel.ignore'), icon: EyeOff, hint: `/${file.path}`, hintMono: true, divider: true, disabled: !!git.busy, onSelect: () => void ignore(file.path) })
+    const ext = isDir ? null : extOf(rel)
+    if (ext) items.push({ label: t('git.panel.ignoreExt', { ext: `.${ext}` }), icon: EyeOff, disabled: !!git.busy, onSelect: () => void ignore(`*.${ext}`) })
+  }
+  const elsewhere: MenuItem[] = []
+  if (there && !isEnvPath(at)) {
+    elsewhere.push({ label: t(`files.showIn.${fileManager()}`), icon: FolderSearch, onSelect: () => void fileActions.showInFileManager(rel) })
+  }
+  elsewhere.push(
+    { label: t('files.menu.copyPath'), icon: Copy, onSelect: () => void copyPath(fullPath(at, rel)) },
+    { label: t('files.menu.copyRelative'), icon: Copy, onSelect: () => void copyPath(rel) },
+  )
+  elsewhere[0] = { ...elsewhere[0]!, divider: true }
+  items.push(...elsewhere)
+  if (terms.value.locks) items.push(...lockItems(file, code))
+  if (there) items.push({ label: t('common.actions.delete'), icon: Trash2, danger: true, divider: true, disabled: !!git.busy, onSelect: () => deleteFile(file) })
+  return items
+}
+
+/** Unity VCS: lock the file, or release it. */
+function lockItems(file: GitFile, code: string | null | undefined): MenuItem[] {
+  const items: MenuItem[] = []
   const lock = lockOf(file.path)
-  const items: MenuItem[] = [
-    { label: t('git.panel.openDiff'), onSelect: () => toggle(file, isStaged) },
-    isStaged
-      ? { label: t('git.unstage'), icon: Minus, disabled: waiting.value, onSelect: () => unstage(file) }
-      : { label: t('git.stage'), icon: Plus, disabled: waiting.value, onSelect: () => stage(file) },
-  ]
   if (lock?.mine) {
     items.push({ label: t('git.panel.releaseLock'), icon: LockOpen, hint: t('git.panel.releaseLockHint'), divider: true, disabled: !!git.busy, onSelect: () => unlockFile(file.path) })
   } else if (lock) {
