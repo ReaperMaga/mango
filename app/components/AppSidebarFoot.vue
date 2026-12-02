@@ -179,10 +179,13 @@ async function logout() {
   logoutError.value = ''
   const id = logoutAgent.value
   try {
-    await releaseAgents(p => p.agent === id)
-    await call('agent_logout', { agent: id })
+    // A provider's key: through its store, which ends the processes of every window that used it.
+    if (isProvider(id)) await providers.clearKey(id)
+    else {
+      await releaseAgents(p => p.agent === id)
+      await call('agent_logout', { agent: id })
+    }
     logoutOpen.value = false
-    if (isProvider(id)) await providers.load(true)
     refreshAuth()
   } catch (err) {
     const why = err instanceof Error ? err.message : String(err)

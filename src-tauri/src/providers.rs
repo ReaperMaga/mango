@@ -237,6 +237,7 @@ pub const CLEARED: &[&str] = &[
     "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
     "CLAUDE_CODE_MAX_CONTEXT_TOKENS",
     "API_TIMEOUT_MS",
+    "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB",
 ];
 
 /// What a provider run changes in Claude Code's environment: `remove` first, then `set`, last of all.
@@ -244,6 +245,18 @@ pub const CLEARED: &[&str] = &[
 pub struct RunEnv {
     pub remove: &'static [&'static str],
     pub set: Vec<(String, String)>,
+    /// `--settings` for Claude Code: every variable of `set` but the key, as settings `env`. A settings file's
+    /// `env` (the user's, or a project's `.claude/settings.json`) replaces the process environment, so without
+    /// this one, which ranks above them, a base URL there would get the provider's key. No secret: it is argv.
+    pub settings: String,
+}
+
+/// Whether the tools, hooks and MCP servers a run starts lose the key from their environment
+/// (`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`), so `env` in a command can't put it into the chat. Every mode but
+/// Full auto: there Claude Code would ask before each command (the scrub turns auto-approval off), so the run
+/// keeps the vendors' own setup, the key in the environment. `args` are the run's, as the frontend built them.
+pub fn scrubs(args: &[String]) -> bool {
+    !args.windows(2).any(|w| w[0] == "--permission-mode" && w[1] == "bypassPermissions")
 }
 
 impl RunEnv {
@@ -281,7 +294,13 @@ pub fn run_env(id: &str, custom: Option<&CustomProvider>, key: &str) -> Result<R
     }
     // No telemetry to Anthropic from a run that is not Anthropic's.
     put("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1");
-    Ok(RunEnv { remove: CLEARED, set })
+    let env: serde_json::Map<String, serde_json::Value> = set
+        .iter()
+        .filter(|(k, _)| k != AUTH_TOKEN && k != API_KEY)
+        .map(|(k, v)| (k.clone(), serde_json::Value::String(v.clone())))
+        .collect();
+    let settings = serde_json::json!({ "env": env }).to_string();
+    Ok(RunEnv { remove: CLEARED, set, settings })
 }
 
 fn not_set_up() -> String {
@@ -317,8 +336,7 @@ pub fn auth_status(app: &AppHandle, id: &str) -> Result<crate::auth::AuthStatus,
     known(id)?;
     let custom = if id == "custom" { load(app).ok().flatten() } else { None };
     let configured = id != "custom" || custom.is_some();
-    let name = display_name(id, custom.as_ref());
-    let key_set = key_get(&service(app), id, &name)?.is_some();
+    let key_set = read_file(app)?.keys.iter().any(|k| k == id);
     let billing = preset(id).map(|p| p.billing).unwrap_or(Billing::Tokens);
     Ok(crate::auth::AuthStatus {
         agent: id.to_string(),
@@ -339,7 +357,8 @@ pub fn auth_status(app: &AppHandle, id: &str) -> Result<crate::auth::AuthStatus,
 pub fn forget_key(app: &AppHandle, id: &str) -> Result<(), String> {
     known(id)?;
     let custom = if id == "custom" { load(app).ok().flatten() } else { None };
-    key_delete(&service(app), id, &display_name(id, custom.as_ref()))
+    key_delete(&service(app), id, &display_name(id, custom.as_ref()))?;
+    mark_key(app, id, false)
 }
 
 /* ---------- the keychain ---------- */
@@ -358,7 +377,7 @@ fn keychain_error(what: &str, e: keyring::Error) -> String {
     use keyring::Error as E;
     let why = match e {
         E::NoDefaultStore => {
-            "this computer has no keychain Mango can use (on Linux, a Secret Service such as GNOME Keyring or KWallet must be running)".to_string()
+            "this computer has no keychain Mango can use (on Linux, a Secret Service such as GNOME Keyring or KWallet must be running; start it, then restart Mango)".to_string()
         }
         E::NoStorageAccess(_) => "the keychain is locked or refused access".to_string(),
         E::PlatformFailure(err) => format!("the keychain failed ({err})"),
@@ -415,10 +434,15 @@ fn clean_key(key: &str) -> Result<&str, String> {
 
 /* ---------- the custom provider's config ---------- */
 
+/// `providers.json`. `keys` names the providers with a key in the keychain, so listing them never reads a
+/// secret (a keychain may ask the user for each read: macOS after an update, a locked Secret Service).
+/// Only a run and the balance read the key itself.
 #[derive(Default, Serialize, Deserialize)]
 struct ProvidersFile {
     #[serde(default)]
     custom: Option<CustomProvider>,
+    #[serde(default)]
+    keys: Vec<String>,
 }
 
 fn file(app: &AppHandle) -> Result<PathBuf, String> {
@@ -428,30 +452,57 @@ fn file(app: &AppHandle) -> Result<PathBuf, String> {
         .map_err(|e| format!("Could not locate the app data folder: {e}"))
 }
 
-/// The saved custom provider; `None` when there is none, or the file no longer reads as one (hand-edited,
-/// from a newer build): then it is simply not set up.
-fn load(app: &AppHandle) -> Result<Option<CustomProvider>, String> {
+/// What `providers.json` holds; empty when there is none. A custom provider that no longer reads as one
+/// (hand-edited, from a newer build) is simply not set up, and unknown ids are dropped.
+fn read_file(app: &AppHandle) -> Result<ProvidersFile, String> {
     let file = file(app)?;
     match fs::read_to_string(&file) {
-        Ok(text) => Ok(serde_json::from_str::<ProvidersFile>(&text)
-            .ok()
-            .and_then(|f| f.custom)
-            .and_then(|c| clean_custom(c).ok())),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Ok(text) => {
+            let mut f = serde_json::from_str::<ProvidersFile>(&text).unwrap_or_default();
+            f.custom = f.custom.and_then(|c| clean_custom(c).ok());
+            f.keys.retain(|k| is_provider(k));
+            f.keys.sort();
+            f.keys.dedup();
+            Ok(f)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(ProvidersFile::default()),
         Err(e) => Err(format!("Could not read {}: {e}", file.display())),
     }
 }
 
-fn save(app: &AppHandle, custom: &CustomProvider) -> Result<(), String> {
+/// The saved custom provider; `None` when there is none.
+fn load(app: &AppHandle) -> Result<Option<CustomProvider>, String> {
+    Ok(read_file(app)?.custom)
+}
+
+fn write_file(app: &AppHandle, f: &ProvidersFile) -> Result<(), String> {
     let file = file(app)?;
     if let Some(dir) = file.parent() {
         fs::create_dir_all(dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
     }
-    let json = serde_json::to_string_pretty(&ProvidersFile { custom: Some(custom.clone()) }).map_err(|e| e.to_string())?;
+    let json = serde_json::to_string_pretty(f).map_err(|e| e.to_string())?;
     let tmp = file.with_extension("json.tmp");
     crate::mcp::write_private(&tmp, json.as_bytes())
         .and_then(|_| fs::rename(&tmp, &file))
         .map_err(|e| format!("Could not save {}: {e}", file.display()))
+}
+
+/// Changes `providers.json` under the lock.
+fn update_file(app: &AppHandle, change: impl FnOnce(&mut ProvidersFile)) -> Result<(), String> {
+    let state = app.state::<ProvidersState>();
+    let _guard = state.lock.lock().unwrap_or_else(|e| e.into_inner());
+    let mut f = read_file(app)?;
+    change(&mut f);
+    write_file(app, &f)
+}
+
+fn mark_key(app: &AppHandle, id: &str, saved: bool) -> Result<(), String> {
+    update_file(app, |f| {
+        f.keys.retain(|k| k != id);
+        if saved {
+            f.keys.push(id.to_string());
+        }
+    })
 }
 
 fn model_chars(s: &str) -> bool {
@@ -628,13 +679,13 @@ where
 #[tauri::command]
 pub async fn providers_list(app: AppHandle) -> Result<Vec<ProviderInfo>, String> {
     blocking(move || {
-        let service = service(&app);
-        let custom = load(&app)?;
+        let file = read_file(&app)?;
+        let custom = file.custom;
         IDS.iter()
             .map(|&id| {
                 let mine = if id == "custom" { custom.clone() } else { None };
                 let name = display_name(id, mine.as_ref());
-                let key_set = key_get(&service, id, &name)?.is_some();
+                let key_set = file.keys.iter().any(|k| k == id);
                 Ok(match preset(id) {
                     Some(p) => ProviderInfo {
                         id: id.into(),
@@ -670,7 +721,8 @@ pub async fn provider_key_save(app: AppHandle, provider: String, key: String) ->
     blocking(move || {
         let key = clean_key(&key)?;
         let custom = if provider == "custom" { load(&app).ok().flatten() } else { None };
-        key_set(&service(&app), &provider, &display_name(&provider, custom.as_ref()), key)
+        key_set(&service(&app), &provider, &display_name(&provider, custom.as_ref()), key)?;
+        mark_key(&app, &provider, true)
     })
     .await
 }
@@ -687,9 +739,8 @@ pub async fn provider_key_clear(app: AppHandle, provider: String) -> Result<(), 
 pub async fn provider_custom_save(app: AppHandle, custom: CustomProvider) -> Result<CustomProvider, String> {
     blocking(move || {
         let custom = clean_custom(custom)?;
-        let state = app.state::<ProvidersState>();
-        let _guard = state.lock.lock().unwrap_or_else(|e| e.into_inner());
-        save(&app, &custom)?;
+        let saved = custom.clone();
+        update_file(&app, move |f| f.custom = Some(saved))?;
         Ok(custom)
     })
     .await
@@ -702,7 +753,14 @@ pub async fn provider_balance(app: AppHandle, provider: String) -> Result<Option
     if provider != "deepseek" {
         return Ok(None);
     }
-    let key = blocking(move || key_get(&service(&app), "deepseek", "DeepSeek")).await?;
+    // No marker: no key, and the keychain is not asked.
+    let key = blocking(move || {
+        if !read_file(&app)?.keys.iter().any(|k| k == "deepseek") {
+            return Ok(None);
+        }
+        key_get(&service(&app), "deepseek", "DeepSeek")
+    })
+    .await?;
     match key {
         Some(key) => deepseek_balance(key).await.map(Some),
         None => Ok(None),
@@ -750,6 +808,46 @@ mod tests {
         assert_eq!(env.get("ANTHROPIC_BASE_URL"), Some("https://api.kimi.com/coding/"));
         assert_eq!(env.get("ANTHROPIC_DEFAULT_FABLE_MODEL"), Some("k3.1-pro"));
         assert_eq!(env.get("CLAUDE_CODE_MAX_CONTEXT_TOKENS"), Some("262144"));
+    }
+
+    #[test]
+    fn settings_carry_everything_but_the_key() {
+        for (id, key) in [("deepseek", "sk-secret-1"), ("kimi", "sk-secret-2")] {
+            let env = run_env(id, None, key).unwrap();
+            assert!(!env.settings.contains(key), "{id}: the key must stay out of argv");
+            let json: serde_json::Value = serde_json::from_str(&env.settings).unwrap();
+            let vars = json["env"].as_object().unwrap();
+            assert!(!vars.contains_key("ANTHROPIC_AUTH_TOKEN") && !vars.contains_key("ANTHROPIC_API_KEY"));
+            for (k, v) in &env.set {
+                if k != "ANTHROPIC_AUTH_TOKEN" && k != "ANTHROPIC_API_KEY" {
+                    assert_eq!(vars[k].as_str(), Some(v.as_str()), "{id}: {k}");
+                }
+            }
+        }
+        let custom = custom("");
+        let env = run_env("custom", Some(&custom), "sk-secret-3").unwrap();
+        assert!(!env.settings.contains("sk-secret-3"));
+        assert!(env.settings.contains(&custom.base_url));
+    }
+
+    #[test]
+    fn scrubs_unless_full_auto() {
+        let args = |mode: &str| ["-p", "--permission-mode", mode, "--model", "x"].map(String::from).to_vec();
+        assert!(scrubs(&args("default")));
+        assert!(scrubs(&args("acceptEdits")));
+        assert!(scrubs(&args("plan")));
+        assert!(!scrubs(&args("bypassPermissions")));
+        assert!(scrubs(&[]));
+        assert!(CLEARED.contains(&"CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"));
+    }
+
+    #[test]
+    fn key_markers_read_from_the_file() {
+        let f: ProvidersFile = serde_json::from_str(r#"{"keys":["deepseek","nope"]}"#).unwrap();
+        assert_eq!(f.keys, vec!["deepseek", "nope"]);
+        // An older file has no markers: no key is taken as saved.
+        let f: ProvidersFile = serde_json::from_str(r#"{"custom":null}"#).unwrap();
+        assert!(f.keys.is_empty());
     }
 
     #[test]

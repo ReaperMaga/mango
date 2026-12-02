@@ -73,7 +73,8 @@ const HINTS: Record<string, string> = {
 
 /** A model in the interface language: Mango's own words ("Default", the built-in hints); the CLI's stay as they are. */
 function shown(agent: AgentId, m: AgentModel, builtIn: boolean): AgentModel {
-  if (m.id !== 'default') return builtIn && HINTS[m.id] ? { ...m, hint: t(`chat.models.${HINTS[m.id]}`) } : m
+  // The custom provider's ids are the user's: a preset's words about the same id may not hold for that endpoint.
+  if (m.id !== 'default') return builtIn && agent !== 'custom' && HINTS[m.id] ? { ...m, hint: t(`chat.models.${HINTS[m.id]}`) } : m
   // The custom provider before it is set up: the backend runs the first model the user gives it.
   if (agent === 'custom') return { ...m, label: t('chat.models.default'), hint: t('chat.models.customFirst') }
   const name = AGENTS[agent].name

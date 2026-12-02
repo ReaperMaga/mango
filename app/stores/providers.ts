@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { reactive } from 'vue'
 import { AGENTS, setCustomProvider, type AgentId, type ProviderId } from '~/types/chat'
 import type { CustomProvider, ProviderBalance, ProviderInfo } from '~/types/ipc'
-import { call } from '~/composables/useBackend'
+import { call, onWindows, postWindows } from '~/composables/useBackend'
 import { releaseAgents } from '~/agents'
 import { isEnvPath } from '~/utils/envPath'
 import { offeredAgents, providerReady } from '~/utils/providers'
@@ -17,6 +17,14 @@ import { offeredAgents, providerReady } from '~/utils/providers'
 // The custom provider's name and models follow what the user set up: reactive, so every view that reads
 // the registry (`AGENTS.custom`) follows too.
 AGENTS.custom = reactive(AGENTS.custom)
+
+/**
+ * Other windows keep processes of their own: a key or endpoint changed here must end theirs too, or a removed key
+ * would go on being used there (and their lists would go stale).
+ */
+const WINDOW_INST = Math.random().toString(36).slice(2)
+interface Changed { t: 'providers'; inst: string; id: ProviderId }
+let listening = false
 
 export const useProviders = defineStore('providers', {
   state: () => ({
@@ -42,6 +50,7 @@ export const useProviders = defineStore('providers', {
 
   actions: {
     async load(force = false) {
+      this._listen()
       if (this.loaded && !force) return
       try {
         this.list = await call('providers_list')
@@ -60,6 +69,7 @@ export const useProviders = defineStore('providers', {
     async saveKey(provider: ProviderId, key: string) {
       await call('provider_key_save', { provider, key })
       await releaseAgents(p => p.agent === provider)
+      this._announce(provider)
       await this.load(true)
     },
 
@@ -67,6 +77,7 @@ export const useProviders = defineStore('providers', {
     async clearKey(provider: ProviderId) {
       await releaseAgents(p => p.agent === provider)
       await call('provider_key_clear', { provider })
+      this._announce(provider)
       await this.load(true)
     },
 
@@ -74,8 +85,25 @@ export const useProviders = defineStore('providers', {
     async saveCustom(custom: CustomProvider): Promise<CustomProvider> {
       const saved = await call('provider_custom_save', { custom })
       await releaseAgents(p => p.agent === 'custom')
+      this._announce('custom')
       await this.load(true)
       return saved
+    },
+
+    /** A change to `id` made here: other windows end their processes for it and read the list again. */
+    _announce(id: ProviderId) {
+      void postWindows({ t: 'providers', inst: WINDOW_INST, id } satisfies Changed).catch(() => {})
+    },
+
+    _listen() {
+      if (listening) return
+      listening = true
+      void onWindows((m) => {
+        const msg = m as Partial<Changed> | null
+        if (msg?.t !== 'providers' || msg.inst === WINDOW_INST || typeof msg.id !== 'string') return
+        const id = msg.id
+        void releaseAgents(p => p.agent === id).finally(() => this.load(true))
+      })
     },
 
     /** The provider's prepaid balance (DeepSeek), null when it has none to tell or no key is saved. */

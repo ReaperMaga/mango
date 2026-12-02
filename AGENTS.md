@@ -197,7 +197,11 @@ mobile/              the iOS app (Expo SDK 58, React Native, expo-router): its o
   saved in the OS keychain (service = the app's identifier, so the dev build keeps its own) and goes nowhere else: not to a file,
   a log, an error message, a command line or back to the webview, which sends it once on save. `agent_spawn` reads it for a
   provider id and sets the provider's variables last, after removing inherited Anthropic settings (`CLEARED`), so neither the
-  frontend's `env` nor the user's shell can redirect the key. Endpoints and env live only in `providers.rs`'s presets (the
+  frontend's `env` nor the user's shell can redirect the key; the same variables minus the key also go in as `--settings`, because
+  a settings file's `env` (the user's, a project's `.claude/settings.json`) replaces the process environment and would otherwise
+  send the key to its base URL. Tools, hooks and MCP servers get the key scrubbed from their environment
+  (`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`) in every mode but Full auto, where the scrub would make Claude Code ask before each command.
+  Which providers have a key is a marker in `providers.json`: only a run and the balance read the keychain itself. Endpoints and env live only in `providers.rs`'s presets (the
   frontend names an id; vendor values checked against their own docs, keep the date in the comment). Providers run only locally:
   a remote run's environment travels on the ssh command line. A provider is Claude Code (`cliOf`): use `cliOf(agent)` wherever
   the code means the CLI, `isProvider` where Claude's own account is meant (usage, sign-in, cost: Claude Code's cost for another

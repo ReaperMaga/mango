@@ -226,6 +226,11 @@ pub async fn agent_spawn(
         return Ok(id);
     }
 
+    // A provider's endpoint and models also go in as `--settings`, above any settings file's `env` (`RunEnv::settings`).
+    let args = match &provider {
+        Some(run) => [args, vec!["--settings".to_string(), run.settings.clone()]].concat(),
+        None => args,
+    };
     let mut cmd = local_command(name, &args, &cwd, env, provider)?;
     cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(unix)]
@@ -301,6 +306,9 @@ fn local_command(
     if let Some(provider) = provider {
         for name in provider.remove {
             cmd.env_remove(name);
+        }
+        if crate::providers::scrubs(args) {
+            cmd.env("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "1");
         }
         cmd.envs(provider.set);
     }
