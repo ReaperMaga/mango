@@ -1,0 +1,932 @@
+//! Anthropic-compatible providers (DeepSeek, the coding plans of Z.ai, Kimi and MiniMax, and a custom
+//! endpoint): each is the Claude Code CLI started with the provider's endpoint, models and API key in its
+//! environment, shown in the app as an agent of its own beside Claude Code on the user's own sign-in.
+//!
+//! This module is the only place that knows the endpoints and the environment ([`PRESETS`]); the frontend
+//! only names an id. The API key lives in the OS keychain (Windows Credential Manager, macOS Keychain,
+//! Secret Service) under the app's identifier, so the dev build keeps keys of its own. It goes nowhere
+//! but the keychain and the environment of the Claude Code process a run starts: never into a file, a log,
+//! an error message or a command line. That is also why providers run only on this computer (a remote
+//! run's environment travels on the ssh command line).
+//!
+//! The custom provider's endpoint and models (no secrets) are kept in `providers.json` in the app data folder.
+
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager};
+
+const FILE: &str = "providers.json";
+const MODELS_MAX: usize = 12;
+const MODEL_MAX: usize = 128;
+const NAME_MAX: usize = 40;
+const URL_MAX: usize = 2048;
+const KEY_MAX: usize = 1024;
+
+/// Every provider id, in the order the app shows them.
+pub const IDS: [&str; 5] = ["deepseek", "zai", "kimi", "minimax", "custom"];
+
+pub fn is_provider(id: &str) -> bool {
+    IDS.contains(&id)
+}
+
+#[derive(Default)]
+pub struct ProvidersState {
+    lock: Mutex<()>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Billing {
+    /// Per token, from a prepaid balance or an account.
+    Tokens,
+    /// A monthly coding plan.
+    Plan,
+}
+
+impl Billing {
+    fn id(self) -> &'static str {
+        match self {
+            Billing::Tokens => "tokens",
+            Billing::Plan => "plan",
+        }
+    }
+}
+
+/// Where Claude Code sends the key: `ANTHROPIC_AUTH_TOKEN` is a bearer token, `ANTHROPIC_API_KEY` the x-api-key header.
+const AUTH_TOKEN: &str = "ANTHROPIC_AUTH_TOKEN";
+const API_KEY: &str = "ANTHROPIC_API_KEY";
+
+struct Preset {
+    id: &'static str,
+    name: &'static str,
+    billing: Billing,
+    base_url: &'static str,
+    auth_var: &'static str,
+    env: &'static [(&'static str, &'static str)],
+    key_url: &'static str,
+    manage_url: &'static str,
+}
+
+/// The fixed providers, from each vendor's own Claude Code instructions (checked 2026-12-02).
+const PRESETS: [Preset; 4] = [
+    Preset {
+        id: "deepseek",
+        name: "DeepSeek",
+        billing: Billing::Tokens,
+        base_url: "https://api.deepseek.com/anthropic",
+        auth_var: AUTH_TOKEN,
+        env: &[
+            ("ANTHROPIC_MODEL", "deepseek-flash[1m]"),
+            ("ANTHROPIC_DEFAULT_OPUS_MODEL", "deepseek-v4-pro[1m]"),
+            ("ANTHROPIC_DEFAULT_SONNET_MODEL", "deepseek-flash[1m]"),
+            ("ANTHROPIC_DEFAULT_HAIKU_MODEL", "deepseek-flash"),
+            ("CLAUDE_CODE_SUBAGENT_MODEL", "deepseek-flash"),
+            ("CLAUDE_CODE_EFFORT_LEVEL", "max"),
+            ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "786432"),
+        ],
+        key_url: "https://platform.deepseek.com/api_keys",
+        manage_url: "https://platform.deepseek.com/top_up",
+    },
+    Preset {
+        id: "zai",
+        name: "Z.ai GLM Coding Plan",
+        billing: Billing::Plan,
+        base_url: "https://api.z.ai/api/anthropic",
+        auth_var: AUTH_TOKEN,
+        env: &[
+            ("ANTHROPIC_MODEL", "glm-5.4[1m]"),
+            ("ANTHROPIC_DEFAULT_OPUS_MODEL", "glm-5.4[1m]"),
+            ("ANTHROPIC_DEFAULT_SONNET_MODEL", "glm-5.4[1m]"),
+            ("ANTHROPIC_DEFAULT_HAIKU_MODEL", "glm-5.3-flash[1m]"),
+            ("CLAUDE_CODE_SUBAGENT_MODEL", "glm-5.3-flash[1m]"),
+            ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "1000000"),
+            ("CLAUDE_CODE_MAX_CONTEXT_TOKENS", "1000000"),
+            ("API_TIMEOUT_MS", "3000000"),
+        ],
+        key_url: "https://z.ai/manage-apikey/apikey-list",
+        manage_url: "https://z.ai/manage-apikey/subscription",
+    },
+    Preset {
+        id: "kimi",
+        name: "Kimi Code",
+        billing: Billing::Plan,
+        base_url: "https://api.kimi.com/coding/",
+        auth_var: API_KEY,
+        env: &[
+            ("ANTHROPIC_MODEL", "k3.1-pro"),
+            ("ANTHROPIC_DEFAULT_FABLE_MODEL", "k3.1-pro"),
+            ("ANTHROPIC_DEFAULT_OPUS_MODEL", "k3.1-pro"),
+            ("ANTHROPIC_DEFAULT_SONNET_MODEL", "k3.1-pro"),
+            ("ANTHROPIC_DEFAULT_HAIKU_MODEL", "k3.1-pro"),
+            ("CLAUDE_CODE_SUBAGENT_MODEL", "k3.1-pro"),
+            ("CLAUDE_CODE_EFFORT_LEVEL", "high"),
+            ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "262144"),
+            ("CLAUDE_CODE_MAX_CONTEXT_TOKENS", "262144"),
+        ],
+        key_url: "https://www.kimi.com/code/console",
+        manage_url: "https://www.kimi.com/membership/subscription",
+    },
+    Preset {
+        id: "minimax",
+        name: "MiniMax M Plan",
+        billing: Billing::Plan,
+        base_url: "https://api.minimax.io/anthropic",
+        auth_var: AUTH_TOKEN,
+        env: &[
+            ("ANTHROPIC_MODEL", "MiniMax-M3.1-Flash[1m]"),
+            ("ANTHROPIC_DEFAULT_OPUS_MODEL", "MiniMax-M3.1-Flash[1m]"),
+            ("ANTHROPIC_DEFAULT_SONNET_MODEL", "MiniMax-M3.1-Flash[1m]"),
+            ("ANTHROPIC_DEFAULT_HAIKU_MODEL", "MiniMax-M3.1-Flash[1m]"),
+            ("CLAUDE_CODE_SUBAGENT_MODEL", "MiniMax-M3.1-Flash[1m]"),
+            ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "524288"),
+            ("CLAUDE_CODE_EFFORT_LEVEL", "max"),
+        ],
+        key_url: "https://platform.minimax.io/console/plan",
+        manage_url: "https://platform.minimax.io/console/plan",
+    },
+];
+
+fn preset(id: &str) -> Option<&'static Preset> {
+    PRESETS.iter().find(|p| p.id == id)
+}
+
+/// Refuses anything that is not a provider id.
+fn known(id: &str) -> Result<(), String> {
+    if is_provider(id) {
+        Ok(())
+    } else {
+        Err(format!("Unknown provider \"{id}\""))
+    }
+}
+
+/// The custom Anthropic-compatible endpoint, as the user set it up. No secrets.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomProvider {
+    #[serde(default)]
+    pub name: String,
+    pub base_url: String,
+    pub models: Vec<String>,
+    #[serde(default)]
+    pub fast_model: String,
+    #[serde(default)]
+    pub api_key_header: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderInfo {
+    pub id: String,
+    pub name: String,
+    pub billing: &'static str,
+    pub base_url: String,
+    pub key_set: bool,
+    pub key_url: String,
+    pub manage_url: String,
+    pub custom: Option<CustomProvider>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BalanceLine {
+    pub currency: String,
+    pub total: String,
+    pub granted: String,
+    pub topped_up: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderBalance {
+    pub available: bool,
+    pub balances: Vec<BalanceLine>,
+}
+
+/// The provider's name as the user sees it (the custom one's own, when it has one).
+fn display_name(id: &str, custom: Option<&CustomProvider>) -> String {
+    match preset(id) {
+        Some(p) => p.name.to_string(),
+        None => custom.map(|c| c.name.trim()).filter(|n| !n.is_empty()).unwrap_or("Custom").to_string(),
+    }
+}
+
+/* ---------- the run's environment ---------- */
+
+/// Inherited variables a provider run must not see: an exported Anthropic setting could otherwise send the
+/// run (and its key) somewhere else, or pick models the provider does not have. Removed before anything is set.
+pub const CLEARED: &[&str] = &[
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_BASE_URL",
+    "ANTHROPIC_MODEL",
+    "ANTHROPIC_SMALL_FAST_MODEL",
+    "ANTHROPIC_DEFAULT_FABLE_MODEL",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+    "ANTHROPIC_CUSTOM_HEADERS",
+    "ANTHROPIC_BETAS",
+    "CLAUDE_CODE_SUBAGENT_MODEL",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDE_CODE_USE_FOUNDRY",
+    "CLAUDE_CODE_EFFORT_LEVEL",
+    "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
+    "CLAUDE_CODE_MAX_CONTEXT_TOKENS",
+    "API_TIMEOUT_MS",
+];
+
+/// What a provider run changes in Claude Code's environment: `remove` first, then `set`, last of all.
+/// No `Debug`: `set` holds the key.
+pub struct RunEnv {
+    pub remove: &'static [&'static str],
+    pub set: Vec<(String, String)>,
+}
+
+impl RunEnv {
+    #[cfg(test)]
+    fn get(&self, name: &str) -> Option<&str> {
+        self.set.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+    }
+}
+
+/// The environment of a run of `id` with `key`. `custom` is the saved custom provider (needed for `custom` only).
+pub fn run_env(id: &str, custom: Option<&CustomProvider>, key: &str) -> Result<RunEnv, String> {
+    known(id)?;
+    let mut set: Vec<(String, String)> = Vec::new();
+    let mut put = |k: &str, v: &str| set.push((k.to_string(), v.to_string()));
+    match preset(id) {
+        Some(p) => {
+            put("ANTHROPIC_BASE_URL", p.base_url);
+            put(p.auth_var, key);
+            for (k, v) in p.env {
+                put(k, v);
+            }
+        }
+        None => {
+            let c = custom.ok_or_else(not_set_up)?;
+            let first = c.models.first().map(String::as_str).ok_or_else(not_set_up)?;
+            let fast = if c.fast_model.is_empty() { first } else { c.fast_model.as_str() };
+            put("ANTHROPIC_BASE_URL", &c.base_url);
+            put(if c.api_key_header { API_KEY } else { AUTH_TOKEN }, key);
+            put("ANTHROPIC_MODEL", first);
+            put("ANTHROPIC_DEFAULT_OPUS_MODEL", first);
+            put("ANTHROPIC_DEFAULT_SONNET_MODEL", first);
+            put("ANTHROPIC_DEFAULT_HAIKU_MODEL", fast);
+            put("CLAUDE_CODE_SUBAGENT_MODEL", fast);
+        }
+    }
+    // No telemetry to Anthropic from a run that is not Anthropic's.
+    put("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1");
+    Ok(RunEnv { remove: CLEARED, set })
+}
+
+fn not_set_up() -> String {
+    "Set up the custom provider's endpoint and models in Settings > Agents first.".into()
+}
+
+/// Everything a local run of provider `id` needs, read now (blocking: the keychain and the custom config).
+pub fn prepare_run(app: &AppHandle, id: &str) -> Result<RunEnv, String> {
+    known(id)?;
+    let custom = if id == "custom" {
+        Some(load(app)?.ok_or_else(not_set_up)?)
+    } else {
+        None
+    };
+    let name = display_name(id, custom.as_ref());
+    let key = key_get(&service(app), id, &name)?
+        .ok_or_else(|| format!("Add your {name} API key in Settings > Agents first."))?;
+    if clean_key(&key).is_err() {
+        return Err(format!("The saved {name} API key can't be used. Save it again in Settings > Agents."));
+    }
+    run_env(id, custom.as_ref(), &key)
+}
+
+/// Why a provider can't run in a remote environment: its key would travel on the ssh command line.
+pub fn remote_refusal(app: &AppHandle, id: &str) -> String {
+    let custom = if id == "custom" { load(app).ok().flatten() } else { None };
+    let name = display_name(id, custom.as_ref());
+    format!("{name} runs only in projects on this computer: its key stays here.")
+}
+
+/// What `agent_auth_status` says for a provider: a saved key (and, for custom, its endpoint) counts as signed in.
+pub fn auth_status(app: &AppHandle, id: &str) -> Result<crate::auth::AuthStatus, String> {
+    known(id)?;
+    let custom = if id == "custom" { load(app).ok().flatten() } else { None };
+    let configured = id != "custom" || custom.is_some();
+    let name = display_name(id, custom.as_ref());
+    let key_set = key_get(&service(app), id, &name)?.is_some();
+    let billing = preset(id).map(|p| p.billing).unwrap_or(Billing::Tokens);
+    Ok(crate::auth::AuthStatus {
+        agent: id.to_string(),
+        installed: crate::bin::find("claude").is_some(),
+        logged_in: configured && key_set,
+        account: None,
+        plan: Some(match billing {
+            Billing::Tokens => "Pay as you go".into(),
+            Billing::Plan => "Coding plan".into(),
+        }),
+        organization: None,
+        method: Some("API key".into()),
+        detail: None,
+    })
+}
+
+/// Signing out of a provider: its key leaves the keychain.
+pub fn forget_key(app: &AppHandle, id: &str) -> Result<(), String> {
+    known(id)?;
+    let custom = if id == "custom" { load(app).ok().flatten() } else { None };
+    key_delete(&service(app), id, &display_name(id, custom.as_ref()))
+}
+
+/* ---------- the keychain ---------- */
+
+/// The keychain service: the app's identifier, so the dev build keeps its own keys.
+fn service(app: &AppHandle) -> String {
+    app.config().identifier.clone()
+}
+
+fn user(id: &str) -> String {
+    format!("provider:{id}")
+}
+
+/// A keychain error a person can act on. Never the secret: variants that carry its bytes are not shown.
+fn keychain_error(what: &str, e: keyring::Error) -> String {
+    use keyring::Error as E;
+    let why = match e {
+        E::NoDefaultStore => {
+            "this computer has no keychain Mango can use (on Linux, a Secret Service such as GNOME Keyring or KWallet must be running)".to_string()
+        }
+        E::NoStorageAccess(_) => "the keychain is locked or refused access".to_string(),
+        E::PlatformFailure(err) => format!("the keychain failed ({err})"),
+        E::TooLong(..) => "the key is too long for the keychain".to_string(),
+        E::BadEncoding(_) | E::BadDataFormat(..) => "the saved key is not readable text".to_string(),
+        E::Ambiguous(_) => "the keychain holds more than one entry for it".to_string(),
+        _ => "the keychain refused it".to_string(),
+    };
+    format!("Could not {what}: {why}.")
+}
+
+fn entry(service: &str, id: &str, name: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new(service, &user(id)).map_err(|e| keychain_error(&format!("open the keychain for the {name} key"), e))
+}
+
+/// The saved key, `None` when there is none. Blocking.
+fn key_get(service: &str, id: &str, name: &str) -> Result<Option<String>, String> {
+    match entry(service, id, name)?.get_password() {
+        Ok(key) => Ok(Some(key)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(e) => Err(keychain_error(&format!("read the {name} key from the keychain"), e)),
+    }
+}
+
+fn key_set(service: &str, id: &str, name: &str, key: &str) -> Result<(), String> {
+    entry(service, id, name)?
+        .set_password(key)
+        .map_err(|e| keychain_error(&format!("save the {name} key in the keychain"), e))
+}
+
+/// Takes the key out; no key is fine too.
+fn key_delete(service: &str, id: &str, name: &str) -> Result<(), String> {
+    match entry(service, id, name)?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(keychain_error(&format!("remove the {name} key from the keychain"), e)),
+    }
+}
+
+/// A key as it may be saved: trimmed, 1..=1024 printable ASCII characters without spaces.
+/// The message never repeats the key.
+fn clean_key(key: &str) -> Result<&str, String> {
+    let key = key.trim();
+    if key.is_empty() {
+        return Err("Paste the API key first.".into());
+    }
+    if key.len() > KEY_MAX {
+        return Err(format!("That API key is longer than {KEY_MAX} characters; check what was pasted."));
+    }
+    if !key.chars().all(|c| ('!'..='~').contains(&c)) {
+        return Err("An API key has no spaces, line breaks or non-ASCII characters; check what was pasted.".into());
+    }
+    Ok(key)
+}
+
+/* ---------- the custom provider's config ---------- */
+
+#[derive(Default, Serialize, Deserialize)]
+struct ProvidersFile {
+    #[serde(default)]
+    custom: Option<CustomProvider>,
+}
+
+fn file(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_data_dir()
+        .map(|d| d.join(FILE))
+        .map_err(|e| format!("Could not locate the app data folder: {e}"))
+}
+
+/// The saved custom provider; `None` when there is none, or the file no longer reads as one (hand-edited,
+/// from a newer build): then it is simply not set up.
+fn load(app: &AppHandle) -> Result<Option<CustomProvider>, String> {
+    let file = file(app)?;
+    match fs::read_to_string(&file) {
+        Ok(text) => Ok(serde_json::from_str::<ProvidersFile>(&text)
+            .ok()
+            .and_then(|f| f.custom)
+            .and_then(|c| clean_custom(c).ok())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("Could not read {}: {e}", file.display())),
+    }
+}
+
+fn save(app: &AppHandle, custom: &CustomProvider) -> Result<(), String> {
+    let file = file(app)?;
+    if let Some(dir) = file.parent() {
+        fs::create_dir_all(dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+    }
+    let json = serde_json::to_string_pretty(&ProvidersFile { custom: Some(custom.clone()) }).map_err(|e| e.to_string())?;
+    let tmp = file.with_extension("json.tmp");
+    crate::mcp::write_private(&tmp, json.as_bytes())
+        .and_then(|_| fs::rename(&tmp, &file))
+        .map_err(|e| format!("Could not save {}: {e}", file.display()))
+}
+
+fn model_chars(s: &str) -> bool {
+    s.chars().all(|c| c.is_ascii_alphanumeric() || "._:/@+-[]".contains(c))
+}
+
+fn clean_model(field: &str, model: &str) -> Result<String, String> {
+    let m = model.trim();
+    if m.len() > MODEL_MAX {
+        return Err(format!("{field}: keep each model id under {} characters.", MODEL_MAX + 1));
+    }
+    if !model_chars(m) {
+        return Err(format!("{field}: \"{m}\" has characters a model id can't have (letters, digits and . _ : / @ + - [ ] only)."));
+    }
+    Ok(m.to_string())
+}
+
+/// The endpoint as Claude Code gets it: https (http only on this computer), no credentials, query or
+/// fragment, no trailing slash, and not the /v1 path Claude Code adds itself.
+fn clean_base_url(raw: &str) -> Result<String, String> {
+    let raw = raw.trim();
+    let bad = |why: &str| Err(format!("Base URL: {why}"));
+    if raw.is_empty() {
+        return bad("enter the provider's Anthropic-compatible endpoint, such as https://api.example.com/anthropic.");
+    }
+    if raw.len() > URL_MAX || raw.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return bad("it can't contain spaces or line breaks.");
+    }
+    let url = match reqwest::Url::parse(raw) {
+        Ok(u) => u,
+        Err(_) => return bad("that is not a web address, such as https://api.example.com/anthropic."),
+    };
+    // The parser lower-cases host names and writes addresses in their usual form ("127.1" is 127.0.0.1).
+    let local = match url.host_str() {
+        Some(host) if !host.is_empty() => matches!(host, "localhost" | "127.0.0.1" | "[::1]"),
+        _ => return bad("it needs a host name."),
+    };
+    match url.scheme() {
+        "https" => {}
+        "http" if local => {}
+        "http" => return bad("use https. Plain http is only for a server on this computer (localhost, 127.0.0.1 or [::1])."),
+        _ => return bad("use an https:// address."),
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return bad("leave the user name and password out of it: the key is saved separately.");
+    }
+    if url.query().is_some() || url.fragment().is_some() {
+        return bad("it can't have a ? query or # part.");
+    }
+    let path = url.path().trim_end_matches('/').to_ascii_lowercase();
+    if path.ends_with("/v1") || path.ends_with("/v1/messages") {
+        return bad("leave out /v1 and /v1/messages: Claude Code adds them itself.");
+    }
+    Ok(url.as_str().trim_end_matches('/').to_string())
+}
+
+/// The custom provider as it is saved, or why it can't be.
+fn clean_custom(c: CustomProvider) -> Result<CustomProvider, String> {
+    let name = c.name.trim().to_string();
+    if name.chars().count() > NAME_MAX {
+        return Err(format!("Name: keep it under {} characters.", NAME_MAX + 1));
+    }
+    if name.chars().any(char::is_control) {
+        return Err("Name: it can't contain line breaks or control characters.".into());
+    }
+    let base_url = clean_base_url(&c.base_url)?;
+    let mut models: Vec<String> = Vec::new();
+    for m in &c.models {
+        if m.trim().is_empty() {
+            continue;
+        }
+        let m = clean_model("Models", m)?;
+        if !models.contains(&m) {
+            models.push(m);
+        }
+    }
+    if models.is_empty() {
+        return Err("Models: add at least one model id the provider offers.".into());
+    }
+    if models.len() > MODELS_MAX {
+        return Err(format!("Models: {MODELS_MAX} at most."));
+    }
+    let fast_model = if c.fast_model.trim().is_empty() { String::new() } else { clean_model("Fast model", &c.fast_model)? };
+    Ok(CustomProvider { name, base_url, models, fast_model, api_key_header: c.api_key_header })
+}
+
+/* ---------- the balance ---------- */
+
+#[derive(Deserialize)]
+struct RawBalance {
+    #[serde(default)]
+    is_available: bool,
+    #[serde(default)]
+    balance_infos: Vec<RawBalanceInfo>,
+}
+
+#[derive(Deserialize)]
+struct RawBalanceInfo {
+    #[serde(default)]
+    currency: String,
+    #[serde(default)]
+    total_balance: String,
+    #[serde(default)]
+    granted_balance: String,
+    #[serde(default)]
+    topped_up_balance: String,
+}
+
+/// DeepSeek's `/user/balance` answer.
+fn parse_balance(text: &str) -> Result<ProviderBalance, String> {
+    let raw: RawBalance =
+        serde_json::from_str(text).map_err(|_| "DeepSeek's balance answer was not what Mango expected.".to_string())?;
+    Ok(ProviderBalance {
+        available: raw.is_available,
+        balances: raw
+            .balance_infos
+            .into_iter()
+            .map(|b| BalanceLine {
+                currency: b.currency,
+                total: b.total_balance,
+                granted: b.granted_balance,
+                topped_up: b.topped_up_balance,
+            })
+            .collect(),
+    })
+}
+
+async fn deepseek_balance(key: String) -> Result<ProviderBalance, String> {
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
+    let client = reqwest::Client::builder()
+        .user_agent(concat!("Mango/", env!("CARGO_PKG_VERSION")))
+        .timeout(Duration::from_secs(10))
+        .build()
+        .map_err(|e| format!("Could not ask DeepSeek for the balance: {e}"))?;
+    let res = client
+        .get("https://api.deepseek.com/user/balance")
+        .header("Authorization", format!("Bearer {key}"))
+        .header("Accept", "application/json")
+        .send()
+        .await
+        .map_err(|e| {
+            if e.is_timeout() {
+                "DeepSeek did not answer in time when asked for the balance.".to_string()
+            } else {
+                "Could not reach DeepSeek to read the balance. Check this computer's connection.".to_string()
+            }
+        })?;
+    let status = res.status();
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        return Err("DeepSeek did not accept the key. Check it in Settings > Agents.".into());
+    }
+    if !status.is_success() {
+        return Err(format!("DeepSeek answered {status} when asked for the balance."));
+    }
+    let text = res.text().await.map_err(|_| "DeepSeek's balance answer was cut off.".to_string())?;
+    parse_balance(&text)
+}
+
+/* ---------- commands ---------- */
+
+async fn blocking<T, F>(f: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| format!("Background task failed: {e}"))?
+}
+
+/// Every provider, with whether a key is saved (never the key).
+#[tauri::command]
+pub async fn providers_list(app: AppHandle) -> Result<Vec<ProviderInfo>, String> {
+    blocking(move || {
+        let service = service(&app);
+        let custom = load(&app)?;
+        IDS.iter()
+            .map(|&id| {
+                let mine = if id == "custom" { custom.clone() } else { None };
+                let name = display_name(id, mine.as_ref());
+                let key_set = key_get(&service, id, &name)?.is_some();
+                Ok(match preset(id) {
+                    Some(p) => ProviderInfo {
+                        id: id.into(),
+                        name,
+                        billing: p.billing.id(),
+                        base_url: p.base_url.into(),
+                        key_set,
+                        key_url: p.key_url.into(),
+                        manage_url: p.manage_url.into(),
+                        custom: None,
+                    },
+                    None => ProviderInfo {
+                        id: id.into(),
+                        name,
+                        billing: Billing::Tokens.id(),
+                        base_url: String::new(),
+                        key_set,
+                        key_url: String::new(),
+                        manage_url: String::new(),
+                        custom: mine,
+                    },
+                })
+            })
+            .collect()
+    })
+    .await
+}
+
+/// Saves `provider`'s API key in the keychain.
+#[tauri::command]
+pub async fn provider_key_save(app: AppHandle, provider: String, key: String) -> Result<(), String> {
+    known(&provider)?;
+    blocking(move || {
+        let key = clean_key(&key)?;
+        let custom = if provider == "custom" { load(&app).ok().flatten() } else { None };
+        key_set(&service(&app), &provider, &display_name(&provider, custom.as_ref()), key)
+    })
+    .await
+}
+
+/// Takes `provider`'s key out of the keychain; no key is fine.
+#[tauri::command]
+pub async fn provider_key_clear(app: AppHandle, provider: String) -> Result<(), String> {
+    known(&provider)?;
+    blocking(move || forget_key(&app, &provider)).await
+}
+
+/// Checks and saves the custom provider, returning it as saved.
+#[tauri::command]
+pub async fn provider_custom_save(app: AppHandle, custom: CustomProvider) -> Result<CustomProvider, String> {
+    blocking(move || {
+        let custom = clean_custom(custom)?;
+        let state = app.state::<ProvidersState>();
+        let _guard = state.lock.lock().unwrap_or_else(|e| e.into_inner());
+        save(&app, &custom)?;
+        Ok(custom)
+    })
+    .await
+}
+
+/// The provider's prepaid balance (DeepSeek only); `None` for the others or when no key is saved.
+#[tauri::command]
+pub async fn provider_balance(app: AppHandle, provider: String) -> Result<Option<ProviderBalance>, String> {
+    known(&provider)?;
+    if provider != "deepseek" {
+        return Ok(None);
+    }
+    let key = blocking(move || key_get(&service(&app), "deepseek", "DeepSeek")).await?;
+    match key {
+        Some(key) => deepseek_balance(key).await.map(Some),
+        None => Ok(None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn custom(fast: &str) -> CustomProvider {
+        CustomProvider {
+            name: "Mine".into(),
+            base_url: "https://llm.example.com/anthropic".into(),
+            models: vec!["big-1".into(), "small-1".into()],
+            fast_model: fast.into(),
+            api_key_header: false,
+        }
+    }
+
+    #[test]
+    fn deepseek_env() {
+        let env = run_env("deepseek", None, "sk-abc").unwrap();
+        assert_eq!(env.remove, CLEARED);
+        assert_eq!(env.get("ANTHROPIC_BASE_URL"), Some("https://api.deepseek.com/anthropic"));
+        assert_eq!(env.get("ANTHROPIC_AUTH_TOKEN"), Some("sk-abc"));
+        assert_eq!(env.get("ANTHROPIC_API_KEY"), None);
+        assert_eq!(env.get("ANTHROPIC_MODEL"), Some("deepseek-flash[1m]"));
+        assert_eq!(env.get("ANTHROPIC_DEFAULT_OPUS_MODEL"), Some("deepseek-v4-pro[1m]"));
+        assert_eq!(env.get("ANTHROPIC_DEFAULT_HAIKU_MODEL"), Some("deepseek-flash"));
+        assert_eq!(env.get("CLAUDE_CODE_EFFORT_LEVEL"), Some("max"));
+        assert_eq!(env.get("CLAUDE_CODE_AUTO_COMPACT_WINDOW"), Some("786432"));
+        assert_eq!(env.get("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"), Some("1"));
+        // Everything set was cleared first, apart from the traffic switch.
+        for (k, _) in &env.set {
+            assert!(CLEARED.contains(&k.as_str()) || k == "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "{k}");
+        }
+    }
+
+    #[test]
+    fn kimi_sends_the_key_as_api_key() {
+        let env = run_env("kimi", None, "kimi-key").unwrap();
+        assert_eq!(env.get("ANTHROPIC_API_KEY"), Some("kimi-key"));
+        assert_eq!(env.get("ANTHROPIC_AUTH_TOKEN"), None);
+        assert_eq!(env.get("ANTHROPIC_BASE_URL"), Some("https://api.kimi.com/coding/"));
+        assert_eq!(env.get("ANTHROPIC_DEFAULT_FABLE_MODEL"), Some("k3.1-pro"));
+        assert_eq!(env.get("CLAUDE_CODE_MAX_CONTEXT_TOKENS"), Some("262144"));
+    }
+
+    #[test]
+    fn every_preset_is_complete() {
+        for p in &PRESETS {
+            let env = run_env(p.id, None, "k").unwrap();
+            assert_eq!(env.get(p.auth_var), Some("k"));
+            assert!(env.get("ANTHROPIC_MODEL").is_some(), "{}", p.id);
+            assert!(p.base_url.starts_with("https://"));
+        }
+        assert_eq!(run_env("zai", None, "k").unwrap().get("API_TIMEOUT_MS"), Some("3000000"));
+        assert_eq!(run_env("minimax", None, "k").unwrap().get("CLAUDE_CODE_AUTO_COMPACT_WINDOW"), Some("524288"));
+    }
+
+    #[test]
+    fn custom_env() {
+        let env = run_env("custom", Some(&custom("")), "c-key").unwrap();
+        assert_eq!(env.get("ANTHROPIC_BASE_URL"), Some("https://llm.example.com/anthropic"));
+        assert_eq!(env.get("ANTHROPIC_AUTH_TOKEN"), Some("c-key"));
+        assert_eq!(env.get("ANTHROPIC_MODEL"), Some("big-1"));
+        assert_eq!(env.get("ANTHROPIC_DEFAULT_OPUS_MODEL"), Some("big-1"));
+        assert_eq!(env.get("ANTHROPIC_DEFAULT_SONNET_MODEL"), Some("big-1"));
+        assert_eq!(env.get("ANTHROPIC_DEFAULT_HAIKU_MODEL"), Some("big-1"));
+        assert_eq!(env.get("CLAUDE_CODE_SUBAGENT_MODEL"), Some("big-1"));
+        assert_eq!(env.get("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"), Some("1"));
+
+        let mut c = custom("small-1");
+        c.api_key_header = true;
+        let env = run_env("custom", Some(&c), "c-key").unwrap();
+        assert_eq!(env.get("ANTHROPIC_API_KEY"), Some("c-key"));
+        assert_eq!(env.get("ANTHROPIC_AUTH_TOKEN"), None);
+        assert_eq!(env.get("ANTHROPIC_MODEL"), Some("big-1"));
+        assert_eq!(env.get("ANTHROPIC_DEFAULT_HAIKU_MODEL"), Some("small-1"));
+        assert_eq!(env.get("CLAUDE_CODE_SUBAGENT_MODEL"), Some("small-1"));
+
+        assert!(run_env("custom", None, "k").is_err());
+        assert!(run_env("claude", None, "k").is_err());
+    }
+
+    #[test]
+    fn names() {
+        assert_eq!(display_name("deepseek", None), "DeepSeek");
+        assert_eq!(display_name("custom", None), "Custom");
+        assert_eq!(display_name("custom", Some(&custom(""))), "Mine");
+    }
+
+    #[test]
+    fn keys() {
+        assert_eq!(clean_key("  sk-abc123\n").unwrap(), "sk-abc123");
+        assert!(clean_key("   ").is_err());
+        assert!(clean_key("sk abc").is_err());
+        assert!(clean_key("sk-ключ").is_err());
+        assert!(clean_key(&"a".repeat(1025)).is_err());
+        assert!(clean_key(&"a".repeat(1024)).is_ok());
+        // The message never repeats the key.
+        let e = clean_key("secret value").unwrap_err();
+        assert!(!e.contains("secret"));
+    }
+
+    #[test]
+    fn base_urls() {
+        let ok = |s: &str| clean_base_url(s).unwrap();
+        assert_eq!(ok(" https://api.example.com/anthropic/ "), "https://api.example.com/anthropic");
+        assert_eq!(ok("https://api.example.com"), "https://api.example.com");
+        assert_eq!(ok("http://localhost:4000"), "http://localhost:4000");
+        assert_eq!(ok("http://127.0.0.1:4000/x"), "http://127.0.0.1:4000/x");
+        assert_eq!(ok("http://[::1]:4000"), "http://[::1]:4000");
+        for bad in [
+            "",
+            "api.example.com",
+            "http://api.example.com",
+            "http://192.168.1.2:4000",
+            "ftp://example.com",
+            "https://user:pw@example.com",
+            "https://example.com/?a=1",
+            "https://example.com/#x",
+            "https://example.com/v1",
+            "https://example.com/anthropic/v1/",
+            "https://example.com/V1/messages",
+            "https://exa mple.com",
+        ] {
+            let e = clean_base_url(bad).unwrap_err();
+            assert!(e.starts_with("Base URL:"), "{bad}: {e}");
+        }
+        assert!(clean_base_url("https://example.com/v1").unwrap_err().contains("Claude Code adds"));
+    }
+
+    #[test]
+    fn custom_providers() {
+        let c = clean_custom(CustomProvider {
+            name: "  Local  ".into(),
+            base_url: "http://localhost:4000/".into(),
+            models: vec![" qwen3[1m] ".into(), "".into(), "qwen3[1m]".into(), "org/model:7b@v2+x".into()],
+            fast_model: " tiny ".into(),
+            api_key_header: true,
+        })
+        .unwrap();
+        assert_eq!(c.name, "Local");
+        assert_eq!(c.base_url, "http://localhost:4000");
+        assert_eq!(c.models, vec!["qwen3[1m]".to_string(), "org/model:7b@v2+x".to_string()]);
+        assert_eq!(c.fast_model, "tiny");
+        assert!(c.api_key_header);
+
+        let with = |f: &dyn Fn(&mut CustomProvider)| {
+            let mut c = custom("");
+            f(&mut c);
+            clean_custom(c)
+        };
+        assert!(with(&|c| c.models = vec![]).unwrap_err().starts_with("Models:"));
+        assert!(with(&|c| c.models = vec!["  ".into()]).unwrap_err().starts_with("Models:"));
+        assert!(with(&|c| c.models = (0..13).map(|i| format!("m{i}")).collect()).unwrap_err().starts_with("Models:"));
+        assert!(with(&|c| c.models = vec!["has space".into()]).unwrap_err().starts_with("Models:"));
+        assert!(with(&|c| c.models = vec!["m".repeat(129)]).unwrap_err().starts_with("Models:"));
+        assert!(with(&|c| c.fast_model = "bad;model".into()).unwrap_err().starts_with("Fast model:"));
+        assert!(with(&|c| c.name = "n".repeat(41)).unwrap_err().starts_with("Name:"));
+        assert!(with(&|c| c.name = "a\nb".into()).unwrap_err().starts_with("Name:"));
+        assert!(with(&|c| c.name = String::new()).is_ok());
+        assert!(with(&|c| c.models = (0..12).map(|i| format!("m{i}")).collect()).is_ok());
+    }
+
+    #[test]
+    fn custom_provider_json_is_camel_case() {
+        let c: CustomProvider =
+            serde_json::from_str(r#"{"name":"","baseUrl":"https://x.io","models":["a"],"fastModel":"","apiKeyHeader":true}"#).unwrap();
+        assert!(c.api_key_header);
+        let v = serde_json::to_value(&c).unwrap();
+        assert!(v.get("baseUrl").is_some() && v.get("fastModel").is_some());
+    }
+
+    #[test]
+    fn parses_balance() {
+        let b = parse_balance(
+            r#"{"is_available": true, "balance_infos": [{"currency":"CNY","total_balance":"110.00","granted_balance":"10.00","topped_up_balance":"100.00"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            b,
+            ProviderBalance {
+                available: true,
+                balances: vec![BalanceLine {
+                    currency: "CNY".into(),
+                    total: "110.00".into(),
+                    granted: "10.00".into(),
+                    topped_up: "100.00".into(),
+                }],
+            }
+        );
+        let v = serde_json::to_value(&b).unwrap();
+        assert_eq!(v["balances"][0]["toppedUp"], "100.00");
+        let empty = parse_balance(r#"{"is_available": false, "balance_infos": []}"#).unwrap();
+        assert!(!empty.available && empty.balances.is_empty());
+        assert!(parse_balance("<html>").is_err());
+    }
+
+    #[test]
+    fn unknown_ids_are_refused() {
+        assert!(known("deepseek").is_ok());
+        assert!(known("claude").is_err());
+        assert!(known("../x").is_err());
+    }
+
+    /// Saves, reads and deletes a throwaway entry in this computer's real keychain.
+    /// `cargo test real_keychain -- --ignored`
+    #[test]
+    #[ignore]
+    fn real_keychain() {
+        let service = "dev.mango.app.keychain-test";
+        let id = "deepseek";
+        let _ = key_delete(service, id, "Test");
+        assert_eq!(key_get(service, id, "Test").unwrap(), None);
+        key_set(service, id, "Test", "sk-test-1234567890").unwrap();
+        let read = key_get(service, id, "Test");
+        // Clean up before asserting, so a failure leaves nothing behind.
+        key_delete(service, id, "Test").unwrap();
+        assert_eq!(read.unwrap().as_deref(), Some("sk-test-1234567890"));
+        assert_eq!(key_get(service, id, "Test").unwrap(), None);
+        // Deleting what is not there is fine.
+        key_delete(service, id, "Test").unwrap();
+    }
+}
