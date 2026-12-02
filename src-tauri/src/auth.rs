@@ -159,16 +159,27 @@ fn status_of(agent: &str) -> Result<AuthStatus, String> {
     Ok(status)
 }
 
+/// A provider (`providers.rs`) is signed in when its key is saved; its CLI is not asked.
 #[tauri::command]
-pub async fn agent_auth_status(agent: String) -> Result<AuthStatus, String> {
-    tauri::async_runtime::spawn_blocking(move || status_of(&agent))
-        .await
-        .map_err(|e| e.to_string())?
+pub async fn agent_auth_status(app: tauri::AppHandle, agent: String) -> Result<AuthStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if crate::providers::is_provider(&agent) {
+            crate::providers::auth_status(&app, &agent)
+        } else {
+            status_of(&agent)
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
+/// Signing out of a provider takes its key out of the keychain.
 #[tauri::command]
-pub async fn agent_logout(agent: String) -> Result<(), String> {
+pub async fn agent_logout(app: tauri::AppHandle, agent: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
+        if crate::providers::is_provider(&agent) {
+            return crate::providers::forget_key(&app, &agent);
+        }
         let name = crate::agent_proc::binary_for(&agent)?;
         let bin = crate::bin::find(name).ok_or_else(|| format!("{name} is not installed"))?;
         let args: &[&str] = if agent == "claude" { &["auth", "logout"] } else { &["logout"] };

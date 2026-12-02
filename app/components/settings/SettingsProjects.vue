@@ -17,6 +17,7 @@ import SettingsSwitch from './SettingsSwitch.vue'
 import ProjectEnv from './ProjectEnv.vue'
 import McpServerList from './McpServerList.vue'
 import { useMcp } from '~/stores/mcp'
+import { useProviders } from '~/stores/providers'
 
 /**
  * Settings > Projects: what one project overrides. Pick the project at the top; every row below applies
@@ -25,6 +26,7 @@ import { useMcp } from '~/stores/mcp'
 const { t } = useI18n()
 const ws = useWorkspace()
 const threads = useThreads()
+const providers = useProviders()
 const models = useModels()
 const nameId = useId()
 
@@ -75,7 +77,8 @@ const hues = [25, 60, 100, 150, 195, 255, 295, 340]
 type Choice<T extends string> = T | 'default'
 const agents = computed<Array<{ value: Choice<AgentId>; label: string }>>(() => [
   { value: 'default', label: t('settings.projects.default') },
-  ...(Object.keys(AGENTS) as AgentId[]).map(id => ({ value: id, label: AGENTS[id].name })),
+  // Providers that are set up, and only for a project on this computer (they never run in an environment).
+  ...providers.offered(path.value, prefs.value.agent).map(id => ({ value: id, label: AGENTS[id].name })),
 ])
 const modes = computed<Array<{ value: Choice<PermissionMode>; label: string }>>(() => [
   { value: 'default', label: t('settings.projects.default') },
@@ -216,7 +219,8 @@ function askRemove() {
       <div class="card">
         <SettingsRow :label="t('settings.projects.agent')" :hint="t('settings.projects.agentHint')">
           <template #default="{ labelId }">
-            <SettingsSegmented :model-value="prefs.agent ?? 'default'" :options="agents" :labelledby="labelId" @update:model-value="setAgent" />
+            <SettingsSegmented v-if="agents.length <= 3" :model-value="prefs.agent ?? 'default'" :options="agents" :labelledby="labelId" @update:model-value="setAgent" />
+            <SettingsSelect v-else :model-value="prefs.agent ?? 'default'" :options="agents" :labelledby="labelId" :label="t('settings.projects.agent')" @update:model-value="setAgent" />
           </template>
         </SettingsRow>
         <SettingsRow :label="t('settings.projects.model')" :hint="t('settings.projects.modelHint', { agent: AGENTS[agent].name })">

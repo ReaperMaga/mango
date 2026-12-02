@@ -1,5 +1,5 @@
-import type { AgentCommand, AgentId, AgentModel, Attachment, Message, Part, QuestionAnswers, Thread } from '~/types/chat'
-import { awaitsUser } from '~/types/chat'
+import type { AgentCommand, AgentId, AgentModel, Attachment, CliAgentId, Message, Part, QuestionAnswers, Thread } from '~/types/chat'
+import { AGENTS, awaitsUser, cliOf, isProvider } from '~/types/chat'
 import type { AgentAdapter, AgentEvent, AgentRun, AgentUsage, ContextUsage, SpawnFn, SpawnHandlers, ToolImage, TurnUsage } from '~/agents/types'
 import type { useThreads } from '~/stores/threads'
 import type { EnvRemote } from '~/types/ipc'
@@ -20,10 +20,12 @@ import { emitAgentEvent, pluginMcpFor, pluginSystemPrompt } from '~/plugin-host/
  */
 type Store = ReturnType<typeof useThreads>
 
-const adapters: Record<AgentId, () => Promise<AgentAdapter>> = {
+const adapters: Record<CliAgentId, () => Promise<AgentAdapter>> = {
   claude: () => import('~/agents/claude').then(m => m.claudeAdapter),
   codex: () => import('~/agents/codex').then(m => m.codexAdapter),
 }
+/** The adapter of the CLI an agent runs: a provider's is Claude Code's. */
+const adapterFor = (agent: AgentId) => adapters[cliOf(agent)]()
 
 /** A live run, and how to hand it a message mid-turn. */
 interface LiveRun { run: AgentRun; steer(text: string, attachments: Attachment[]): Promise<boolean> }
@@ -165,8 +167,9 @@ function spawnAt(agent: AgentId, { cwd, remote }: { cwd: string; remote: EnvRemo
  * Null in the browser preview, which has no CLI, and when the adapter cannot list them.
  */
 export async function listAgentModels(agent: AgentId, cwd: string): Promise<AgentModel[] | null> {
-  if (!isTauri()) return null
-  const adapter = await adapters[agent]()
+  // A provider's models are its own (`AGENTS`): Claude Code would list Anthropic's.
+  if (!isTauri() || isProvider(agent)) return null
+  const adapter = await adapterFor(agent)
   return adapter.listModels ? adapter.listModels(spawnFor(agent, cwd)) : null
 }
 
@@ -176,7 +179,7 @@ export async function listAgentModels(agent: AgentId, cwd: string): Promise<Agen
  */
 export async function listAgentCommands(agent: AgentId, cwd: string): Promise<AgentCommand[] | null> {
   if (!isTauri()) return null
-  const adapter = await adapters[agent]()
+  const adapter = await adapterFor(agent)
   return adapter.listCommands ? adapter.listCommands(spawnFor(agent, cwd), placeOf(cwd).cwd) : null
 }
 
@@ -187,7 +190,9 @@ export async function listAgentCommands(agent: AgentId, cwd: string): Promise<Ag
  * CLI cannot answer.
  */
 export async function readAgentUsage(agent: AgentId, remote: EnvRemote | null = null): Promise<AgentUsage> {
-  const adapter = await adapters[agent]()
+  // Claude Code would describe the Anthropic account, not the provider's: `stores/usage` asks the provider.
+  if (isProvider(agent)) throw new Error(t('chat.errors.usage', { agent: AGENTS[agent].name }))
+  const adapter = await adapterFor(agent)
   if (!adapter.readUsage) throw new Error(t('chat.errors.usage', { agent }))
   // No folder: the agent's home, here or in the environment (`agent_spawn`).
   return adapter.readUsage(spawnAt(agent, { cwd: '', remote }))
@@ -199,7 +204,7 @@ export async function readAgentUsage(agent: AgentId, remote: EnvRemote | null = 
  */
 export async function readAgentContext(agent: AgentId, workdir: string, sessionId: string, model: string): Promise<ContextUsage | null> {
   if (!isTauri()) return null
-  const adapter = await adapters[agent]()
+  const adapter = await adapterFor(agent)
   return adapter.readContext ? adapter.readContext(spawnFor(agent, workdir), sessionId, model) : null
 }
 
@@ -338,7 +343,7 @@ async function browserToolsFor(store: Store, threadId: string) {
  */
 async function userMcpFor(agent: AgentId, projectPath: string) {
   try {
-    return mcpServersForRun(await call('mcp_servers'), agent, projectPath)
+    return mcpServersForRun(await call('mcp_servers'), cliOf(agent), projectPath)
   } catch {
     return []
   }
@@ -620,7 +625,9 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
   }
 
   try {
-    const adapter = await adapters[thread.agent]()
+    // Providers run only on this computer: their key stays in its keychain.
+    if (isProvider(thread.agent) && place.remote) throw new Error(t('chat.errors.providerRemote', { agent: AGENTS[thread.agent].name }))
+    const adapter = await adapterFor(thread.agent)
     const { dropped, ...input } = await agentInput(text, attachments, place.remote)
     noteDropped(dropped)
     if (place.remote && !input.prompt.trim() && !input.images.length) {
@@ -650,6 +657,7 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
       ...(browserMcp ? { browserMcp } : {}),
       ...(mcpServers.length ? { mcpServers } : {}),
       ...(appendSystemPrompt ? { appendSystemPrompt } : {}),
+      ...(isProvider(thread.agent) ? { provider: AGENTS[thread.agent].name } : {}),
       ...(place.remote
         ? {}
         : {

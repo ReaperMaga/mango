@@ -28,7 +28,8 @@ export type PluginView<Ctx = Record<string, never>> =
 export type Reactive<T> = T | (() => T)
 export type Awaitable<T> = T | Promise<T>
 
-export type AgentId = 'claude' | 'codex'
+/** The agent CLIs, and (since 0.18) Anthropic-compatible providers: Claude Code run against another endpoint. */
+export type AgentId = 'claude' | 'codex' | 'deepseek' | 'zai' | 'kimi' | 'minimax' | 'custom'
 export type ThreadStatus = 'queued' | 'running' | 'working' | 'waiting' | 'done' | 'error'
 
 /* ---------------------------------------------------------------- manifest */

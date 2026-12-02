@@ -100,11 +100,13 @@ struct ConnectionEvent<'a> {
     instance: &'a str,
 }
 
-/// The binary name for a known agent id. Anything else is refused.
+/// The binary name for a known agent id. Anything else is refused. A provider (`providers.rs`) is
+/// Claude Code against the provider's endpoint.
 pub fn binary_for(agent: &str) -> Result<&'static str, String> {
     match agent {
         "claude" => Ok("claude"),
         "codex" => Ok("codex"),
+        p if crate::providers::is_provider(p) => Ok("claude"),
         other => Err(format!("Unknown agent \"{other}\"")),
     }
 }
@@ -195,6 +197,17 @@ pub async fn agent_spawn(
     let name = binary_for(&agent)?;
     let id = uuid::Uuid::new_v4().to_string();
 
+    // A provider's key stays on this computer: a remote run's environment travels on the ssh command line.
+    let provider = if crate::providers::is_provider(&agent) {
+        if remote.is_some() {
+            return Err(crate::providers::remote_refusal(&app, &agent));
+        }
+        let (app, agent) = (app.clone(), agent.clone());
+        Some(envs::blocking(move || crate::providers::prepare_run(&app, &agent)).await?)
+    } else {
+        None
+    };
+
     if let Some(target) = remote {
         let host = {
             let app = app.clone();
@@ -213,7 +226,12 @@ pub async fn agent_spawn(
         return Ok(id);
     }
 
-    let mut cmd = local_command(name, &args, &cwd, env)?;
+    // A provider's endpoint and models also go in as `--settings`, above any settings file's `env` (`RunEnv::settings`).
+    let args = match &provider {
+        Some(run) => [args, vec!["--settings".to_string(), run.settings.clone()]].concat(),
+        None => args,
+    };
+    let mut cmd = local_command(name, &args, &cwd, env, provider)?;
     cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(unix)]
     {
@@ -257,8 +275,15 @@ pub async fn agent_spawn(
     Ok(id)
 }
 
-/// The agent CLI on this computer.
-fn local_command(name: &str, args: &[String], cwd: &str, env: Option<HashMap<String, String>>) -> Result<Command, String> {
+/// The agent CLI on this computer. A provider's variables go last, after the inherited Anthropic settings
+/// they replace are removed, so neither `env` nor Mango's own environment can override or redirect them.
+fn local_command(
+    name: &str,
+    args: &[String],
+    cwd: &str,
+    env: Option<HashMap<String, String>>,
+    provider: Option<crate::providers::RunEnv>,
+) -> Result<Command, String> {
     let bin = crate::bin::find(name)
         .ok_or_else(|| format!("{name} was not found. Install it, then check Settings > Agents."))?;
 
@@ -277,6 +302,15 @@ fn local_command(name: &str, args: &[String], cwd: &str, env: Option<HashMap<Str
     }
     if let Some(env) = env {
         cmd.envs(env);
+    }
+    if let Some(provider) = provider {
+        for name in provider.remove {
+            cmd.env_remove(name);
+        }
+        if crate::providers::scrubs(args) {
+            cmd.env("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "1");
+        }
+        cmd.envs(provider.set);
     }
     Ok(cmd)
 }

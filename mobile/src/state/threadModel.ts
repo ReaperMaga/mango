@@ -1,5 +1,5 @@
 import type { AgentId, Part, Thread } from '~/types/chat'
-import { AGENTS } from '~/types/chat'
+import { AGENTS, isProvider } from '~/types/chat'
 import { normalizeCache, normalizeContext } from '~/agents/context'
 import { savedWorktree } from '~/agents/workdir'
 
@@ -58,9 +58,12 @@ export const isSafeId = (id: unknown): id is string =>
 
 /** Threads from disk: nothing is running after a restart, and older builds stored other model/mode values. */
 export function normalizeLoaded(t: Thread): Thread {
-  const agent: AgentId = t.agent in AGENTS ? t.agent : 'claude'
+  // A provider (Claude Code against another endpoint) runs only on the desktop, never in an environment:
+  // the phone cannot run one, so such a chat falls back like an unknown agent (the desktop keeps them).
+  const runnable = t.agent in AGENTS && !isProvider(t.agent)
+  const agent: AgentId = runnable ? t.agent : 'claude'
   // Any id the CLI offered is fine (the list comes from the CLI); only junk falls back.
-  const model = typeof t.model === 'string' && t.model.trim() ? t.model : AGENTS[agent].models[0]!.id
+  const model = runnable && typeof t.model === 'string' && t.model.trim() ? t.model : AGENTS[agent].models[0]!.id
   const effort = typeof t.effort === 'string' && t.effort ? t.effort : null
   const mode = (['plan', 'ask', 'edits', 'auto'] as const).includes(t.mode) ? t.mode : 'ask'
   // Older builds also had an 'idle' status; it is Working now.

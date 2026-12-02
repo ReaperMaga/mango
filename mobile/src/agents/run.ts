@@ -1,4 +1,5 @@
 import type { AgentId, Attachment, ContextUsage, QuestionAnswers } from '~/types/chat'
+import { AGENTS } from '~/types/chat'
 import type { AgentAdapter, AgentRun, SpawnFn } from '~/agents/types'
 import { claudeAdapter } from '~/agents/claude'
 import { codexAdapter } from '~/agents/codex'
@@ -19,7 +20,8 @@ import { agentInput, inlineFor } from '@/attachments/input'
  * when picked (`@/attachments`), so every file reaches the agent, not only pictures.
  */
 
-const adapters: Record<AgentId, AgentAdapter> = {
+/** The phone runs the agent CLIs only: a provider (Claude Code against another endpoint) never runs in an environment. */
+const adapters: Partial<Record<AgentId, AgentAdapter>> = {
   claude: claudeAdapter,
   codex: codexAdapter,
 }
@@ -61,7 +63,7 @@ export function steerRun(threadId: string, text: string, attachments: Attachment
  */
 export function readAgentContext(agent: AgentId, workdir: string, sessionId: string, model: string): Promise<ContextUsage | null> {
   const adapter = adapters[agent]
-  return adapter.readContext ? adapter.readContext(backend.spawnFor(agent, workdir), sessionId, model) : Promise.resolve(null)
+  return adapter?.readContext ? adapter.readContext(backend.spawnFor(agent, workdir), sessionId, model) : Promise.resolve(null)
 }
 
 export function stopTask(threadId: string, id: string) {
@@ -138,6 +140,7 @@ export async function runAgentTurn(threadId: string, text: string, attachments: 
 
   try {
     const adapter = adapters[thread.agent]
+    if (!adapter) throw new Error(`${AGENTS[thread.agent]?.name ?? thread.agent} runs only on the desktop, in projects on that computer.`)
     const { prompt, images } = agentInput(text, attachments, inlineFor)
     if (!prompt && !images.length) throw new Error('Nothing to send.')
     const run = adapter.run({

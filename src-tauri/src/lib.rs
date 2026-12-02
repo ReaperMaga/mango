@@ -31,6 +31,7 @@ mod plastic;
 mod plugin_data;
 mod plugins;
 mod projects;
+mod providers;
 mod releases;
 mod run;
 mod pty;
@@ -80,6 +81,7 @@ pub fn run() {
         .manage(lsp::LspState::default())
         .manage(windows::CloseState::default())
         .manage(mcp::McpState::default())
+        .manage(providers::ProvidersState::default())
         .manage(plugins::PluginsState::default())
         .manage(plugin_data::PluginDataState::default())
         .manage(browser_remote::RemoteBrowserState::default())
@@ -303,6 +305,11 @@ pub fn run() {
             browser_mcp::browser_mcp,
             mcp::mcp_servers,
             mcp::mcp_servers_save,
+            providers::providers_list,
+            providers::provider_key_save,
+            providers::provider_key_clear,
+            providers::provider_custom_save,
+            providers::provider_balance,
             windows::window_open,
             windows::window_focus,
             windows::window_list,

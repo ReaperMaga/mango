@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Bug, CircleArrowUp, CircleHelp, CreditCard, Gauge, History, Info, Keyboard, LogIn, LogOut, Plus, RefreshCw, Rocket, Settings } from 'lucide-vue-next'
+import { Bug, CircleArrowUp, CircleHelp, CreditCard, Gauge, History, Info, KeyRound, Keyboard, LogIn, LogOut, Plus, RefreshCw, Rocket, Settings } from 'lucide-vue-next'
 import { releaseAgents } from '~/agents'
 import AgentIcon from '~/components/ui/AgentIcon.vue'
 import { call, openExternal } from '~/composables/useBackend'
@@ -9,7 +9,8 @@ import { useUpdater } from '~/stores/updater'
 import { useUsage } from '~/stores/usage'
 import { useWorkspace } from '~/stores/workspace'
 import type { AuthStatus } from '~/types/ipc'
-import { AGENTS, type AgentId } from '~/types/chat'
+import { AGENTS, cliOf, isProvider, type AgentId } from '~/types/chat'
+import { useProviders } from '~/stores/providers'
 import type { MenuItem } from '~/types/ui'
 import { isEnvPath } from '~/utils/envPath'
 import { newIssueUrl } from '~/utils/releases'
@@ -32,14 +33,18 @@ const build = useBuildInfo()
 const { unseen } = useWhatsNew()
 const now = useNow(60_000)
 
-const ids = Object.keys(AGENTS) as AgentId[]
+const providers = useProviders()
+onMounted(() => void providers.load())
 
 /** The agent of the chat on screen, or the one new chats start with. */
 const current = computed<AgentId>(() => threads.activeThread?.agent ?? threads.defaultAgent)
 /** A remote project runs its agents in the environment: whether they are installed or signed in here does not apply. */
 const remote = computed(() => isEnvPath(ws.activeProjectPath))
+/** The CLIs, the providers that are set up (on this computer), and the default even when it is neither any more. */
+const ids = computed(() => providers.offered(ws.activeProjectPath, threads.defaultAgent))
 
-const installed = (id: AgentId) => ws.agents.find(a => a.id === id)?.installed ?? null
+/** A provider runs Claude Code: it is installed when Claude Code is. */
+const installed = (id: AgentId) => ws.agents.find(a => a.id === cliOf(id))?.installed ?? null
 const missing = (id: AgentId) => !remote.value && installed(id) === false
 
 /* ---------- sign-in state, from each CLI ---------- */
@@ -47,14 +52,14 @@ const missing = (id: AgentId) => !remote.value && installed(id) === false
 const auth = reactive<Partial<Record<AgentId, AuthStatus>>>({})
 
 function refreshAuth() {
-  for (const id of ids) {
+  for (const id of new Set([...ids.value, current.value])) {
     if (installed(id) !== true) continue
     call('agent_auth_status', { agent: id })
       .then((s) => { auth[id] = s })
       .catch(() => { delete auth[id] })
   }
 }
-watch(() => ws.agents.filter(a => a.installed).map(a => a.id).join(), refreshAuth, { immediate: true })
+watch(() => [...ws.agents.filter(a => a.installed).map(a => a.id), ...providers.list.map(p => `${p.id}:${p.keySet}`)].join(), refreshAuth, { immediate: true })
 
 const signedOut = (id: AgentId) => !remote.value && auth[id]?.loggedIn === false
 
@@ -64,7 +69,8 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
  * read in its environment (`stores/usage`); this computer's sign-in says nothing about it.
  */
 const localAuth = (id: AgentId) => (remote.value ? undefined : auth[id])
-const planOf = (id: AgentId) => usage.entries[id].usage?.plan ?? (localAuth(id)?.plan ? cap(localAuth(id)!.plan!) : null)
+/** The custom endpoint has no plan Mango knows of: whoever runs it bills for it. */
+const planOf = (id: AgentId) => (id === 'custom' ? null : usage.entries[id].usage?.plan ?? (localAuth(id)?.plan ? cap(localAuth(id)!.plan!) : null))
 
 /* ---------- the account button ---------- */
 
@@ -75,6 +81,9 @@ const line = computed<Line | null>(() => {
   if (missing(id)) return { tone: 'waiting', text: t('shell.foot.notInstalled'), meter: null, plan: null, long: t('shell.usage.notInstalled') }
   if (signedOut(id)) return { tone: 'waiting', text: t('shell.foot.signedOut'), meter: null, plan: null, long: t('shell.usage.signedOut') }
   const plan = planOf(id)
+  // A provider billed per token: its balance in place of a limit.
+  const balance = usage.entries[id].usage?.balance
+  if (balance) return { tone: balance.low ? 'full' : 'calm', text: balance.text, meter: null, plan, long: balance.text }
   const s = summarize(usage.entries[id].usage?.windows ?? [], now.value)
   if (s) return { tone: s.tone, text: s.text, meter: s.percent, plan, long: s.long }
   return plan ? { tone: 'calm', text: '', meter: null, plan, long: '' } : null
@@ -83,7 +92,9 @@ const line = computed<Line | null>(() => {
 const accountTitle = computed(() => {
   const name = AGENTS[current.value].name
   const plan = line.value?.plan
-  return [plan ? t('shell.foot.namePlan', { name, plan }) : `${name}.`, line.value?.long, t('shell.foot.accounts')].filter(Boolean).join(' ')
+  // A provider's "plan" is how it bills ("Pay as you go"), not a plan's name.
+  const named = plan ? t(isProvider(current.value) ? 'shell.foot.nameBilling' : 'shell.foot.namePlan', { name, plan }) : `${name}.`
+  return [named, line.value?.long, t('shell.foot.accounts')].filter(Boolean).join(' ')
 })
 
 /* ---------- the account menu ---------- */
@@ -102,7 +113,7 @@ function setDefault(id: AgentId) {
 const accountItems = computed<MenuItem[]>(() => {
   const id = current.value
   const name = AGENTS[id].name
-  const items: MenuItem[] = ids.map((a, i) => ({
+  const items: MenuItem[] = ids.value.map((a, i) => ({
     group: i === 0 ? t('shell.foot.newChatsWith') : undefined,
     label: AGENTS[a].name,
     icon: () => h(AgentIcon, { agent: a }),
@@ -114,9 +125,11 @@ const accountItems = computed<MenuItem[]>(() => {
     { label: t('shell.usage.title'), icon: Gauge, divider: true, kbd: ws.keyLabel('usage'), onSelect: () => ws.openUsage() },
     { label: t('shell.foot.subscription'), icon: CreditCard, onSelect: () => ws.openSettings('agents', 'subscription') },
   )
-  if (ids.some(missing)) items.push({ label: t('shell.foot.addAgent'), icon: Plus, onSelect: () => ws.openSetup() })
-  if (signedOut(id)) items.push({ label: t('shell.foot.signIn', { name }), icon: LogIn, onSelect: () => ws.openSettings('agents') })
-  else if (!missing(id)) items.push({ label: t('shell.foot.signOut', { name }), icon: LogOut, onSelect: askLogout })
+  if (ids.value.some(missing)) items.push({ label: t('shell.foot.addAgent'), icon: Plus, onSelect: () => ws.openSetup() })
+  // A provider has a key, not a sign-in.
+  const provider = isProvider(id)
+  if (signedOut(id)) items.push({ label: provider ? t('shell.foot.addKey', { name }) : t('shell.foot.signIn', { name }), icon: provider ? KeyRound : LogIn, onSelect: () => ws.openSettings('agents') })
+  else if (!missing(id)) items.push({ label: provider ? t('shell.foot.removeKey', { name }) : t('shell.foot.signOut', { name }), icon: LogOut, onSelect: askLogout })
   return items
 })
 
@@ -166,8 +179,12 @@ async function logout() {
   logoutError.value = ''
   const id = logoutAgent.value
   try {
-    await releaseAgents(p => p.agent === id)
-    await call('agent_logout', { agent: id })
+    // A provider's key: through its store, which ends the processes of every window that used it.
+    if (isProvider(id)) await providers.clearKey(id)
+    else {
+      await releaseAgents(p => p.agent === id)
+      await call('agent_logout', { agent: id })
+    }
     logoutOpen.value = false
     refreshAuth()
   } catch (err) {
@@ -204,7 +221,7 @@ async function logout() {
       </template>
     </UiMenu>
 
-    <UiButton v-if="signedOut(current)" size="sm" class="sf__signin" @click="ws.openSettings('agents')">{{ t('common.actions.signIn') }}</UiButton>
+    <UiButton v-if="signedOut(current)" size="sm" class="sf__signin" @click="ws.openSettings('agents')">{{ isProvider(current) ? t('agents.providers.addKey') : t('common.actions.signIn') }}</UiButton>
 
     <UiMenu :items="helpItems" placement="top-end" :width="250" :label="t('shell.foot.help')">
       <template #default="{ toggle, open }">
@@ -224,14 +241,14 @@ async function logout() {
       <Settings />
     </UiIconButton>
 
-    <UiDialog :open="logoutOpen" :title="t('shell.foot.signOutTitle', { name: AGENTS[logoutAgent].name })" :width="420" :dismissible="!loggingOut" @close="logoutOpen = false">
+    <UiDialog :open="logoutOpen" :title="isProvider(logoutAgent) ? t('shell.foot.removeKeyTitle', { name: AGENTS[logoutAgent].name }) : t('shell.foot.signOutTitle', { name: AGENTS[logoutAgent].name })" :width="420" :dismissible="!loggingOut" @close="logoutOpen = false">
       <p class="sf__msg">
-        {{ t('shell.foot.signOutBody', { name: AGENTS[logoutAgent].name }) }}
+        {{ isProvider(logoutAgent) ? t('agents.providers.confirmRemove', { name: AGENTS[logoutAgent].name }) : t('shell.foot.signOutBody', { name: AGENTS[logoutAgent].name }) }}
       </p>
       <p v-if="logoutError" class="sf__msg sf__msg--error selectable" role="alert">{{ logoutError }}</p>
       <template #footer>
         <UiButton variant="ghost" data-autofocus :disabled="loggingOut" @click="logoutOpen = false">{{ t('common.actions.cancel') }}</UiButton>
-        <UiButton variant="danger" :loading="loggingOut" @click="logout">{{ t('common.actions.signOut') }}</UiButton>
+        <UiButton variant="danger" :loading="loggingOut" @click="logout">{{ isProvider(logoutAgent) ? t('agents.providers.removeKey') : t('common.actions.signOut') }}</UiButton>
       </template>
     </UiDialog>
   </footer>

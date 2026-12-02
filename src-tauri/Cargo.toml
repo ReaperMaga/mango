@@ -48,6 +48,9 @@ flate2 = "1.1"
 rusqlite = { version = "0.37", features = ["bundled"] }
 # Language servers that leave watching to their client hear of files changed on disk (lsp/watch.rs).
 notify = "8"
+# Provider API keys (providers.rs) in the OS keychain: Windows Credential Manager, macOS Keychain, Secret Service
+# (the default `v1` feature; on Linux zbus with its pure-Rust crypto, so no dbus or OpenSSL headers to build).
+keyring = "4.2"
 
 # Deleting in the Files view goes to the Recycle Bin through our own shell calls: the trash crate
 # deletes for good what does not fit the bin (trash_bin.rs). Language servers run in a job object,

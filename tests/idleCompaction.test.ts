@@ -160,3 +160,10 @@ test('claude: the last message of a transcript comes with its time', () => {
   assert.deepEqual(lastMessage(lines), { uuid: 'a1', at: Date.parse('2026-11-25T00:48:24.268Z') })
   assert.equal(lastMessage([lines[1]!]), null)
 })
+
+test('a provider chat is asked about after a break, but never compacted by itself', () => {
+  const deepseek = chat({ agent: 'deepseek', model: 'deepseek-flash[1m]', cache: { at: T0, ttlMs: HOUR, for: 'deepseek-flash[1m] ' } })
+  assert.ok(breakToAsk(deepseek, 'ask', T0 + HOUR))
+  assert.ok(dueForCompaction(chat(), 'auto', T0 + 55 * MIN, false))
+  assert.equal(dueForCompaction(deepseek, 'auto', T0 + 55 * MIN, false), false)
+})

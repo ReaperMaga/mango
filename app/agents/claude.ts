@@ -247,8 +247,15 @@ function patchDiff(patch: unknown): DiffLine[] | undefined {
   return out
 }
 
-function friendlyError(raw: string): string {
+/** `provider`: the name of the provider Claude Code ran against, whose key and balance the errors are about. */
+export function friendlyError(raw: string, provider?: string): string {
   const s = raw.trim()
+  if (provider) {
+    const first = s.split('\n')[0]
+    if (/\/login|not logged in|invalid api key|authentication_error|oauth token|unauthori[sz]ed|\b401\b|invalid.{0,20}(key|token)/i.test(s)) return `${provider} did not accept the key. Check it in Settings > Agents.`
+    if (/insufficient.{0,10}balance|\b402\b|payment required|arrears/i.test(s)) return `${provider} says the balance is used up: top it up, then send again. ${first}`
+    if (/usage limit|rate limit|limit reached|quota|\b429\b/i.test(s)) return `${provider} hit a usage limit. ${first}`
+  }
   if (/\/login|not logged in|invalid api key|authentication_error|oauth token/i.test(s)) return 'Claude Code is not signed in. Open Settings > Agents and sign in.'
   if (/usage limit|rate limit|limit reached/i.test(s)) return `Claude Code hit a usage limit. ${s.split('\n')[0]}`
   if (/no conversation found/i.test(s)) return 'The earlier conversation could not be resumed. Send the message again to start a fresh one.'
@@ -970,7 +977,8 @@ function run(options: AgentRunOptions): AgentRun {
       case 'result': {
         if (m.session_id) { sessionId = m.session_id; emit({ type: 'session', sessionId: m.session_id }) }
         // The CLI's total covers every turn its process took: this run's part is what came on top.
-        const total = m.total_cost_usd
+        // Against another provider Claude Code's cost is a guess from Anthropic's prices: none rather than a wrong one.
+        const total = options.provider ? undefined : m.total_cost_usd
         if (proc && typeof total === 'number') proc.costUsd = total
         // Where it started is not known: no cost rather than the whole session's.
         const cost = typeof total === 'number' && spentBefore !== null ? Math.max(0, total - spentBefore) : undefined
@@ -983,7 +991,7 @@ function run(options: AgentRunOptions): AgentRun {
         else if (readMessages < sentMessages && !m.is_error && (!m.subtype || m.subtype === 'success')) break
         else if (m.is_error || (m.subtype && m.subtype !== 'success')) {
           const raw = typeof m.result === 'string' && m.result ? m.result : Array.isArray(m.errors) ? m.errors.join('\n') : String(m.subtype ?? '')
-          end('error', friendlyError(raw))
+          end('error', friendlyError(raw, options.provider))
         } else if (runningTasks()) {
           // Background work goes on, and Claude Code will answer it: stay open.
           idle = true
@@ -1021,7 +1029,7 @@ function run(options: AgentRunOptions): AgentRun {
    * What a process was started with, and the conversation it holds: a later turn must share all of it. Not the
    * model and the effort, which a process can be asked to change (`canSwitch`), nor the folders it can read (`wake`).
    */
-  const processKey = (session: string | null) => JSON.stringify([cwd, args, mcp.env, session])
+  const processKey = (session: string | null) => JSON.stringify([options.provider ?? '', cwd, args, mcp.env, session])
   const readDirs = options.readDirs ?? []
   const startArgs = [
     ...args,
@@ -1041,7 +1049,7 @@ function run(options: AgentRunOptions): AgentRun {
       if (interrupted) end('stopped')
       else if (closing) end('done')
       else if (idle && code === 0) end('done')
-      else end('error', friendlyError(lastStderr || `Claude Code exited with code ${code ?? 'unknown'} before finishing.`))
+      else end('error', friendlyError(lastStderr || `Claude Code exited with code ${code ?? 'unknown'} before finishing.`, options.provider))
     },
   }
 
@@ -1078,7 +1086,7 @@ function run(options: AgentRunOptions): AgentRun {
       // Ask for sub-agents' text and thinking, not only their tool calls. A CLI that does not know
       // the option ignores it (and the answer is not waited for).
       send({ type: 'control_request', request_id: 'mango-init', request: { subtype: 'initialize', forwardSubagentText: true } })
-      if (options.sessionId) askSpent()
+      if (options.sessionId && !options.provider) askSpent()
       sendPrompt()
     }).catch((err) => {
       end('error', err instanceof Error ? err.message : String(err))

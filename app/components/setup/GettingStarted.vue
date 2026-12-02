@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Check, CircleAlert, CircleCheck, CircleDashed, Copy, ExternalLink, TriangleAlert } from 'lucide-vue-next'
 import type { AuthStatus, SetupTool, SetupToolId } from '~/types/ipc'
-import type { AgentId } from '~/types/chat'
+import type { CliAgentId as AgentId } from '~/types/chat'
 import { call, openExternal } from '~/composables/useBackend'
 import { AGENT_CLI, copyToClipboard, shortVersion } from '~/utils/agentCli'
 import { useWorkspace } from '~/stores/workspace'

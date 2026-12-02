@@ -1,4 +1,5 @@
 import type { AgentId, ContextUsage, Part } from '~/types/chat'
+import { isProvider } from '~/types/chat'
 import { approvalWaiters, stopFlags, type useThreads } from '~/stores/threads'
 import { simulatedTasks } from '~/agents'
 import { formatTokens } from '~/agents/context'
@@ -246,6 +247,8 @@ export async function runMockAgent(store: Store, threadId: string, prompt: strin
 function mockContext(agent: AgentId, before = 0): ContextUsage {
   const used = Math.min(before ? before + 18_400 : 46_200, 186_000)
   if (agent === 'codex') return { used, max: 258_400, at: Date.now() }
+  // A provider's model, a 1M window: Claude Code reports the total only.
+  if (isProvider(agent)) return { used, max: 1_000_000, at: Date.now() }
   const max = 200_000
   const fixed = { system_prompt: 2_600, system_tools: 8_900, memory_files: 2_100, skills: 7_100 }
   const messages = used - Object.values(fixed).reduce((a, b) => a + b, 0)

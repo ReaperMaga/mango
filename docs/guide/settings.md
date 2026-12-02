@@ -62,6 +62,16 @@ The refresh button on a row checks the agent again, for example after you instal
 
 **Default agent for new chats** picks which agent an empty chat starts with. You can still pick the other one in any chat.
 
+### Other providers
+
+Claude Code can also run against another model provider with your API key, as an agent of its own: **DeepSeek** (pay as you go), the **GLM Coding Plan** (Z.ai), **Kimi Code**, **MiniMax**, or a **Custom** endpoint that speaks Anthropic's Messages API. Your Claude subscription keeps working beside them, so a Claude chat and a DeepSeek chat can run side by side.
+
+- **Add key** opens a password field; **Get a key** opens the page where the provider makes one. The key is kept in your system's keychain (Windows Credential Manager, macOS Keychain, Secret Service on Linux) and Mango never shows it again. **Replace key** and **Remove key** change it.
+- **Custom**: **Set up** asks for a name, the base URL (`https://`, or `http://` on this computer; without `/v1`, which Claude Code adds), the models (the first is the default), an optional fast model for background work and sub-agents, and whether the endpoint wants the key as `x-api-key` instead of a bearer token.
+- DeepSeek's row shows its balance and a **Top up** link; a coding plan's row links to the provider's site, where its usage is shown.
+
+A provider shows up in a chat's agent menu once its key is saved. Providers need Claude Code installed and run only in projects on this computer, never in a remote environment.
+
 ## Archive
 
 Every chat you archived, newest first, with the project, the agent and when it last changed. **Restore** brings a chat back to the sidebar; the trash button deletes it (after asking, unless Delete confirmation is off). With archived chats in more than one project, a menu at the top filters by project.

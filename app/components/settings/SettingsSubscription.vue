@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { ExternalLink, Gauge } from 'lucide-vue-next'
-import { AGENTS, type AgentId } from '~/types/chat'
+import { AGENTS, isProvider, type AgentId } from '~/types/chat'
 import type { AgentInfo } from '~/types/ipc'
 import { openExternal } from '~/composables/useBackend'
 import { useWorkspace } from '~/stores/workspace'
+import { useProviders } from '~/stores/providers'
+import { siteOf } from '~/utils/providers'
 import type { AuthEntry } from './SettingsAgentRow.vue'
 
 /**
@@ -18,11 +20,24 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const ws = useWorkspace()
+const providers = useProviders()
 
 /** Where each vendor manages a plan. */
 const MANAGE: Record<string, { site: string; url: string }> = {
   claude: { site: 'claude.ai', url: 'https://claude.ai/settings/billing' },
   codex: { site: 'ChatGPT', url: 'https://chatgpt.com/#settings/Account' },
+}
+
+/** A provider's plan or balance is managed on its own site (`providers_list`). */
+function manageOf(id: AgentId): { site: string; url: string; label: string } | null {
+  if (!isProvider(id)) {
+    const m = MANAGE[id]
+    return m ? { ...m, label: t('agents.subscription.manage', { site: m.site }) } : null
+  }
+  const info = providers.info(id)
+  const site = info?.manageUrl ? siteOf(info.manageUrl) : ''
+  if (!info || !site) return null
+  return { site, url: info.manageUrl, label: info.billing === 'tokens' ? t('agents.providers.topUpOn', { site }) : t('agents.subscription.manage', { site }) }
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
@@ -41,8 +56,9 @@ const cards = computed(() => props.ids.map((id) => {
   else if (!status.loggedIn) kind = 'signed-out'
   else kind = status.plan ? 'plan' : 'no-plan'
 
+  const provider = isProvider(id) ? providers.info(id) : null
   const title = {
-    plan: t('agents.subscription.plan', { plan: cap(status?.plan ?? '') }),
+    plan: provider ? t(`agents.providers.billing.${provider.billing}`) : t('agents.subscription.plan', { plan: cap(status?.plan ?? '') }),
     'no-plan': t('agents.subscription.none'),
     'signed-out': t('agents.cli.notSignedIn'),
     missing: t('agents.cli.notInstalled'),
@@ -51,10 +67,12 @@ const cards = computed(() => props.ids.map((id) => {
   }[kind]
 
   const note = {
-    plan: t('agents.subscription.planNote', { name: AGENTS[id].name }),
+    plan: provider
+      ? t(provider.billing === 'tokens' ? 'agents.providers.tokensNote' : 'agents.providers.planNote', { name: AGENTS[id].name })
+      : t('agents.subscription.planNote', { name: AGENTS[id].name }),
     'no-plan': status?.method ? t('agents.subscription.noneMethod', { method: status.method }) : t('agents.subscription.noneNote'),
-    'signed-out': t('agents.subscription.signedOutNote'),
-    missing: t('agents.subscription.missingNote', { name: AGENTS[id].name }),
+    'signed-out': provider ? t('agents.providers.noKeyNote') : t('agents.subscription.signedOutNote'),
+    missing: t('agents.subscription.missingNote', { name: AGENTS[provider ? 'claude' : id].name }),
     checking: '',
     error: entry?.error ?? '',
   }[kind]
@@ -67,7 +85,7 @@ const cards = computed(() => props.ids.map((id) => {
       ].filter((d): d is { label: string; value: string } => !!d)
     : []
 
-  return { id, kind, title, note, details, manage: MANAGE[id] ?? null }
+  return { id, kind, title, note, details, manage: manageOf(id) }
 }))
 
 function fix(kind: Kind) {
@@ -88,10 +106,10 @@ function fix(kind: Kind) {
         </div>
         <div class="plan__actions">
           <UiButton v-if="c.kind === 'plan' && c.manage" size="sm" @click="openExternal(c.manage.url)">
-            <ExternalLink />{{ t('agents.subscription.manage', { site: c.manage.site }) }}
+            <ExternalLink />{{ c.manage.label }}
           </UiButton>
           <UiButton v-else-if="c.kind === 'missing' || c.kind === 'signed-out' || c.kind === 'error'" size="sm" @click="fix(c.kind)">
-            {{ c.kind === 'missing' ? t('agents.cli.installMore') : c.kind === 'signed-out' ? t('common.actions.signIn') : t('agents.subscription.seeAgents') }}
+            {{ c.kind === 'missing' ? t('agents.cli.installMore') : c.kind === 'signed-out' ? (isProvider(c.id) ? t('agents.providers.addKey') : t('common.actions.signIn')) : t('agents.subscription.seeAgents') }}
           </UiButton>
         </div>
       </div>
