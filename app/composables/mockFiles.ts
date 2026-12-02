@@ -344,8 +344,21 @@ function envFiles(root: string, extra: string[]): EnvFile[] {
     || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 }
 
+/** The .gitignore line for a project-relative path, or `*.<ext>` as it is (env_files.rs `gitignore_line`). */
+function gitignoreLine(name: string) {
+  if (name.startsWith('*.')) {
+    if (!/^[\p{L}\p{N}_-]+$/u.test(name.slice(2))) throw new Error(`"${name.slice(2)}" is not a file extension`)
+    return name
+  }
+  const dir = name.endsWith('/')
+  const rel = dir ? name.slice(0, -1) : name
+  rel.split('/').forEach(plainName)
+  const line = `/${rel.replace(/[*?[]/g, c => `\\${c}`)}`
+  return dir ? `${line}/` : line.replace(/ +$/, m => '\\ '.repeat(m.length))
+}
+
 function gitignoreAdd(root: string, name: string) {
-  const line = `/${plainName(name).replace(/[*?[]/g, c => `\\${c}`).replace(/ +$/, m => '\\ '.repeat(m.length))}`
+  const line = gitignoreLine(name)
   const files = filesOf(root)
   const f = files.get('.gitignore')
   if (!f) {
