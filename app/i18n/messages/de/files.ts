@@ -57,6 +57,7 @@ export const files: Messages['files'] = {
     renameRefused: 'Das lässt sich nicht sicher umbenennen: Andere Dateien könnten diesen Namen verwenden',
   },
   editor: {
+    path: 'Wo die Datei liegt',
     editing: '{file} bearbeiten',
     label: 'Editor',
     saving: 'Wird gespeichert …',

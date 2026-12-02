@@ -141,56 +141,56 @@ const label = computed(() => {
     <div
       v-if="open"
       ref="pop"
-      class="actpop"
+      class="actpop pop"
       role="dialog"
       :aria-label="t('shell.activity.title')"
       tabindex="-1"
       :aria-activedescendant="rows[focused] ? rowId(rows[focused]!) : undefined"
-      :style="{ top: `${pos.top}px`, right: `${pos.right}px` }"
+      :style="{ top: `${pos.top}px`, right: `${pos.right}px`, '--pop-origin': 'top right' }"
       @keydown="onKey"
     >
       <template v-if="needs.length">
-        <h3 class="actpop__h"><UiRipenessDot status="waiting" :size="11" />{{ t('shell.activity.needsHead', { n: needs.length }) }}</h3>
+        <h3 class="pop-head actpop__h">{{ t('shell.activity.needsHead', { n: needs.length }) }}</h3>
         <button
           v-for="(chat, i) in needsShown"
           :id="rowId(chat)"
           :key="chat.id"
           type="button"
-          class="actpop__row"
-          :class="{ 'is-focus': focused === i }"
+          class="pop-row actpop__row"
+          :class="{ 'is-active': focused === i }"
           tabindex="-1"
           @mousemove="focused = i"
           @click="openChat(chat)"
         >
-          <UiRipenessDot :status="chat.status === 'waiting' ? 'waiting' : 'done'" :size="11" />
+          <span class="pop-ic"><UiRipenessDot :status="chat.status === 'waiting' ? 'waiting' : 'done'" :size="11" /></span>
           <span class="actpop__tx"><b>{{ chatTitle(chat.title) }}</b><span>{{ subtitle(chat) }}</span></span>
-          <em class="tabular">{{ ago(chat) }}</em>
+          <span class="pop-aside tabular">{{ ago(chat) }}</span>
         </button>
         <p v-if="needs.length > MAX_ROWS" class="actpop__more">{{ t('shell.activity.more', { n: needs.length - MAX_ROWS }) }}</p>
       </template>
       <template v-if="running.length">
-        <h3 class="actpop__h" :class="{ 'actpop__h--gap': needs.length }"><UiRipenessDot status="working" :size="11" />{{ t('shell.activity.runningHead', { n: running.length }) }}</h3>
+        <h3 class="pop-head actpop__h">{{ t('shell.activity.runningHead', { n: running.length }) }}</h3>
         <button
           v-for="(chat, i) in runningShown"
           :id="rowId(chat)"
           :key="chat.id"
           type="button"
-          class="actpop__row"
-          :class="{ 'is-focus': focused === needsShown.length + i }"
+          class="pop-row actpop__row"
+          :class="{ 'is-active': focused === needsShown.length + i }"
           tabindex="-1"
           @mousemove="focused = needsShown.length + i"
           @click="openChat(chat)"
         >
-          <UiRipenessDot status="working" :size="11" />
+          <span class="pop-ic"><UiRipenessDot status="working" :size="11" /></span>
           <span class="actpop__tx"><b>{{ chatTitle(chat.title) }}</b><span>{{ subtitle(chat) }}</span></span>
-          <em class="tabular">{{ ago(chat) }}</em>
+          <span class="pop-aside tabular">{{ ago(chat) }}</span>
         </button>
         <p v-if="running.length > MAX_ROWS" class="actpop__more">{{ t('shell.activity.more', { n: running.length - MAX_ROWS }) }}</p>
       </template>
-      <div class="actpop__ft">
-        <span><kbd>↑</kbd> <kbd>↓</kbd> {{ t('shell.activity.move') }}</span>
-        <span><kbd>Enter</kbd> {{ t('shell.activity.open') }}</span>
-        <span><kbd>Esc</kbd> {{ t('shell.activity.close') }}</span>
+      <div class="pop-detail actpop__ft">
+        <span><kbd class="kbd-chip">↑</kbd> <kbd class="kbd-chip">↓</kbd> {{ t('shell.activity.move') }}</span>
+        <span><kbd class="kbd-chip">Enter</kbd> {{ t('shell.activity.open') }}</span>
+        <span><kbd class="kbd-chip">Esc</kbd> {{ t('shell.activity.close') }}</span>
       </div>
     </div>
   </Teleport>
@@ -215,52 +215,20 @@ const label = computed(() => {
 .act__seg--need b { color: var(--ripe-waiting-fg); }
 @media (max-width: 1179px) { .act__lbl { display: none; } }
 
+/* The list: the shared floating layer (.pop*, base.css), its rows two lines tall. */
 .actpop {
   position: fixed;
   z-index: 60;
   width: 332px;
   max-width: calc(100vw - 16px);
-  padding: var(--space-2);
-  background: var(--bg-raised);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-pop);
-  outline: none;
 }
-.actpop__h {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  padding: var(--space-2) var(--space-2) var(--space-1);
-  font-size: var(--text-xs);
-  font-weight: 500;
-  color: var(--fg-subtle);
-}
-.actpop__h--gap { margin-top: var(--space-1); }
-.actpop__row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  width: 100%;
-  height: 44px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-md);
-  text-align: left;
-}
-.actpop__row:hover, .actpop__row.is-focus { background: var(--bg-hover); }
+.actpop__h { margin: 0; }
+.actpop__row { min-height: 44px; gap: var(--space-2); }
 .actpop__tx { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
 .actpop__tx b { font-weight: 500; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.actpop__tx span { font-size: var(--text-xs); color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.actpop__row em { font-style: normal; font-size: var(--text-2xs); color: var(--fg-subtle); flex: none; }
-.actpop__more { margin: 0; padding: var(--space-1) var(--space-2); font-size: var(--text-xs); color: var(--fg-subtle); }
-.actpop__ft {
-  display: flex;
-  gap: var(--space-4);
-  margin: var(--space-2) calc(var(--space-2) * -1) 0;
-  padding: var(--space-2) var(--space-4) 0;
-  border-top: 1px solid var(--line);
-  font-size: var(--text-xs);
-  color: var(--fg-subtle);
-}
+.actpop__tx span { font-size: var(--text-xs); color: var(--fg-subtle); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.actpop__row.is-active .actpop__tx span { color: var(--fg-muted); }
+.actpop__more { margin: 0; padding: var(--space-1) var(--space-2); font-size: var(--text-xs); color: var(--fg-faint); }
+.actpop__ft { display: flex; gap: var(--space-4); }
+.actpop__ft span { display: inline-flex; align-items: center; gap: 3px; }
 </style>

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { Lock, Minus, Plus, Undo2, X } from 'lucide-vue-next'
+import { Check, Lock, Undo2, X } from 'lucide-vue-next'
 import type { GitFile, VcsLock } from '~/types/ipc'
 import type { MenuItem } from '~/types/ui'
 import type { GitDiffEntry } from '~/stores/git'
 import { lockHolder, lockSummary } from '~/utils/vcs'
+import { fileLook } from '~/plugin-host/fileHooks'
 
 const props = defineProps<{
   file: GitFile
@@ -19,6 +20,8 @@ const props = defineProps<{
   lock?: VcsLock | null
   /** Items of the row's context menu (right-click, or the context-menu key); none: no menu. */
   menu?: MenuItem[] | null
+  /** The working copy the path is relative to: what the file's icon is asked of (plugins' icons too). */
+  root?: string | null
 }>()
 
 const emit = defineEmits<{
@@ -58,6 +61,23 @@ const parts = computed(() => {
 
 const removes = computed(() => state.value.kind === 'untracked')
 
+/** The file's icon and type tint, as the Files view shows it (a plugin's icon included). */
+const look = computed(() => {
+  const isDir = props.file.path.endsWith('/')
+  const got = fileLook({ projectPath: props.root ?? '', path: props.file.path.replace(/\/+$/, ''), name: parts.value.name, isDir, open: false })
+  return { icon: got.icon, tint: got.tint ? { color: got.tint } : undefined }
+})
+
+/** The checkbox: ticked in the Staged list. Ticking stages (a conflicted file: marks it resolved), clearing unstages. */
+const checkLabel = computed(() => {
+  if (props.staged) return t('git.row.unstage', { name: parts.value.name })
+  return props.file.conflicted ? t('git.row.resolve', { name: parts.value.name }) : t('git.row.stage', { name: parts.value.name })
+})
+function onCheck() {
+  if (props.staged) emit('unstage')
+  else emit('stage')
+}
+
 /** Someone else holds the file: checking in this change will be refused until they let go. */
 const blocked = computed(() => !!props.lock && !props.lock.mine)
 const lockText = computed(() => (props.lock ? lockSummary(props.lock) : ''))
@@ -75,7 +95,6 @@ function onMainKey(e: KeyboardEvent) {
   const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
   menuRef.value?.showAt(r.left + 24, r.bottom)
 }
-const diffId = useId()
 
 /* Leaving the question unanswered withdraws it: a click elsewhere, Tab away, or Escape. */
 const confirmBox = ref<HTMLElement | null>(null)
@@ -104,6 +123,19 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onOutsidePress, 
     <div class="gf__row" @contextmenu="openMenu">
       <button
         type="button"
+        role="checkbox"
+        class="gf__check"
+        :class="{ 'is-on': staged }"
+        :aria-checked="staged"
+        :aria-label="checkLabel"
+        :title="checkLabel"
+        :disabled="disabled"
+        @click="onCheck"
+      >
+        <Check v-if="staged" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
         class="gf__main"
         :aria-current="expanded ? 'true' : undefined"
         :aria-haspopup="menu?.length ? 'menu' : undefined"
@@ -111,7 +143,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onOutsidePress, 
         @click="emit('toggle')"
         @keydown="onMainKey"
       >
-        <span class="gf__chip" aria-hidden="true">{{ state.letter }}</span>
+        <component :is="look.icon" v-if="look.icon" class="gf__icon" :style="look.tint" aria-hidden="true" />
         <span class="gf__name">{{ parts.name }}</span>
         <span v-if="parts.dir" class="gf__dir"><bdi>{{ parts.dir }}</bdi></span>
         <span v-if="lock" class="gf__lock" :class="{ 'is-mine': lock.mine, 'is-blocked': blocked }" aria-hidden="true">
@@ -127,13 +159,9 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onOutsidePress, 
         </button>
         <UiIconButton size="sm" :label="t('git.row.keep')" @click="emit('cancel')"><X /></UiIconButton>
       </div>
-      <div v-else class="gf__actions">
-        <template v-if="staged">
-          <UiIconButton size="sm" :label="t('git.row.unstage', { name: parts.name })" :disabled="disabled" @click="emit('unstage')"><Minus /></UiIconButton>
-        </template>
-        <template v-else>
+      <template v-else>
+        <div v-if="!staged && !file.conflicted" class="gf__actions">
           <UiIconButton
-            v-if="!file.conflicted"
             size="sm"
             :label="removes ? t('git.row.delete', { name: parts.name }) : t('git.row.discard', { name: parts.name })"
             :disabled="disabled"
@@ -141,16 +169,9 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onOutsidePress, 
           >
             <Undo2 />
           </UiIconButton>
-          <UiIconButton
-            size="sm"
-            :label="file.conflicted ? t('git.row.resolve', { name: parts.name }) : t('git.row.stage', { name: parts.name })"
-            :disabled="disabled"
-            @click="emit('stage')"
-          >
-            <Plus />
-          </UiIconButton>
-        </template>
-      </div>
+        </div>
+        <span class="gf__state" aria-hidden="true">{{ state.letter }}</span>
+      </template>
     </div>
     <UiMenu v-if="menu?.length" ref="menuRef" :items="menu" :width="232" :label="t('git.row.actions', { name: parts.name })" />
   </li>
@@ -160,18 +181,39 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onOutsidePress, 
 /* A grid, so the context menu's empty anchor adds no line box under the row. */
 /* The row's height is a variable so the Changes list can fold a row to nothing and back (GitPanel). */
 .gf { --gf-row-h: 28px; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+/* Checkbox, file icon, name, its folder (faint), and the change's letter at the right edge. */
 .gf__row {
   display: flex;
   align-items: center;
   gap: 2px;
   height: var(--gf-row-h);
-  padding-right: 3px;
+  margin: 0 6px;
+  padding: 0 var(--space-2);
   border-radius: var(--radius-sm);
   transition: background var(--dur-fast) var(--ease-out);
 }
 /* Keyboard focus counts as hover; a mouse click leaving focus behind does not. */
 .gf__row:hover, .gf__row:has(:focus-visible) { background: var(--bg-hover); }
 .gf.is-open > .gf__row, .gf.is-confirming > .gf__row { background: var(--bg-active); }
+
+/* The checkbox: a hairline square, filled with the accent when the file is staged. */
+.gf__check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+  border-radius: var(--radius-xs);
+  box-shadow: inset 0 0 0 1.5px var(--line-strong);
+  color: var(--accent-fg);
+  transition: background var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+.gf__check:hover:not(:disabled) { box-shadow: inset 0 0 0 1.5px var(--fg-subtle); }
+.gf__check.is-on { background: var(--accent); box-shadow: none; }
+.gf__check.is-on:hover:not(:disabled) { background: var(--accent-strong); }
+.gf__check:disabled { opacity: 0.5; }
+.gf__check svg { width: 10px; height: 10px; stroke-width: 3; }
 
 .gf__main {
   flex: 1;
@@ -180,32 +222,13 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onOutsidePress, 
   align-items: center;
   gap: var(--space-2);
   height: 100%;
-  padding: 0 var(--space-1);
-  border-radius: var(--radius-sm);
+  padding: 0;
+  border-radius: var(--radius-xs);
   text-align: left;
   font-size: var(--text-sm);
 }
-.gf__main:focus-visible { outline-offset: -2px; border-radius: var(--radius-sm); }
-
-.gf__chip {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  border-radius: var(--radius-xs);
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  font-weight: 650;
-  line-height: 1;
-  color: var(--chip);
-  background: color-mix(in oklch, var(--chip) 14%, transparent);
-}
-.gf--modified, .gf--renamed { --chip: var(--accent-ink); }
-.gf--added { --chip: var(--diff-add-fg); }
-.gf--deleted { --chip: var(--diff-del-fg); }
-.gf--untracked { --chip: var(--ripe-queued-fg); }
-.gf--conflict { --chip: var(--ripe-error-fg); }
+.gf__main:focus-visible { outline-offset: 0; }
+.gf__icon { flex: none; width: 14px; height: 14px; stroke-width: 1.75; color: var(--fg-subtle); }
 
 .gf__name {
   flex: 0 1 auto;
@@ -222,13 +245,31 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onOutsidePress, 
   min-width: 0;
   direction: rtl;
   text-align: left;
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   color: var(--fg-faint);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* The change's letter at the right edge, coloured by its kind. */
+.gf__state {
+  flex: none;
+  width: 14px;
+  margin-left: var(--space-1);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  line-height: 1;
+  text-align: center;
+  color: var(--state);
+}
+.gf--modified { --state: var(--ripe-running-fg); }
+.gf--renamed { --state: var(--ripe-queued-fg); }
+.gf--added { --state: var(--diff-add-fg); }
+.gf--deleted { --state: var(--diff-del-fg); }
+.gf--untracked { --state: var(--fg-faint); }
+.gf--conflict { --state: var(--ripe-error-fg); }
 
 /* Lock mark: mine in mango ink; someone else's in blush (it needs a word with them), with who holds it. */
 .gf__lock {
@@ -257,7 +298,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onOutsidePress, 
 .gf__actions { flex: none; display: none; align-items: center; gap: 1px; }
 .gf__row:hover .gf__actions, .gf__row:has(:focus-visible) .gf__actions { display: flex; }
 
-.gf__confirm { flex: none; display: flex; align-items: center; gap: var(--space-1); }
+.gf__confirm { flex: none; display: flex; align-items: center; gap: var(--space-1); margin-right: -4px; }
 .gf__ask { padding: 0 2px 0 var(--space-1); font-size: var(--text-xs); font-weight: 560; color: var(--fg-muted); white-space: nowrap; }
 .gf__yes {
   height: 22px;

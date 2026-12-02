@@ -55,6 +55,7 @@ export const files = {
     renameRefused: 'Can\'t rename this safely: other files may use this name',
   },
   editor: {
+    path: 'Where the file is',
     editing: 'Editing {file}',
     label: 'Editor',
     saving: 'Saving…',

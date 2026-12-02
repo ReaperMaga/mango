@@ -247,6 +247,8 @@ export const settings: Messages['settings'] = {
     autoSaveHint: 'Speichert kurz nach dem Tippen, beim Wechseln und bevor Agenten und Git deine Dateien verwenden. Eine auf der Festplatte geänderte Datei wird nie ohne Nachfrage überschrieben.',
     smooth: 'Sanfte Einfügemarke',
     smoothHint: 'Die Einfügemarke gleitet beim Bewegen. Bei reduzierter Bewegung springt sie.',
+    minimap: 'Minimap',
+    minimapHint: 'Eine kleine Karte der Datei am rechten Rand des Editors; zum Scrollen ziehen.',
     intelligence: 'Code-Intelligenz',
     servers: 'Language Server',
     serversHint: 'Bessere Vervollständigung, Fehleranzeige und Sprung zur Definition. Jedes Projekt fragt zuerst, da ein Language Server Code des Projekts ausführen kann.',

@@ -9,7 +9,7 @@ import { contextPart } from '~/utils/chatTexts'
  * How full the chat's context window is: a small meter in the composer, and on click a
  * breakdown of what takes the room (when the CLI says) with a way to compact the conversation.
  * Before the first reading the ring is empty and says so. The popover is teleported to <body>
- * with fixed coordinates, like ChatEffort.
+ * with fixed coordinates, like the composer's pickers.
  */
 const props = defineProps<{
   /** Null: no reading yet (a new chat, or one from before Mango kept them). */
@@ -260,14 +260,15 @@ onBeforeUnmount(() => {
   gap: var(--space-2);
   max-width: calc(100vw - 16px);
   padding: var(--space-3) var(--space-3) var(--space-2);
+  /* The shared floating layer's surface (.pop, base.css): island radius, hairline edge, floating shadow. */
   background: var(--bg-raised);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-pop);
+  border-radius: var(--island-radius);
+  box-shadow: var(--shadow-pop), inset 0 0 0 1px var(--line);
   font-size: var(--text-sm);
   cursor: default;
   transform-origin: bottom right;
 }
+:root[data-theme='light'] .cxp { box-shadow: var(--shadow-pop), 0 0 0 1px var(--line); }
 .cxp:focus { outline: none; }
 .cxp__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
 .cxp__title { font-weight: 560; color: var(--fg); }

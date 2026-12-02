@@ -54,9 +54,9 @@ const steerable = computed(() => props.thread.status !== undefined && isRunning(
   list-style: none;
   margin: 0 0 var(--space-2);
   padding: 2px 0;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--bg-panel);
+  box-shadow: inset 0 0 0 1px var(--line-soft);
   font-size: var(--text-sm);
 }
 .qu__row {

@@ -197,7 +197,7 @@ async function logout() {
 </script>
 
 <template>
-  <footer class="sf">
+  <footer class="sf island">
     <UiMenu :items="accountItems" placement="top-start" :width="290" :label="t('shell.foot.menu')" class="sf__acct-menu">
       <template #default="{ toggle, open }">
         <button
@@ -255,15 +255,20 @@ async function logout() {
 </template>
 
 <style scoped>
+/* Its own small island under the chats (the sidebar's second island). */
 .sf {
+  --sf-ground: var(--bg-island);
+  flex: none;
   display: flex;
   align-items: center;
   gap: 2px;
-  height: 48px;
-  padding: 0 var(--space-2);
-  border-top: 1px solid var(--line-soft);
+  height: 52px;
+  padding: 0 6px;
+  background: var(--sf-ground);
   container: sidebar-foot / inline-size;
 }
+/* Classic: the old sidebar ground; the islands' 1px gap above is the hairline the footer had. */
+:root[data-layout='classic'] .sf { --sf-ground: var(--bg-app); }
 .sf__acct-menu { flex: 1 1 auto; min-width: 0; }
 
 .sf__acct {
@@ -282,7 +287,7 @@ async function logout() {
 .sf__acct:hover, .sf__acct.is-open { background: var(--bg-hover); }
 .sf__mark { width: 16px; height: 16px; flex: none; }
 .sf__txt { display: flex; flex-direction: column; gap: 1px; min-width: 0; line-height: var(--leading-tight); }
-.sf__name { font-size: var(--text-sm); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf__name { font-size: var(--text-sm); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sf__sub {
   display: flex;
   align-items: center;
@@ -301,7 +306,7 @@ async function logout() {
 .sf__sub.is-waiting { color: var(--ripe-waiting-fg); }
 
 /* The one meter: neutral while there is room, the running hue from 80%, the error hue when used up. */
-.sf__meter { flex: none; display: block; width: 40px; height: 4px; border-radius: var(--radius-pill); background: var(--bg-active); overflow: hidden; }
+.sf__meter { flex: none; display: block; width: 54px; height: 4px; border-radius: var(--radius-pill); background: var(--line); overflow: hidden; }
 .sf__meter i { display: block; width: 100%; height: 100%; border-radius: var(--radius-pill); background: var(--fg-muted); transform-origin: left center; transition: transform var(--dur-med) var(--ease-out); }
 .sf__sub.is-high .sf__meter i { background: var(--ripe-running); }
 .sf__sub.is-full .sf__meter i { background: var(--ripe-error); }
@@ -318,7 +323,7 @@ async function logout() {
   height: 6px;
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 0 2px var(--bg-app);
+  box-shadow: 0 0 0 2px var(--sf-ground);
 }
 
 .sf__msg { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); text-wrap: pretty; }

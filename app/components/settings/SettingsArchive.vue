@@ -37,7 +37,7 @@ function projectName(path: string) {
 function askDelete(id: string, title: string) {
   ws.confirmThen(
     'delete',
-    { title: t('settings.archive.deleteTitle'), body: t('settings.archive.deleteBody', { title }), label: t('settings.archive.delete'), danger: true },
+    { title: t('settings.archive.deleteTitle'), body: t('settings.archive.deleteBody', { title }), label: t('settings.archive.delete'), danger: true, subject: id },
     () => threads.remove(id),
   )
 }

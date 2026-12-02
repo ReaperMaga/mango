@@ -410,9 +410,9 @@ function openInEnv() {
   display: flex;
   align-items: center;
   gap: 2px;
-  height: var(--tabbar-h);
-  border-bottom: 1px solid var(--line);
-  padding: 0 var(--space-2) 0 var(--space-3);
+  /* The island's quiet header: no rule under it, the title in line with the rows. */
+  height: 38px;
+  padding: 0 var(--space-2) 0 14px;
 }
 .te__title {
   flex: 1;
@@ -433,12 +433,11 @@ function openInEnv() {
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-3) var(--space-5) var(--space-4);
-  border-top: 1px solid var(--line-soft);
   font-size: var(--text-sm);
   color: var(--fg-muted);
 }
 .te p { margin: 0; }
-.te__empty { padding: var(--space-3) var(--space-4); border-top: 1px solid var(--line-soft); font-size: var(--text-sm); color: var(--fg-subtle); }
+.te__empty { padding: var(--space-3) var(--space-4); font-size: var(--text-sm); color: var(--fg-subtle); }
 
 .te__place { display: flex; align-items: flex-start; gap: var(--space-3); }
 .te__icon { flex: none; width: 18px; height: 18px; margin-top: 2px; stroke-width: 1.75; color: var(--fg-subtle); }

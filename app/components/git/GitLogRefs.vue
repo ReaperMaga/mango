@@ -43,6 +43,7 @@ function title(r: GitRef) {
 }
 .refs.is-wrap { flex-wrap: wrap; gap: var(--space-1); overflow: visible; }
 .refs:not(.is-wrap) .refs__chip:first-child { flex-shrink: 1; }
+/* Outlined chips, no fill: the branch in view in the accent, tags in the done grade, the rest quiet. */
 .refs__chip {
   flex: 0 5 auto;
   min-width: 0;
@@ -51,19 +52,18 @@ function title(r: GitRef) {
   align-items: center;
   gap: 3px;
   height: 18px;
-  padding: 0 5px;
-  border: 1px solid var(--line-soft);
+  padding: 0 6px 0 5px;
+  border: 1px solid var(--line);
   border-radius: var(--radius-xs);
-  background: var(--bg-hover);
   color: var(--fg-muted);
-  font-family: var(--font-mono);
   font-size: var(--text-2xs);
+  font-weight: 600;
   line-height: 1;
 }
-.refs__icon { flex: none; width: 11px; height: 11px; stroke-width: 1.75; color: var(--fg-subtle); }
+.refs__icon { flex: none; width: 11px; height: 11px; stroke-width: 1.9; color: currentColor; opacity: 0.8; }
 .refs__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.refs__chip.is-remote { background: none; color: var(--fg-subtle); }
+.refs__chip.is-remote { border-style: dashed; color: var(--fg-subtle); }
+.refs__chip.is-tag { border-color: color-mix(in oklch, var(--ripe-done) 40%, transparent); color: var(--ripe-done-fg); }
 .refs__chip.is-current, .refs__chip.is-head { border-color: var(--accent-line); color: var(--accent-ink); }
-.refs__chip.is-current .refs__icon, .refs__chip.is-head .refs__icon { color: var(--accent-ink); }
-.refs__chip.is-more { flex: none; font-family: var(--font-ui); background: none; color: var(--fg-subtle); }
+.refs__chip.is-more { flex: none; border-color: transparent; font-weight: 500; color: var(--fg-subtle); }
 </style>

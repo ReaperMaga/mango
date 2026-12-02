@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {
   CircleArrowUp, Columns2, Globe, Download, FlaskConical, Gauge, Folder, FolderOpen, FolderPlus, GitBranch, GitCommitHorizontal, GitFork, GitGraph, GitPullRequest, Laptop, Tag, Workflow, MessageSquarePlus, Settings, Settings2, Play, Cable,
-  Bell, Keyboard, FolderCog, FileKey, FilePen, FolderGit2, Files, Link2, Moon, PanelBottom, PanelLeft, PanelTop, Search, Plug, Puzzle, Server, SquareTerminal, Sun, History, AppWindow,
+  Bell, CornerDownLeft, Focus, Keyboard, FolderCog, FileKey, FilePen, FolderGit2, Files, Link2, Moon, PanelBottom, PanelLeft, PanelTop, Search, Plug, Puzzle, Server, SquareTerminal, Sun, History, AppWindow,
 } from 'lucide-vue-next'
 import type { Component } from 'vue'
 import { useWorkspace } from '~/stores/workspace'
@@ -78,6 +78,21 @@ interface Scored extends Item { score: number; hits: number[] }
 
 const query = ref('')
 const selected = ref(0)
+/** Which kinds of result show: all, or one (chats, commands with plugins' own, projects). Tab moves through them. */
+type Scope = 'all' | 'chats' | 'commands' | 'projects'
+const SCOPES: Scope[] = ['all', 'chats', 'commands', 'projects']
+const scope = ref<Scope>('all')
+const SCOPE_GROUPS: Record<Scope, Group[] | null> = { all: null, chats: ['Threads'], commands: ['Actions', 'Plugins'], projects: ['Projects'] }
+const scopeTitles = computed<Record<Scope, string>>(() => ({ all: t('shell.palette.scopes.all'), chats: t('shell.palette.scopes.chats'), commands: t('shell.palette.scopes.commands'), projects: t('shell.palette.scopes.projects') }))
+function setScope(next: Scope) {
+  scope.value = next
+  selected.value = 0
+  list.value?.scrollTo({ top: 0 })
+  input.value?.focus()
+}
+function stepScope(step: number) {
+  setScope(SCOPES[(SCOPES.indexOf(scope.value) + step + SCOPES.length) % SCOPES.length]!)
+}
 const runError = ref<string | null>(null)
 const input = ref<HTMLInputElement | null>(null)
 const list = ref<HTMLElement | null>(null)
@@ -187,6 +202,7 @@ const actions = computed<Item[]>(() => {
       ...(!vcsTerms(ws.activeProject?.vcs).forge || !forge.connected(ws.activeProjectPath) ? [] : [{ id: 'toggle-releases', group: 'Actions' as const, label: ws.toolPanel === 'releases' ? t('shell.palette.hideReleases') : t('shell.palette.showReleases'), icon: Tag, keys: ws.keyParts('releases'), keywords: 'releases github gitlab tags versions builds actions workflow runs pipelines assets download', run: () => ws.toggleReleases() }]),
       ...(!vcsTerms(ws.activeProject?.vcs).forge || !forge.connected(ws.activeProjectPath) ? [] : [{ id: 'toggle-actions', group: 'Actions' as const, label: ws.toolPanel === 'actions' ? t('shell.palette.hideActions') : t('shell.palette.showActions'), icon: Workflow, keys: ws.keyParts('actions'), keywords: 'actions github gitlab ci workflow runs pipelines jobs checks builds rerun cancel', run: () => ws.toggleActions() }]),
       { id: 'toggle-sidebar', group: 'Actions', label: ws.sidebarOpen ? t('shell.sidebar.hide') : t('shell.sidebar.show'), icon: PanelLeft, keys: ws.keyParts('sidebar'), keywords: 'toggle sidebar rail threads', run: () => ws.toggleSidebar() },
+      { id: 'focus-mode', group: 'Actions', label: ws.focusMode ? t('shell.palette.leaveFocus') : t('shell.palette.focusMode'), icon: Focus, keys: ws.keyParts('focus-mode'), keywords: 'focus zen distraction free hide panels sidebar tool window terminal full chat', run: () => ws.toggleFocusMode() },
       threads.isSplit
         ? { id: 'split', group: 'Actions', label: t('shell.palette.closeSplit'), icon: Columns2, keys: ws.keyParts('split'), keywords: 'split unsplit pane', run: () => threads.closePane(threads.activePaneId) }
         : { id: 'split', group: 'Actions', label: t('shell.palette.splitChat'), icon: Columns2, keys: ws.keyParts('split'), keywords: 'split pane side by side', run: () => threads.split() },
@@ -361,7 +377,9 @@ const groups = computed(() => {
   const escape = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const wordRes = q ? q.split(' ').map(w => new RegExp(`(?:^|[\\s/._-])${escape(w)}`)) : []
 
+  const only = SCOPE_GROUPS[scope.value]
   for (const group of GROUP_ORDER) {
+    if (only && !only.includes(group)) continue
     let items: Scored[] = []
     for (const it of all) {
       if (it.group !== group) continue
@@ -376,7 +394,8 @@ const groups = computed(() => {
       }
     }
     if (q) items.sort((a, b) => b.score - a.score || (a.rank ?? 0) - (b.rank ?? 0))
-    items = items.slice(0, q ? 12 : EMPTY_LIMIT[group])
+    // One kind in view: it has the room the others would have taken.
+    items = items.slice(0, only ? (q ? 40 : 60) : q ? 12 : EMPTY_LIMIT[group])
     if (items.length) out.push({ group, items, best: q ? items[0]!.score : 0 })
   }
   // With a query, the group holding the best match leads.
@@ -409,6 +428,7 @@ watch(() => ws.paletteOpen, async (open) => {
     returnFocus = document.activeElement as HTMLElement | null
     query.value = ''
     selected.value = 0
+    scope.value = 'all'
     runError.value = carryError
     carryError = null
     await nextTick()
@@ -466,7 +486,7 @@ function onKeydown(e: KeyboardEvent) {
   else if (e.key === 'PageUp') { e.preventDefault(); selected.value = Math.max(0, selected.value - 8) }
   else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); run(flat.value[selected.value]) }
   else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() }
-  else if (e.key === 'Tab') { e.preventDefault() }
+  else if (e.key === 'Tab') { e.preventDefault(); stepScope(e.shiftKey ? -1 : 1) }
 }
 
 const activeId = computed(() => (flat.value.length ? `cmdk-opt-${selected.value}` : undefined))
@@ -497,6 +517,22 @@ const activeId = computed(() => (flat.value.length ? `cmdk-opt-${selected.value}
             <kbd class="cmdk__esc" aria-hidden="true">Esc</kbd>
           </div>
 
+          <div class="cmdk__scopes" role="group" :aria-label="t('shell.palette.scopeLabel')">
+            <button
+              v-for="sc in SCOPES"
+              :key="sc"
+              type="button"
+              class="cmdk__scope"
+              :class="{ 'is-on': scope === sc }"
+              :aria-pressed="scope === sc"
+              tabindex="-1"
+              @mousedown.prevent
+              @click="setScope(sc)"
+            >
+              {{ scopeTitles[sc] }}
+            </button>
+          </div>
+
           <p v-if="runError" class="cmdk__error" role="alert">{{ runError }}</p>
 
           <div id="cmdk-list" ref="list" class="cmdk__list" role="listbox" :aria-label="t('shell.palette.results')">
@@ -524,17 +560,26 @@ const activeId = computed(() => (flat.value.length ? `cmdk-opt-${selected.value}
                   <span v-if="it.detail" class="cmdk__item-detail" :class="{ 'is-mono': it.group === 'Projects' }">{{ it.detail }}</span>
                 </span>
                 <span v-if="it.badge" class="cmdk__badge">{{ it.badge }}</span>
-                <span v-else-if="it.keys" class="cmdk__keys" aria-hidden="true">
+                <span v-else-if="it.keys?.length" class="cmdk__keys" aria-hidden="true">
                   <kbd v-for="k in it.keys" :key="k">{{ k }}</kbd>
                 </span>
+                <CornerDownLeft v-else-if="it.index === selected" class="cmdk__enter" aria-hidden="true" />
               </div>
             </div>
 
             <div v-if="!flat.length" class="cmdk__empty" role="presentation">
-              <i18n-t keypath="shell.palette.nothing" scope="global">
+              <i18n-t v-if="query.trim()" keypath="shell.palette.nothing" scope="global">
                 <template #query><span class="cmdk__empty-q">{{ t('shell.palette.query', { query: query.trim() }) }}</span></template>
               </i18n-t>
+              <template v-else>{{ t('shell.palette.nothingHere') }}</template>
             </div>
+          </div>
+
+          <div class="cmdk__foot" aria-hidden="true">
+            <span><kbd>↑</kbd><kbd>↓</kbd>{{ t('shell.palette.keys.move') }}</span>
+            <span><kbd>Enter</kbd>{{ t('shell.palette.keys.open') }}</span>
+            <span><kbd>Tab</kbd>{{ t('shell.palette.keys.scope') }}</span>
+            <span class="cmdk__count tabular">{{ t('shell.palette.count', flat.length) }}</span>
           </div>
         </div>
       </div>
@@ -550,15 +595,16 @@ const activeId = computed(() => (flat.value.length ? `cmdk-opt-${selected.value}
   display: flex;
   justify-content: center;
   align-items: flex-start;
-  padding: 12vh var(--space-4) 0;
-  background: color-mix(in oklch, var(--scrim) 70%, transparent);
+  padding: 64px var(--space-4) 0;
+  background: var(--scrim);
 }
+/* A raised layer floating over the islands: the only place with a shadow. */
 .cmdk__panel {
   display: flex;
   flex-direction: column;
-  width: 600px;
+  width: 640px;
   max-width: 100%;
-  max-height: min(520px, 76vh);
+  max-height: min(560px, calc(100vh - 96px));
   background: var(--bg-raised);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -566,17 +612,17 @@ const activeId = computed(() => (flat.value.length ? `cmdk-opt-${selected.value}
   overflow: hidden;
 }
 
-/* ---------- search ---------- */
+/* ---------- query ---------- */
 .cmdk__search {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: 10px;
   flex: none;
-  height: 50px;
-  padding: 0 var(--space-4);
+  height: 48px;
+  padding: 0 14px;
   border-bottom: 1px solid var(--line-soft);
 }
-.cmdk__search-icon { width: 17px; height: 17px; stroke-width: 1.85; color: var(--fg-subtle); flex: none; }
+.cmdk__search-icon { width: 16px; height: 16px; stroke-width: 1.75; color: var(--fg-subtle); flex: none; }
 .cmdk__input {
   flex: 1;
   min-width: 0;
@@ -587,17 +633,33 @@ const activeId = computed(() => (flat.value.length ? `cmdk-opt-${selected.value}
   background: transparent;
   border: 0;
   outline: none;
+  caret-color: var(--accent);
 }
 .cmdk__input::placeholder { color: var(--fg-faint); }
 .cmdk__esc { flex: none; }
 
+/* ---------- scopes ---------- */
+.cmdk__scopes { flex: none; display: flex; gap: var(--space-1); padding: var(--space-2) 10px 2px; }
+.cmdk__scope {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--fg-subtle);
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.cmdk__scope:hover { background: var(--bg-hover); color: var(--fg-muted); }
+.cmdk__scope.is-on { background: var(--bg-active); color: var(--fg); }
+
 .cmdk__error {
-  margin: 0;
-  padding: var(--space-2) var(--space-4);
+  margin: var(--space-2) 10px 0;
+  padding: var(--space-2) var(--space-3);
   font-size: var(--text-sm);
   color: var(--fg);
+  border: 1px solid color-mix(in oklch, var(--ripe-error) 35%, transparent);
+  border-radius: var(--radius-sm);
   background: color-mix(in oklch, var(--ripe-error) 10%, transparent);
-  border-bottom: 1px solid color-mix(in oklch, var(--ripe-error) 30%, transparent);
 }
 
 /* ---------- results ---------- */
@@ -606,31 +668,30 @@ const activeId = computed(() => (flat.value.length ? `cmdk-opt-${selected.value}
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--space-1) var(--space-2) var(--space-2);
+  padding: 2px 6px var(--space-1);
   scroll-padding: var(--space-2) 0;
 }
-.cmdk__group + .cmdk__group { margin-top: var(--space-1); }
 .cmdk__group-label {
-  padding: var(--space-2) var(--space-2) var(--space-1);
+  padding: 10px 10px var(--space-1);
   font-size: var(--text-xs);
-  font-weight: 560;
-  color: var(--fg-subtle);
+  font-weight: 600;
+  color: var(--fg-faint);
 }
 
 .cmdk__item {
   display: grid;
-  grid-template-columns: 18px 1fr auto;
+  grid-template-columns: 16px 1fr auto;
   align-items: center;
-  gap: var(--space-3);
-  height: 34px;
-  padding: 0 var(--space-2);
+  gap: 10px;
+  height: 30px;
+  padding: 0 10px;
   border-radius: var(--radius-sm);
-  color: var(--fg);
+  color: var(--fg-muted);
   cursor: pointer;
 }
-.cmdk__item.is-selected { background: var(--bg-active); }
+.cmdk__item.is-selected { background: var(--bg-active); color: var(--fg); }
 .cmdk__item-icon { display: grid; place-items: center; color: var(--fg-subtle); }
-.cmdk__item-icon > :deep(svg) { width: 16px; height: 16px; stroke-width: 1.75; }
+.cmdk__item-icon > :deep(svg) { width: 14px; height: 14px; stroke-width: 1.75; }
 .cmdk__item.is-selected .cmdk__item-icon { color: var(--fg); }
 
 .cmdk__item-text {
@@ -645,7 +706,7 @@ const activeId = computed(() => (flat.value.length ? `cmdk-opt-${selected.value}
   max-width: 70%;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: var(--text-md);
+  font-size: var(--text-sm);
 }
 .cmdk__item-label mark {
   background: none;
@@ -656,14 +717,15 @@ const activeId = computed(() => (flat.value.length ? `cmdk-opt-${selected.value}
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: var(--text-sm);
-  color: var(--fg-subtle);
+  font-size: var(--text-xs);
+  color: var(--fg-faint);
 }
-.cmdk__item-detail.is-mono { font-family: var(--font-mono); font-size: var(--text-xs); }
+.cmdk__item-detail.is-mono { font-family: var(--font-mono); font-size: var(--text-2xs); }
 
 .cmdk__keys { display: inline-flex; gap: 3px; }
-.cmdk__badge { font-size: var(--text-xs); color: var(--fg-subtle); }
-.cmdk__item.is-selected .cmdk__keys kbd { color: var(--fg-muted); border-color: var(--line); }
+.cmdk__badge { font-size: var(--text-xs); color: var(--fg-faint); }
+.cmdk__enter { width: 12px; height: 12px; stroke-width: 1.85; color: var(--fg-faint); }
+.cmdk__item.is-selected .cmdk__keys kbd { color: var(--fg-muted); }
 
 .cmdk__empty {
   padding: var(--space-8) var(--space-4);
@@ -673,6 +735,22 @@ const activeId = computed(() => (flat.value.length ? `cmdk-opt-${selected.value}
 }
 .cmdk__empty-q { color: var(--fg-muted); }
 
+/* ---------- key hints ---------- */
+.cmdk__foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--line-soft);
+  font-size: var(--text-xs);
+  color: var(--fg-faint);
+  white-space: nowrap;
+}
+.cmdk__foot > span { display: inline-flex; align-items: center; gap: 5px; }
+.cmdk__foot kbd { margin-right: 1px; }
+.cmdk__count { margin-left: auto; }
+
 /* ---------- motion: quick, from nearly-there ---------- */
 .cmdk-enter-active { transition: opacity 120ms var(--ease-out); }
 .cmdk-leave-active { transition: opacity 90ms var(--ease-out); }
@@ -681,6 +759,10 @@ const activeId = computed(() => (flat.value.length ? `cmdk-opt-${selected.value}
 .cmdk-enter-from, .cmdk-leave-to { opacity: 0; }
 .cmdk-enter-from .cmdk__panel, .cmdk-leave-to .cmdk__panel { opacity: 0; transform: translateY(-6px) scale(0.985); }
 
+@media (max-height: 640px) {
+  .cmdk { padding-top: 32px; }
+  .cmdk__panel { max-height: calc(100vh - 56px); }
+}
 @media (prefers-reduced-motion: reduce) {
   .cmdk-enter-from .cmdk__panel, .cmdk-leave-to .cmdk__panel { transform: none; }
 }

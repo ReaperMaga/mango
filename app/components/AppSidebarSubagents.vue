@@ -50,7 +50,7 @@ function menu(chat: Thread): MenuItem[] {
   const busy = chat.status === 'running' || chat.status === 'queued'
   return [
     { label: t('shell.chat.toSide'), icon: Columns2, onSelect: () => threads.split(chat.id) },
-    { label: chat.forkOf ? t('shell.chat.delete') : t('shell.chat.deleteSub'), icon: Trash2, danger: true, divider: true, disabled: busy, onSelect: () => ws.confirmThen('delete', { title: chat.forkOf ? t('shell.chat.deleteTitle') : t('shell.chat.deleteSubTitle'), body: t('shell.chat.deleteBody', { title: chat.title }), label: t('shell.chat.delete'), danger: true }, () => threads.remove(chat.id)) },
+    { label: chat.forkOf ? t('shell.chat.delete') : t('shell.chat.deleteSub'), icon: Trash2, danger: true, divider: true, disabled: busy, onSelect: () => ws.confirmThen('delete', { title: chat.forkOf ? t('shell.chat.deleteTitle') : t('shell.chat.deleteSubTitle'), body: t('shell.chat.deleteBody', { title: chat.title }), label: t('shell.chat.delete'), danger: true, subject: chat.id }, () => threads.remove(chat.id)) },
   ]
 }
 </script>

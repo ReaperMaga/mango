@@ -1,40 +1,108 @@
 <script setup lang="ts">
-import { Check, X } from 'lucide-vue-next'
+import { Check, Search, X } from 'lucide-vue-next'
 import type { MenuItem } from '~/types/ui'
 import { useOverlay } from '~/composables/useOverlay'
 
 /**
  * Dropdown menu. The popover is teleported to <body> and positioned with
  * fixed coordinates, so no ancestor (transforms, overflow, later siblings)
- * can clip it or paint over it.
+ * can clip it or paint over it. It is built on the shared floating-layer classes (`.pop*`, base.css).
  */
 const props = withDefaults(defineProps<{
   items: MenuItem[]
-  placement?: 'bottom-start' | 'bottom-end' | 'top-start' | 'top-end'
+  /** `over`: the list opens over its trigger, the chosen row lined up on the trigger's text (as native selects do). */
+  placement?: 'bottom-start' | 'bottom-end' | 'top-start' | 'top-end' | 'over'
   width?: number
   label?: string
   /** Cap on the list's height; longer lists scroll. Without it the menu may fill the space to the window edge. */
   maxHeight?: number
   /** Grow past `width` to fit the longest row, up to this many pixels (and the window). Without it the width is fixed. */
   maxWidth?: number
-}>(), { placement: 'bottom-start', width: 240 })
+  /** A search row at the top that narrows the rows (by label, aside and hint) as you type; a string is its placeholder. */
+  search?: boolean | string
+}>(), { placement: 'bottom-start', width: 240, search: false })
 
 const emit = defineEmits<{ closed: [] }>()
 
 const { t } = useI18n()
+const uid = useId()
 const open = ref(false)
 watch(open, (v) => { if (!v) emit('closed') })
 /* An open menu hides the browsers' native pages, which would cover it. */
 useOverlay(() => open.value)
 const root = ref<HTMLElement | null>(null)
 const list = ref<HTMLElement | null>(null)
+const body = ref<HTMLElement | null>(null)
+const field = ref<HTMLInputElement | null>(null)
 const active = ref(-1)
 /* Set once the keyboard moves the highlight: only then does the highlighted row show its remove button (the pointer shows it on hover). */
 const keyed = ref(false)
-const pos = ref<{ left: number; top?: number; bottom?: number; origin: string; maxHeight: number }>({ left: 0, top: 0, origin: 'top left', maxHeight: 400 })
+const pos = ref<{ left: number; top?: number; bottom?: number; origin: string; maxHeight: number; minWidth?: number }>({ left: 0, top: 0, origin: 'top left', maxHeight: 400 })
+/* A menu that searches keeps the width it opened with, so it does not jump as rows come and go. */
+const lockedWidth = ref<number | null>(null)
+
+/* ---------- search ---------- */
+const query = ref('')
+const needle = computed(() => (props.search ? query.value.trim().toLowerCase() : ''))
+const placeholder = computed(() => (typeof props.search === 'string' ? props.search : t('shell.menu.search')))
+function matches(it: MenuItem) {
+  const q = needle.value
+  if (!q || it.foot) return true
+  return [it.label, it.aside, it.hint].some(s => s?.toLowerCase().includes(q))
+}
+/** A text in pieces, the parts that match the search marked. */
+function pieces(text: string): Array<{ s: string; hit: boolean }> {
+  const q = needle.value
+  if (!q) return [{ s: text, hit: false }]
+  const out: Array<{ s: string; hit: boolean }> = []
+  const low = text.toLowerCase()
+  let at = 0
+  for (let i = low.indexOf(q); i >= 0; i = low.indexOf(q, at)) {
+    if (i > at) out.push({ s: text.slice(at, i), hit: false })
+    out.push({ s: text.slice(i, i + q.length), hit: true })
+    at = i + q.length
+  }
+  if (at < text.length) out.push({ s: text.slice(at), hit: false })
+  return out
+}
+
+/*
+ * The rows as shown: the list's (with the dividers and group headings that fall before each, once a search has
+ * left some out), then the foot's. A group runs from its heading to the next heading or divider.
+ */
+interface Row { it: MenuItem; i: number; sep: boolean; head?: string }
+const rows = computed<Row[]>(() => {
+  const out: Row[] = []
+  let sep = false
+  let group: string | undefined
+  let headed = false
+  props.items.forEach((it, i) => {
+    if (it.foot) return
+    if (it.divider) { sep = true; group = undefined }
+    if (it.group) { group = it.group; headed = false }
+    if (!matches(it)) return
+    out.push({ it, i, sep: sep && out.length > 0, head: group && !headed ? group : undefined })
+    if (group) headed = true
+    sep = false
+  })
+  return out
+})
+const footRows = computed(() => props.items.map((it, i) => ({ it, i })).filter(r => r.it.foot))
+/** The rows the keyboard walks, in order. */
+const order = computed(() => [...rows.value.map(r => r.i), ...footRows.value.map(r => r.i)])
+const enabled = computed(() => order.value.filter(i => !props.items[i]?.disabled))
 
 const hasIcons = computed(() => props.items.some(i => i.icon))
-const enabled = computed(() => props.items.map((it, i) => (it.disabled ? -1 : i)).filter(i => i >= 0))
+/* A one-of-a-set (or on/off) row shows its check on the left. Where such rows have icons too, every row gets a check column before the icon; otherwise the check takes the icon's slot. */
+/** Rows keep an icon slot only when some row has an icon: a check sits at the row's end, so it needs no room on the left. */
+const lead = computed(() => hasIcons.value)
+
+/** A key label in caps: `Ctrl+Alt+N` → Ctrl, Alt, N; a Mac's `⌘⇧G` → ⌘, ⇧, G. */
+function caps(k: string): string[] {
+  if (k.length > 1 && k.includes('+')) return k.match(/[^+]+|\+$/g) ?? [k]
+  return k.match(/[⌘⌥⇧⌃]|[^⌘⌥⇧⌃]+/g) ?? [k]
+}
+const rowId = (i: number) => `${uid}-r${i}`
 
 /** Set while the menu is open as a context menu: the pointer position to open at. */
 let point: { x: number; y: number } | null = null
@@ -44,16 +112,43 @@ let opener: HTMLElement | null = null
 const GAP = 6
 const MARGIN = 8
 
+/** The control in the slot that opens the menu (one marked as opening a popup, else its first button). */
+function trigger(): HTMLElement | null {
+  const el = root.value
+  if (!el) return null
+  return el.querySelector<HTMLElement>('[aria-haspopup]') ?? el.querySelector<HTMLElement>('button, [role="button"]')
+}
+/* The trigger says it opens a menu, and stays marked while it is open from it (base.css). */
+watch(open, (v) => {
+  const el = trigger()
+  if (!el) return
+  if (!el.hasAttribute('aria-haspopup')) el.setAttribute('aria-haspopup', 'menu')
+  el.setAttribute('aria-expanded', String(v && !point))
+}, { flush: 'post' })
+onMounted(() => {
+  const el = trigger()
+  if (el && !el.hasAttribute('aria-haspopup')) el.setAttribute('aria-haspopup', 'menu')
+})
+
+/** The list's full height, as if nothing capped it. */
+function naturalHeight(): number | null {
+  const l = list.value
+  const b = body.value
+  if (!l || !b) return null
+  return l.offsetHeight - b.clientHeight + b.scrollHeight
+}
+
 function place() {
   const el = root.value
   if (!el) return
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  if (props.placement === 'over' && !point && list.value && placeOver(vw, vh)) return
   const r = point
     ? { left: point.x, right: point.x, top: point.y, bottom: point.y }
     : el.getBoundingClientRect()
-  const vw = window.innerWidth
-  const vh = window.innerHeight
   // A menu that fits its rows is measured once it is in the page; before that it is placed at its minimum.
-  const measured = props.maxWidth && list.value ? list.value.offsetWidth : props.width
+  const measured = lockedWidth.value ?? (props.maxWidth && list.value ? list.value.offsetWidth : props.width)
   const width = Math.min(measured, vw - MARGIN * 2)
   const wantTop = props.placement.startsWith('top')
   const alignEnd = props.placement.endsWith('end')
@@ -61,7 +156,7 @@ function place() {
   const spaceAbove = r.top - GAP - MARGIN
   // Flip when the preferred side is cramped and the other side has more room.
   const cap = props.maxHeight ?? 420
-  const estimated = Math.min(list.value?.scrollHeight ?? props.items.length * 34 + 8, cap)
+  const estimated = Math.min(naturalHeight() ?? props.items.length * 32 + 8, cap)
   const top = wantTop && !point ? (spaceAbove >= estimated || spaceAbove >= spaceBelow) : !(spaceBelow >= estimated || spaceBelow >= spaceAbove)
   // A context menu grows down and to the right of the pointer, like every other one.
   const alignRight = alignEnd && !point
@@ -70,7 +165,7 @@ function place() {
   const room = Math.max(120, top ? spaceAbove : spaceBelow)
   const maxHeight = props.maxHeight ? Math.min(props.maxHeight, room) : room
   // A context menu too tall for either side of the pointer slides along the window instead of scrolling.
-  const tall = point ? Math.min(list.value?.scrollHeight ?? 0, cap) + 2 : 0
+  const tall = point ? Math.min(naturalHeight() ?? 0, cap) + 2 : 0
   if (tall && tall > room && tall <= vh - MARGIN * 2) {
     pos.value = { left, top: Math.max(MARGIN, Math.min(r.bottom, vh - MARGIN - tall)), origin: `top ${alignRight ? 'right' : 'left'}`, maxHeight: tall }
     return
@@ -80,6 +175,29 @@ function place() {
     : { left, top: r.bottom + (point ? 0 : GAP), origin: `top ${alignRight ? 'right' : 'left'}`, maxHeight }
 }
 
+/** Over the trigger: the chosen row (or the first) on the trigger's line, its label on the trigger's text; kept inside the window. */
+function placeOver(vw: number, vh: number): boolean {
+  const l = list.value
+  const el = trigger() ?? root.value
+  const row = l?.querySelector<HTMLElement>('.menu__item.is-checked') ?? l?.querySelector<HTMLElement>('.menu__item')
+  const label = row?.querySelector<HTMLElement>('.pop-label')
+  if (!l || !el || !row || !label) return false
+  const r = el.getBoundingClientRect()
+  const box = l.getBoundingClientRect()
+  const rowBox = row.getBoundingClientRect()
+  const rowTop = rowBox.top - box.top + (body.value?.scrollTop ?? 0)
+  const labelLeft = label.getBoundingClientRect().left - box.left
+  const textLeft = r.left + (parseFloat(getComputedStyle(el).paddingLeft) || 0)
+  const maxHeight = Math.min(props.maxHeight ?? Infinity, vh - MARGIN * 2)
+  const height = Math.min(naturalHeight() ?? box.height, maxHeight)
+  const minWidth = Math.ceil(r.width + labelLeft)
+  const width = Math.min(Math.max(box.width, minWidth), vw - MARGIN * 2)
+  const top = Math.max(MARGIN, Math.min(r.top + r.height / 2 - (rowTop + rowBox.height / 2), vh - MARGIN - height))
+  const left = Math.max(MARGIN, Math.min(textLeft - labelLeft, vw - MARGIN - width))
+  pos.value = { left, top, origin: 'center', maxHeight, minWidth }
+  return true
+}
+
 function toggle() {
   open.value ? close() : show()
 }
@@ -87,23 +205,37 @@ function toggle() {
 function showAt(x: number, y: number) {
   return show({ x, y })
 }
+/** Keyboard focus inside the menu: its search field, or the list itself. */
+function focusMenu() {
+  ;(field.value ?? list.value)?.focus({ preventScroll: true })
+}
 async function show(at: { x: number; y: number } | null = null) {
   point = at
   if (!open.value) opener = document.activeElement as HTMLElement | null
   keyed.value = false
+  query.value = ''
+  lockedWidth.value = null
+  pos.value = { ...pos.value, minWidth: undefined }
   place()
   open.value = true
   active.value = props.items.findIndex(i => i.checked && !i.disabled)
   if (active.value < 0) active.value = enabled.value[0] ?? -1
   await nextTick()
+  if (props.search && props.maxWidth && list.value) lockedWidth.value = list.value.offsetWidth
   place()
-  list.value?.focus({ preventScroll: true })
+  focusMenu()
   revealActive()
 }
 /** Keep the highlighted row in view when the list scrolls (the checked one on open, then the keyboard's). */
 function revealActive() {
   list.value?.querySelector<HTMLElement>('.menu__item.is-active')?.scrollIntoView({ block: 'nearest' })
 }
+
+/* Typing narrows the rows: the first one left is highlighted. */
+watch(query, () => {
+  active.value = enabled.value[0] ?? -1
+  nextTick(revealActive)
+})
 
 function close(refocus = false) {
   if (!open.value) return
@@ -119,7 +251,7 @@ function select(i: number) {
     nextTick(() => {
       if (!open.value) return
       place()
-      list.value?.focus({ preventScroll: true })
+      focusMenu()
       revealActive()
     })
     return
@@ -138,25 +270,60 @@ function runAction(i: number) {
 function runRemove(i: number) {
   const it = props.items[i]
   if (!it?.remove) return
+  const at = order.value.indexOf(i)
   it.remove.onSelect()
   nextTick(() => {
     if (!open.value) return
-    if (!enabled.value.includes(active.value)) active.value = enabled.value[Math.min(i, enabled.value.length - 1)] ?? -1
-    list.value?.focus({ preventScroll: true })
+    if (!enabled.value.includes(active.value)) active.value = enabled.value[Math.min(Math.max(at, 0), enabled.value.length - 1)] ?? -1
+    focusMenu()
   })
 }
+
+/* Type-ahead: letters typed in quick succession jump to the next row that starts with them (menus without a search). */
+let typed = ''
+let typedAt = 0
+function typeAhead(ch: string) {
+  const now = Date.now()
+  typed = now - typedAt > 700 ? ch : typed + ch
+  typedAt = now
+  const q = typed.toLowerCase()
+  const list = enabled.value
+  const from = Math.max(0, list.indexOf(active.value))
+  // A single letter moves on from the current row; a longer prefix may stay on it.
+  const start = typed.length === 1 ? from + 1 : from
+  for (let k = 0; k < list.length; k++) {
+    const i = list[(start + k) % list.length]!
+    if (props.items[i]?.label.toLowerCase().startsWith(q)) { active.value = i; keyed.value = true; return }
+  }
+}
+
 function onKey(e: KeyboardEvent) {
-  if ((e.key === 'Delete' || e.key === 'Backspace') && props.items[active.value]?.remove) { e.preventDefault(); runRemove(active.value); return }
-  const at = enabled.value.indexOf(active.value)
+  const inField = !!field.value && e.target === field.value
+  const current = props.items[active.value]
+  // In the search field Delete removes the row only with the caret at the end (where it would delete nothing); Backspace edits.
+  const caretAtEnd = inField && field.value!.selectionStart === query.value.length && field.value!.selectionEnd === query.value.length
+  if (current?.remove && (inField ? e.key === 'Delete' && caretAtEnd : e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); runRemove(active.value); return }
+  // The field keeps the keys that edit its text.
+  if (inField && (e.key === ' ' || e.key === 'Home' || e.key === 'End' || e.key === 'Backspace' || e.key === 'Delete')) return
+  const nav = enabled.value
+  const at = nav.indexOf(active.value)
   if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) keyed.value = true
-  if (e.key === 'ArrowDown') { e.preventDefault(); active.value = enabled.value[(at + 1) % enabled.value.length] ?? -1 }
-  else if (e.key === 'ArrowUp') { e.preventDefault(); active.value = enabled.value[(at - 1 + enabled.value.length) % enabled.value.length] ?? -1 }
-  else if (e.key === 'Home') { e.preventDefault(); active.value = enabled.value[0] ?? -1 }
-  else if (e.key === 'End') { e.preventDefault(); active.value = enabled.value[enabled.value.length - 1] ?? -1 }
-  else if (e.key === 'Enter' && e.shiftKey && props.items[active.value]?.action) { e.preventDefault(); runAction(active.value) }
-  else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(active.value) }
-  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true) }
+  if (e.key === 'ArrowDown') { e.preventDefault(); active.value = nav[(at + 1) % nav.length] ?? -1 }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); active.value = nav[(at - 1 + nav.length) % nav.length] ?? -1 }
+  else if (e.key === 'Home') { e.preventDefault(); active.value = nav[0] ?? -1 }
+  else if (e.key === 'End') { e.preventDefault(); active.value = nav[nav.length - 1] ?? -1 }
+  else if (e.key === 'Enter' && e.shiftKey && current?.action) { e.preventDefault(); runAction(active.value) }
+  else if (e.key === 'Enter' || (e.key === ' ' && !typed)) { e.preventDefault(); select(active.value) }
+  else if (e.key === 'Escape') {
+    e.preventDefault()
+    e.stopPropagation()
+    // A search is cleared first; the next Escape closes.
+    if (query.value) query.value = ''
+    else close(true)
+  }
   else if (e.key === 'Tab') { e.preventDefault(); close(true) }
+  else if (!inField && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); typeAhead(e.key) }
+  if (Date.now() - typedAt > 700) typed = ''
   if (open.value) nextTick(revealActive)
 }
 
@@ -197,78 +364,133 @@ defineExpose({ show: () => show(), showAt, close, toggle })
         <div
           v-if="open"
           ref="list"
-          class="menu__pop"
-          :class="{ 'is-fit': maxWidth, 'is-keyed': keyed }"
+          class="menu__pop pop"
+          :class="{ 'is-fit': maxWidth, 'is-keyed': keyed, 'is-up': pos.bottom != null }"
           :style="{
-            width: maxWidth ? 'max-content' : `${Math.min(width, 9999)}px`,
-            minWidth: maxWidth ? `${Math.min(width, maxWidth)}px` : undefined,
+            width: lockedWidth ? `${lockedWidth}px` : maxWidth ? 'max-content' : `${Math.min(width, 9999)}px`,
+            minWidth: pos.minWidth ? `${pos.minWidth}px` : maxWidth ? `${Math.min(width, maxWidth)}px` : undefined,
             maxWidth: maxWidth ? `min(${maxWidth}px, calc(100vw - 16px))` : undefined,
             left: `${pos.left}px`,
             top: pos.top != null ? `${pos.top}px` : undefined,
             bottom: pos.bottom != null ? `${pos.bottom}px` : undefined,
             maxHeight: `${pos.maxHeight}px`,
-            transformOrigin: pos.origin,
+            '--pop-origin': pos.origin,
           }"
-          role="menu"
-          :aria-label="label ?? t('shell.menu.label')"
+          :role="search ? undefined : 'menu'"
+          :aria-label="search ? undefined : label ?? t('shell.menu.label')"
+          :aria-activedescendant="!search && active >= 0 ? rowId(active) : undefined"
           tabindex="-1"
           @keydown="onKey"
         >
-          <template v-for="(it, i) in items" :key="i">
-            <div v-if="it.divider" class="menu__sep" role="separator" />
-            <div v-if="it.group" class="menu__group" role="presentation">{{ it.group }}</div>
-            <button
-              type="button"
-              class="menu__item"
-              :class="{ 'is-active': i === active, 'is-danger': it.danger }"
-              :role="it.check ? `menuitem${it.check}` : 'menuitem'"
-              :aria-checked="it.check ? !!it.checked : undefined"
-              :aria-expanded="it.keepOpen && it.expanded !== undefined ? it.expanded : undefined"
-              :disabled="it.disabled"
-              @mouseenter="!it.disabled && (active = i)"
-              @click="select(i)"
+          <label v-if="search" class="pop-search">
+            <Search aria-hidden="true" />
+            <input
+              ref="field"
+              v-model="query"
+              type="text"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded="true"
+              :aria-controls="`${uid}-list`"
+              :aria-activedescendant="active >= 0 ? rowId(active) : undefined"
+              :aria-label="placeholder"
+              :placeholder="placeholder"
+              autocomplete="off"
+              spellcheck="false"
             >
-              <span v-if="hasIcons" class="menu__icon">
-                <component :is="it.icon" v-if="it.icon" />
-              </span>
-              <span class="menu__text">
-                <span class="menu__label" :class="{ 'is-mono': it.labelMono }">{{ it.label }}</span>
-                <span v-if="it.hint" class="menu__hint" :class="{ 'is-mono': it.hintMono }">
-                  <component :is="it.hintIcon" v-if="it.hintIcon" class="menu__hint-icon" aria-hidden="true" />
-                  <span class="menu__hint-text">{{ it.hint }}</span>
-                </span>
-              </span>
-              <span v-if="it.aside" class="menu__aside" :class="{ 'is-mono': it.asideMono }">{{ it.aside }}</span>
-              <!-- The row's other action, shown while the row is hovered or focused; the keyboard runs it with Shift+Enter. -->
-              <span
-                v-if="it.action"
-                class="menu__act"
-                :class="{ 'is-disabled': it.action.disabled }"
-                :title="it.action.disabled ? `${it.action.label}: ${it.action.reason ?? t('shell.menu.notNow')}` : `${it.action.label} (Shift+Enter)`"
-                :aria-label="it.action.label"
-                :aria-disabled="it.action.disabled || undefined"
-                @click.stop="runAction(i)"
-              ><component :is="it.action.icon" /></span>
-              <!-- A row that can be removed keeps one slot at its end: the check (or the open dot), which gives
-                   way to the remove button while the row is hovered or focused. Not a nested <button> (invalid
-                   inside the row); the keyboard reaches it with Delete. -->
-              <span v-if="it.remove || it.open" class="menu__end" :class="{ 'has-remove': it.remove }">
-                <Check v-if="it.checked" class="menu__check" />
-                <span v-else-if="it.open" class="menu__dot" />
-                <span
-                  v-if="it.remove"
-                  class="menu__remove"
-                  :title="`${it.remove.label} (Delete)`"
-                  :aria-label="it.remove.label"
-                  @click.stop="runRemove(i)"
-                ><X /></span>
-              </span>
-              <template v-else>
-                <Check v-if="it.checked" class="menu__check" />
-                <span v-else-if="it.kbd" class="menu__kbd">{{ it.kbd }}</span>
+            <span class="kbd-chip" aria-hidden="true">Esc</span>
+          </label>
+          <div :id="`${uid}-list`" class="menu__list" :role="search ? 'menu' : 'none'" :aria-label="search ? label ?? t('shell.menu.label') : undefined">
+            <div ref="body" class="menu__body">
+              <template v-for="row in rows" :key="row.i">
+                <div v-if="row.sep" class="pop-sep" role="separator" />
+                <div v-if="row.head" class="pop-head" role="presentation">{{ row.head }}</div>
+                <button
+                  :id="rowId(row.i)"
+                  type="button"
+                  class="pop-row menu__item"
+                  :class="{ 'is-active': row.i === active, 'is-danger': row.it.danger, 'is-checked': row.it.checked, 'is-near': row.it.asideNear && row.it.aside }"
+                  :role="row.it.check ? `menuitem${row.it.check}` : 'menuitem'"
+                  :aria-checked="row.it.check ? !!row.it.checked : undefined"
+                  :aria-expanded="row.it.keepOpen && row.it.expanded !== undefined ? row.it.expanded : undefined"
+                  :disabled="row.it.disabled"
+                  tabindex="-1"
+                  @mouseenter="!row.it.disabled && (active = row.i)"
+                  @click="select(row.i)"
+                >
+                  <!-- No check column on the left: a chosen row shows its check at the end (below). -->
+                  <template v-if="lead">
+                    <span v-if="row.it.icon" class="pop-ic"><component :is="row.it.icon" /></span>
+                    <span v-else class="pop-ic" />
+                  </template>
+                  <span class="menu__text">
+                    <span class="pop-label" :class="{ 'is-mono': row.it.labelMono }" :style="row.it.preview ? { fontFamily: row.it.preview.font } : undefined">
+                      <template v-for="(p, k) in pieces(row.it.label)" :key="k"><mark v-if="p.hit" class="menu__hit">{{ p.s }}</mark><template v-else>{{ p.s }}</template></template>
+                    </span>
+                    <span v-if="row.it.hint" class="menu__hint" :class="{ 'is-mono': row.it.hintMono }">
+                      <component :is="row.it.hintIcon" v-if="row.it.hintIcon" class="menu__hint-icon" aria-hidden="true" />
+                      <span class="menu__hint-text"><template v-for="(p, k) in pieces(row.it.hint)" :key="k"><mark v-if="p.hit" class="menu__hit">{{ p.s }}</mark><template v-else>{{ p.s }}</template></template></span>
+                    </span>
+                  </span>
+                  <component :is="row.it.asideIcon" v-if="row.it.asideIcon && row.it.aside" class="menu__aside-icon" aria-hidden="true" />
+                  <span v-if="row.it.aside" class="pop-aside" :class="{ 'is-mono': row.it.asideMono }">
+                    <template v-for="(p, k) in pieces(row.it.aside)" :key="k"><mark v-if="p.hit" class="menu__hit">{{ p.s }}</mark><template v-else>{{ p.s }}</template></template>
+                  </span>
+                  <span v-if="row.it.preview?.sample" class="menu__sample" :style="{ fontFamily: row.it.preview.font }" aria-hidden="true">{{ row.it.preview.sample }}</span>
+                  <span v-if="row.it.mark" class="menu__mark" aria-hidden="true"><component :is="row.it.mark" /></span>
+                  <!-- The row's other action, shown while the row is hovered or focused; the keyboard runs it with Shift+Enter. -->
+                  <span
+                    v-if="row.it.action"
+                    class="menu__act"
+                    :class="{ 'is-disabled': row.it.action.disabled }"
+                    :title="row.it.action.disabled ? `${row.it.action.label}: ${row.it.action.reason ?? t('shell.menu.notNow')}` : `${row.it.action.label} (Shift+Enter)`"
+                    :aria-label="row.it.action.label"
+                    :aria-disabled="row.it.action.disabled || undefined"
+                    @click.stop="runAction(row.i)"
+                  ><component :is="row.it.action.icon" /></span>
+                  <!-- A row that can be removed keeps one slot at its end: the check (or the open dot), which gives
+                       way to the remove button while the row is hovered or focused. Not a nested <button> (invalid
+                       inside the row); the keyboard reaches it with Delete. -->
+                  <span v-if="row.it.remove || row.it.open" class="menu__end" :class="{ 'has-remove': row.it.remove }">
+                    <Check v-if="row.it.checked" class="menu__check" />
+                    <span v-else-if="row.it.open" class="menu__dot" />
+                    <span
+                      v-if="row.it.remove"
+                      class="menu__remove"
+                      :title="`${row.it.remove.label} (Delete)`"
+                      :aria-label="row.it.remove.label"
+                      @click.stop="runRemove(row.i)"
+                    ><X /></span>
+                  </span>
+                  <template v-else>
+                    <Check v-if="row.it.checked" class="menu__check" />
+                    <span v-else-if="row.it.kbd" class="pop-keys" :aria-label="row.it.kbd"><span v-for="(k, n) in caps(row.it.kbd)" :key="n" class="kbd-chip" aria-hidden="true">{{ k }}</span></span>
+                  </template>
+                </button>
               </template>
-            </button>
-          </template>
+              <div v-if="needle && !rows.length" class="menu__empty" role="presentation">{{ t('shell.menu.noMatches') }}</div>
+            </div>
+            <div v-if="footRows.length" class="pop-foot" role="none">
+              <button
+                v-for="row in footRows"
+                :id="rowId(row.i)"
+                :key="row.i"
+                type="button"
+                class="pop-row menu__item"
+                :class="{ 'is-active': row.i === active, 'is-danger': row.it.danger }"
+                role="menuitem"
+                :disabled="row.it.disabled"
+                tabindex="-1"
+                @mouseenter="!row.it.disabled && (active = row.i)"
+                @click="select(row.i)"
+              >
+                <span class="pop-ic"><component :is="row.it.icon" v-if="row.it.icon" /></span>
+                <span class="pop-label">{{ row.it.label }}</span>
+                <span v-if="row.it.aside" class="pop-aside" :class="{ 'is-mono': row.it.asideMono }">{{ row.it.aside }}</span>
+                <span v-if="row.it.kbd" class="pop-keys" :aria-label="row.it.kbd"><span v-for="(k, n) in caps(row.it.kbd)" :key="n" class="kbd-chip" aria-hidden="true">{{ k }}</span></span>
+              </button>
+            </div>
+          </div>
         </div>
       </Transition>
     </Teleport>
@@ -279,78 +501,61 @@ defineExpose({ show: () => show(), showAt, close, toggle })
 .menu { position: relative; display: inline-flex; min-width: 0; }
 </style>
 
-<!-- The popover lives in <body>, outside this component's scoped subtree. -->
+<!-- The popover lives in <body>, outside this component's scoped subtree. Surface and rows come from `.pop*` (base.css). -->
 <style>
 .menu__pop {
   position: fixed;
   z-index: 80;
   max-width: calc(100vw - 16px);
-  padding: var(--space-1);
-  overflow-y: auto;
-  background: var(--bg-raised);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-pop);
-  outline: none;
-  font-size: var(--text-sm);
-}
-.menu__sep { height: 1px; margin: var(--space-1) var(--space-2); background: var(--line-soft); }
-.menu__group {
-  padding: var(--space-2) var(--space-2) 2px;
-  font-size: var(--text-xs);
-  font-weight: 600;
-  color: var(--fg-subtle);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.menu__sep + .menu__group { padding-top: var(--space-1); }
-.menu__item {
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  min-height: 30px;
-  padding: 5px var(--space-2);
-  border-radius: var(--radius-sm);
-  text-align: left;
-  color: var(--fg);
-  font-size: var(--text-sm);
+  flex-direction: column;
+  overflow: hidden;
 }
-.menu__item.is-active { background: var(--bg-hover); }
-.menu__item:disabled { color: var(--fg-faint); }
-.menu__item.is-danger { color: var(--ripe-error-fg); }
-.menu__icon { width: 20px; display: grid; place-items: center; color: var(--fg-subtle); flex: none; }
-.menu__icon svg { width: 15px; height: 15px; stroke-width: 1.75; }
-.menu__item.is-danger .menu__icon { color: inherit; }
+/* The rows scroll between the search and the foot, which stay put. */
+.menu__list { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.menu__body { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.menu__item:disabled { cursor: default; }
 .menu__text { flex: 1; min-width: 0; display: grid; }
-.menu__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.menu__hint { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: var(--text-xs); color: var(--fg-subtle); white-space: nowrap; }
-.menu__hint-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.menu__text .pop-label { flex: none; }
+.menu__item:has(.menu__hint) { padding-top: 5px; padding-bottom: 5px; }
+/* A hint wraps rather than ending in an ellipsis: it is there to be read. */
+.menu__hint { display: flex; align-items: flex-start; gap: 4px; min-width: 0; font-size: var(--text-xs); line-height: 1.4; color: var(--fg-faint); white-space: normal; }
+.menu__hint-text { min-width: 0; overflow-wrap: anywhere; }
 .menu__hint-icon { width: 11px; height: 11px; flex: none; stroke-width: 2; color: var(--fg-faint); }
-.menu__aside { flex: 0 1 auto; text-align: right; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); color: var(--fg-subtle); }
-.menu__label.is-mono { font-family: var(--font-mono); font-size: var(--text-xs); }
-.menu__aside.is-mono, .menu__hint.is-mono .menu__hint-text { font-family: var(--font-mono); }
+.menu__aside-icon { width: 12px; height: 12px; flex: none; stroke-width: 1.75; color: var(--fg-faint); margin-right: -5px; }
+.pop-label.is-mono { font-family: var(--font-mono); font-size: var(--text-xs); }
+.pop-aside.is-mono, .menu__hint.is-mono .menu__hint-text { font-family: var(--font-mono); font-size: calc(11.5px * var(--text-scale)); }
+.pop-row.is-active .pop-aside { color: var(--fg-subtle); }
 /* A menu that fits its rows gives the label its full length; the aside gives way first when the cap is reached. */
 .is-fit .menu__text { flex: 1 1 auto; }
-.is-fit .menu__aside { max-width: none; flex-shrink: 1000; min-width: 64px; }
+.is-fit .pop-aside { max-width: none; flex-shrink: 1000; min-width: 64px; }
+/* An aside that belongs to the name (a project's branch) follows it closely; the row's end items keep the right edge.
+   The name keeps its length first, the aside takes what is left and shortens with an ellipsis. */
+.menu__item.is-near .menu__text { flex: 0 1 auto; }
+.menu__item.is-near .pop-aside { flex: 1 1 0; max-width: none; min-width: 0; margin-left: -3px; text-align: left; }
+.menu__item.is-near .menu__aside-icon { margin-left: -3px; }
+.menu__hit { background: none; color: var(--accent-ink); font-weight: 600; }
+.menu__sample { flex: none; margin-left: auto; font-size: var(--text-xs); color: var(--fg-faint); }
+.menu__mark { flex: none; display: grid; place-items: center; min-width: 16px; color: var(--fg-faint); }
+.menu__mark svg:not(.ripe svg) { width: 12px; height: 12px; stroke-width: 1.75; }
+.menu__empty { padding: var(--space-2) var(--space-2) var(--space-3); color: var(--fg-faint); font-size: var(--text-sm); }
 .menu__end { flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin-right: -2px; }
 .menu__end > * { grid-area: 1 / 1; }
 .menu__remove {
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   border-radius: var(--radius-xs);
   color: var(--fg-subtle);
   visibility: hidden;
 }
-.menu__remove svg { width: 13px; height: 13px; stroke-width: 2; }
+.menu__remove svg { width: 12px; height: 12px; stroke-width: 2; }
 .menu__item:hover .menu__remove, .is-keyed .menu__item.is-active .menu__remove { visibility: visible; }
 .menu__item:hover .menu__end.has-remove > :not(.menu__remove), .is-keyed .menu__item.is-active .menu__end.has-remove > :not(.menu__remove) { visibility: hidden; }
-.menu__remove:hover { background: var(--bg-active); color: var(--fg); }
-/* The open dot: quieter than the check, the same slot. */
-.menu__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--fg-faint); }
+.menu__remove:hover { background: var(--bg-hover); color: var(--fg); }
+/* The open dot: the thing is open (or running), the same slot as the check. */
+.menu__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ripe-done); }
 /* The row's other action keeps its place while hidden, so the row does not shift when it shows. */
 .menu__act {
   flex: none;
@@ -363,14 +568,14 @@ defineExpose({ show: () => show(), showAt, close, toggle })
   color: var(--fg-subtle);
   visibility: hidden;
 }
-.menu__act svg { width: 13px; height: 13px; stroke-width: 2; }
+.menu__act svg { width: 12px; height: 12px; stroke-width: 2; }
 .menu__item:hover .menu__act, .is-keyed .menu__item.is-active .menu__act { visibility: visible; }
-.menu__act:hover:not(.is-disabled) { background: var(--bg-active); color: var(--fg); }
+.menu__act:hover:not(.is-disabled) { background: var(--bg-hover); color: var(--fg); }
 .menu__act.is-disabled { color: var(--fg-faint); opacity: 0.6; }
 .menu__item:disabled .menu__act { visibility: hidden; }
-.menu__check { width: 14px; height: 14px; color: var(--accent-ink); flex: none; }
-.menu__kbd { font-size: var(--text-xs); color: var(--fg-faint); flex: none; }
+.menu__check { width: 14px; height: 14px; stroke-width: 2; color: var(--accent-ink); flex: none; }
 
-.menu-enter-active, .menu-leave-active { transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
-.menu-enter-from, .menu-leave-to { opacity: 0; transform: scale(0.97); }
+/* It comes in with the shared pop-in (base.css), from the side it opens on; it goes with a short fade. */
+.menu-leave-active { transition: opacity var(--dur-fast) var(--ease-out); }
+.menu-leave-to { opacity: 0; }
 </style>

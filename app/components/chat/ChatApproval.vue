@@ -34,19 +34,18 @@ const emit = defineEmits<{ resolve: [allow: boolean] }>()
 </template>
 
 <style scoped>
+/* A card on the panel step with a blush hairline: it needs you. The primary action is the accent fill. */
 .ap {
-  margin: 6px 0;
-  padding: var(--space-3);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--line);
+  margin: 4px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: var(--space-3) var(--space-3) var(--space-3) 14px;
+  border-radius: var(--radius-lg);
   background: var(--bg-panel);
   font-size: var(--text-sm);
 }
-.ap--pending {
-  border-color: color-mix(in oklch, var(--ripe-waiting) 55%, transparent);
-  background: color-mix(in oklch, var(--ripe-waiting) 7%, var(--bg-panel));
-  box-shadow: var(--shadow-soft);
-}
+.ap--pending { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ripe-waiting) 45%, transparent); }
 .ap__head { display: flex; align-items: center; gap: var(--space-2); font-weight: 580; color: var(--fg); }
 .ap--allowed .ap__head, .ap--denied .ap__head { color: var(--fg-subtle); font-weight: 520; }
 .ap__icon { width: 15px; height: 15px; stroke-width: 1.85; color: var(--ripe-waiting); }
@@ -54,11 +53,10 @@ const emit = defineEmits<{ resolve: [allow: boolean] }>()
 .ap--denied .ap__icon, .ap--cancelled .ap__icon { color: var(--fg-faint); }
 .ap--cancelled .ap__head { color: var(--fg-subtle); font-weight: 520; }
 .ap__cmd {
-  margin: var(--space-2) 0 0;
+  margin: 0;
   padding: 8px 10px;
   border-radius: var(--radius-sm);
   background: var(--bg-inset);
-  border: 1px solid var(--line-soft);
   font-size: var(--text-xs);
   color: var(--fg);
   white-space: pre-wrap;
@@ -67,8 +65,8 @@ const emit = defineEmits<{ resolve: [allow: boolean] }>()
   overflow: auto;
 }
 .ap__prompt { color: var(--fg-faint); }
-.ap__reason { margin: var(--space-2) 0 0; color: var(--fg-subtle); font-size: var(--text-xs); }
-.ap__actions { display: flex; gap: var(--space-2); margin-top: var(--space-3); }
+.ap__reason { margin: 0; color: var(--fg-subtle); font-size: var(--text-xs); }
+.ap__actions { display: flex; gap: 6px; }
 
 .ap-done {
   display: flex;

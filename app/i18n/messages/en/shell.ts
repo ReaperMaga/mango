@@ -15,6 +15,7 @@ export const shell = {
     toSide: 'Open to the side',
     moveUp: 'Move up',
     moveDown: 'Move down',
+    statusGroup: 'Status',
     archive: 'Archive chat',
     archiveTitle: 'Archive chat?',
     archiveBody: '“{title}” moves to Archived. You can bring it back any time.',
@@ -49,6 +50,7 @@ export const shell = {
     releases: 'Releases',
     actions: 'Actions',
     pipelines: 'Pipelines',
+    forge: 'Code hosting',
     gitLog: 'Git log',
     terminal: 'Terminal',
     fallback: 'Tool window',
@@ -134,6 +136,10 @@ export const shell = {
     startFirst: 'Start the first chat',
     showSettled: 'Show settled chats',
     showArchived: 'Show archived chats',
+    today: 'Today',
+    filter: 'Filter chats',
+    clearFilter: 'Clear filter',
+    noMatch: 'No chats match',
   },
   remove: {
     menu: 'Remove {term}…',
@@ -153,6 +159,9 @@ export const shell = {
     goToItem: 'Projects go to…',
     openOn: 'Open {name} on {site}',
     elsewhere: 'In another window',
+    openHere: 'Open in this window',
+    recent: 'Recent',
+    findProject: 'Find a project',
     openFailed: 'Could not open the project',
     closeProject: 'Close {name}',
     forget: 'Remove {name} from Recent',
@@ -190,6 +199,11 @@ export const shell = {
   workspace: {
     toPanel: 'Move to the bottom panel',
     toTerminal: 'Move to the terminal panel',
+  },
+  focusRail: {
+    label: 'Chats in play',
+    leave: 'Leave focus mode and show the sidebar',
+    chat: '{title} · {status}',
   },
   update: {
     restart: 'Update and restart',
@@ -363,16 +377,34 @@ export const shell = {
     lightTheme: 'Switch to light theme',
     darkTheme: 'Switch to dark theme',
     demo: 'Load demo threads',
+    focusMode: 'Focus mode',
+    leaveFocus: 'Leave focus mode',
+    scopeLabel: 'Show',
+    scopes: {
+      all: 'All',
+      chats: 'Chats',
+      commands: 'Commands',
+      projects: 'Projects',
+    },
+    keys: {
+      move: 'move',
+      open: 'open',
+      scope: 'next kind',
+    },
+    count: '{n} result | {n} results',
+    nothingHere: 'Nothing here yet',
     groups: {
       actions: 'Actions',
       plugins: 'Plugins',
-      threads: 'Threads',
+      threads: 'Chats',
       projects: 'Projects',
     },
   },
   menu: {
     label: 'Menu',
     notNow: 'not now',
+    search: 'Search',
+    noMatches: 'Nothing matches',
   },
   image: {
     gone: 'This image is no longer on disk.',
@@ -432,6 +464,7 @@ export const shell = {
       'new-browser': 'New browser tab',
       'save-file': 'Save file',
       'markdown-preview': 'Markdown preview beside the editor',
+      'focus-mode': 'Focus mode',
     },
   },
   notify: {
@@ -518,5 +551,9 @@ export const shell = {
   },
   builtIns: {
     gitLog: 'Git log is part of Mango now, so this plugin no longer runs. You can remove it.',
+  },
+  confirm: {
+    dontAsk: "Don't ask again",
+    messages: '{n} message | {n} messages',
   },
 }

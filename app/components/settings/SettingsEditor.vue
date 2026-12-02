@@ -31,6 +31,11 @@ const ws = useWorkspace()
           <SettingsSwitch :model-value="ws.editorSmoothCaret" :labelledby="labelId" @update:model-value="v => ws.setEditor({ editorSmoothCaret: v })" />
         </template>
       </SettingsRow>
+      <SettingsRow :label="t('settings.editor.minimap')" :hint="t('settings.editor.minimapHint')">
+        <template #default="{ labelId }">
+          <SettingsSwitch :model-value="ws.editorMinimap" :labelledby="labelId" @update:model-value="v => ws.setEditor({ editorMinimap: v })" />
+        </template>
+      </SettingsRow>
     </div>
 
     <h3 class="head">{{ t('settings.editor.intelligence') }}</h3>

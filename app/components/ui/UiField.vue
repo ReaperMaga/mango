@@ -15,21 +15,26 @@ defineProps<{ label: string; hint?: string; error?: string | null; for?: string 
 <style scoped>
 .field { display: grid; gap: 6px; }
 .field + .field { margin-top: var(--space-4); }
-.field__label { font-size: var(--text-xs); font-weight: 560; color: var(--fg-muted); }
-.field__msg { margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); line-height: var(--leading-tight); }
-.field__msg--error { color: var(--ripe-error); }
+.field__label { font-size: var(--text-xs); font-weight: 600; color: var(--fg-muted); }
+.field__msg { margin: 0; font-size: var(--text-xs); color: var(--fg-faint); line-height: var(--leading-tight); }
+.field__msg--error { color: var(--ripe-error-fg); }
+/* An input: a well a step below the dialog, edged by a soft inner line that turns accent on focus, red on error. */
 .field :deep(.input) {
-  height: 32px;
+  height: 34px;
   width: 100%;
-  padding: 0 var(--space-3);
+  padding: 0 10px;
+  color: var(--fg);
   background: var(--bg-inset);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border: 0;
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 1px var(--line-soft);
   font-size: var(--text-sm);
-  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+  transition: box-shadow var(--dur-fast) var(--ease-out);
 }
 .field :deep(.input::placeholder) { color: var(--fg-faint); }
+.field :deep(.input:hover:not(:disabled):not(:focus)) { box-shadow: inset 0 0 0 1px var(--line); }
 .field :deep(.input:focus-visible) { outline: none; }
-.field :deep(.input:focus) { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
-.field.has-error :deep(.input) { border-color: color-mix(in oklch, var(--ripe-error) 60%, transparent); }
+.field :deep(.input:focus) { box-shadow: inset 0 0 0 1px var(--accent-line), 0 0 0 3px var(--accent-soft); }
+.field.has-error :deep(.input) { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ripe-error) 60%, transparent); }
+.field.has-error :deep(.input:focus) { box-shadow: inset 0 0 0 1px var(--ripe-error), 0 0 0 3px color-mix(in oklch, var(--ripe-error) 16%, transparent); }
 </style>

@@ -4,6 +4,7 @@ import type { MenuItem } from '~/types/ui'
 
 /**
  * A short list of choices as a button that opens a menu, the same as the Language choice in Voice.
+ * The list opens over the button with the chosen row on the button's text, as a native select does.
  * For a SettingsRow: `labelledby` is the row's label id.
  */
 const props = defineProps<{
@@ -16,16 +17,67 @@ const props = defineProps<{
 const emit = defineEmits<{ 'update:modelValue': [value: T] }>()
 
 const { t } = useI18n()
+
+/*
+ * A choice of font shows each font in its own face. The faces are the ones tokens.css picks with
+ * `data-font-ui` / `data-font-mono` on the root (the only place they are written), read from the page's styles:
+ * a list is a font choice when every option but one has such a rule; that one is the default, the root's own face.
+ */
+type Faces = Record<string, string>
+let faces: { ui: Faces; mono: Faces; base: { ui: string; mono: string } } | null = null
+function readFaces() {
+  if (faces) return faces
+  const found = { ui: {} as Faces, mono: {} as Faces, base: { ui: '', mono: '' } }
+  const walk = (rules: CSSRuleList) => {
+    for (const rule of Array.from(rules)) {
+      if ('cssRules' in rule && !(rule instanceof CSSStyleRule)) { walk((rule as CSSGroupingRule).cssRules); continue }
+      if (!(rule instanceof CSSStyleRule)) continue
+      const m = rule.selectorText.match(/^:root\[data-font-(ui|mono)=["']?([\w-]+)["']?\]$/)
+      if (m) {
+        const v = rule.style.getPropertyValue(`--font-${m[1]}`).trim()
+        if (v) found[m[1] as 'ui' | 'mono'][m[2]!] = v
+      }
+      else if (rule.selectorText === ':root') {
+        for (const kind of ['ui', 'mono'] as const) {
+          const v = rule.style.getPropertyValue(`--font-${kind}`).trim()
+          if (v && !found.base[kind]) found.base[kind] = v
+        }
+      }
+    }
+  }
+  for (const sheet of Array.from(document.styleSheets)) {
+    try { walk(sheet.cssRules) }
+    catch { /* another origin's sheet: not ours */ }
+  }
+  faces = found
+  return found
+}
+/** Each option's face, when this is a choice of interface or code font; otherwise null. */
+const fontFaces = computed<Record<string, string> | null>(() => {
+  if (props.options.length < 3 || typeof document === 'undefined') return null
+  const f = readFaces()
+  for (const kind of ['ui', 'mono'] as const) {
+    const known = f[kind]
+    const unknown = props.options.filter(o => !(o.value in known))
+    if (unknown.length <= 1 && f.base[kind]) {
+      return Object.fromEntries(props.options.map(o => [o.value, known[o.value] ?? f.base[kind]]))
+    }
+  }
+  return null
+})
+
 const items = computed<MenuItem[]>(() => props.options.map(o => ({
   label: o.label,
+  check: 'radio',
   checked: o.value === props.modelValue,
+  preview: fontFaces.value ? { font: fontFaces.value[o.value]!, sample: 'Ag 123' } : undefined,
   onSelect: () => emit('update:modelValue', o.value),
 })))
 const current = computed(() => props.options.find(o => o.value === props.modelValue)?.label ?? '')
 </script>
 
 <template>
-  <UiMenu :items="items" placement="bottom-end" :width="220" :label="label ?? t('common.actions.choose')">
+  <UiMenu :items="items" placement="over" :width="220" :label="label ?? t('common.actions.choose')">
     <template #default="{ toggle, open }">
       <UiButton size="sm" :class="{ 'is-open': open }" :aria-labelledby="labelledby" aria-haspopup="menu" :aria-expanded="open" @click="toggle">
         {{ current }}<ChevronDown />

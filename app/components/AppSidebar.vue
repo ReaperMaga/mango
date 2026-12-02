@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import PluginStatusItems from '~/plugin-host/ui/PluginStatusItems.vue'
-import { ChevronDown, ChevronRight, FolderGit2, MessageSquarePlus, PanelLeftClose, Plus } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, FolderGit2, PanelLeftClose, Plus, Search, SquarePen, X } from 'lucide-vue-next'
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
-import { hasUnreadResult, type Thread } from '~/types/chat'
+import { displayStatus, hasUnreadResult, type Thread } from '~/types/chat'
+import { chatTitle } from '~/utils/chatTexts'
 import { useNow } from '~/utils/time'
 import type { MenuItem } from '~/types/ui'
 import { holdOverlay } from '~/composables/useOverlay'
@@ -22,36 +23,73 @@ const width = computed(() => ws.sidebarWidth)
 
 /**
  * The sidebar lists the chats of the project chosen in the titlebar, grouped by
- * status: what is in play on top (always shown), then Settled and Archived at the bottom,
- * which fold away.
+ * status: what needs the user, then the rest in play (always shown), then what was settled
+ * today, then older settled chats and the archived ones, which fold away.
+ *
+ * The groups are slices of one list in the user's order (`threads.forProject`), so dragging a row
+ * within its group still places it in that one order.
  */
-type SectionId = 'active' | 'settled' | 'archived'
-const SECTIONS_KEY = 'mango.sidebar.closed.v1'
-const closed = ref(new Set<SectionId>(['archived']))
+type SectionId = 'needs' | 'active' | 'today' | 'settled' | 'archived'
+type Foldable = 'settled' | 'archived'
+const isFoldable = (x: unknown): x is Foldable => x === 'settled' || x === 'archived'
+/* v2: Settled holds only chats settled before today now, and starts folded. */
+const SECTIONS_KEY = 'mango.sidebar.closed.v2'
+const closed = ref(new Set<Foldable>(['settled', 'archived']))
 try {
   const saved = JSON.parse(localStorage.getItem(SECTIONS_KEY) || 'null')
-  if (Array.isArray(saved)) closed.value = new Set(saved.filter((x: string) => x === 'settled' || x === 'archived'))
-} catch { /* default: Archived folded, Settled open */ }
+  if (Array.isArray(saved)) closed.value = new Set(saved.filter(isFoldable))
+  else {
+    // Archived's fold carries over from v1; Settled's does not (it meant every settled chat then).
+    const old = JSON.parse(localStorage.getItem('mango.sidebar.closed.v1') || 'null')
+    if (Array.isArray(old) && !old.includes('archived')) closed.value.delete('archived')
+  }
+} catch { /* default: Settled and Archived folded */ }
 function toggleSection(id: SectionId) {
-  if (id === 'active') return
+  if (!isFoldable(id)) return
   const next = new Set(closed.value)
   next.has(id) ? next.delete(id) : next.add(id)
   closed.value = next
   try { localStorage.setItem(SECTIONS_KEY, JSON.stringify([...next])) } catch { /* not remembered */ }
 }
 
+/* ---------- filter: the shown chats by title, as typed ---------- */
+const filter = ref('')
+const filterField = ref<HTMLInputElement | null>(null)
+const query = computed(() => filter.value.trim().toLocaleLowerCase())
+const matches = (c: Thread) => !query.value || chatTitle(c.title).toLocaleLowerCase().includes(query.value)
+/** Escape empties the field first, then leaves it. */
+function onFilterEscape(e: KeyboardEvent) {
+  e.preventDefault()
+  e.stopPropagation()
+  if (filter.value) filter.value = ''
+  else filterField.value?.blur()
+}
+function clearFilter() {
+  filter.value = ''
+  filterField.value?.focus()
+}
+
+/** Local midnight: settled chats from then on are Today's. Moves with the list's clock. */
+const startOfDay = computed(() => new Date(now.value).setHours(0, 0, 0, 0))
+
 const sections = computed(() => {
   const path = ws.activeProjectPath
-  const live = path ? threads.forProject(path) : []
+  const live = path ? threads.forProject(path).filter(matches) : []
+  const inPlay = live.filter(c => c.status !== 'done')
+  const settled = live.filter(c => c.status === 'done')
+  const day = startOfDay.value
   const all = [
-    { id: 'active' as const, title: t('shell.status.working'), foldable: false, threads: live.filter(t => t.status !== 'done') },
-    { id: 'settled' as const, title: t('shell.status.done'), foldable: true, threads: live.filter(t => t.status === 'done') },
-    { id: 'archived' as const, title: t('shell.status.archived'), foldable: true, threads: path ? threads.archivedFor(path) : [] },
+    { id: 'needs' as const, title: t('shell.status.waiting'), foldable: false, threads: inPlay.filter(c => displayStatus(c) === 'waiting') },
+    { id: 'active' as const, title: t('shell.status.working'), foldable: false, threads: inPlay.filter(c => displayStatus(c) !== 'waiting') },
+    { id: 'today' as const, title: t('shell.sidebar.today'), foldable: false, threads: settled.filter(c => c.updatedAt >= day) },
+    { id: 'settled' as const, title: t('shell.status.done'), foldable: true, threads: settled.filter(c => c.updatedAt < day) },
+    { id: 'archived' as const, title: t('shell.status.archived'), foldable: true, threads: path ? threads.archivedFor(path).filter(matches) : [] },
   ]
-  // The top section is always there (it holds the "start a chat" row); the others only when they have something.
-  return all.filter(sec => sec.id === 'active' || sec.threads.length).map(sec => ({
+  // Working is always there (it holds the "start a chat" row) unless a filter is on; the others only when they have something.
+  return all.filter(sec => (sec.id === 'active' && !query.value) || sec.threads.length).map(sec => ({
     ...sec,
-    open: !sec.foldable || !closed.value.has(sec.id),
+    /** A filter shows its matches even in a folded group, without changing what is remembered. */
+    open: !sec.foldable || !!query.value || !closed.value.has(sec.id as Foldable),
     /** Results nobody has looked at yet, so a folded section still says so. */
     unseen: sec.threads.filter(hasUnreadResult).length,
   }))
@@ -107,7 +145,7 @@ const listMenuItems = computed<MenuItem[]>(() => {
   sections.value.filter(sec => sec.foldable).forEach((sec, i) => items.push({
     label: t(sec.id === 'settled' ? 'shell.sidebar.showSettled' : 'shell.sidebar.showArchived'),
     check: 'checkbox',
-    checked: sec.open,
+    checked: !closed.value.has(sec.id as Foldable),
     divider: i === 0 && items.length > 0,
     onSelect: () => toggleSection(sec.id),
   }))
@@ -302,7 +340,8 @@ function startResize(e: PointerEvent) {
   ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
 }
 function onResize(e: PointerEvent) {
-  if (dragging) ws.setSidebarWidth(e.clientX)
+  // From the sidebar's own left edge: the window's margin is not part of its width.
+  if (dragging) ws.setSidebarWidth(e.clientX - (rail.value?.getBoundingClientRect().left ?? 0))
 }
 function endResize() {
   if (!dragging) return
@@ -314,97 +353,116 @@ function endResize() {
 
 <template>
   <aside ref="rail" class="sb" :style="{ width: `${width}px`, '--rail-w': `${width}px` }" :aria-label="t('shell.sidebar.label')" @contextmenu="onSidebarContext">
-    <div class="sb__top">
-      <button type="button" class="sb__new" @click="newChat()">
-        <MessageSquarePlus />
-        <span>{{ t('shell.chat.new') }}</span>
-        <kbd v-for="k in ws.keyParts('new-chat')" :key="k">{{ k }}</kbd>
-      </button>
-      <UiIconButton class="sb__hide" :label="t('shell.sidebar.hide')" :shortcut="ws.keyLabel('sidebar')" @click="ws.toggleSidebar()"><PanelLeftClose /></UiIconButton>
-    </div>
+    <div class="sb__island island">
+      <div class="sb__top">
+        <button type="button" class="sb__new" @click="newChat()">
+          <SquarePen />
+          <span>{{ t('shell.chat.new') }}</span>
+          <kbd v-for="k in ws.keyParts('new-chat')" :key="k">{{ k }}</kbd>
+        </button>
+        <UiIconButton class="sb__hide" :label="t('shell.sidebar.hide')" :shortcut="ws.keyLabel('sidebar')" @click="ws.toggleSidebar()"><PanelLeftClose /></UiIconButton>
+      </div>
 
-    <nav class="sb__scroll">
-      <section v-for="sec in sections" :key="sec.id" class="sb__group" :class="`sb__group--${sec.id}`">
-        <div class="sb__group-head">
-          <component
-            :is="sec.foldable ? 'button' : 'div'"
-            :type="sec.foldable ? 'button' : undefined"
-            class="sb__group-toggle"
-            :class="{ 'is-static': !sec.foldable }"
-            :aria-expanded="sec.foldable ? sec.open : undefined"
-            @click="toggleSection(sec.id)"
-          >
-            <ChevronRight v-if="sec.foldable" class="sb__caret" :class="{ 'is-open': sec.open }" />
-            <span class="sb__group-name">{{ sec.title }}</span>
-            <span v-if="sec.threads.length" class="sb__count tabular">{{ sec.threads.length }}</span>
-            <span v-if="!sec.open && sec.unseen" class="sb__unseen" :title="t('shell.sidebar.newResults', sec.unseen)" />
-          </component>
-          <div v-if="sec.id === 'active'" class="sb__group-actions">
-            <UiMenu :items="newChatItems" placement="bottom-end" :width="280" :max-width="440" :label="t('shell.chat.new')">
-              <template #default="{ open: menuOpen, toggle }">
-                <div class="sb__split" :class="{ 'is-open': menuOpen }">
-                  <button type="button" class="sb__split-main" :aria-label="ws.withKey(t('shell.chat.new'), 'new-chat')" :title="ws.withKey(t('shell.chat.new'), 'new-chat')" @click="newChat()"><Plus /></button>
-                  <button
-                    type="button"
-                    class="sb__split-more"
-                    :aria-label="t('shell.sidebar.moreWays')"
-                    aria-haspopup="menu"
-                    :aria-expanded="menuOpen"
-                    :title="menuOpen ? undefined : t('shell.sidebar.moreWays')"
-                    @click="toggleNewChatMenu(toggle, menuOpen)"
-                  >
-                    <ChevronDown />
-                  </button>
-                </div>
-              </template>
-            </UiMenu>
-          </div>
-        </div>
-
-        <!-- Keyed by project, so switching projects swaps the list outright instead of animating every row;
-             the move transition is off while a row is being dragged, then the rows ease into place on drop. -->
-        <TransitionGroup
-          v-show="sec.open"
-          :key="ws.activeProjectPath ?? ''"
-          tag="ul"
-          :name="drag.id ? 'sb-still' : 'sb-row'"
-          class="sb__list"
-          role="list"
+      <div class="sb__filter">
+        <Search class="sb__filter-icon" aria-hidden="true" />
+        <input
+          ref="filterField"
+          v-model="filter"
+          type="text"
+          class="sb__filter-input"
+          :placeholder="t('shell.sidebar.filter')"
+          :aria-label="t('shell.sidebar.filter')"
+          spellcheck="false"
+          autocomplete="off"
+          @keydown.esc="onFilterEscape"
         >
-          <li v-for="chat in sec.threads" :key="chat.id">
-            <AppSidebarThread
-              :chat="chat"
-              :group="sec.id"
-              :current="chat.id === threads.activePane.threadId"
-              :visible="visibleIds.has(chat.id)"
-              :dragging="drag.id === chat.id"
-              :drop="drag.overId === chat.id ? drag.where : null"
-              :now="now"
-              @press="(e, el) => onRowPointerDown(chat, e, el)"
-              @open="open(chat)"
-              @remove-worktree="askRemoveWorktree(chat)"
-            />
-            <template v-if="hasChildren.has(chat.id)">
-              <button type="button" class="sb__subs" :aria-expanded="subsOpen(chat)" @click="subsChoice.set(chat.id, !subsOpen(chat))">
-                <ChevronRight class="sb__caret" :class="{ 'is-open': subsOpen(chat) }" aria-hidden="true" />
-                <span>{{ subsLabel(chat).count }}</span>
-                <span v-if="subsLabel(chat).working" class="sb__subs-live">{{ t('shell.sidebar.subsWorking', { n: subsLabel(chat).working }) }}</span>
+        <button v-if="filter" type="button" class="sb__filter-clear" :aria-label="t('shell.sidebar.clearFilter')" :title="t('shell.sidebar.clearFilter')" @click="clearFilter"><X /></button>
+      </div>
+
+      <nav class="sb__scroll">
+        <p v-if="query && !sections.length" class="sb__nomatch" role="status">{{ t('shell.sidebar.noMatch') }}</p>
+        <section v-for="sec in sections" :key="sec.id" class="sb__group" :class="`sb__group--${sec.id}`">
+          <div class="sb__group-head">
+            <component
+              :is="sec.foldable ? 'button' : 'div'"
+              :type="sec.foldable ? 'button' : undefined"
+              class="sb__group-toggle"
+              :class="{ 'is-static': !sec.foldable }"
+              :aria-expanded="sec.foldable ? sec.open : undefined"
+              @click="toggleSection(sec.id)"
+            >
+              <ChevronRight v-if="sec.foldable" class="sb__caret" :class="{ 'is-open': sec.open }" />
+              <span class="sb__group-name">{{ sec.title }}</span>
+              <span v-if="sec.threads.length" class="sb__count tabular">{{ sec.threads.length }}</span>
+              <span v-if="!sec.open && sec.unseen" class="sb__unseen" :title="t('shell.sidebar.newResults', sec.unseen)" />
+            </component>
+            <div v-if="sec.id === 'active'" class="sb__group-actions">
+              <UiMenu :items="newChatItems" placement="bottom-end" :width="280" :max-width="440" :label="t('shell.chat.new')">
+                <template #default="{ open: menuOpen, toggle }">
+                  <div class="sb__split" :class="{ 'is-open': menuOpen }">
+                    <button type="button" class="sb__split-main" :aria-label="ws.withKey(t('shell.chat.new'), 'new-chat')" :title="ws.withKey(t('shell.chat.new'), 'new-chat')" @click="newChat()"><Plus /></button>
+                    <button
+                      type="button"
+                      class="sb__split-more"
+                      :aria-label="t('shell.sidebar.moreWays')"
+                      aria-haspopup="menu"
+                      :aria-expanded="menuOpen"
+                      :title="menuOpen ? undefined : t('shell.sidebar.moreWays')"
+                      @click="toggleNewChatMenu(toggle, menuOpen)"
+                    >
+                      <ChevronDown />
+                    </button>
+                  </div>
+                </template>
+              </UiMenu>
+            </div>
+          </div>
+
+          <!-- Keyed by project, so switching projects swaps the list outright instead of animating every row;
+               the move transition is off while a row is being dragged, then the rows ease into place on drop. -->
+          <TransitionGroup
+            v-show="sec.open"
+            :key="ws.activeProjectPath ?? ''"
+            tag="ul"
+            :name="drag.id ? 'sb-still' : 'sb-row'"
+            class="sb__list"
+            role="list"
+          >
+            <li v-for="chat in sec.threads" :key="chat.id">
+              <AppSidebarThread
+                :chat="chat"
+                :group="sec.id"
+                :current="chat.id === threads.activePane.threadId"
+                :visible="visibleIds.has(chat.id)"
+                :dragging="drag.id === chat.id"
+                :drop="drag.overId === chat.id ? drag.where : null"
+                :now="now"
+                @press="(e, el) => onRowPointerDown(chat, e, el)"
+                @open="open(chat)"
+                @remove-worktree="askRemoveWorktree(chat)"
+              />
+              <template v-if="hasChildren.has(chat.id)">
+                <button type="button" class="sb__subs" :aria-expanded="subsOpen(chat)" @click="subsChoice.set(chat.id, !subsOpen(chat))">
+                  <ChevronRight class="sb__caret" :class="{ 'is-open': subsOpen(chat) }" aria-hidden="true" />
+                  <span>{{ subsLabel(chat).count }}</span>
+                  <span v-if="subsLabel(chat).working" class="sb__subs-live">{{ t('shell.sidebar.subsWorking', { n: subsLabel(chat).working }) }}</span>
+                </button>
+                <AppSidebarSubagents v-if="subsOpen(chat)" :parent-id="chat.id" />
+              </template>
+            </li>
+            <li v-if="sec.id === 'active' && !sec.threads.length" key="sb-empty">
+              <button type="button" class="sb__empty" @click="newChat()">
+                <Plus /> {{ threads.forProject(ws.activeProjectPath ?? '').length || threads.archivedFor(ws.activeProjectPath ?? '').length ? t('shell.sidebar.startNew') : t('shell.sidebar.startFirst') }}
               </button>
-              <AppSidebarSubagents v-if="subsOpen(chat)" :parent-id="chat.id" />
-            </template>
-          </li>
-          <li v-if="sec.id === 'active' && !sec.threads.length" key="sb-empty">
-            <button type="button" class="sb__empty" @click="newChat()">
-              <Plus /> {{ threads.forProject(ws.activeProjectPath ?? '').length || threads.archivedFor(ws.activeProjectPath ?? '').length ? t('shell.sidebar.startNew') : t('shell.sidebar.startFirst') }}
-            </button>
-          </li>
-        </TransitionGroup>
-      </section>
-    </nav>
+            </li>
+          </TransitionGroup>
+        </section>
+      </nav>
 
-    <UiMenu ref="listMenu" class="sb__ctx" :items="listMenuItems" :width="260" :max-width="440" :label="t('shell.sidebar.label')" />
+      <UiMenu ref="listMenu" class="sb__ctx" :items="listMenuItems" :width="260" :max-width="440" :label="t('shell.sidebar.label')" />
 
-    <PluginStatusItems location="sidebar" />
+      <PluginStatusItems location="sidebar" />
+    </div>
     <AppSidebarFoot />
 
     <UiDialog :open="!!removing" :title="t('shell.remove.title', { term: removeTerm })" :width="440" :dismissible="!removeBusy" @close="removing = null">
@@ -448,15 +506,20 @@ function endResize() {
 </template>
 
 <style scoped>
+/* Two islands on the window's ground: the chats (growing) over the account. The sidebar itself paints nothing. */
 .sb {
   position: relative;
   flex: none;
   display: flex;
   flex-direction: column;
+  gap: var(--island-gap);
   min-height: 0;
-  background: var(--bg-app);
 }
-.sb__top { display: flex; align-items: center; gap: var(--space-1); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); }
+.sb__island { flex: 1; display: flex; flex-direction: column; }
+/* Classic: the old sidebar ground, edge to edge (the islands' gap becomes the hairline over the account). */
+:root[data-layout='classic'] .sb__island { background: var(--bg-app); }
+
+.sb__top { flex: none; display: flex; align-items: center; gap: var(--space-1); padding: var(--space-2) var(--space-2) var(--space-1); }
 .sb__hide { width: 32px; height: 32px; }
 .sb__new {
   display: flex;
@@ -466,32 +529,75 @@ function endResize() {
   min-width: 0;
   height: 32px;
   padding: 0 6px 0 10px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   font-size: var(--text-sm);
-  font-weight: 560;
+  font-weight: 600;
   color: var(--fg);
   background: var(--bg-panel);
-  border: 1px solid var(--line-soft);
-  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+  transition: background var(--dur-fast) var(--ease-out);
 }
-.sb__new:hover { background: var(--bg-raised); border-color: var(--line); }
+.sb__new:hover { background: var(--bg-hover); }
+.sb__new:active { background: var(--bg-active); }
 .sb__new svg { width: 15px; height: 15px; color: var(--accent-ink); stroke-width: 1.85; }
 .sb__new span { flex: 1; min-width: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb__new kbd { flex: none; white-space: nowrap; }
 .sb__new kbd + kbd { margin-left: -4px; }
 
-.sb__scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: var(--space-1) var(--space-2) var(--space-3) var(--space-3); }
+/* Filter chats: a quiet field, outlined by a hairline; the accent hairline while it has the keyboard. */
+.sb__filter {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 28px;
+  margin: var(--space-1) var(--space-2) 6px;
+  padding: 0 var(--space-1) 0 var(--space-2);
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 1px var(--line-soft);
+  color: var(--fg-faint);
+  transition: box-shadow var(--dur-fast) var(--ease-out);
+}
+.sb__filter:hover { box-shadow: inset 0 0 0 1px var(--line); }
+.sb__filter:focus-within { box-shadow: inset 0 0 0 1px var(--accent-line); }
+.sb__filter-icon { flex: none; width: 14px; height: 14px; stroke-width: 1.85; }
+.sb__filter-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--fg);
+}
+.sb__filter-input::placeholder { color: var(--fg-faint); }
+.sb__filter-clear {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-xs);
+  color: var(--fg-subtle);
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.sb__filter-clear:hover { background: var(--bg-hover); color: var(--fg); }
+.sb__filter-clear:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.sb__filter-clear svg { width: 13px; height: 13px; stroke-width: 1.9; }
+.sb__nomatch { margin: 0; padding: var(--space-3) var(--space-2); font-size: var(--text-xs); color: var(--fg-faint); }
+
+/* Rows sit inset from the island's edges. */
+.sb__scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 0 6px var(--space-2); }
 .sb__group { flex: none; }
-.sb__group + .sb__group { margin-top: var(--space-3); }
-/* The open chats take the free space, so Settled and Archived sit at the bottom of the list. */
-.sb__group--active { flex-grow: 1; }
-.sb__group-head { display: flex; align-items: center; height: 28px; border-radius: var(--radius-sm); }
+.sb__group-head { display: flex; align-items: center; height: 30px; padding-top: 6px; border-radius: var(--radius-sm); }
 .sb__group-toggle {
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   height: 100%;
   padding: 0 4px;
   font-size: var(--text-xs);
@@ -499,7 +605,7 @@ function endResize() {
   color: var(--fg-subtle);
   border-radius: var(--radius-sm);
 }
-.sb__group-toggle.is-static { cursor: default; padding-left: 8px; }
+.sb__group-toggle.is-static { cursor: default; padding-left: var(--space-2); }
 .sb__group-toggle.is-static:hover { color: var(--fg-subtle); }
 .sb__unseen { width: 6px; height: 6px; margin-left: 4px; border-radius: 50%; background: var(--ripe-done); flex: none; }
 .sb__group-toggle:hover { color: var(--fg); }
@@ -582,10 +688,11 @@ function endResize() {
 .sb__logout--error { margin-top: var(--space-2); color: var(--ripe-error-fg); }
 .sb__code { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg); word-break: break-all; }
 
+/* In the gap to the right of the islands, centred on it. */
 .sb__resize {
   position: absolute;
   top: 0;
-  right: -3px;
+  right: calc(var(--island-gap) / -2 - 3px);
   bottom: 0;
   width: 6px;
   cursor: col-resize;

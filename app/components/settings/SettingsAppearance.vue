@@ -1,16 +1,26 @@
 <script setup lang="ts">
 import { Monitor, Moon, Sun } from 'lucide-vue-next'
-import { useWorkspace, type ColorScheme, type SchemeId, type Corners, type MonoFont, type Motion, type TextSize, type Theme, type UiFont } from '~/stores/workspace'
+import { useWorkspace, type ColorScheme, type SchemeId, type Corners, type IslandGap, type MonoFont, type Motion, type TextSize, type Theme, type UiFont } from '~/stores/workspace'
 import SettingsSection from './SettingsSection.vue'
 import SettingsRow from './SettingsRow.vue'
 import SettingsSegmented from './SettingsSegmented.vue'
 import SettingsSchemePicker from './SettingsSchemePicker.vue'
 import SettingsSelect from './SettingsSelect.vue'
+import SettingsLayoutPicker from './SettingsLayoutPicker.vue'
 import { effectiveScheme } from '~/plugin-host/ids'
 import { isPluginSchemeRegistered, pluginNames, reg } from '~/plugin-host/registry'
 
 const { t } = useI18n()
 const ws = useWorkspace()
+const layoutId = useId()
+/** Space and the focus outline only mean something with islands: classic hides them. */
+const islands = computed(() => ws.layout === 'islands')
+
+const islandGaps = computed<Array<{ value: IslandGap; label: string }>>(() => [
+  { value: 'tight', label: t('appearance.islandGap.tight') },
+  { value: 'regular', label: t('appearance.islandGap.regular') },
+  { value: 'roomy', label: t('appearance.islandGap.roomy') },
+])
 
 const themes = computed<Array<{ value: Theme; label: string; icon: typeof Sun }>>(() => [
   { value: 'dark', label: t('appearance.theme.dark'), icon: Moon },
@@ -84,6 +94,31 @@ const motions = computed<Array<{ value: Motion; label: string }>>(() => [
 
 <template>
   <SettingsSection :title="t('settings.nav.appearance')" :description="t('appearance.description')">
+    <h3 :id="layoutId" class="head">{{ t('appearance.layout.heading') }}</h3>
+    <SettingsLayoutPicker :model-value="ws.layout" :labelledby="layoutId" @update:model-value="ws.setLayout" />
+    <div class="card card--after-picker">
+      <SettingsRow v-if="islands" :label="t('appearance.islandGap.label')" :hint="t('appearance.islandGap.hint')">
+        <template #default="{ labelId }">
+          <SettingsSegmented
+            :model-value="ws.islandGap"
+            :options="islandGaps"
+            :labelledby="labelId"
+            @update:model-value="ws.setIslandGap"
+          />
+        </template>
+      </SettingsRow>
+      <SettingsRow :label="t('appearance.corners.label')" :hint="t('appearance.corners.hint')">
+        <template #default="{ labelId }">
+          <SettingsSegmented
+            :model-value="ws.corners"
+            :options="corners"
+            :labelledby="labelId"
+            @update:model-value="ws.setCorners"
+          />
+        </template>
+      </SettingsRow>
+    </div>
+
     <h3 class="head">{{ t('appearance.color') }}</h3>
     <div class="card">
       <SettingsRow :label="t('appearance.theme.label')" :hint="t('appearance.theme.hint')">
@@ -132,18 +167,8 @@ const motions = computed<Array<{ value: Motion; label: string }>>(() => [
       </SettingsRow>
     </div>
 
-    <h3 class="head">{{ t('appearance.shape') }}</h3>
+    <h3 class="head">{{ t('appearance.motionHead') }}</h3>
     <div class="card">
-      <SettingsRow :label="t('appearance.corners.label')" :hint="t('appearance.corners.hint')">
-        <template #default="{ labelId }">
-          <SettingsSegmented
-            :model-value="ws.corners"
-            :options="corners"
-            :labelledby="labelId"
-            @update:model-value="ws.setCorners"
-          />
-        </template>
-      </SettingsRow>
       <SettingsRow :label="t('appearance.motion.label')" :hint="t('appearance.motion.hint')">
         <template #default="{ labelId }">
           <SettingsSegmented
@@ -166,5 +191,6 @@ const motions = computed<Array<{ value: Motion; label: string }>>(() => [
   border-radius: var(--radius-md);
   background: var(--bg-panel);
 }
+.card--after-picker { margin-top: var(--space-3); }
 .card :deep(.srow) { padding: var(--space-3) var(--space-4); }
 </style>

@@ -109,6 +109,9 @@ export const project = {
     hintEnvCredentials: 'The host asked for credentials. Sign in to the GitHub CLI inside {place}, then try again.',
     hintNotFound: 'Check the owner and repository name, and that you have access to it.',
     hintNetwork: 'Check your network connection and the host name.',
+    into: 'Into',
+    intoPlace: 'in {place}',
+    ownSignIn: 'Uses your own git sign-in',
   },
   openEnv: {
     title: 'Open folder',

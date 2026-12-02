@@ -30,7 +30,9 @@ export const run: Messages['run'] = {
   none: 'Keine Ausführungskonfigurationen gefunden',
   restore: '{n} entfernte erkannte Konfiguration zeigen | {n} entfernte erkannte Konfigurationen zeigen',
   recent: 'Zuletzt',
-  more: 'Weitere Konfigurationen',
+  all: 'Alle Konfigurationen',
+  find: 'Konfiguration suchen',
+  running: 'Läuft',
   kinds: {
     compound: 'Zusammengesetzt',
     shell: 'Shell-Befehle',

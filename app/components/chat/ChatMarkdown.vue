@@ -200,12 +200,13 @@ function onClick(e: MouseEvent) {
 .md :deep(li::marker) { color: var(--fg-faint); }
 .md :deep(h1), .md :deep(h2), .md :deep(h3) { font-size: var(--text-lg); font-weight: 640; margin: 1.2em 0 0.4em; letter-spacing: -0.01em; }
 .md :deep(strong) { font-weight: 640; }
+/* Inline code: a small inset chip, no outline. */
 .md :deep(code) {
   font-size: 0.88em;
   padding: 0.1em 0.38em;
   border-radius: var(--radius-xs);
-  background: var(--bg-hover);
-  border: 1px solid var(--line-soft);
+  background: var(--bg-inset);
+  color: var(--fg-muted);
 }
 .md :deep(.md__code) { position: relative; margin: 0 0 0.8em; }
 .md :deep(.md__plugin) { margin: 0 0 0.8em; min-width: 0; }
@@ -232,13 +233,13 @@ function onClick(e: MouseEvent) {
   margin: 0 0 0.8em;
   padding: var(--space-3) var(--space-4);
   background: var(--bg-inset);
-  border: 1px solid var(--line-soft);
   border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 1px var(--line-soft);
   overflow-x: auto;
   font-size: var(--text-sm);
   line-height: 1.55;
 }
-.md :deep(pre code) { padding: 0; border: 0; background: none; font-size: inherit; }
+.md :deep(pre code) { padding: 0; border: 0; background: none; color: inherit; font-size: inherit; }
 .md :deep(blockquote) { margin: 0 0 0.8em; padding-left: var(--space-3); border-left: 1px solid var(--line-strong); color: var(--fg-muted); }
 .md :deep(a) { color: var(--accent-ink); }
 .md :deep(hr) { border: 0; height: 1px; background: var(--line-soft); margin: 1.2em 0; }

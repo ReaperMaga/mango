@@ -85,10 +85,10 @@ const title = computed(() => {
   height: 7px;
   border-radius: 50%;
   background: var(--ripe-queued);
-  box-shadow: 0 0 0 2px var(--bg-app);
+  box-shadow: 0 0 0 2px var(--bg-ground);
 }
-.um__meter { width: 28px; height: 4px; border-radius: 2px; background: var(--bg-active); overflow: hidden; display: block; }
-.um__meter i { display: block; height: 100%; border-radius: 2px; background: var(--fg-muted); }
+.um__meter { width: 28px; height: 4px; border-radius: var(--radius-pill); background: var(--bg-active); overflow: hidden; display: block; }
+.um__meter i { display: block; height: 100%; border-radius: var(--radius-pill); background: var(--fg-muted); }
 .um__meter i.is-high { background: var(--ripe-running); }
 .um__meter i.is-full { background: var(--ripe-error); }
 @media (max-width: 1179px) { .um__pct { display: none; } }

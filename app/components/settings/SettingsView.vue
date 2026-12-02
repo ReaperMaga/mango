@@ -27,8 +27,9 @@ import PluginGlyph from '~/components/plugins/PluginGlyph.vue'
 
 /**
  * Settings: a full view under the titlebar, not a dialog. It takes the place
- * of the workspace (a section rail where the sidebar is, the section on the
- * canvas) and leaves the titlebar and its window controls alone.
+ * of the workspace as two islands on the window's ground (a section rail where
+ * the sidebar is, the section in a centred column beside it) and leaves the
+ * titlebar and its window controls alone.
  *
  * Open when `ws.settings` names a section; closing sets it back to null.
  * Once Environments has been shown, the view stays mounted (hidden) after it
@@ -234,25 +235,58 @@ onBeforeUnmount(() => {
       :aria-labelledby="titleId"
       :style="{ '--rail-w': `${railWidth}px` }"
     >
-      <div ref="rail" class="settings__rail">
-        <span
-          class="settings__glide"
-          :class="{ 'is-still': glide.still }"
-          :style="{ transform: `translate(${glide.x}px, ${glide.y}px)`, width: `${glide.w}px`, height: `${glide.h}px` }"
-          aria-hidden="true"
-        />
-        <header class="settings__head">
-          <h1 :id="titleId" class="settings__title">{{ t('settings.title') }}</h1>
-          <UiIconButton :label="t('settings.close')" shortcut="Esc" @click="close"><X /></UiIconButton>
-        </header>
-        <nav class="settings__nav" :aria-label="t('settings.sections')" @keydown="onRailKey">
-          <div v-for="g in groups" :key="g.id" class="settings__group" role="group" :aria-label="t(`settings.groups.${g.id}`)">
-            <h2 class="settings__heading" aria-hidden="true">{{ t(`settings.groups.${g.id}`) }}</h2>
+      <div class="settings__railbox island">
+        <div ref="rail" class="settings__rail">
+          <span
+            class="settings__glide"
+            :class="{ 'is-still': glide.still }"
+            :style="{ transform: `translate(${glide.x}px, ${glide.y}px)`, width: `${glide.w}px`, height: `${glide.h}px` }"
+            aria-hidden="true"
+          />
+          <header class="settings__head">
+            <h1 :id="titleId" class="settings__title">{{ t('settings.title') }}</h1>
+            <UiIconButton :label="t('settings.close')" shortcut="Esc" @click="close"><X /></UiIconButton>
+          </header>
+          <nav class="settings__nav" :aria-label="t('settings.sections')" @keydown="onRailKey">
+            <div v-for="g in groups" :key="g.id" class="settings__group" role="group" :aria-label="t(`settings.groups.${g.id}`)">
+              <h2 class="settings__heading" aria-hidden="true">{{ t(`settings.groups.${g.id}`) }}</h2>
+              <button
+                v-for="s in g.items"
+                :key="s.id"
+                type="button"
+                class="settings__item settings__item--child"
+                :class="{ 'is-current': current === s.id }"
+                :aria-current="current === s.id ? 'page' : undefined"
+                @click="show(s.id)"
+              >
+                <component :is="s.icon" aria-hidden="true" />
+                <span>{{ t(`settings.nav.${s.id}`) }}</span>
+              </button>
+            </div>
+            <!-- Pages plugins registered, under their own headline -->
+            <div v-if="pluginPages.length" class="settings__group" role="group" :aria-label="t('settings.pluginSettings')">
+              <h2 class="settings__heading" aria-hidden="true">{{ t('settings.nav.plugins') }}</h2>
+              <button
+                v-for="p in pluginPages"
+                :key="p.section"
+                type="button"
+                class="settings__item settings__item--child"
+                :class="{ 'is-current': current === p.section }"
+                :aria-current="current === p.section ? 'page' : undefined"
+                :title="t('settings.pluginPage', { title: p.title, plugin: pluginName(p.pluginId) })"
+                @click="show(p.section)"
+              >
+                <PluginGlyph :icon="p.icon" />
+                <span class="settings__label">{{ p.title }}</span>
+              </button>
+            </div>
+          </nav>
+          <nav class="settings__nav settings__nav--bottom" :aria-label="t('settings.bottomSections')" @keydown="onRailKey">
             <button
-              v-for="s in g.items"
+              v-for="s in bottom"
               :key="s.id"
               type="button"
-              class="settings__item settings__item--child"
+              class="settings__item"
               :class="{ 'is-current': current === s.id }"
               :aria-current="current === s.id ? 'page' : undefined"
               @click="show(s.id)"
@@ -260,45 +294,14 @@ onBeforeUnmount(() => {
               <component :is="s.icon" aria-hidden="true" />
               <span>{{ t(`settings.nav.${s.id}`) }}</span>
             </button>
-          </div>
-          <!-- Pages plugins registered, under their own headline -->
-          <div v-if="pluginPages.length" class="settings__group" role="group" :aria-label="t('settings.pluginSettings')">
-            <h2 class="settings__heading" aria-hidden="true">{{ t('settings.nav.plugins') }}</h2>
-            <button
-              v-for="p in pluginPages"
-              :key="p.section"
-              type="button"
-              class="settings__item settings__item--child"
-              :class="{ 'is-current': current === p.section }"
-              :aria-current="current === p.section ? 'page' : undefined"
-              :title="t('settings.pluginPage', { title: p.title, plugin: pluginName(p.pluginId) })"
-              @click="show(p.section)"
-            >
-              <PluginGlyph :icon="p.icon" />
-              <span class="settings__label">{{ p.title }}</span>
-            </button>
-          </div>
-        </nav>
-        <nav class="settings__nav settings__nav--bottom" :aria-label="t('settings.bottomSections')" @keydown="onRailKey">
-          <button
-            v-for="s in bottom"
-            :key="s.id"
-            type="button"
-            class="settings__item"
-            :class="{ 'is-current': current === s.id }"
-            :aria-current="current === s.id ? 'page' : undefined"
-            @click="show(s.id)"
-          >
-            <component :is="s.icon" aria-hidden="true" />
-            <span>{{ t(`settings.nav.${s.id}`) }}</span>
+          </nav>
+          <button type="button" class="settings__version tabular" :title="t('settings.about.title')" @click="show('maintenance')">
+            Mango {{ build.version }}<template v-if="build.dev"> · dev</template>
           </button>
-        </nav>
-        <button type="button" class="settings__version tabular" :title="t('settings.about.title')" @click="show('maintenance')">
-          Mango {{ build.version }}<template v-if="build.dev"> · dev</template>
-        </button>
+        </div>
       </div>
 
-      <div class="settings__main">
+      <div class="settings__main island">
         <div ref="scroller" class="settings__scroll">
           <div class="settings__col" :class="{ 'settings__col--wide': section === 'environments' }">
             <!-- Changing section: the old page goes at once, the new one settles in (not when Settings opens: the view moves then). -->
@@ -357,15 +360,25 @@ onBeforeUnmount(() => {
   /* Over the workspace and its resize handles; under menus (50), dialogs (60) and the palette (70). */
   z-index: 40;
   display: flex;
+  gap: var(--island-gap);
   min-width: 0;
-  background: var(--bg-app);
+  /* Two islands on the window's ground, framed like the workspace (a hairline between them in the classic layout).
+     The tool stripe's width stays ground on the right, so the content island ends where the workspace's do. */
+  padding: 0 calc(40px + var(--island-gap)) var(--island-pad) var(--island-pad);
+  background: linear-gradient(to left, var(--bg-ground) 40px, var(--island-seam) 40px);
 }
 
-/* ---- section rail: same ground and rhythm as the sidebar ---- */
-.settings__rail {
-  position: relative;
+/* ---- section rail: an island where the sidebar is, same rhythm ---- */
+.settings__railbox {
   flex: none;
   width: var(--rail-w, 248px);
+  display: flex;
+  flex-direction: column;
+}
+/* The scroller inside the island, so the island's focus outline stays put while the rail scrolls. */
+.settings__rail {
+  position: relative;
+  flex: 1;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -468,15 +481,9 @@ onBeforeUnmount(() => {
 }
 .settings__version:hover { color: var(--fg-subtle); }
 
-/* ---- the section, on the canvas ---- */
+/* ---- the section, on its own island ---- */
 .settings__main {
   flex: 1;
-  min-width: 0;
-  background: var(--bg-canvas);
-  border-top-left-radius: var(--radius-lg);
-  border-top: 1px solid var(--line-soft);
-  border-left: 1px solid var(--line-soft);
-  overflow: hidden;
 }
 .settings__scroll {
   height: 100%;
@@ -498,26 +505,38 @@ onBeforeUnmount(() => {
  */
 .settings-enter-active { transition: opacity var(--dur-med) var(--ease-out); }
 .settings-leave-active { transition: opacity var(--dur-fast) var(--ease-out); }
-.settings-enter-active .settings__rail,
+.settings-enter-active .settings__railbox,
 .settings-enter-active .settings__main {
   transition: transform var(--dur-med) var(--ease-out), opacity var(--dur-med) var(--ease-out);
 }
 .settings-enter-active .settings__main { transition-delay: calc(40ms * var(--motion-scale)); }
-.settings-leave-active .settings__rail,
+.settings-leave-active .settings__railbox,
 .settings-leave-active .settings__main {
   transition: transform var(--dur-fast) var(--ease-out);
 }
 .settings-enter-from { opacity: 0; }
-.settings-enter-from .settings__rail { transform: translateX(-8px); opacity: 0; }
+.settings-enter-from .settings__railbox { transform: translateX(-8px); opacity: 0; }
 .settings-enter-from .settings__main { transform: translateY(6px); opacity: 0; }
 .settings-leave-to { opacity: 0; }
-.settings-leave-to .settings__rail,
+.settings-leave-to .settings__railbox,
 .settings-leave-to .settings__main { transform: translateY(4px); }
 
 @media (prefers-reduced-motion: reduce) {
-  .settings-enter-from .settings__rail,
+  .settings-enter-from .settings__railbox,
   .settings-enter-from .settings__main,
-  .settings-leave-to .settings__rail,
+  .settings-leave-to .settings__railbox,
   .settings-leave-to .settings__main { transform: none; }
 }
+</style>
+
+<style>
+/* Islands: a section's cards lose their fill and border, so rows sit on the content island itself with
+   hairlines between them (the island is already the container). The classic layout keeps the cards. */
+:root[data-layout='islands'] .settings .card {
+  background: none;
+  border-color: transparent;
+  border-radius: 0;
+}
+:root[data-layout='islands'] .settings .card .srow { padding-left: 0; padding-right: 0; }
+:root[data-layout='islands'] .settings .card .srow + .srow { border-top: 1px solid var(--line-soft); }
 </style>

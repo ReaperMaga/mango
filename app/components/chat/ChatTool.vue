@@ -136,7 +136,7 @@ function showCreated(item: ItemRef) {
 button.tool__row:hover { background: var(--bg-hover); color: var(--fg-muted); }
 .tool__icon { width: 16px; height: 16px; display: grid; place-items: center; flex: none; }
 .tool__icon svg { width: 14px; height: 14px; stroke-width: 1.75; }
-.tool__verb { flex: none; color: var(--fg-muted); font-weight: 520; }
+.tool__verb { flex: none; color: var(--fg-muted); font-weight: 500; }
 .tool__target {
   min-width: 0;
   font-size: var(--text-xs);
@@ -191,11 +191,24 @@ button.tool__row:hover { background: var(--bg-hover); color: var(--fg-muted); }
 
 .tool__detail {
   margin: 4px 0 6px 24px;
-  border: 1px solid var(--line-soft);
   border-radius: var(--radius-md);
   background: var(--bg-inset);
   overflow: hidden;
 }
+/*
+ * Opened (an edit's diff, a command's output): the row becomes the header of a card on the panel step,
+ * the detail its inset code area below.
+ */
+.tool.is-open {
+  margin: 4px 0 4px calc(var(--space-2) * -1);
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
+  overflow: hidden;
+}
+.tool.is-open .tool__line { padding-right: var(--space-1); }
+.tool.is-open .tool__row { margin-left: 0; min-height: 34px; padding: 0 var(--space-2) 0 var(--space-3); border-radius: 0; }
+.tool.is-open button.tool__row:hover { background: none; }
+.tool.is-open .tool__detail { margin: 0; border-radius: 0; }
 .tool__out {
   margin: 0;
   padding: var(--space-3);
@@ -210,10 +223,11 @@ button.tool__row:hover { background: var(--bg-hover); color: var(--fg-muted); }
 .diff__line { display: flex; padding-right: var(--space-3); white-space: pre; min-width: max-content; }
 .diff__sign { width: 24px; flex: none; text-align: center; color: var(--fg-faint); user-select: none; }
 .diff__text { color: var(--fg-muted); }
+.diff__line--add .diff__text { color: var(--fg); }
 .diff__line--hunk { margin: 4px 0; border-block: 1px solid var(--line-soft); background: var(--bg-hover); }
 .diff__line--hunk .diff__text, .diff__line--hunk .diff__sign { color: var(--fg-faint); }
 .diff__line--add { background: var(--diff-add-bg); }
-.diff__line--add .diff__sign, .diff__line--add .diff__text { color: var(--diff-add-fg); }
+.diff__line--add .diff__sign { color: var(--diff-add-fg); }
 .diff__line--del { background: var(--diff-del-bg); }
-.diff__line--del .diff__sign, .diff__line--del .diff__text { color: var(--diff-del-fg); }
+.diff__line--del .diff__sign { color: var(--diff-del-fg); }
 </style>

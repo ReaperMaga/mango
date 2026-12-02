@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type * as Monaco from 'monaco-editor'
-import { CircleAlert, Code, Columns2, Eye, FileWarning, FolderTree, Save, ShieldQuestion, X } from 'lucide-vue-next'
+import { ChevronRight, CircleAlert, Code, Columns2, Eye, FileWarning, FolderTree, Save, ShieldQuestion, X } from 'lucide-vue-next'
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 import { closeFileTab, useFiles } from '~/stores/files'
@@ -103,6 +103,12 @@ const motion = ref(true)
 const readMotion = () => { motion.value = document.documentElement.dataset.motion !== 'reduced' }
 readMotion()
 const glides = computed(() => ws.editorSmoothCaret && motion.value)
+
+/** The minimap (Settings > Editor): blocks rather than letters, its slider only on hover, so it stays quiet. */
+function minimapOptions(): Monaco.editor.IEditorMinimapOptions {
+  return { enabled: ws.editorMinimap, renderCharacters: false, showSlider: 'mouseover', maxColumn: 100, scale: 1, size: 'proportional' }
+}
+watch(() => ws.editorMinimap, () => editor?.updateOptions({ minimap: minimapOptions() }))
 /** The fade is motion too. */
 const blinking = () => (motion.value ? 'smooth' : 'blink')
 watch(motion, () => editor?.updateOptions({ cursorBlinking: blinking() }))
@@ -113,6 +119,8 @@ function fontFamily() {
 
 /** The shown model's Monaco language. */
 const language = ref<string | null>(null)
+/** Monaco has loaded (it is not reactive itself). */
+const monacoReady = ref(false)
 function applyLanguage(model: Monaco.editor.ITextModel) {
   language.value = model.getLanguageId()
   editor?.updateOptions({ quickSuggestions: quickSuggestions(language.value) })
@@ -199,6 +207,7 @@ async function setUp() {
   if (editor || !host.value) return
   try {
     monaco = await loadMonaco()
+    monacoReady.value = true
     // Measure glyphs with the real font, not a fallback that is about to be swapped.
     await document.fonts?.load(`12.5px ${fontFamily()}`).catch(() => {})
     if (!host.value || editor) return
@@ -208,9 +217,9 @@ async function setUp() {
       automaticLayout: true,
       fontFamily: fontFamily(),
       fontSize: 12.5,
-      lineHeight: 19,
+      lineHeight: 20,
       fontLigatures: false,
-      minimap: { enabled: false },
+      minimap: minimapOptions(),
       scrollBeyondLastLine: false,
       renderLineHighlight: 'line',
       bracketPairColorization: { enabled: false },
@@ -219,7 +228,7 @@ async function setUp() {
       guides: { indentation: true, bracketPairs: false },
       // A language server's word on what names are (a class, a method), coloured by the theme.
       ...{ 'semanticHighlighting.enabled': true },
-      padding: { top: 10, bottom: 10 },
+      padding: { top: 6, bottom: 10 },
       smoothScrolling: !reducedMotion(),
       // Mango's own glide (`caretGlide`): Monaco's is too short to see, and runs while the page moves.
       cursorSmoothCaretAnimation: 'off',
@@ -472,6 +481,15 @@ watch(() => [props.tabId, !!file.value?.saving] as const, ([, saving]) => {
 }, { immediate: true })
 onBeforeUnmount(() => clearTimeout(slowTimer))
 
+/** The folders above the file, for the breadcrumbs (the tab's `dir` is relative to the project). */
+const crumbs = computed(() => (tab.value?.dir ? tab.value.dir.split(/[\/]/).filter(Boolean) : []))
+/** The language's own name (TypeScript, Rust…), as Monaco knows it. */
+const languageName = computed(() => {
+  const id = language.value
+  if (!id || id === 'plaintext' || !monacoReady.value) return ''
+  return monaco?.languages.getLanguages().find(l => l.id === id)?.aliases?.[0] ?? ''
+})
+
 const state = computed(() => {
   const x = f.value
   if (!x || x.loading && x.disk === null) return ''
@@ -524,10 +542,17 @@ function answerConsent(on: boolean) {
 <template>
   <section class="fe" :class="{ 'is-active': active, 'is-split': split }" :aria-label="tab ? t('files.editor.editing', { file: tab.file }) : t('files.editor.label')">
     <header v-if="tab" class="fe__head">
-      <h2 class="fe__name" :title="tab.file">{{ tab.name }}</h2>
-      <span v-if="tab.dir" class="fe__dir selectable"><bdi>{{ tab.dir }}</bdi></span>
-      <span v-if="state" class="fe__state" :class="{ 'is-dirty': f?.dirty && !f?.saving }">{{ state }}</span>
+      <!-- Where the file is, as breadcrumbs: its folders faint, the file itself last. -->
+      <nav class="fe__crumbs" :aria-label="t('files.editor.path')" :title="tab.file">
+        <template v-for="(part, i) in crumbs" :key="i">
+          <span class="fe__crumb selectable">{{ part }}</span>
+          <ChevronRight class="fe__crumb-sep" aria-hidden="true" />
+        </template>
+        <h2 class="fe__name">{{ tab.name }}</h2>
+      </nav>
       <span class="fe__spacer" />
+      <span v-if="state" class="fe__state" :class="{ 'is-dirty': f?.dirty && !f?.saving }">{{ state }}</span>
+      <span v-if="languageName && editable && !svgPreview" class="fe__lang">{{ languageName }}</span>
       <FilesLanguageStatus v-if="server" :key="server.id" :server="server" :root="tab.projectPath" />
       <div v-if="kind === 'svg' && editable" class="fe__view" role="radiogroup" :aria-label="t('files.editor.svgAs')">
         <button type="button" role="radio" :aria-checked="svgPreview" :class="{ 'is-on': svgPreview }" @click="setView('preview')">
@@ -664,34 +689,35 @@ function answerConsent(on: boolean) {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  height: 40px;
-  padding: 0 var(--space-3) 0 var(--space-4);
-  border-bottom: 1px solid var(--line-soft);
+  height: 32px;
+  padding: 0 var(--space-2) 0 var(--space-4);
+  font-size: var(--text-xs);
 }
 .fe.is-split:not(.is-active) .fe__head { opacity: 0.72; }
+/* Breadcrumbs: the folders faint, the file itself in the text colour; a long path gives way from the left. */
+.fe__crumbs {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--fg-faint);
+}
+.fe__crumb { flex: 0 1 auto; min-width: 2ch; overflow: hidden; text-overflow: ellipsis; }
+.fe__crumb-sep { flex: none; width: 12px; height: 12px; stroke-width: 1.75; color: var(--fg-faint); opacity: 0.7; }
 .fe__name {
   margin: 0;
   flex: none;
-  max-width: 40%;
-  font-size: var(--text-md);
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.fe__dir {
-  min-width: 0;
-  font-family: var(--font-mono);
+  max-width: 60%;
   font-size: var(--text-xs);
-  color: var(--fg-subtle);
-  white-space: nowrap;
+  font-weight: 500;
+  color: var(--fg-muted);
   overflow: hidden;
   text-overflow: ellipsis;
-  /* Keep the end of a long path visible. */
-  direction: rtl;
-  text-align: left;
 }
-.fe__state { flex: none; font-size: var(--text-xs); font-weight: 560; color: var(--fg-subtle); white-space: nowrap; }
+.fe__lang { flex: none; color: var(--fg-faint); white-space: nowrap; }
+.fe__state { flex: none; font-weight: 500; color: var(--fg-subtle); white-space: nowrap; }
 .fe__state.is-dirty { color: var(--accent-ink); }
 .fe__spacer { flex: 1; }
 /* Picture or source, for an SVG: the same switch as the diff layout's. */
@@ -721,7 +747,7 @@ function answerConsent(on: boolean) {
 .fe__view button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
 /* Markdown's three layouts: icons alone, named on hover, as JetBrains shows them. */
 .fe__view.is-icons button { width: 26px; padding: 0; justify-content: center; }
-.fe.is-split .fe__dir { display: none; }
+.fe.is-split .fe__crumb, .fe.is-split .fe__crumb-sep { display: none; }
 
 .fe__bar {
   flex: none;
@@ -852,7 +878,7 @@ function answerConsent(on: boolean) {
 .fe__editor .monaco-editor {
   font-family: var(--font-ui);
   --monaco-monospace-font: var(--font-mono);
-  --vscode-cornerRadius-large: var(--radius-md);
+  --vscode-cornerRadius-large: var(--island-radius);
   --vscode-cornerRadius-medium: var(--radius-sm);
   --vscode-cornerRadius-small: var(--radius-xs);
 }
@@ -862,7 +888,7 @@ function answerConsent(on: boolean) {
 .fe__editor .monaco-editor .monaco-hover.workbench-hover,
 .fe__editor .monaco-editor .monaco-resizable-hover,
 .fe__editor .monaco-editor .parameter-hints-widget {
-  border-radius: var(--radius-md);
+  border-radius: var(--island-radius);
   box-shadow: var(--shadow-pop);
 }
 .fe__editor .monaco-editor .suggest-widget,

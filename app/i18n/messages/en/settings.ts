@@ -245,6 +245,8 @@ export const settings = {
     autoSaveHint: 'Saves shortly after you stop typing, when you switch away, and before agents and Git use your files. A file that changed on disk is never overwritten without asking.',
     smooth: 'Smooth caret',
     smoothHint: 'The caret glides as it moves. It stays still when motion is reduced.',
+    minimap: 'Minimap',
+    minimapHint: 'A small map of the file at the right edge of the editor; drag it to scroll.',
     intelligence: 'Code intelligence',
     servers: 'Language servers',
     serversHint: 'Smarter completion, errors and go to definition. Each project asks first, as a language server can run the project\'s code.',

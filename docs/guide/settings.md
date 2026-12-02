@@ -87,10 +87,12 @@ See [Terminal](./terminal) for the panel itself.
 
 ## Appearance
 
+- **Layout**: Islands (each part of the window floats as a rounded island on a darker ground, set apart by space) or Classic (the parts sit edge to edge, divided by thin lines).
+- **Space between islands**: Tight, Regular or Roomy. Islands only.
 - **Theme**: Dark, Light or System (follows your computer's light or dark setting). The sun / moon button in the titlebar switches theme too.
 - **Color scheme**: Mango, Blue, Teal, Green, Purple, Pink, Red, Slate, Uchiha (near-black with a crimson accent) or Graphite. A scheme tints the background and sets the accent color; status colors stay the same.
 - **Interface font**: Inter, Geist, DM Sans, Manrope or your system font.
 - **Code font**: JetBrains Mono, Fira Code, Source Code Pro, Geist Mono or your system monospace font. It applies to code, paths, the editor and the terminal straight away.
 - **Text size**: Small, Default, Large or Extra large. Scales the interface text; the terminal keeps its own size.
-- **Corners**: Sharp, Default or Round.
+- **Corners**: Sharp, Default or Round. In the Islands layout this rounds the islands too.
 - **Animations**: System (follows your computer's setting), Full or Reduced.

@@ -219,6 +219,11 @@ function applyTheme(monaco: MonacoApi) {
       'scrollbarSlider.hoverBackground': c('--line-strong', '#ffffff33'),
       'scrollbarSlider.activeBackground': c('--fg-faint', '#ffffff44'),
       'scrollbar.shadow': '#00000000',
+      // The minimap (Settings > Editor) on the editor's own ground; its slider like the scrollbar's.
+      'minimap.background': c('--bg-canvas', dark ? '#141917' : '#fbfcfb'),
+      'minimapSlider.background': c('--bg-hover', '#ffffff14'),
+      'minimapSlider.hoverBackground': c('--bg-active', '#ffffff22'),
+      'minimapSlider.activeBackground': c('--bg-active', '#ffffff2a'),
       'editorOverviewRuler.border': '#00000000',
       'editorError.foreground': c('--ripe-error-fg', '#f0766b'),
       'editorWarning.foreground': c('--ripe-running-fg', '#f4c062'),

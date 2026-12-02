@@ -111,6 +111,9 @@ export const project: Messages['project'] = {
     hintEnvCredentials: 'Хост запросил учётные данные. Войдите в GitHub CLI внутри {place} и повторите попытку.',
     hintNotFound: 'Проверьте владельца и имя репозитория, а также наличие доступа к нему.',
     hintNetwork: 'Проверьте подключение к сети и имя хоста.',
+    into: 'В',
+    intoPlace: 'в {place}',
+    ownSignIn: 'Использует ваш собственный вход в git',
   },
   openEnv: {
     title: 'Открыть папку',

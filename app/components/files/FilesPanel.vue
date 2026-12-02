@@ -709,9 +709,9 @@ function titleFor(row: EntryRow) {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  height: var(--tabbar-h);
-  border-bottom: 1px solid var(--line);
-  padding: 0 var(--space-2) 0 var(--space-3);
+  /* The island's quiet header: no rule under it, the title in line with the rows. */
+  height: 38px;
+  padding: 0 var(--space-2) 0 14px;
 }
 .fp__title {
   flex: 1;
@@ -734,16 +734,17 @@ function titleFor(row: EntryRow) {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: var(--space-1) var(--space-2) var(--space-3) var(--space-2);
-  border-top: 1px solid var(--line-soft);
+  padding: 2px 0 var(--space-3);
 }
 
+/* Tree rows: 26px, inset from the island's edge, 14px a level. */
 .fp__row {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   height: 26px;
-  padding: 0 6px 0 calc(4px + var(--depth) * 14px);
+  margin: 0 6px;
+  padding: 0 var(--space-2) 0 calc(6px + var(--depth) * 14px);
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
   color: var(--fg-muted);
@@ -760,14 +761,14 @@ function titleFor(row: EntryRow) {
 .fp__row.is-revealed { animation: fp-reveal var(--dur-med) var(--ease-out) both; }
 @keyframes fp-reveal { from { opacity: 0; transform: translateY(-3px); } }
 .fp__row.is-deleting { opacity: 0.45; cursor: default; }
-.fp__caret { flex: none; width: 13px; height: 13px; color: var(--fg-faint); transition: transform var(--dur-fast) var(--ease-out); }
+.fp__caret { flex: none; width: 14px; height: 14px; color: var(--fg-faint); transition: transform var(--dur-fast) var(--ease-out); }
 .fp__caret.is-open { transform: rotate(90deg); }
 .fp__icon { flex: none; width: 14px; height: 14px; stroke-width: 1.75; color: var(--fg-subtle); }
 .fp__name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .fp__row.is-excluded .fp__name, .fp__row.is-excluded .fp__icon { color: var(--fg-faint); }
 
 /* Git status: the Changes view's colours, with a letter so it is never colour alone. */
-.fp--modified { --chip: var(--accent-ink); }
+.fp--modified { --chip: var(--ripe-running-fg); }
 .fp--added { --chip: var(--diff-add-fg); }
 .fp--untracked { --chip: var(--ripe-queued-fg); }
 .fp--conflict { --chip: var(--ripe-error-fg); }
@@ -786,7 +787,7 @@ function titleFor(row: EntryRow) {
 .fp__note {
   height: 24px;
   line-height: 24px;
-  padding-left: calc(4px + var(--depth) * 14px + 18px);
+  padding-left: calc(12px + var(--depth) * 14px + 20px);
   font-size: var(--text-xs);
   color: var(--fg-faint);
   white-space: nowrap;
@@ -799,8 +800,7 @@ function titleFor(row: EntryRow) {
   display: grid;
   gap: var(--space-2);
   justify-items: start;
-  padding: var(--space-3) var(--space-4);
-  border-top: 1px solid var(--line-soft);
+  padding: var(--space-3) 14px;
   font-size: var(--text-sm);
   color: var(--fg-subtle);
 }
@@ -808,6 +808,6 @@ function titleFor(row: EntryRow) {
 .fp__quiet p { margin: 0; overflow-wrap: anywhere; }
 .fp__quiet-title { color: var(--fg); font-weight: 600; }
 
-.fp__skeleton { display: grid; gap: 12px; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--line-soft); }
+.fp__skeleton { display: grid; gap: 12px; padding: var(--space-3) 14px; }
 .fp__skeleton span { height: 10px; border-radius: var(--radius-xs); background: var(--bg-hover); }
 </style>

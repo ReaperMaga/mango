@@ -149,12 +149,12 @@ function jobTook(j: GhRunJob): string | null {
 </template>
 
 <style scoped>
-.ar { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4) var(--space-6); }
+.ar { min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4) var(--space-6); }
 
-.ar__top { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-xs); }
+.ar__top { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; font-size: var(--text-xs); }
 .ar__state { flex: none; display: inline-flex; align-items: center; gap: 5px; font-weight: 560; }
 .ar__state svg { width: 14px; height: 14px; stroke-width: 1.85; }
-.ar__ref { min-width: 0; margin-left: auto; color: var(--fg-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ar__ref { min-width: 0; margin-left: auto; color: var(--fg-faint); overflow-wrap: anywhere; }
 
 /* Ripeness: running is ripening, passed is ripe, failed is bruised, waiting is not ripe yet. */
 .is-running { color: var(--ripe-running-fg); }
@@ -179,17 +179,18 @@ function jobTook(j: GhRunJob): string | null {
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
-.ar__meta { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); }
+/* Meta lines wrap to a second line rather than cut a word short. */
+.ar__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-2); margin: 0; font-size: var(--text-xs); line-height: 1.5; color: var(--fg-subtle); overflow-wrap: anywhere; }
 .ar__meta strong { font-weight: 560; color: var(--fg-muted); }
 
 .ar__facts { display: grid; gap: 4px; margin: var(--space-1) 0 0; padding: var(--space-2) 0; border-block: 1px solid var(--line-soft); }
-.ar__fact { display: grid; grid-template-columns: 72px 1fr; align-items: center; gap: var(--space-2); min-height: 22px; font-size: var(--text-xs); }
+.ar__fact { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: baseline; gap: var(--space-2); min-height: 22px; font-size: var(--text-xs); line-height: 1.5; }
 .ar__fact dt { color: var(--fg-faint); }
-.ar__fact dd { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; color: var(--fg-muted); }
+.ar__fact dd { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; margin: 0; color: var(--fg-muted); }
 .ar__chip {
   flex: none;
   max-width: 100%;
-  height: 18px;
+  min-height: 18px;
   padding: 0 5px;
   border-radius: var(--radius-xs);
   background: var(--bg-hover);
@@ -197,11 +198,9 @@ function jobTook(j: GhRunJob): string | null {
   font-size: var(--text-2xs);
   line-height: 16px;
   color: var(--fg-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
-.ar__soft { min-width: 0; color: var(--fg-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ar__soft { min-width: 0; color: var(--fg-faint); overflow-wrap: anywhere; }
 .ar__soft.is-running { flex: none; color: var(--ripe-running-fg); }
 .ar__eta { margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); }
 
@@ -216,10 +215,11 @@ function jobTook(j: GhRunJob): string | null {
   gap: var(--space-2);
   width: 100%;
   min-width: 0;
-  height: 28px;
-  padding: 0 var(--space-2);
+  min-height: 28px;
+  padding: 4px var(--space-2);
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
+  line-height: 1.4;
   text-align: left;
   color: var(--fg-muted);
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
@@ -228,8 +228,8 @@ function jobTook(j: GhRunJob): string | null {
 .ar__job:active { background: var(--bg-active); }
 .ar__job:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .ar__job-icon { flex: none; width: 14px; height: 14px; stroke-width: 1.9; }
-.ar__job-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ar__job-took { flex: none; margin-left: auto; font-size: var(--text-xs); color: var(--fg-faint); }
+.ar__job-name { min-width: 0; overflow-wrap: anywhere; }
+.ar__job-took { flex: none; margin-left: auto; font-size: var(--text-xs); color: var(--fg-faint); white-space: nowrap; }
 .ar__job-took.is-running { color: var(--ripe-running-fg); }
 .ar__job-go { flex: none; width: 12px; height: 12px; color: var(--fg-faint); opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
 .ar__job:hover .ar__job-go, .ar__job:focus-visible .ar__job-go { opacity: 1; }

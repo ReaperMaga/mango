@@ -127,10 +127,11 @@ function projectItem(p: ProjectInfo, here: boolean): MenuItem {
   const ownWindow = !elsewhere && (!here || win.isMain || ws.openProjects.length > 1)
   return {
     label: p.name,
-    // Under the name: the branch, or for a remote project where it runs.
-    hint: elsewhere ? t('shell.titlebar.elsewhere') : place?.where ?? (p.branch || undefined),
-    hintIcon: elsewhere ? AppWindow : place ? Server : undefined,
-    hintMono: !elsewhere && !place && !!p.branch,
+    // Beside the name: the branch, or for a remote project where it runs.
+    aside: elsewhere ? t('shell.titlebar.elsewhere') : place?.where ?? (p.branch || undefined),
+    asideIcon: elsewhere ? AppWindow : place ? Server : undefined,
+    asideMono: !elsewhere && !place && !!p.branch,
+    asideNear: true,
     icon: projectIcon(p.name, p.path, ws.projectPrefs[p.path]?.color),
     checked: here && p.path === ws.activeProjectPath,
     open: here,
@@ -148,11 +149,11 @@ function projectItem(p: ProjectInfo, here: boolean): MenuItem {
   }
 }
 const listedProjects = computed<MenuItem[]>(() => [
-  ...ws.openProjects.map(p => projectItem(p, true)),
+  ...ws.openProjects.map((p, i) => ({ ...projectItem(p, true), group: i === 0 ? t('shell.titlebar.openHere') : undefined })),
   ...ws.listedRecent
     .filter(p => !ws.openProjects.some(o => o.path === p.path))
     .slice(0, RECENT_IN_MENU)
-    .map(p => projectItem(p, false)),
+    .map((p, i) => ({ ...projectItem(p, false), group: i === 0 ? t('shell.titlebar.recent') : undefined })),
 ])
 /* Another window may have opened a project since this one read the list. */
 function toggleProjects(toggle: () => void, open: boolean) {
@@ -160,22 +161,23 @@ function toggleProjects(toggle: () => void, open: boolean) {
   toggle()
 }
 
+/* The projects, then (in the menu's foot, one per row) what acts on projects: open, make, where they go, this one's settings. */
 const projectItems = computed<MenuItem[]>(() => [
   ...listedProjects.value,
-  { label: t('shell.project.newWindow'), icon: AppWindow, kbd: ws.keyLabel('new-window'), divider: listedProjects.value.length > 0, onSelect: () => win.openInNewWindow(null) },
-  { label: t('shell.project.openFolder'), icon: FolderOpen, kbd: ws.keyLabel('open-folder'), divider: true, onSelect: openFolderFlow },
-  { label: t('shell.project.new'), icon: FolderPlus, onSelect: () => (ws.dialog = 'new') },
-  { label: t('shell.project.clone'), icon: GitFork, onSelect: () => (ws.dialog = 'clone') },
+  { foot: true, label: t('shell.project.openFolder'), icon: FolderOpen, kbd: ws.keyLabel('open-folder'), onSelect: openFolderFlow },
+  { foot: true, label: t('shell.project.newWindow'), icon: AppWindow, kbd: ws.keyLabel('new-window'), onSelect: () => win.openInNewWindow(null) },
+  { foot: true, label: t('shell.project.new'), icon: FolderPlus, onSelect: () => (ws.dialog = 'new') },
+  { foot: true, label: t('shell.project.clone'), icon: GitFork, onSelect: () => (ws.dialog = 'clone') },
   ...(envs.hosts.length
-    ? [{ label: t('shell.titlebar.goToItem'), aside: where.value ? envLabels(where.value.hostId, where.value.instance).where : t('shell.titlebar.thisComputer'), icon: MapPin, onSelect: chooseWhere }]
+    ? [{ foot: true, label: t('shell.titlebar.goToItem'), aside: where.value ? envLabels(where.value.hostId, where.value.instance).where : t('shell.titlebar.thisComputer'), icon: MapPin, onSelect: chooseWhere }]
     : []),
   ...(ws.activeProject
     ? [
-        { label: t('shell.titlebar.projectSettings'), icon: FolderCog, divider: true, onSelect: () => ws.openSettings('projects') },
+        { foot: true, label: t('shell.titlebar.projectSettings'), icon: FolderCog, onSelect: () => ws.openSettings('projects') },
         ...(!isEnvPath(ws.activeProject.path) && ws.activeProject.vcs !== 'lore'
-          ? [{ label: t('shell.titlebar.loreInit'), icon: FolderGit2, onSelect: () => { const p = ws.activeProject; if (p) useLore().initFor = { path: p.path, name: p.name } } }]
+          ? [{ foot: true, label: t('shell.titlebar.loreInit'), icon: FolderGit2, onSelect: () => { const p = ws.activeProject; if (p) useLore().initFor = { path: p.path, name: p.name } } }]
           : []),
-        ...pluginMenuItems('project', { projectPath: ws.activeProject.path }),
+        ...pluginMenuItems('project', { projectPath: ws.activeProject.path }).map(it => ({ ...it, foot: true })),
       ]
     : []),
 ])
@@ -223,7 +225,7 @@ const branchTitle = computed(() => {
           <span class="tb__project-name">{{ ws.activeProject?.name ?? t('shell.titlebar.noProject') }}</span>
         </span>
       </template>
-      <UiMenu v-else :items="projectItems" :width="280" :max-width="440" :label="t('shell.titlebar.projects')">
+      <UiMenu v-else :items="projectItems" :width="340" :max-width="440" :search="t('shell.titlebar.findProject')" :label="t('shell.titlebar.projects')">
         <template #default="{ toggle, open }">
           <!-- The Where list opens from the project menu and hangs from the same button. -->
           <UiMenu ref="whereMenu" :items="whereMenuItems" :width="300" :label="t('shell.titlebar.goTo')">
@@ -332,7 +334,7 @@ const branchTitle = computed(() => {
   gap: var(--space-4);
   height: var(--titlebar-h);
   padding-left: var(--space-3);
-  background: var(--bg-app);
+  background: var(--bg-ground);
   position: relative;
   z-index: 20;
 }
@@ -352,19 +354,21 @@ const branchTitle = computed(() => {
 .tb__widget {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 6px;
   height: 28px;
   min-width: 0;
   padding: 0 var(--space-2);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
   font-size: var(--text-sm);
   color: var(--fg);
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
-.tb__widget:hover, .tb__widget.is-open { background: var(--bg-hover); }
-.tb__chev { width: 14px; height: 14px; color: var(--fg-subtle); flex: none; }
+.tb__widget:hover { background: var(--bg-hover); }
+/* Its menu or popup is open: marked like every opener (base.css). */
+.tb__widget.is-open { background: var(--bg-active); color: var(--fg); }
+.tb__chev { width: 12px; height: 12px; color: var(--fg-faint); flex: none; }
 
-.tb__project { font-weight: 500; max-width: 240px; }
+.tb__project { font-weight: 600; max-width: 240px; }
 .tb__project--still { cursor: default; }
 .tb__project--still:hover { background: none; }
 .tb__return { color: var(--fg-muted); font-size: var(--text-xs); }
@@ -395,23 +399,27 @@ const branchTitle = computed(() => {
 .tb__repo svg { width: 14px; height: 14px; stroke-width: 1.85; }
 .tb__sync { display: flex; gap: 6px; flex: none; color: var(--fg-muted); white-space: nowrap; }
 
+/* The search: a small chip of island on the ground (light: with the island's hairline edge). */
 .tb__search {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   width: 100%;
-  max-width: 480px;
+  max-width: 460px;
   min-width: 0;
   height: 28px;
-  padding: 0 var(--space-2) 0 var(--space-3);
+  padding: 0 6px 0 10px;
   border-radius: var(--radius-md);
-  background: var(--bg-inset);
-  border: 1px solid var(--line-soft);
-  color: var(--fg-subtle);
+  background: var(--bg-island);
+  box-shadow: var(--island-edge);
+  color: var(--fg-faint);
   font-size: var(--text-sm);
-  transition: border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
-.tb__search:hover { border-color: var(--line-strong); color: var(--fg-muted); }
+.tb__search:hover { background: var(--bg-panel); color: var(--fg-subtle); }
+.tb__keys kbd { border-color: transparent; }
+/* Classic: the ground is the app's own, so the chip keeps a hairline to stand on. */
+:root[data-layout='classic'] .tb__search { box-shadow: inset 0 0 0 1px var(--line-soft); }
 .tb__search svg { width: 14px; height: 14px; flex: none; }
 .tb__ph { flex: 1; text-align: left; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tb__keys { display: flex; align-items: center; gap: 2px; flex: none; }

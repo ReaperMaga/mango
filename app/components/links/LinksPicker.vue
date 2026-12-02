@@ -132,14 +132,14 @@ const refLabel = (reference: string) => {
 </script>
 
 <template>
+  <!-- The shared menu rows (base.css `.pop-*`): floating under the link button, or filling the window when the chat has nothing linked. -->
   <div class="pick" :class="{ 'pick--fill': fill }">
     <div class="pick__field">
-      <div class="pick__box" :class="{ 'is-invalid': error }">
-        <component :is="browsing ? Search : Link2" class="pick__lead" aria-hidden="true" />
+      <div class="pop-search pick__search" :class="{ 'is-invalid': error }">
+        <component :is="browsing ? Search : Link2" aria-hidden="true" />
         <input
           ref="input"
           v-model="query"
-          class="pick__input"
           type="text"
           role="combobox"
           :aria-label="browsing ? t(`links.picker.find.${provider}`) : t(`links.picker.toLink.${provider}`)"
@@ -165,9 +165,9 @@ const refLabel = (reference: string) => {
       </div>
 
       <template v-else>
-        <div v-if="state?.list || options.length" class="pick__group">
+        <div v-if="state?.list || options.length" class="pop-head pick__group">
           <span class="pick__group-name">{{ searching ? t('links.picker.matches') : t('links.picker.openIn', { repo: repoName }) }}</span>
-          <span class="pick__count tabular">{{ rows.items.length }}</span>
+          <span class="pop-count tabular">{{ rows.items.length }}</span>
           <UiIconButton
             v-if="!searching && state?.list"
             class="pick__refresh"
@@ -186,7 +186,7 @@ const refLabel = (reference: string) => {
             v-for="(row, i) in options"
             :id="optionId(i)"
             :key="row.kind === 'reference' ? `ref:${row.reference}` : row.item.url"
-            class="pick__row"
+            class="pop-row pick__row"
             :class="{ 'is-active': i === active, 'is-busy': isBusy(row) }"
             role="option"
             :aria-selected="i === active"
@@ -196,26 +196,28 @@ const refLabel = (reference: string) => {
             @click="choose(row)"
           >
             <template v-if="row.kind === 'reference'">
-              <Link2 class="pick__icon" aria-hidden="true" />
+              <span class="pop-ic pick__ic"><Link2 aria-hidden="true" /></span>
               <span class="pick__text">
                 <span class="pick__name">{{ refLabel(row.reference) }}</span>
                 <span class="pick__sub"><span class="pick__ell">{{ isNumberRef(row.reference) ? (repoName ? t('links.picker.lookedUp', { repo: repoName }) : t('links.picker.lookedUpProject')) : row.reference }}</span></span>
               </span>
             </template>
             <template v-else>
-              <component :is="stateOf(row.item.kind, row.item.state, null, provider).icon" class="pick__icon" :class="`is-${stateOf(row.item.kind, row.item.state, null, provider).tone}`" aria-hidden="true" />
+              <span class="pop-ic pick__ic">
+                <component :is="stateOf(row.item.kind, row.item.state, null, provider).icon" class="pick__icon" :class="`is-${stateOf(row.item.kind, row.item.state, null, provider).tone}`" aria-hidden="true" />
+              </span>
               <span class="pick__text">
-                <span class="pick__name"><template v-for="(seg, s) in highlight(row.item.title, query)" :key="s"><mark v-if="seg.hit">{{ seg.text }}</mark><template v-else>{{ seg.text }}</template></template></span>
+                <span class="pick__name"><span class="pick__num tabular">{{ sigil(row.item.kind) }}<mark v-if="numberMatch(row.item.number, query)">{{ String(row.item.number).slice(0, numberMatch(row.item.number, query)) }}</mark>{{ String(row.item.number).slice(numberMatch(row.item.number, query)) }}</span> <template v-for="(seg, s) in highlight(row.item.title, query)" :key="s"><mark v-if="seg.hit">{{ seg.text }}</mark><template v-else>{{ seg.text }}</template></template></span>
                 <span class="pick__sub">
                   <span class="pick__state" :class="`is-${stateOf(row.item.kind, row.item.state, null, provider).tone}`">{{ stateOf(row.item.kind, row.item.state, null, provider).word }}</span>
-                  <span class="tabular">{{ sigil(row.item.kind) }}<mark v-if="numberMatch(row.item.number, query)">{{ String(row.item.number).slice(0, numberMatch(row.item.number, query)) }}</mark>{{ String(row.item.number).slice(numberMatch(row.item.number, query)) }}</span>
-                  <span class="pick__ell">{{ row.item.kind === 'pr' ? row.item.headRef : t('links.noun.issue') }}</span>
+                  <span v-if="row.item.kind === 'pr'" class="pick__ell pick__branch">{{ row.item.headRef }}</span>
+                  <span v-else class="pick__ell">{{ t('links.noun.issue') }}</span>
                 </span>
               </span>
             </template>
             <span class="pick__end" aria-hidden="true">
               <span v-if="isBusy(row)" class="pick__spin" />
-              <span v-else-if="i === active" class="pick__kbd">Enter</span>
+              <span v-else-if="i === active" class="kbd-chip pick__kbd">Enter</span>
             </span>
           </li>
         </ul>
@@ -236,90 +238,56 @@ const refLabel = (reference: string) => {
 
 <style scoped>
 .pick { display: flex; flex-direction: column; min-height: 0; }
-.pick--fill { flex: 1; border-top: 1px solid var(--line-soft); }
+.pick--fill { flex: 1; }
 
-.pick__field { flex: none; display: grid; gap: 6px; padding: var(--space-3) var(--space-3) var(--space-1); }
-.pick__box {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 32px;
-  padding: 0 var(--space-2) 0 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--bg-inset);
-  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
-}
-.pick__box:focus-within { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
-.pick__box.is-invalid { border-color: color-mix(in oklch, var(--ripe-error) 60%, transparent); }
-.pick__lead { flex: none; width: 14px; height: 14px; stroke-width: 1.85; color: var(--fg-faint); }
-.pick__box:focus-within .pick__lead { color: var(--fg-subtle); }
-.pick__input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  border: 0;
-  background: none;
-  font-size: var(--text-sm);
-  color: var(--fg);
-  caret-color: var(--accent);
-  outline: none;
-}
-.pick__input::placeholder { color: var(--fg-faint); }
-.pick__error { margin: 0; font-size: var(--text-xs); color: var(--ripe-error-fg); overflow-wrap: anywhere; }
+.pick__field { flex: none; display: grid; gap: 6px; }
+/* The search row of a menu (`.pop-search`). Inside the floating surface it reaches its edges; in the window it sits under the tabs. */
+.pick__search { margin: 0; }
+.pick:not(.pick--fill) .pick__search { margin: calc(var(--space-1) * -1) calc(var(--space-1) * -1) 0; }
+.pick--fill .pick__search { padding: 0 14px; }
+.pick__search:focus-within svg { color: var(--fg-subtle); }
+.pick__search input { caret-color: var(--accent); }
+.pick__search.is-invalid { border-bottom-color: color-mix(in oklch, var(--ripe-error) 60%, transparent); }
+.pick__error { margin: 0; padding: 0 var(--space-3); font-size: var(--text-xs); color: var(--ripe-error-fg); overflow-wrap: anywhere; }
 
-.pick__scroll { flex: 1; min-height: 0; overflow: auto; padding-bottom: var(--space-2); }
-.pick:not(.pick--fill) .pick__scroll { max-height: 280px; }
+.pick__scroll { flex: 1; min-height: 0; overflow: auto; }
+.pick:not(.pick--fill) .pick__scroll { max-height: 320px; }
+.pick--fill .pick__scroll { padding: 0 var(--space-2) var(--space-2); }
 
-.pick__group { display: flex; align-items: center; gap: 6px; min-height: 26px; padding: var(--space-1) var(--space-2) 2px var(--space-4); font-size: var(--text-xs); }
-.pick__group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 560; color: var(--fg-subtle); }
-.pick__count { color: var(--fg-faint); }
+.pick__group { padding-right: 2px; }
+.pick__group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pick__refresh { margin-left: auto; }
 .pick__refresh.is-spinning :deep(svg) { animation: pick-spin 0.8s linear infinite; }
 
-.pick__list { margin: 0; padding: 2px var(--space-2); list-style: none; display: grid; gap: 2px; }
-.pick__row {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  padding: 6px var(--space-2);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: background var(--dur-fast) var(--ease-out);
-}
-.pick__row:hover, .pick:focus-within .pick__row.is-active { background: var(--bg-hover); }
-.pick__row:active { background: var(--bg-active); }
-.pick__icon { flex: none; width: 15px; height: 15px; margin-top: 2px; stroke-width: 1.85; color: var(--fg-subtle); }
+.pick__list { margin: 0; padding: 0; list-style: none; display: grid; gap: 1px; }
+/* A menu row that holds two lines: the title over the state and branch. */
+.pick__row { align-items: flex-start; min-height: 0; padding: 6px var(--space-2); white-space: normal; cursor: pointer; }
+/* Only the window's list keeps a row lit while the field has the keys; a resting list is not highlighted. */
+.pick--fill:not(:focus-within) .pick__row.is-active:not(:hover) { background: none; }
+.pick__row.is-busy { color: var(--fg); }
+.pick__ic { height: 18px; }
+.pick__icon { width: 15px; height: 15px; stroke-width: 1.85; }
 .pick__text { flex: 1; display: grid; gap: 1px; min-width: 0; }
-.pick__name { font-size: var(--text-sm); font-weight: 520; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pick__row:hover .pick__name, .pick:focus-within .pick__row.is-active .pick__name { color: var(--fg); }
-.pick__sub { display: flex; gap: 6px; min-width: 0; font-size: var(--text-xs); color: var(--fg-faint); white-space: nowrap; }
+.pick__name { font-size: var(--text-sm); line-height: 1.45; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.pick__row.is-active .pick__name { color: var(--fg); }
+.pick__num { color: var(--fg-subtle); }
+.pick__sub { display: flex; gap: 6px; min-width: 0; font-size: var(--text-xs); line-height: 1.5; color: var(--fg-faint); white-space: nowrap; }
 .pick__state { font-weight: 560; }
 .pick__ell { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pick__branch { font-family: var(--font-mono); font-size: var(--text-2xs); }
 mark { background: none; color: var(--fg); font-weight: 650; }
 .pick__end { flex: none; align-self: center; display: flex; align-items: center; min-width: 0; }
-.pick__kbd {
-  display: none;
-  font-size: var(--text-2xs);
-  font-weight: 500;
-  line-height: 1;
-  color: var(--fg-faint);
-  padding: 3px 5px;
-  border: 1px solid var(--line);
-  border-bottom-width: 2px;
-  border-radius: var(--radius-xs);
-  background: var(--bg-panel);
-}
-.pick:focus-within .pick__row.is-active .pick__kbd { display: inline-block; }
+.pick__kbd { display: none; }
+.pick:focus-within .pick__row.is-active .pick__kbd { display: inline-grid; }
 .pick__spin { width: 12px; height: 12px; border-radius: 50%; border: 1.75px solid var(--fg-subtle); border-right-color: transparent; animation: pick-spin 0.7s linear infinite; }
 @keyframes pick-spin { to { transform: rotate(360deg); } }
 
-.pick__note { margin: 0; padding: var(--space-2) var(--space-4); font-size: var(--text-sm); color: var(--fg-subtle); max-width: 52ch; overflow-wrap: anywhere; }
+.pick__note { margin: 0; padding: var(--space-2) var(--space-2) var(--space-1); font-size: var(--text-sm); color: var(--fg-subtle); max-width: 52ch; overflow-wrap: anywhere; }
 .pick__note-hint { display: block; margin-top: 2px; color: var(--fg-faint); }
-.pick__hosting { margin-top: var(--space-2); }
+.pick__hosting { margin: 0 var(--space-2); }
 
-.pick__skeleton { display: grid; gap: 2px; padding: var(--space-2) var(--space-2) 0; }
-.pick__ghost { display: grid; gap: 6px; padding: 8px var(--space-2) 8px calc(var(--space-2) + 23px); }
+.pick__skeleton { display: grid; gap: 2px; padding: var(--space-1) 0 0; }
+.pick__ghost { display: grid; gap: 6px; padding: 8px var(--space-2) 8px calc(var(--space-2) + 25px); }
 .pick__ghost span { display: block; height: 8px; border-radius: var(--radius-xs); background: var(--bg-hover); animation: pick-pulse 1.4s var(--ease-in-out) infinite alternate; }
 .pick__ghost span + span { width: 38%; height: 6px; }
 .pick__ghost:nth-child(2) span:first-child { width: 72%; }
@@ -336,14 +304,19 @@ mark { background: none; color: var(--fg); font-weight: 650; }
   padding: var(--space-2) var(--space-4);
   border-top: 1px solid var(--line-soft);
   font-size: var(--text-xs);
+  line-height: 1.5;
   color: var(--fg-faint);
 }
 .pick__foot svg { flex: none; width: 13px; height: 13px; stroke-width: 1.85; }
 
-.is-running { color: var(--ripe-running-fg); }
 .pick__icon.is-running { color: var(--ripe-running); }
-.is-queued { color: var(--ripe-queued-fg); }
 .pick__icon.is-queued { color: var(--ripe-queued); }
+.pick__icon.is-done { color: var(--ripe-done); }
+.pick__icon.is-error { color: var(--ripe-error); }
+.pick__state.is-running { color: var(--ripe-running-fg); }
+.pick__state.is-queued { color: var(--ripe-queued-fg); }
+.pick__state.is-done { color: var(--ripe-done-fg); }
+.pick__state.is-error { color: var(--ripe-error-fg); }
 
 @media (prefers-reduced-motion: reduce) {
   .pick__ghost span, .pick__refresh.is-spinning :deep(svg) { animation: none; }
