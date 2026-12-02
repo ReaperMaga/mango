@@ -360,6 +360,14 @@ export const chat = {
     gpt55: 'Frontier model for complex coding',
     gpt54: 'Strong model for everyday coding',
     gpt54mini: 'Small, fast and cost-efficient',
+    deepseekFlash: 'Recommended: fast and cheap, 1M context, sees images',
+    deepseekPro: 'Most capable, about 4x the price, no images',
+    mostCapable: 'Most capable',
+    previous: 'The previous generation',
+    fastest: 'Fastest',
+    kimiCoding: 'Kimi\'s coding model',
+    minimaxFlash: 'Fast, 1M context',
+    customFirst: 'The first model you set up',
   },
   tasks: {
     label: 'Background tasks',
@@ -378,6 +386,7 @@ export const chat = {
   },
   errors: {
     usage: '{agent} cannot report its usage.',
+    providerRemote: '{agent} runs only in projects on this computer, where its key is. Pick another agent for this chat.',
     worktreeBusy: 'A chat is still working in this {term}. Stop it first.',
     generic: 'Something went wrong',
   },

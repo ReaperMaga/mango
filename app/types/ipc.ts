@@ -6,7 +6,7 @@
  */
 
 import type { TranscriptTail } from '~/agents/types'
-import type { Attachment } from '~/types/chat'
+import type { AgentId, Attachment, ProviderId } from '~/types/chat'
 
 /** A stored attachment as the backend reports it (the preview is made in the webview). */
 export type AttachmentInfo = Omit<Attachment, 'thumb'>
@@ -45,9 +45,50 @@ export interface CloneProgress {
   line: string
 }
 
-/** Sign-in state of an agent CLI. */
+/** How a provider bills: per token from a prepaid balance or account, or a monthly coding plan. */
+export type ProviderBilling = 'tokens' | 'plan'
+
+/** An Anthropic-compatible provider as the backend knows it (`providers_list`). */
+export interface ProviderInfo {
+  id: ProviderId
+  name: string
+  billing: ProviderBilling
+  /** The endpoint Claude Code is pointed at; '' for a custom provider not set up yet. */
+  baseUrl: string
+  /** Whether a key is saved in the keychain (the key itself never leaves the backend). */
+  keySet: boolean
+  /** Where the user makes a key. '' for the custom provider. */
+  keyUrl: string
+  /** Where the user tops up or manages the plan. '' for the custom provider. */
+  manageUrl: string
+  /** Only for `custom`: what the user set up. */
+  custom: CustomProvider | null
+}
+
+/** The custom Anthropic-compatible endpoint. Model ids are passed to Claude Code as they are. */
+export interface CustomProvider {
+  /** Shown in place of "Custom"; '' for the default name. */
+  name: string
+  /** https://…, or http://localhost / 127.0.0.1 / [::1]. No trailing /v1: Claude Code adds /v1/messages. */
+  baseUrl: string
+  /** The models to offer, the first the default. At least one. */
+  models: string[]
+  /** For Claude Code's background work and sub-agents; '' uses the first model. */
+  fastModel: string
+  /** Send the key as x-api-key (ANTHROPIC_API_KEY) instead of a bearer token (ANTHROPIC_AUTH_TOKEN). */
+  apiKeyHeader: boolean
+}
+
+/** A prepaid balance (DeepSeek's `/user/balance`), amounts as the provider wrote them. */
+export interface ProviderBalance {
+  /** false when the balance no longer covers calls */
+  available: boolean
+  balances: Array<{ currency: string; total: string; granted: string; toppedUp: string }>
+}
+
+/** Sign-in state of an agent CLI. For a provider: installed is Claude Code's, signed in means a key is saved. */
 export interface AuthStatus {
-  agent: 'claude' | 'codex'
+  agent: AgentId
   installed: boolean
   loggedIn: boolean
   /** e.g. the account email, when the CLI reports one */
@@ -1652,7 +1693,11 @@ export interface Commands {
    * Emits `agent://stdout` / `agent://stderr` per line and `agent://exit` once.
    */
   /** `cwd` '' starts it in the home folder (for questions that need no project). */
-  agent_spawn: [{ agent: 'claude' | 'codex'; args: string[]; cwd: string; env?: Record<string, string> | null; remote?: EnvRemote | null }, string]
+  /**
+   * A provider id starts Claude Code with the provider's endpoint, models and keychain key in its environment
+   * (set last, over `env` and anything Mango inherited); providers run only on this computer, never `remote`.
+   */
+  agent_spawn:[{ agent: AgentId; args: string[]; cwd: string; env?: Record<string, string> | null; remote?: EnvRemote | null }, string]
   /** Raw write to the process's stdin (include the trailing newline yourself). */
   agent_write: [{ id: string; data: string }, void]
   agent_close_stdin: [{ id: string }, void]
@@ -1670,7 +1715,7 @@ export interface Commands {
    */
   agent_reconnect_now: [{ hostId: string | null }, void]
 
-  agent_auth_status: [{ agent: 'claude' | 'codex' }, AuthStatus]
+  agent_auth_status: [{ agent: AgentId }, AuthStatus]
 
   /** Git and the agent CLIs: installed or not, and how Mango would install the missing ones here. */
   setup_check: [Record<string, never>, SetupTool[]]
@@ -1679,7 +1724,7 @@ export interface Commands {
    * output and the exit code arrive as `pty://data` / `pty://exit`, and `pty_write` / `pty_kill` work on it.
    */
   setup_install: [{ tool: SetupToolId | HostingToolId; cols: number; rows: number }, string]
-  agent_logout: [{ agent: 'claude' | 'codex' }, void]
+  agent_logout: [{ agent: AgentId }, void]
 
   /** gh and glab: installed or not, and the hosts each is signed in to. Signed-in glab servers join `gitlab_hosts`. */
   hosting_status: [Record<string, never>, HostingCli[]]
@@ -2040,6 +2085,26 @@ export interface Commands {
    * For a remote environment the URL is one that works inside it (a reverse SSH forward back to Mango).
    */
   browser_mcp: [{ threadId: string; projectPath: string }, BrowserMcp]
+
+  /**
+   * The Anthropic-compatible providers (DeepSeek, coding plans, a custom endpoint), each run as Claude Code
+   * against its endpoint. Says whether a key is saved, never the key.
+   */
+  providers_list: [Record<string, never>, ProviderInfo[]]
+  /**
+   * Saves `provider`'s API key in the OS keychain (Windows Credential Manager, macOS Keychain, Secret Service).
+   * The key goes no further than the keychain and the environment of the Claude Code runs it starts.
+   */
+  provider_key_save: [{ provider: ProviderId; key: string }, void]
+  /** Takes `provider`'s key out of the keychain. Succeeds when there is none. */
+  provider_key_clear: [{ provider: ProviderId }, void]
+  /** The custom provider's endpoint and models, checked (https, or http on this computer only). Returns it as saved. */
+  provider_custom_save: [{ custom: CustomProvider }, CustomProvider]
+  /**
+   * What the provider says about the account, asked with its key: DeepSeek's prepaid balance. Null for a
+   * provider that has no such question, or when no key is saved.
+   */
+  provider_balance: [{ provider: ProviderId }, ProviderBalance | null]
 
   /** Every MCP server the user added, global and per project. */
   mcp_servers: [Record<string, never>, McpServerConfig[]]

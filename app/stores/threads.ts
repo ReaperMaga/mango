@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import type { AgentId, Attachment, BackgroundTask, LinkedItem, Message, Part, QuestionAnswers, Thread } from '~/types/chat'
-import { AGENTS, awaitsUser } from '~/types/chat'
+import { AGENTS, awaitsUser, cliOf, isProvider } from '~/types/chat'
 import { answerQuestion, interruptRun, isRunning, readAgentContext, releaseAgents, respondApproval, runAgentTurn, steerRun, stopTask } from '~/agents'
 import { useWorkspace } from '~/stores/workspace'
 import { useModels } from '~/stores/models'
@@ -25,7 +25,7 @@ import { useForge } from '~/stores/forge'
 import { branchFromMessage, untakenName, workdirOf, worktreeName } from '~/utils/worktrees'
 import { vcsTerms } from '~/utils/vcs'
 import { call } from '~/composables/useBackend'
-import { movedEnvPath } from '~/utils/envPath'
+import { isEnvPath, movedEnvPath } from '~/utils/envPath'
 import { attachHistory, flushHistory, forgetHistory, loadHistory, loadMoreHistory, markChanged, type Keep } from '~/utils/chatHistory'
 import { adoptRemote, attachRemoteChats, forgetRemote } from '~/utils/remoteChats'
 import { useWindows } from '~/stores/windows'
@@ -396,12 +396,14 @@ export const useThreads = defineStore('threads', {
      */
     create(projectPath: string, agentArg?: AgentId, branch: string | null = null, worktree: string | null = null, awaitingWorktree = false): Thread {
       const project = useWorkspace().projectPrefs[projectPath]
-      const agent = agentArg ?? project?.agent ?? this.defaultAgent
+      const wanted = agentArg ?? project?.agent ?? this.defaultAgent
+      // Providers run only on this computer: a remote project's chat starts with Claude Code instead.
+      const agent: AgentId = isProvider(wanted) && isEnvPath(projectPath) ? 'claude' : wanted
       // Reuse an untouched empty chat (in the same folder, waiting for a worktree or not) instead of piling up "New chat" rows.
       const blank = this.threads.find(x => x.projectPath === projectPath && (x.worktree ?? null) === worktree && !!x.awaitingWorktree === awaitingWorktree
         && x.messages.length === 0 && x.title === 'New chat' && !x.archived && !x.parentId)
       if (blank) {
-        if (agentArg) { blank.agent = agentArg; blank.model = AGENTS[agentArg].models[0]!.id; blank.effort = null }
+        if (agentArg) { blank.agent = agent; blank.model = AGENTS[agent].models[0]!.id; blank.effort = null }
         // A new chat opens where it was asked for (the active pane), even when its blank tab sits in the other one.
         this.show(blank.id, this.activePaneId)
         return blank
@@ -1175,7 +1177,7 @@ export const useThreads = defineStore('threads', {
      */
     async compact(id: string, how: 'asked' | 'idle', then?: { text: string; attachments: Attachment[] }) {
       const t = this.byId(id)
-      if (!t || t.parentId || t.agent !== 'claude' || isBusy(t)) return
+      if (!t || t.parentId || cliOf(t.agent) !== 'claude' || isBusy(t)) return
       held.delete(id)
       if (how === 'asked') {
         t.archived = false

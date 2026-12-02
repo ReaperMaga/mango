@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { CircleAlert, RotateCcw } from 'lucide-vue-next'
+import { CircleAlert, ExternalLink, RotateCcw } from 'lucide-vue-next'
 import { useWorkspace } from '~/stores/workspace'
 import { useUsage } from '~/stores/usage'
 import { useEnvironments } from '~/stores/environments'
-import { AGENTS, type AgentId } from '~/types/chat'
+import { AGENTS, isProvider, type AgentId } from '~/types/chat'
+import { useProviders } from '~/stores/providers'
+import { openExternal } from '~/composables/useBackend'
+import { siteOf } from '~/utils/providers'
 import { formatLocale } from '~/i18n'
 import { parseEnvPath } from '~/utils/envPath'
 import { useNow } from '~/utils/time'
@@ -21,12 +24,20 @@ const ws = useWorkspace()
 const usage = useUsage()
 const now = useNow(15_000)
 
-const ids = Object.keys(AGENTS) as AgentId[]
+const providers = useProviders()
+const ids = computed(() => usage.ids)
 /**
  * Unknown until detection ran: then try anyway, the CLI's own error says what is wrong. A remote
- * project's agents are the environment's: what is installed here does not apply.
+ * project's agents are the environment's: what is installed here does not apply. A provider's
+ * balance is asked of the provider, Claude Code or not.
  */
-const installed = (id: AgentId) => usage.place !== 'local' || (ws.agents.find(a => a.id === id)?.installed ?? true)
+const installed = (id: AgentId) => isProvider(id) || usage.place !== 'local' || (ws.agents.find(a => a.id === id)?.installed ?? true)
+
+/** Where a provider's plan is managed or its balance topped up. */
+function manage(id: AgentId) {
+  const info = isProvider(id) ? providers.info(id) : null
+  return info?.manageUrl ? { url: info.manageUrl, site: siteOf(info.manageUrl), topUp: info.billing === 'tokens' } : null
+}
 
 type Level = 'ok' | 'high' | 'full'
 const level = (percent: number): Level => (percent >= 100 ? 'full' : percent >= 80 ? 'high' : 'ok')
@@ -68,7 +79,7 @@ function signIn() {
     <section v-for="id in ids" :key="id" class="use__agent" :aria-busy="usage.entries[id].loading || undefined">
       <header class="use__head">
         <h3 class="use__name">{{ AGENTS[id].name }}</h3>
-        <span v-if="usage.entries[id].usage?.plan && !usage.entries[id].error" class="use__plan">{{ t('shell.usage.plan', { plan: usage.entries[id].usage!.plan! }) }}</span>
+        <span v-if="usage.entries[id].usage?.plan && !usage.entries[id].error" class="use__plan">{{ isProvider(id) ? usage.entries[id].usage!.plan : t('shell.usage.plan', { plan: usage.entries[id].usage!.plan! }) }}</span>
         <span v-if="usage.entries[id].simulated" class="use__sim" :title="t('shell.usage.simulatedTitle')">{{ t('shell.usage.simulated') }}</span>
         <span v-if="usage.entries[id].loading && usage.entries[id].usage" class="use__ring" role="status" :aria-label="t('shell.usage.reading')" />
       </header>
@@ -127,7 +138,15 @@ function signIn() {
             <span class="use__reset tabular" :title="resetTitle(w.resetsAt)">{{ resetText(w.resetsAt, now) }}</span>
           </li>
         </ul>
-        <p v-if="usage.entries[id].usage!.note" class="use__note">{{ usage.entries[id].usage!.note }}</p>
+        <p v-if="usage.entries[id].usage!.balance" class="use__balance" :class="{ 'is-low': usage.entries[id].usage!.balance!.low }">
+          <span class="tabular">{{ usage.entries[id].usage!.balance!.text }}</span>
+        </p>
+        <p v-if="usage.entries[id].usage!.note || manage(id)" class="use__note">
+          {{ usage.entries[id].usage!.note }}
+          <button v-if="manage(id)" type="button" class="use__link" :title="manage(id)!.url" @click="openExternal(manage(id)!.url)">
+            {{ manage(id)!.topUp ? t('agents.providers.topUpOn', { site: manage(id)!.site }) : t('agents.subscription.manage', { site: manage(id)!.site }) }}<ExternalLink aria-hidden="true" />
+          </button>
+        </p>
       </template>
     </section>
 </template>
@@ -236,6 +255,22 @@ function signIn() {
 .use__msg :deep(.btn) { margin-left: auto; }
 .use__err-icon { width: 14px; height: 14px; flex: none; color: var(--ripe-error-fg); stroke-width: 1.85; }
 .use__note { margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); max-width: 62ch; }
+.use__balance { margin: 0; font-size: var(--text-md); font-weight: 560; color: var(--fg); }
+.use__balance.is-low { color: var(--ripe-error-fg); }
+.use__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: var(--space-1);
+  padding: 0;
+  font: inherit;
+  color: var(--accent-ink);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.use__link:hover { text-decoration: underline; }
+.use__link svg { width: 11px; height: 11px; }
 
 @media (prefers-reduced-motion: reduce) {
   .use__ring, .use__row.is-skeleton .use__track, .use__ghost { animation: none; }

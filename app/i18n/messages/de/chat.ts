@@ -362,6 +362,14 @@ export const chat: Messages['chat'] = {
     gpt55: 'Spitzenmodell für komplexes Programmieren',
     gpt54: 'Starkes Modell für alltägliches Programmieren',
     gpt54mini: 'Klein, schnell und günstig',
+    deepseekFlash: 'Empfohlen: schnell und günstig, 1M Kontext, sieht Bilder',
+    deepseekPro: 'Am leistungsfähigsten, etwa 4-facher Preis, keine Bilder',
+    mostCapable: 'Am leistungsfähigsten',
+    previous: 'Die vorige Generation',
+    fastest: 'Am schnellsten',
+    kimiCoding: 'Kimis Coding-Modell',
+    minimaxFlash: 'Schnell, 1M Kontext',
+    customFirst: 'Das erste Modell, das du eingerichtet hast',
   },
   tasks: {
     label: 'Hintergrundaufgaben',
@@ -380,6 +388,7 @@ export const chat: Messages['chat'] = {
   },
   errors: {
     usage: '{agent} kann die Nutzung nicht melden.',
+    providerRemote: '{agent} läuft nur in Projekten auf diesem Computer, wo sein Schlüssel liegt. Wähle für diesen Chat einen anderen Agenten.',
     worktreeBusy: 'In diesem {term} arbeitet noch ein Chat. Stoppe ihn zuerst.',
     generic: 'Etwas ist schiefgelaufen',
   },

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AGENTS, waitingFor, type Thread } from '~/types/chat'
+import { AGENTS, cliOf, waitingFor, type Thread } from '~/types/chat'
 import { formatDuration } from '~/utils/time'
 import { useThreads } from '~/stores/threads'
 import { useWorkspace } from '~/stores/workspace'
@@ -37,7 +37,7 @@ const compacting = computed(() => {
   if (last?.role !== 'agent' || last.parts.length) return false
   if (last.idle) return true
   const asked = props.thread.messages.at(-2)
-  return props.thread.agent === 'claude' && asked?.role === 'user' && asked.parts.some(p => p.type === 'text' && /^\/compact(\s|$)/.test(p.text))
+  return cliOf(props.thread.agent) === 'claude' && asked?.role === 'user' && asked.parts.some(p => p.type === 'text' && /^\/compact(\s|$)/.test(p.text))
 })
 
 const activity = computed(() => {

@@ -4,8 +4,9 @@ import { ArrowDown, ChevronDown, ChevronUp, CornerLeftUp, List, Pin, Search, Squ
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads, type Pane } from '~/stores/threads'
 import { useModels } from '~/stores/models'
-import { AGENTS, type AgentId, type Attachment, type Message, type Thread } from '~/types/chat'
+import { AGENTS, isProvider, type AgentId, type Attachment, type Message, type Thread } from '~/types/chat'
 import { worktreeName } from '~/utils/worktrees'
+import { isEnvPath } from '~/utils/envPath'
 import { vcsTerms } from '~/utils/vcs'
 import { attachmentDrafts, drafts } from '~/utils/drafts'
 import { DUR, EASE_OUT, motionMs } from '~/utils/motion'
@@ -30,7 +31,11 @@ const draft = reactive({ agent: threads.defaultAgent as AgentId, model: AGENTS[t
 /* The agent is chosen in the sidebar (Code settings); an empty pane follows the default. */
 /* ...and a project can set its own agent and permission mode (Settings > Projects). */
 const projectPref = computed(() => (ws.activeProjectPath ? ws.projectPrefs[ws.activeProjectPath] : undefined))
-watch([() => threads.defaultAgent, () => projectPref.value?.agent], ([a, own]) => { draft.agent = own ?? a }, { immediate: true })
+// A provider runs only on this computer: a remote project's draft starts with Claude Code instead.
+watch([() => threads.defaultAgent, () => projectPref.value?.agent, () => isEnvPath(ws.activeProjectPath)], ([a, own, remote]) => {
+  const wanted = own ?? a
+  draft.agent = remote && isProvider(wanted) ? 'claude' : wanted
+}, { immediate: true })
 watch([() => ws.defaultMode, () => projectPref.value?.mode], ([m, own]) => { draft.mode = own ?? m }, { immediate: true })
 /** A model picked together with its agent in the composer: kept when the agent change resets the draft. */
 let pickedModel: string | null = null

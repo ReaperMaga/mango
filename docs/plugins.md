@@ -248,7 +248,8 @@ mango.chat.setDraft(threadId, text)    // since 0.4.2: replaces it; nothing is s
 ```
 
 A chat is a `Thread` (see [`app/types/chat.ts`](https://github.com/ReaperMaga/mango/blob/main/app/types/chat.ts)):
-`id`, `projectPath`, `title`, `agent` (`'claude'` or `'codex'`), `model`, `status`, `messages`, `worktree`,
+`id`, `projectPath`, `title`, `agent` (`'claude'`, `'codex'`, or since 0.18 a provider: `'deepseek'`, `'zai'`, `'kimi'`,
+`'minimax'` or `'custom'`, which is Claude Code run against that provider's endpoint), `model`, `status`, `messages`, `worktree`,
 `parentId` (set on a sub-agent's chat) and more. A `Message` has a `role` (`'user'` or `'agent'`) and `parts`: `text`,
 `thinking`, `tool` (with `tool`, `target`, `status`, `output`), `approval`, `question` and `notice`. Treat what you get
 as read-only; change chats through the methods above.
@@ -279,7 +280,7 @@ mango.chat.slashCommands.register({
   name: 'explain',
   description: 'Explain code step by step',
   argumentHint: '[what]',
-  agents: ['claude', 'codex'],   // all when omitted
+  agents: ['claude', 'codex'],   // all when omitted; 'claude' covers the providers too (they run Claude Code)
   run: ({ threadId, args, projectPath }) => `Explain ${args || 'the code we just looked at'} step by step.`,
 })
 ```
@@ -595,7 +596,7 @@ mango.agents.registerMcpServer({
   name: 'docs',
   transport: 'http',          // or 'stdio' with command, args and env
   url: 'https://example.com/mcp',
-  agents: ['claude'],         // all when omitted
+  agents: ['claude'],         // all when omitted; 'claude' covers the providers too (they run Claude Code)
 })
 
 // Text appended to every run's system prompt (Claude Code --append-system-prompt, Codex instructions).

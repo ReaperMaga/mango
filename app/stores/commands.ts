@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { AGENTS, type AgentCommand, type AgentId } from '~/types/chat'
+import { AGENTS, cliOf, type AgentCommand, type AgentId, type CliAgentId } from '~/types/chat'
 import { listAgentCommands } from '~/agents'
 import { pluginSlashList } from '~/plugin-host/registry'
 import { t } from '~/i18n'
@@ -38,7 +38,7 @@ const mangoCommands = (): AgentCommand[] => {
 }
 
 /** Stand-ins until the CLI has answered. */
-const FALLBACK: Record<AgentId, AgentCommand[]> = {
+const FALLBACK: Record<CliAgentId, AgentCommand[]> = {
   claude: [
     { name: 'compact', description: 'Free up context by summarizing the conversation so far', argumentHint: '<optional custom summarization instructions>' },
     { name: 'context', description: 'Show current context usage' },
@@ -54,7 +54,8 @@ const FALLBACK: Record<AgentId, AgentCommand[]> = {
   ],
 }
 
-const keyOf = (agent: AgentId, cwd: string) => `${agent}\n${cwd}`
+/** A provider runs Claude Code, whose commands are the same: they share its list. */
+const keyOf = (agent: AgentId, cwd: string) => `${cliOf(agent)}\n${cwd}`
 
 interface Cached { lists: Record<string, AgentCommand[]>; fetchedAt: Record<string, number> }
 
@@ -81,7 +82,7 @@ export const useCommands = defineStore('commands', {
     list: s => (agent: AgentId, cwd: string | null): AgentCommand[] => {
       const live = cwd ? s.lists[keyOf(agent, cwd)] : undefined
       const plugins = pluginSlashList(agent)
-      const own = (live?.length ? live : FALLBACK[agent]).filter(c => !MANGO_COMMANDS.some(m => m.name === c.name) && !plugins.some(m => m.name === c.name))
+      const own = (live?.length ? live : FALLBACK[cliOf(agent)]).filter(c => !MANGO_COMMANDS.some(m => m.name === c.name) && !plugins.some(m => m.name === c.name))
       return [...mangoCommands(), ...plugins, ...own]
     },
   },
@@ -100,7 +101,7 @@ export const useCommands = defineStore('commands', {
       if (!force && Date.now() - (this.fetchedAt[key] ?? 0) < FRESH_MS) return Promise.resolve()
       const running = inflight.get(key)
       if (running) return running
-      const job = listAgentCommands(agent, cwd)
+      const job = listAgentCommands(cliOf(agent), cwd)
         .then((commands) => {
           if (!commands?.length) return
           this.lists[key] = commands

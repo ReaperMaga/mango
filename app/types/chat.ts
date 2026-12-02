@@ -1,7 +1,20 @@
 import type { AgentQuestion, ContextUsage, PermissionMode, PromptCache, QuestionAnswers } from '~/agents/types'
 
 export type { AgentQuestion, ContextUsage, PermissionMode, QuestionAnswers }
-export type AgentId = 'claude' | 'codex'
+/** The agent CLIs Mango runs. */
+export type CliAgentId = 'claude' | 'codex'
+/**
+ * Anthropic-compatible providers: each is Claude Code run against the provider's endpoint with its key
+ * (the backend owns the endpoints and the env, `src-tauri/src/providers.rs`; the key lives in the OS keychain).
+ * They show up as agents of their own, beside Claude Code on its own subscription.
+ */
+export type ProviderId = 'deepseek' | 'zai' | 'kimi' | 'minimax' | 'custom'
+export type AgentId = CliAgentId | ProviderId
+
+export const PROVIDER_IDS: readonly ProviderId[] = ['deepseek', 'zai', 'kimi', 'minimax', 'custom']
+export const isProvider = (agent: string): agent is ProviderId => (PROVIDER_IDS as readonly string[]).includes(agent)
+/** The CLI that runs an agent: a provider runs Claude Code. */
+export const cliOf = (agent: AgentId): CliAgentId => agent === 'codex' ? 'codex' : 'claude'
 
 /** Ripeness: how far along a thread is. Drives the signature status dot. */
 export type ThreadStatus =
@@ -291,6 +304,54 @@ export const AGENTS: Record<AgentId, { name: string; models: AgentModel[] }> = {
       { id: 'gpt-5.4-mini', label: 'GPT-5.4-Mini', hint: 'Small, fast and cost-efficient', efforts: CODEX_EFFORTS, defaultEffort: 'medium' },
     ],
   },
+  // Providers: Claude Code against another endpoint. Their lists are fixed (the CLI would list Anthropic's),
+  // and they offer no effort: the backend sets the one each vendor recommends.
+  deepseek: {
+    name: 'DeepSeek',
+    models: [
+      { id: 'deepseek-flash[1m]', label: 'V4.1 Flash', hint: 'Recommended: fast and cheap, 1M context, sees images' },
+      { id: 'deepseek-v4-pro[1m]', label: 'V4 Pro', hint: 'Most capable, about 4x the price, no images' },
+    ],
+  },
+  zai: {
+    name: 'GLM Coding Plan',
+    models: [
+      { id: 'glm-5.4[1m]', label: 'GLM-5.4', hint: 'Most capable' },
+      { id: 'glm-5.3[1m]', label: 'GLM-5.3', hint: 'The previous generation' },
+      { id: 'glm-5.3-flash[1m]', label: 'GLM-5.3 Flash', hint: 'Fastest' },
+    ],
+  },
+  kimi: {
+    name: 'Kimi Code',
+    models: [
+      { id: 'k3.1-pro', label: 'K3.1 Pro', hint: 'Most capable' },
+      { id: 'k3', label: 'K3', hint: 'The previous generation' },
+      { id: 'kimi-for-coding', label: 'Kimi for Coding', hint: 'Kimi\'s coding model' },
+    ],
+  },
+  minimax: {
+    name: 'MiniMax',
+    models: [
+      { id: 'MiniMax-M3.1-Flash[1m]', label: 'M3.1 Flash', hint: 'Fast, 1M context' },
+    ],
+  },
+  // What the user set up replaces this (`setCustomProvider`); until then it lets the backend pick.
+  custom: {
+    name: 'Custom provider',
+    models: [{ id: 'default', label: 'Default', hint: 'The first model you set up' }],
+  },
+}
+
+/**
+ * The custom provider's entry, filled from what the user set up (`providers_list`): its name, and its models
+ * with the first the default. Unset, it goes back to the placeholder.
+ */
+export function setCustomProvider(custom: { name: string; models: string[] } | null) {
+  const models = (custom?.models ?? []).map(id => id.trim()).filter(Boolean)
+  AGENTS.custom.name = custom?.name.trim() || 'Custom provider'
+  AGENTS.custom.models = models.length
+    ? models.map(id => ({ id, label: id }))
+    : [{ id: 'default', label: 'Default', hint: 'The first model you set up' }]
 }
 
 export const modelLabel = (agent: AgentId, id: string) =>

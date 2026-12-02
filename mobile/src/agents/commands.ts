@@ -16,7 +16,8 @@ import { placeOf } from '@/agents/turn'
 
 const FRESH_MS = 10 * 60 * 1000
 
-const adapters: Record<AgentId, AgentAdapter> = { claude: claudeAdapter, codex: codexAdapter }
+/** The phone runs the agent CLIs only: a provider never runs in an environment. */
+const adapters: Partial<Record<AgentId, AgentAdapter>> = { claude: claudeAdapter, codex: codexAdapter }
 
 const lists = new Map<string, readonly AgentCommand[]>()
 const fetchedAt = new Map<string, number>()

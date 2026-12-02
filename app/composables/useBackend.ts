@@ -9,11 +9,13 @@ import { mockGhReleases, mockGhRun, mockGhRunAction, mockGhRuns, mockGhTagRun } 
 import { mockPlasticReviewCreate, mockPlasticReviews } from '~/composables/mockReviews'
 import { createMockEnvs } from '~/composables/mockEnvs'
 import { mockMcpSave, mockMcpServers } from '~/composables/mockMcp'
+import { mockProviderAuth, mockProviderBalance, mockProviderCustomSave, mockProviderKeyClear, mockProviderKeySave, mockProvidersList } from '~/composables/mockProviders'
 import { mockGitlabHosts, mockGitlabHostsSave, mockHostingInstall, mockHostingLogin, mockHostingLogout, mockHostingStatus } from '~/composables/mockHosting'
 import { mockLoreCheck, mockLoreCli, mockLoreCloneLines, mockLoreCreate, mockLoreInstall, mockLoreLogin, mockLoreLogout, mockLoreRemove, mockLoreServers, mockLoreUpsert } from '~/composables/mockLore'
 import { mockPlugins } from '~/composables/mockPlugins'
 import { followMockPluginData, mockPluginData } from '~/composables/mockPluginData'
 import { isEnvPath } from '~/utils/envPath'
+import { isProvider } from '~/types/chat'
 import { invoke } from '@tauri-apps/api/core'
 
 /**
@@ -536,12 +538,19 @@ const mock = (() => {
       ]
       case 'pty_resize': return
       case 'pty_kill': ptys.delete(args.id); endRun(args.id, null); return
-      case 'agent_auth_status': return {
+      case 'agent_auth_status': if (isProvider(args.agent)) return mockProviderAuth(args.agent, !!setupTools.find(t => t.id === 'claude')?.installed)
+        return {
         agent: args.agent, installed: !!setupTools.find(t => t.id === args.agent)?.installed, loggedIn: args.agent === 'claude',
         account: args.agent === 'claude' ? 'you@example.com' : null, plan: args.agent === 'claude' ? 'pro' : null, organization: null,
         method: args.agent === 'claude' ? 'claude.ai' : null, detail: args.agent === 'claude' ? null : 'Not logged in',
       }
-      case 'agent_logout': return
+      case 'agent_logout': if (isProvider(args.agent)) await mockProviderKeyClear(args.agent)
+        return
+      case 'providers_list': return mockProvidersList()
+      case 'provider_key_save': return mockProviderKeySave(args.provider, args.key)
+      case 'provider_key_clear': return mockProviderKeyClear(args.provider)
+      case 'provider_custom_save': return mockProviderCustomSave(args.custom)
+      case 'provider_balance': return mockProviderBalance(args.provider)
       case 'setup_check': {
         // Lore's row is the same CLI Settings > Version control system > Lore shows (`__mangoLoreMissing()` for the missing state).
         const lore = mockLoreCli()

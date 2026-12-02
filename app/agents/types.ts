@@ -250,6 +250,12 @@ export interface AgentRunOptions {
    * part of its session. Null when there is none. Absent: a kept process is taken as it is.
    */
   readTranscript?(sessionId: string, maxBytes: number): Promise<TranscriptTail | null>
+  /**
+   * Claude Code runs against another model provider's endpoint (an Anthropic-compatible provider, its name):
+   * the backend puts the endpoint and key in its environment. Errors name the provider, and no cost is
+   * reported (Claude Code's is a guess for models it does not know). Absent: Claude Code on its own sign-in.
+   */
+  provider?: string
   spawn: SpawnFn
   emit(event: AgentEvent): void
 }
@@ -355,6 +361,8 @@ export interface AgentUsage {
   windows: UsageWindow[]
   /** Something to say instead of, or under, the windows ("Billed per token: no plan limits"). */
   note?: string
+  /** A prepaid balance (a provider billed per token): "¥110.00 left"; `low` once it no longer covers calls. */
+  balance?: { text: string; low: boolean }
 }
 
 /**

@@ -563,3 +563,24 @@ test('claude: not kept without a keeper, nor after a command that changes the se
   assert.equal(kept.size, 1)
   kept.killAll()
 })
+
+test('claude: a provider run never takes a process kept for Claude Code on its own sign-in, and shows no cost', async () => {
+  const cli = fakeClaude()
+  const { kept, turn } = chat(cli)
+  // The same chat key, the same session: only who answers differs (a chat switched to a provider).
+  await turn({ sessionId: null })
+  assert.equal(kept.size, 1)
+  const asProvider = await turn({ provider: 'DeepSeek' })
+  assert.equal(cli.procs.length, 2)
+  assert.ok(cli.procs[0]!.closed || cli.procs[0]!.killed)
+  assert.equal(cost(asProvider), undefined)
+  // Its own process is kept for it, and asked nothing about Anthropic's usage.
+  const again = await turn({ provider: 'DeepSeek' })
+  assert.equal(cli.procs.length, 2)
+  assert.equal(cost(again), undefined)
+  assert.ok(!cli.procs[1]!.got.some(m => m.request?.subtype === 'get_usage'))
+  // And back: Claude Code does not take the provider's process either.
+  await turn()
+  assert.equal(cli.procs.length, 3)
+  kept.killAll()
+})

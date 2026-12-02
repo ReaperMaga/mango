@@ -13,14 +13,18 @@ const checkSeq = new Map<string, number>()
 <script setup lang="ts">
 import type { AuthStatus } from '~/types/ipc'
 import type { AgentsTab } from '~/stores/workspace'
-import { AGENTS, type AgentId } from '~/types/chat'
+import { AGENTS, cliOf, isProvider, type AgentId } from '~/types/chat'
 import { call } from '~/composables/useBackend'
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
+import { useProviders } from '~/stores/providers'
+import { CLI_AGENT_IDS } from '~/utils/providers'
 import SettingsSection from './SettingsSection.vue'
 import SettingsRow from './SettingsRow.vue'
 import SettingsSegmented from './SettingsSegmented.vue'
 import SettingsAgentRow from './SettingsAgentRow.vue'
+import SettingsProviderRow from './SettingsProviderRow.vue'
+import SettingsSelect from './SettingsSelect.vue'
 import SettingsSubscription from './SettingsSubscription.vue'
 import SettingsUsage from './SettingsUsage.vue'
 import AgentIcon from '~/components/ui/AgentIcon.vue'
@@ -32,15 +36,21 @@ const { t } = useI18n()
 const ws = useWorkspace()
 const threads = useThreads()
 
-// Everything below iterates the registry, so a new agent shows up on its own.
-const ids = Object.keys(AGENTS) as AgentId[]
+const providers = useProviders()
+
+// The agent CLIs get a row each; providers (Claude Code against another endpoint) have their own list below.
+const ids: AgentId[] = [...CLI_AGENT_IDS]
+/** Every agent the tabs show: the CLIs, and the providers that are set up. */
+const shownIds = computed(() => providers.offered(null))
 
 function entry(agent: AgentId): AuthEntry {
   return (auth[agent] ??= { status: null, loading: false, error: null })
 }
 for (const id of ids) entry(id)
 
-const infoOf = (agent: AgentId) => ws.agents.find(a => a.id === agent) ?? null
+/** A provider is Claude Code: its install is Claude Code's. */
+const infoOf = (agent: AgentId) => ws.agents.find(a => a.id === cliOf(agent)) ?? null
+const claudeInstalled = computed(() => infoOf('claude')?.installed ?? null)
 
 async function check(agent: AgentId): Promise<AuthStatus | null> {
   const e = entry(agent)
@@ -75,15 +85,21 @@ async function refresh(agent: AgentId, opts?: { detect?: boolean }) {
 }
 
 function checkAll() {
-  for (const id of ids) check(id)
+  for (const id of shownIds.value) check(id)
+  void providers.load(true).then(() => { for (const id of providers.readyIds) check(id) })
 }
 
 onMounted(() => { if (props.active) checkAll() })
 watch(() => props.active, (on) => { if (on) checkAll() })
+// A key saved or removed here changes what its provider says.
+watch(() => providers.list.map(p => `${p.id}:${p.keySet}`).join(), () => {
+  if (props.active) for (const p of providers.list) check(p.id)
+})
 
 /* ---------- default agent ---------- */
 
-const agentOptions = ids.map(id => ({ value: id, label: AGENTS[id].name, icon: () => h(AgentIcon, { agent: id }) }))
+const agentOptions = computed(() => providers.offered(null, threads.defaultAgent)
+  .map(id => ({ value: id, label: AGENTS[id].name, icon: () => h(AgentIcon, { agent: id }) })))
 
 function setDefault(agent: AgentId) {
   threads.defaultAgent = agent
@@ -96,7 +112,8 @@ const defaultProblem = computed(() => {
   const name = AGENTS[id]?.name ?? id
   const info = infoOf(id)
   const status = auth[id]?.status
-  if (info ? !info.installed : status?.installed === false) return t('agents.page.defaultMissing', { name })
+  if (info ? !info.installed : status?.installed === false) return t('agents.page.defaultMissing', { name: AGENTS[cliOf(id)].name })
+  if (isProvider(id) && !providers.ready(id)) return t('agents.page.defaultNoKey', { name })
   if (status && !status.loggedIn) return t('agents.page.defaultSignedOut', { name })
   return ''
 })
@@ -131,7 +148,7 @@ const heading = computed(() => HEADINGS.value[ws.agentsTab])
       :options="[{ value: 'agents', label: t('settings.nav.agents') }, { value: 'subscription', label: t('agents.page.subscription') }, { value: 'usage', label: t('agents.page.usage') }]"
     />
 
-    <SettingsSubscription v-if="ws.agentsTab === 'subscription'" :ids="ids" :auth="auth" :info-of="infoOf" />
+    <SettingsSubscription v-if="ws.agentsTab === 'subscription'" :ids="shownIds.filter(id => id !== 'custom')" :auth="auth" :info-of="infoOf" />
     <SettingsUsage v-else-if="ws.agentsTab === 'usage'" />
 
     <ul v-show="ws.agentsTab === 'agents'" class="agents" :aria-label="t('settings.nav.agents')">
@@ -146,16 +163,34 @@ const heading = computed(() => HEADINGS.value[ws.agentsTab])
       />
     </ul>
 
-    <SettingsRow v-if="ws.agentsTab === 'agents' && ids.length > 1" :label="t('agents.page.default')">
+    <section v-if="ws.agentsTab === 'agents' && providers.list.length" class="providers" :aria-labelledby="'providers-title'">
+      <h3 id="providers-title" class="providers__title">{{ t('agents.providers.title') }}</h3>
+      <p class="providers__lede">{{ t('agents.providers.lede') }}</p>
+      <ul class="agents agents--providers" :aria-label="t('agents.providers.title')">
+        <SettingsProviderRow v-for="p in providers.list" :key="p.id" :info="p" :claude-installed="claudeInstalled" />
+      </ul>
+    </section>
+    <p v-else-if="ws.agentsTab === 'agents' && providers.loadError" class="providers__error" role="alert">{{ providers.loadError }}</p>
+
+    <SettingsRow v-if="ws.agentsTab === 'agents' && agentOptions.length > 1" :label="t('agents.page.default')">
       <template #hint>
         <span v-if="defaultProblem" class="warn" role="status">{{ defaultProblem }}</span>
         <template v-else>{{ t('agents.page.defaultHint') }}</template>
       </template>
       <template #default="{ labelId }">
         <SettingsSegmented
+          v-if="agentOptions.length <= 3"
           :model-value="threads.defaultAgent"
           :options="agentOptions"
           :labelledby="labelId"
+          @update:model-value="setDefault"
+        />
+        <SettingsSelect
+          v-else
+          :model-value="threads.defaultAgent"
+          :options="agentOptions"
+          :labelledby="labelId"
+          :label="t('agents.page.default')"
           @update:model-value="setDefault"
         />
       </template>
@@ -173,6 +208,22 @@ const heading = computed(() => HEADINGS.value[ws.agentsTab])
   list-style: none;
 }
 .warn { color: var(--ripe-waiting-fg); }
+.providers { margin: var(--space-6) 0 var(--space-3); }
+.providers__title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--fg);
+}
+.providers__lede {
+  max-width: 62ch;
+  margin: var(--space-1) 0 var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--fg-subtle);
+  text-wrap: pretty;
+}
+.agents--providers { margin: 0; }
+.providers__error { margin: var(--space-3) 0; font-size: var(--text-xs); color: var(--ripe-error-fg); }
 .later {
   margin: var(--space-4) 0 0;
   font-size: var(--text-xs);

@@ -1,4 +1,5 @@
-import type { AgentCommand, AgentId } from '~/types/chat'
+import type { AgentCommand, AgentId, CliAgentId } from '~/types/chat'
+import { cliOf } from '~/types/chat'
 
 /**
  * The composer's slash command list, as pure functions: the desktop's `stores/commands.ts` (which
@@ -14,7 +15,7 @@ export const MANGO_COMMANDS: readonly AgentCommand[] = [
 ]
 
 /** Stand-ins until the agent's CLI has listed its own (the desktop's fallback list). */
-export const FALLBACK_COMMANDS: Record<AgentId, readonly AgentCommand[]> = {
+export const FALLBACK_COMMANDS: Record<CliAgentId, readonly AgentCommand[]> = {
   claude: [
     { name: 'compact', description: 'Free up context by summarizing the conversation so far', argumentHint: '<optional custom summarization instructions>' },
     { name: 'context', description: 'Show current context usage' },
@@ -35,7 +36,7 @@ export const FALLBACK_COMMANDS: Record<AgentId, readonly AgentCommand[]> = {
  * fallback list while there is none. A CLI command with a Mango command's name is Mango's.
  */
 export function commandsFor(agent: AgentId, live?: readonly AgentCommand[] | null): AgentCommand[] {
-  const own = (live?.length ? live : FALLBACK_COMMANDS[agent] ?? []).filter(c => !MANGO_COMMANDS.some(m => m.name === c.name))
+  const own = (live?.length ? live : FALLBACK_COMMANDS[cliOf(agent)] ?? []).filter(c => !MANGO_COMMANDS.some(m => m.name === c.name))
   return [...MANGO_COMMANDS, ...own]
 }
 

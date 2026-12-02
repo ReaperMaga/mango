@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { t } from '~/i18n'
-import { AGENTS, type AgentId } from '~/types/chat'
+import { AGENTS, isProvider, type AgentId, type ProviderId } from '~/types/chat'
 import type { AgentUsage, UsageWindow } from '~/agents/types'
 import { detectEarlyResets, type UsageReset } from '~/utils/usageReset'
 import { readAgentUsage } from '~/agents'
@@ -8,6 +8,8 @@ import { isTauri } from '~/composables/useBackend'
 import { useWorkspace } from '~/stores/workspace'
 import { parseEnvPath, placeKey } from '~/utils/envPath'
 import { shortAgo, useNow } from '~/utils/time'
+import { useProviders } from '~/stores/providers'
+import { CLI_AGENT_IDS, providerReady, providerUsage } from '~/utils/providers'
 
 /**
  * The plan limits of each agent (5-hour, weekly, …), read from the CLI itself without
@@ -87,6 +89,19 @@ function sampleUsage(agent: AgentId): AgentUsage {
       }
 }
 
+/**
+ * A provider's side of it, asked of the provider itself (Claude Code would describe the Anthropic account):
+ * DeepSeek's balance, or for a coding plan where its usage is shown.
+ */
+async function readProviderUsage(agent: ProviderId): Promise<AgentUsage> {
+  const providers = useProviders()
+  await providers.load()
+  const info = providers.info(agent)
+  if (!info || !providerReady(info)) throw new Error(t('agents.providers.noKeyFor', { name: AGENTS[agent].name }))
+  const balance = info.billing === 'tokens' ? await providers.balance(agent).catch(() => null) : null
+  return providerUsage(info, balance)
+}
+
 /** Reads on their way, by `place|agent`. */
 const inflight = new Map<string, Promise<void>>()
 
@@ -103,6 +118,11 @@ export const useUsage = defineStore('usage', {
     /** The readings of the place on screen (blank ones until its first read). */
     entries(): Entries {
       return this.places[this.place] ?? blanks(this.place)
+    },
+    /** The agents the place on screen shows: the CLIs, and on this computer the providers that are set up. */
+    ids(): AgentId[] {
+      // The custom endpoint has nothing to read: whoever runs it keeps its usage.
+      return [...CLI_AGENT_IDS, ...(this.place === LOCAL ? useProviders().readyIds.filter(id => id !== 'custom') : [])]
     },
     /** An early reset was noticed and not dismissed yet, for any agent of the place on screen. */
     hasReset(): boolean {
@@ -136,7 +156,10 @@ export const useUsage = defineStore('usage', {
       entry.loading = true
       const loc = parseEnvPath(place)
       const remote = loc ? { hostId: loc.hostId, instance: loc.instance } : null
-      const read = isTauri()
+      // A provider runs only here: in an environment it has nothing to read.
+      const read = isProvider(agent)
+        ? (remote ? Promise.reject(new Error(t('chat.errors.providerRemote', { agent: AGENTS[agent].name }))) : readProviderUsage(agent)).then(usage => ({ usage, simulated: !isTauri() }))
+        : isTauri()
         ? readAgentUsage(agent, remote).then(usage => ({ usage, simulated: false }))
         : new Promise<{ usage: AgentUsage; simulated: boolean }>(r => setTimeout(() => r({ usage: sampleUsage(agent), simulated: true }), 450))
       const job = read
@@ -173,8 +196,8 @@ export const useUsage = defineStore('usage', {
     refreshReadable(force = false): Promise<void> {
       const place = this.place
       const ws = useWorkspace()
-      const ids = (Object.keys(AGENTS) as AgentId[])
-        .filter(id => place !== LOCAL || (ws.agents.find(a => a.id === id)?.installed ?? true))
+      const ids = this.ids
+        .filter(id => isProvider(id) || place !== LOCAL || (ws.agents.find(a => a.id === id)?.installed ?? true))
       return Promise.all(ids.map(a => this.refresh(a, force, place))).then(() => {})
     },
   },

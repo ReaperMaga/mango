@@ -1,4 +1,5 @@
 import type { Thread } from '~/types/chat'
+import { cliOf } from '../types/chat.ts'
 
 /**
  * Large Claude Code chats after a break. The prompt cache of a conversation expires a while after its last
@@ -30,7 +31,7 @@ export const cacheOwner = (t: Pick<Thread, 'model' | 'effort'>) => `${t.model} $
 
 /** A chat whose conversation is large and at rest: worth compacting, if the user wants that. */
 function compactable(t: Thread, minTokens: number): boolean {
-  if (t.agent !== 'claude' || t.parentId || !t.sessionId || t.keepContext || !t.cache) return false
+  if (cliOf(t.agent) !== 'claude' || t.parentId || !t.sessionId || t.keepContext || !t.cache) return false
   if (t.status !== 'working' && t.status !== 'done' && t.status !== 'error') return false
   if ((t.context?.used ?? 0) < minTokens || t.messages.at(-1)?.role !== 'agent') return false
   // Never compact a compaction, whether it worked or not: the next message comes first.
@@ -55,6 +56,8 @@ export function breakToAsk(t: Thread, setting: IdleCompaction, now: number, minT
  */
 export function dueForCompaction(t: Thread, setting: IdleCompaction, now: number, minTokens: number, busy: boolean): boolean {
   if (setting !== 'auto' || busy || !compactable(t, minTokens) || t.archived || t.simulated || t.status !== 'working') return false
+  // By itself only on the Claude plan, whose room it checks first and whose hour-long cache it races; never on a provider's money.
+  if (t.agent !== 'claude') return false
   // In an environment another device may go on with the chat.
   if (t.projectPath.startsWith('env://')) return false
   const { at, ttlMs, for: owner, tried } = t.cache!

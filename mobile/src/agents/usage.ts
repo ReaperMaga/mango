@@ -6,7 +6,8 @@ import { envPath } from '~/utils/envPath'
 import { backend } from '@/remote'
 import { AGENT_HOME } from '@/remote/shell'
 
-const adapters: Record<AgentId, AgentAdapter> = { claude: claudeAdapter, codex: codexAdapter }
+/** The phone runs the agent CLIs only: a provider never runs in an environment. */
+const adapters: Partial<Record<AgentId, AgentAdapter>> = { claude: claudeAdapter, codex: codexAdapter }
 
 /** Plausible numbers for the web preview, which has no CLI to ask (labelled as simulated where shown). */
 function sampleUsage(agent: AgentId): AgentUsage {
@@ -37,7 +38,7 @@ function sampleUsage(agent: AgentId): AgentUsage {
  */
 export function readUsage(agent: AgentId, hostId: string, instance: string): Promise<AgentUsage> {
   if (!backend.real) return new Promise(r => setTimeout(() => r(sampleUsage(agent)), 450))
-  const read = adapters[agent].readUsage
+  const read = adapters[agent]?.readUsage
   if (!read) return Promise.reject(new Error(`${agent} cannot report its usage.`))
   return read(backend.spawnFor(agent, envPath({ hostId, instance, dir: AGENT_HOME })))
 }

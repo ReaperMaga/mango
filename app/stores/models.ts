@@ -1,6 +1,8 @@
 import { defineStore } from 'pinia'
-import { AGENTS, type AgentId, type AgentModel } from '~/types/chat'
+import { AGENTS, isProvider, type AgentId, type AgentModel } from '~/types/chat'
 import { listAgentModels } from '~/agents'
+// Makes the custom provider's entry in AGENTS reactive before any list here reads it.
+import '~/stores/providers'
 import { modelTitle } from '~/utils/modelNames'
 import { placeKey } from '~/utils/envPath'
 import { t } from '~/i18n'
@@ -61,11 +63,19 @@ function load(): Cached {
 const tidy = (m: AgentModel): AgentModel => ({ ...m, label: modelTitle(m.label.replace(/^gpt(?=-)/, 'GPT')) })
 
 /** Hints of the built-in models (AGENTS); a list from the CLI carries its own. */
-const HINTS: Record<string, string> = { 'fable': 'fable', 'opus': 'opus', 'sonnet': 'sonnet', 'haiku': 'haiku', 'gpt-5.5': 'gpt55', 'gpt-5.4': 'gpt54', 'gpt-5.4-mini': 'gpt54mini' }
+const HINTS: Record<string, string> = {
+  'fable': 'fable', 'opus': 'opus', 'sonnet': 'sonnet', 'haiku': 'haiku', 'gpt-5.5': 'gpt55', 'gpt-5.4': 'gpt54', 'gpt-5.4-mini': 'gpt54mini',
+  'deepseek-flash[1m]': 'deepseekFlash', 'deepseek-v4-pro[1m]': 'deepseekPro',
+  'glm-5.4[1m]': 'mostCapable', 'glm-5.3[1m]': 'previous', 'glm-5.3-flash[1m]': 'fastest',
+  'k3.1-pro': 'mostCapable', 'k3': 'previous', 'kimi-for-coding': 'kimiCoding',
+  'MiniMax-M3.1-Flash[1m]': 'minimaxFlash',
+}
 
 /** A model in the interface language: Mango's own words ("Default", the built-in hints); the CLI's stay as they are. */
 function shown(agent: AgentId, m: AgentModel, builtIn: boolean): AgentModel {
   if (m.id !== 'default') return builtIn && HINTS[m.id] ? { ...m, hint: t(`chat.models.${HINTS[m.id]}`) } : m
+  // The custom provider before it is set up: the backend runs the first model the user gives it.
+  if (agent === 'custom') return { ...m, label: t('chat.models.default'), hint: t('chat.models.customFirst') }
   const name = AGENTS[agent].name
   const choice = `${name}'s choice: `
   const hint = m.hint === `Whatever ${name} is configured to use`
@@ -118,7 +128,8 @@ export const useModels = defineStore('models', {
      * signed out or slow.
      */
     refresh(agent: AgentId, cwd: string | null, force = false): Promise<void> {
-      if (!cwd) return Promise.resolve()
+      // A provider's list is fixed (or the user's own): Claude Code would answer with Anthropic's.
+      if (!cwd || isProvider(agent)) return Promise.resolve()
       const place = placeKey(cwd)
       if (!force && Date.now() - (this.fetchedAt[place]?.[agent] ?? 0) < FRESH_MS) return Promise.resolve()
       const key = `${place}\n${agent}`

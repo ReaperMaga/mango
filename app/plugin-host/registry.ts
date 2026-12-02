@@ -1,6 +1,7 @@
 import { markRaw, reactive, shallowReactive } from 'vue'
 import type { AgentId, Attachment, Thread, ThreadStatus } from '~/types/chat'
 import type { AgentCommand } from '~/types/chat'
+import { cliOf } from '~/types/chat'
 import type { AgentEvent, AgentMcpServer } from '~/agents/types'
 import type { ShortcutDef } from '~/utils/shortcuts'
 import type {
@@ -142,7 +143,8 @@ export const pluginsBeforeClose = () => runBeforeClose(hooks.beforeClose, 2000, 
 
 /* ---------- slash commands */
 
-const offered = (c: Owned<PluginSlashCommand>, agent: AgentId) => !c.agents?.length || c.agents.includes(agent)
+/** A provider runs Claude Code: what is offered to Claude Code is offered to it too. */
+const offered = (c: Owned<PluginSlashCommand>, agent: AgentId) => !c.agents?.length || c.agents.includes(agent) || c.agents.includes(cliOf(agent))
 
 /** Plugins' composer commands for an agent, in the composer's shape (`mango: true`: Mango handles them). */
 export function pluginSlashList(agent: AgentId): AgentCommand[] {
@@ -181,7 +183,8 @@ export function pluginMcpFor(agent: AgentId, taken: string[] = []): AgentMcpServ
   const names = new Set(taken.map(n => n.toLowerCase()))
   const out: AgentMcpServer[] = []
   for (const s of reg.mcpServers) {
-    if (s.agents?.length && !s.agents.includes(agent)) continue
+    // A provider runs Claude Code: a server given to Claude Code goes to it too.
+    if (s.agents?.length && !s.agents.includes(agent) && !s.agents.includes(cliOf(agent))) continue
     if (names.has(s.name.toLowerCase())) continue
     names.add(s.name.toLowerCase())
     if (s.transport === 'stdio' && s.command) out.push({ name: s.name, transport: 'stdio', command: s.command, args: [...(s.args ?? [])], env: { ...(s.env ?? {}) } })

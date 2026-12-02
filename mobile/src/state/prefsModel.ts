@@ -1,5 +1,5 @@
 import type { PermissionMode } from '~/agents/types'
-import { AGENTS, type AgentId } from '~/types/chat'
+import { AGENTS, isProvider, type AgentId } from '~/types/chat'
 import { notifyPrefsOf, type NotifyPrefs } from '~/utils/notifications'
 
 /**
@@ -95,7 +95,7 @@ export function normalizePrefs(raw: unknown): AppPrefs {
     toolCalls: oneOf(o.toolCalls, TOOL_CALLS.map(t => t.value), DEFAULT_PREFS.toolCalls),
     defaultMode: oneOf(o.defaultMode, MODES.map(m => m.value), DEFAULT_PREFS.defaultMode),
     projectModes: projectModesOf(o.projectModes),
-    defaultAgent: typeof o.defaultAgent === 'string' && o.defaultAgent in AGENTS ? (o.defaultAgent as AgentId) : null,
+    defaultAgent: typeof o.defaultAgent === 'string' && o.defaultAgent in AGENTS && !isProvider(o.defaultAgent) ? (o.defaultAgent as AgentId) : null,
     followUp: oneOf(o.followUp, ['queue', 'steer'] as const, DEFAULT_PREFS.followUp),
     confirmArchive: flag(o.confirmArchive, DEFAULT_PREFS.confirmArchive),
     confirmDelete: flag(o.confirmDelete, DEFAULT_PREFS.confirmDelete),

@@ -18,7 +18,8 @@ import { useWorkspace } from '~/stores/workspace'
 import { useModels } from '~/stores/models'
 import { useOverlay } from '~/composables/useOverlay'
 import { isEnvPath } from '~/utils/envPath'
-import { AGENTS, type AgentId } from '~/types/chat'
+import { AGENTS, cliOf, type AgentId } from '~/types/chat'
+import { useProviders } from '~/stores/providers'
 import ChatEffort from '~/components/chat/ChatEffort.vue'
 import AgentIcon from '~/components/ui/AgentIcon.vue'
 
@@ -59,15 +60,18 @@ type RowKey = AgentId | 'effort' | 'mode'
 interface Row { key: RowKey; label: string; aside: string; icon: Component | null; agent?: AgentId }
 interface Choice { key: string; label: string; hint?: string; icon?: Component; checked: boolean; disabled?: boolean; divider?: boolean; onSelect: () => void }
 
-const agentIds = Object.keys(AGENTS) as AgentId[]
-/** A remote project runs the CLI in its instance: whether it is installed here does not matter. */
+const providers = useProviders()
+onMounted(() => void providers.load())
+/** The CLIs, and the providers that are set up (only for a project on this computer); the chat's own stays listed. */
+const agentIds = computed(() => providers.offered(ws.activeProjectPath, props.agent))
+/** A remote project runs the CLI in its instance: whether it is installed here does not matter. A provider runs Claude Code. */
 function missing(id: AgentId) {
-  const info = ws.agents.find(a => a.id === id)
+  const info = ws.agents.find(a => a.id === cliOf(id))
   return !!info && !info.installed && !isEnvPath(ws.activeProjectPath)
 }
 
 const rows = computed<Row[]>(() => [
-  ...agentIds.map((id): Row => ({
+  ...agentIds.value.map((id): Row => ({
     key: id,
     agent: id,
     label: AGENTS[id].name,
@@ -176,7 +180,7 @@ const modeChoices = computed<Choice[]>(() => (Object.keys(PERMISSION_MODES) as P
 function modelChoices(agent: AgentId): Choice[] {
   const list = models.list(agent, ws.activeProjectPath)
   // Claude Code lists its aliases first, then pinned versions: set those apart.
-  const firstPinned = list.findIndex(m => m.id.startsWith('claude-'))
+  const firstPinned = agent === 'claude' ? list.findIndex(m => m.id.startsWith('claude-')) : -1
   const locked = agent !== props.agent && !!props.busy
   return list.map((m, i) => ({
     key: m.id,
