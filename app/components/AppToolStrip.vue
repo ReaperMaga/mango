@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { CircleDashed, Files, GitBranch, GitPullRequest, Laptop, Server, SquareTerminal, Tag, Workflow, X } from 'lucide-vue-next'
+import { CircleDashed, Files, GitBranch, GitPullRequest, Github, Gitlab, Laptop, Server, SquareTerminal, X } from 'lucide-vue-next'
+import type { Component } from 'vue'
 import { useWorkspace, type ToolView } from '~/stores/workspace'
-import { useForge } from '~/stores/forge'
+import { useForgeTools, type ForgeMark } from '~/composables/useForgeTools'
 import { useGit, refreshGit } from '~/stores/git'
 import { useThreads } from '~/stores/threads'
 import { useWindows } from '~/stores/windows'
@@ -9,7 +10,6 @@ import { guarded, read, reg, shown } from '~/plugin-host/registry'
 import { allPanelTabs, panelTabBadge, panelTabOffered } from '~/composables/panelTabs'
 import { iconComponent } from '~/plugin-host/icons'
 import { parsePanelEditorTab, pluginRef } from '~/plugin-host/ids'
-import { vcsTerms } from '~/utils/vcs'
 
 /**
  * The tool window stripe on the right edge of the workspace, the way an IDE
@@ -35,12 +35,6 @@ function onWindowFocus() { if (workdir.value) refreshGit(workdir.value).catch(()
 onMounted(() => window.addEventListener('focus', onWindowFocus))
 onBeforeUnmount(() => window.removeEventListener('focus', onWindowFocus))
 
-/** Pull requests and issues linked to the chat in the active pane (or the chat a sub-agent belongs to). */
-const linkCount = computed(() => {
-  const id = threads.activePane.threadId
-  return (id && threads.byId(id) ? threads.rootOf(id)?.links?.length : 0) ?? 0
-})
-
 /* Where the active project runs. Checked when a remote project comes to the front (at most once a minute), never polled. */
 const place = computed(() => remotePlace(ws.activeProjectPath))
 const placeState = computed(() => (place.value ? envState(place.value.hostId, place.value.instance) : null))
@@ -52,14 +46,13 @@ const placeTitle = computed(() => {
 })
 watch(() => place.value?.hostId, (id) => { if (id) void refreshEnv(id) }, { immediate: true })
 
-/** Releases: a corner mark while one builds or after its build failed (see useReleaseWatch). */
-const releaseWatch = useReleaseWatch()
-const releaseMark = releaseWatch.mark
-const releaseMarks = computed(() => ({ running: t('shell.tools.releaseRunning'), failed: t('shell.tools.releaseFailed') }))
-/** Actions: a corner mark while a workflow runs, or after the branch's newest run of one failed (see useActionsWatch). */
-const actionsWatch = useActionsWatch()
-const actionMarks = computed(() => ({ running: t('shell.tools.actionsRunning'), failed: t('shell.tools.actionsFailed') }))
-const markWords = (id: ToolView, mark: 'running' | 'failed') => (id === 'actions' ? actionMarks.value : releaseMarks.value)[mark]
+/*
+ * The forge window (Pull requests, Releases, Actions: AppForgePanel) is one button. The watches keep its
+ * releases and runs current for the corner mark (while one builds or runs, or after one failed).
+ */
+useReleaseWatch()
+useActionsWatch()
+const forgeTools = useForgeTools()
 
 /** The bottom panel's tabs (the Git log, then plugins'): a button each at the foot, above the terminal's (bottom-docked tools sit low, as in an IDE). */
 const panelTabs = computed(() => allPanelTabs().filter(panelTabOffered).map(tab => ({
@@ -81,27 +74,61 @@ function togglePanelTab(ref: string) {
 }
 const terminalShowing = computed(() => ws.terminalOpen && !ws.activePanelTab)
 
-/** "Merge requests" for a project on GitLab (read with the titlebar's repository button). */
-const forge = useForge()
-const requestsLabel = computed(() => (forge.providerOf(ws.activeProjectPath) === 'gitlab' ? t('shell.tools.mergeRequests') : t('shell.tools.links')))
+interface StripTool {
+  key: string
+  label: string
+  icon: Component
+  title: string
+  aria: string
+  count: number
+  mark: ForgeMark | null
+  active: boolean
+  toggle: () => void
+}
+/** A tool window of one view: its label with the shortcut, its count in words. */
+function single(id: ToolView, label: string, icon: Component, keys: string, count = 0, counts = 'items'): StripTool {
+  return {
+    key: id,
+    label,
+    icon,
+    title: `${label}${keys ? ` (${keys})` : ''}`,
+    aria: count ? t(`shell.tools.${counts}`, { label }, count) : label,
+    count,
+    mark: null,
+    active: ws.toolPanel === id,
+    toggle: () => ws.toggleTool(id),
+  }
+}
+/** The forge window: its forge's mark, the linked items' count, a running or failed mark, every tab's shortcut in the tooltip. */
+const forgeTool = computed<StripTool | null>(() => {
+  const tabs = forgeTools.tabs.value
+  if (!tabs.length) return null
+  const label = forgeTools.title.value
+  const mark = forgeTools.mark.value
+  const markWords = tabs.filter(x => x.mark).map(x => x.markWords).join(', ')
+  const count = forgeTools.linkCount.value && tabs.some(x => x.id === 'links') ? forgeTools.linkCount.value : 0
+  const keys = tabs.map(x => `${x.label}${x.keys ? ` (${x.keys})` : ''}`).join(', ')
+  return {
+    key: 'forge',
+    label,
+    icon: !forgeTools.connected.value ? GitPullRequest : forgeTools.provider.value === 'gitlab' ? Gitlab : Github,
+    title: `${label}: ${keys}${markWords ? ` · ${markWords}` : ''}`,
+    aria: [count ? t('shell.tools.linkedItems', { label }, count) : label, markWords].filter(Boolean).join(', '),
+    count,
+    mark,
+    active: forgeTools.active.value,
+    toggle: forgeTools.toggle,
+  }
+})
 
-const tools = computed(() => [
-  { id: 'files' as ToolView, label: t('shell.tools.files'), icon: Files, keys: ws.keyLabel('files'), count: 0, counts: null },
-  { id: 'changes' as ToolView, label: t('shell.tools.changes'), icon: GitBranch, keys: ws.keyLabel('changes'), count: changeCount.value, counts: 'changedFiles' },
-  // Pull requests and issues live on GitHub or GitLab, which a Lore project has none of.
-  ...(vcsTerms(ws.activeProject?.vcs).forge || ws.toolPanel === 'links'
-    ? [{ id: 'links' as ToolView, label: requestsLabel.value, icon: GitPullRequest, keys: ws.keyLabel('links'), count: linkCount.value, counts: 'linkedItems' }]
-    : []),
-  ...(releaseWatch.path.value
-    ? [{ id: 'releases' as ToolView, label: t('shell.tools.releases'), icon: Tag, keys: ws.keyLabel('releases'), count: 0, counts: null, mark: releaseMark.value }]
-    : []),
-  ...(actionsWatch.path.value
-    ? [{ id: 'actions' as ToolView, label: forge.providerOf(ws.activeProjectPath) === 'gitlab' ? t('shell.tools.pipelines') : t('shell.tools.actions'), icon: Workflow, keys: ws.keyLabel('actions'), count: 0, counts: null, mark: actionsWatch.mark.value }]
-    : []),
+const tools = computed<StripTool[]>(() => [
+  single('files', t('shell.tools.files'), Files, ws.keyLabel('files')),
+  single('changes', t('shell.tools.changes'), GitBranch, ws.keyLabel('changes'), changeCount.value, 'changedFiles'),
+  ...(forgeTool.value ? [forgeTool.value] : []),
   // Plugins' tool windows, after Mango's own.
   ...reg.toolWindows.filter(w => shown(w)).map((w) => {
     const badge = read(w.badge, w.pluginId, null, 'badge')
-    return { id: w.fullId as ToolView, label: w.title, icon: iconComponent(w.icon)!, keys: '', count: typeof badge === 'number' && badge > 0 ? Math.floor(badge) : 0, counts: 'items' }
+    return single(w.fullId as ToolView, w.title, iconComponent(w.icon)!, '', typeof badge === 'number' && badge > 0 ? Math.floor(badge) : 0)
   }),
 ])
 
@@ -126,9 +153,9 @@ const places = computed(() => (win.spec.kind === 'chat' ? [] : reg.navItems.filt
  */
 const btns: HTMLElement[] = []
 const glide = ref<{ y: number; on: boolean; still: boolean }>({ y: 0, on: false, still: true })
-watch(() => ws.toolPanel, async (id) => {
+watch(() => [ws.toolPanel, tools.value.length], async () => {
   await nextTick()
-  const i = tools.value.findIndex(t => t.id === id)
+  const i = tools.value.findIndex(x => x.active)
   const el = btns[i]
   if (!el) { glide.value = { ...glide.value, on: false }; return }
   // Opening from nothing: appear in place; only a switch between tools travels.
@@ -147,19 +174,19 @@ watch(() => ws.toolPanel, async (id) => {
     />
     <button
       v-for="(tool, i) in tools"
-      :key="tool.id"
+      :key="tool.key"
       :ref="el => { if (el) btns[i] = el as HTMLElement }"
       type="button"
       class="ts__btn"
-      :class="{ 'is-active': ws.toolPanel === tool.id }"
-      :aria-pressed="ws.toolPanel === tool.id"
-      :aria-label="tool.count ? t(`shell.tools.${tool.counts}`, { label: tool.label }, tool.count) : 'mark' in tool && tool.mark ? `${tool.label}, ${markWords(tool.id, tool.mark)}` : tool.label"
-      :title="'mark' in tool && tool.mark ? `${tool.label}: ${markWords(tool.id, tool.mark)}${tool.keys ? ` (${tool.keys})` : ''}` : `${tool.label}${tool.keys ? ` (${tool.keys})` : ''}`"
-      @click="ws.toggleTool(tool.id)"
+      :class="{ 'is-active': tool.active }"
+      :aria-pressed="tool.active"
+      :aria-label="tool.aria"
+      :title="tool.title"
+      @click="tool.toggle()"
     >
       <component :is="tool.icon" />
       <span v-if="tool.count" class="ts__count tabular" aria-hidden="true">{{ tool.count > 99 ? '99+' : tool.count }}</span>
-      <span v-if="'mark' in tool && tool.mark" class="ts__mark ts__run" :class="`is-${tool.mark}`" aria-hidden="true">
+      <span v-if="tool.mark" class="ts__mark ts__run" :class="`is-${tool.mark}`" aria-hidden="true">
         <CircleDashed v-if="tool.mark === 'running'" />
         <X v-else />
       </span>
@@ -230,7 +257,7 @@ watch(() => ws.toolPanel, async (id) => {
   flex-direction: column;
   align-items: center;
   width: 40px;
-  background: var(--bg-app);
+  background: var(--bg-ground);
 }
 /* The panel tabs, the terminal and the environment sit apart at the foot of the stripe. */
 .ts__foot {
@@ -238,17 +265,17 @@ watch(() => ws.toolPanel, async (id) => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-1);
+  gap: 2px;
   margin-top: auto;
-  padding: var(--space-2) 0;
+  padding: var(--space-2) 0 0;
 }
 .ts__tools {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-2) 0;
+  gap: 2px;
+  padding: 2px 0 var(--space-2);
 }
 /* What opens as a tab, not as a tool window: under a short line. */
 .ts__places {
@@ -257,7 +284,7 @@ watch(() => ws.toolPanel, async (id) => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-1);
+  gap: 2px;
   padding: var(--space-2) 0;
 }
 .ts__places::before {
@@ -272,30 +299,34 @@ watch(() => ws.toolPanel, async (id) => {
   position: relative;
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   border-radius: var(--radius-md);
-  color: var(--fg-muted);
+  color: var(--fg-subtle);
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 .ts__btn svg { width: 16px; height: 16px; stroke-width: 1.75; }
 .ts__btn:hover { background: var(--bg-hover); color: var(--fg); }
-.ts__btn.is-active { color: var(--accent-ink); }
-/* The foot's buttons (terminal, environment) and the places have no glide: they keep their own fill. */
-.ts__btn--solo.is-active { background: var(--accent-soft); }
+/* The open tool sits on a chip of island, as if the window it opened reached out to its button. */
+.ts__btn.is-active { color: var(--fg); }
+/* The foot's buttons (terminal, environment) and the places have no glide: they keep their own chip. */
+.ts__btn--solo.is-active { background: var(--bg-island); box-shadow: var(--island-edge); }
 .ts__glide {
   position: absolute;
   top: 0;
   left: 50%;
-  width: 28px;
-  height: 28px;
-  margin-left: -14px;
+  width: 30px;
+  height: 30px;
+  margin-left: -15px;
   border-radius: var(--radius-md);
-  background: var(--accent-soft);
+  background: var(--bg-island);
+  box-shadow: var(--island-edge);
   opacity: 0;
   pointer-events: none;
   transition: transform var(--dur-med) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
 }
+/* Classic: the tool window is no island to echo; the chip is the old quiet fill. */
+:root[data-layout='classic'] .ts__glide, :root[data-layout='classic'] .ts__btn--solo.is-active { background: var(--bg-active); box-shadow: none; }
 .ts__glide.is-on { opacity: 1; }
 .ts__glide.is-still { transition: opacity var(--dur-fast) var(--ease-out); }
 /* Buttons sit above the glide; a hovered one still shows its own hover fill. */
@@ -304,29 +335,31 @@ watch(() => ws.toolPanel, async (id) => {
 /* The environment's state, tucked into the corner of its icon on the stripe's own ground. */
 .ts__mark {
   position: absolute;
-  right: 1px;
-  bottom: 1px;
+  right: 2px;
+  bottom: 2px;
   padding: 1.5px;
   border-radius: var(--radius-pill);
-  background: var(--bg-app);
+  background: var(--bg-ground);
 }
+.ts__btn.is-active .ts__mark { background: var(--bg-island); }
+/* A count: small and quiet, the ground cut around it so it reads as a tag on the icon, not a light. */
 .ts__count {
   position: absolute;
-  top: -3px;
-  right: -4px;
+  top: -2px;
+  right: -3px;
   min-width: 14px;
   height: 14px;
   padding: 0 3px;
   border-radius: var(--radius-pill);
-  background: var(--bg-raised);
-  color: var(--fg);
-  box-shadow: 0 0 0 1.5px var(--bg-app);
+  background: var(--bg-active);
+  color: var(--fg-muted);
+  box-shadow: 0 0 0 1.5px var(--bg-ground);
   font-size: var(--text-2xs);
   font-weight: 600;
   line-height: 14px;
   text-align: center;
 }
-.ts__btn.is-active .ts__count { background: var(--accent); color: var(--accent-fg); }
+.ts__btn.is-active .ts__count { color: var(--fg); }
 /* A release building (a turning ring) or failed (a cross), tucked into the corner like the environment's mark. */
 .ts__run { display: grid; }
 .ts__btn .ts__run svg { width: 9px; height: 9px; stroke-width: 2.6; }

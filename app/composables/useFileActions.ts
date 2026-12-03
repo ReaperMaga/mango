@@ -90,7 +90,7 @@ export function useFileActions(path: Ref<string | null>, focus: (key: string) =>
       if (!left) e.error = problem
       else {
         // Leaving a field that already showed its problem gives the name up.
-        if (!e.error) ws.notify(e.mode === 'rename' ? t('files.op.renameFailed') : t('files.op.createFailed'), problem)
+        if (!e.error) ws.notice(e.mode === 'rename' ? t('files.op.renameFailed') : t('files.op.createFailed'), problem)
         edit.value = null
       }
       return
@@ -110,7 +110,7 @@ export function useFileActions(path: Ref<string | null>, focus: (key: string) =>
       // A pair that is apart is said out loud: its row, and the field with it, may be gone.
       if (err instanceof SplitError || (e.mode === 'rename' && edit.value?.id !== e.id)) {
         if (edit.value?.id === e.id) edit.value = null
-        ws.notify(t('files.op.renameFailed'), reason(err))
+        ws.notice(t('files.op.renameFailed'), reason(err))
         return
       }
       if (edit.value?.id !== e.id) return
@@ -118,7 +118,7 @@ export function useFileActions(path: Ref<string | null>, focus: (key: string) =>
       if (!left) e.error = reason(err)
       else {
         edit.value = null
-        ws.notify(e.mode === 'rename' ? t('files.op.renameFailed') : t('files.op.createFailed'), reason(err))
+        ws.notice(e.mode === 'rename' ? t('files.op.renameFailed') : t('files.op.createFailed'), reason(err))
       }
       return
     }
@@ -145,7 +145,7 @@ export function useFileActions(path: Ref<string | null>, focus: (key: string) =>
       // The copy's name is ready to be changed.
       if (made) await nextTick(() => startRename(made))
     } catch (err) {
-      ws.notify(t('files.op.duplicateFailed'), reason(err))
+      ws.notice(t('files.op.duplicateFailed'), reason(err))
     }
   }
 
@@ -159,7 +159,7 @@ export function useFileActions(path: Ref<string | null>, focus: (key: string) =>
     try {
       along = await files.companionPaths(project, entry.path, entry.isDir)
     } catch (err) {
-      ws.notify(t('files.op.deleteFailed', { name }), reason(err))
+      ws.notice(t('files.op.deleteFailed', { name }), reason(err))
       return
     }
     // What is being edited goes to the trash as edited, so there is mostly nothing to lose.
@@ -180,14 +180,14 @@ export function useFileActions(path: Ref<string | null>, focus: (key: string) =>
         if (got.deleted) {
           if (got.left.length) {
             const why = got.left[0]!.why.trim().replace(/[.!]+$/, '')
-            ws.notify(t('files.delete.partly', { name, names: got.left.map(l => nameOf(l.path)).join(', ') }), `${why ? `${why}. ` : ''}${t('files.delete.partlyHint')}`)
+            ws.notice(t('files.delete.partly', { name, names: got.left.map(l => nameOf(l.path)).join(', ') }), `${why ? `${why}. ` : ''}${t('files.delete.partlyHint')}`)
           }
           if (path.value === project) await nextTick(then)
         } else {
           forGood(`${got.reason ?? ''} `)
         }
       } catch (err) {
-        ws.notify(t('files.op.deleteFailed', { name }), reason(err))
+        ws.notice(t('files.op.deleteFailed', { name }), reason(err))
       }
     }
     const forGood = (why: string) => {
@@ -217,7 +217,7 @@ export function useFileActions(path: Ref<string | null>, focus: (key: string) =>
     try {
       await call('fs_reveal', { root: path.value, path: rel })
     } catch (err) {
-      ws.notify(t(`files.showInFailed.${fileManager()}`), reason(err))
+      ws.notice(t(`files.showInFailed.${fileManager()}`), reason(err))
     }
   }
 

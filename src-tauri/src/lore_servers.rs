@@ -43,7 +43,7 @@ const LOOKUP_TIMEOUT: Duration = Duration::from_secs(5);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 pub(crate) const CREATE_TIMEOUT: Duration = Duration::from_secs(120);
 
-pub(crate) const MISSING: &str = "The Lore CLI (lore) is not installed on this computer. Install it in Settings > Version control system > Lore.";
+pub(crate) const MISSING: &str = "The Lore CLI (lore) is not installed on this computer. Install it in Settings > Version control > Lore.";
 /// Where Epic documents installing the CLI by hand.
 pub(crate) const HELP_URL: &str = "https://epicgames.github.io/lore/how-to/install-lore-cli/";
 
@@ -127,7 +127,7 @@ fn parse_authority(authority: &str, whole: &str, secure: bool) -> Result<ServerU
         return bad("the server name is missing. Use lore://host or lore://host:port.");
     }
     if authority.contains('@') {
-        return bad("leave the user name out; sign in in Settings > Version control system > Lore instead.");
+        return bad("leave the user name out; sign in in Settings > Version control > Lore instead.");
     }
     let (host, port) = if let Some(rest) = authority.strip_prefix('[') {
         let Some((ip, after)) = rest.split_once(']') else { return bad("the IPv6 address has no closing ].") };
@@ -677,14 +677,14 @@ pub fn explain(code: Option<i32>, said: &str, server: &str, what: &str) -> Strin
     let line = error_line(said).unwrap_or_default();
     let lower = said.to_ascii_lowercase();
     match code {
-        Some(E_NOT_AUTHENTICATED) => format!("Could not {what}: you're not signed in to {server}. Sign in in Settings > Version control system > Lore, then try again."),
+        Some(E_NOT_AUTHENTICATED) => format!("Could not {what}: you're not signed in to {server}. Sign in in Settings > Version control > Lore, then try again."),
         Some(E_NOT_AUTHORIZED) => format!("Could not {what}: your account on {server} isn't allowed to. Ask the server's admin for access."),
         Some(E_DISCONNECTED | E_NOT_CONNECTED | E_UNAVAILABLE) => format!(
-            "Could not {what}: {server} did not answer. Check that the server is running and that its port is open (Lore uses TCP and UDP on the same port). Settings > Version control system > Lore can check it."
+            "Could not {what}: {server} did not answer. Check that the server is running and that its port is open (Lore uses TCP and UDP on the same port). Settings > Version control > Lore can check it."
         ),
         Some(E_MAINTENANCE) => format!("Could not {what}: {server} is down for maintenance. Try again later."),
         Some(E_NOT_FOUND | E_REPO_NOT_FOUND) if what.starts_with("clone") => {
-            format!("Could not {what}: there is no such repository on {server}. Check the name (Settings > Version control system > Lore lists them).")
+            format!("Could not {what}: there is no such repository on {server}. Check the name (Settings > Version control > Lore lists them).")
         }
         Some(124) => format!("Could not {what}: {server} took too long and Mango stopped waiting."),
         // The server's refusal ("creating repository on server: … already exist with id …"), not a folder

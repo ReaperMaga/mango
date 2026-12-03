@@ -119,9 +119,9 @@ const plain = computed(() => output.value.replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, ''
 <style scoped>
 .bg {
   margin-bottom: var(--space-2);
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--bg-panel);
+  box-shadow: inset 0 0 0 1px var(--line-soft);
   font-size: var(--text-sm);
 }
 .bg__head {
@@ -133,7 +133,7 @@ const plain = computed(() => output.value.replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, ''
   padding: 0 var(--space-2);
   color: var(--fg-subtle);
   text-align: left;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
 }
 .bg__head:hover { color: var(--fg-muted); }
 .bg__head:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }

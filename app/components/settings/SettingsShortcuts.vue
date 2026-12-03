@@ -3,6 +3,7 @@ import { RotateCcw } from 'lucide-vue-next'
 import { useWorkspace } from '~/stores/workspace'
 import { FIXED_SHORTCUTS, SHORTCUTS, SHORTCUT_GROUPS, comboLabel, comboParts, eventCombo, refuse } from '~/utils/shortcuts'
 import SettingsSection from './SettingsSection.vue'
+import SettingsGroup from './SettingsGroup.vue'
 import SettingsRow from './SettingsRow.vue'
 import { pluginShortcutDefs } from '~/plugin-host/registry'
 
@@ -98,120 +99,78 @@ onBeforeUnmount(stop)
 
 <template>
   <SettingsSection :title="t('shell.shortcuts.title')" :description="t('shell.shortcuts.description')">
-    <div class="bar">
-      <button type="button" class="reset-all" :disabled="!changed" @click="save({})">
-        <RotateCcw aria-hidden="true" />
-        {{ t('shell.shortcuts.resetAll') }}
-      </button>
-    </div>
-
-    <template v-for="g in groups" :key="g.group">
-      <h3 class="head">{{ g.title }}</h3>
-      <div class="card">
-        <SettingsRow
-          v-for="s in g.items"
-          :key="s.id"
-          :label="s.label"
-          :hint="recording === s.id ? (problem ?? t('shell.shortcuts.press', { mod })) : undefined"
-        >
-          <template #default="{ labelId }">
-            <div class="ctl">
-              <button
-                v-if="ws.shortcuts[s.id] !== undefined"
-                type="button"
-                class="ctl__reset"
-                :aria-label="t('shell.shortcuts.reset', { label: s.label, key: comboLabel(s.key) })"
-                :title="t('shell.shortcuts.resetTo', { key: comboLabel(s.key) })"
-                @click="reset(s.id)"
-              >
-                <RotateCcw aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                class="key"
-                :class="{ 'is-recording': recording === s.id, 'is-bad': recording === s.id && problem }"
-                :aria-labelledby="labelId"
-                :aria-pressed="recording === s.id"
-                @click="start(s.id)"
-                @blur="onBlur(s.id)"
-              >
-                <span v-if="recording === s.id" class="key__hint">{{ t('shell.shortcuts.pressKeys') }}</span>
-                <template v-else-if="ws.bindings[s.id]">
-                  <kbd v-for="k in ws.keyParts(s.id)" :key="k">{{ k }}</kbd>
-                </template>
-                <span v-else class="key__none">{{ t('shell.shortcuts.notSet') }}</span>
-              </button>
-            </div>
-          </template>
-        </SettingsRow>
-      </div>
+    <template #actions>
+      <UiButton size="sm" variant="ghost" :disabled="!changed" @click="save({})"><RotateCcw aria-hidden="true" />{{ t('shell.shortcuts.resetAll') }}</UiButton>
     </template>
 
-    <h3 class="head">{{ t('shell.shortcuts.alwaysOn') }}</h3>
-    <div class="card">
-      <SettingsRow v-for="f in FIXED_SHORTCUTS" :key="f.label" :label="f.label">
-        <div class="ctl">
-          <span class="key key--fixed">
-            <kbd v-for="k in comboParts(f.key)" :key="k">{{ k }}</kbd>
-          </span>
-        </div>
+    <SettingsGroup v-for="g in groups" :key="g.group" :title="g.title">
+      <SettingsRow
+        v-for="s in g.items"
+        :key="s.id"
+        class="keyrow"
+        :label="s.label"
+        :hint="recording === s.id && !problem ? t('shell.shortcuts.press', { mod }) : undefined"
+      >
+        <template v-if="recording === s.id && problem" #hint>
+          <span class="bad" role="alert">{{ problem }}</span>
+        </template>
+        <template #default="{ labelId }">
+          <UiIconButton
+            v-if="ws.shortcuts[s.id] !== undefined"
+            size="sm"
+            :label="t('shell.shortcuts.reset', { label: s.label, key: comboLabel(s.key) })"
+            @click="reset(s.id)"
+          >
+            <RotateCcw />
+          </UiIconButton>
+          <button
+            type="button"
+            class="key"
+            :class="{ 'is-recording': recording === s.id, 'is-bad': recording === s.id && problem }"
+            :aria-labelledby="labelId"
+            :aria-pressed="recording === s.id"
+            @click="start(s.id)"
+            @blur="onBlur(s.id)"
+          >
+            <span v-if="recording === s.id" class="key__hint">{{ t('shell.shortcuts.pressKeys') }}</span>
+            <template v-else-if="ws.bindings[s.id]">
+              <kbd v-for="k in ws.keyParts(s.id)" :key="k">{{ k }}</kbd>
+            </template>
+            <span v-else class="key__none">{{ t('shell.shortcuts.notSet') }}</span>
+          </button>
+        </template>
       </SettingsRow>
-    </div>
+    </SettingsGroup>
+
+    <SettingsGroup :title="t('shell.shortcuts.alwaysOn')">
+      <SettingsRow v-for="f in FIXED_SHORTCUTS" :key="f.label" class="keyrow" :label="f.label">
+        <span class="key key--fixed">
+          <kbd v-for="k in comboParts(f.key)" :key="k">{{ k }}</kbd>
+        </span>
+      </SettingsRow>
+    </SettingsGroup>
   </SettingsSection>
 </template>
 
 <style scoped>
-.bar { display: flex; justify-content: flex-end; margin-bottom: calc(var(--space-2) * -1); }
-.reset-all {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-xs);
-  color: var(--fg-muted);
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.reset-all svg { width: 13px; height: 13px; }
-.reset-all:hover:not(:disabled) { background: var(--bg-hover); color: var(--fg); }
-.reset-all:disabled { opacity: 0.4; cursor: default; }
-.reset-all:focus-visible, .key:focus-visible, .ctl__reset:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-
-.head { margin: var(--space-6) 0 var(--space-3); font-size: var(--text-md); font-weight: 600; }
-.card {
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-md);
-  background: var(--bg-panel);
-}
-.card :deep(.srow) { padding: var(--space-2) var(--space-4); min-height: 44px; }
-.card :deep(.srow + .srow) { border-top: 1px solid var(--line-soft); }
-
-.ctl { display: flex; align-items: center; gap: var(--space-1); }
-.ctl__reset {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-sm);
-  color: var(--fg-subtle);
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.ctl__reset svg { width: 13px; height: 13px; }
-.ctl__reset:hover { background: var(--bg-hover); color: var(--fg); }
+/* Compact rows: a label and its keys on one line. */
+.keyrow.srow { min-height: 40px; padding-top: 6px; padding-bottom: 6px; }
+.bad { color: var(--ripe-error-fg); }
 
 .key {
   display: inline-flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 4px;
   min-width: 96px;
   min-height: 28px;
   padding: 0 var(--space-2);
-  justify-content: flex-end;
   border-radius: var(--radius-sm);
   box-shadow: inset 0 0 0 1px transparent;
   transition: background var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 button.key:hover { background: var(--bg-hover); }
+button.key:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .key.is-recording { background: var(--bg-active); box-shadow: inset 0 0 0 1px var(--accent-ink); }
 .key.is-bad { box-shadow: inset 0 0 0 1px var(--ripe-error); }
 .key--fixed { cursor: default; }

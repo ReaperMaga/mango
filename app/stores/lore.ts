@@ -13,7 +13,7 @@ export interface LoreCheckState {
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /**
- * Lore on this computer: the CLI, the saved servers (Settings > Version control system > Lore) and what each answered when last
+ * Lore on this computer: the CLI, the saved servers (Settings > Version control > Lore) and what each answered when last
  * checked. Shared by Settings and the New project dialog, so a check made in one shows in the other.
  */
 export const useLore = defineStore('lore', {
@@ -23,9 +23,9 @@ export const useLore = defineStore('lore', {
     cliError: null as string | null,
     servers: null as LoreServer[] | null,
     serversError: null as string | null,
-    /** The New project dialog asked Settings > Version control system > Lore to install the CLI (it starts when the section shows). */
+    /** The New project dialog asked Settings > Version control > Lore to install the CLI (it starts when the section shows). */
     installAsked: false,
-    /** The New project dialog asked Settings > Version control system > Lore to sign in to this server (it starts when its row shows). */
+    /** The New project dialog asked Settings > Version control > Lore to sign in to this server (it starts when its row shows). */
     signInAsked: null as string | null,
     /** By server URL. */
     checks: {} as Record<string, LoreCheckState>,

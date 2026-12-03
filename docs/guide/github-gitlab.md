@@ -9,7 +9,7 @@ Three tool windows on the right use them: **Pull requests**, **Releases** and **
 
 ## Sign in
 
-**Settings > Version control system** has three parts: **GitHub** shows `gh`, **GitLab** shows `glab`, and **Lore** is described in [Lore](./lore). GitHub and GitLab show their CLI: installed or not, and every server each is signed in to, with **Sign out**.
+**Settings > Version control** has three parts: **GitHub** shows `gh`, **GitLab** shows `glab`, and **Lore** is described in [Lore](./lore). GitHub and GitLab show their CLI: installed or not, and every server each is signed in to, with **Sign out**.
 
 - **Install:** Mango installs a missing CLI with WinGet or Homebrew and finds it as soon as the installer is done, without a restart.
 - **Sign in** runs the tool's own sign-in in a terminal right there: github.com or a GitHub Enterprise server, gitlab.com or a self-managed GitLab server.

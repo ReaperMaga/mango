@@ -1,9 +1,7 @@
 export const appearance = {
   description: 'How Mango looks on this computer.',
-  color: 'Color',
   theme: {
     label: 'Theme',
-    hint: 'System follows your computer\'s light or dark setting.',
     dark: 'Dark',
     light: 'Light',
     system: 'System',
@@ -32,26 +30,35 @@ export const appearance = {
   text: 'Text',
   fontUi: {
     label: 'Interface font',
-    hint: 'The font of menus, chats and settings.',
     system: 'System font',
   },
   fontMono: {
     label: 'Code font',
-    hint: 'The font of code, paths and branches, the editor and the terminal.',
+    hint: 'Code, paths, branches, the editor and the terminal.',
     system: 'System monospace',
   },
   textSize: {
     label: 'Text size',
-    hint: 'Scales the interface text. The terminal has its own size in Terminal settings.',
+    hint: 'The terminal has its own size.',
     small: 'Small',
     default: 'Default',
     large: 'Large',
     xlarge: 'Extra large',
   },
-  shape: 'Shape and motion',
+  layout: {
+    heading: 'Layout',
+    islands: 'Islands',
+    classic: 'Classic',
+  },
+  islandGap: {
+    label: 'Space between islands',
+    tight: 'Tight',
+    regular: 'Regular',
+    roomy: 'Roomy',
+  },
+  motionHead: 'Motion',
   corners: {
     label: 'Corners',
-    hint: 'How rounded buttons, panels and menus are.',
     sharp: 'Sharp',
     default: 'Default',
     round: 'Round',

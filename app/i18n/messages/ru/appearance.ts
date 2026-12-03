@@ -2,10 +2,8 @@ import type { Messages } from '../en/index.ts'
 
 export const appearance: Messages['appearance'] = {
   description: 'Как Mango выглядит на этом компьютере.',
-  color: 'Цвет',
   theme: {
     label: 'Тема',
-    hint: '«Системная» следует светлой или тёмной теме компьютера.',
     dark: 'Тёмная',
     light: 'Светлая',
     system: 'Системная',
@@ -34,26 +32,35 @@ export const appearance: Messages['appearance'] = {
   text: 'Текст',
   fontUi: {
     label: 'Шрифт интерфейса',
-    hint: 'Шрифт меню, чатов и настроек.',
     system: 'Системный шрифт',
   },
   fontMono: {
     label: 'Шрифт кода',
-    hint: 'Шрифт кода, путей и веток, редактора и терминала.',
+    hint: 'Код, пути, ветки, редактор и терминал.',
     system: 'Системный моноширинный',
   },
   textSize: {
     label: 'Размер текста',
-    hint: 'Масштабирует текст интерфейса. Размер для терминала задаётся в его настройках.',
+    hint: 'У терминала свой размер.',
     small: 'Мелкий',
     default: 'Обычный',
     large: 'Крупный',
     xlarge: 'Очень крупный',
   },
-  shape: 'Форма и движение',
+  layout: {
+    heading: 'Компоновка',
+    islands: 'Острова',
+    classic: 'Классическая',
+  },
+  islandGap: {
+    label: 'Расстояние между островами',
+    tight: 'Плотно',
+    regular: 'Обычно',
+    roomy: 'Просторно',
+  },
+  motionHead: 'Движение',
   corners: {
     label: 'Углы',
-    hint: 'Насколько скруглены кнопки, панели и меню.',
     sharp: 'Острые',
     default: 'Обычные',
     round: 'Круглые',

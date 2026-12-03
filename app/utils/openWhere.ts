@@ -3,7 +3,7 @@
  * Pure, so `tests/openWhere.test.ts` runs it in plain Node.
  */
 
-/** Settings > Preferences: ask each time, or always this window / a new window. */
+/** Settings > General: ask each time, or always this window / a new window. */
 export type OpenProjectIn = 'ask' | 'this' | 'new'
 export const OPEN_PROJECT_IN: readonly OpenProjectIn[] = ['ask', 'this', 'new']
 

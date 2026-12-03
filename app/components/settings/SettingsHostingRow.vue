@@ -1,21 +1,27 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
-import { Check, CircleAlert, CircleCheck, CircleDashed, Copy, ExternalLink, RefreshCw, TriangleAlert } from 'lucide-vue-next'
+import { ExternalLink, Plus, RefreshCw } from 'lucide-vue-next'
 import type { HostingAccount, HostingCli, HostingToolId } from '~/types/ipc'
 import { call, openExternal } from '~/composables/useBackend'
-import { copyToClipboard } from '~/utils/agentCli'
 import { normalizeHost } from '~/utils/gitHosts'
-import LoginTerminal from './LoginTerminal.vue'
+import SettingsGroup from './SettingsGroup.vue'
+import SettingsRow from './SettingsRow.vue'
+import SettingsItem from './SettingsItem.vue'
+import SettingsStatus from './SettingsStatus.vue'
+import SettingsCliJob from './SettingsCliJob.vue'
 
 /**
- * One forge CLI in Settings > Version control system (`gh` under GitHub, `glab` under GitLab): installed or not, the hosts it is signed in
- * to, and the actions that change that. Installing and signing in run the tool's own installer and
- * sign-in in a terminal inside the row, as Settings > Agents does.
+ * One forge in Settings > Version control (`gh` for GitHub, `glab` for GitLab), as a group: its CLI (installed
+ * or not), then each host it is signed in to, then a field for signing in to another server. Installing and
+ * signing in run the tool's own installer and sign-in in a terminal under the row they belong to, as
+ * Settings > Agents does. The default slot adds rows at the end of the card (GitLab's servers), `note` a note.
  */
 const props = defineProps<{
   tool: HostingToolId
   name: string
   icon: Component
+  title: string
+  aside: string
   /** github.com / gitlab.com: what "Sign in" signs in to. */
   defaultHost: string
   /** What another server is, for the field's hint. */
@@ -41,15 +47,14 @@ const view = computed<View>(() => {
 })
 const checkError = computed(() => props.cli?.error ?? props.error)
 
-/** The default host first, then the rest as the CLI listed them. */
-const accounts = computed(() => {
-  const list = [...(props.cli?.accounts ?? [])]
-  return list.sort((a, b) => Number(b.host === props.defaultHost) - Number(a.host === props.defaultHost))
-})
-const signedInToDefault = computed(() => accounts.value.some(a => a.host === props.defaultHost && a.ok))
+const root = ref<{ $el: HTMLElement } | null>(null)
+const land = async () => {
+  await nextTick()
+  root.value?.$el.querySelector<HTMLElement>('[data-land]')?.focus()
+}
 
-const root = ref<HTMLElement | null>(null)
-const actionError = ref<string | null>(null)
+/** A sign-out that failed, under the account it was for. */
+const actionError = ref<{ key: string; text: string } | null>(null)
 
 const rechecking = ref(false)
 async function recheck() {
@@ -74,28 +79,20 @@ interface Job {
 }
 const job = ref<Job | null>(null)
 let attempts = 0
-const termFocused = ref(false)
-const link = ref<string | null>(null)
-const copied = ref(false)
-let copiedTimer: ReturnType<typeof setTimeout> | undefined
-const jobEl = ref<HTMLElement | null>(null)
 const pasteMod = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
+const busy = computed(() => !!job.value && job.value.phase !== 'failed')
 
 function begin(kind: Job['kind'], host = '') {
   actionError.value = null
   adding.value = false
-  link.value = null
-  termFocused.value = false
   job.value = { kind, host, phase: 'running', note: '', attempt: ++attempts }
-  nextTick(() => jobEl.value?.scrollIntoView({ block: 'nearest' }))
 }
 
 const startJob = computed(() => {
   const j = job.value
-  if (!j) return undefined
-  return j.kind === 'install'
-    ? (cols: number, rows: number) => call('setup_install', { tool: props.tool, cols, rows })
-    : (cols: number, rows: number) => call('hosting_login', { tool: props.tool, host: j.host, cols, rows })
+  return j?.kind === 'login'
+    ? (cols: number, rows: number) => call('hosting_login', { tool: props.tool, host: j.host, cols, rows })
+    : (cols: number, rows: number) => call('setup_install', { tool: props.tool, cols, rows })
 })
 
 const jobTitle = computed(() => {
@@ -141,9 +138,7 @@ function onFailed(message: string) {
 async function closeJob() {
   const wasRunning = job.value?.phase === 'running'
   job.value = null
-  termFocused.value = false
-  await nextTick()
-  root.value?.querySelector<HTMLElement>('[data-land]')?.focus()
+  await land()
   if (wasRunning) void props.refresh()
 }
 
@@ -152,20 +147,38 @@ function retry() {
   if (j) begin(j.kind, j.host)
 }
 
-async function copyLink() {
-  if (!link.value) return
-  await copyToClipboard(link.value)
-  copied.value = true
-  clearTimeout(copiedTimer)
-  copiedTimer = setTimeout(() => { copied.value = false }, 1600)
-}
+/* ---------- the hosts: accounts, the default host, the one being signed in to ---------- */
+
+/**
+ * The rows under the CLI. The first row of a host is keyed by the host alone, so a sign-in running under it
+ * keeps its terminal while the row turns from "not signed in" into the account.
+ */
+interface HostRow { key: string; host: string; account: HostingAccount | null }
+const keyOf = (a: HostingAccount) => `${a.host}\n${a.user ?? ''}`
+const rows = computed<HostRow[]>(() => {
+  const out: HostRow[] = []
+  const seen = new Set<string>()
+  const j = job.value?.kind === 'login' ? job.value : null
+  if (view.value === 'ready') {
+    // The default host first, then the rest as the CLI listed them.
+    const list = [...(props.cli?.accounts ?? [])]
+      .sort((a, b) => Number(b.host === props.defaultHost) - Number(a.host === props.defaultHost))
+    for (const a of list) {
+      out.push({ key: seen.has(a.host) ? keyOf(a) : a.host, host: a.host, account: a })
+      seen.add(a.host)
+    }
+    if (!seen.has(props.defaultHost)) out.unshift({ key: props.defaultHost, host: props.defaultHost, account: null })
+    seen.add(props.defaultHost)
+  }
+  if (j && !seen.has(j.host)) out.push({ key: j.host, host: j.host, account: null })
+  return out
+})
 
 /* ---------- another server ---------- */
 
 const adding = ref(false)
 const draft = ref('')
 const draftError = ref<string | null>(null)
-const fieldId = useId()
 const hintId = useId()
 const input = ref<HTMLInputElement | null>(null)
 
@@ -180,8 +193,7 @@ async function askHost() {
 
 async function cancelHost() {
   adding.value = false
-  await nextTick()
-  root.value?.querySelector<HTMLElement>('[data-land]')?.focus()
+  await land()
 }
 
 function signInOther() {
@@ -196,20 +208,21 @@ function signInOther() {
 /* ---------- sign out ---------- */
 
 const signingOut = ref<string | null>(null)
-const keyOf = (a: HostingAccount) => `${a.host}\n${a.user ?? ''}`
 
-async function signOut(a: HostingAccount) {
+async function signOut(row: HostRow, a: HostingAccount) {
   if (signingOut.value) return
   signingOut.value = keyOf(a)
   actionError.value = null
   try {
     await call('hosting_logout', { tool: props.tool, host: a.host, user: a.user })
     await props.refresh()
-    await nextTick()
-    root.value?.querySelector<HTMLElement>('[data-land]')?.focus()
+    await land()
   } catch (err) {
     const why = err instanceof Error ? err.message : String(err)
-    actionError.value = t('agents.cli.signOutFailed', { name: a.host, why: why.replace(/\.$/, ''), command: `${props.tool} auth logout --hostname ${a.host}` })
+    actionError.value = {
+      key: row.key,
+      text: t('agents.cli.signOutFailed', { name: a.host, why: why.replace(/\.$/, ''), command: `${props.tool} auth logout --hostname ${a.host}` }),
+    }
   } finally {
     signingOut.value = null
   }
@@ -218,423 +231,204 @@ async function signOut(a: HostingAccount) {
 function help() {
   if (props.cli?.helpUrl) void openExternal(props.cli.helpUrl).catch(() => {})
 }
-
-onBeforeUnmount(() => clearTimeout(copiedTimer))
 </script>
 
 <template>
-  <li ref="root" class="cli" :class="`cli--${view}`">
-    <div class="cli__head">
-      <span class="cli__lead" aria-hidden="true"><component :is="icon" class="cli__mark" /></span>
-      <h4 class="cli__name">{{ name }}</h4>
-      <template v-if="cli?.installed">
-        <span v-if="cli.version" class="cli__version tabular">{{ cli.version }}</span>
-        <code v-if="cli.path" class="cli__path selectable" :title="cli.path">{{ cli.path }}</code>
+  <SettingsGroup ref="root" :title="title" :aside="aside">
+    <template v-if="view === 'ready' && !adding" #actions>
+      <UiButton size="sm" variant="ghost" :disabled="busy" @click="askHost"><Plus />{{ t('agents.hosting.signInOther') }}</UiButton>
+    </template>
+
+    <!-- the CLI -->
+    <SettingsRow :label="name" :keywords="tool">
+      <template #label>
+        {{ name }}<span v-if="cli?.installed && cli.version" class="ver tabular">{{ cli.version }}</span>
       </template>
-      <span class="cli__grow" />
-      <UiIconButton size="sm" :label="t('agents.hosting.recheck', { name })" :disabled="rechecking || loading" @click="recheck">
-        <RefreshCw :class="{ 'is-turning': rechecking || loading }" />
-      </UiIconButton>
-    </div>
+      <template v-if="view === 'error' || view === 'missing' || !!cli?.path" #hint>
+        <span v-if="view === 'error'" class="selectable">{{ checkError }}</span>
+        <template v-else-if="view === 'missing'">
+          <i18n-t keypath="agents.cli.notFound" scope="global"><template #command><code>{{ tool }}</code></template></i18n-t>
+          <template v-if="!job">
+            {{ ' ' }}<i18n-t v-if="cli?.install" keypath="agents.hosting.canInstall" scope="global">
+              <template #via>{{ cli.install.via }}</template>
+              <template #command><code class="selectable">{{ cli.install.command }}</code></template>
+            </i18n-t>
+            <template v-else>{{ t('agents.hosting.installYourself') }}</template>
+          </template>
+        </template>
+        <code v-else class="path selectable">{{ cli?.path }}</code>
+      </template>
 
-    <!-- first look -->
-    <p v-if="view === 'checking'" class="cli__state" role="status">
-      <span class="cli__lead" aria-hidden="true"><span class="ring" /></span>
-      <span class="cli__more">{{ t('agents.cli.checkingSignIn') }}</span>
-    </p>
-
-    <!-- could not ask -->
-    <div v-else-if="view === 'error'" class="cli__state">
-      <span class="cli__says" role="status">
-        <span class="cli__lead" aria-hidden="true"><TriangleAlert class="cli__icon cli__icon--error" /></span>
-        <span class="cli__word cli__word--error">{{ t('agents.cli.checkFailed') }}</span>
-        <span class="cli__more selectable" :title="checkError ?? undefined">{{ checkError }}</span>
-      </span>
-      <span class="cli__actions">
+      <SettingsStatus v-if="view === 'checking'" tone="busy">{{ t('agents.cli.checkingSignIn') }}</SettingsStatus>
+      <template v-else-if="view === 'error'">
+        <SettingsStatus tone="bad">{{ t('agents.cli.checkFailed') }}</SettingsStatus>
         <UiButton size="sm" data-land :loading="rechecking" @click="recheck">{{ t('common.actions.retry') }}</UiButton>
-      </span>
-    </div>
-
-    <!-- not installed -->
-    <template v-else-if="view === 'missing'">
-      <p class="cli__state" role="status">
-        <span class="cli__lead" aria-hidden="true"><CircleDashed class="cli__icon cli__icon--idle" /></span>
-        <span class="cli__word">{{ t('agents.cli.notInstalled') }}</span>
-        <span class="cli__more"><i18n-t keypath="agents.cli.notFound" scope="global"><template #command><code>{{ tool }}</code></template></i18n-t></span>
-      </p>
-      <div v-if="!job" class="cli__after">
-        <span v-if="cli?.install" class="cli__more">
-          <i18n-t keypath="agents.hosting.canInstall" scope="global">
-            <template #via>{{ cli.install.via }}</template>
-            <template #command><code class="selectable">{{ cli.install.command }}</code></template>
-          </i18n-t>
-        </span>
-        <span v-else class="cli__more">{{ t('agents.hosting.installYourself') }}</span>
-        <span class="cli__actions">
+      </template>
+      <template v-else-if="view === 'missing'">
+        <SettingsStatus>{{ t('agents.cli.notInstalled') }}</SettingsStatus>
+        <template v-if="!job">
           <UiButton v-if="cli?.install" size="sm" data-land @click="begin('install')">{{ t('common.actions.install') }}</UiButton>
           <UiButton v-else size="sm" variant="ghost" data-land @click="help"><ExternalLink />{{ t('agents.cli.howToInstall') }}</UiButton>
-        </span>
-      </div>
-    </template>
+        </template>
+      </template>
+      <UiIconButton
+        v-if="view === 'ready' || view === 'missing'"
+        size="sm"
+        :label="t('agents.hosting.recheck', { name })"
+        :disabled="rechecking || loading"
+        @click="recheck"
+      >
+        <RefreshCw :class="{ 'is-turning': rechecking || loading }" />
+      </UiIconButton>
+    </SettingsRow>
 
-    <!-- installed: its accounts -->
-    <template v-else>
-      <ul v-if="accounts.length" class="cli__accounts" :aria-label="t('agents.hosting.accounts', { name })">
-        <li v-for="a in accounts" :key="keyOf(a)" class="acct">
-          <span class="cli__lead" aria-hidden="true">
-            <CircleCheck v-if="a.ok" class="cli__icon cli__icon--ok" />
-            <TriangleAlert v-else class="cli__icon cli__icon--warn" />
-          </span>
-          <span class="acct__text">
-            <span class="acct__host selectable">{{ a.host }}</span>
-            <span v-if="a.user" class="acct__user selectable">{{ a.user }}</span>
-            <span class="acct__word" :class="a.ok ? 'acct__word--ok' : 'acct__word--warn'">{{ a.ok ? t('agents.cli.signedIn') : t('agents.hosting.signInFailed') }}</span>
-            <span v-if="!a.active" class="acct__meta">{{ t('agents.hosting.notInUse') }}</span>
-            <span v-if="a.fromEnv" class="acct__meta">{{ t('agents.hosting.fromEnv') }}</span>
-            <span v-if="!a.ok && a.error" class="acct__meta selectable" :title="a.error">{{ a.error }}</span>
-          </span>
-          <span class="cli__actions">
-            <UiButton
-              v-if="!a.ok && !a.fromEnv"
-              size="sm"
-              variant="ghost"
-              :disabled="!!job && job.phase !== 'failed'"
-              @click="begin('login', a.host)"
-            >{{ t('agents.hosting.signInAgain') }}</UiButton>
-            <UiButton
-              v-if="!a.fromEnv"
-              size="sm"
-              variant="ghost"
-              :loading="signingOut === keyOf(a)"
-              :aria-label="a.user ? t('agents.hosting.signOutAs', { host: a.host, user: a.user }) : t('agents.cli.signOutOf', { name: a.host })"
-              @click="signOut(a)"
-            >{{ t('common.actions.signOut') }}</UiButton>
-          </span>
-        </li>
-      </ul>
-      <p v-else class="cli__state" role="status">
-        <span class="cli__lead" aria-hidden="true"><CircleAlert class="cli__icon cli__icon--warn" /></span>
-        <span class="cli__word cli__word--warn">{{ t('agents.cli.notSignedIn') }}</span>
-        <span class="cli__more">{{ tool === 'gh' ? t('agents.hosting.ghNeeds') : t('agents.hosting.glabNeeds') }}</span>
-      </p>
+    <!-- the installer, under the CLI -->
+    <div v-if="job?.kind === 'install'" class="vcs-below">
+      <SettingsCliJob
+        :phase="job.phase"
+        :title="jobTitle"
+        :note="job.note"
+        :label="t('agents.hosting.installTool', { name })"
+        :term-label="t('agents.cli.installer', { name })"
+        :start="startJob"
+        :attempt="job.attempt"
+        :rows="10"
+        help
+        @exit="onExit"
+        @failed="onFailed"
+        @retry="retry"
+        @close="closeJob"
+        @help="help"
+      >
+        <template #hint>{{ t('agents.cli.answerInstaller') }}</template>
+      </SettingsCliJob>
+    </div>
 
-      <!-- sign in to another server -->
-      <form v-if="adding" class="other" @submit.prevent="signInOther" @keydown.esc.prevent="cancelHost">
-        <label class="other__label" :for="fieldId">{{ t('agents.hosting.server') }}</label>
-        <div class="other__line">
-          <input
-            :id="fieldId"
-            ref="input"
-            v-model="draft"
-            class="other__input"
-            :class="{ 'has-error': !!draftError }"
-            type="text"
-            spellcheck="false"
-            autocomplete="off"
-            :placeholder="otherPlaceholder"
-            :aria-describedby="hintId"
-            :aria-invalid="!!draftError || undefined"
-            @input="draftError = null"
-          >
-          <UiButton size="sm" type="submit">{{ t('common.actions.signIn') }}</UiButton>
-          <UiButton size="sm" variant="ghost" @click="cancelHost">{{ t('common.actions.cancel') }}</UiButton>
-        </div>
-        <p v-if="draftError" :id="hintId" class="other__hint other__hint--error" role="alert">{{ draftError }}</p>
-        <p v-else :id="hintId" class="other__hint">{{ otherHint }}</p>
-      </form>
-
-      <div v-else-if="!job" class="cli__foot">
-        <UiButton v-if="!signedInToDefault" size="sm" data-land @click="begin('login', defaultHost)">{{ t('agents.cli.signInTo', { name: defaultHost }) }}</UiButton>
-        <UiButton size="sm" variant="ghost" :data-land="signedInToDefault || undefined" @click="askHost">{{ t('agents.hosting.signInOther') }}</UiButton>
-      </div>
-    </template>
-
-    <p v-if="actionError" class="cli__error selectable" role="alert">{{ actionError }}</p>
-
-    <!-- the installer or the sign-in, running right here -->
-    <section
-      v-if="job"
-      ref="jobEl"
-      class="job"
-      :class="[`job--${job.phase}`, { 'is-focused': termFocused }]"
-      :aria-label="job.kind === 'install' ? t('agents.hosting.installTool', { name }) : t('agents.cli.signInTo', { name: job.host })"
+    <!-- each host: signed in, or not yet -->
+    <SettingsItem
+      v-for="r in rows"
+      :key="r.key"
+      :name="r.host"
+      :meta="r.account
+        ? [r.account.user, !r.account.active && t('agents.hosting.notInUse'), r.account.fromEnv && t('agents.hosting.fromEnv'), !r.account.ok && r.account.error]
+        : r.host === defaultHost ? [tool === 'gh' ? t('agents.hosting.ghNeeds') : t('agents.hosting.glabNeeds')] : []"
     >
-      <header class="job__head">
-        <span class="job__status" role="status">
-          <TriangleAlert v-if="job.phase === 'failed'" class="job__warn" aria-hidden="true" />
-          <span v-else class="ring" :class="{ 'ring--work': job.phase === 'running' }" aria-hidden="true" />
-          <span class="job__title">{{ jobTitle }}</span>
-        </span>
-        <span v-if="job.phase !== 'checking'" class="job__actions">
-          <template v-if="job.phase === 'running' && link">
-            <UiButton variant="ghost" size="sm" :title="link" @click="openExternal(link)"><ExternalLink />{{ t('agents.hosting.openPage') }}</UiButton>
-            <UiButton variant="ghost" size="sm" @click="copyLink"><Check v-if="copied" /><Copy v-else />{{ copied ? t('common.actions.copied') : t('agents.cli.copyLink') }}</UiButton>
-          </template>
-          <template v-if="job.phase === 'failed'">
-            <UiButton size="sm" @click="retry">{{ t('common.actions.retry') }}</UiButton>
-            <UiButton v-if="job.kind === 'install'" size="sm" variant="ghost" @click="help"><ExternalLink />{{ t('agents.cli.howToInstall') }}</UiButton>
-          </template>
-          <UiButton size="sm" variant="ghost" @click="closeJob">{{ job.phase === 'running' ? t('common.actions.cancel') : t('common.actions.close') }}</UiButton>
-        </span>
-      </header>
+      <template #icon><component :is="icon" /></template>
 
-      <p v-if="job.phase === 'failed'" class="job__note selectable" role="alert">{{ job.note }} {{ t('agents.cli.outputKept') }}</p>
+      <template v-if="r.account">
+        <SettingsStatus :tone="r.account.ok ? 'good' : 'warn'">{{ r.account.ok ? t('agents.cli.signedIn') : t('agents.hosting.signInFailed') }}</SettingsStatus>
+        <template v-if="!r.account.fromEnv">
+          <UiButton v-if="!r.account.ok" size="sm" variant="ghost" :disabled="busy" @click="begin('login', r.host)">{{ t('agents.hosting.signInAgain') }}</UiButton>
+          <UiButton
+            size="sm"
+            variant="ghost"
+            data-land
+            :loading="signingOut === keyOf(r.account)"
+            :aria-label="r.account.user ? t('agents.hosting.signOutAs', { host: r.host, user: r.account.user }) : t('agents.cli.signOutOf', { name: r.host })"
+            @click="signOut(r, r.account)"
+          >{{ t('common.actions.signOut') }}</UiButton>
+        </template>
+      </template>
+      <template v-else-if="!(job?.kind === 'login' && job.host === r.host)">
+        <SettingsStatus>{{ t('agents.cli.notSignedIn') }}</SettingsStatus>
+        <UiButton size="sm" data-land :disabled="busy" :aria-label="t('agents.cli.signInTo', { name: r.host })" @click="begin('login', r.host)">{{ t('common.actions.signIn') }}</UiButton>
+      </template>
 
-      <div class="job__term" @focusin="termFocused = true" @focusout="termFocused = false">
-        <LoginTerminal
-          :key="job.attempt"
+      <template v-if="(job?.kind === 'login' && job.host === r.host && r.key === r.host) || actionError?.key === r.key" #below>
+        <p v-if="actionError?.key === r.key" class="err selectable" role="alert">{{ actionError.text }}</p>
+        <SettingsCliJob
+          v-if="job?.kind === 'login' && job.host === r.host && r.key === r.host"
+          :phase="job.phase"
+          :title="jobTitle"
+          :note="job.note"
+          :label="t('agents.cli.signInTo', { name: job.host })"
+          :term-label="t('agents.cli.signInTerminal', { name })"
           :start="startJob"
-          :label="job.kind === 'install' ? t('agents.cli.installer', { name }) : t('agents.cli.signInTerminal', { name })"
-          :rows="job.kind === 'install' ? 10 : 14"
+          :attempt="job.attempt"
+          :rows="14"
           @exit="onExit"
           @failed="onFailed"
-          @link="link = $event"
-        />
-      </div>
+          @retry="retry"
+          @close="closeJob"
+        >
+          <template #hint>
+            <i18n-t keypath="agents.hosting.loginHint" scope="global">
+              <template #keys><kbd>{{ pasteMod }}</kbd><kbd>V</kbd></template>
+              <template #enter><kbd>Enter</kbd></template>
+            </i18n-t>
+          </template>
+        </SettingsCliJob>
+      </template>
+    </SettingsItem>
 
-      <p v-if="job.phase === 'running'" class="job__hint">
-        <template v-if="job.kind === 'install'">{{ t('agents.cli.answerInstaller') }}</template>
-        <i18n-t v-else keypath="agents.hosting.loginHint" scope="global">
-          <template #keys><kbd>{{ pasteMod }}</kbd><kbd>V</kbd></template>
-          <template #enter><kbd>Enter</kbd></template>
-        </i18n-t>
-      </p>
-    </section>
-  </li>
+    <!-- sign in to another server -->
+    <form v-if="adding" class="add" @submit.prevent="signInOther" @keydown.esc.prevent="cancelHost">
+      <div class="add__line">
+        <input
+          ref="input"
+          v-model="draft"
+          class="add__input"
+          :class="{ 'has-error': !!draftError }"
+          type="text"
+          spellcheck="false"
+          autocomplete="off"
+          :placeholder="otherPlaceholder"
+          :aria-label="t('agents.hosting.server')"
+          :aria-describedby="hintId"
+          :aria-invalid="!!draftError || undefined"
+          @input="draftError = null"
+        >
+        <span class="add__actions">
+          <UiButton size="sm" variant="ghost" @click="cancelHost">{{ t('common.actions.cancel') }}</UiButton>
+          <UiButton size="sm" type="submit">{{ t('common.actions.signIn') }}</UiButton>
+        </span>
+      </div>
+      <p v-if="draftError" :id="hintId" class="add__hint add__hint--error" role="alert">{{ draftError }}</p>
+      <p v-else :id="hintId" class="add__hint">{{ otherHint }}</p>
+    </form>
+
+    <slot />
+
+    <template v-if="$slots.note" #note><slot name="note" /></template>
+  </SettingsGroup>
 </template>
 
 <style scoped>
-.cli {
-  padding: var(--space-3) 0;
-  border-top: 1px solid var(--line-soft);
-}
-.cli:last-child { border-bottom: 1px solid var(--line-soft); }
+.ver { margin-left: var(--space-2); font-family: var(--font-mono); font-size: 11px; color: var(--fg-faint); }
+.path { font-size: 11px; color: var(--fg-subtle); overflow-wrap: anywhere; }
+:deep(.srow__hint code) { font-size: 11px; color: var(--fg-muted); overflow-wrap: anywhere; }
+.is-turning { animation: vcs-turn 0.8s linear infinite; }
+@keyframes vcs-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .is-turning { animation: none; } }
 
-/* One 14px lead column, so the mark, the status icons and the account icons line up. */
-.cli__lead {
-  flex: none;
-  display: inline-grid;
-  place-items: center;
-  width: 14px;
-  height: 14px;
-}
-.cli__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 28px;
-  min-width: 0;
-}
-.cli__mark { width: 14px; height: 14px; color: var(--fg); stroke-width: 1.75; }
-.cli--missing .cli__mark { color: var(--fg-subtle); }
-.cli__name {
-  margin: 0;
-  flex: none;
-  font-size: var(--text-md);
-  font-weight: 600;
-  letter-spacing: -0.005em;
+/* A panel under the row above it (the installer): part of that row, so no divider. */
+.vcs-below { padding: 0 var(--space-4) var(--space-3); }
+:global(.sgroup__card > .vcs-below.vcs-below) { box-shadow: none; }
+.err { margin: 0 0 var(--space-2); font-size: var(--text-xs); color: var(--ripe-error-fg); text-wrap: pretty; }
+.err:last-child { margin-bottom: 0; }
+
+.add { display: grid; gap: 6px; padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4); }
+.add__line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.add__input {
+  flex: 0 1 280px;
+  min-width: 160px;
+  height: 30px;
+  padding: 0 10px;
   color: var(--fg);
-}
-.cli__version {
-  flex: none;
-  margin-left: var(--space-1);
-  font-size: var(--text-xs);
-  color: var(--fg-subtle);
-}
-.cli__path {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-xs);
-  color: var(--fg-faint);
-}
-.cli__grow { flex: 1; }
-.is-turning { animation: cli-turn 0.8s linear infinite; }
-@keyframes cli-turn { to { transform: rotate(360deg); } }
-
-/* ---- status lines ---- */
-.cli__state {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 30px;
-  margin: 0;
-  min-width: 0;
-  font-size: var(--text-sm);
-}
-.cli__says {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-.cli__icon { width: 14px; height: 14px; stroke-width: 1.85; }
-.cli__icon--ok { color: var(--ripe-queued); }
-.cli__icon--warn { color: var(--ripe-waiting); }
-.cli__icon--error { color: var(--ripe-error); }
-.cli__icon--idle { color: var(--ripe-idle); }
-.cli__word { flex: none; font-weight: 560; color: var(--fg-muted); }
-.cli__word--warn { color: var(--ripe-waiting-fg); }
-.cli__word--error { color: var(--ripe-error-fg); }
-.cli__more {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--fg-muted);
-}
-.cli__more code { font-size: var(--text-xs); color: var(--fg); }
-.cli__actions {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  margin-left: auto;
-  padding-left: var(--space-2);
-}
-.cli__after {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin: var(--space-1) 0 0 22px;
-  font-size: var(--text-xs);
-}
-.cli__after .cli__more { color: var(--fg-subtle); }
-.cli__error {
-  margin: var(--space-1) 0 0 22px;
-  font-size: var(--text-xs);
-  color: var(--ripe-error-fg);
-  text-wrap: pretty;
-}
-
-/* ---- accounts ---- */
-.cli__accounts { margin: 0; padding: 0; list-style: none; }
-.acct {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 30px;
-  min-width: 0;
-  font-size: var(--text-sm);
-}
-.acct__text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  overflow: hidden;
-  white-space: nowrap;
-}
-.acct__host { flex: none; font-weight: 560; color: var(--fg); }
-.acct__user { flex: none; color: var(--fg-muted); }
-.acct__word { flex: none; font-size: var(--text-xs); font-weight: 560; }
-.acct__word--ok { color: var(--ripe-queued-fg); }
-.acct__word--warn { color: var(--ripe-waiting-fg); }
-.acct__meta {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: var(--text-xs);
-  color: var(--fg-subtle);
-}
-/* The ways to sign in sit at the right, under the accounts' own actions. */
-.cli__foot {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-1);
-  margin: var(--space-1) 0 0 22px;
-}
-
-/* ---- another server ---- */
-.other { margin: var(--space-2) 0 0 22px; display: grid; gap: 6px; max-width: 520px; }
-.other__label { font-size: var(--text-xs); font-weight: 560; color: var(--fg-muted); }
-.other__line { display: flex; align-items: center; gap: var(--space-1); }
-.other__input {
-  flex: 1;
-  min-width: 0;
-  height: 32px;
-  margin-right: var(--space-1);
-  padding: 0 var(--space-3);
   background: var(--bg-inset);
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
-}
-.other__input::placeholder { color: var(--fg-faint); }
-.other__input:focus-visible { outline: none; }
-.other__input:focus { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
-.other__input.has-error { border-color: color-mix(in oklch, var(--ripe-error) 60%, transparent); }
-.other__hint { margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); line-height: var(--leading-tight); }
-.other__hint--error { color: var(--ripe-error-fg); }
-
-/* ---- the job panel (Settings > Agents' embedded sign-in) ---- */
-.job {
-  margin: var(--space-2) 0 var(--space-1);
-  scroll-margin: var(--space-4);
-  background: var(--bg-panel);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
-}
-.job.is-focused {
-  border-color: var(--accent-line);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
-.job--failed,
-.job--failed.is-focused {
-  border-color: color-mix(in oklch, var(--ripe-error) 45%, transparent);
-  box-shadow: none;
-}
-.job__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 38px;
-  padding: 0 var(--space-2) 0 var(--space-3);
-}
-.job__status { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); }
-.job__title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-sm);
-  font-weight: 560;
-}
-.job__warn { flex: none; width: 14px; height: 14px; stroke-width: 1.85; color: var(--ripe-error); }
-.job__actions { flex: none; display: inline-flex; align-items: center; gap: var(--space-1); }
-.job__note {
-  margin: 0;
-  padding: 0 var(--space-3) var(--space-2);
+  box-shadow: inset 0 0 0 1px var(--line-soft);
+  font-family: var(--font-mono);
   font-size: var(--text-xs);
-  color: var(--ripe-error-fg);
-  text-wrap: pretty;
+  transition: box-shadow var(--dur-fast) var(--ease-out);
 }
-.job__term { border-top: 1px solid var(--line-soft); background: var(--term-bg); }
-.job__hint {
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  border-top: 1px solid var(--line-soft);
-  font-size: var(--text-xs);
-  color: var(--fg-subtle);
-  text-wrap: pretty;
-}
-.job__hint kbd { margin: 0 1px; vertical-align: 1px; }
-
-.ring {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  border: 1.75px solid var(--fg-subtle);
-  border-right-color: transparent;
-  animation: cli-turn 0.7s linear infinite;
-}
-.ring--work { border-color: var(--ripe-running); border-right-color: transparent; }
+.add__input::placeholder { color: var(--fg-faint); }
+.add__input:hover:not(:focus) { box-shadow: inset 0 0 0 1px var(--line); }
+.add__input:focus-visible { outline: none; }
+.add__input:focus { box-shadow: inset 0 0 0 1px var(--accent-line), 0 0 0 3px var(--accent-soft); }
+.add__input.has-error { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ripe-error) 60%, transparent); }
+.add__actions { margin-left: auto; display: inline-flex; align-items: center; gap: var(--space-1); }
+.add__hint { margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); line-height: var(--leading-tight); text-wrap: pretty; }
+.add__hint--error { color: var(--ripe-error-fg); }
 </style>

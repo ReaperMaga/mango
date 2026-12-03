@@ -2,10 +2,8 @@ import type { Messages } from '../en/index.ts'
 
 export const appearance: Messages['appearance'] = {
   description: 'Wie Mango auf diesem Computer aussieht.',
-  color: 'Farbe',
   theme: {
     label: 'Design',
-    hint: 'System folgt der hellen oder dunklen Einstellung deines Computers.',
     dark: 'Dunkel',
     light: 'Hell',
     system: 'System',
@@ -34,26 +32,35 @@ export const appearance: Messages['appearance'] = {
   text: 'Text',
   fontUi: {
     label: 'Oberflächenschrift',
-    hint: 'Die Schrift von Menüs, Chats und Einstellungen.',
     system: 'Systemschrift',
   },
   fontMono: {
     label: 'Code-Schrift',
-    hint: 'Die Schrift von Code, Pfaden und Branches, Editor und Terminal.',
+    hint: 'Code, Pfade, Branches, der Editor und das Terminal.',
     system: 'System-Monospace',
   },
   textSize: {
     label: 'Textgröße',
-    hint: 'Skaliert den Text der Oberfläche. Das Terminal hat eine eigene Größe in den Terminal-Einstellungen.',
+    hint: 'Das Terminal hat eine eigene Größe.',
     small: 'Klein',
     default: 'Standard',
     large: 'Groß',
     xlarge: 'Sehr groß',
   },
-  shape: 'Form und Bewegung',
+  layout: {
+    heading: 'Anordnung',
+    islands: 'Inseln',
+    classic: 'Klassisch',
+  },
+  islandGap: {
+    label: 'Abstand zwischen Inseln',
+    tight: 'Eng',
+    regular: 'Normal',
+    roomy: 'Weit',
+  },
+  motionHead: 'Bewegung',
   corners: {
     label: 'Ecken',
-    hint: 'Wie rund Schaltflächen, Bereiche und Menüs sind.',
     sharp: 'Eckig',
     default: 'Standard',
     round: 'Rund',

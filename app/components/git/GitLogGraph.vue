@@ -52,7 +52,8 @@ const nodeLane = computed(() => `lane-${props.row?.color ?? 0}`)
 .graph__node.is-merge { fill: none; stroke: currentColor; stroke-width: 1.5; }
 .graph__head { fill: none; stroke: currentColor; stroke-width: 1.25; opacity: 0.6; }
 /* The file-type tints are Mango's one set of categorical marks, defined for both themes: lines and nodes only, never text. */
-.lane-0 { color: var(--file-blue); }
+/* The first lane (where the branch in view usually runs) is the accent; the others take the tints. */
+.lane-0 { color: var(--accent-ink); }
 .lane-1 { color: var(--file-orange); }
 .lane-2 { color: var(--file-green); }
 .lane-3 { color: var(--file-purple); }

@@ -82,7 +82,8 @@ defineExpose({ optionId })
   <Teleport to="body">
     <div
       ref="list"
-      class="cmdm"
+      class="cmdm pop"
+      :class="{ 'is-up': pos.bottom != null }"
       :style="{
         left: `${pos.left}px`,
         top: pos.top != null ? `${pos.top}px` : undefined,
@@ -98,7 +99,7 @@ defineExpose({ optionId })
           :id="optionId(i)"
           :key="m.command.name"
           :data-index="i"
-          class="cmdm__item"
+          class="pop-row cmdm__item"
           :class="{ 'is-active': i === active }"
           role="option"
           :aria-selected="i === active"
@@ -108,7 +109,7 @@ defineExpose({ optionId })
           <span class="cmdm__name">/<template v-for="(p, pi) in parts(m)" :key="pi"><mark v-if="p.hit">{{ p.text }}</mark><template v-else>{{ p.text }}</template></template></span>
           <span v-if="m.command.argumentHint" class="cmdm__args">{{ m.command.argumentHint }}</span>
           <span class="cmdm__desc">{{ m.command.description }}</span>
-          <span v-if="m.command.mango" class="cmdm__tag" :title="m.command.plugin ? t('chat.commands.fromPlugin', { plugin: m.command.plugin }) : undefined">{{ m.command.plugin ?? 'Mango' }}</span>
+          <span v-if="m.command.mango" class="pop-aside cmdm__tag" :title="m.command.plugin ? t('chat.commands.fromPlugin', { plugin: m.command.plugin }) : undefined">{{ m.command.plugin ?? 'Mango' }}</span>
         </li>
       </ul>
       <p v-else class="cmdm__empty">
@@ -118,43 +119,23 @@ defineExpose({ optionId })
   </Teleport>
 </template>
 
-<!-- Lives in <body>, outside this component's scoped subtree. -->
+<!-- Lives in <body>, outside this component's scoped subtree. The surface and rows are the shared .pop* classes (base.css). -->
 <style>
 .cmdm {
   position: fixed;
   z-index: 50;
   display: flex;
   flex-direction: column;
-  padding: var(--space-1);
   overflow-y: auto;
-  background: var(--bg-raised);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-pop);
-  font-size: var(--text-sm);
-  animation: cmdm-in var(--dur-fast) var(--ease-out);
-  transform-origin: bottom left;
+  overscroll-behavior: contain;
 }
-@keyframes cmdm-in { from { opacity: 0; transform: scale(0.98); } }
 .cmdm__list { margin: 0; padding: 0; list-style: none; }
-.cmdm__item {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  min-height: 30px;
-  padding: 6px var(--space-2);
-  border-radius: var(--radius-sm);
-  cursor: default;
-  color: var(--fg);
-}
-.cmdm__item.is-active { background: var(--bg-active); }
-.cmdm__name { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 560; }
+.cmdm__item { gap: var(--space-2); cursor: default; }
+.cmdm__name { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--fg); }
 .cmdm__name mark { background: none; color: var(--accent-ink); font-weight: 640; }
 .cmdm__args { flex: none; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); color: var(--fg-faint); }
 .cmdm__desc { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); color: var(--fg-subtle); }
-.cmdm__tag { flex: none; font-size: var(--text-2xs); color: var(--fg-faint); }
+.cmdm__item.is-active .cmdm__desc { color: var(--fg-muted); }
+.cmdm__tag { flex: none; font-size: var(--text-2xs); }
 .cmdm__empty { margin: 0; padding: 6px var(--space-2); font-size: var(--text-xs); color: var(--fg-subtle); }
-@media (prefers-reduced-motion: reduce) {
-  .cmdm { animation: none; }
-}
 </style>

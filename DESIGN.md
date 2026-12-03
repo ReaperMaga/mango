@@ -4,6 +4,9 @@ description: A desktop agent workbench where every thread visibly ripens, from q
 colors:
   # Dark theme (default), Mango scheme (default). Source of truth: app/assets/css/tokens.css, same names with a leading "--".
   # The other colour schemes (blue, purple, pink, graphite) are recorded in .impeccable/design.json under extensions.schemes.
+  # Islands layout (the default): bg-ground is bg-app mixed 80% toward black in oklab (resolved here); bg-island is bg-canvas.
+  bg-ground: "oklch(0.132 0.008 160)"
+  bg-island: "oklch(0.195 0.010 160)"
   bg-app: "oklch(0.165 0.010 160)"
   bg-canvas: "oklch(0.195 0.010 160)"
   bg-panel: "oklch(0.215 0.011 160)"
@@ -43,6 +46,8 @@ colors:
   selection: "oklch(0.80 0.155 62 / 0.28)"
   scrim: "oklch(0.08 0.01 160 / 0.55)"
   # Light theme (:root[data-theme='light']). Same token names in CSS; "-light" exists only in this file.
+  bg-ground-light: "oklch(0.917 0.007 150)"
+  bg-island-light: "oklch(0.985 0.004 150)"
   bg-app-light: "oklch(0.955 0.007 150)"
   bg-canvas-light: "oklch(0.985 0.004 150)"
   bg-panel-light: "oklch(1 0 0)"
@@ -153,6 +158,7 @@ rounded:
   xs: "4px"
   sm: "6px"
   md: "8px"
+  island: "10px"
   lg: "12px"
   pill: "999px"
 spacing:
@@ -237,12 +243,15 @@ components:
     textColor: "{colors.fg}"
     rounded: "{rounded.lg}"
     width: "600px"
+  island:
+    backgroundColor: "{colors.bg-island}"
+    rounded: "{rounded.island}"
   composer:
     backgroundColor: "{colors.bg-panel}"
     textColor: "{colors.fg}"
     typography: "{typography.body}"
     rounded: "{rounded.lg}"
-    padding: "12px 8px 8px 12px"
+    padding: "10px 8px 8px 14px"
   composer-send:
     backgroundColor: "{colors.accent}"
     textColor: "{colors.accent-fg}"
@@ -251,11 +260,17 @@ components:
   chat-tab:
     textColor: "{colors.fg-subtle}"
     typography: "{typography.body-sm}"
-    rounded: "{rounded.sm}"
-    padding: "0 3px 0 8px"
-    height: "26px"
+    rounded: "{rounded.md}"
+    padding: "0 6px 0 10px"
+    height: "28px"
+  chat-tab-hover:
+    backgroundColor: "{colors.bg-hover}"
+    textColor: "{colors.fg-muted}"
+  chat-tab-shown:
+    backgroundColor: "{colors.bg-panel}"
+    textColor: "{colors.fg-muted}"
   chat-tab-active:
-    backgroundColor: "{colors.bg-raised}"
+    backgroundColor: "{colors.bg-panel}"
     textColor: "{colors.fg}"
   thread-row:
     textColor: "{colors.fg-muted}"
@@ -285,18 +300,19 @@ components:
 
 Mango is a desktop workbench for running several coding-agent threads at once, and its whole visual system is built around one idea: a thread is fruit on a branch, and you can see how ripe it is from across the room. In the default Mango scheme the ground is leaf shade, a green-black so low in chroma it reads as dark neutral until it sits next to a true grey. Against it, a single warm family (ripe mango flesh) carries action and identity, and a short ripening scale (bare stem, unripe leaf green, ripening orange, blush coral, ripe lime, bruise red) carries thread status. Nothing else is coloured.
 
-The density is that of a tool, not a page: a 13.5px base, 12.5px and 11.5px for most chrome, rows of 28 to 44px, a 40px custom titlebar. Surfaces are told apart by small steps of lightness and hairlines one step lighter than the ground; shadows are kept for layers that actually float. Motion is short and decelerating (120ms state changes, 220ms for panels and dialogs), and the only thing that moves on its own is work in progress: the half-filled fruit whose level breathes, a "Thinking…" label, a streaming caret, a spinner.
+The density is that of a tool, not a page: a 13.5px base, 12.5px and 11.5px for most chrome, rows of 28 to 44px, a 40px custom titlebar. The window is a set of islands: each part (the chats, each chat pane, the tool window, the bottom panel, the account) is a softly rounded block of one ground, floating on a darker window ground, and the parts are set apart by a few pixels of space rather than by lines. Inside an island, surfaces are told apart by small steps of lightness and hairlines one step lighter than the ground; shadows are kept for layers that actually float. A Classic layout, chosen in Settings, puts the same parts edge to edge again with hairline seams. Motion is short and decelerating (120ms state changes, 220ms for panels and dialogs), and the only thing that moves on its own is work in progress: the half-filled fruit whose level breathes, a "Thinking…" label, a streaming caret, a spinner.
 
 The light theme is the same orchard in daylight: pale leaf-tinted paper, white panels, the accent fill kept bright while accent text and status text are deepened to hold contrast. Dark is the default; the theme is switched by `data-theme` on the root, and every component reads tokens only, so no component has a theme branch.
 
 A colour scheme, chosen in Settings and set by `data-scheme` on the root, retints the grounds and swaps the accent family: Mango (the default, everything described here), Blue, Purple, Pink, Graphite (neutral grey grounds with the mango accent kept), and the two-tone Ink (monochrome), Cocoa (brown and oatmeal), Neon (indigo and magenta) and Solar (teal and gold). The ripening scale and the diff colours are the same in every scheme, so a thread's status reads the same whatever the room is painted.
 
 **Key Characteristics:**
-- Leaf-shade grounds (hue 160, chroma about 0.01, in the default Mango scheme) in four lightness steps, plus an inset well darker than all of them.
+- Islands on a ground: the window's parts float as 10px-cornered blocks on a darker ground, 6px apart and 6px from the window's edge; space, not lines, divides them.
+- Leaf-shade grounds (hue 160, chroma about 0.01, in the default Mango scheme) in four lightness steps above the window ground, plus an inset well.
 - One accent family per scheme (ripe mango by default), split by job: a fill with its own ink, and a separate ink for accent-coloured text and icons.
 - Status as ripeness: colour plus fill level, in a fruit-shaped mark used in the sidebar, tabs, pane headers and the titlebar counter.
 - Inter Variable at tool density with fractional weights; JetBrains Mono only where the content is machine text.
-- Radius grows with the size of the surface: 4, 6, 8, 12px.
+- Radius grows with the size of the surface: 4, 6, 8, 10 (islands), 12px.
 - Chrome is not selectable and uses the default cursor; content is selectable.
 - Lucide line icons at 1.75 stroke, 16px in a 28px target, 14px in a 22px target.
 
@@ -323,15 +339,18 @@ The ripening scale. Each status has a mark grade (the fruit, small dots, tinted 
 - **Diff green and red** (`diff-add-*`, `diff-del-*`): the leaf and bruise hues again, as a 12% row wash with text-grade ink, for added and removed lines.
 
 ### Neutral
-- **Leaf-Shade Ground** (`bg-app`): the window itself: titlebar, sidebar, tool stripe and tool window.
-- **Work Canvas** (`bg-canvas`): the main work area, one step lighter, inset between the two rails with a soft line and 12px top corners.
+- **Window Ground** (`bg-ground`): under everything in the Islands layout: the titlebar, the tool stripe, the focus rail and the gaps between islands. Derived from the app ground (80% toward black in dark, 96% in light), so every scheme, and a plugin's, gets one without a value of its own.
+- **Island** (`bg-island`): the ground of every island (the sidebar's two, each chat pane, the tool window, the bottom panel, Settings' two, the welcome hub). The same value as the Work Canvas. Also the small chip that marks the open tool in the stripe, the current chat in the focus rail and the titlebar's search.
+- **Island Seam** and **Island Edge** (`--island-seam`, `--island-edge`): what shows between islands (the window ground; the soft line in Classic) and an island's own outline (none in dark; a 1px `line-soft` ring in light, where a near-white island on light grey needs an edge).
+- **Leaf-Shade Ground** (`bg-app`): the window ground of the Classic layout, and the sidebar's, the account's and the tab strip's ground there.
+- **Work Canvas** (`bg-canvas`): the work area: one step above the app ground, the colour islands take.
 - **Panel Lift** (`bg-panel`): surfaces that sit on the canvas: composer, user message bubble, secondary button, approval card.
 - **Raised Layer** (`bg-raised`): floating layers: menus, dialogs, command palette.
-- **Inset Well** (`bg-inset`): darker than every ground. The terminal, code blocks, command previews, text inputs.
+- **Inset Well** (`bg-inset`): darker than every ground but the window's. Code blocks, command previews, text inputs, the commit message, and the terminal in the Classic layout.
 - **Hover Wash** and **Active Wash** (`bg-hover`, `bg-active`): translucent, so they work on any ground. Hover and "shown" use the first; pressed, current and selected use the second.
 - **Lines** (`line-soft`, `line`, `line-strong`): hairlines. Soft for dividers between regions, regular for the outline of a panel or control, strong for hover outlines and scrollbar thumbs.
 - **Ink** (`fg`, `fg-muted`, `fg-subtle`, `fg-faint`): four steps. Primary text; secondary text and resting row titles; meta, hints and resting icons; timestamps and placeholders. The faintest step still clears 4.5:1 on every ground in both themes.
-- **Terminal palette** (`--term-*` in tokens.css): a 16-colour ANSI set per theme, read by xterm at runtime. Also the Actions job log's ANSI colours and the editor's syntax and completion-kind icon colours; nowhere else in the chrome. Its background and foreground follow the scheme; the ANSI colours do not.
+- **Terminal palette** (`--term-*` in tokens.css): a 16-colour ANSI set per theme, read by xterm at runtime. Also the Actions job log's ANSI colours and the editor's syntax and completion-kind icon colours; nowhere else in the chrome. Its background and foreground follow the scheme; the ANSI colours do not. Outside Classic, `--term-bg` is the island colour, so the bottom panel's terminal reads as part of its island rather than as a well cut into it; Classic keeps the inset value.
 
 ### Color Schemes
 Three root variables drive every neutral: `--hue-ground` (grounds, lines, shadows, scrim, idle stem; 160 in Mango), `--hue-ink` (text; 150 in Mango) and `--ground-tint` (a chroma multiplier; 1 in Mango, 0 is pure grey). The light theme swaps the two hues between grounds and ink. A scheme sets those three and, unless it keeps the mango accent, its own accent family (`accent`, `accent-strong`, `accent-fg`, `accent-ink`, `accent-soft`, `accent-line`, `selection`, `focus-ring`) for each theme. The per-scheme values are in the sidecar under `extensions.schemes`.
@@ -383,39 +402,61 @@ Labels are sentence case throughout. Numbers that line up (counts, timestamps, d
 
 ## Layout
 
-A fixed application frame, not a page. The window is a two-row grid: a 40px titlebar over the body. The body runs left to right: a resizable sidebar (264px by default, 200 to 420px) on the app ground, the main column on the canvas, the open tool window (Files, Changes or Pull requests, 340px by default, 260 to 640px, capped so the chats keep about 400px), and a 40px tool stripe at the far right edge, the last two also on the app ground. The main column is inset between the rails: a 1px soft line on its top and sides and 12px top corners. The main column stacks a 36px chat tab strip, one or two chat panes (a draggable split, 25 to 75%), and a docked terminal panel that takes 34% of the column by default (14 to 80%). Each chat pane is a 40px header, a scrolling message column capped at 780px and centred, and a composer docked at the bottom on the same 780px measure. With no project open, the body is a single centred column of 560px sitting a little above the optical middle.
+A fixed application frame, not a page. The window is a two-row grid: a 40px titlebar over the body, both on the window ground. The body (`AppWorkspace`) is a row of islands spaced by `--island-gap` (6px; Tight 4px, Roomy 10px) and held `--island-pad` (the same gap) from the window's left and bottom edges; the titlebar above and the tool stripe at the right are not islands and sit straight on the ground. Left to right:
+
+- **Sidebar:** two islands stacked by the gap, the chats (growing) over a 52px account island. Resizable (264px by default, 200 to 420px). In focus mode it is replaced by the focus rail, a 44px column on the ground.
+- **Main column:** the chat area and the tool window side by side, with the bottom panel under both of them. The chat area is transparent: each chat pane is an island of its own with its 38px tab strip on top, and two panes (a split, 25 to 75%) are two islands with the gap between them. The tool window (Files, Changes, Pull requests, Releases, Actions; 340px by default, 260 to 640px, capped so the chats keep about 400px) is one island. The bottom panel (terminal and panel tabs) is one island across the chat area and the tool window, 34% of the column by default (14 to 80%).
+- **Tool stripe:** 40px, on the ground, at the far right edge.
+
+A chat pane is its tab strip, a scrolling message column capped at 780px and centred, and a composer docked at the bottom on the same 780px measure; the pane's own tools sit at the end of its tab strip rather than in a header of their own. Settings is framed the same way: a section rail island where the sidebar is and the section on a second island. With no project open, the welcome hub is one island inside the window margin, its content a single centred column of 560px a little above the optical middle.
+
+Islands open and close by sliding their own size plus the gap they leave (sidebar from the left, tool window from the right, bottom panel up from the column's foot) over 220ms, so neighbours never jump at the end.
+
+**Layout settings** (Settings > Appearance > Layout, set as `data-layout`, and `data-island-gap` on the root): Islands (the default) or Classic; Space between islands (Tight, Regular, Roomy) and "Outline the focused island" (on by default), both shown only with Islands. Classic sets the gap to 1px, the window margin and island radius to 0, the window ground back to the app ground and the seam to `line-soft`, so the same frame draws the old edge-to-edge window with hairline seams, and the sidebar, account and tab strips go back to the app ground.
+
+Spacing steps on a 4px grid (`spacing.1` to `spacing.12`). Padding inside a region is 12 to 24px; gaps between sibling controls are 2 to 8px; list rows are separated by 1 to 2px so hover washes do not touch. Rows inside an island sit inset from its edges by padding (tree rows 6 to 8px in). Row heights do the rhythm: 22 and 28px for icon targets, 26 to 32px for controls, 30 to 34px for menu and list rows, 44px for a two-line thread row. A tool window's header is a quiet 38px row with no rule under it, its title in line with the rows below.
 
 Spacing steps on a 4px grid (`spacing.1` to `spacing.12`). Padding inside a region is 12 to 24px; gaps between sibling controls are 2 to 8px; list rows are separated by 1 to 2px so hover washes do not touch. Row heights do the rhythm: 22 and 28px for icon targets, 26 to 32px for controls, 30 to 34px for menu and list rows, 44px for a two-line thread row.
 
 There are no viewport breakpoints. The window has a minimum of 960 by 600px and the layout holds there by truncating: every title, path and label ellipsises rather than wrapping. The one adaptive rule is a container query on the composer: under 400px wide it hides the permissions label and the attach button and keeps the agent and model pickers.
 
-Resize handles are invisible 6px strips over a boundary that show a 1 to 2px Mango Line on hover and while dragging; double-click resets.
+Resize handles are invisible 6px strips that show a 1 to 2px Mango Line on hover and while dragging; double-click resets. Between islands they live in the gap, centred on it, so an island's own edge stays clean; the split pane's divider is the gap itself, its accent hairline stopping short of the islands' rounded corners.
+
+### Named Rules
+**The Island Rule.** Every part of the window a person works in is an island: the `.island` class (Island ground, 10px corners, Island Edge, content clipped). The titlebar, the tool stripe and the focus rail are chrome on the ground, not islands. Classic is the same islands with the space, corners and margin taken away, never a second frame.
+
+**The Gap-Not-Line Rule.** Islands are divided by the window ground showing through `--island-gap`, never by a border or a rule. A hairline between parts exists only as Classic's 1px seam.
+
+**The Frame Spaces Rule.** The frame (`AppWorkspace`, Settings, the welcome hub) owns all space between and around islands through `--island-gap` and `--island-pad`. An island and anything inside it add no outer margin to push off its edge or its neighbours; they pad inward.
+
+
+**The Native Inset Rule.** A native view (a browser tab's webview) is square cornered and drawn over all HTML, so it never reaches into a rounded corner: its island insets it by 30% of the island radius at the sides and bottom (nothing in Classic).
 
 ## Elevation & Depth
 
-Depth is tonal first. Four grounds step up in lightness as surfaces come toward you (app, canvas, panel, raised), an inset well steps down for machine text, and hairlines one or two steps lighter than the ground outline panels and controls. Shadows are a second, sparing signal reserved for layers that are lifted off the canvas.
+Depth is tonal first. In the Islands layout the ladder is ground, island, panel, raised: the window ground sits a step below the old app ground, so islands read as raised without a shadow; panels (the composer, a shown tab, the user's message) step up again inside an island; floating layers are raised. An inset well steps down for machine text, and hairlines one or two steps lighter than the ground outline panels and controls. Shadows are a second, sparing signal reserved for layers that are lifted off the islands. In Classic the ladder is the old one: app, canvas, panel, raised.
 
-In the light theme panel and raised are both white, so the top two rungs are told apart by their outline and shadow rather than by lightness.
+In the light theme the island and panel are near-white and white on a light grey ground, so islands carry the Island Edge (a 1px `line-soft` ring) and panels an inset `line-soft` hairline; panel and raised are both white, so the top two rungs are told apart by their outline and shadow rather than by lightness.
 
 Stacking is fixed: resize handles 5, titlebar 20, menus 50, dialogs 60, command palette 70. Dialogs and the palette sit over a scrim (`scrim`; the palette's is thinner, at 70%).
 
 ### Shadow Vocabulary
 - **Pop** (`--shadow-pop`; dark: `0 12px 32px -8px oklch(0.05 0.01 160 / 0.6), 0 2px 6px oklch(0.05 0.01 160 / 0.35)`): menus, dialogs, the command palette, the editor's floating widgets. Always paired with a `line` border and the raised ground.
-- **Soft** (`--shadow-soft`; dark: `0 4px 14px -6px oklch(0.05 0.01 160 / 0.5)`): the composer, which is docked but lifted above the transcript.
-- **Focus halo** (`0 0 0 3px` in `accent-soft`): around a focused text input and around the composer when focus is inside it. Not elevation; it is the field-level focus treatment.
+- **Soft** (`--shadow-soft`; dark: `0 4px 14px -6px oklch(0.05 0.01 160 / 0.5)`): the "jump to latest" pill that floats over the transcript once the view stops following the output.
+- **Focus halo** (`0 0 0 3px` in `accent-soft`): around a focused text input and the commit message, and around the composer while a file is dragged over it. Not elevation; it is the field-level focus treatment.
 
 Both shadows are tinted with the ground hue and are much lighter in the light theme (see the sidecar for those values).
 
 ### Named Rules
-**The Lightness Ladder Rule.** A surface that is closer to the user is lighter: app, then canvas, then panel, then raised. Never lift a surface with a border alone, and never put a darker surface above a lighter one, except the inset well, which reads as a cut into its parent.
+**The Lightness Ladder Rule.** A surface that is closer to the user is lighter: ground, then island, then panel, then raised (app, canvas, panel, raised in Classic). Never lift a surface with a border alone, and never put a darker surface above a lighter one, except the inset well, which reads as a cut into its parent.
 
-**The Floating Shadow Rule.** Shadows belong to layers that float: menus, dialogs, the palette, and the composer. Rows, cards in the flow, tabs and rails are flat. The editor's completion, hover and parameter widgets float too: raised ground, `line` border, 8px corners, Pop shadow.
+**The Floating Shadow Rule.** Shadows belong to layers that float: menus, dialogs, the palette, the jump-to-latest pill. Islands, the composer, rows, cards in the flow, tabs and rails are flat; an island is lifted by the ground falling away under it, never by a shadow. The editor's completion, hover and parameter widgets float too: raised ground, `line` border, 8px corners, Pop shadow.
 
 ## Shapes
 
-Corners are softly rounded and the radius follows the size of the thing: 4px for the smallest pieces (keycaps, chips, small icon buttons, inline code, the focus ring), 6px for controls and rows (buttons, inputs, menu items, thread rows), 8px for panels inside content (menus, code blocks, tool output, approval cards, welcome rows), 12px for the largest surfaces (dialogs, the palette, the composer, the canvas's top corners, the user message bubble). Full pills are used only for small counters and tags, the switch and the progress track.
+Corners are softly rounded and the radius follows the size of the thing: 4px for the smallest pieces (keycaps, chips, small icon buttons, inline code, the focus ring), 6px for controls and rows (buttons, inputs, menu items, thread rows), 8px for panels inside content and for tabs (menus, code blocks, tool output, approval cards, welcome rows, chat and terminal tabs, the commit message), 10px for islands, 12px for the largest surfaces inside them and above them (dialogs, the palette, the composer, the user message bubble). Every step, the island's included, follows the Corners setting (`--radius-scale`: Sharp 0.4, Round 1.5); Classic sets the island radius to 0. Full pills are used only for small counters and tags, the switch and the progress track.
 
-Borders are 1px hairlines in the line tokens, never heavier. Tinted borders are made by mixing a status colour toward transparent (35 to 60%). The user's message bubble has one squared corner (4px, bottom right) so it reads as spoken from the right; that is the only asymmetric radius besides the canvas corner.
+Borders are 1px hairlines in the line tokens, never heavier. Tinted borders are made by mixing a status colour toward transparent (35 to 60%). The user's message bubble has one squared corner (4px, bottom right) so it reads as spoken from the right; that is the only deliberately asymmetric radius. An island that lets a resize handle out past its edge (the tool window, the bottom panel) does not clip, so its body keeps the island's lower corners itself.
 
 The system's figurative shapes are mangoes. The ripeness dot is a slightly lopsided mango silhouette with a small leaf, drawn on a 12-unit grid with a 1.2 stroke. The app mark (`ui/MangoMark.vue`, and `assets/icon.svg`, the source of the app icons) is a fuller kidney-shaped mango, high shoulder and low beak, split down its ridge by a gap the ground shows through: two halves for two chats side by side. The left half is Ripe Mango, the right the accent a step lighter and turned towards gold (`oklch(from accent l+0.07 c×0.85 h+20)`), the leaf Unripe Leaf Green. Everything else is rectangles and circles (the settled state of the ripeness dot is a circle with a check cut out).
 
@@ -456,7 +497,8 @@ Colour changes over 220ms and the fill level over 420ms, so a status change is s
 - **Keycap:** 18px tall, 10.5px at 500, Hover Wash fill, soft line, 4px corners. Shortcuts are shown as separate keycaps, never as "Ctrl+K" text.
 
 ### Cards / Containers
-- **Composer:** Panel Lift, `line` border, 12px corners, the Soft shadow. Focus inside it strengthens the border and adds the focus halo. The input grows from one line to 280px.
+- **Island:** the frame's unit (`.island` in base.css). Island ground, 10px corners, the Island Edge, content clipped, no margin and no shadow. It paints itself and nothing else; the frame places it. With the outline setting on, the one holding focus takes the Island focus hairline (see Elevation & Depth).
+- **Composer:** a block one step up from the island: Panel Lift, an inset `line-soft` hairline, 12px corners, no shadow. Focus inside it turns the hairline to Mango Line; a file dragged over it adds the focus halo as well. Its pickers are three small chips over the one run menu (agent and model, effort, permissions with the mode's icon), each opening the menu at its own row. The input grows from one line to 280px; the new-chat screen's composer is a size larger.
 - **User message:** Panel Lift bubble with a soft line, right aligned, at most 620px or 88% of the column. Agent replies have no container at all; they are prose on the canvas.
 - **Tool line:** a 28px row of icon, verb, mono target and a right-aligned tabular summary; expandable ones open an Inset Well panel (8px corners) with a diff or output. A running tool shows a ring spinner in Ripening Mango.
 - **Image viewer (file tab):** a picture opens fitted to the pane on the Inset Well, over a checkerboard of Hover Wash on the canvas, ringed by a 1px soft line. Raster pictures are never upscaled to fit; SVG may grow to 4×. A 32px footer bar on the canvas under a soft line holds dimensions and file size (11.5px, subtle, tabular) and zoom controls: zoom out, a tabular percentage that toggles fit and 100%, zoom in, fit. SVG files get a Preview / Code segmented switch in the file header (the diff layout switch's Inset Well style, here with icon and label); the preview follows unsaved edits.
@@ -466,6 +508,7 @@ Colour changes over 220ms and the fill level over 420ms, so a status change is s
 - **Embedded terminal (job panel):** an installer or a CLI sign-in running in place. An outlined group with a `line` border and 8px corners: a 38px header with a status ring (or a warning icon once failed), a title, and ghost actions (Stop, Cancel, Copy link); then the terminal, inset on `--term-bg` under a rule; then one line of subtle hint. Focus inside it turns the border to Mango Line; a failed run turns it to the error colour mixed 45% toward transparent and keeps the output. Its ground follows the Lightness Ladder Rule: on the canvas (Settings > Agents) it sits on Panel Lift, inside a raised dialog it stays transparent, because a panel ground there would be a darker surface above a lighter one.
 - **Pull request panel (tool window):** the pull requests and issues linked to the chat in the active pane. Several show as a list of two-line rows (state icon, title in muted ink at 520; state word, number and repository in caption size), one opens straight away. The open item reads top down with no container: a caption line with the state icon and word in the ripening scale (open is Ripening Mango, a draft Unripe Leaf Green, merged or completed Ripe Lime, closed unmerged Bruise Red, not planned subtle ink) and the repository and number at the right; the title at 15px, 620; an author line with a 16px avatar; for a pull request a facts block between soft rules (branch chips with an arrow, diff counts in the diff inks, then Checks and Review rows whose words take their text grades; every value truncates rather than wraps); outlined label pills with a 7px dot in the label's own colour (data, not chrome); then the description as GitHub renders it, in the chat's prose styles a step smaller, pictures at full column width on the Inset Well with an 8px radius, and task-list boxes drawn as 13px Inset Well squares that fill with Ripe Mango and a Mango Stone Ink tick when checked. A footer pinned under the scrolling item, set off by a soft rule, holds Open on GitHub (secondary), Refresh and Unlink (ghost), so a long description never hides them. Linking by hand is an inline standard field (label, 32px control, hint) under the header, never a dialog.
 - **Releases panel (tool window):** the project's GitHub releases. The list has two folding groups with 28px headers, In progress then Releases, of two-line rows like the pull request list: a 15px mark (a turning dashed ring in Ripening Mango while building, a cross in Bruise Red for a failed draft, a tag in faint ink, the Latest release's tag in Ripe Lime), the name in muted ink at 520 with qualifier pills (Latest outlined in Ripe Lime, Pre-release in Unripe Leaf Green, Draft dashed in strong line), and a caption line of status word, the tag in 10.5px mono and counts; a tabular time at the right. A building row adds its jobs as a line of 14 by 3px pill segments (Ripe Lime done, Ripening Mango breathing while running, Bruise Red failed, line colour waiting). An open release reads like an open pull request: caption line with state and pills, the name at 15px, 620, a byline, then a facts block between soft rules (Tag and Commit chips, the Workflow summary toggle) with the jobs listed under it, failed and running first; a failed build adds an error banner that says what it means for the release. Files follow under 12.5px, 600 subheads, grouped by platform, each a 26px row of mono name, a faint check for a folded signature, and a tabular size, with a download icon on hover; the notes take the pull request description's prose styles. The footer holds the one way forward: Re-run failed jobs (secondary) when the build failed, otherwise Open on GitHub, and Cancel run (ghost, at the right) while it builds, which turns into a danger "Cancel the run?" for four seconds before it acts. A job opens its log in place, with the header turned into a back button.
+- **Changes window (tool window):** a quiet 38px header (title with a tabular count, the version-control system, sync and tool buttons), the file list scrolling in the middle, and the commit box closing the island at the bottom under a soft rule: the message (at least 74px, Inset Well, 8px corners, an inset `line-soft` hairline; focus turns it to Mango Line with the focus halo), one line of hint in faint ink (error, waiting text grades for a warning or someone else's lock), then a row of Commit (primary, filling the row), Commit and push (secondary on no fill) and a More icon button holding amend and shelve.
 - **Command palette:** the same floating treatment at 600px wide: a 50px search row at 15px, grouped results in 34px rows, the selected row in Active Wash, matched characters in Mango Ink at 600.
 
 ### Inputs / Fields
@@ -475,16 +518,18 @@ Colour changes over 220ms and the fill level over 420ms, so a status change is s
 - **Error:** a 60% error border and the hint replaced by an error message with `role="alert"`.
 - **Switch:** a 30 by 18px pill; off is Active Wash with a strong inset line and a muted thumb, on is Ripe Mango with a Mango Stone Ink thumb.
 - **Scheme picker** (Settings > Appearance, "Color scheme"): a radio group of 52 by 36px miniature workspaces, each painted in its own scheme through `data-scheme` (an app-ground rail, the canvas with two faint text lines, a small accent button), with the scheme name in 11.5px subtle ink below. Hover strengthens the preview's border; the selected one is ringed with a 2px `accent` outline at 2px offset and its name goes to primary ink at 560; keyboard focus rings it in `focus-ring`.
+- **Layout picker** (Settings > Appearance, "Layout"): a radio group of two cards side by side (Panel Lift, 8px corners, an inset `line-soft` ring, `line-strong` on hover), each a 2:1 drawing of the window (Islands: rounded island boxes on the window ground, the chat box with the focus hairline; Classic: the same parts edge to edge with line seams) over a caption of a radio, the name (12.5px, 600) and a hint in subtle ink. The selected card is ringed inside with 1.5px of `accent` and its radio fills; keyboard focus rings the card in `focus-ring` at 2px offset.
 - **Path preview:** an Inset Well row showing the resulting path in mono, truncated from the left so the final folder (primary ink, 600) always stays visible.
 
 ### Navigation
-- **Titlebar (40px):** app mark, sidebar toggle, project switcher (600, with a chevron, opens a menu), branch in mono, then plugins' project marks (a 14px icon and a caption-size label in muted ink, the icon alone under 1180px); a centred command search styled as a quiet field with two keycaps; attention counter, terminal toggle, theme toggle, then 44px-wide window controls whose close button fills with the error colour on hover. The whole bar is a window drag region.
-- **Sidebar:** threads only, with no view tabs: a full-width "New chat" button (Panel Lift, soft line, Mango Ink icon, keycaps), then the current project's threads in three sections: the open chats ("Working"), then Settled and Archived, which fold away. The open section grows to fill the list, so Settled and Archived always sit at the bottom of the sidebar. Group headers are 28px, 11.5px at 600, with a rotating caret and a faint count; their actions appear on hover. A thread row is 44px: ripeness dot, title over a one-line status, timestamp at the right that gives way to a "more" button on hover. A chat linked to a pull request (or only to an issue) leads its title with a 13px pull request (or issue) icon in the ripening scale's mark grade for its state, and ends its status line with `#42` at 10.5px in subtle ink at the right, `+1` in faint ink when more are linked; the status word keeps the lead and truncates first. Shown in a pane: Hover Wash. Current: Active Wash and primary ink. The footer (48px, soft top line) is an account button, then Help and Settings icon buttons. The account button fills the row: the agent mark of the chat on screen, its name (12.5px, 500) over a 10.5px line of plan, one 22 by 4px pill meter and the tightest limit ("84% weekly"). The line and meter are subtle ink and muted fill while there is room, the running grades from 80%, the error grades once used up ("Limit · back in 42m"), and "Not installed" or "Signed out" in the waiting text grade (with a small Sign in button beside it). A narrow sidebar drops the plan name. Help carries a 6px Ripe Mango dot ringed in the rail ground while the running version's changelog is unread.
-- **Tool stripe (40px):** the IDE-style tool-window rail at the right edge of the body, on the app ground. 30px icon buttons (Files, Changes, Pull requests, Releases) stacked from the top in faint ink; Hover Wash on hover, Active Wash and primary ink while that tool is open. Changes carries a small accent-fill pill with the changed-file count, Pull requests one with the number of items linked to the chat in front. Releases carries no count: only while there is news, the environment button's corner mark on the app ground, a turning ring in Ripening Mango while a release builds or a cross in Bruise Red when its build failed. A click opens the tool beside the chats, a second click closes it; Ctrl/Cmd+Shift+E, Ctrl/Cmd+Shift+G, Ctrl/Cmd+Shift+P and Ctrl/Cmd+Shift+R do the same.
-- **Tool window:** the open tool between the main column and the stripe, on the app ground, with its own header from the panel inside. Resized from its left edge by the standard handle. Slides in from the right over 220ms (margin and opacity).
-- **Chat tabs (36px strip):** 26px pills (6px corners, 2px apart) holding a ripeness dot for a chat or a file-type icon for a file or diff, the title, and a close button that is always present in faint ink. Inactive tabs are flat; hover takes the Hover Wash. The active tab takes the raised ground and a 1px accent-line ring; a tab shown in the other split pane takes a 1px line ring without a fill.
+- **Titlebar (40px):** app mark, sidebar toggle, project switcher (600, with a chevron, opens a menu), branch in mono, then plugins' project marks (a 14px icon and a caption-size label in muted ink, the icon alone under 1180px); a centred command search styled as a quiet field with two keycaps; attention counter, terminal toggle, theme toggle, then 44px-wide window controls whose close button fills with the error colour on hover. The whole bar is a window drag region, on the window ground; the command search is a small chip of island on it (Island ground and edge).
+- **Sidebar:** threads only, with no view tabs: a full-width "New chat" button (Panel Lift, soft line, Mango Ink icon, keycaps), then the current project's threads in three sections: the open chats ("Working"), then Settled and Archived, which fold away. The open section grows to fill the list, so Settled and Archived always sit at the bottom of the sidebar. Group headers are 28px, 11.5px at 600, with a rotating caret and a faint count; their actions appear on hover. A thread row is 44px: ripeness dot, title over a one-line status, timestamp at the right that gives way to a "more" button on hover. A chat linked to a pull request (or only to an issue) leads its title with a 13px pull request (or issue) icon in the ripening scale's mark grade for its state, and ends its status line with `#42` at 10.5px in subtle ink at the right, `+1` in faint ink when more are linked; the status word keeps the lead and truncates first. Shown in a pane: Hover Wash. Current: Active Wash and primary ink. The footer is the sidebar's second island (52px, under the chats' island by the gap; in Classic the 1px gap is its top hairline): an account button, then Help and Settings icon buttons. The account button fills the row: the agent mark of the chat on screen, its name (12.5px, 500) over a 10.5px line of plan, one 22 by 4px pill meter and the tightest limit ("84% weekly"). The line and meter are subtle ink and muted fill while there is room, the running grades from 80%, the error grades once used up ("Limit · back in 42m"), and "Not installed" or "Signed out" in the waiting text grade (with a small Sign in button beside it). A narrow sidebar drops the plan name. Help carries a 6px Ripe Mango dot ringed in the rail ground while the running version's changelog is unread.
+- **Focus rail (44px):** focus mode's stand-in for the sidebar, on the window ground: a button that leaves focus mode, a short `line` rule, one 32px button per chat in play holding its ripeness dot (the current one on a chip of island), another rule, then New chat. Buttons take the Hover Wash; names and statuses are in each button's label and tooltip.
+- **Tool stripe (40px):** the IDE-style tool-window rail at the right edge of the body, on the window ground. 30px icon buttons (Files, Changes, and one for the forge window: GitHub or GitLab, holding Pull requests, Releases and Actions as tabs) stacked from the top in faint ink; Hover Wash on hover; the open tool's button sits on a chip of island (Island ground and edge) with primary ink, as if the window it opened reached out to it (the Active Wash in Classic). Changes carries a small accent-fill pill with the changed-file count, Pull requests one with the number of items linked to the chat in front. Releases carries no count: only while there is news, the environment button's corner mark on the app ground, a turning ring in Ripening Mango while a release builds or a cross in Bruise Red when its build failed. A click opens the tool beside the chats, a second click closes it; Ctrl/Cmd+Shift+E, Ctrl/Cmd+Shift+G, Ctrl/Cmd+Shift+P and Ctrl/Cmd+Shift+R do the same.
+- **Tool window:** the open tool beside the chat area, one island, with its own quiet header from the panel inside. The forge window (`AppForgePanel.vue`) is one island whose header holds the forge's name and pill tabs (Pull requests, Releases, Actions; each with its count or running/failed mark); the tab is `toolPanel` itself, so each tool's shortcut opens its tab. Resized from its left edge by the standard handle, which sits in the gap. Slides in from the right over 220ms (margin and opacity).
+- **Chat tabs (38px strip, on top of each pane's island):** 28px pill tabs (8px corners, 2px apart) holding a ripeness dot for a chat or a file-type icon for a file or diff, the title, and a close button in faint ink that shows on hover and on the shown tab. Resting tabs are flat in subtle ink; hover takes the Hover Wash and muted ink. The tab a pane shows is lifted onto Panel Lift with an inset `line-soft` hairline; in the pane with the keyboard its title goes to primary ink, in the other it stays a shade quieter in muted ink. In Classic the strip sits on the app ground over a soft hairline.
 - **File-type tints:** file icons in tabs and the Files tree take a `--file-*` tint (blue, yellow, orange, green, purple, red) by extension, so a language reads at a glance. Tints are for icons only, never text; unknown types keep subtle ink. A plugin may give file types and special folders its own icons: line glyphs on the same 24-unit grid at 1.75 stroke, tinted only from these tokens; special folders keep the folder outline with a small glyph inside, in plain ink.
-- **Terminal tabs:** 24px pills on the Inset Well; the active one gets the Hover Wash and a Mango Ink icon.
+- **Bottom panel tabs:** the same 28px pill tabs as the chat strip, on the panel's island: resting flat in subtle ink, the active one on Panel Lift with an inset `line-soft` hairline, primary ink and its icon at full strength (75% at rest). A running configuration's play mark takes the Ripe Lime text grade.
 - **Menus:** raised ground, 8px corners, Pop shadow, 4px padding; 30px items at 12.5px with an optional icon column, a second hint line, and either a Mango Ink check or a faint shortcut at the right. The active item gets the Hover Wash. Opens 6px from its trigger, scaling from 97% in 120ms.
 
 ## Do's and Don'ts
@@ -494,7 +539,10 @@ Colour changes over 220ms and the fill level over 420ms, so a status change is s
 - **Do** use `accent` with `accent-fg` for fills and `accent-ink` for accent-coloured text and icons (The Fill-or-Ink Rule).
 - **Do** use `ripe-*` for marks, borders and washes and `ripe-*-fg` for status words (The Two-Grade Rule).
 - **Do** show thread status with the ripeness dot wherever a thread is named, and back it with a status word where there is room.
-- **Do** lift surfaces by lightness: app, canvas, panel, raised, with the inset well for terminals, code and inputs.
+- **Do** lift surfaces by lightness: ground, island, panel, raised (app, canvas, panel, raised in Classic), with the inset well for code and inputs.
+- **Do** make a new part of the window an `.island` placed by the frame, and space it with `--island-gap` and `--island-pad` only (The Island Rule, The Frame Spaces Rule).
+- **Do** put resize handles and splitters in the gap between islands, centred on it.
+- **Do** inset a native webview from its island's rounded corners (The Native Inset Rule), and check every frame change in both Islands and Classic.
 - **Do** keep `text-rendering: geometricPrecision` on the root.
 - **Do** mark readable or copyable content with `.selectable`; leave chrome unselectable.
 - **Do** truncate with an ellipsis and keep a `title` on the element; the frame must hold at 960 by 600px.
@@ -507,7 +555,9 @@ Colour changes over 220ms and the fill level over 420ms, so a status change is s
 - **Don't** signal status with colour alone, and don't draw status as a plain round dot where the ripeness dot belongs.
 - **Don't** introduce a second accent hue within a scheme. Colour outside the scheme's accent family and the ripening scale is reserved for the terminal's ANSI palette, which the Actions job log and the editor's syntax and completion-kind icons also use.
 - **Don't** let a scheme touch `ripe-*` or `diff-*` (The Scheme Rule).
-- **Don't** put shadows on rows, tabs, rails or cards in the flow; shadows are for menus, dialogs, the palette, the editor's floating widgets and the composer.
+- **Don't** put shadows on islands, the composer, rows, tabs, rails or cards in the flow; shadows are for menus, dialogs, the palette, the editor's floating widgets and the jump-to-latest pill.
+- **Don't** divide islands with a border or rule; the ground in the gap divides them (The Gap-Not-Line Rule).
+- **Don't** give an island, or anything inside one, an outer margin to space it from its edge or its neighbours.
 - **Don't** separate surfaces with a border alone when they are at different depths; change the ground.
 - **Don't** use monospace for anything that is not code, a path, a branch or terminal output.
 - **Don't** write a raw colour, pixel font size or duration in a component when a token exists.

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AppWindow, Archive, ArrowDownToLine, ArrowRightToLine, CircleCheck, Columns2, Copy, ExternalLink, FileCode, FileDiff, FolderGit2, GitCommitHorizontal, GitMerge, Globe, ListX, Pin, Play, Plus, RotateCw, Route, Server, SquareTerminal, X, XCircle, PanelRightClose } from 'lucide-vue-next'
+import { AppWindow, Archive, ArrowDownToLine, ArrowRightToLine, CircleCheck, Columns2, Copy, ExternalLink, FileCode, FileDiff, FolderGit2, GitCommitHorizontal, GitMerge, Globe, ListX, Minimize2, Pin, Play, Plus, RotateCw, Route, Server, SquareTerminal, X, XCircle, PanelRightClose } from 'lucide-vue-next'
 import { useWorkspace, type TerminalTab } from '~/stores/workspace'
 import { vcsTerms } from '~/utils/vcs'
 import { useThreads } from '~/stores/threads'
@@ -205,18 +205,28 @@ watch(() => ws.activeProjectPath, () => {
 /* split resize */
 const split = ref(0.5)
 const panesEl = ref<HTMLElement | null>(null)
-let dragging = false
+/** The splitter is held: it keeps its line while the pointer wanders off it. */
+const resizing = ref(false)
 /* A browser's page would swallow the pointer once it crosses it: the browsers hide during the drag. */
 let release = () => {}
-function onDown(e: PointerEvent) { dragging = true; release = holdOverlay(); (e.target as HTMLElement).setPointerCapture(e.pointerId) }
+function onDown(e: PointerEvent) { resizing.value = true; release = holdOverlay(); (e.target as HTMLElement).setPointerCapture(e.pointerId) }
 function onMove(e: PointerEvent) {
-  if (!dragging || !panesEl.value) return
+  if (!resizing.value || !panesEl.value) return
   const r = panesEl.value.getBoundingClientRect()
   split.value = Math.min(0.75, Math.max(0.25, (e.clientX - r.left) / r.width))
 }
-function onUp() { dragging = false; release() }
-/** A pane's width while split (its tab strip above it gets the same): its share, less half the 1px divider. */
-const paneBasis = (i: number) => threads.isSplit ? { flexBasis: `calc(${(i === 0 ? split.value : 1 - split.value) * 100}% - 0.5px)` } : undefined
+function onUp() {
+  if (!resizing.value) return
+  resizing.value = false
+  release()
+}
+/** A pane's width while split: its share, less half the gap the splitter sits in. */
+const paneBasis = (i: number) => threads.isSplit ? { flexBasis: `calc(${(i === 0 ? split.value : 1 - split.value) * 100}% - var(--island-gap) / 2)` } : undefined
+
+/* A strip too narrow for its tabs scrolls: keep the tab each pane shows in view. */
+watch(() => threads.panes.map(p => p.threadId).join('|'), () => nextTick(() => {
+  for (const el of panesEl.value?.querySelectorAll<HTMLElement>('.ca__tab.is-shown') ?? []) el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}))
 
 function onTabClick(id: string) {
   if (dragJustEnded()) return // the click that ends a drag is not a click
@@ -300,7 +310,7 @@ const tabMenuItems = computed<MenuItem[]>(() => {
       splitItem,
       { ...win.moveChatAction(tab.id), icon: AppWindow },
       { label: t('shell.chat.markSettled'), icon: CircleCheck, divider: true, disabled: busy || tab.thread.status === 'done', onSelect: () => threads.setStatus(tab.id, 'done') },
-      { label: t('shell.chat.archive'), icon: Archive, disabled: busy, hint: busy ? t('shell.chat.stillWorking') : undefined, onSelect: () => ws.confirmThen('archive', { title: t('shell.chat.archiveTitle'), body: t('shell.chat.archiveBody', { title: tab.thread.title }), label: t('shell.chat.archiveLabel') }, () => threads.archive(tab.id)) },
+      { label: t('shell.chat.archive'), icon: Archive, disabled: busy, hint: busy ? t('shell.chat.stillWorking') : undefined, onSelect: () => ws.confirmThen('archive', { title: t('shell.chat.archiveTitle'), body: t('shell.chat.archiveBody', { title: tab.thread.title }), label: t('shell.chat.archiveLabel'), subject: tab.id }, () => threads.archive(tab.id)) },
     )
     return items
   }
@@ -385,274 +395,284 @@ function lookOf(tab: { id: string, kind: string, file: string }) {
 </script>
 
 <template>
-  <section class="ca">
-    <!-- One tab strip per pane, each as wide as its pane, so a pane's tabs start at its own left edge. -->
-    <div class="ca__tabs">
+  <!-- A transparent frame: each pane is an island of its own with its tab strip on top, set apart
+       by the gap the splitter lives in. One pane alone is one island. -->
+  <section class="ca" :class="{ 'is-split': threads.isSplit }">
+    <UiMenu ref="tabMenu" class="ca__ctx" :items="tabMenuItems" :width="230" :label="t('shell.tabs.actions')" />
+
+    <div ref="panesEl" class="ca__panes" :style="{ '--split': split }">
       <template v-for="(strip, si) in strips" :key="strip.pane.id">
         <div
           v-if="si > 0"
-          class="ca__divider ca__divider--bar"
+          class="ca__divider"
+          :class="{ 'is-dragging': resizing }"
           role="separator"
           aria-orientation="vertical"
           :aria-label="t('shell.tabs.resizePanes')"
           @pointerdown="onDown"
           @pointermove="onMove"
           @pointerup="onUp"
+          @pointercancel="onUp"
           @dblclick="split = 0.5"
         />
-        <div class="ca__group" :style="paneBasis(si)">
-          <TransitionGroup
-            tag="div"
-            class="ca__strip"
-            :name="tabMotion ? 'ca-tab' : 'ca-tab-still'"
-            role="tablist"
-            :aria-label="!threads.isSplit ? t('shell.tabs.open') : si === 0 ? t('shell.tabs.left') : t('shell.tabs.right')"
-            data-tab-drop="strip"
-            :data-pane-id="strip.pane.id"
-          >
-            <div
-              v-for="(tab, i) in strip.tabs"
-              :key="tab.id"
-              class="ca__tab"
-              :class="{
-                'is-active': strip.pane.threadId === tab.id && threads.activePaneId === strip.pane.id,
-                'is-shown': strip.pane.threadId === tab.id,
-                'is-dragged': isDragged(tab),
-              }"
-              role="tab"
-              tabindex="0"
-              :data-tab-id="tab.id"
-              :aria-selected="strip.pane.threadId === tab.id"
-              :title="tabTitle(tab, i)"
-              @click="onTabClick(tab.id)"
-              @pointerdown="onTabPress($event, tab)"
-              @keydown.enter.prevent="threads.show(tab.id)"
-              @auxclick="onTabAux($event, tab.id)"
-              @contextmenu.prevent="onTabContext($event, tab.id)"
-              @dblclick="tab.kind === 'file' && files.pin(tab.id)"
-            >
-              <template v-if="tab.kind === 'chat'">
-                <UiRipenessDot :status="tab.thread.archived ? 'archived' : tab.thread.status" :size="11" :unseen="hasUnreadResult(tab.thread) || (!tab.thread.archived && !tab.thread.seen && tab.thread.status === 'waiting')" />
-                <span class="ca__tab-title">{{ tab.title }}</span>
-                <FolderGit2 v-if="tab.thread.worktree" class="ca__tab-wt" :aria-label="tab.thread.branch ? t('shell.tabs.ownTermBranch', { term: wtTerm(tab.thread.projectPath), branch: tab.thread.branch }) : t('shell.tabs.ownTerm', { term: wtTerm(tab.thread.projectPath) })" />
-              </template>
-              <template v-else-if="tab.kind === 'diff'">
-                <FileDiff class="ca__tab-icon" :style="{ color: lookOf(tab).tint ?? undefined }" aria-hidden="true" />
-                <span class="ca__tab-title">{{ tab.title }}</span>
-                <span v-if="tab.staged" class="ca__tab-note">{{ t('shell.tabs.staged') }}</span>
-              </template>
-              <template v-else-if="tab.kind === 'merge'">
-                <GitMerge class="ca__tab-icon" aria-hidden="true" />
-                <span class="ca__tab-title">{{ tab.title }}</span>
-                <span class="ca__tab-note">{{ t('shell.tabs.merge') }}</span>
-              </template>
-              <template v-else-if="tab.kind === 'commit'">
-                <GitCommitHorizontal class="ca__tab-icon" aria-hidden="true" />
-                <span class="ca__tab-title">{{ tab.title }}</span>
-              </template>
-              <template v-else-if="tab.kind === 'decompiled'">
-                <FileCode class="ca__tab-icon" aria-hidden="true" />
-                <span class="ca__tab-title">{{ tab.title }}</span>
-                <span class="ca__tab-note">{{ t('shell.tabs.decompiled') }}</span>
-              </template>
-              <template v-else-if="tab.kind === 'terminal'">
-                <component :is="tab.term.run ? Play : isEnvPath(tab.term.cwd) ? Server : SquareTerminal" class="ca__tab-icon" :class="{ 'is-exited': tab.term.exited }" aria-hidden="true" />
-                <span class="ca__tab-title">{{ tab.title }}</span>
-                <span v-if="tab.term.shell" class="ca__tab-note">{{ tab.term.shell }}</span>
-              </template>
-              <template v-else-if="tab.kind === 'plugin' || tab.kind === 'panel'">
-                <PluginIcon :icon="tab.icon" class="ca__tab-icon" />
-                <span class="ca__tab-title">{{ tab.title }}</span>
-              </template>
-              <template v-else-if="tab.kind === 'browser'">
-                <span v-if="tab.browser.loading" class="ca__tab-spin" aria-hidden="true" />
-                <Globe v-else class="ca__tab-icon" aria-hidden="true" />
-                <span class="ca__tab-title">{{ tab.title }}</span>
-                <span v-if="tab.browser.threadId" class="ca__tab-note">{{ t('shell.tabs.agent') }}</span>
-              </template>
-              <template v-else>
-                <component :is="lookOf(tab).icon" class="ca__tab-icon" :style="{ color: lookOf(tab).tint ?? undefined }" aria-hidden="true" />
-                <span class="ca__tab-title" :class="{ 'is-preview': files.isPreview(tab.id) }">{{ tab.title }}</span>
-              </template>
-              <button
-                type="button"
-                class="ca__tab-x"
-                :class="{ 'is-dirty': files.showsUnsaved(tab.id) }"
-                :aria-label="files.showsUnsaved(tab.id) ? t('shell.tabs.closeUnsaved', { title: tab.title }) : t('shell.tabs.closeTab', { title: tab.title })"
-                @click.stop="threads.closeTab(tab.id)"
-              ><X /><span v-if="files.showsUnsaved(tab.id)" class="ca__tab-dot" aria-hidden="true" /></button>
-            </div>
-            <UiIconButton v-if="win.spec.kind !== 'chat'" key="ca-plus" class="ca__plus" size="sm" :label="t('shell.chat.new')" :shortcut="ws.keyLabel('new-chat')" @click="newChat(strip.pane.id)"><Plus /></UiIconButton>
-          </TransitionGroup>
-          <div v-if="si === strips.length - 1" class="ca__tools">
-            <UiIconButton size="sm" :label="t('shell.tabs.newBrowser')" :shortcut="ws.keyLabel('new-browser')" @click="browsers.openNew()"><Globe /></UiIconButton>
-            <UiIconButton
-              size="sm"
-              :label="threads.isSplit ? t('shell.tabs.closeSplit') : t('shell.tabs.splitRight')"
-              :shortcut="ws.keyLabel('split')"
-              :active="threads.isSplit"
-              @click="threads.isSplit ? threads.closePane('pane-b') : threads.split()"
-            >
-              <PanelRightClose v-if="threads.isSplit" />
-              <Columns2 v-else />
-            </UiIconButton>
-          </div>
-        </div>
-      </template>
-    </div>
-
-    <UiMenu ref="tabMenu" class="ca__ctx" :items="tabMenuItems" :width="230" :label="t('shell.tabs.actions')" />
-
-    <div ref="panesEl" class="ca__panes" :style="{ '--split': split }">
-      <template v-for="(pane, i) in threads.panes" :key="pane.id">
         <div
-          v-if="i > 0"
-          class="ca__divider"
-          role="separator"
-          aria-orientation="vertical"
-          :aria-label="t('shell.tabs.resizeChats')"
-          @pointerdown="onDown"
-          @pointermove="onMove"
-          @pointerup="onUp"
-          @dblclick="split = 0.5"
-        />
-        <GitMergePane
-          v-if="isMergeTab(pane.threadId)"
-          :key="pane.threadId"
-          :tab-id="pane.threadId"
-          :pane-id="pane.id"
-          :split="threads.isSplit"
-          :active="threads.activePaneId === pane.id"
-          :style="paneBasis(i)"
-          data-tab-drop="pane"
-          :data-pane-id="pane.id"
-          @mousedown="threads.focusPane(pane.id)"
-          @focusin="threads.focusPane(pane.id)"
-        />
-        <GitDiffPane
-          v-else-if="isDiffTab(pane.threadId)"
-          :tab-id="pane.threadId"
-          :pane-id="pane.id"
-          :split="threads.isSplit"
-          :active="threads.activePaneId === pane.id"
-          :style="paneBasis(i)"
-          data-tab-drop="pane"
-          :data-pane-id="pane.id"
-          @mousedown="threads.focusPane(pane.id)"
-          @focusin="threads.focusPane(pane.id)"
-        />
-        <GitCommitDiffPane
-          v-else-if="isCommitDiffTab(pane.threadId)"
-          :tab-id="pane.threadId"
-          :pane-id="pane.id"
-          :split="threads.isSplit"
-          :active="threads.activePaneId === pane.id"
-          :style="paneBasis(i)"
-          data-tab-drop="pane"
-          :data-pane-id="pane.id"
-          @mousedown="threads.focusPane(pane.id)"
-          @focusin="threads.focusPane(pane.id)"
-        />
-        <TerminalPane
-          v-else-if="isTerminalTab(pane.threadId)"
-          :tab-id="pane.threadId"
-          :pane-id="pane.id"
-          :split="threads.isSplit"
-          :active="threads.activePaneId === pane.id"
-          :style="paneBasis(i)"
-          data-tab-drop="pane"
-          :data-pane-id="pane.id"
-          @mousedown="threads.focusPane(pane.id)"
-          @focusin="threads.focusPane(pane.id)"
-        />
-        <BrowserPane
-          v-else-if="isBrowserTab(pane.threadId)"
-          :tab-id="pane.threadId"
-          :pane-id="pane.id"
-          :split="threads.isSplit"
-          :active="threads.activePaneId === pane.id"
-          :style="paneBasis(i)"
-          data-tab-drop="pane"
-          :data-pane-id="pane.id"
-          @mousedown="threads.focusPane(pane.id)"
-          @focusin="threads.focusPane(pane.id)"
-        />
-        <PanelTabPane
-          v-else-if="isPanelEditorTab(pane.threadId)"
-          :tab-id="pane.threadId"
-          :pane-id="pane.id"
-          :split="threads.isSplit"
-          :active="threads.activePaneId === pane.id"
-          :style="paneBasis(i)"
-          data-tab-drop="pane"
-          :data-pane-id="pane.id"
-          @mousedown="threads.focusPane(pane.id)"
-          @focusin="threads.focusPane(pane.id)"
-        />
-        <PluginTabPane
-          v-else-if="isPluginTab(pane.threadId)"
-          :tab-id="pane.threadId"
-          :pane-id="pane.id"
-          :split="threads.isSplit"
-          :active="threads.activePaneId === pane.id"
-          :style="paneBasis(i)"
-          data-tab-drop="pane"
-          :data-pane-id="pane.id"
-          @mousedown="threads.focusPane(pane.id)"
-          @focusin="threads.focusPane(pane.id)"
-        />
-        <FilesDecompiledPane
-          v-else-if="isDecompiledTab(pane.threadId)"
-          :tab-id="pane.threadId"
-          :pane-id="pane.id"
-          :split="threads.isSplit"
-          :active="threads.activePaneId === pane.id"
-          :style="paneBasis(i)"
-          data-tab-drop="pane"
-          :data-pane-id="pane.id"
-          @mousedown="threads.focusPane(pane.id)"
-          @focusin="threads.focusPane(pane.id)"
-        />
-        <FilesEditorPane
-          v-else-if="isFileTab(pane.threadId)"
-          :tab-id="pane.threadId"
-          :pane-id="pane.id"
-          :split="threads.isSplit"
-          :active="threads.activePaneId === pane.id"
-          :style="paneBasis(i)"
-          data-tab-drop="pane"
-          :data-pane-id="pane.id"
-          @mousedown="threads.focusPane(pane.id)"
-          @focusin="threads.focusPane(pane.id)"
-        />
-        <ChatPane
-          v-else
-          :pane="pane"
-          :split="threads.isSplit"
-          :active="threads.activePaneId === pane.id"
-          :style="paneBasis(i)"
-          data-tab-drop="pane"
-          :data-pane-id="pane.id"
-          @mousedown="threads.focusPane(pane.id)"
-          @focusin="threads.focusPane(pane.id)"
-        />
+          class="ca__island island"
+          :class="{ 'is-browser': isBrowserTab(strip.pane.threadId), 'is-active': threads.activePaneId === strip.pane.id }"
+          :style="paneBasis(si)"
+        >
+          <div class="ca__bar">
+            <!-- Focus mode: no strip, the pane names what it shows (a chat with its status); the rail of dots switches. -->
+            <div v-if="ws.focusMode" class="ca__title">
+              <template v-for="tab in strip.tabs.filter(x => x.id === strip.pane.threadId)" :key="tab.id">
+                <template v-if="tab.kind === 'chat'">
+                  <UiRipenessDot :status="tab.thread.status" :size="11" />
+                  <span class="ca__title-text" :title="tab.title">{{ tab.title }}</span>
+                  <span class="ca__title-status" :class="`is-${tab.thread.status}`">{{ t(`shell.status.${tab.thread.status}`) }}</span>
+                </template>
+                <span v-else class="ca__title-text" :title="tab.title">{{ tab.title }}</span>
+              </template>
+            </div>
+            <TransitionGroup
+              v-else
+              tag="div"
+              class="ca__strip"
+              :name="tabMotion ? 'ca-tab' : 'ca-tab-still'"
+              role="tablist"
+              :aria-label="!threads.isSplit ? t('shell.tabs.open') : si === 0 ? t('shell.tabs.left') : t('shell.tabs.right')"
+              data-tab-drop="strip"
+              :data-pane-id="strip.pane.id"
+            >
+              <div
+                v-for="(tab, i) in strip.tabs"
+                :key="tab.id"
+                class="ca__tab"
+                :class="{
+                  'is-active': strip.pane.threadId === tab.id && threads.activePaneId === strip.pane.id,
+                  'is-shown': strip.pane.threadId === tab.id,
+                  'is-dragged': isDragged(tab),
+                }"
+                role="tab"
+                tabindex="0"
+                :data-tab-id="tab.id"
+                :aria-selected="strip.pane.threadId === tab.id"
+                :title="tabTitle(tab, i)"
+                @click="onTabClick(tab.id)"
+                @pointerdown="onTabPress($event, tab)"
+                @keydown.enter.prevent="threads.show(tab.id)"
+                @auxclick="onTabAux($event, tab.id)"
+                @contextmenu.prevent="onTabContext($event, tab.id)"
+                @dblclick="tab.kind === 'file' && files.pin(tab.id)"
+              >
+                <template v-if="tab.kind === 'chat'">
+                  <UiRipenessDot :status="tab.thread.archived ? 'archived' : tab.thread.status" :size="11" :unseen="hasUnreadResult(tab.thread) || (!tab.thread.archived && !tab.thread.seen && tab.thread.status === 'waiting')" />
+                  <span class="ca__tab-title">{{ tab.title }}</span>
+                  <FolderGit2 v-if="tab.thread.worktree" class="ca__tab-wt" :aria-label="tab.thread.branch ? t('shell.tabs.ownTermBranch', { term: wtTerm(tab.thread.projectPath), branch: tab.thread.branch }) : t('shell.tabs.ownTerm', { term: wtTerm(tab.thread.projectPath) })" />
+                </template>
+                <template v-else-if="tab.kind === 'diff'">
+                  <FileDiff class="ca__tab-icon" :style="{ color: lookOf(tab).tint ?? undefined }" aria-hidden="true" />
+                  <span class="ca__tab-title">{{ tab.title }}</span>
+                  <span v-if="tab.staged" class="ca__tab-note">{{ t('shell.tabs.staged') }}</span>
+                </template>
+                <template v-else-if="tab.kind === 'merge'">
+                  <GitMerge class="ca__tab-icon" aria-hidden="true" />
+                  <span class="ca__tab-title">{{ tab.title }}</span>
+                  <span class="ca__tab-note">{{ t('shell.tabs.merge') }}</span>
+                </template>
+                <template v-else-if="tab.kind === 'commit'">
+                  <GitCommitHorizontal class="ca__tab-icon" aria-hidden="true" />
+                  <span class="ca__tab-title">{{ tab.title }}</span>
+                </template>
+                <template v-else-if="tab.kind === 'decompiled'">
+                  <FileCode class="ca__tab-icon" aria-hidden="true" />
+                  <span class="ca__tab-title">{{ tab.title }}</span>
+                  <span class="ca__tab-note">{{ t('shell.tabs.decompiled') }}</span>
+                </template>
+                <template v-else-if="tab.kind === 'terminal'">
+                  <component :is="tab.term.run ? Play : isEnvPath(tab.term.cwd) ? Server : SquareTerminal" class="ca__tab-icon" :class="{ 'is-exited': tab.term.exited }" aria-hidden="true" />
+                  <span class="ca__tab-title">{{ tab.title }}</span>
+                  <span v-if="tab.term.shell" class="ca__tab-note">{{ tab.term.shell }}</span>
+                </template>
+                <template v-else-if="tab.kind === 'plugin' || tab.kind === 'panel'">
+                  <PluginIcon :icon="tab.icon" class="ca__tab-icon" />
+                  <span class="ca__tab-title">{{ tab.title }}</span>
+                </template>
+                <template v-else-if="tab.kind === 'browser'">
+                  <span v-if="tab.browser.loading" class="ca__tab-spin" aria-hidden="true" />
+                  <Globe v-else class="ca__tab-icon" aria-hidden="true" />
+                  <span class="ca__tab-title">{{ tab.title }}</span>
+                  <span v-if="tab.browser.threadId" class="ca__tab-note">{{ t('shell.tabs.agent') }}</span>
+                </template>
+                <template v-else>
+                  <component :is="lookOf(tab).icon" class="ca__tab-icon" :style="{ color: lookOf(tab).tint ?? undefined }" aria-hidden="true" />
+                  <span class="ca__tab-title" :class="{ 'is-preview': files.isPreview(tab.id) }">{{ tab.title }}</span>
+                </template>
+                <button
+                  type="button"
+                  class="ca__tab-x"
+                  :class="{ 'is-dirty': files.showsUnsaved(tab.id) }"
+                  :aria-label="files.showsUnsaved(tab.id) ? t('shell.tabs.closeUnsaved', { title: tab.title }) : t('shell.tabs.closeTab', { title: tab.title })"
+                  @click.stop="threads.closeTab(tab.id)"
+                ><X /><span v-if="files.showsUnsaved(tab.id)" class="ca__tab-dot" aria-hidden="true" /></button>
+              </div>
+              <UiIconButton v-if="win.spec.kind !== 'chat'" key="ca-plus" class="ca__plus" size="sm" :label="t('shell.chat.new')" :shortcut="ws.keyLabel('new-chat')" @click="newChat(strip.pane.id)"><Plus /></UiIconButton>
+            </TransitionGroup>
+            <!-- What the pane's content offers here (a chat: find, the message list); filled by the pane through a Teleport. -->
+            <div :id="`ca-pane-tools-${strip.pane.id}`" class="ca__pane-tools" />
+            <!-- The area's own actions, at the right of the last pane's strip. -->
+            <div v-if="si === strips.length - 1" class="ca__tools">
+              <UiIconButton size="sm" :label="t('shell.tabs.newBrowser')" :shortcut="ws.keyLabel('new-browser')" @click="browsers.openNew()"><Globe /></UiIconButton>
+              <UiIconButton
+                size="sm"
+                :label="threads.isSplit ? t('shell.tabs.closeSplit') : t('shell.tabs.splitRight')"
+                :shortcut="ws.keyLabel('split')"
+                :active="threads.isSplit"
+                @click="threads.isSplit ? threads.closePane('pane-b') : threads.split()"
+              >
+                <PanelRightClose v-if="threads.isSplit" />
+                <Columns2 v-else />
+              </UiIconButton>
+              <UiIconButton v-if="ws.focusMode" size="sm" :label="t('shell.palette.leaveFocus')" :shortcut="ws.keyLabel('focus-mode')" @click="ws.leaveFocus()"><Minimize2 /></UiIconButton>
+            </div>
+          </div>
+          <GitMergePane
+            v-if="isMergeTab(strip.pane.threadId)"
+            :key="strip.pane.threadId"
+            :tab-id="strip.pane.threadId"
+            :pane-id="strip.pane.id"
+            :split="threads.isSplit"
+            :active="threads.activePaneId === strip.pane.id"
+            data-tab-drop="pane"
+            :data-pane-id="strip.pane.id"
+            @mousedown="threads.focusPane(strip.pane.id)"
+            @focusin="threads.focusPane(strip.pane.id)"
+          />
+          <GitDiffPane
+            v-else-if="isDiffTab(strip.pane.threadId)"
+            :tab-id="strip.pane.threadId"
+            :pane-id="strip.pane.id"
+            :split="threads.isSplit"
+            :active="threads.activePaneId === strip.pane.id"
+            data-tab-drop="pane"
+            :data-pane-id="strip.pane.id"
+            @mousedown="threads.focusPane(strip.pane.id)"
+            @focusin="threads.focusPane(strip.pane.id)"
+          />
+          <GitCommitDiffPane
+            v-else-if="isCommitDiffTab(strip.pane.threadId)"
+            :tab-id="strip.pane.threadId"
+            :pane-id="strip.pane.id"
+            :split="threads.isSplit"
+            :active="threads.activePaneId === strip.pane.id"
+            data-tab-drop="pane"
+            :data-pane-id="strip.pane.id"
+            @mousedown="threads.focusPane(strip.pane.id)"
+            @focusin="threads.focusPane(strip.pane.id)"
+          />
+          <TerminalPane
+            v-else-if="isTerminalTab(strip.pane.threadId)"
+            :tab-id="strip.pane.threadId"
+            :pane-id="strip.pane.id"
+            :split="threads.isSplit"
+            :active="threads.activePaneId === strip.pane.id"
+            data-tab-drop="pane"
+            :data-pane-id="strip.pane.id"
+            @mousedown="threads.focusPane(strip.pane.id)"
+            @focusin="threads.focusPane(strip.pane.id)"
+          />
+          <BrowserPane
+            v-else-if="isBrowserTab(strip.pane.threadId)"
+            :tab-id="strip.pane.threadId"
+            :pane-id="strip.pane.id"
+            :split="threads.isSplit"
+            :active="threads.activePaneId === strip.pane.id"
+            data-tab-drop="pane"
+            :data-pane-id="strip.pane.id"
+            @mousedown="threads.focusPane(strip.pane.id)"
+            @focusin="threads.focusPane(strip.pane.id)"
+          />
+          <PanelTabPane
+            v-else-if="isPanelEditorTab(strip.pane.threadId)"
+            :tab-id="strip.pane.threadId"
+            :pane-id="strip.pane.id"
+            :split="threads.isSplit"
+            :active="threads.activePaneId === strip.pane.id"
+            data-tab-drop="pane"
+            :data-pane-id="strip.pane.id"
+            @mousedown="threads.focusPane(strip.pane.id)"
+            @focusin="threads.focusPane(strip.pane.id)"
+          />
+          <PluginTabPane
+            v-else-if="isPluginTab(strip.pane.threadId)"
+            :tab-id="strip.pane.threadId"
+            :pane-id="strip.pane.id"
+            :split="threads.isSplit"
+            :active="threads.activePaneId === strip.pane.id"
+            data-tab-drop="pane"
+            :data-pane-id="strip.pane.id"
+            @mousedown="threads.focusPane(strip.pane.id)"
+            @focusin="threads.focusPane(strip.pane.id)"
+          />
+          <FilesDecompiledPane
+            v-else-if="isDecompiledTab(strip.pane.threadId)"
+            :tab-id="strip.pane.threadId"
+            :pane-id="strip.pane.id"
+            :split="threads.isSplit"
+            :active="threads.activePaneId === strip.pane.id"
+            data-tab-drop="pane"
+            :data-pane-id="strip.pane.id"
+            @mousedown="threads.focusPane(strip.pane.id)"
+            @focusin="threads.focusPane(strip.pane.id)"
+          />
+          <FilesEditorPane
+            v-else-if="isFileTab(strip.pane.threadId)"
+            :tab-id="strip.pane.threadId"
+            :pane-id="strip.pane.id"
+            :split="threads.isSplit"
+            :active="threads.activePaneId === strip.pane.id"
+            data-tab-drop="pane"
+            :data-pane-id="strip.pane.id"
+            @mousedown="threads.focusPane(strip.pane.id)"
+            @focusin="threads.focusPane(strip.pane.id)"
+          />
+          <ChatPane
+            v-else
+            :pane="strip.pane"
+            :split="threads.isSplit"
+            :active="threads.activePaneId === strip.pane.id"
+            data-tab-drop="pane"
+            :data-pane-id="strip.pane.id"
+            @mousedown="threads.focusPane(strip.pane.id)"
+            @focusin="threads.focusPane(strip.pane.id)"
+          />
+        </div>
       </template>
     </div>
   </section>
 </template>
 
 <style scoped>
-.ca { display: flex; flex-direction: column; min-width: 0; }
-.ca__tabs {
+/* The frame is transparent: the islands paint themselves, the ground shows in the gap between them. */
+.ca { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.ca__panes { flex: 1; min-height: 0; display: flex; }
+
+/* One pane: its tab strip over whatever it shows (chat, file, diff, browser, terminal). */
+.ca__island { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
+/*
+ * A browser's page is a native view laid over its placeholder's rectangle, square cornered and drawn over
+ * every HTML layer. Inset by the part of the corner the island's rounding cuts away, so the page never
+ * pokes out past the curve (nothing in the classic layout, whose corners are square).
+ */
+.ca__island.is-browser { padding: 0 calc(var(--island-radius) * 0.3) calc(var(--island-radius) * 0.3); }
+
+.ca__bar {
+  flex: none;
   display: flex;
   align-items: stretch;
   height: var(--tabbar-h);
-  border-bottom: 1px solid var(--line);
-  background: var(--bg-app);
-  flex: none;
+  padding: 0 var(--space-1) 0 6px;
 }
-/* A pane's tab strip: as wide as the pane under it (paneBasis), so the two line up at the divider. */
-.ca__group { flex: 1 1 0; min-width: 0; display: flex; align-items: stretch; }
+/* Classic: the strip sits on the app's ground above a hairline, edge to edge as before. */
+:root[data-layout='classic'] .ca__bar { background: var(--bg-app); box-shadow: inset 0 -1px 0 var(--line-soft); }
 .ca__strip {
   flex: 1;
   min-width: 0;
@@ -661,31 +681,35 @@ function lookOf(tab: { id: string, kind: string, file: string }) {
   gap: 2px;
   overflow-x: auto;
   scrollbar-width: none;
-  padding-left: var(--space-2);
 }
 .ca__strip::-webkit-scrollbar { display: none; }
-/* Tabs are flat pills: the active one is lifted onto the raised ground and ringed in mango. */
+/* Tabs are quiet pills: the one a pane shows sits on the panel step with a hairline inset. */
 .ca__tab {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   min-width: 0;
-  max-width: 220px;
+  max-width: 240px;
   height: 28px;
-  padding: 0 6px 0 var(--space-3);
+  padding: 0 6px 0 10px;
   border: 0;
   border-radius: var(--radius-md);
   font-size: var(--text-sm);
   color: var(--fg-subtle);
+  white-space: nowrap;
   cursor: pointer;
   flex: 0 1 auto;
-  transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+  transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 .ca__tab:hover { color: var(--fg-muted); background: var(--bg-hover); }
+/* A narrow strip (a split at the smallest window) scrolls rather than squeezing a tab to nothing; the shown one keeps its name longest. */
+.ca__tab { min-width: 72px; }
+.ca__tab.is-shown { min-width: min(120px, 100%); }
 /* Opening and closing: the width (and so the neighbours' place) follows max-width; reordering slides by transform. */
 .ca-tab-enter-active, .ca-tab-leave-active {
   overflow: hidden;
+  min-width: 0;
   transition:
     max-width var(--dur-med) var(--ease-out),
     padding var(--dur-med) var(--ease-out),
@@ -697,12 +721,12 @@ function lookOf(tab: { id: string, kind: string, file: string }) {
 .ca-tab-enter-from, .ca-tab-leave-to { max-width: 0; padding-left: 0; padding-right: 0; margin-right: -2px; opacity: 0; }
 .ca-tab-move { transition: transform var(--dur-med) var(--ease-out); }
 .ca__tab:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
-/* Shown in the other split pane: a quiet ring, no fill. */
-.ca__tab.is-shown { color: var(--fg-muted); box-shadow: inset 0 0 0 1px var(--line); }
-.ca__tab.is-active { color: var(--fg); background: var(--bg-canvas); box-shadow: inset 0 0 0 1px var(--line); }
+/* What the pane shows: lifted onto the panel step. In the pane without the keyboard it reads a shade quieter. */
+.ca__tab.is-shown { color: var(--fg-muted); background: var(--bg-panel); box-shadow: inset 0 0 0 1px var(--line-soft); }
+.ca__tab.is-active { color: var(--fg); }
 .ca__tab-icon { width: 14px; height: 14px; flex: none; stroke-width: 1.75; color: var(--fg-subtle); }
 .ca__tab-icon.is-exited { color: var(--fg-faint); }
-/* A terminal's tab while it is dragged: it stays put, faded, until it is dropped. */
+/* A tab while it is dragged: it stays put, faded, until it is dropped. */
 .ca__tab.is-dragged { opacity: 0.45; }
 .ca__tab-note { flex: none; font-size: var(--text-2xs); color: var(--fg-faint); }
 /* A browser tab while its page loads: a small ring in ripening mango where the globe was. */
@@ -718,42 +742,65 @@ function lookOf(tab: { id: string, kind: string, file: string }) {
 }
 @keyframes ca-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .ca__tab-spin { animation-duration: 2.4s; } }
+:root[data-motion='reduced'] .ca__tab-spin { animation-duration: 2.4s; }
 .ca__tab-wt { flex: none; width: 12px; height: 12px; stroke-width: 1.85; color: var(--fg-faint); }
 .ca__tab-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A file opened with a single click: the next one replaces it until it is edited or double-clicked. */
 .ca__tab-title.is-preview { font-style: italic; }
-/* The close button always takes its room (every tab keeps its width) but shows on hover and on the active tab. */
+/* The close button always takes its room (every tab keeps its width) but shows on hover and on the shown tab. */
 .ca__tab-x {
   display: grid;
   place-items: center;
   width: 18px;
   height: 18px;
   border-radius: var(--radius-xs);
-  color: var(--fg-subtle);
+  color: var(--fg-faint);
   opacity: 0;
   flex: none;
   transition: opacity var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
 }
 .ca__tab-x svg { width: 12px; height: 12px; }
-.ca__tab:hover .ca__tab-x, .ca__tab.is-active .ca__tab-x, .ca__tab-x:focus-visible, .ca__tab-x.is-dirty { opacity: 1; }
-.ca__tab-x:hover { background: var(--bg-active); color: var(--fg); }
+.ca__tab:hover .ca__tab-x, .ca__tab.is-shown .ca__tab-x, .ca__tab-x:focus-visible, .ca__tab-x.is-dirty { opacity: 1; }
+.ca__tab-x:hover { background: var(--bg-hover); color: var(--fg); }
 /* Unsaved edits: a dot in place of the close button, which comes back on hover. */
 .ca__tab-x.is-dirty svg, .ca__tab-x.is-dirty:hover .ca__tab-dot, .ca__tab-x.is-dirty:focus-visible .ca__tab-dot { display: none; }
 .ca__tab-x.is-dirty:hover svg, .ca__tab-x.is-dirty:focus-visible svg { display: block; }
 .ca__tab-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
-.ca__plus { align-self: center; margin-left: var(--space-1); }
-.ca__tools { display: flex; align-items: center; gap: 2px; padding: 0 var(--space-2); }
+.ca__plus { align-self: center; margin-left: 2px; }
+/* Focus mode: the pane's name in place of its strip. */
+.ca__title { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); padding-left: var(--space-2); }
+.ca__title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-md); font-weight: 600; color: var(--fg); }
+.ca__title-status { flex: none; font-size: var(--text-xs); font-weight: 500; color: var(--fg-subtle); }
+.ca__title-status.is-waiting { color: var(--ripe-waiting-fg); }
+.ca__title-status.is-error { color: var(--ripe-error-fg); }
+.ca__title-status.is-running { color: var(--ripe-running-fg); }
+.ca__tools, .ca__pane-tools { flex: none; display: flex; align-items: center; gap: 2px; padding-left: var(--space-2); }
+.ca__pane-tools:empty { display: none; }
 
-.ca__panes { flex: 1; min-height: 0; display: flex; }
+/*
+ * The splitter lives in the gap between two islands: the ground shows through it, and a hairline in the
+ * accent appears down its middle on hover and while it is held. Its grip reaches a little into both islands.
+ */
 .ca__divider {
   flex: none;
-  width: 1px;
-  background: var(--line-soft);
   position: relative;
+  z-index: 1;
+  width: var(--island-gap);
   cursor: col-resize;
+  touch-action: none;
 }
 .ca__divider::before { content: ''; position: absolute; inset: 0 -3px; }
-.ca__divider:hover { background: var(--accent-line); }
-/* The divider carries on through the tab bar, as one line from the top of the strips to the bottom of the panes. */
-.ca__divider--bar { margin-bottom: -1px; z-index: 1; }
+.ca__divider::after {
+  content: '';
+  position: absolute;
+  top: var(--island-radius);
+  bottom: var(--island-radius);
+  left: 50%;
+  width: 2px;
+  translate: -50% 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+.ca__divider:hover::after, .ca__divider.is-dragging::after { background: var(--accent-line); }
 </style>

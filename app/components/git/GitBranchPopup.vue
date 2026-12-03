@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {
   ArrowDown, ArrowDownToLine, ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CloudDownload, CloudUpload,
-  Folder, FolderGit2, GitBranch,
+  Ellipsis, Folder, FolderGit2,
   GitBranchPlus, GitMerge, ListCheck, LogIn, MessageSquare, MessageSquarePlus, Pencil, Search, Trash2, Waypoints,
 } from 'lucide-vue-next'
 import type { Component } from 'vue'
@@ -167,6 +167,12 @@ const actions = computed<Action[]>(() => {
   // Unity VCS checkins go straight to the server: nothing to push or fetch.
   return all.filter(a => (hasRemotes || (a.id !== 'push' && a.id !== 'fetch')) && matches(a.label))
 })
+/** The three actions most reached for, as tiles across the top; the rest stay rows under them. */
+const tileIds = computed(() => (terms.value.remotes ? ['pull', 'fetch', 'new'] : ['pull', 'commit', 'new']))
+const tiles = computed(() => tileIds.value.map(id => actions.value.find(a => a.id === id)).filter((a): a is Action => !!a))
+const rowActions = computed(() => actions.value.filter(a => !tileIds.value.includes(a.id)))
+/** The upstream beside a branch only when it is named otherwise: `origin/<same name>` says nothing the flyout doesn't. */
+const otherUpstream = (b: GitLocalBranch) => (b.upstream && b.upstream.slice(b.upstream.indexOf('/') + 1) !== b.name ? b.upstream : null)
 
 /* ---------- branch tree ---------- */
 
@@ -244,7 +250,7 @@ const nodes = computed<TreeNode[]>(() => {
 /* ---------- keyboard focus: one list across actions and the tree ---------- */
 
 const active = ref<string | null>(null)
-const nav = computed(() => [...actions.value.map(a => `a:${a.id}`), ...nodes.value.map(n => n.key)])
+const nav = computed(() => [...tiles.value, ...rowActions.value].map(a => `a:${a.id}`).concat(nodes.value.map(n => n.key)))
 watch(nav, (keys) => { if (!active.value || !keys.includes(active.value)) active.value = keys[0] ?? null })
 watch(q, () => { active.value = nav.value[0] ?? null; closeSub() })
 watch(active, async (key) => {
@@ -646,7 +652,13 @@ function onKey(e: KeyboardEvent) {
   if (e.key === 'ArrowDown') { e.preventDefault(); closeSub(); active.value = keys[Math.min(keys.length - 1, at + 1)] ?? active.value }
   else if (e.key === 'ArrowUp') { e.preventDefault(); closeSub(); active.value = keys[Math.max(0, at - 1)] ?? active.value }
   else if (e.key === 'Enter' && active.value) { e.preventDefault(); activate(active.value) }
-  else if (e.key === 'ArrowRight' && node && !query.value.length) {
+  else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !query.value.length && tiles.value.some(a => `a:${a.id}` === active.value)) {
+    // The tiles sit side by side: left and right move along them.
+    e.preventDefault()
+    const row = tiles.value.map(a => `a:${a.id}`)
+    const i = row.indexOf(active.value!) + (e.key === 'ArrowRight' ? 1 : -1)
+    if (row[i]) active.value = row[i]
+  } else if (e.key === 'ArrowRight' && node && !query.value.length) {
     e.preventDefault()
     if (node.kind === 'branch') void openSub(node.key, true)
     else if (node.kind !== 'tree' && !node.open) toggleFold(node.key)
@@ -677,14 +689,14 @@ defineExpose({ show, close })
         <div
           v-if="open"
           ref="pop"
-          class="bp"
+          class="bp pop"
           role="dialog"
           :aria-label="t('git.branches.title')"
           :style="{ left: `${pos.left}px`, top: `${pos.top}px`, maxHeight: `${pos.maxHeight}px`, width: `min(${WIDTH}px, calc(100vw - 16px))` }"
           @keydown="onKey"
         >
           <template v-if="view === 'list'">
-            <div class="bp__search">
+            <div class="pop-search">
               <Search aria-hidden="true" />
               <input
                 ref="search"
@@ -696,14 +708,16 @@ defineExpose({ show, close })
                 autocomplete="off"
               >
               <span v-if="loading" class="bp__spin" aria-hidden="true" />
+              <span class="kbd-chip" aria-hidden="true">Esc</span>
             </div>
 
             <div class="bp__scroll" role="listbox" :aria-label="t('git.branches.list')" @scroll="closeSub()">
-              <template v-for="a in actions" :key="a.id">
-                <div v-if="a.divider" class="bp__sep" role="separator" />
+              <div v-if="tiles.length" class="bp__tiles" :style="{ '--tiles': tiles.length }">
                 <button
+                  v-for="a in tiles"
+                  :key="a.id"
                   type="button"
-                  class="bp__item"
+                  class="bp__tile"
                   :class="{ 'is-active': active === `a:${a.id}` }"
                   role="option"
                   :aria-selected="active === `a:${a.id}`"
@@ -713,30 +727,46 @@ defineExpose({ show, close })
                   @mousemove="active = `a:${a.id}`"
                   @click="a.run()"
                 >
-                  <span class="bp__icon"><span v-if="busy === a.id" class="bp__spin" /><component :is="a.icon" v-else /></span>
-                  <span class="bp__label">{{ a.label }}</span>
-                  <span v-if="a.count" class="bp__n tabular">{{ a.count }}</span>
+                  <span v-if="busy === a.id" class="bp__spin" /><component :is="a.icon" v-else aria-hidden="true" />
+                  <span class="bp__tile-label">{{ a.label }}</span>
+                  <span v-if="a.count" class="bp__tile-n tabular">{{ a.count }}</span>
                 </button>
-              </template>
+              </div>
+              <button
+                v-for="a in rowActions"
+                :key="a.id"
+                type="button"
+                class="pop-row"
+                :class="{ 'is-active': active === `a:${a.id}` && !a.disabled }"
+                role="option"
+                :aria-selected="active === `a:${a.id}`"
+                :data-key="`a:${a.id}`"
+                :disabled="a.disabled"
+                :title="a.title"
+                @mousemove="active = `a:${a.id}`"
+                @click="a.run()"
+              >
+                <span class="pop-ic"><span v-if="busy === a.id" class="bp__spin" /><component :is="a.icon" v-else /></span>
+                <span class="pop-label">{{ a.label }}</span>
+                <span v-if="a.count" class="pop-aside tabular">{{ a.count }}</span>
+              </button>
 
-              <div v-if="actions.length && nodes.length" class="bp__sep" role="separator" />
+              <div v-if="actions.length && nodes.length" class="pop-sep" role="separator" />
 
               <template v-for="n in nodes" :key="n.key">
-                <div v-if="n.kind === 'section' || n.kind === 'folder'" class="bp__fold-row" :class="{ 'is-active': active === n.key }">
+                <div v-if="n.kind === 'section'" class="bp__fold-row" :class="{ 'is-active': active === n.key }">
                   <button
                     type="button"
-                    class="bp__item bp__item--fold"
-                    :class="{ 'is-active': active === n.key, 'bp__item--section': n.kind === 'section' }"
-                    :style="n.kind === 'folder' ? { '--depth': n.depth } : undefined"
+                    class="pop-head pop-head--fold"
+                    :class="{ 'is-active': active === n.key }"
                     :aria-expanded="n.open"
                     :data-key="n.key"
                     @mousemove="active = n.key"
                     @click="closeSub(); toggleFold(n.key)"
                   >
-                    <component :is="n.open ? ChevronDown : ChevronRight" class="bp__caret" />
-                    <Folder v-if="n.kind === 'folder'" class="bp__folder" />
-                    <span class="bp__label" :class="{ 'bp__label--mono': n.kind === 'folder' }">{{ n.name }}</span>
-                    <span v-if="n.kind === 'section'" class="bp__count tabular">{{ n.count }}</span>
+                    <component :is="n.open ? ChevronDown : ChevronRight" aria-hidden="true" />
+                    <span class="bp__head-name">{{ n.name }}</span>
+                    <span class="pop-count tabular">{{ n.count }}</span>
                   </button>
                   <UiIconButton
                     v-if="n.key === 'local' && terms.clearBranches && clearable.length"
@@ -751,10 +781,25 @@ defineExpose({ show, close })
                   </UiIconButton>
                 </div>
                 <button
+                  v-else-if="n.kind === 'folder'"
+                  type="button"
+                  class="pop-row bp__node"
+                  :class="{ 'is-active': active === n.key }"
+                  :style="{ '--depth': n.depth }"
+                  :aria-expanded="n.open"
+                  :data-key="n.key"
+                  @mousemove="active = n.key"
+                  @click="closeSub(); toggleFold(n.key)"
+                >
+                  <span class="bp__slot"><component :is="n.open ? ChevronDown : ChevronRight" class="bp__caret" aria-hidden="true" /></span>
+                  <span class="pop-ic"><Folder /></span>
+                  <span class="pop-label bp__mono">{{ n.name }}</span>
+                </button>
+                <button
                   v-else-if="n.kind === 'tree'"
                   type="button"
-                  class="bp__item bp__item--branch bp__item--tree"
-                  :class="{ 'is-active': active === n.key, 'is-current': n.here, 'is-gone': n.w.prunable }"
+                  class="pop-row bp__node bp__tree"
+                  :class="{ 'is-active': active === n.key, 'is-checked': n.here, 'is-gone': n.w.prunable }"
                   :style="{ '--depth': 1 }"
                   role="option"
                   :aria-selected="active === n.key"
@@ -765,20 +810,21 @@ defineExpose({ show, close })
                   @mousemove="active = n.key"
                   @click="closeSub(); n.here || goToTree(n.w)"
                 >
-                  <Check v-if="n.here" class="bp__branch-icon bp__branch-icon--current" />
-                  <FolderGit2 v-else class="bp__branch-icon bp__branch-icon--tree" />
-                  <span class="bp__label" :class="{ 'bp__label--mono': !n.w.isCurrent }">{{ treeName(n.w) }}</span>
-                  <span v-if="n.chats" class="bp__track tabular" :title="t('git.branches.treeChats', n.chats)"><MessageSquare />{{ n.chats }}</span>
-                  <span v-if="n.w.prunable" class="bp__tree-note">{{ t('git.branches.treeGone') }}</span>
-                  <span v-else class="bp__upstream">{{ n.w.branch ?? (n.w.head ? t('chat.worktrees.detachedAt', { head: n.w.head }) : t('chat.worktrees.detached')) }}</span>
+                  <span class="pop-ic bp__slot"><FolderGit2 /></span>
+                  <span class="pop-label" :class="{ bp__mono: !n.w.isCurrent }">{{ treeName(n.w) }}</span>
+                  <span v-if="n.chats" class="bp__track tabular" :title="t('git.branches.treeChats', n.chats)"><span><MessageSquare aria-hidden="true" />{{ n.chats }}</span></span>
+                  <span v-if="n.w.prunable" class="bp__badge">{{ t('git.branches.treeGone') }}</span>
+                  <span v-else class="pop-aside bp__mono">{{ n.w.branch ?? (n.w.head ? t('chat.worktrees.detachedAt', { head: n.w.head }) : t('chat.worktrees.detached')) }}</span>
+                  <!-- The one in view: its check at the row's end, like every menu's chosen row. -->
+                  <Check v-if="n.here" class="bp__check" aria-hidden="true" />
                 </button>
                 <button
                   v-else
                   type="button"
-                  class="bp__item bp__item--branch"
+                  class="pop-row bp__node bp__branch"
                   :class="{
                     'is-active': active === n.key || sub?.key === n.key,
-                    'is-current': n.row.kind === 'local' && n.row.b.isCurrent,
+                    'is-checked': n.row.kind === 'local' && n.row.b.isCurrent,
                   }"
                   :style="{ '--depth': n.depth }"
                   role="option"
@@ -791,19 +837,18 @@ defineExpose({ show, close })
                   @click="onRowClick(n.key)"
                   @dblclick="primary(n.row)"
                 >
-                  <Check v-if="n.row.kind === 'local' && n.row.b.isCurrent" class="bp__branch-icon bp__branch-icon--current" />
-                  <FolderGit2 v-else-if="treeOf(n.row)" class="bp__branch-icon bp__branch-icon--tree" />
-                  <GitBranch v-else class="bp__branch-icon" />
-                  <span class="bp__label bp__label--mono">{{ n.label }}</span>
-                  <span v-if="treeOf(n.row)" class="bp__tree-note">{{ treeTag(treeOf(n.row)!) }}</span>
+                  <span class="pop-label bp__mono">{{ n.label }}</span>
                   <template v-if="n.row.kind === 'local'">
                     <span v-if="n.row.b.ahead || n.row.b.behind" class="bp__track tabular">
-                      <template v-if="n.row.b.ahead"><ArrowUp />{{ n.row.b.ahead }}</template>
-                      <template v-if="n.row.b.behind"><ArrowDown />{{ n.row.b.behind }}</template>
+                      <span v-if="n.row.b.ahead"><ArrowUp aria-hidden="true" />{{ n.row.b.ahead }}</span>
+                      <span v-if="n.row.b.behind"><ArrowDown aria-hidden="true" />{{ n.row.b.behind }}</span>
                     </span>
-                    <span v-if="n.row.b.upstream" class="bp__upstream">{{ n.row.b.upstream }}</span>
+                    <span v-if="otherUpstream(n.row.b)" class="pop-aside bp__mono">{{ otherUpstream(n.row.b) }}</span>
                   </template>
-                  <ChevronRight class="bp__more" />
+                  <span v-if="treeOf(n.row)" class="bp__badge bp__badge--ink"><FolderGit2 aria-hidden="true" />{{ treeTag(treeOf(n.row)!) }}</span>
+                  <!-- The branch checked out here: its check at the row's end, like every menu's chosen row. -->
+                  <Check v-if="n.row.kind === 'local' && n.row.b.isCurrent" class="bp__check" :aria-label="t('git.branches.currentTag')" />
+                  <Ellipsis class="bp__more" aria-hidden="true" />
                 </button>
               </template>
 
@@ -928,7 +973,7 @@ defineExpose({ show, close })
         <div
           v-if="open && sub && subRow"
           ref="subEl"
-          class="bp-sub"
+          class="bp-sub pop"
           role="menu"
           :aria-label="t('git.branches.actionsFor', { branch: subRow.b.name })"
           :style="{ left: `${sub.left}px`, top: `${sub.top}px`, width: `${SUB_WIDTH}px` }"
@@ -948,51 +993,52 @@ defineExpose({ show, close })
             </div>
             <p v-if="subRow.b.subject" class="bp-sub__subject">{{ subRow.b.subject }}</p>
           </div>
-          <div class="bp__sep" role="separator" />
+          <div class="pop-sep" role="separator" />
           <template v-if="subTree">
-            <button type="button" role="menuitem" class="bp__item" :disabled="!!busy" @click="goToTree(subTree)">
-              <span class="bp__icon"><FolderGit2 /></span>
-              <span class="bp__label">{{ t('git.branches.goToTree', { term: wts.term.value }) }}</span>
+            <button type="button" role="menuitem" class="pop-row" :disabled="!!busy" @click="goToTree(subTree)">
+              <span class="pop-ic"><FolderGit2 /></span>
+              <span class="pop-label">{{ t('git.branches.goToTree', { term: wts.term.value }) }}</span>
             </button>
-            <button type="button" role="menuitem" class="bp__item" :disabled="!!busy" @click="goToTree(subTree, true)">
-              <span class="bp__icon"><MessageSquarePlus /></span>
-              <span class="bp__label">{{ t('git.branches.newChatThere') }}</span>
+            <button type="button" role="menuitem" class="pop-row" :disabled="!!busy" @click="goToTree(subTree, true)">
+              <span class="pop-ic"><MessageSquarePlus /></span>
+              <span class="pop-label">{{ t('git.branches.newChatThere') }}</span>
             </button>
           </template>
-          <button v-if="!(subRow.kind === 'local' && subRow.b.isCurrent) && !goesToTree(subRow)" type="button" role="menuitem" class="bp__item" :disabled="!!busy" @click="checkout(subRow)">
-            <span class="bp__icon"><span v-if="busy === 'checkout'" class="bp__spin" /><LogIn v-else /></span>
-            <span class="bp__label">{{ t('git.branches.checkout') }}</span>
+          <button v-if="!(subRow.kind === 'local' && subRow.b.isCurrent) && !goesToTree(subRow)" type="button" role="menuitem" class="pop-row" :disabled="!!busy" @click="checkout(subRow)">
+            <span class="pop-ic"><span v-if="busy === 'checkout'" class="bp__spin" /><LogIn v-else /></span>
+            <span class="pop-label">{{ t('git.branches.checkout') }}</span>
           </button>
-          <button type="button" role="menuitem" class="bp__item" :disabled="!!busy" @click="startName('new', subRow)">
-            <span class="bp__icon"><GitBranchPlus /></span>
-            <span class="bp__label">{{ t('git.branches.newFromHere') }}</span>
+          <button type="button" role="menuitem" class="pop-row" :disabled="!!busy" @click="startName('new', subRow)">
+            <span class="pop-ic"><GitBranchPlus /></span>
+            <span class="pop-label">{{ t('git.branches.newFromHere') }}</span>
           </button>
           <template v-if="!(subRow.kind === 'local' && subRow.b.isCurrent) && current">
-            <button v-if="terms.merge" type="button" role="menuitem" class="bp__item" :disabled="!!busy" @click="merge(subRow)">
-              <span class="bp__icon"><GitMerge /></span>
-              <i18n-t :keypath="terms.mergePreview ? 'git.branches.mergeIntoAsk' : 'git.branches.mergeInto'" tag="span" class="bp__label" scope="global"><template #branch><span class="bp__mono">{{ current }}</span></template></i18n-t>
+            <button v-if="terms.merge" type="button" role="menuitem" class="pop-row" :disabled="!!busy" @click="merge(subRow)">
+              <span class="pop-ic"><GitMerge /></span>
+              <i18n-t :keypath="terms.mergePreview ? 'git.branches.mergeIntoAsk' : 'git.branches.mergeInto'" tag="span" class="pop-label" scope="global"><template #branch><span class="bp__mono">{{ current }}</span></template></i18n-t>
             </button>
-            <button v-if="terms.rebase" type="button" role="menuitem" class="bp__item" :disabled="!!busy" @click="rebase(subRow)">
-              <span class="bp__icon"><Waypoints /></span>
-              <i18n-t keypath="git.branches.rebaseOnto" tag="span" class="bp__label" scope="global"><template #branch><span class="bp__mono">{{ current }}</span></template></i18n-t>
+            <button v-if="terms.rebase" type="button" role="menuitem" class="pop-row" :disabled="!!busy" @click="rebase(subRow)">
+              <span class="pop-ic"><Waypoints /></span>
+              <i18n-t keypath="git.branches.rebaseOnto" tag="span" class="pop-label" scope="global"><template #branch><span class="bp__mono">{{ current }}</span></template></i18n-t>
             </button>
           </template>
           <template v-if="subRow.kind === 'local'">
-            <div class="bp__sep" role="separator" />
-            <button v-if="terms.rename" type="button" role="menuitem" class="bp__item" :disabled="!!busy" @click="startName('rename', subRow)">
-              <span class="bp__icon"><Pencil /></span>
-              <span class="bp__label">{{ t('git.branches.renameItem') }}</span>
+            <div class="pop-sep" role="separator" />
+            <button v-if="terms.rename" type="button" role="menuitem" class="pop-row" :disabled="!!busy" @click="startName('rename', subRow)">
+              <span class="pop-ic"><Pencil /></span>
+              <span class="pop-label">{{ t('git.branches.renameItem') }}</span>
             </button>
             <button
               type="button"
               role="menuitem"
-              class="bp__item is-danger"
+              class="pop-row"
+              :class="{ 'is-danger': !subRow.b.isCurrent }"
               :disabled="!!busy || subRow.b.isCurrent"
               :title="subRow.b.isCurrent ? t('git.branches.switchFirst') : undefined"
               @click="startDelete(subRow)"
             >
-              <span class="bp__icon"><Trash2 /></span>
-              <span class="bp__label">{{ t('git.branches.deleteItem') }}</span>
+              <span class="pop-ic"><Trash2 /></span>
+              <span class="pop-label">{{ t('git.branches.deleteItem') }}</span>
             </button>
           </template>
         </div>
@@ -1005,117 +1051,113 @@ defineExpose({ show, close })
 .bp-anchor { display: inline-flex; min-width: 0; }
 </style>
 
-<!-- The popup and its flyout are teleported to <body>, outside this component's scoped subtree. -->
+<!-- The popup and its flyout are teleported to <body>, outside this component's scoped subtree.
+     Their surface and rows are the shared floating-layer classes (.pop*, base.css); this adds the tiles, the tree and the forms. -->
 <style>
 .bp, .bp-sub {
   position: fixed;
   z-index: 80;
   display: flex;
   flex-direction: column;
-  background: var(--bg-raised);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-pop);
-  font-size: var(--text-sm);
 }
 .bp { overflow: hidden; }
-.bp-sub { z-index: 81; max-height: calc(100vh - 16px); overflow-y: auto; padding: var(--space-1); border-radius: var(--radius-md); }
-.bp-enter-active, .bp-leave-active { transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); transform-origin: top left; }
-.bp-enter-from, .bp-leave-to { opacity: 0; transform: scale(0.98) translateY(-2px); }
-.bp-sub-enter-active, .bp-sub-leave-active { transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
-.bp-sub-enter-from, .bp-sub-leave-to { opacity: 0; transform: translateX(-3px); }
+.bp-sub { z-index: 81; max-height: calc(100vh - 16px); overflow-y: auto; }
+/* They grow in through .pop's own animation; leaving fades. */
+.bp-leave-active, .bp-sub-leave-active { transition: opacity var(--dur-fast) var(--ease-out); }
+.bp-leave-to, .bp-sub-leave-to { opacity: 0; }
 
-.bp__search {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 38px;
-  margin: var(--space-2) var(--space-2) 0;
-  padding: 0 var(--space-2);
-  background: var(--bg-inset);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+.bp .pop-search { flex: none; }
+.bp__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 calc(var(--space-1) * -1);
+  padding: 0 var(--space-1);
+  overscroll-behavior: contain;
 }
-.bp__search:focus-within { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
-.bp__search svg { width: 15px; height: 15px; color: var(--fg-subtle); flex: none; }
-.bp__search input { flex: 1; min-width: 0; border: 0; background: transparent; font-size: var(--text-sm); color: var(--fg); }
-.bp__search input::placeholder { color: var(--fg-faint); }
-.bp__search input:focus-visible { outline: none; }
+.bp__mono { font-family: var(--font-mono); font-size: var(--text-xs); }
 
-.bp__scroll { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-1); }
-.bp__sep { flex: none; height: 1px; margin: var(--space-1) var(--space-2); background: var(--line-soft); }
-
-.bp__item {
-  --depth: 0;
+/* The actions most reached for: a row of tiles, icon over label, a count in the corner. */
+.bp__tiles { display: grid; grid-template-columns: repeat(var(--tiles), minmax(0, 1fr)); gap: var(--space-1); margin-bottom: var(--space-1); }
+.bp__tile {
+  position: relative;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  min-height: 30px;
-  padding: 4px var(--space-2) 4px calc(var(--space-2) + var(--depth) * 16px);
-  border-radius: var(--radius-sm);
-  text-align: left;
-  color: var(--fg);
-}
-.bp__item.is-active:not(:disabled) { background: var(--bg-active); }
-.bp-sub .bp__item:hover:not(:disabled), .bp-sub .bp__item:focus-visible { background: var(--bg-hover); outline: none; }
-.bp__item:disabled { color: var(--fg-faint); }
-.bp__item:disabled svg { color: var(--fg-faint); }
-.bp__item.is-danger:not(:disabled), .bp__item.is-danger:not(:disabled) svg { color: var(--ripe-error-fg); }
-
-.bp__icon { width: 16px; display: grid; place-items: center; flex: none; color: var(--fg-subtle); }
-.bp__icon svg { width: 15px; height: 15px; stroke-width: 1.75; }
-.bp__label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bp__label--mono, .bp__mono { font-family: var(--font-mono); font-size: var(--text-xs); }
-.bp__n { flex: none; padding: 0 5px; border-radius: var(--radius-pill); background: var(--bg-active); font-size: var(--text-2xs); color: var(--fg); }
-
-.bp__fold-row { position: relative; display: flex; align-items: center; }
-.bp__fold-row .bp__row-btn { position: absolute; right: 4px; opacity: 0; }
-.bp__fold-row:hover .bp__row-btn, .bp__fold-row.is-active .bp__row-btn, .bp__row-btn:focus-visible { opacity: 1; }
-.bp__fold-row:has(.bp__row-btn) .bp__item--fold { padding-right: 32px; }
-.bp__fold-row .bp__row-btn:hover:not(:disabled) { color: var(--ripe-error-fg); }
-.bp__item--fold { min-height: 28px; color: var(--fg-muted); }
-.bp__item--section { font-weight: 560; }
-.bp__caret { width: 13px; height: 13px; flex: none; stroke-width: 2; color: var(--fg-faint); }
-.bp__folder { width: 14px; height: 14px; flex: none; stroke-width: 1.75; color: var(--fg-subtle); }
-.bp__count { flex: none; font-size: var(--text-2xs); color: var(--fg-faint); }
-
-/* Branch rows line their icon up with the folder icons beside them (caret 13px + gap 8px). */
-.bp__item--branch { padding-left: calc(var(--space-2) + 21px + var(--depth) * 16px); color: var(--fg-muted); }
-.bp__item--branch.is-active, .bp__item--branch.is-current { color: var(--fg); }
-.bp__item--branch.is-current .bp__label { font-weight: 600; }
-.bp__branch-icon { width: 14px; height: 14px; flex: none; stroke-width: 1.75; color: var(--fg-faint); }
-.bp__branch-icon--current { color: var(--accent-ink); stroke-width: 2.25; }
-.bp__branch-icon--tree { color: var(--fg-subtle); }
-/* What a branch's worktree is, or that a worktree's folder is gone: a quiet qualifier, not machine text. */
-.bp__tree-note { flex: none; font-size: var(--text-2xs); color: var(--fg-subtle); white-space: nowrap; }
-.bp__item--tree.is-current .bp__label { font-weight: 600; }
-.bp__item--tree.is-gone .bp__label { color: var(--fg-faint); text-decoration: line-through; text-decoration-color: var(--fg-faint); }
-.bp__track { flex: none; display: inline-flex; align-items: center; gap: 1px; font-size: var(--text-2xs); color: var(--fg-subtle); }
-.bp__track svg { width: 11px; height: 11px; }
-.bp__upstream {
-  flex: 0 1 auto;
-  max-width: 45%;
+  justify-content: center;
+  gap: var(--space-1);
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  color: var(--fg-faint);
+  height: 52px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
-.bp__more { width: 13px; height: 13px; flex: none; stroke-width: 2; color: var(--fg-faint); }
-.bp__item--branch.is-active .bp__more { color: var(--fg-subtle); }
+:root[data-theme='light'] .bp__tile { background: var(--bg-inset); }
+.bp__tile svg { width: 14px; height: 14px; stroke-width: 1.75; flex: none; }
+.bp__tile.is-active:not(:disabled) { background: var(--bg-active); color: var(--fg); }
+.bp__tile:disabled { color: var(--fg-faint); }
+.bp__tile-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bp__tile-n { position: absolute; top: 6px; right: 8px; font-size: var(--text-2xs); color: var(--fg-faint); }
+.bp__tile.is-active .bp__tile-n { color: var(--fg-subtle); }
 
-.bp__empty { margin: 0; padding: var(--space-4) var(--space-3); font-size: var(--text-xs); color: var(--fg-subtle); }
+/* Section headers fold; Local's carries the clear button on hover. */
+.bp__fold-row { position: relative; display: flex; align-items: center; }
+.bp__fold-row .bp__row-btn { position: absolute; right: 3px; opacity: 0; }
+.bp__fold-row:hover .bp__row-btn, .bp__fold-row.is-active .bp__row-btn, .bp__row-btn:focus-visible { opacity: 1; }
+.bp__fold-row:has(.bp__row-btn) .pop-head--fold { padding-right: 32px; }
+.bp__fold-row .bp__row-btn:hover:not(:disabled) { color: var(--ripe-error-fg); }
+.bp__head-name { overflow: hidden; text-overflow: ellipsis; }
 
+/* Tree rows: a 16px slot (check, caret or worktree icon), indented a slot and a gap per level, so a folder's branches line up under its icon and name. */
+.bp__node { --depth: 1; padding-left: calc(var(--space-2) + (var(--depth) - 1) * 25px); }
+.bp__slot { width: 16px; display: grid; place-items: center; flex: none; }
+.bp__check { width: 14px; height: 14px; stroke-width: 2; flex: none; color: var(--accent-ink); }
+.bp__caret { width: 12px; height: 12px; stroke-width: 2; color: var(--fg-faint); }
+.bp__node:hover:not(.is-active):not(:disabled) { color: var(--fg); }
+.bp__tree.is-gone .pop-label { color: var(--fg-faint); text-decoration: line-through; text-decoration-color: var(--fg-faint); }
+
+.bp__track { flex: none; display: inline-flex; gap: 6px; font-size: var(--text-2xs); color: var(--fg-faint); }
+.bp__track > span { display: inline-flex; align-items: center; gap: 1px; }
+.bp__track svg { width: 11px; height: 11px; stroke-width: 2; }
+.pop-row.is-active .bp__track { color: var(--fg-subtle); }
+
+/* Quiet badges: "current", a folder that is gone; a worktree's in accent ink. */
+.bp__badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--fg-subtle);
+}
+.bp__badge--ink { color: var(--accent-ink); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.bp__badge svg { width: 11px; height: 11px; stroke-width: 2; }
+
+/* The branch's own menu: shown on the row under the pointer or the keys. */
+.bp__more { width: 14px; height: 14px; flex: none; stroke-width: 2; color: var(--fg-subtle); opacity: 0; }
+.bp__branch.is-active .bp__more { opacity: 1; }
+
+.bp__empty { margin: 0; padding: var(--space-3) var(--space-2); font-size: var(--text-xs); color: var(--fg-subtle); }
+
+/* The flyout's rows answer to the pointer and to focus (its keys move focus, not a highlight). */
+.bp-sub .pop-row:hover:not(:disabled), .bp-sub .pop-row:focus-visible { background: var(--bg-active); color: var(--fg); outline: none; }
+.bp-sub .pop-row.is-danger:hover:not(:disabled), .bp-sub .pop-row.is-danger:focus-visible { background: color-mix(in oklch, var(--ripe-error) 14%, transparent); color: var(--ripe-error-fg); }
+.bp-sub .pop-label .bp__mono { font-size: var(--text-xs); }
 .bp-sub__head { padding: var(--space-2) var(--space-2) var(--space-1); }
 .bp-sub__name { font-family: var(--font-mono); font-size: var(--text-xs); font-weight: 600; color: var(--fg); overflow-wrap: anywhere; }
 .bp-sub__meta { display: flex; flex-wrap: wrap; gap: 2px var(--space-2); margin-top: 2px; font-size: var(--text-2xs); color: var(--fg-subtle); }
 .bp-sub__subject { margin: var(--space-1) 0 0; font-size: var(--text-xs); color: var(--fg-subtle); overflow-wrap: anywhere; }
 
-.bp__form { display: grid; gap: var(--space-2); padding: var(--space-3); }
+.bp__form { display: grid; gap: var(--space-2); padding: var(--space-2); }
 .bp__form-title { margin: 0; font-size: var(--text-sm); font-weight: 560; color: var(--fg); overflow-wrap: anywhere; }
 .bp__input {
   height: 30px;
@@ -1147,6 +1189,7 @@ defineExpose({ show, close })
 .bp__note svg { width: 14px; height: 14px; flex: none; margin-top: 2px; stroke-width: 1.85; color: var(--ripe-waiting-fg); }
 .bp__form-actions { display: flex; gap: var(--space-2); margin-top: var(--space-1); }
 
+/* What the last action said: a line at the bottom, on the step under the list (like .pop-detail). */
 .bp__msg {
   flex: none;
   display: flex;
@@ -1154,8 +1197,11 @@ defineExpose({ show, close })
   gap: var(--space-2);
   max-height: 140px;
   overflow: auto;
+  margin: var(--space-1) calc(var(--space-1) * -1) calc(var(--space-1) * -1);
   padding: var(--space-2) var(--space-3) var(--space-3);
+  background: var(--bg-panel);
   border-top: 1px solid var(--line-soft);
+  border-radius: 0 0 var(--island-radius) var(--island-radius);
 }
 .bp__msg-icon { width: 15px; height: 15px; flex: none; margin-top: 2px; stroke-width: 1.85; color: var(--ripe-queued-fg); }
 .bp__msg.is-error .bp__msg-icon { color: var(--ripe-error-fg); }

@@ -53,7 +53,7 @@ watch(() => ws.activeProject?.name, (name) => {
 /* Something this window could not take over (a chat still running in another window). */
 watch(() => win.refused, (reason) => {
   if (!reason) return
-  ws.notify(t('shell.windows.openedElsewhere'), reason)
+  ws.notice(t('shell.windows.openedElsewhere'), reason)
   win.refused = null
 })
 
@@ -112,7 +112,7 @@ onBeforeUnmount(() => unlistenJoin?.())
   display: grid;
   grid-template-rows: var(--titlebar-h) 1fr;
   height: 100vh;
-  background: var(--bg-app);
+  background: var(--bg-ground);
 }
 .app__body {
   min-height: 0;

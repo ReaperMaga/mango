@@ -25,6 +25,8 @@ export interface MenuItem {
   aside?: string
   /** `aside` is code (a branch, a path): set it in the monospace face */
   asideMono?: boolean
+  /** `aside` sits right after the label (e.g. a project's branch beside its name) instead of at the row's right end */
+  asideNear?: boolean
   /** small muted text on the right (e.g. a shortcut) */
   kbd?: string
   onSelect?: () => void
@@ -36,4 +38,12 @@ export interface MenuItem {
   remove?: { label: string; onSelect: () => void }
   /** Another action on the row, as an icon before its end, shown on hover or keyboard focus (e.g. open in a new window). Shift+Enter runs it. The menu closes. */
   action?: { label: string; icon: Component; disabled?: boolean; /** why it is disabled, shown as its tooltip */ reason?: string; onSelect: () => void }
+  /** a small icon before `aside`, saying what kind of thing it names (e.g. a server before where a project runs) */
+  asideIcon?: Component
+  /** a small mark at the row's end, for the eye only (e.g. a status's ripeness dot beside its name) */
+  mark?: Component
+  /** The row is an action on the menu's subject rather than one of its things: it sits in the menu's foot, one per row, and a search never hides it. */
+  foot?: boolean
+  /** A choice that shows itself: the label set in this CSS font family, with a faint sample (`sample`, e.g. "Ag 123") on the right. */
+  preview?: { font: string; sample?: string }
 }

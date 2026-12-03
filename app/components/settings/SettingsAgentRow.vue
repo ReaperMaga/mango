@@ -8,22 +8,44 @@ export interface AuthEntry {
   /** why the last check failed, when it did */
   error: string | null
 }
+
+export type AuthView = 'unknown' | 'missing' | 'checking' | 'error' | 'in' | 'out'
+
+/** Where an agent stands: not installed, still checking, the check failed, signed in or out. */
+export function authView(installed: boolean | null, auth: AuthEntry): AuthView {
+  if (installed === false) return 'missing'
+  if (auth.error && !auth.loading) return 'error'
+  const status = installed ? auth.status : null
+  if (!status) return installed === null && !auth.loading ? 'unknown' : 'checking'
+  return status.loggedIn ? 'in' : 'out'
+}
 </script>
 
 <script setup lang="ts">
-import { Check, CircleAlert, CircleCheck, CircleDashed, Copy, ExternalLink, RefreshCw, TriangleAlert } from 'lucide-vue-next'
-import { AGENT_CLI, copyToClipboard } from '~/utils/agentCli'
+import type { ComponentPublicInstance } from 'vue'
+import { Check, Copy, ExternalLink, RefreshCw } from 'lucide-vue-next'
+import { AGENT_CLI, copyToClipboard, shortVersion } from '~/utils/agentCli'
 import { releaseAgents } from '~/agents'
 import { useWorkspace } from '~/stores/workspace'
+import { useUsage } from '~/stores/usage'
+import { useEnvironments } from '~/stores/environments'
 import type { AgentInfo } from '~/types/ipc'
 import type { AgentId } from '~/types/chat'
 import { call, openExternal } from '~/composables/useBackend'
+import { remotePlace } from '~/composables/envProjects'
+import { formatLocale } from '~/i18n'
+import { parseEnvPath } from '~/utils/envPath'
+import { shortAgo, useNow } from '~/utils/time'
+import { limitLabel } from '~/utils/usageSummary'
 import LoginTerminal from './LoginTerminal.vue'
+import SettingsSection from './SettingsSection.vue'
+import SettingsGroup from './SettingsGroup.vue'
+import SettingsRow from './SettingsRow.vue'
 
 /**
- * One agent in Settings: is its CLI installed, is it signed in, and the
- * actions that change that. Sign-in runs the CLI's own login command in a
- * terminal inside the row.
+ * One agent's page in Settings > Agents: is its CLI installed, is it signed in (and the actions that change
+ * that: sign-in runs the CLI's own login command in a terminal right on the page), the plan it is signed in
+ * with, and how much of that plan's limits is used.
  */
 const props = defineProps<{
   agent: AgentId
@@ -43,21 +65,16 @@ const loginCommand = computed(() => cli.value?.login.join(' ') ?? '')
 /** true / false once known, null while we are still finding out. */
 const installed = computed<boolean | null>(() => props.info?.installed ?? props.auth.status?.installed ?? null)
 const status = computed(() => (installed.value ? props.auth.status : null))
+const view = computed(() => authView(installed.value, props.auth))
+const version = computed(() => shortVersion(props.info?.version ?? null))
 
-type View = 'unknown' | 'missing' | 'checking' | 'error' | 'in' | 'out'
-const view = computed<View>(() => {
-  if (installed.value === false) return 'missing'
-  if (props.auth.error && !props.auth.loading) return 'error'
-  if (!status.value) return installed.value === null && !props.auth.loading ? 'unknown' : 'checking'
-  return status.value.loggedIn ? 'in' : 'out'
-})
+const crumbs = computed(() => [{ label: t('settings.nav.agents'), onClick: () => { ws.settingsPage = null } }])
 
-/** "you@example.com · claude.ai", or "with ChatGPT" when no account is reported. */
+/** The account, or what the CLI says instead when it names none. */
 const account = computed(() => {
   const s = status.value
   if (!s?.loggedIn) return ''
-  if (s.account) return [s.account, s.method].filter(Boolean).join(' · ')
-  if (s.method) return t('agents.cli.withMethod', { method: s.method })
+  if (s.account) return s.account
   return s.detail && !/^(logged|signed) in\.?$/i.test(s.detail) ? s.detail : ''
 })
 
@@ -68,16 +85,26 @@ const signedOutDetail = computed(() => {
   return /^not (logged|signed) in\.?$/i.test(d) ? '' : d
 })
 
+/* ---------- the plan ---------- */
+
+/** Where each vendor manages a plan. */
+const MANAGE: Record<string, { site: string; url: string }> = {
+  claude: { site: 'claude.ai', url: 'https://claude.ai/settings/billing' },
+  codex: { site: 'ChatGPT', url: 'https://chatgpt.com/#settings/Account' },
+}
+const manage = computed(() => MANAGE[props.agent] ?? null)
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
 /* ---------- copy ---------- */
 
-const copied = ref<null | 'link'>(null)
+const copied = ref(false)
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
 
-async function copyText(text: string, what: 'link') {
+async function copyLink(text: string) {
   await copyToClipboard(text)
-  copied.value = what
+  copied.value = true
   clearTimeout(copiedTimer)
-  copiedTimer = setTimeout(() => { copied.value = null }, 1600)
+  copiedTimer = setTimeout(() => { copied.value = false }, 1600)
 }
 
 /* ---------- re-check ---------- */
@@ -102,10 +129,15 @@ const login = ref<Login>('off')
 const attempt = ref(0)
 const loginLink = ref<string | null>(null)
 const loginNote = ref('')
-const termFocused = ref(false)
 const pasteMod = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
-const stateEl = ref<HTMLElement | null>(null)
+const stateRow = ref<ComponentPublicInstance | null>(null)
 const loginEl = ref<HTMLElement | null>(null)
+
+/** Back to the account row's first button, after an inline panel closes. */
+async function focusState(selector = 'button') {
+  await nextTick()
+  ;(stateRow.value?.$el as HTMLElement | undefined)?.querySelector<HTMLElement>(selector)?.focus()
+}
 
 function startLogin() {
   if (!cli.value) return
@@ -123,9 +155,7 @@ function startLogin() {
 async function closeLogin() {
   const wasRunning = login.value === 'running'
   login.value = 'off'
-  termFocused.value = false
-  await nextTick()
-  stateEl.value?.focus()
+  void focusState()
   if (wasRunning) props.refresh()
 }
 
@@ -136,6 +166,7 @@ async function onLoginExit(code: number | null) {
   if (login.value !== 'verifying') return
   if (code === 0 && now?.loggedIn) {
     await closeLogin()
+    void usage.refresh(props.agent, true, 'local')
     return
   }
   const bin = cli.value?.bin ?? props.name
@@ -159,20 +190,17 @@ function onLoginFailed(message: string) {
 const confirming = ref(false)
 const signingOut = ref(false)
 const actionError = ref<string | null>(null)
-const confirmEl = ref<HTMLElement | null>(null)
 
 async function askSignOut() {
   actionError.value = null
   confirming.value = true
-  await nextTick()
   // Land on the safe choice.
-  confirmEl.value?.querySelector<HTMLElement>('[data-cancel]')?.focus()
+  await focusState('[data-cancel]')
 }
 
-async function cancelSignOut() {
+function cancelSignOut() {
   confirming.value = false
-  await nextTick()
-  stateEl.value?.querySelector<HTMLElement>('[data-signout]')?.focus()
+  void focusState('[data-signout]')
 }
 
 async function signOut() {
@@ -183,8 +211,7 @@ async function signOut() {
     await call('agent_logout', { agent: props.agent })
     confirming.value = false
     await props.refresh()
-    await nextTick()
-    stateEl.value?.focus()
+    void focusState()
   } catch (err) {
     const why = (err instanceof Error ? err.message : String(err)).replace(/\.$/, '')
     actionError.value = cli.value
@@ -196,295 +223,289 @@ async function signOut() {
   }
 }
 
+/* ---------- usage ---------- */
+
+const usage = useUsage()
+const envs = useEnvironments()
+const now = useNow(15_000)
+const entry = computed(() => usage.entries[props.agent])
+/** A remote project's agents are its environment's: their plans are read there. */
+const where = computed(() => remotePlace(ws.activeProjectPath)?.where ?? null)
+/** This computer's agent not installed: nothing to read, unless the project's agents are an environment's. */
+const usageShown = computed(() => usage.place !== 'local' || installed.value !== false)
+
+const updated = computed(() => {
+  const e = entry.value
+  let when = ''
+  if (e.loading) when = t('shell.usage.readingNow')
+  else if (e.fetchedAt) when = now.value - e.fetchedAt < 45_000 ? t('shell.usage.updatedNow') : t('shell.usage.updatedAgo', { ago: shortAgo(e.fetchedAt, now.value) })
+  return [where.value && t('agents.usage.in', { where: where.value }), when].filter(Boolean).join(' · ')
+})
+
+type Level = 'ok' | 'high' | 'full'
+const level = (percent: number): Level => (percent >= 100 ? 'full' : percent >= 80 ? 'high' : 'ok')
+const clock = (at: number) => new Date(at).toLocaleTimeString(formatLocale(), { hour: '2-digit', minute: '2-digit' })
+
+/** "Resets in 2 h 36 min", "Resets Wed 21:00", "Resets 16 Dec" (as the usage dialog says it). */
+function resetText(at: number | null): string {
+  if (at === null) return ''
+  const mins = Math.ceil((at - now.value) / 60_000)
+  if (mins <= 0) return t('shell.usage.resetting')
+  if (mins < 60) return t('shell.usage.resetsMin', { n: mins })
+  if (mins < 24 * 60) return t('shell.usage.resetsHours', { h: Math.floor(mins / 60), m: mins % 60 })
+  if (mins < 6 * 24 * 60) return t('shell.usage.resetsAt', { when: `${new Date(at).toLocaleDateString(formatLocale(), { weekday: 'short' })} ${clock(at)}` })
+  return t('shell.usage.resetsAt', { when: new Date(at).toLocaleDateString(formatLocale(), { day: 'numeric', month: 'short' }) })
+}
+const resetTitle = (at: number | null) => (at === null ? undefined : new Date(at).toLocaleString(formatLocale(), { dateStyle: 'full', timeStyle: 'short' }))
+
+/** "today 14:32", or "Wed 14:32" for an older one. */
+function whenText(at: number): string {
+  const d = new Date(at)
+  const today = d.toDateString() === new Date(now.value).toDateString()
+  return today ? t('shell.usage.today', { time: clock(at) }) : `${d.toLocaleDateString(formatLocale(), { weekday: 'short' })} ${clock(at)}`
+}
+
+const needsSignIn = computed(() => !!entry.value.error && /sign(ed)? in|log ?in|auth/i.test(entry.value.error))
+
+/** An environment's agents sign in on its page in Settings > Environments; this computer's right here. */
+function usageSignIn() {
+  const loc = parseEnvPath(usage.place)
+  if (!loc) return startLogin()
+  envs.select(loc.hostId, loc.instance)
+  envs.openView()
+}
+
+const usageNote = computed(() => [t('agents.usage.free'), entry.value.resets.length ? '' : t('agents.usage.noReset')].filter(Boolean).join(' '))
+
 onBeforeUnmount(() => clearTimeout(copiedTimer))
 </script>
 
 <template>
-  <li class="agent" :class="`agent--${view}`">
-    <div class="agent__head">
-      <span class="agent__lead" aria-hidden="true">
-        <UiAgentIcon :agent="agent" class="agent__mark" />
-      </span>
-      <h3 class="agent__name">{{ name }}</h3>
-      <template v-if="installed">
-        <span v-if="info?.version" class="agent__version tabular" :title="`${name} ${info.version}`">{{ info.version }}</span>
-        <code v-if="info?.path" class="agent__path selectable" :title="info.path">{{ info.path }}</code>
-      </template>
-      <span class="agent__grow" />
-      <UiIconButton
-        v-if="view !== 'missing'"
-        size="sm"
-        :label="t('agents.row.recheck', { name })"
-        :disabled="rechecking || auth.loading"
-        @click="recheck"
-      >
+  <SettingsSection :title="name" :crumbs="crumbs">
+    <template v-if="installed && version" #description>
+      {{ t('agents.page.version', { version }) }}<template v-if="info?.path"> · <code class="path selectable">{{ info.path }}</code></template>
+    </template>
+    <template #actions>
+      <UiIconButton :label="t('agents.row.recheck', { name })" :disabled="rechecking || auth.loading" @click="recheck">
         <RefreshCw :class="{ 'is-turning': rechecking || auth.loading }" />
       </UiIconButton>
-    </div>
+    </template>
 
-    <!-- CLI not found -->
-    <div v-if="view === 'missing'" class="agent__missing">
-      <p ref="stateEl" class="agent__state" tabindex="-1">
-        <span class="agent__says" role="status">
-          <span class="agent__lead" aria-hidden="true"><CircleDashed class="agent__icon agent__icon--idle" /></span>
-          <span class="agent__word">{{ t('agents.cli.notInstalled') }}</span>
-          <span class="agent__more">
-            <i18n-t v-if="cli" keypath="agents.cli.notFound" scope="global">
-              <template #command><code>{{ cli.bin }}</code></template>
-            </i18n-t>
-            <template v-else>{{ t('agents.row.notFound') }}</template>
-          </span>
-        </span>
-      </p>
-      <div class="agent__indent">
-        <div class="agent__after">
-          <span>{{ t('agents.row.canInstall') }}</span>
-          <span class="agent__actions">
-            <UiButton variant="ghost" size="sm" :loading="rechecking" @click="recheck">{{ t('agents.row.checkAgain') }}</UiButton>
-            <UiButton size="sm" @click="ws.openSetup()">{{ t('agents.cli.installMore') }}</UiButton>
-          </span>
-        </div>
-      </div>
-    </div>
+    <SettingsGroup :title="t('agents.page.account')">
+      <!-- CLI not found -->
+      <SettingsRow v-if="view === 'missing'" ref="stateRow" :label="t('agents.cli.notInstalled')">
+        <template #hint>
+          <i18n-t v-if="cli" keypath="agents.cli.notFound" scope="global">
+            <template #command><code>{{ cli.bin }}</code></template>
+          </i18n-t>
+          <template v-else>{{ t('agents.row.notFound') }}</template>
+          {{ ' ' }}{{ t('agents.row.canInstall') }}
+        </template>
+        <UiButton variant="primary" size="sm" @click="ws.openSetup()">{{ t('agents.cli.installMore') }}</UiButton>
+      </SettingsRow>
 
-    <!-- sign-out confirmation replaces the status line -->
-    <div
-      v-else-if="confirming"
-      ref="confirmEl"
-      class="agent__state agent__state--confirm"
-      role="group"
-      :aria-label="t('agents.cli.signOutOf', { name })"
-      @keydown.esc.stop.prevent="cancelSignOut"
-    >
-      <span class="agent__lead" aria-hidden="true"><CircleAlert class="agent__icon agent__icon--warn" /></span>
-      <span class="agent__more agent__more--strong">{{ t('agents.row.confirmSignOut', { name }) }}</span>
-      <span class="agent__actions">
+      <!-- sign-out confirmation replaces the sign-in row -->
+      <SettingsRow
+        v-else-if="confirming"
+        ref="stateRow"
+        :label="t('agents.row.confirmSignOut', { name })"
+        role="group"
+        :aria-label="t('agents.cli.signOutOf', { name })"
+        @keydown.esc.stop.prevent="cancelSignOut"
+      >
         <UiButton variant="ghost" size="sm" data-cancel :disabled="signingOut" @click="cancelSignOut">{{ t('common.actions.cancel') }}</UiButton>
         <UiButton variant="danger" size="sm" :loading="signingOut" @click="signOut">{{ t('common.actions.signOut') }}</UiButton>
-      </span>
-    </div>
+      </SettingsRow>
 
-    <!-- sign-in state -->
-    <div v-else ref="stateEl" class="agent__state" tabindex="-1">
-      <span class="agent__says" role="status">
-        <template v-if="view === 'checking' || view === 'unknown'">
-          <span class="agent__lead" aria-hidden="true"><span class="ring" /></span>
-          <span class="agent__more">{{ t('agents.cli.checkingSignIn') }}</span>
-        </template>
-        <template v-else-if="view === 'error'">
-          <span class="agent__lead" aria-hidden="true"><TriangleAlert class="agent__icon agent__icon--error" /></span>
-          <span class="agent__word agent__word--error">{{ t('agents.cli.checkFailed') }}</span>
-          <span class="agent__more selectable" :title="auth.error ?? undefined">{{ auth.error }}</span>
-        </template>
-        <template v-else-if="view === 'in'">
-          <span class="agent__lead" aria-hidden="true"><CircleCheck class="agent__icon agent__icon--ok" /></span>
-          <span class="agent__word agent__word--ok">{{ t('agents.cli.signedIn') }}</span>
-          <span v-if="account" class="agent__more selectable" :title="account">{{ account }}</span>
-        </template>
-        <template v-else>
-          <span class="agent__lead" aria-hidden="true"><CircleAlert class="agent__icon agent__icon--warn" /></span>
-          <span class="agent__word agent__word--warn">{{ t('agents.cli.notSignedIn') }}</span>
-          <span v-if="signedOutDetail" class="agent__more selectable" :title="signedOutDetail">{{ signedOutDetail }}</span>
-          <span v-else-if="!cli" class="agent__more">{{ t('agents.row.ownCommand') }}</span>
-        </template>
-      </span>
-
-      <span v-if="view === 'error'" class="agent__actions">
+      <SettingsRow v-else-if="view === 'error'" ref="stateRow" :label="t('agents.cli.checkFailed')">
+        <template #hint><span class="bad selectable" role="alert">{{ auth.error }}</span></template>
         <UiButton size="sm" :loading="rechecking" @click="recheck">{{ t('common.actions.retry') }}</UiButton>
-      </span>
-      <span v-else-if="view === 'in' && login === 'off'" class="agent__actions">
-        <UiButton v-if="cli" variant="ghost" size="sm" @click="startLogin">{{ t('agents.row.switchAccount') }}</UiButton>
-        <UiButton variant="ghost" size="sm" data-signout @click="askSignOut">{{ t('common.actions.signOut') }}</UiButton>
-      </span>
-      <span v-else-if="view === 'out' && login === 'off' && cli" class="agent__actions">
-        <UiButton size="sm" @click="startLogin">{{ t('common.actions.signIn') }}</UiButton>
-      </span>
-    </div>
+      </SettingsRow>
 
-    <p v-if="actionError" class="agent__error selectable" role="alert">{{ actionError }}</p>
+      <SettingsRow v-else-if="view === 'in'" ref="stateRow" :label="t('agents.cli.signedIn')">
+        <template v-if="account || actionError" #hint>
+          <span v-if="account" class="selectable">{{ account }}</span>
+          <span v-if="actionError" class="bad line selectable" role="alert">{{ actionError }}</span>
+        </template>
+        <template v-if="login === 'off'">
+          <UiButton v-if="cli" variant="ghost" size="sm" @click="startLogin">{{ t('agents.row.switchAccount') }}</UiButton>
+          <UiButton size="sm" data-signout @click="askSignOut">{{ t('common.actions.signOut') }}</UiButton>
+        </template>
+      </SettingsRow>
 
-    <!-- the CLI's own sign-in, running right here -->
-    <section
-      v-if="login !== 'off' && cli"
-      ref="loginEl"
-      class="login"
-      :class="[`login--${login}`, { 'is-focused': termFocused }]"
-      :aria-label="t('agents.cli.signInTo', { name })"
-    >
-      <header class="login__head">
-        <span class="login__status" role="status">
-          <template v-if="login === 'running'">
-            <span class="ring ring--work" aria-hidden="true" />
-            <span class="login__title">{{ t('agents.cli.signingInTo', { name }) }}</span>
-          </template>
-          <template v-else-if="login === 'verifying'">
-            <span class="ring" aria-hidden="true" />
-            <span class="login__title">{{ t('agents.cli.checkingSignIn') }}</span>
-          </template>
-          <template v-else>
-            <TriangleAlert class="login__warn" aria-hidden="true" />
-            <span class="login__title">{{ t('agents.cli.signInUnfinished') }}</span>
-          </template>
-        </span>
-        <span class="login__actions">
-          <template v-if="login === 'running' && loginLink">
-            <UiButton variant="ghost" size="sm" :title="loginLink" @click="openExternal(loginLink)">
-              <ExternalLink />{{ t('agents.cli.openSignInPage') }}
-            </UiButton>
-            <UiButton variant="ghost" size="sm" @click="copyText(loginLink, 'link')">
-              <Check v-if="copied === 'link'" /><Copy v-else />{{ copied === 'link' ? t('common.actions.copied') : t('agents.cli.copyLink') }}
-            </UiButton>
-          </template>
-          <UiButton v-if="login === 'failed'" size="sm" @click="startLogin">{{ t('common.actions.retry') }}</UiButton>
-          <UiButton variant="ghost" size="sm" @click="closeLogin">{{ login === 'failed' ? t('common.actions.close') : t('common.actions.cancel') }}</UiButton>
-        </span>
-      </header>
+      <SettingsRow v-else-if="view === 'out'" ref="stateRow" :label="t('agents.cli.notSignedIn')">
+        <template #hint>
+          <span v-if="signedOutDetail" class="selectable">{{ signedOutDetail }}</span>
+          <template v-else-if="!cli">{{ t('agents.row.ownCommand') }}</template>
+          <span v-if="actionError" class="bad line selectable" role="alert">{{ actionError }}</span>
+        </template>
+        <UiButton v-if="cli && login === 'off'" variant="primary" size="sm" @click="startLogin">{{ t('common.actions.signIn') }}</UiButton>
+      </SettingsRow>
 
-      <p v-if="login === 'failed'" class="login__note selectable" role="alert">
-        {{ loginNote }} {{ t('agents.cli.outputKept') }}
-      </p>
+      <SettingsRow v-else ref="stateRow" :label="t('agents.cli.checkingSignIn')" />
 
-      <div class="login__term" @focusin="termFocused = true" @focusout="termFocused = false">
-        <LoginTerminal
-          :key="attempt"
-          :command="cli.login"
-          :label="t('agents.cli.signInTerminal', { name })"
-          @exit="onLoginExit"
-          @failed="onLoginFailed"
-          @link="loginLink = $event"
-        />
+      <!-- the CLI's own sign-in, running right here -->
+      <section
+        v-if="login !== 'off' && cli"
+        ref="loginEl"
+        class="login"
+        :class="`login--${login}`"
+        :aria-label="t('agents.cli.signInTo', { name })"
+      >
+        <header class="login__head">
+          <span class="login__status" role="status">
+            <span v-if="login !== 'failed'" class="ring" :class="{ 'ring--work': login === 'running' }" aria-hidden="true" />
+            <span class="login__title" :class="{ bad: login === 'failed' }">{{
+              login === 'running' ? t('agents.cli.signingInTo', { name }) : login === 'verifying' ? t('agents.cli.checkingSignIn') : t('agents.cli.signInUnfinished')
+            }}</span>
+          </span>
+          <span class="login__actions">
+            <template v-if="login === 'running' && loginLink">
+              <UiButton variant="ghost" size="sm" :title="loginLink" @click="openExternal(loginLink)">
+                <ExternalLink />{{ t('agents.cli.openSignInPage') }}
+              </UiButton>
+              <UiButton variant="ghost" size="sm" @click="copyLink(loginLink)">
+                <Check v-if="copied" /><Copy v-else />{{ copied ? t('common.actions.copied') : t('agents.cli.copyLink') }}
+              </UiButton>
+            </template>
+            <UiButton v-if="login === 'failed'" size="sm" @click="startLogin">{{ t('common.actions.retry') }}</UiButton>
+            <UiButton variant="ghost" size="sm" @click="closeLogin">{{ login === 'failed' ? t('common.actions.close') : t('common.actions.cancel') }}</UiButton>
+          </span>
+        </header>
+
+        <p v-if="login === 'failed'" class="login__note bad selectable" role="alert">
+          {{ loginNote }} {{ t('agents.cli.outputKept') }}
+        </p>
+
+        <div class="login__term">
+          <LoginTerminal
+            :key="attempt"
+            :command="cli.login"
+            :label="t('agents.cli.signInTerminal', { name })"
+            @exit="onLoginExit"
+            @failed="onLoginFailed"
+            @link="loginLink = $event"
+          />
+        </div>
+
+        <p v-if="login === 'running'" class="login__hint">
+          <i18n-t keypath="agents.row.loginHint" scope="global">
+            <template #keys><kbd>{{ pasteMod }}</kbd><kbd>V</kbd></template>
+            <template #enter><kbd>Enter</kbd></template>
+          </i18n-t>
+        </p>
+      </section>
+
+      <!-- the plan, as the CLI reports it -->
+      <template v-if="view === 'in' && status">
+        <SettingsRow
+          :label="status.plan ? t('agents.subscription.plan', { plan: cap(status.plan) }) : t('agents.subscription.none')"
+          :hint="status.plan ? t('agents.subscription.planNote', { name }) : status.method ? t('agents.subscription.noneMethod', { method: status.method }) : t('agents.subscription.noneNote')"
+        >
+          <UiButton v-if="status.plan && manage" variant="ghost" size="sm" :title="manage.url" @click="openExternal(manage.url)">
+            {{ t('agents.subscription.manage', { site: manage.site }) }}<ExternalLink aria-hidden="true" />
+          </UiButton>
+        </SettingsRow>
+        <SettingsRow v-if="status.organization" :label="t('agents.subscription.organization')">
+          <span class="value selectable">{{ status.organization }}</span>
+        </SettingsRow>
+        <SettingsRow v-if="status.method" :label="t('agents.subscription.method')">
+          <span class="value selectable">{{ status.method }}</span>
+        </SettingsRow>
+      </template>
+    </SettingsGroup>
+
+    <!-- the plan's limits and when each starts over; reading spends no quota -->
+    <SettingsGroup v-if="usageShown" :aside="updated" :note="usageNote" :aria-busy="entry.loading || undefined">
+      <template #title>
+        {{ t('agents.page.usage') }}
+        <span v-if="entry.simulated" class="sim" :title="t('shell.usage.simulatedTitle')">{{ t('shell.usage.simulated') }}</span>
+      </template>
+      <template #actions>
+        <UiButton variant="ghost" size="sm" :loading="entry.loading" @click="usage.refresh(agent, true)">
+          <RefreshCw v-if="!entry.loading" aria-hidden="true" />{{ t('common.actions.refresh') }}
+        </UiButton>
+      </template>
+
+      <div v-if="entry.resets.length" class="umsg" role="status">
+        <ul class="umsg__list">
+          <li v-for="r in entry.resets" :key="`${r.windowId}-${r.at}`">
+            <i18n-t keypath="shell.usage.resetEarly" scope="global">
+              <template #window><strong>{{ limitLabel({ id: r.windowId, label: r.label }) }}</strong></template>
+              <template #from>{{ r.from }}</template>
+              <template #to>{{ r.to }}</template>
+            </i18n-t>
+            {{ ' ' }}<span class="umsg__when">{{ t('shell.usage.noticed', { when: whenText(r.at) }) }}</span>
+          </li>
+        </ul>
+        <UiButton variant="ghost" size="sm" @click="usage.dismissResets(agent)">{{ t('shell.usage.dismiss') }}</UiButton>
       </div>
 
-      <p v-if="login === 'running'" class="login__hint">
-        <i18n-t keypath="agents.row.loginHint" scope="global">
-          <template #keys><kbd>{{ pasteMod }}</kbd><kbd>V</kbd></template>
-          <template #enter><kbd>Enter</kbd></template>
-        </i18n-t>
-      </p>
-    </section>
-  </li>
+      <div v-if="entry.error && !entry.loading" class="umsg" role="alert">
+        <span class="umsg__text bad selectable">{{ entry.error }}</span>
+        <UiButton v-if="needsSignIn && (cli || usage.place !== 'local')" variant="ghost" size="sm" @click="usageSignIn">{{ t('common.actions.signIn') }}</UiButton>
+      </div>
+
+      <div v-else-if="!entry.usage" class="meters" aria-hidden="true">
+        <div v-for="n in 2" :key="n" class="meter is-skeleton">
+          <div class="meter__top"><span class="ghost" /></div>
+          <div class="meter__bar" />
+        </div>
+      </div>
+
+      <template v-else>
+        <div v-if="entry.usage.windows.length" class="meters">
+          <div v-for="w in entry.usage.windows" :key="w.id" class="meter" :class="`is-${level(w.percent)}`">
+            <div class="meter__top">
+              <span><b>{{ limitLabel(w) }}</b> · <span class="meter__pct tabular">{{ Math.round(w.percent) }}%</span></span>
+              <span class="tabular" :title="resetTitle(w.resetsAt)">{{ resetText(w.resetsAt) }}</span>
+            </div>
+            <div
+              class="meter__bar"
+              role="meter"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              :aria-valuenow="Math.round(w.percent)"
+              :aria-label="t('shell.usage.meter', { agent: name, window: limitLabel(w) })"
+            >
+              <i :style="{ '--rest': `${100 - Math.min(100, w.percent)}%` }" />
+            </div>
+          </div>
+        </div>
+        <div v-else-if="!entry.usage.note" class="umsg"><span class="umsg__text">{{ t('agents.usage.none') }}</span></div>
+        <div v-if="entry.usage.note" class="umsg"><span class="umsg__text">{{ entry.usage.note }}</span></div>
+      </template>
+    </SettingsGroup>
+  </SettingsSection>
 </template>
 
 <style scoped>
-.agent {
-  padding: var(--space-3) 0;
-  border-top: 1px solid var(--line-soft);
-}
-.agent:last-child { border-bottom: 1px solid var(--line-soft); }
-
-/* Both lines share one 14px lead column, so the identity mark and the status icon line up. */
-.agent__lead {
-  flex: none;
-  display: inline-grid;
-  place-items: center;
-  width: 14px;
-  height: 14px;
-}
-.agent__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 28px;
-  min-width: 0;
-}
-.agent__mark { width: 14px; height: 14px; color: var(--fg); }
-/* Not installed yet: the mark recedes, like the rest of the row. */
-.agent--missing .agent__mark { opacity: 0.45; filter: grayscale(1); }
-.agent__name {
-  margin: 0;
-  flex: none;
-  font-size: var(--text-md);
-  font-weight: 600;
-  letter-spacing: -0.005em;
-  color: var(--fg);
-}
-.agent__version {
-  flex: none;
-  margin-left: var(--space-1);
-  font-size: var(--text-xs);
-  color: var(--fg-subtle);
-}
-.agent__path {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-xs);
-  color: var(--fg-faint);
-}
-.agent__grow { flex: 1; }
+.path { font-size: var(--text-xs); overflow-wrap: anywhere; }
+.bad { color: var(--ripe-error-fg); }
+.line { display: block; }
+.value { font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; text-align: right; }
 .is-turning { animation: agent-turn 0.8s linear infinite; }
 @keyframes agent-turn { to { transform: rotate(360deg); } }
 
-/* ---- status line ---- */
-.agent__state {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 30px;
-  margin: 0;
-  min-width: 0;
-  font-size: var(--text-sm);
-  border-radius: var(--radius-xs);
-}
-/* Only ever focused from code, as a place to land after an inline panel closes. */
-.agent__state:focus-visible { outline: none; }
-.agent__says {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-.agent__icon { width: 14px; height: 14px; stroke-width: 1.85; }
-.agent__icon--ok { color: var(--ripe-queued); }
-.agent__icon--warn { color: var(--ripe-waiting); }
-.agent__icon--error { color: var(--ripe-error); }
-.agent__icon--idle { color: var(--ripe-idle); }
-.agent__word { flex: none; font-weight: 560; color: var(--fg-muted); }
-.agent__word--ok { color: var(--ripe-queued-fg); }
-.agent__word--warn { color: var(--ripe-waiting-fg); }
-.agent__word--error { color: var(--ripe-error-fg); }
-.agent__more {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--fg-muted);
-}
-.agent__more--strong { color: var(--fg); white-space: normal; text-wrap: pretty; }
-.agent__more code { font-size: var(--text-xs); color: var(--fg); }
-.agent__actions {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  margin-left: auto;
-  padding-left: var(--space-2);
-}
-.agent__state--confirm { padding: 2px 0; }
-
-.agent__error {
-  margin: var(--space-1) 0 0 22px;
-  font-size: var(--text-xs);
-  color: var(--ripe-error-fg);
-  text-wrap: pretty;
-}
-
-/* ---- not installed ---- */
-.agent__indent { margin-left: 22px; }
-.agent__after {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
+/* ---- the embedded sign-in ---- */
+.login { padding: var(--space-2) var(--space-4) var(--space-4); scroll-margin: var(--space-4); }
+.login__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-height: 32px; }
+.login__status { flex: 1 1 200px; min-width: 0; display: flex; align-items: center; gap: var(--space-2); }
+.login__title { font-size: var(--text-sm); font-weight: 560; }
+.login__actions { display: inline-flex; align-items: center; gap: var(--space-1); margin-left: auto; }
+.login__note { margin: var(--space-1) 0 0; font-size: var(--text-xs); text-wrap: pretty; }
+.login__term {
   margin-top: var(--space-2);
-  font-size: var(--text-xs);
-  color: var(--fg-subtle);
+  overflow: hidden;
+  background: var(--term-bg);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
 }
+.login__hint { margin: var(--space-2) 0 0; font-size: var(--text-xs); color: var(--fg-subtle); text-wrap: pretty; }
+.login__hint kbd { margin: 0 1px; vertical-align: 1px; }
 
-/* ---- ring spinner ---- */
 .ring {
+  flex: none;
   width: 12px;
   height: 12px;
   border-radius: 50%;
@@ -494,67 +515,56 @@ onBeforeUnmount(() => clearTimeout(copiedTimer))
 }
 .ring--work { border-color: var(--ripe-running); border-right-color: transparent; }
 
-/* ---- embedded sign-in ---- */
-.login {
-  margin: var(--space-2) 0 var(--space-1);
-  scroll-margin: var(--space-4);
-  background: var(--bg-panel);
+/* ---- usage ---- */
+.sim {
+  margin-left: var(--space-1);
+  padding: 0 var(--space-1);
+  font-size: var(--text-2xs);
+  font-weight: 400;
+  color: var(--fg-faint);
   border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+  border-radius: var(--radius-xs);
 }
-.login.is-focused {
-  border-color: var(--accent-line);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
-.login--failed,
-.login--failed.is-focused {
-  border-color: color-mix(in oklch, var(--ripe-error) 45%, transparent);
-  box-shadow: none;
-}
-.login__head {
+.umsg {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  min-height: 38px;
-  padding: 0 var(--space-2) 0 var(--space-3);
-}
-.login__status {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-.login__title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
   font-size: var(--text-sm);
-  font-weight: 560;
+  color: var(--fg-muted);
 }
-.login__warn { flex: none; width: 14px; height: 14px; stroke-width: 1.85; color: var(--ripe-error); }
-.login__actions { flex: none; display: inline-flex; align-items: center; gap: var(--space-1); }
-.login__note {
-  margin: 0;
-  padding: 0 var(--space-3) var(--space-2);
-  font-size: var(--text-xs);
-  color: var(--ripe-error-fg);
-  text-wrap: pretty;
+.umsg__text { flex: 1; min-width: 0; text-wrap: pretty; }
+.umsg__list { flex: 1; min-width: 0; margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.umsg__list strong { font-weight: 560; color: var(--fg); }
+.umsg__when { font-size: var(--text-xs); color: var(--fg-subtle); }
+.umsg :deep(.btn) { flex: none; }
+
+.meters { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4) var(--space-6); padding: var(--space-4); }
+.meter { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.meter__top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--space-3); font-size: var(--text-xs); color: var(--fg-subtle); }
+.meter__top b { font-weight: 500; color: var(--fg); }
+.meter__bar { position: relative; height: 4px; overflow: hidden; border-radius: var(--radius-pill); background: var(--line); }
+.meter__bar i {
+  position: absolute;
+  inset: 0;
+  background: var(--fg-muted);
+  /* Revealed by clipping, not by width: no layout work while it moves. */
+  clip-path: inset(0 var(--rest, 100%) 0 0 round var(--radius-pill));
+  transition: clip-path var(--dur-med) var(--ease-out);
 }
-.login__term {
-  border-top: 1px solid var(--line-soft);
-  background: var(--term-bg);
+.meter.is-high .meter__bar i { background: var(--ripe-waiting); }
+.meter.is-high .meter__pct { color: var(--ripe-waiting-fg); }
+.meter.is-full .meter__bar i { background: var(--ripe-error); }
+.meter.is-full .meter__pct { color: var(--ripe-error-fg); }
+.ghost { display: block; width: 96px; height: 8px; margin: 3px 0; border-radius: var(--radius-pill); background: var(--bg-active); }
+.is-skeleton .meter__bar, .ghost { animation: use-breathe 1.4s var(--ease-in-out) infinite alternate; }
+@keyframes use-breathe { from { opacity: 1; } to { opacity: 0.45; } }
+
+@media (max-width: 760px) {
+  .meters { grid-template-columns: 1fr; }
 }
-.login__hint {
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  border-top: 1px solid var(--line-soft);
-  font-size: var(--text-xs);
-  color: var(--fg-subtle);
-  text-wrap: pretty;
+@media (prefers-reduced-motion: reduce) {
+  .ring, .is-turning, .is-skeleton .meter__bar, .ghost { animation: none; }
 }
-.login__hint kbd { margin: 0 1px; vertical-align: 1px; }
 </style>

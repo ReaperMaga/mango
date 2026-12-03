@@ -28,7 +28,9 @@ export const run = {
   none: 'No run configurations found',
   restore: 'Show {n} removed detected configuration | Show {n} removed detected configurations',
   recent: 'Recent',
-  more: 'More configurations',
+  all: 'All configurations',
+  find: 'Find a configuration',
+  running: 'Running',
   kinds: {
     compound: 'Compound',
     shell: 'Shell commands',

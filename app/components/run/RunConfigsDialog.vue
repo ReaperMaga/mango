@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown, ChevronRight, Copy, Minus, Play, Plus, RefreshCw, Search, X } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, Copy, Play, Plus, RefreshCw, Search, Trash2, X } from 'lucide-vue-next'
 import type { RunConfig } from '~/types/run'
 import type { MenuItem } from '~/types/ui'
 import { useWorkspace } from '~/stores/workspace'
@@ -83,6 +83,11 @@ const folderLabel = (dir: string) => dir || projectName.value
 /** A view of each draft as a configuration, for grouping (ports as far as they read). */
 const views = computed(() => drafts.value.map(d => ({ ...finished(d), draft: d })))
 const tree = computed(() => configTree(views.value, kindLabel))
+/** The chosen configuration's icon, for the form's heading. */
+const currentIcon = computed(() => {
+  const v = views.value.find(x => x.id === chosen.value)
+  return v ? runConfigIcon(v) : null
+})
 const groupKey = (kind: RunGroupKind) => `k:${kind}`
 const folderKey = (kind: RunGroupKind, dir: string) => `f:${kind}:${dir}`
 
@@ -314,29 +319,30 @@ function addVar() {
 </script>
 
 <template>
-  <UiDialog :open="open" :title="t('run.dialog.title', { project: projectName })" :width="860" @close="close">
+  <UiDialog :open="open" :title="t('run.dialog.title', { project: projectName })" :width="920" :height="680" islands @close="close">
     <div class="rcd">
-      <!-- The list: a tree by kind and folder, with add, remove and copy above it. -->
-      <div class="rcd__side">
-        <div class="rcd__tools" role="toolbar" :aria-label="t('run.dialog.listActions')">
-          <UiIconButton size="sm" :label="t('run.dialog.add')" @click="add"><Plus /></UiIconButton>
-          <UiIconButton size="sm" :label="t('run.dialog.remove')" :disabled="!current" @click="remove"><Minus /></UiIconButton>
-          <UiIconButton size="sm" :label="t('run.dialog.copy')" :disabled="!current" @click="duplicate"><Copy /></UiIconButton>
-          <span class="rcd__tools-gap" />
-          <UiIconButton
-            v-if="path"
-            size="sm"
-            :label="path && runs.detecting[path] ? t('run.looking') : t('run.lookAgain')"
-            :disabled="!!(path && runs.detecting[path])"
-            @click="path && runs.detect(path, true)"
-          >
-            <RefreshCw />
-          </UiIconButton>
+      <!-- The list: a tree by kind and folder, with its filter and add, copy and remove beside it. -->
+      <div class="island rcd__side">
+        <div class="rcd__tools">
+          <label class="rcd__filter">
+            <Search class="rcd__filter-icon" aria-hidden="true" />
+            <input v-model="query" type="search" class="rcd__filter-input" :placeholder="t('run.dialog.filter')" :aria-label="t('run.dialog.filter')" autocomplete="off" spellcheck="false">
+          </label>
+          <div class="rcd__actions" role="toolbar" :aria-label="t('run.dialog.listActions')">
+            <UiIconButton size="sm" :label="t('run.dialog.add')" @click="add"><Plus /></UiIconButton>
+            <UiIconButton size="sm" :label="t('run.dialog.copy')" :disabled="!current" @click="duplicate"><Copy /></UiIconButton>
+            <UiIconButton size="sm" :label="t('run.dialog.remove')" :disabled="!current" @click="remove"><Trash2 /></UiIconButton>
+            <UiIconButton
+              v-if="path"
+              size="sm"
+              :label="path && runs.detecting[path] ? t('run.looking') : t('run.lookAgain')"
+              :disabled="!!(path && runs.detecting[path])"
+              @click="path && runs.detect(path, true)"
+            >
+              <RefreshCw />
+            </UiIconButton>
+          </div>
         </div>
-        <label class="rcd__filter">
-          <Search class="rcd__filter-icon" aria-hidden="true" />
-          <input v-model="query" type="search" class="rcd__filter-input" :placeholder="t('run.dialog.filter')" :aria-label="t('run.dialog.filter')" autocomplete="off" spellcheck="false">
-        </label>
         <div class="rcd__list" role="tree" :aria-label="t('run.configurations')">
           <template v-for="r in rows" :key="r.key">
             <button
@@ -386,142 +392,150 @@ function addVar() {
       </div>
 
       <!-- The chosen configuration. -->
-      <form v-if="current" class="rcd__form" novalidate @submit.prevent="save()">
-        <p v-if="current.detected" class="rcd__note">{{ t('run.dialog.detectedNote') }}</p>
-        <UiField :label="t('run.dialog.name')" for="run-name" :error="touched ? problems.name : null">
-          <input id="run-name" v-model="current.name" class="input" type="text" autocomplete="off" spellcheck="false">
-        </UiField>
+      <div class="island rcd__main">
+        <form v-if="current" class="rcd__form" novalidate @submit.prevent="save()">
+          <h3 class="rcd__heading">
+            <component :is="currentIcon" v-if="currentIcon" class="rcd__heading-icon" aria-hidden="true" />
+            <span class="rcd__heading-name">{{ current.name || t('run.dialog.unnamed') }}</span>
+          </h3>
+          <p v-if="current.detected" class="rcd__note">{{ t('run.dialog.detectedNote') }}</p>
+          <UiField :label="t('run.dialog.name')" for="run-name" :error="touched ? problems.name : null">
+            <input id="run-name" v-model="current.name" class="input" type="text" autocomplete="off" spellcheck="false">
+          </UiField>
 
-        <!-- What it runs: one command, or several started together, each in a tab of its own. -->
-        <div class="rcd__section rcd__section--first">
-          <div class="rcd__section-head">
-            <span id="run-commands-label" class="rcd__label">{{ current.cmds.length > 1 ? t('run.dialog.commands') : t('run.dialog.command') }}</span>
-            <UiMenu :items="addCommandItems" placement="bottom-end" :width="300" :max-width="440" :max-height="360" :label="t('run.dialog.addCommand')">
-              <template #default="{ toggle: toggleAdd }">
-                <UiButton size="sm" variant="ghost" @click="toggleAdd"><Plus class="rcd__btn-icon" aria-hidden="true" />{{ t('run.dialog.addCommand') }}</UiButton>
-              </template>
-            </UiMenu>
-          </div>
-          <p v-if="current.cmds.length > 1" class="rcd__hint">{{ t('run.dialog.severalHint') }}</p>
-          <div class="rcd__cmds" role="group" aria-labelledby="run-commands-label">
-            <div v-for="(cmd, i) in current.cmds" :key="i" class="rcd__cmd" :class="{ 'is-several': current.cmds.length > 1 }">
-              <div v-if="current.cmds.length > 1" class="rcd__cmd-head">
-                <span class="rcd__cmd-num">{{ i + 1 }}</span>
-                <UiIconButton size="sm" :label="t('run.dialog.removeCommand', { n: i + 1 })" @click="removeCommand(i)"><X /></UiIconButton>
-              </div>
-              <UiField
-                :label="current.cmds.length > 1 ? t('run.dialog.commandLine') : ''"
-                :for="`run-command-${i}`"
-                :hint="i === 0 ? (remote ? t('run.dialog.commandHintRemote') : t('run.dialog.commandHint')) : undefined"
-                :error="touched ? problems.cmds[i]?.command : null"
-              >
-                <input
-                  :id="`run-command-${i}`"
-                  v-model="cmd.command"
-                  class="input input--mono"
-                  type="text"
-                  autocomplete="off"
-                  autocapitalize="off"
-                  spellcheck="false"
-                  :aria-label="current.cmds.length > 1 ? undefined : t('run.dialog.command')"
-                  placeholder="pnpm run dev"
+          <!-- What it runs: one command, or several started together, each in a tab of its own. -->
+          <div class="rcd__section rcd__section--first">
+            <div class="rcd__section-head">
+              <span id="run-commands-label" class="rcd__label">{{ current.cmds.length > 1 ? t('run.dialog.commands') : t('run.dialog.command') }}</span>
+              <UiMenu :items="addCommandItems" placement="bottom-end" :width="300" :max-width="440" :max-height="360" :label="t('run.dialog.addCommand')">
+                <template #default="{ toggle: toggleAdd }">
+                  <UiButton size="sm" variant="ghost" @click="toggleAdd"><Plus class="rcd__btn-icon" aria-hidden="true" />{{ t('run.dialog.addCommand') }}</UiButton>
+                </template>
+              </UiMenu>
+            </div>
+            <p v-if="current.cmds.length > 1" class="rcd__hint">{{ t('run.dialog.severalHint') }}</p>
+            <div class="rcd__cmds" role="group" aria-labelledby="run-commands-label">
+              <div v-for="(cmd, i) in current.cmds" :key="i" class="rcd__cmd" :class="{ 'is-several': current.cmds.length > 1 }">
+                <div v-if="current.cmds.length > 1" class="rcd__cmd-head">
+                  <span class="rcd__cmd-num">{{ i + 1 }}</span>
+                  <UiIconButton size="sm" :label="t('run.dialog.removeCommand', { n: i + 1 })" @click="removeCommand(i)"><X /></UiIconButton>
+                </div>
+                <UiField
+                  :label="current.cmds.length > 1 ? t('run.dialog.commandLine') : ''"
+                  :for="`run-command-${i}`"
+                  :hint="i === 0 ? (remote ? t('run.dialog.commandHintRemote') : t('run.dialog.commandHint')) : undefined"
+                  :error="touched ? problems.cmds[i]?.command : null"
                 >
-              </UiField>
-              <div class="rcd__cmd-row">
-                <UiField :label="t('run.dialog.dir')" :for="`run-dir-${i}`" :hint="i === 0 ? t('run.dialog.dirHint') : undefined" :error="touched ? problems.cmds[i]?.dir : null">
-                  <input :id="`run-dir-${i}`" v-model="cmd.dir" class="input input--mono" type="text" list="run-dirs" autocomplete="off" autocapitalize="off" spellcheck="false" :placeholder="t('run.dialog.dirPlaceholder')">
+                  <input
+                    :id="`run-command-${i}`"
+                    v-model="cmd.command"
+                    class="input input--mono"
+                    type="text"
+                    autocomplete="off"
+                    autocapitalize="off"
+                    spellcheck="false"
+                    :aria-label="current.cmds.length > 1 ? undefined : t('run.dialog.command')"
+                    placeholder="pnpm run dev"
+                  >
                 </UiField>
-                <UiField :label="t('run.dialog.ports')" :for="`run-ports-${i}`" :error="touched ? problems.cmds[i]?.ports : null">
-                  <input :id="`run-ports-${i}`" v-model="cmd.portsText" class="input input--mono" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="3000">
-                </UiField>
+                <div class="rcd__cmd-row">
+                  <UiField :label="t('run.dialog.dir')" :for="`run-dir-${i}`" :hint="i === 0 ? t('run.dialog.dirHint') : undefined" :error="touched ? problems.cmds[i]?.dir : null">
+                    <input :id="`run-dir-${i}`" v-model="cmd.dir" class="input input--mono" type="text" list="run-dirs" autocomplete="off" autocapitalize="off" spellcheck="false" :placeholder="t('run.dialog.dirPlaceholder')">
+                  </UiField>
+                  <UiField :label="t('run.dialog.ports')" :for="`run-ports-${i}`" :error="touched ? problems.cmds[i]?.ports : null">
+                    <input :id="`run-ports-${i}`" v-model="cmd.portsText" class="input input--mono" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="3000">
+                  </UiField>
+                </div>
               </div>
             </div>
+            <datalist id="run-dirs">
+              <option v-for="d in knownDirs" :key="d" :value="d" />
+            </datalist>
+            <p class="rcd__hint">{{ remote ? t('run.dialog.portsHintRemote') : t('run.dialog.portsHint') }}</p>
           </div>
-          <datalist id="run-dirs">
-            <option v-for="d in knownDirs" :key="d" :value="d" />
-          </datalist>
-          <p class="rcd__hint">{{ remote ? t('run.dialog.portsHintRemote') : t('run.dialog.portsHint') }}</p>
-        </div>
 
-        <div class="rcd__section">
-          <div class="rcd__section-head">
-            <span id="run-env-label" class="rcd__label">{{ t('run.dialog.env') }}</span>
-            <UiButton size="sm" variant="ghost" @click="addVar"><Plus class="rcd__btn-icon" aria-hidden="true" />{{ t('run.dialog.addVar') }}</UiButton>
+          <div class="rcd__section">
+            <div class="rcd__section-head">
+              <span id="run-env-label" class="rcd__label">{{ t('run.dialog.env') }}</span>
+              <UiButton size="sm" variant="ghost" @click="addVar"><Plus class="rcd__btn-icon" aria-hidden="true" />{{ t('run.dialog.addVar') }}</UiButton>
+            </div>
+            <div v-if="current.env.length" class="rcd__vars" role="group" aria-labelledby="run-env-label">
+              <div v-for="(v, i) in current.env" :key="i" class="rcd__var">
+                <input v-model="v.name" class="input input--mono rcd__var-name" type="text" autocomplete="off" spellcheck="false" :aria-label="t('run.dialog.varName')" placeholder="NAME">
+                <span class="rcd__eq" aria-hidden="true">=</span>
+                <input v-model="v.value" class="input input--mono" type="text" autocomplete="off" spellcheck="false" :aria-label="t('run.dialog.varValue')">
+                <UiIconButton size="sm" :label="t('run.dialog.removeVar', { name: v.name || '…' })" @click="current.env.splice(i, 1)"><X /></UiIconButton>
+              </div>
+            </div>
+            <p v-else class="rcd__hint">{{ t('run.dialog.noVars') }}</p>
+            <p v-if="touched && problems.env" class="rcd__error" role="alert">{{ problems.env }}</p>
           </div>
-          <div v-if="current.env.length" class="rcd__vars" role="group" aria-labelledby="run-env-label">
-            <div v-for="(v, i) in current.env" :key="i" class="rcd__var">
-              <input v-model="v.name" class="input input--mono rcd__var-name" type="text" autocomplete="off" spellcheck="false" :aria-label="t('run.dialog.varName')" placeholder="NAME">
-              <span class="rcd__eq" aria-hidden="true">=</span>
-              <input v-model="v.value" class="input input--mono" type="text" autocomplete="off" spellcheck="false" :aria-label="t('run.dialog.varValue')">
-              <UiIconButton size="sm" :label="t('run.dialog.removeVar', { name: v.name || '…' })" @click="current.env.splice(i, 1)"><X /></UiIconButton>
+
+          <!-- Forwarding the ports it announces: only where the project runs elsewhere. -->
+          <div v-if="remote" class="rcd__section">
+            <div class="rcd__switch-row">
+              <span id="run-auto-label" class="rcd__switch-text">
+                <span class="rcd__label">{{ t('run.dialog.autoPorts') }}</span>
+                <span class="rcd__hint">{{ t('run.dialog.autoPortsHint') }}</span>
+              </span>
+              <SettingsSwitch v-model="current.autoPorts" labelledby="run-auto-label" />
             </div>
           </div>
-          <p v-else class="rcd__hint">{{ t('run.dialog.noVars') }}</p>
-          <p v-if="touched && problems.env" class="rcd__error" role="alert">{{ problems.env }}</p>
+        </form>
+        <div v-else class="rcd__form rcd__form--empty">
+          <p class="rcd__hint">{{ t('run.dialog.pick') }}</p>
+          <UiButton size="sm" @click="add"><Plus class="rcd__btn-icon" aria-hidden="true" />{{ t('run.dialog.add') }}</UiButton>
         </div>
-
-        <!-- Forwarding the ports it announces: only where the project runs elsewhere. -->
-        <div v-if="remote" class="rcd__section">
-          <div class="rcd__switch-row">
-            <span id="run-auto-label" class="rcd__switch-text">
-              <span class="rcd__label">{{ t('run.dialog.autoPorts') }}</span>
-              <span class="rcd__hint">{{ t('run.dialog.autoPortsHint') }}</span>
-            </span>
-            <SettingsSwitch v-model="current.autoPorts" labelledby="run-auto-label" />
-          </div>
-        </div>
-      </form>
-      <div v-else class="rcd__form rcd__form--empty">
-        <p class="rcd__hint">{{ t('run.dialog.pick') }}</p>
-        <UiButton size="sm" @click="add"><Plus class="rcd__btn-icon" aria-hidden="true" />{{ t('run.dialog.add') }}</UiButton>
       </div>
     </div>
 
+    <template v-if="touched && invalid" #note>
+      <p class="rcd__foot-error" role="alert">{{ t('run.dialog.fixFirst', { name: invalid.name || t('run.dialog.unnamed') }) }}</p>
+    </template>
     <template #footer>
-      <p v-if="touched && invalid" class="rcd__foot-error" role="alert">{{ t('run.dialog.fixFirst', { name: invalid.name || t('run.dialog.unnamed') }) }}</p>
       <UiButton variant="ghost" @click="close">{{ t('common.actions.cancel') }}</UiButton>
-      <UiButton :disabled="!current" @click="save(true)"><Play class="rcd__btn-icon" aria-hidden="true" />{{ t('run.dialog.saveRun') }}</UiButton>
+      <UiButton :disabled="!current" @click="save(true)"><Play class="rcd__btn-icon rcd__play" aria-hidden="true" />{{ t('run.dialog.saveRun') }}</UiButton>
       <UiButton variant="primary" @click="save()">{{ t('common.actions.save') }}</UiButton>
     </template>
   </UiDialog>
 </template>
 
 <style scoped>
+/* A small window: the list and the form are two islands on the dialog's own ground. */
 .rcd {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
   display: grid;
-  grid-template-columns: 252px minmax(0, 1fr);
-  gap: var(--space-5);
-  min-height: 420px;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: var(--island-gap);
 }
 
 /* ---------- list ---------- */
-.rcd__side {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--bg-inset);
-  overflow: hidden;
-}
+.rcd__side { display: flex; flex-direction: column; }
 .rcd__tools {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: var(--space-1);
-  border-bottom: 1px solid var(--line-soft);
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-2) var(--space-1);
 }
-.rcd__tools-gap { flex: 1; }
+.rcd__actions { display: flex; align-items: center; gap: 2px; flex: none; }
 .rcd__filter {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  height: 30px;
+  gap: 6px;
+  height: 28px;
   padding: 0 var(--space-2);
-  border-bottom: 1px solid var(--line-soft);
-  color: var(--fg-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+  box-shadow: inset 0 0 0 1px var(--line-soft);
+  color: var(--fg-faint);
+  transition: box-shadow var(--dur-fast) var(--ease-out);
 }
-.rcd__filter:focus-within { color: var(--fg-muted); }
+.rcd__filter:focus-within { color: var(--fg-muted); box-shadow: inset 0 0 0 1px var(--accent-line); }
 .rcd__filter-icon { width: 13px; height: 13px; flex: none; stroke-width: 1.85; }
 .rcd__filter-input {
   flex: 1;
@@ -538,16 +552,16 @@ function addVar() {
 .rcd__list {
   flex: 1;
   min-height: 0;
-  max-height: 52vh;
   overflow-y: auto;
-  padding: var(--space-1);
+  padding: var(--space-1) var(--space-2) var(--space-2);
 }
 .rcd__row {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   width: 100%;
-  height: 26px;
+  height: 28px;
+  margin-bottom: 1px;
   padding: 0 var(--space-2);
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
@@ -556,6 +570,7 @@ function addVar() {
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 .rcd__row:hover { background: var(--bg-hover); color: var(--fg); }
+.rcd__row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .rcd__row--group { color: var(--fg); font-weight: 520; }
 .rcd__row--folder { padding-left: calc(var(--space-2) + 16px); font-size: var(--text-xs); color: var(--fg-subtle); }
 .rcd__row--item { padding-left: calc(var(--space-2) + 18px); }
@@ -572,17 +587,38 @@ function addVar() {
 .rcd__empty { margin: 0; padding: var(--space-3) var(--space-2); font-size: var(--text-xs); color: var(--fg-subtle); }
 
 /* ---------- form ---------- */
-.rcd__form { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; padding-top: var(--space-1); }
+.rcd__main { display: flex; flex-direction: column; }
+.rcd__form {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: 18px 22px var(--space-5);
+}
 .rcd__form :deep(.field + .field) { margin-top: 0; }
 .rcd__form--empty { align-items: flex-start; justify-content: center; }
-.rcd__note { margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); line-height: var(--leading-tight); }
+.rcd__heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+.rcd__heading-icon { width: 15px; height: 15px; flex: none; stroke-width: 1.85; color: var(--accent-ink); }
+.rcd__heading-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rcd__note { margin: calc(var(--space-2) * -1) 0 0; font-size: var(--text-xs); color: var(--fg-subtle); line-height: var(--leading-tight); }
 .input--mono { font-family: var(--font-mono); font-size: var(--text-xs); }
-.rcd__section { display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--line-soft); }
-.rcd__section--first { padding-top: 0; border-top: 0; }
-.rcd__section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: 28px; }
-.rcd__label { font-size: var(--text-xs); font-weight: 560; color: var(--fg-muted); }
-.rcd__hint { margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); line-height: var(--leading-tight); }
-.rcd__error { margin: 0; font-size: var(--text-xs); color: var(--ripe-error); }
+.rcd__section { display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-1); }
+.rcd__section--first { padding-top: 0; }
+.rcd__section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: 26px; }
+.rcd__label { font-size: var(--text-xs); font-weight: 600; color: var(--fg-muted); }
+.rcd__hint { margin: 0; font-size: var(--text-xs); color: var(--fg-faint); line-height: var(--leading-tight); }
+.rcd__error { margin: 0; font-size: var(--text-xs); color: var(--ripe-error-fg); }
 
 .rcd__cmds { display: flex; flex-direction: column; gap: var(--space-3); }
 .rcd__cmd { display: flex; flex-direction: column; gap: var(--space-3); }
@@ -591,33 +627,50 @@ function addVar() {
 /* Several commands: each in a quiet box of its own, numbered in the order they start. */
 .rcd__cmd.is-several {
   padding: var(--space-2) var(--space-3) var(--space-3);
-  border: 1px solid var(--line-soft);
   border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 1px var(--line-soft);
 }
 .rcd__cmd-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: calc(var(--space-2) * -1); }
-.rcd__cmd-num { font-size: var(--text-xs); font-weight: 560; color: var(--fg-subtle); font-variant-numeric: tabular-nums; }
+.rcd__cmd-num { font-size: var(--text-xs); font-weight: 600; color: var(--fg-subtle); font-variant-numeric: tabular-nums; }
 .rcd__cmd-row { display: grid; grid-template-columns: minmax(0, 1fr) 148px; gap: var(--space-3); align-items: start; }
 
-.rcd__vars { display: flex; flex-direction: column; gap: var(--space-1); }
-.rcd__var { display: grid; grid-template-columns: minmax(0, 2fr) auto minmax(0, 3fr) auto; align-items: center; gap: var(--space-2); }
+/* Environment variables: a quiet table of name = value rows. */
+.rcd__vars {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 1px var(--line-soft);
+  overflow: hidden;
+}
+.rcd__var {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) auto minmax(0, 3fr) auto;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px 6px 2px 2px;
+}
+.rcd__var + .rcd__var { border-top: 1px solid var(--line-soft); }
 .rcd__var .input {
   height: 28px;
   width: 100%;
   padding: 0 var(--space-2);
-  background: var(--bg-inset);
-  border: 1px solid var(--line);
+  color: var(--fg);
+  background: transparent;
+  border: 0;
   border-radius: var(--radius-sm);
 }
+.rcd__var .input::placeholder { color: var(--fg-faint); }
 .rcd__var .input:focus-visible { outline: none; }
-.rcd__var .input:focus { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
+.rcd__var .input:focus { background: var(--bg-inset); box-shadow: inset 0 0 0 1px var(--accent-line); }
 .rcd__eq { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg-faint); }
 .rcd__switch-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
 .rcd__switch-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .rcd__btn-icon { width: 14px; height: 14px; stroke-width: 1.85; }
-.rcd__foot-error { margin: 0 auto 0 0; font-size: var(--text-xs); color: var(--ripe-error); }
+.rcd__play { color: var(--ripe-done); }
+.rcd__foot-error { margin: 0; font-size: var(--text-xs); color: var(--ripe-error-fg); }
 
 @media (max-width: 900px) {
-  .rcd { grid-template-columns: 212px minmax(0, 1fr); gap: var(--space-4); }
+  .rcd { grid-template-columns: 220px minmax(0, 1fr); }
   .rcd__cmd-row { grid-template-columns: minmax(0, 1fr) 112px; }
 }
 </style>

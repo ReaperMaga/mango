@@ -217,7 +217,7 @@ const backLabel = computed(() => {
 <template>
   <!-- Shown in the tool window on the right (see AppToolPanel), which owns width and resizing. -->
   <section class="rp" :aria-label="t('releases.title')" @keydown.esc="releases.job ? closeJob() : undefined">
-    <header class="rp__head">
+    <header v-if="path" class="rp__head">
       <button
         v-if="releases.job && entry"
         ref="backButton"
@@ -232,8 +232,16 @@ const backLabel = computed(() => {
         <span class="rp__back-title">{{ releases.job.name }}</span>
       </button>
       <template v-else>
-        <UiIconButton v-if="entry" :label="t('releases.all')" size="sm" @click="back"><ArrowLeft /></UiIconButton>
-        <h2 class="rp__title" :title="repoName || undefined">{{ t('releases.title') }}</h2>
+        <!-- The window's tabs name it: this row says which list or entry, with its tools. -->
+        <button v-if="entry" type="button" class="rp__back" :aria-label="t('releases.all')" :title="t('releases.all')" @click="back">
+          <ArrowLeft aria-hidden="true" />
+          <!-- The whole name and its tag, wrapping rather than cut short. -->
+          <span class="rp__back-text">
+            <span class="rp__back-name">{{ rowTitle(entry) }}</span>
+            <span v-if="backLabel && backLabel !== rowTitle(entry)" class="rp__back-ref" :class="{ 'is-ref': !(entry.kind === 'run' && entry.why === 'trial') }">{{ backLabel }}</span>
+          </span>
+        </button>
+        <span v-else class="rp__where" :title="repoName || undefined">{{ repoName }}</span>
         <div v-if="path" class="rp__tools">
           <UiIconButton :label="t('releases.readAgain')" :class="{ 'rp__spinning': refreshing }" :disabled="refreshing || undefined" @click="refresh"><RefreshCw /></UiIconButton>
           <UiIconButton v-if="releasesUrl && !entry" :label="t('releases.onSite', { site })" @click="openExternal(releasesUrl)"><ExternalLink /></UiIconButton>
@@ -359,40 +367,39 @@ const backLabel = computed(() => {
 
 <style scoped>
 .rp { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+/* A slim row under the forge window's tabs (AppForgePanel): which list or entry, and its tools. */
 .rp__head {
   flex: none;
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  height: var(--tabbar-h);
-  border-bottom: 1px solid var(--line);
-  padding: 0 var(--space-2) 0 var(--space-3);
+  min-height: 32px;
+  padding: 3px var(--space-2) 3px 14px;
 }
-.rp__head:has(> .icon-btn:first-child) { padding-left: var(--space-2); }
-.rp__title {
+.rp__head:has(> .rp__back) { padding-left: var(--space-2); }
+.rp__where {
   flex: 1;
   min-width: 0;
-  margin: 0;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--fg);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  color: var(--fg-subtle);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.rp__tools { flex: none; display: flex; align-items: center; gap: 2px; }
+.rp__tools { flex: none; display: flex; align-items: center; gap: 2px; margin-left: auto; }
 .rp__spinning :deep(svg) { animation: rp-turn 1s linear infinite; }
 .rp__back {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 26px;
-  margin-left: calc(-1 * var(--space-1));
-  padding: 0 var(--space-2) 0 6px;
+  min-height: 26px;
+  padding: 3px var(--space-2) 3px 6px;
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
+  line-height: 1.4;
   text-align: left;
   color: var(--fg-muted);
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
@@ -400,26 +407,31 @@ const backLabel = computed(() => {
 .rp__back:hover { background: var(--bg-hover); color: var(--fg); }
 .rp__back:active { background: var(--bg-active); }
 .rp__back:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.rp__back svg { flex: none; width: 15px; height: 15px; stroke-width: 1.85; }
-.rp__back-tag { flex: none; max-width: 45%; font-weight: 600; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rp__back svg { flex: none; width: 15px; height: 15px; margin-top: 1px; stroke-width: 1.85; }
+.rp__back { align-items: flex-start; }
+.rp__back-tag { flex: none; max-width: 50%; font-weight: 600; color: var(--fg); overflow-wrap: anywhere; }
 .rp__back-tag.is-ref { font-family: var(--font-mono); font-size: var(--text-xs); }
-.rp__back-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rp__back-title { min-width: 0; overflow-wrap: anywhere; }
+.rp__back-text { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }
+.rp__back-name { min-width: 0; font-weight: 600; color: var(--fg); overflow-wrap: anywhere; }
+.rp__back-ref { min-width: 0; font-size: var(--text-xs); color: var(--fg-subtle); overflow-wrap: anywhere; }
+.rp__back-ref.is-ref { font-family: var(--font-mono); font-size: var(--text-2xs); }
 
 .rp__quiet {
   display: grid;
   gap: var(--space-2);
   justify-items: start;
   padding: var(--space-3) var(--space-4);
-  border-top: 1px solid var(--line-soft);
   font-size: var(--text-sm);
   color: var(--fg-subtle);
 }
 .rp__quiet p { margin: 0; max-width: 46ch; overflow-wrap: anywhere; }
 
-.rp__scroll { flex: 1; min-height: 0; overflow: auto; border-top: 1px solid var(--line-soft); }
+.rp__scroll { flex: 1; min-height: 0; overflow: auto; }
 .rp__foot {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
   padding: var(--space-2) var(--space-3);
@@ -481,17 +493,18 @@ const backLabel = computed(() => {
 .rp__turn { animation: rp-turn 2.4s linear infinite; }
 @keyframes rp-turn { to { transform: rotate(360deg); } }
 .rp__text { flex: 1; min-width: 0; display: grid; gap: 1px; }
-.rp__line { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.rp__name { min-width: 0; font-size: var(--text-sm); font-weight: 520; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rp__line { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+.rp__name { min-width: 0; font-size: var(--text-sm); font-weight: 520; color: var(--fg-muted); line-height: 1.45; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .rp__row:hover .rp__name { color: var(--fg); }
-.rp__sub { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-xs); color: var(--fg-faint); white-space: nowrap; }
+/* The meta line wraps when the window is narrow, rather than cutting the tag or the counts. */
+.rp__sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-width: 0; font-size: var(--text-xs); color: var(--fg-faint); }
 .rp__word { flex: none; font-weight: 560; }
 .rp__word.is-running { color: var(--ripe-running-fg); }
 .rp__word.is-error { color: var(--ripe-error-fg); }
 .rp__word.is-done { color: var(--ripe-done-fg); }
 .rp__word.is-idle { color: var(--fg-subtle); }
-.rp__tag { min-width: 0; font-family: var(--font-mono); font-size: var(--text-2xs); overflow: hidden; text-overflow: ellipsis; }
-.rp__grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rp__tag { min-width: 0; font-family: var(--font-mono); font-size: var(--text-2xs); overflow-wrap: anywhere; }
+.rp__grow { min-width: 0; white-space: nowrap; }
 .rp__when { flex: none; margin-left: auto; padding-top: 3px; font-size: var(--text-2xs); color: var(--fg-faint); }
 
 .rp__pill {
@@ -518,12 +531,12 @@ const backLabel = computed(() => {
 @keyframes rp-breathe { 50% { opacity: 0.45; } }
 .rp__older { align-self: flex-start; margin: var(--space-2) var(--space-2) 0; }
 
-.rp__skeleton { display: grid; gap: 14px; padding: var(--space-4); border-top: 1px solid var(--line-soft); }
+.rp__skeleton { display: grid; gap: 14px; padding: var(--space-4); }
 .rp__skeleton span { display: flex; align-items: center; gap: var(--space-2); }
 .rp__skeleton i { width: 15px; height: 15px; border-radius: var(--radius-xs); background: var(--bg-hover); }
 .rp__skeleton b { height: 10px; border-radius: var(--radius-xs); background: var(--bg-hover); }
 
-.rp__empty { display: grid; gap: var(--space-3); justify-items: start; padding: var(--space-4); border-top: 1px solid var(--line-soft); font-size: var(--text-sm); color: var(--fg-subtle); }
+.rp__empty { display: grid; gap: var(--space-3); justify-items: start; padding: var(--space-4); font-size: var(--text-sm); color: var(--fg-subtle); }
 .rp__empty h3 { margin: 0; font-size: var(--text-md); font-weight: 600; color: var(--fg); }
 .rp__empty p { margin: 0; max-width: 46ch; }
 .rp__cmd {

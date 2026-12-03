@@ -49,9 +49,9 @@ const pause = computed(() => breakToAsk(props.thread, ws.idleCompaction, now.val
   gap: var(--space-2) var(--space-3);
   margin-bottom: var(--space-2);
   padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--bg-panel);
+  box-shadow: inset 0 0 0 1px var(--line-soft);
 }
 .brk__text { flex: 1 1 320px; min-width: 0; margin: 0; font-size: var(--text-sm); line-height: var(--leading-normal); color: var(--fg-muted); text-wrap: pretty; }
 .brk__more { color: var(--fg-subtle); }

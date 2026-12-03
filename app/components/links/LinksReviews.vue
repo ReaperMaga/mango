@@ -93,7 +93,8 @@ watch(() => props.path, cancelAsk)
 <template>
   <section class="lr" :aria-label="t('links.reviews.title')">
     <header class="lr__head">
-      <h2 class="lr__title" :title="data?.repository ?? undefined">{{ t('links.reviews.title') }}</h2>
+      <!-- The forge window's tab names it: this row says which repository, with the tools. -->
+      <span class="lr__where" :title="data?.repository ?? undefined">{{ data?.repository }}</span>
       <div class="lr__tools">
         <UiIconButton :label="t('common.actions.refresh')" :disabled="state?.loading || undefined" @click="refresh"><RefreshCw :class="{ 'is-spinning': refreshing }" /></UiIconButton>
         <UiIconButton v-if="data?.branch" :label="t('links.reviews.requestBranch')" :active="asking" @click="startAsk"><MessageSquarePlus /></UiIconButton>
@@ -209,22 +210,21 @@ watch(() => props.path, cancelAsk)
 
 <style scoped>
 .lr { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+/* A slim row under the forge window's tabs (AppForgePanel). */
 .lr__head {
   flex: none;
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  height: var(--tabbar-h);
-  border-bottom: 1px solid var(--line);
-  padding: 0 var(--space-2) 0 var(--space-3);
+  height: 32px;
+  padding: 0 var(--space-2) 0 14px;
 }
-.lr__title {
+.lr__where {
   flex: 1;
   min-width: 0;
-  margin: 0;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--fg);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  color: var(--fg-subtle);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -234,7 +234,8 @@ watch(() => props.path, cancelAsk)
 @keyframes lr-turn { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .is-spinning { animation: none; } }
 
-.lr__ask { flex: none; display: grid; gap: 6px; padding: var(--space-2) var(--space-3) var(--space-3); border-top: 1px solid var(--line-soft); }
+.lr__ask { flex: none; display: grid; gap: 6px; margin: 0 var(--space-2) var(--space-2); padding: var(--space-3); border-radius: var(--radius-lg); background: var(--bg-panel); }
+:root[data-theme='light'] .lr__ask { box-shadow: inset 0 0 0 1px var(--line-soft); }
 .lr__label { font-size: var(--text-xs); font-weight: 560; color: var(--fg-muted); }
 .lr__label + .lr__input { margin-bottom: 4px; }
 .lr__optional { font-weight: 400; color: var(--fg-faint); }
@@ -259,13 +260,13 @@ watch(() => props.path, cancelAsk)
 .lr__ask-error { color: var(--ripe-error-fg); white-space: pre-wrap; }
 .lr__ask-row { display: flex; align-items: center; gap: var(--space-1); margin-top: 4px; }
 
-.lr__scroll { flex: 1; min-height: 0; overflow: auto; border-top: 1px solid var(--line-soft); padding-bottom: var(--space-3); }
+.lr__scroll { flex: 1; min-height: 0; overflow: auto; padding-bottom: var(--space-3); }
 .lr__error {
   margin: var(--space-3) var(--space-3) 0;
   padding: var(--space-2) var(--space-3);
-  border: 1px solid color-mix(in oklch, var(--ripe-error) 45%, transparent);
-  border-radius: var(--radius-md);
-  background: color-mix(in oklch, var(--ripe-error) 10%, transparent);
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ripe-error) 40%, transparent);
   font-size: var(--text-xs);
   color: var(--ripe-error-fg);
   overflow-wrap: anywhere;
@@ -274,8 +275,8 @@ watch(() => props.path, cancelAsk)
 .lr__skeleton { display: grid; gap: 12px; padding: var(--space-4) var(--space-4) 0; }
 .lr__skeleton span { height: 10px; border-radius: var(--radius-xs); background: var(--bg-hover); }
 
-.lr__group { padding-top: var(--space-3); }
-.lr__group + .lr__group { margin-top: var(--space-2); border-top: 1px solid var(--line-soft); }
+.lr__group { padding-top: var(--space-2); }
+.lr__group + .lr__group { margin-top: var(--space-2); }
 .lr__group-title {
   display: flex;
   align-items: baseline;

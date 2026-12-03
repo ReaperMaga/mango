@@ -105,7 +105,7 @@ function onBlur() {
 </template>
 
 <style scoped>
-.fnr { padding-left: calc(4px + var(--depth) * 14px + 18px); padding-right: 6px; }
+.fnr { padding-left: calc(12px + var(--depth) * 14px + 20px); padding-right: 6px; }
 .fnr__line { display: flex; align-items: center; gap: 5px; height: 26px; }
 .fnr__icon { flex: none; width: 14px; height: 14px; stroke-width: 1.75; color: var(--fg-subtle); }
 .fnr__prefix { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); color: var(--fg-muted); }

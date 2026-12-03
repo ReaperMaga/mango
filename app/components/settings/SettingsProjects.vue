@@ -1,65 +1,125 @@
 <script setup lang="ts">
-import { ChevronDown, Trash2 } from 'lucide-vue-next'
+import { Trash2 } from 'lucide-vue-next'
 import { AGENTS, type AgentId, type PermissionMode } from '~/types/chat'
-import type { MenuItem } from '~/types/ui'
+import type { McpServerConfig, ProjectInfo } from '~/types/ipc'
 import { useWorkspace, type ProjectPrefs } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 import { useModels } from '~/stores/models'
+import { useMcp } from '~/stores/mcp'
+import { useProviders } from '~/stores/providers'
 import { baseName } from '~/utils/paths'
 import { isEnvPath, parseEnvPath } from '~/utils/envPath'
 import { THRESHOLDS, thresholdOf } from '~/utils/idleCompaction'
 import { formatTokens } from '~/agents/context'
 import SettingsSection from './SettingsSection.vue'
+import SettingsGroup from './SettingsGroup.vue'
 import SettingsRow from './SettingsRow.vue'
+import SettingsItem from './SettingsItem.vue'
 import SettingsSegmented from './SettingsSegmented.vue'
 import SettingsSelect from './SettingsSelect.vue'
 import SettingsSwitch from './SettingsSwitch.vue'
 import ProjectEnv from './ProjectEnv.vue'
 import McpServerList from './McpServerList.vue'
-import { useMcp } from '~/stores/mcp'
-import { useProviders } from '~/stores/providers'
+import McpServerForm from './McpServerForm.vue'
 
 /**
- * Settings > Projects: what one project overrides. Pick the project at the top; every row below applies
- * to it. Anything left alone follows the global default (Preferences).
+ * Settings > Projects: the projects (open ones, then recent ones), each with its own page
+ * (`ws.settingsPage` = its path): its name and icon, what new chats there start with, its .env
+ * files, its own MCP servers (each on a page of its own, `<path>#mcp:<name>`), archiving and removing.
+ * Anything left alone follows the defaults for all projects.
  */
 const { t } = useI18n()
 const ws = useWorkspace()
 const threads = useThreads()
 const providers = useProviders()
 const models = useModels()
-const nameId = useId()
+const mcp = useMcp()
 
 /** Open projects first, then the recent ones that are closed (archived ones too: this is where they come back). */
-const projects = computed(() => [
-  ...ws.openProjects,
-  ...ws.recent.filter(r => !ws.openProjects.some(o => o.path === r.path)),
-])
-/** The project being edited; follows the active one until another is picked. */
-const picked = ref<string | null>(null)
-const path = computed(() => {
-  const p = picked.value && projects.value.some(x => x.path === picked.value) ? picked.value : ws.activeProjectPath
-  return p ?? projects.value[0]?.path ?? null
+const openOnes = computed(() => ws.openProjects)
+const recentOnes = computed(() => ws.recent.filter(r => !ws.openProjects.some(o => o.path === r.path)))
+const projects = computed(() => [...openOnes.value, ...recentOnes.value])
+
+/* ---------- which page ---------- */
+
+/** A server page of a project: `<path>#mcp:<name>`, or `<path>#mcp:+new` while adding one. */
+const MCP_MARK = '#mcp:'
+const NEW_SERVER = '+new'
+const route = computed(() => {
+  const p = ws.settingsPage
+  if (!p) return null
+  const i = p.lastIndexOf(MCP_MARK)
+  return i >= 0 ? { path: p.slice(0, i), server: p.slice(i + MCP_MARK.length) } : { path: p, server: null }
 })
-const project = computed(() => projects.value.find(p => p.path === path.value) ?? null)
+const project = computed(() => (route.value ? projects.value.find(p => p.path === route.value!.path) ?? null : null))
+const path = computed(() => project.value?.path ?? null)
 const prefs = computed<ProjectPrefs>(() => (path.value ? ws.projectPrefs[path.value] : undefined) ?? {})
 
-const pickItems = computed<MenuItem[]>(() => projects.value.map(p => ({
-  label: p.name,
-  hint: ws.projectPrefs[p.path]?.archived ? t('settings.projects.archived') : undefined,
-  checked: p.path === path.value,
-  onSelect: () => { picked.value = p.path },
-})))
+function openProject(p: string | null) {
+  ws.settingsPage = p
+}
+function openServer(name: string | null) {
+  if (path.value) ws.settingsPage = `${path.value}${MCP_MARK}${name ?? NEW_SERVER}`
+}
+
+/* A server page: the server, or a blank one to add. */
+const serverName = computed(() => (project.value ? route.value?.server ?? null : null))
+const addingServer = computed(() => serverName.value === NEW_SERVER)
+const server = computed<McpServerConfig | null>(() => {
+  if (!path.value || !serverName.value) return null
+  if (addingServer.value) {
+    return {
+      id: '', name: '', project: path.value, enabled: true, agents: ['claude', 'codex'],
+      transport: 'stdio', command: '', args: [], env: [], url: '', headers: [],
+    }
+  }
+  return mcp.ofProject(path.value).find(s => s.name === serverName.value) ?? null
+})
+onMounted(() => { void mcp.load() })
+/* A server that is not there (removed, renamed, a stale link): back to its project. */
+watchEffect(() => {
+  if (serverName.value && !addingServer.value && mcp.loaded && !server.value && path.value) ws.settingsPage = path.value
+})
+
+/* A new page starts at the top, or at the block it was opened for (the palette's "Environment variables", "Project MCP servers"). */
+async function place() {
+  await nextTick()
+  const anchor = ws.settingsAnchor
+  if (anchor === 'project-env' || anchor === 'project-mcp') {
+    if (!project.value || serverName.value) return
+    ws.settingsAnchor = null
+    const reveal = () => document.querySelector(`[data-anchor="${anchor}"]`)?.scrollIntoView({ block: 'start' })
+    requestAnimationFrame(reveal)
+    // Again once the blocks above have read their files and taken their height.
+    setTimeout(reveal, 400)
+    return
+  }
+  document.querySelector('.settings__scroll')?.scrollTo({ top: 0 })
+}
+watch(() => ws.settingsPage, place)
+watch(() => ws.settingsAnchor, (a) => { if (a === 'project-env' || a === 'project-mcp') void place() })
+onMounted(() => { if (ws.settingsAnchor === 'project-env' || ws.settingsAnchor === 'project-mcp') void place() })
+
+/* ---------- the list ---------- */
 
 const folderName = (p: string) => {
   const loc = parseEnvPath(p)
   return loc ? (loc.dir === '/' ? loc.instance : baseName(loc.dir)) : baseName(p)
 }
-const set = (patch: Partial<Record<keyof ProjectPrefs, ProjectPrefs[keyof ProjectPrefs] | null>>) => {
-  if (path.value) ws.setProjectPref(path.value, patch)
+function notes(p: ProjectInfo) {
+  const pp = ws.projectPrefs[p.path]
+  return [
+    pp?.pinned ? t('settings.projects.pinned') : null,
+    isEnvPath(p.path) ? t('settings.projects.inEnv') : null,
+    pp?.archived ? t('settings.projects.archived') : null,
+  ].filter((n): n is string => !!n)
 }
 
 /* ---------- name ---------- */
+
+const set = (patch: Partial<Record<keyof ProjectPrefs, ProjectPrefs[keyof ProjectPrefs] | null>>) => {
+  if (path.value) ws.setProjectPref(path.value, patch)
+}
 const nameDraft = ref('')
 watch(project, p => { nameDraft.value = p?.name ?? '' }, { immediate: true })
 function commitName() {
@@ -71,21 +131,21 @@ function commitName() {
 }
 
 /* ---------- icon ---------- */
+
 const hues = [25, 60, 100, 150, 195, 255, 295, 340]
 
 /* ---------- new chats ---------- */
+
 type Choice<T extends string> = T | 'default'
 const agents = computed<Array<{ value: Choice<AgentId>; label: string }>>(() => [
   { value: 'default', label: t('settings.projects.default') },
   // Providers that are set up, and only for a project on this computer (they never run in an environment).
   ...providers.offered(path.value, prefs.value.agent).map(id => ({ value: id, label: AGENTS[id].name })),
 ])
+const modeLabel = (m: PermissionMode) => t(`general.modes.${m}.label`)
 const modes = computed<Array<{ value: Choice<PermissionMode>; label: string }>>(() => [
-  { value: 'default', label: t('settings.projects.default') },
-  { value: 'plan', label: t('general.modes.plan.label') },
-  { value: 'ask', label: t('general.modes.ask.label') },
-  { value: 'edits', label: t('general.modes.edits.label') },
-  { value: 'auto', label: t('general.modes.auto.label') },
+  { value: 'default', label: t('settings.projects.defaultIs', { value: modeLabel(ws.defaultMode) }) },
+  ...(['plan', 'ask', 'edits', 'auto'] as const).map(m => ({ value: m, label: modeLabel(m) })),
 ])
 /** The agent new chats here start with: the project's own, else the global default. */
 const agent = computed<AgentId>(() => prefs.value.agent ?? threads.defaultAgent)
@@ -99,26 +159,15 @@ function setAgent(v: string) {
 }
 
 /* ---------- long breaks ---------- */
+
 const thresholds = computed(() => [
-  { value: '', label: t('settings.projects.defaultTokens', { tokens: formatTokens(ws.idleTokens) }) },
+  { value: '', label: t('settings.projects.defaultIs', { value: formatTokens(ws.idleTokens) }) },
   ...THRESHOLDS.map(n => ({ value: String(n), label: formatTokens(n) })),
 ])
 const threshold = computed(() => String(thresholdOf(prefs.value.idleTokens) ?? ''))
 
-/* ---------- MCP servers ---------- */
-const mcpHeadId = useId()
-const mcpEl = ref<HTMLElement | null>(null)
-/* Opened as "Project MCP servers" (palette): bring the block into view. */
-onMounted(() => {
-  if (ws.settingsAnchor !== 'project-mcp') return
-  ws.settingsAnchor = null
-  const reveal = () => mcpEl.value?.scrollIntoView({ block: 'start' })
-  requestAnimationFrame(reveal)
-  // Again once the blocks above have read their files and taken their height.
-  setTimeout(reveal, 400)
-})
-
 /* ---------- archive and remove ---------- */
+
 function toggleArchive() {
   if (!path.value) return
   const archive = !prefs.value.archived
@@ -142,202 +191,197 @@ function askRemove() {
       ws.setProjectPref(p.path, { name: null, pinned: null, agent: null, mode: null, model: null, idleTokens: null, color: null, archived: null, excluded: null, languageServers: null })
       ws.forgetEnvExtraFiles(p.path)
       await useMcp().forgetProject(p.path).catch(() => {})
-      picked.value = null
+      if (ws.settingsPage === p.path || ws.settingsPage?.startsWith(p.path + MCP_MARK)) ws.settingsPage = null
     },
   }
 }
 </script>
 
 <template>
-  <SettingsSection :title="t('settings.nav.projects')" :description="t('settings.projects.description')">
-    <p v-if="!project" class="empty">{{ t('settings.projects.empty') }}</p>
-
-    <template v-else>
-      <div class="pick">
-        <span class="pick__label">{{ t('settings.projects.applying') }}</span>
-        <UiMenu :items="pickItems" :width="260" :label="t('settings.projects.project')">
-          <template #default="{ toggle, open }">
-            <button type="button" class="pick__btn" :class="{ 'is-open': open }" aria-haspopup="menu" :aria-expanded="open" @click="toggle">
-              <UiProjectBadge :name="project.name" :path="project.path" :hue="prefs.color" />
-              <span class="pick__name">{{ project.name }}</span>
-              <ChevronDown aria-hidden="true" />
-            </button>
-          </template>
-        </UiMenu>
-        <span v-if="isEnvPath(project.path)" class="pick__where">{{ t('settings.projects.inEnv') }}</span>
-        <span v-if="prefs.archived" class="pick__where">{{ t('settings.projects.archived') }}</span>
-      </div>
-
-      <div class="card">
-        <SettingsRow :label="t('settings.projects.name')" :hint="t('settings.projects.nameHint')">
-          <template #default>
-            <input
-              :id="nameId"
-              v-model="nameDraft"
-              class="field"
-              type="text"
-              :placeholder="folderName(project.path)"
-              :aria-label="t('settings.projects.projectName')"
-              spellcheck="false"
-              @change="commitName"
-              @keydown.enter.prevent="($event.target as HTMLInputElement).blur()"
-            >
-          </template>
-        </SettingsRow>
-        <SettingsRow :label="t('settings.projects.icon')" :hint="prefs.color === undefined ? t('settings.projects.automatic') : t('settings.projects.customColor')">
-          <template #default="{ labelId }">
-            <div class="icon" role="group" :aria-labelledby="labelId">
-              <UiProjectBadge :name="project.name" :path="project.path" :hue="prefs.color" />
-              <button
-                v-for="h in hues"
-                :key="h"
-                type="button"
-                class="hue"
-                :class="{ 'is-on': prefs.color === h }"
-                :style="{ '--badge-hue': h }"
-                :aria-label="t('settings.projects.color', { hue: h })"
-                :aria-pressed="prefs.color === h"
-                @click="set({ color: h })"
-              />
-              <UiButton size="sm" variant="ghost" :disabled="prefs.color === undefined || undefined" @click="set({ color: null })">{{ t('settings.projects.automatic') }}</UiButton>
-            </div>
-          </template>
-        </SettingsRow>
-        <SettingsRow :label="t('settings.projects.pin')" :hint="t('settings.projects.pinHint')">
-          <template #default="{ labelId }">
-            <SettingsSwitch :model-value="!!prefs.pinned" :labelledby="labelId" @update:model-value="v => set({ pinned: v })" />
-          </template>
-        </SettingsRow>
-        <SettingsRow :label="t('settings.projects.archive')" :hint="t('settings.projects.archiveHint')">
-          <template #default>
-            <UiButton size="sm" @click="toggleArchive">{{ prefs.archived ? t('settings.projects.unarchive') : t('settings.projects.archive') }}</UiButton>
-          </template>
-        </SettingsRow>
-      </div>
-
-      <h3 class="head">{{ t('settings.projects.newChats') }}</h3>
-      <div class="card">
-        <SettingsRow :label="t('settings.projects.agent')" :hint="t('settings.projects.agentHint')">
-          <template #default="{ labelId }">
-            <SettingsSegmented v-if="agents.length <= 3" :model-value="prefs.agent ?? 'default'" :options="agents" :labelledby="labelId" @update:model-value="setAgent" />
-            <SettingsSelect v-else :model-value="prefs.agent ?? 'default'" :options="agents" :labelledby="labelId" :label="t('settings.projects.agent')" @update:model-value="setAgent" />
-          </template>
-        </SettingsRow>
-        <SettingsRow :label="t('settings.projects.model')" :hint="t('settings.projects.modelHint', { agent: AGENTS[agent].name })">
-          <template #default="{ labelId }">
-            <SettingsSelect :model-value="prefs.model ?? ''" :options="modelOptions" :labelledby="labelId" :label="t('settings.projects.model')" @update:model-value="v => set({ model: v || null })" />
-          </template>
-        </SettingsRow>
-        <SettingsRow :label="t('settings.projects.permissions')" :hint="t('settings.projects.permissionsHint')">
-          <template #default="{ labelId }">
-            <SettingsSegmented :model-value="prefs.mode ?? 'default'" :options="modes" :labelledby="labelId" @update:model-value="v => set({ mode: v === 'default' ? null : v as PermissionMode })" />
-          </template>
-        </SettingsRow>
-      </div>
-
-      <h3 class="head">{{ t('behavior.breaks.title') }}</h3>
-      <div class="card">
-        <SettingsRow :label="t('settings.projects.breaks')" :hint="ws.idleCompaction === 'off' ? t('settings.projects.breaksOff') : t('settings.projects.breaksHint')">
-          <template #default="{ labelId }">
-            <SettingsSelect :model-value="threshold" :options="thresholds" :labelledby="labelId" :label="t('settings.projects.breaks')" @update:model-value="v => set({ idleTokens: v ? Number(v) : null })" />
-          </template>
-        </SettingsRow>
-      </div>
-
-      <ProjectEnv :key="project.path" :root="project.path" :name="project.name" />
-
-      <section ref="mcpEl" class="block" :aria-labelledby="mcpHeadId">
-        <header class="block__head">
-          <h3 :id="mcpHeadId" class="block__title">{{ t('settings.nav.mcp') }}</h3>
-          <p class="block__desc">
-            <template v-if="isEnvPath(project.path)">{{ t('settings.projects.mcpRemote', { name: project.name }) }}</template>
-            <template v-else>{{ t('settings.projects.mcpLocal', { name: project.name }) }}</template>
-          </p>
-        </header>
-        <McpServerList :key="project.path" :project="project.path" />
-      </section>
-
-      <h3 class="head">{{ t('settings.projects.danger') }}</h3>
-      <div class="card">
-        <SettingsRow :label="t('settings.projects.remove')" :hint="t('settings.projects.removeHint')">
-          <template #default>
-            <UiButton size="sm" variant="danger" @click="askRemove"><Trash2 /> {{ t('settings.projects.remove') }}</UiButton>
-          </template>
-        </SettingsRow>
-      </div>
+  <!-- A project's MCP server -->
+  <SettingsSection
+    v-if="project && serverName"
+    :title="addingServer ? t('settings.mcp.newServer') : serverName"
+    :crumbs="[{ label: t('settings.nav.projects'), onClick: () => openProject(null) }, { label: project.name, onClick: () => openProject(project!.path) }]"
+  >
+    <template #description>
+      <i18n-t v-if="!addingServer" keypath="settings.mcp.toolsAs" scope="global">
+        <template #tool><code>mcp__{{ serverName }}__tool</code></template>
+      </i18n-t>
+      <template v-else>{{ t('settings.projects.serverFor', { name: project.name }) }}</template>
     </template>
+    <McpServerForm
+      v-if="server"
+      :key="ws.settingsPage ?? ''"
+      :server="server"
+      :project="project.path"
+      @done="openProject(project.path)"
+    />
+    <SettingsGroup v-else-if="mcp.loadError">
+      <p class="pp__msg is-error selectable" role="alert">{{ t('settings.mcp.loadError') }} {{ mcp.loadError }}</p>
+    </SettingsGroup>
+  </SettingsSection>
+
+  <!-- A project -->
+  <SettingsSection
+    v-else-if="project"
+    :title="project.name"
+    :crumbs="[{ label: t('settings.nav.projects'), onClick: () => openProject(null) }]"
+  >
+    <template #description><span class="pp__path selectable">{{ project.path }}</span></template>
+
+    <SettingsGroup>
+      <SettingsRow :label="t('settings.projects.name')" :hint="t('settings.projects.nameHint')">
+        <template #default="{ labelId }">
+          <input
+            v-model="nameDraft"
+            class="pp__field"
+            type="text"
+            :placeholder="folderName(project.path)"
+            :aria-labelledby="labelId"
+            spellcheck="false"
+            @change="commitName"
+            @keydown.enter.prevent="($event.target as HTMLInputElement).blur()"
+          >
+        </template>
+      </SettingsRow>
+      <SettingsRow :label="t('settings.projects.icon')">
+        <template #default="{ labelId }">
+          <div class="pp__hues" role="group" :aria-labelledby="labelId">
+            <button
+              v-for="h in hues"
+              :key="h"
+              type="button"
+              class="pp__hue"
+              :class="{ 'is-on': prefs.color === h }"
+              :style="{ '--badge-hue': h }"
+              :aria-label="t('settings.projects.color', { hue: h })"
+              :aria-pressed="prefs.color === h"
+              @click="set({ color: h })"
+            />
+            <UiButton size="sm" variant="ghost" :aria-pressed="prefs.color === undefined" @click="set({ color: null })">{{ t('settings.projects.automatic') }}</UiButton>
+          </div>
+        </template>
+      </SettingsRow>
+      <SettingsRow :label="t('settings.projects.pin')" :hint="t('settings.projects.pinHint')">
+        <template #default="{ labelId }">
+          <SettingsSwitch :model-value="!!prefs.pinned" :labelledby="labelId" @update:model-value="v => set({ pinned: v })" />
+        </template>
+      </SettingsRow>
+    </SettingsGroup>
+
+    <SettingsGroup :title="t('settings.projects.newChats')">
+      <SettingsRow :label="t('settings.projects.agent')">
+        <template #default="{ labelId }">
+          <SettingsSegmented v-if="agents.length <= 3" :model-value="prefs.agent ?? 'default'" :options="agents" :labelledby="labelId" @update:model-value="setAgent" />
+          <SettingsSelect v-else :model-value="prefs.agent ?? 'default'" :options="agents" :labelledby="labelId" :label="t('settings.projects.agent')" @update:model-value="setAgent" />
+        </template>
+      </SettingsRow>
+      <SettingsRow :label="t('settings.projects.model')">
+        <template #default="{ labelId }">
+          <SettingsSelect :model-value="prefs.model ?? ''" :options="modelOptions" :labelledby="labelId" :label="t('settings.projects.model')" @update:model-value="v => set({ model: v || null })" />
+        </template>
+      </SettingsRow>
+      <SettingsRow :label="t('settings.projects.permissions')">
+        <template #default="{ labelId }">
+          <SettingsSelect :model-value="prefs.mode ?? 'default'" :options="modes" :labelledby="labelId" :label="t('settings.projects.permissions')" @update:model-value="v => set({ mode: v === 'default' ? null : v as PermissionMode })" />
+        </template>
+      </SettingsRow>
+      <SettingsRow :label="t('settings.projects.breaks')" :hint="ws.idleCompaction === 'off' ? t('settings.projects.breaksOff') : t('settings.projects.breaksHint')">
+        <template #default="{ labelId }">
+          <SettingsSelect :model-value="threshold" :options="thresholds" :labelledby="labelId" :label="t('settings.projects.breaks')" @update:model-value="v => set({ idleTokens: v ? Number(v) : null })" />
+        </template>
+      </SettingsRow>
+      <template #note>
+        <i18n-t keypath="settings.projects.defaultsNote" scope="global">
+          <template #chats><button type="button" class="pp__link" @click="ws.openSettings('behavior')">{{ t('settings.nav.behavior') }}</button></template>
+        </i18n-t>
+      </template>
+    </SettingsGroup>
+
+    <ProjectEnv :key="project.path" :root="project.path" :name="project.name" class="pp__anchor" data-anchor="project-env" />
+
+    <McpServerList :key="project.path" :project="project.path" class="pp__anchor" data-anchor="project-mcp" @open="openServer" />
+
+    <SettingsGroup :title="t('settings.projects.removeGroup')">
+      <SettingsRow :label="prefs.archived ? t('settings.projects.unarchive') : t('settings.projects.archive')" :hint="prefs.archived ? t('settings.projects.unarchiveHint') : t('settings.projects.archiveHint')">
+        <UiButton size="sm" @click="toggleArchive">{{ prefs.archived ? t('settings.projects.unarchive') : t('settings.projects.archive') }}</UiButton>
+      </SettingsRow>
+      <SettingsRow :label="t('settings.projects.remove')" :hint="t('settings.projects.removeHint')">
+        <UiButton size="sm" variant="danger" @click="askRemove"><Trash2 aria-hidden="true" />{{ t('settings.projects.removeShort') }}</UiButton>
+      </SettingsRow>
+    </SettingsGroup>
+  </SettingsSection>
+
+  <!-- The list -->
+  <SettingsSection v-else class="pp-list" :title="t('settings.nav.projects')" :description="t('settings.projects.description')">
+    <SettingsGroup v-if="!projects.length">
+      <p class="pp__msg">{{ t('settings.projects.empty') }}</p>
+    </SettingsGroup>
+    <SettingsGroup v-if="openOnes.length" :title="t('settings.projects.open')">
+      <SettingsItem v-for="p in openOnes" :key="p.path" :name="p.name" :keywords="p.path" to @open="openProject(p.path)">
+        <template #icon><UiProjectBadge class="pp__badge" :name="p.name" :path="p.path" :hue="ws.projectPrefs[p.path]?.color" /></template>
+        <template #meta>
+          <span class="pp__mono">{{ p.path }}</span>
+          <span v-for="n in notes(p)" :key="n">{{ n }}</span>
+        </template>
+      </SettingsItem>
+    </SettingsGroup>
+    <SettingsGroup v-if="recentOnes.length" :title="t('settings.projects.recent')">
+      <SettingsItem v-for="p in recentOnes" :key="p.path" :name="p.name" :keywords="p.path" to @open="openProject(p.path)">
+        <template #icon><UiProjectBadge class="pp__badge" :name="p.name" :path="p.path" :hue="ws.projectPrefs[p.path]?.color" /></template>
+        <template #meta>
+          <span class="pp__mono">{{ p.path }}</span>
+          <span v-for="n in notes(p)" :key="n">{{ n }}</span>
+        </template>
+      </SettingsItem>
+    </SettingsGroup>
   </SettingsSection>
 </template>
 
 <style scoped>
-.empty { margin: 0; font-size: var(--text-sm); color: var(--fg-subtle); }
+.pp__path { font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.pp__mono { font-family: var(--font-mono); font-size: 11px; }
+.pp-list .pp__badge { width: 28px; height: 28px; border-radius: var(--radius-sm); }
+.pp__anchor { scroll-margin-top: var(--space-5); }
 
-.pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-bottom: var(--space-5); }
-.pick__label { font-size: var(--text-sm); color: var(--fg-subtle); }
-.pick__btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 32px;
-  max-width: 100%;
-  padding: 0 var(--space-2);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--fg);
-  background: var(--bg-panel);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  transition: background var(--dur-fast) var(--ease-out);
-}
-.pick__btn:hover, .pick__btn.is-open { background: var(--bg-hover); }
-.pick__btn svg { flex: none; width: 14px; height: 14px; color: var(--fg-subtle); }
-.pick__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pick__where { font-size: var(--text-xs); color: var(--fg-subtle); }
+.pp__msg { margin: 0; padding: var(--space-4); font-size: var(--text-sm); color: var(--fg-subtle); text-wrap: pretty; }
+.pp__msg.is-error { color: var(--ripe-error-fg); }
 
-/* Rows sit in a bordered card, divided by hairlines. */
-.card {
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-md);
-  background: var(--bg-panel);
-}
-.card :deep(.srow) { padding: var(--space-3) var(--space-4); }
-.card :deep(.srow + .srow) { border-top: 1px solid var(--line-soft); }
-.card :deep(.btn svg) { width: 14px; height: 14px; }
+.pp__link { font: inherit; color: var(--accent-ink); border-radius: var(--radius-xs); }
+.pp__link:hover { text-decoration: underline; text-underline-offset: 3px; }
 
-.head { margin: var(--space-6) 0 var(--space-3); font-size: var(--text-md); font-weight: 600; }
-
-/* A block with a sentence under its heading, as Environment variables has. */
-.block { scroll-margin-top: var(--space-5); }
-.block__head { margin: var(--space-6) 0 var(--space-3); }
-.block__title { margin: 0; font-size: var(--text-md); font-weight: 600; }
-.block__desc { margin: var(--space-1) 0 0; max-width: 62ch; font-size: var(--text-sm); color: var(--fg-subtle); text-wrap: pretty; }
-
-.icon { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
-.hue {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: oklch(0.7 0.14 var(--badge-hue));
-  outline: 2px solid transparent;
-  outline-offset: 2px;
-  transition: outline-color var(--dur-fast) var(--ease-out);
-}
-.hue:hover { outline-color: var(--line-strong); }
-.hue.is-on { outline-color: var(--accent); }
-.hue:focus-visible { outline-color: var(--focus-ring); }
-
-.field {
+.pp__field {
   width: 220px;
   max-width: 100%;
   height: 28px;
-  padding: 0 var(--space-2);
+  padding: 0 10px;
   font: inherit;
   font-size: var(--text-sm);
   color: var(--fg);
   background: var(--bg-inset);
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--radius-sm);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: box-shadow var(--dur-fast) var(--ease-out);
 }
-.field:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.field::placeholder { color: var(--fg-faint); }
+.pp__field:hover:not(:focus) { box-shadow: inset 0 0 0 1px var(--line-strong); }
+.pp__field:focus-visible { outline: none; }
+.pp__field:focus { box-shadow: inset 0 0 0 1px var(--accent-line), 0 0 0 3px var(--accent-soft); }
+.pp__field::placeholder { color: var(--fg-faint); }
+
+.pp__hues { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
+.pp__hue {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: oklch(0.72 0.13 var(--badge-hue));
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  transition: outline-color var(--dur-fast) var(--ease-out);
+}
+.pp__hue:hover { outline-color: var(--line-strong); }
+.pp__hue.is-on { outline-color: var(--fg); }
+.pp__hue:focus-visible { outline-color: var(--focus-ring); }
+.pp__hues :deep(.btn[aria-pressed='true']) { color: var(--fg); }
 </style>

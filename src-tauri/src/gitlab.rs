@@ -20,9 +20,9 @@ const HOSTS_FILE: &str = "gitlab-hosts.json";
 /// At most this many self-managed servers in the list.
 const MAX_HOSTS: usize = 50;
 
-pub(crate) const MISSING: &str = "The GitLab CLI (glab) is not installed. Install it from Settings > Version control system > GitLab \
+pub(crate) const MISSING: &str = "The GitLab CLI (glab) is not installed. Install it from Settings > Version control > GitLab \
      (or https://gitlab.com/gitlab-org/cli), then sign in there.";
-pub(crate) const SIGNED_OUT: &str = "The GitLab CLI is not signed in to this server. Sign in from Settings > Version control system > GitLab \
+pub(crate) const SIGNED_OUT: &str = "The GitLab CLI is not signed in to this server. Sign in from Settings > Version control > GitLab \
      (for a remote project, on its environment's page in Settings > Environments), then try again.";
 pub(crate) const NO_PROJECT: &str =
     "Could not tell which GitLab project this project belongs to; paste the full link instead.";
@@ -402,7 +402,7 @@ impl Glab {
     }
 }
 
-/// This computer's `glab`, quiet, for Settings > Version control system > GitLab and [`Glab::run`].
+/// This computer's `glab`, quiet, for Settings > Version control > GitLab and [`Glab::run`].
 pub(crate) fn command_here() -> Command {
     let bin = glab_bin();
     let mut cmd = Command::new(&bin);
@@ -447,7 +447,7 @@ pub(crate) fn glab_error(out: &Output, host: Option<&str>) -> String {
     {
         return match host {
             Some(h) if h != GITLAB_COM => format!(
-                "The GitLab CLI is not signed in to {h}. Sign in from Settings > Version control system > GitLab (for a remote project, on \
+                "The GitLab CLI is not signed in to {h}. Sign in from Settings > Version control > GitLab (for a remote project, on \
                  its environment's page in Settings > Environments), then try again."
             ),
             _ => SIGNED_OUT.into(),
@@ -497,7 +497,7 @@ pub(crate) fn absolute_url(host: &str, url: &str) -> Option<String> {
 // Commands: the list of self-managed servers
 // ---------------------------------------------------------------------------
 
-/// The self-managed GitLab servers the user listed (Settings > Version control system > GitLab).
+/// The self-managed GitLab servers the user listed (Settings > Version control > GitLab).
 #[tauri::command]
 pub async fn gitlab_hosts(app: AppHandle) -> Result<Vec<String>, String> {
     blocking(move || Ok(custom_hosts(&app))).await

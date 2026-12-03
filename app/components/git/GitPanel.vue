@@ -19,7 +19,6 @@ import { siteName } from '~/utils/forge'
 import { formatLocale } from '~/i18n'
 import { diffTabId, isDiffTab } from '~/utils/diffTabs'
 import { isMod, modLabel } from '~/composables/useShortcuts'
-import { shortAgo, useNow } from '~/utils/time'
 import { lockHolder, lockSummary, resultLines, vcsTerms } from '~/utils/vcs'
 import { rowWindow, scrollToRow, type RowRange } from '~/utils/rowWindow'
 import { isEnvPath, parseEnvPath } from '~/utils/envPath'
@@ -41,7 +40,6 @@ const FOCUS_GAP_MS = 3000
 const { t } = useI18n()
 const ws = useWorkspace()
 const git = useGit()
-const now = useNow()
 
 /** The working copy in view: the active chat's worktree, or the project. */
 const path = computed(() => useThreads().workdir ?? ws.activeProjectPath)
@@ -59,6 +57,12 @@ const vcsTitle = computed(() => (status.value?.root
 const isUnity = computed(() => status.value?.vcs === 'plastic')
 const staged = computed(() => git.stagedFiles(path.value))
 const changes = computed(() => git.changedFiles(path.value))
+/** The Changes list splits in two: edits to tracked files (conflicts first), then the new, untracked ones. */
+const isNew = (f: GitFile) => f.worktree === '?' && !f.conflicted
+const tracked = computed(() => changes.value.filter(f => !isNew(f)))
+const untracked = computed(() => changes.value.filter(isNew))
+/** Every file with a change, once (a partly staged file is in both lists): the header's count. */
+const changedCount = computed(() => status.value?.files.length ?? 0)
 const conflicts = computed(() => changes.value.filter(f => f.conflicted).length)
 const discardable = computed(() => changes.value.filter(f => !f.conflicted))
 const newFiles = computed(() => discardable.value.filter(f => f.worktree === '?').length)
@@ -388,6 +392,12 @@ function commit() {
   const push = pushesToo.value
   animated(git.commit(at).then(ok => (ok && push ? git.push(at) : ok)))
 }
+/** The button beside Commit: this once, commit and then push (as the menu's choice does for every commit). */
+function commitAndPush() {
+  const at = path.value
+  if (!canCommit.value || !at || !terms.value.remotes) return
+  animated(git.commit(at).then(ok => (ok ? git.push(at) : ok)))
+}
 function onMessageKey(e: KeyboardEvent) {
   if (e.key === 'Enter' && isMod(e)) {
     e.preventDefault()
@@ -425,7 +435,7 @@ const commitMenu = computed<MenuItem[]>(() => [{
 
 /* ---------- files ---------- */
 
-const open = reactive({ staged: true, changes: true, locks: true })
+const open = reactive({ staged: true, changes: true, untracked: true, locks: true })
 
 /**
  * File rows animate (fade out, the rest sliding up) only while an action started here is running and
@@ -478,6 +488,13 @@ function stageAll() {
 function unstageAll() {
   if (path.value) animated(git.unstage(path.value))
 }
+/** A group's checkbox: stage every file in it (conflicts stay for a deliberate click, as in Stage all). */
+function stageGroup(files: GitFile[]) {
+  const paths = files.filter(f => !f.conflicted).map(f => f.path)
+  if (path.value && paths.length) animated(git.stage(path.value, paths))
+}
+/** Discard all sits on the Changes group, or on Untracked when that is all there is. */
+const discardOn = computed<'changes' | 'untracked'>(() => (tracked.value.length ? 'changes' : 'untracked'))
 function discard(file: GitFile) {
   confirming.value = null
   if (path.value) animated(git.discard(path.value, [file.path]))
@@ -550,7 +567,7 @@ function openWorkingFile(rel: string) {
 }
 
 async function copyPath(text: string) {
-  if (!(await copyText(text))) ws.notify(t('files.menu.copyFailed'), text)
+  if (!(await copyText(text))) ws.notice(t('files.menu.copyFailed'), text)
 }
 /** The full path, inside its environment for a remote project. */
 function fullPath(at: string, rel: string) {
@@ -565,7 +582,7 @@ async function ignore(name: string) {
   try {
     await call('env_gitignore_add', { root: at, name })
   } catch (e) {
-    ws.notify(t('git.panel.ignoreFailed'), reason(e))
+    ws.notice(t('git.panel.ignoreFailed'), reason(e))
   }
   await git.refresh(at)
 }
@@ -654,10 +671,10 @@ const STRIDE = ROW_H + 1
  */
 const windowed = (count: number) => count > WINDOW_FROM
 
-type ListName = 'staged' | 'changes'
+type ListName = 'staged' | 'changes' | 'untracked'
 const scroller = ref<HTMLElement | null>(null)
 /** Where the scroller is, and where each list starts inside it; read from the DOM, written only when changed. */
-const view = reactive({ scrollTop: 0, height: 0, staged: 0, changes: 0 })
+const view = reactive({ scrollTop: 0, height: 0, staged: 0, changes: 0, untracked: 0 })
 const listEl = (list: ListName) => scroller.value?.querySelector<HTMLElement>(`[data-list="${list}"]`) ?? null
 function measure() {
   const el = scroller.value
@@ -666,7 +683,7 @@ function measure() {
   set('scrollTop', el.scrollTop)
   set('height', el.clientHeight)
   const top = el.getBoundingClientRect().top - el.scrollTop
-  for (const list of ['staged', 'changes'] as const) {
+  for (const list of ['staged', 'changes', 'untracked'] as const) {
     const ul = listEl(list)
     if (ul) set(list, Math.round(ul.getBoundingClientRect().top - top))
   }
@@ -693,9 +710,16 @@ function rangeOf(list: ListName, count: number, shown: boolean): RowRange {
   return rowWindow({ scrollTop: view.scrollTop, viewport: view.height, listTop: view[list], count, stride: STRIDE, overscan: 12 })
 }
 const stagedRange = computed(() => rangeOf('staged', staged.value.length, open.staged))
-const changesRange = computed(() => rangeOf('changes', changes.value.length, open.changes))
+const changesRange = computed(() => rangeOf('changes', tracked.value.length, open.changes))
+const untrackedRange = computed(() => rangeOf('untracked', untracked.value.length, open.untracked))
 const stagedRows = computed(() => staged.value.slice(stagedRange.value.start, stagedRange.value.end))
-const changesRows = computed(() => changes.value.slice(changesRange.value.start, changesRange.value.end))
+const changesRows = computed(() => tracked.value.slice(changesRange.value.start, changesRange.value.end))
+const untrackedRows = computed(() => untracked.value.slice(untrackedRange.value.start, untrackedRange.value.end))
+/** The working tree's two groups under Staged, as the template draws them. */
+const changeGroups = computed(() => [
+  { id: 'changes' as const, label: t('git.changes'), files: tracked.value, rows: changesRows.value, range: changesRange.value },
+  { id: 'untracked' as const, label: t('git.panel.untracked'), files: untracked.value, rows: untrackedRows.value, range: untrackedRange.value },
+])
 /** The rows not drawn keep their room as padding, so the scrollbar is the whole list's. */
 const padding = (r: RowRange, count: number) => (windowed(count)
   ? { paddingTop: `${r.start * STRIDE}px`, paddingBottom: `${Math.max(0, count - r.end) * STRIDE}px` }
@@ -710,7 +734,8 @@ function onListKey(e: KeyboardEvent) {
   const [list, n] = at.split(':') as [ListName, string]
   const lists: Array<[ListName, number]> = []
   if (open.staged && staged.value.length) lists.push(['staged', staged.value.length])
-  if (open.changes && changes.value.length) lists.push(['changes', changes.value.length])
+  if (open.changes && tracked.value.length) lists.push(['changes', tracked.value.length])
+  if (open.untracked && untracked.value.length) lists.push(['untracked', untracked.value.length])
   const which = lists.findIndex(([name]) => name === list)
   if (which < 0) return
   const down = e.key === 'ArrowDown'
@@ -760,7 +785,7 @@ const initMenu = computed<MenuItem[]>(() => {
   <section class="gp" :aria-label="t('git.changes')">
     <header class="gp__head">
       <h2 class="gp__title">
-        {{ t('git.changes') }}<span v-if="isRepo" class="gp__vcs" :title="vcsTitle">{{ terms.name }}</span><span v-if="linkedWorktree" class="gp__wt" :title="t('git.panel.worktreePath', { path: linkedWorktree })"><FolderGit2 aria-hidden="true" /><span class="gp__wt-name">{{ worktreeName(linkedWorktree) }}</span></span>
+        {{ t('git.changes') }}<span v-if="isRepo && changedCount" class="gp__total tabular">{{ changedCount }}</span><span v-if="isRepo" class="gp__vcs" :title="vcsTitle">{{ terms.name }}</span><span v-if="linkedWorktree" class="gp__wt" :title="t('git.panel.worktreePath', { path: linkedWorktree })"><FolderGit2 aria-hidden="true" /><span class="gp__wt-name">{{ worktreeName(linkedWorktree) }}</span></span>
       </h2>
       <div class="gp__tools">
         <template v-if="isRepo && !terms.remotes">
@@ -881,53 +906,29 @@ const initMenu = computed<MenuItem[]>(() => {
       <UiIconButton v-if="notice.dismiss" size="sm" :label="t('git.panel.dismiss')" @click="git.dismiss()"><X /></UiIconButton>
     </div>
 
-    <form v-if="showCommit" class="gp__commit" @submit.prevent="commit">
-      <textarea
-        ref="messageBox"
-        v-model="message"
-        class="gp__message"
-        rows="2"
-        :placeholder="terms.message"
-        :aria-label="terms.message"
-        spellcheck="true"
-        @keydown="onMessageKey"
-      />
-      <div class="gp__commit-row">
-        <span class="gp__commit-hint" :class="{ 'is-warn': commitHint.warn, 'is-lock': commitHint.lock, 'is-waiting': commitHint.waiting }" :title="commitHint.title">
-          <Lock v-if="commitHint.lock" class="gp__hint-icon" aria-hidden="true" />{{ commitHint.text }}
-        </span>
-        <div class="gp__commit-btns">
-          <UiButton
-            variant="primary"
-            size="sm"
-            type="submit"
-            :loading="running('commit') || (pushesToo && running('push'))"
-            :disabled="!canCommit"
-            :title="`${commitTitle} (${mod}+Enter)`"
-          >
-            {{ commitLabel }}
-          </UiButton>
-          <UiMenu v-if="terms.amend || terms.shelves" :items="terms.amend ? commitMenu : shelveMenu" placement="bottom-end" :width="264" :label="t('git.panel.moreCommit')">
-            <template #default="{ toggle, open: menuOpen }">
-              <UiIconButton size="sm" :label="t('git.panel.moreCommit')" :active="menuOpen" class="gp__commit-more" @click="toggle"><ChevronDown /></UiIconButton>
-            </template>
-          </UiMenu>
-        </div>
-      </div>
-    </form>
-
     <div ref="scroller" class="gp__scroll" @keydown="onListKey" @scroll.passive="onScroll">
       <template v-if="isRepo">
+        <!-- Each group: its chevron (folds it), a checkbox that stages or unstages it whole, its name and count. -->
         <section v-if="staged.length" class="gp__sec">
           <div class="gp__sec-head">
             <button type="button" class="gp__sec-toggle" :aria-expanded="open.staged" @click="open.staged = !open.staged">
               <ChevronRight class="gp__caret" :class="{ 'is-open': open.staged }" aria-hidden="true" />
+              <span class="gp__sec-room" aria-hidden="true" />
               <span>{{ t('git.panel.staged') }}</span>
               <span class="gp__count tabular">{{ staged.length }}</span>
             </button>
-            <div class="gp__sec-actions">
-              <UiIconButton size="sm" :label="t('git.panel.unstageAll')" :disabled="waiting" @click="unstageAll"><Minus /></UiIconButton>
-            </div>
+            <button
+              type="button"
+              role="checkbox"
+              class="gp__check is-on"
+              aria-checked="true"
+              :aria-label="t('git.panel.unstageAll')"
+              :title="t('git.panel.unstageAll')"
+              :disabled="waiting"
+              @click="unstageAll"
+            >
+              <Check aria-hidden="true" />
+            </button>
           </div>
           <TransitionGroup
             v-show="open.staged"
@@ -945,6 +946,7 @@ const initMenu = computed<MenuItem[]>(() => {
               :data-row="`staged:${stagedRange.start + i}`"
               :file="f"
               staged
+              :root="path"
               :expanded="git.isExpanded(path!, gitFileKey(f.path, true))"
               :diff="repo?.diffs[gitFileKey(f.path, true)] ?? null"
               :confirming="false"
@@ -957,70 +959,84 @@ const initMenu = computed<MenuItem[]>(() => {
           </TransitionGroup>
         </section>
 
-        <section v-if="changes.length" class="gp__sec">
-          <div class="gp__sec-head">
-            <button type="button" class="gp__sec-toggle" :aria-expanded="open.changes" @click="open.changes = !open.changes">
-              <ChevronRight class="gp__caret" :class="{ 'is-open': open.changes }" aria-hidden="true" />
-              <span>{{ t('git.changes') }}</span>
-              <span class="gp__count tabular">{{ changes.length }}</span>
-            </button>
-            <div class="gp__sec-actions">
-              <UiIconButton
-                v-if="discardable.length"
-                size="sm"
-                :label="t('git.panel.discardAllItem')"
-                :active="confirming === 'all'"
+        <template v-for="grp in changeGroups" :key="grp.id">
+          <section v-if="grp.files.length" class="gp__sec">
+            <div class="gp__sec-head">
+              <button type="button" class="gp__sec-toggle" :aria-expanded="open[grp.id]" @click="open[grp.id] = !open[grp.id]">
+                <ChevronRight class="gp__caret" :class="{ 'is-open': open[grp.id] }" aria-hidden="true" />
+                <span class="gp__sec-room" aria-hidden="true" />
+                <span>{{ grp.label }}</span>
+                <span class="gp__count tabular">{{ grp.files.length }}</span>
+              </button>
+              <button
+                type="button"
+                role="checkbox"
+                class="gp__check"
+                aria-checked="false"
+                :aria-label="t('git.panel.stageGroup', { group: grp.label })"
+                :title="t('git.panel.stageGroup', { group: grp.label })"
+                :disabled="waiting || grp.files.every(f => f.conflicted)"
+                @click="stageGroup(grp.files)"
+              />
+              <div v-if="discardOn === grp.id" class="gp__sec-actions">
+                <UiIconButton
+                  v-if="discardable.length"
+                  size="sm"
+                  :label="t('git.panel.discardAllItem')"
+                  :active="confirming === 'all'"
+                  :disabled="waiting"
+                  @click="confirming = confirming === 'all' ? null : 'all'"
+                >
+                  <Undo2 />
+                </UiIconButton>
+                <UiIconButton size="sm" :label="t('git.panel.stageAll')" :disabled="waiting || (conflicts > 0 && !discardable.length)" @click="stageAll"><Plus /></UiIconButton>
+              </div>
+            </div>
+
+            <div v-if="confirming === 'all' && discardOn === grp.id" class="gp__ask" role="alertdialog" :aria-label="t('git.panel.discardAllTitle')" @keydown.esc.stop.prevent="confirming = null">
+              <p>
+                {{ t('git.panel.discardAsk', discardable.length) }}
+                <template v-if="newFiles">{{ t('git.panel.newFilesDeleted', newFiles) }}</template>
+                {{ t('git.panel.cantUndo') }}
+              </p>
+              <div class="gp__ask-btns">
+                <UiButton size="sm" variant="ghost" @click="confirming = null">{{ t('git.panel.keep') }}</UiButton>
+                <UiButton size="sm" variant="danger" :disabled="!!git.busy" @click="discardAll">{{ t('git.panel.discardAll') }}</UiButton>
+              </div>
+            </div>
+
+            <TransitionGroup
+              v-show="open[grp.id]"
+              tag="ul"
+              :name="listMotion"
+              :css="!windowed(grp.files.length)"
+              class="gp__list gp__files"
+              role="list"
+              :data-list="grp.id"
+              :style="padding(grp.range, grp.files.length)"
+            >
+              <GitFileRow
+                v-for="(f, i) in grp.rows"
+                :key="f.path"
+                :data-row="`${grp.id}:${grp.range.start + i}`"
+                :file="f"
+                :staged="false"
+                :root="path"
+                :expanded="git.isExpanded(path!, gitFileKey(f.path, false)) || (f.conflicted && mergeShown(f.path))"
+                :diff="repo?.diffs[gitFileKey(f.path, false)] ?? null"
+                :confirming="confirming === gitFileKey(f.path, false)"
                 :disabled="waiting"
-                @click="confirming = confirming === 'all' ? null : 'all'"
-              >
-                <Undo2 />
-              </UiIconButton>
-              <UiIconButton size="sm" :label="t('git.panel.stageAll')" :disabled="waiting || (conflicts > 0 && !discardable.length)" @click="stageAll"><Plus /></UiIconButton>
-            </div>
-          </div>
-
-          <div v-if="confirming === 'all'" class="gp__ask" role="alertdialog" :aria-label="t('git.panel.discardAllTitle')" @keydown.esc.stop.prevent="confirming = null">
-            <p>
-              {{ t('git.panel.discardAsk', discardable.length) }}
-              <template v-if="newFiles">{{ t('git.panel.newFilesDeleted', newFiles) }}</template>
-              {{ t('git.panel.cantUndo') }}
-            </p>
-            <div class="gp__ask-btns">
-              <UiButton size="sm" variant="ghost" @click="confirming = null">{{ t('git.panel.keep') }}</UiButton>
-              <UiButton size="sm" variant="danger" :disabled="!!git.busy" @click="discardAll">{{ t('git.panel.discardAll') }}</UiButton>
-            </div>
-          </div>
-
-          <TransitionGroup
-            v-show="open.changes"
-            tag="ul"
-            :name="listMotion"
-            :css="!windowed(changes.length)"
-            class="gp__list gp__files"
-            role="list"
-            data-list="changes"
-            :style="padding(changesRange, changes.length)"
-          >
-            <GitFileRow
-              v-for="(f, i) in changesRows"
-              :key="f.path"
-              :data-row="`changes:${changesRange.start + i}`"
-              :file="f"
-              :staged="false"
-              :expanded="git.isExpanded(path!, gitFileKey(f.path, false)) || (f.conflicted && mergeShown(f.path))"
-              :diff="repo?.diffs[gitFileKey(f.path, false)] ?? null"
-              :confirming="confirming === gitFileKey(f.path, false)"
-              :disabled="waiting"
-              :lock="lockOf(f.path)"
-              :menu="fileMenu(f, false)"
-              @toggle="toggle(f, false)"
-              @stage="stage(f)"
-              @ask="confirming = gitFileKey(f.path, false)"
-              @cancel="confirming === gitFileKey(f.path, false) && (confirming = null)"
-              @discard="discard(f)"
-            />
-          </TransitionGroup>
-        </section>
+                :lock="lockOf(f.path)"
+                :menu="fileMenu(f, false)"
+                @toggle="toggle(f, false)"
+                @stage="stage(f)"
+                @ask="confirming = gitFileKey(f.path, false)"
+                @cancel="confirming === gitFileKey(f.path, false) && (confirming = null)"
+                @discard="discard(f)"
+              />
+            </TransitionGroup>
+          </section>
+        </template>
 
         <p v-if="clean" class="gp__quiet">{{ t('git.panel.noChanges') }}</p>
 
@@ -1066,30 +1082,6 @@ const initMenu = computed<MenuItem[]>(() => {
         </section>
         <GitShelves v-if="terms.shelves && path" ref="shelvesView" :path="path" />
 
-        <section class="gp__sec gp__sec--history">
-          <div class="gp__sec-head">
-            <button type="button" class="gp__sec-toggle" :aria-expanded="repo?.historyOpen ?? false" @click="path && git.toggleHistory(path)">
-              <ChevronRight class="gp__caret" :class="{ 'is-open': repo?.historyOpen }" aria-hidden="true" />
-              <span>{{ t('git.panel.history') }}</span>
-            </button>
-          </div>
-          <template v-if="repo?.historyOpen">
-            <ul v-if="repo.log.length" class="gp__log" role="list">
-              <li
-                v-for="(c, i) in repo.log"
-                :key="c.hash"
-                class="gp__commit-item"
-                :title="`${c.subject}\n${c.author} · ${new Date(c.time).toLocaleString(formatLocale())}${i < ahead ? `\n${t('git.panel.notPushed')}` : ''}`"
-              >
-                <span class="gp__subject">{{ c.subject || t('git.noMessage') }}</span>
-                <ArrowUp v-if="i < ahead" class="gp__unpushed" :aria-label="t('git.panel.notPushed')" />
-                <code class="gp__hash">{{ c.shortHash }}</code>
-                <span class="gp__when tabular">{{ shortAgo(c.time, now) }}</span>
-              </li>
-            </ul>
-            <p v-else class="gp__quiet">{{ repo.logHead === undefined ? t('git.panel.readingHistory') : isUnity ? t('git.panel.noChangesets') : t('git.noCommits') }}</p>
-          </template>
-        </section>
       </template>
 
       <div v-else-if="status" class="gp__empty">
@@ -1113,6 +1105,51 @@ const initMenu = computed<MenuItem[]>(() => {
 
       <p v-else-if="path" class="gp__quiet">{{ t('git.panel.readingRepo') }}</p>
     </div>
+
+    <!-- The commit box closes the island: message, then Commit (and Commit and push) with the other choices behind More. -->
+    <form v-if="showCommit" class="gp__commit" @submit.prevent="commit">
+      <textarea
+        ref="messageBox"
+        v-model="message"
+        class="gp__message"
+        rows="3"
+        :placeholder="terms.message"
+        :aria-label="terms.message"
+        spellcheck="true"
+        @keydown="onMessageKey"
+      />
+      <span class="gp__commit-hint" :class="{ 'is-warn': commitHint.warn, 'is-lock': commitHint.lock, 'is-waiting': commitHint.waiting }" :title="commitHint.title">
+        <Lock v-if="commitHint.lock" class="gp__hint-icon" aria-hidden="true" />{{ commitHint.text }}
+      </span>
+      <div class="gp__commit-row">
+        <UiButton
+          variant="primary"
+          type="submit"
+          class="gp__commit-go"
+          :loading="running('commit') || (pushesToo && running('push'))"
+          :disabled="!canCommit"
+          :title="`${commitTitle} (${mod}+Enter)`"
+        >
+          {{ commitLabel }}
+        </UiButton>
+        <UiButton
+          v-if="terms.remotes && !pushesToo"
+          class="gp__commit-push"
+          :loading="running('push')"
+          :disabled="!canCommit"
+          :title="t('git.panel.andPush', { action: commitTitle })"
+          :aria-label="commitsAll ? t('git.panel.commitAllPush') : t('git.panel.commitPush')"
+          @click="commitAndPush"
+        >
+          <ArrowUp aria-hidden="true" />{{ t('git.branches.push') }}
+        </UiButton>
+        <UiMenu v-if="terms.amend || terms.shelves" :items="terms.amend ? commitMenu : shelveMenu" placement="top-end" :width="264" :label="t('git.panel.moreCommit')">
+          <template #default="{ toggle, open: menuOpen }">
+            <UiIconButton :label="t('git.panel.moreCommit')" :active="menuOpen" class="gp__commit-more" @click="toggle"><MoreHorizontal /></UiIconButton>
+          </template>
+        </UiMenu>
+      </div>
+    </form>
 
     <UiDialog :open="!!removing" :title="t('git.panel.removeTitle')" :width="440" :dismissible="!removeBusy" @close="removing = null">
       <template v-if="removing">
@@ -1150,10 +1187,9 @@ const initMenu = computed<MenuItem[]>(() => {
   flex: none;
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  height: var(--tabbar-h);
-  border-bottom: 1px solid var(--line);
-  padding: 0 var(--space-2) 0 var(--space-3);
+  gap: 6px;
+  height: 38px;
+  padding: 0 var(--space-2) 0 14px;
 }
 .gp__title {
   flex: 1;
@@ -1179,6 +1215,7 @@ const initMenu = computed<MenuItem[]>(() => {
 }
 .gp__wt svg { width: 12px; height: 12px; flex: none; stroke-width: 1.85; color: var(--accent-ink); }
 .gp__wt-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gp__total { flex: none; margin-left: -2px; font-size: var(--text-xs); font-weight: 400; color: var(--fg-faint); }
 .gp__vcs { flex: none; font-size: var(--text-2xs); font-weight: 400; color: var(--fg-faint); }
 .gp__tools { flex: none; display: flex; align-items: center; gap: 2px; }
 
@@ -1262,7 +1299,7 @@ const initMenu = computed<MenuItem[]>(() => {
   align-items: center;
   gap: var(--space-2);
   min-height: 28px;
-  padding: 0 var(--space-2) var(--space-1) 6px;
+  padding: 0 var(--space-2) var(--space-1);
 }
 .gp__branch-menu { min-width: 0; flex: 0 1 auto; }
 .gp__branch-menu :deep(.menu__pop) { max-height: min(60vh, 420px); overflow-y: auto; }
@@ -1353,30 +1390,42 @@ const initMenu = computed<MenuItem[]>(() => {
 /* Failures keep git's own words (paths, commands), so the detail reads as output. */
 .gp__notice.is-error .gp__notice-detail { font-family: var(--font-mono); color: var(--fg-muted); }
 
-/* ---------- commit box ---------- */
-.gp__commit { flex: none; padding: 0 var(--space-2) var(--space-2) var(--space-3); }
+/* ---------- commit box: the foot of the island ---------- */
+.gp__commit {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-top: 1px solid var(--line-soft);
+}
 .gp__message {
   display: block;
   width: 100%;
-  min-height: 54px;
-  padding: 7px var(--space-2);
+  min-height: 74px;
+  padding: 9px 11px;
   resize: none;
   background: var(--bg-inset);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border: 0;
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 1px var(--line-soft);
   font-size: var(--text-sm);
   line-height: 1.5;
-  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+  transition: box-shadow var(--dur-fast) var(--ease-out);
 }
 .gp__message::placeholder { color: var(--fg-faint); }
 .gp__message:focus-visible, .gp__new-input:focus-visible { outline: none; }
-.gp__message:focus, .gp__new-input:focus { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
-.gp__commit-row { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
+.gp__message:focus { box-shadow: inset 0 0 0 1px var(--accent-line), 0 0 0 3px var(--accent-soft); }
+.gp__new-input:focus { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
+.gp__commit-row { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+.gp__commit-go { flex: 1; min-width: 0; }
+.gp__commit-go :deep(.btn__label), .gp__commit-go { overflow: hidden; text-overflow: ellipsis; }
+.gp__commit-push { flex: none; background: transparent; }
 .gp__commit-hint {
-  flex: 1;
   min-width: 0;
+  padding: 0 2px;
   font-size: var(--text-xs);
-  color: var(--fg-subtle);
+  color: var(--fg-faint);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1385,39 +1434,59 @@ const initMenu = computed<MenuItem[]>(() => {
 /* Someone else's lock: a word with them, not an error. */
 .gp__commit-hint.is-lock, .gp__commit-hint.is-waiting { color: var(--ripe-waiting-fg); }
 .gp__hint-icon { width: 12px; height: 12px; margin-right: 4px; vertical-align: -1.5px; stroke-width: 1.85; }
-.gp__commit-btns { flex: none; display: flex; align-items: center; gap: 2px; }
-.gp__commit-btns .gp__commit-more { height: 26px; }
+.gp__commit-more { flex: none; }
 
 /* ---------- lists ---------- */
 .gp__scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 0 var(--space-2) var(--space-3) var(--space-2);
-  border-top: 1px solid var(--line-soft);
+  padding: 0 0 var(--space-3);
 }
-.gp__sec { padding-top: var(--space-2); }
+.gp__sec { padding-top: 2px; }
 .gp__sec + .gp__sec, .gp__quiet + .gp__sec { margin-top: var(--space-1); }
-.gp__sec-head { display: flex; align-items: center; height: 28px; padding-right: 3px; }
+/* A group's head: chevron, checkbox, name and count. The toggle spans the row; the checkbox sits over the room left for it. */
+.gp__sec-head { position: relative; display: flex; align-items: center; height: 30px; margin: 0 6px; padding-right: 6px; }
 .gp__sec-toggle {
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   height: 100%;
-  padding: 0 4px;
+  padding: 0 var(--space-2);
   border-radius: var(--radius-sm);
   font-size: var(--text-xs);
   font-weight: 600;
-  color: var(--fg-muted);
+  color: var(--fg-subtle);
   text-align: left;
 }
 .gp__sec-toggle:hover { color: var(--fg); }
-.gp__caret { width: 13px; height: 13px; flex: none; color: var(--fg-subtle); transition: transform var(--dur-fast) var(--ease-out); }
+.gp__sec-room { flex: none; width: 14px; height: 14px; }
+.gp__caret { width: 12px; height: 12px; flex: none; margin-right: 2px; color: var(--fg-faint); transition: transform var(--dur-fast) var(--ease-out); }
 .gp__caret.is-open { transform: rotate(90deg); }
 .gp__count { margin-left: 2px; font-weight: 500; color: var(--fg-faint); }
-.gp__sec-actions { flex: none; display: flex; align-items: center; gap: 1px; }
+.gp__check {
+  position: absolute;
+  top: 8px;
+  left: calc(var(--space-2) + 20px);
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-xs);
+  box-shadow: inset 0 0 0 1.5px var(--line-strong);
+  color: var(--accent-fg);
+  transition: background var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+.gp__check:hover:not(:disabled) { box-shadow: inset 0 0 0 1.5px var(--fg-subtle); }
+.gp__check.is-on { background: var(--accent); box-shadow: none; }
+.gp__check.is-on:hover:not(:disabled) { background: var(--accent-strong); }
+.gp__check:disabled { opacity: 0.5; }
+.gp__check svg { width: 10px; height: 10px; stroke-width: 3; }
+/* The group's own actions: there when the head is pointed at or holds the keyboard. */
+.gp__sec-actions { flex: none; display: flex; align-items: center; gap: 1px; opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
+.gp__sec-head:hover .gp__sec-actions, .gp__sec-head:focus-within .gp__sec-actions, .gp__sec-actions:has([aria-pressed='true']) { opacity: 1; }
 .gp__list { list-style: none; margin: 2px 0 0; padding: 0; display: grid; gap: 1px; }
 /* Staged, unstaged, discarded or committed from here: the row folds away in place while its new row
    unfolds in the other list, so the lists trade the height and nothing below jumps. */
@@ -1439,7 +1508,8 @@ const initMenu = computed<MenuItem[]>(() => {
   align-items: center;
   gap: var(--space-2);
   height: 28px;
-  padding: 0 3px 0 var(--space-1);
+  margin: 0 6px;
+  padding: 0 3px 0 var(--space-2);
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
   transition: background var(--dur-fast) var(--ease-out);
@@ -1477,7 +1547,7 @@ const initMenu = computed<MenuItem[]>(() => {
 .gp__lock.is-mine:hover .gp__lock-who, .gp__lock.is-mine:has(:focus-visible) .gp__lock-who { visibility: hidden; }
 
 .gp__ask {
-  margin: 2px 0 var(--space-2);
+  margin: 2px 6px var(--space-2);
   padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
   border: 1px solid color-mix(in oklch, var(--ripe-error) 35%, transparent);
   border-radius: var(--radius-md);
@@ -1486,30 +1556,9 @@ const initMenu = computed<MenuItem[]>(() => {
 .gp__ask p { margin: 0; font-size: var(--text-xs); line-height: var(--leading-normal); color: var(--fg-muted); }
 .gp__ask-btns { display: flex; justify-content: flex-end; gap: var(--space-1); margin-top: var(--space-2); }
 
-.gp__quiet { margin: 0; padding: var(--space-3) var(--space-2) var(--space-2) var(--space-1); font-size: var(--text-sm); color: var(--fg-subtle); }
+.gp__quiet { margin: 0; padding: var(--space-3) var(--space-2) var(--space-2) 14px; font-size: var(--text-sm); color: var(--fg-subtle); }
 
-.gp__log { list-style: none; margin: 2px 0 0; padding: 0; }
-.gp__commit-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 28px;
-  padding: 0 6px 0 var(--space-1);
-}
-.gp__subject {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--text-sm);
-  color: var(--fg-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.gp__unpushed { width: 12px; height: 12px; flex: none; stroke-width: 2; color: var(--accent-ink); }
-.gp__hash { flex: none; font-size: var(--text-2xs); color: var(--fg-faint); }
-.gp__when { flex: none; min-width: 26px; text-align: right; font-size: var(--text-2xs); color: var(--fg-faint); }
-
-.gp__empty { padding: var(--space-4) var(--space-2) var(--space-3) var(--space-1); display: grid; justify-items: start; gap: var(--space-3); }
+.gp__empty { padding: var(--space-4) var(--space-3) var(--space-3) 14px; display: grid; justify-items: start; gap: var(--space-3); }
 .gp__empty p { margin: 0; font-size: var(--text-sm); line-height: var(--leading-normal); color: var(--fg-subtle); }
 .gp__empty strong { font-weight: 600; color: var(--fg-muted); }
 .gp__empty-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }

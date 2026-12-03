@@ -85,7 +85,7 @@ export const project: Messages['project'] = {
     signIn: 'Войти в {server} в {place}…',
     urlBadLore: 'Используйте lore://server/repository, с :port после сервера, если порт не 41337.',
     noteLore: 'Клонирует Lore CLI внутри {place}, со входом там.',
-    hintLore: 'В Настройки > Система контроля версий > Lore можно проверить сервер и войти.',
+    hintLore: 'В Настройки > Контроль версий > Lore можно проверить сервер и войти.',
     destination: 'Папка назначения',
     destinationEnv: 'Папка назначения в окружении',
     parentMissing: 'Выберите, куда поместить клон.',
@@ -111,6 +111,9 @@ export const project: Messages['project'] = {
     hintEnvCredentials: 'Хост запросил учётные данные. Войдите в GitHub CLI внутри {place} и повторите попытку.',
     hintNotFound: 'Проверьте владельца и имя репозитория, а также наличие доступа к нему.',
     hintNetwork: 'Проверьте подключение к сети и имя хоста.',
+    into: 'В',
+    intoPlace: 'в {place}',
+    ownSignIn: 'Использует ваш собственный вход в git',
   },
   openEnv: {
     title: 'Открыть папку',

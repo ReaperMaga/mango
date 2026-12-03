@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CircleAlert, GitFork, Server } from 'lucide-vue-next'
+import { CircleAlert, CornerDownRight, KeyRound, Settings2 } from 'lucide-vue-next'
 import type { EnvRemote } from '~/types/ipc'
 import { ENV_WORK_DIR, useEnvironments } from '~/stores/environments'
 import { useWorkspace } from '~/stores/workspace'
@@ -148,6 +148,40 @@ function changeWhere(w: EnvRemote | null) {
   ws.setWhere(w)
   browsing.value = false
   reset()
+}
+
+/**
+ * Where, as a segmented control when it is a choice of a few (this computer and one or two environments, all
+ * usable); otherwise the full Where menu (more places, or ones still being checked or not running).
+ * The places come from the menu's own list, so the two never disagree.
+ */
+const segPlaces = computed(() => {
+  const box: { w: EnvRemote | null } = { w: null }
+  const places = whereItems(where.value, (w) => { box.w = w }, () => {}).slice(0, -1)
+  if (places.length < 2 || places.length > 3 || places.some(i => i.disabled || !i.onSelect)) return null
+  return places.map((item) => {
+    box.w = null
+    item.onSelect!()
+    const w = box.w as EnvRemote | null
+    const label = whereLabel(w)
+    return { key: w ? `${w.hostId}/${w.instance}` : 'here', where: w, icon: item.icon, label: label.label, sub: label.sub, checked: !!item.checked }
+  })
+})
+const segButtons = ref<HTMLButtonElement[]>([])
+/** Arrow keys move the choice along the control, as in a radio group. */
+function segKey(e: KeyboardEvent, i: number) {
+  const list = segPlaces.value
+  if (!list) return
+  const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
+  if (!step) return
+  e.preventDefault()
+  const next = (i + step + list.length) % list.length
+  changeWhere(list[next]!.where)
+  segButtons.value[next]?.focus()
+}
+function manageEnvs() {
+  ws.dialog = null
+  envs.openView()
 }
 
 /* While browsing, Destination follows the folder list. */
@@ -351,10 +385,6 @@ watch(error, async (e) => {
 <template>
   <UiDialog :open="open" :title="t('project.clone.title')" :width="520" :dismissible="!cloning" @close="close">
     <form id="clone-form" class="cl" novalidate @submit.prevent="submit">
-      <UiField :label="t('project.where')" for="cl-where">
-        <ProjectWhere id="cl-where" :model-value="where" :disabled="cloning" @update:model-value="changeWhere" />
-      </UiField>
-
       <UiField :label="t('project.clone.url')" for="cl-url" :error="shownUrlError" :hint="urlHint">
         <input
           id="cl-url"
@@ -371,6 +401,34 @@ watch(error, async (e) => {
         >
       </UiField>
 
+      <UiField :label="t('project.where')" :for="segPlaces ? undefined : 'cl-where'">
+        <div v-if="segPlaces" class="cl__where-row">
+          <div class="cl__where" role="radiogroup" :aria-label="t('project.where')">
+            <button
+              v-for="(p, i) in segPlaces"
+              :key="p.key"
+              ref="segButtons"
+              type="button"
+              role="radio"
+              class="cl__where-opt"
+              :class="{ 'is-on': p.checked }"
+              :aria-checked="p.checked"
+              :tabindex="p.checked ? 0 : -1"
+              :disabled="cloning"
+              :title="p.sub ? `${p.label} ${p.sub}` : undefined"
+              @click="changeWhere(p.where)"
+              @keydown="segKey($event, i)"
+            >
+              <component :is="p.icon" v-if="p.icon" aria-hidden="true" />
+              <span class="cl__where-label">{{ p.label }}</span>
+              <span v-if="p.sub" class="cl__where-sub">{{ p.sub }}</span>
+            </button>
+          </div>
+          <UiIconButton :label="t('chat.place.manage')" :disabled="cloning" @click="manageEnvs"><Settings2 /></UiIconButton>
+        </div>
+        <ProjectWhere v-else id="cl-where" :model-value="where" :disabled="cloning" @update:model-value="changeWhere" />
+      </UiField>
+
       <p v-if="place && parsed?.lore" class="cl__note">{{ t('project.clone.noteLore', { place: place.label }) }}</p>
       <p v-else-if="place" class="cl__note">
         {{ t('project.clone.note', { place: place.label, tool: gitlabServer ? 'GitLab' : 'GitHub' }) }}
@@ -378,20 +436,36 @@ watch(error, async (e) => {
         <button v-else type="button" class="cl__link" :disabled="cloning" @click="signInGitHub">{{ t('project.clone.signIn', { server: 'GitHub', place: place.label }) }}</button>
       </p>
 
-      <UiField :label="where ? t('project.clone.destinationEnv') : t('project.clone.destination')" for="cl-parent" :error="touched ? parentError : null">
-        <div class="cl__picker">
+      <div class="cl__row">
+        <UiField :label="where ? t('project.clone.destinationEnv') : t('project.clone.destination')" for="cl-parent" :error="touched ? parentError : null">
+          <div class="cl__picker" :class="{ 'is-disabled': cloning }">
+            <input
+              id="cl-parent"
+              v-model="parentDir"
+              class="cl__picker-input cl__mono"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              :disabled="cloning"
+            >
+            <UiButton size="sm" variant="ghost" :disabled="cloning" :aria-expanded="where ? browsing : undefined" @click="browse">{{ where && browsing ? t('common.actions.done') : t('project.browse') }}</UiButton>
+          </div>
+        </UiField>
+
+        <UiField :label="t('project.clone.folder')" for="cl-folder" :error="folderError" :hint="t('project.clone.folderHint')">
           <input
-            id="cl-parent"
-            v-model="parentDir"
-            class="input cl__mono"
+            id="cl-folder"
+            v-model="folder"
+            class="input"
             type="text"
+            :placeholder="parsed?.name || 'repo'"
             autocomplete="off"
+            autocapitalize="off"
             spellcheck="false"
             :disabled="cloning"
           >
-          <UiButton :disabled="cloning" :aria-expanded="where ? browsing : undefined" @click="browse">{{ where && browsing ? t('common.actions.done') : t('project.browse') }}</UiButton>
-        </div>
-      </UiField>
+        </UiField>
+      </div>
       <ProjectEnvFolders
         v-if="where && browsing"
         v-model:dir="browseDir"
@@ -405,26 +479,13 @@ watch(error, async (e) => {
         @choose="useFolder"
       />
 
-      <UiField :label="t('project.clone.folder')" for="cl-folder" :error="folderError" :hint="t('project.clone.folderHint')">
-        <input
-          id="cl-folder"
-          v-model="folder"
-          class="input"
-          type="text"
-          :placeholder="parsed?.name || 'repo'"
-          autocomplete="off"
-          autocapitalize="off"
-          spellcheck="false"
-          :disabled="cloning"
-        >
-      </UiField>
-
       <p class="cl__preview" aria-live="polite">
-        <component :is="where ? Server : GitFork" aria-hidden="true" />
-        <span v-if="place" class="cl__preview-place">{{ place.label }}</span>
+        <CornerDownRight aria-hidden="true" />
+        <span class="cl__preview-into">{{ t('project.clone.into') }}</span>
         <span class="cl__preview-path selectable" :title="`${parent}/${finalName}`">
           <span class="cl__preview-inner"><span class="cl__preview-base">{{ preview.base }}</span><span class="cl__preview-leaf" :class="{ 'is-empty': !finalName }">{{ preview.leaf }}</span></span>
         </span>
+        <span v-if="place" class="cl__preview-place">{{ t('project.clone.intoPlace', { place: place.label }) }}</span>
       </p>
 
       <div v-if="phase !== 'idle' || log.length" class="cl__progress" :class="`is-${phase}`">
@@ -455,6 +516,10 @@ watch(error, async (e) => {
       </p>
     </form>
 
+    <!-- On this computer git clones with the user's own credentials; Mango never handles them. -->
+    <template v-if="!where && !parsed?.lore" #note>
+      <KeyRound class="cl__note-icon" aria-hidden="true" />{{ t('project.clone.ownSignIn') }}
+    </template>
     <template #footer>
       <UiButton
         variant="ghost"
@@ -464,7 +529,7 @@ watch(error, async (e) => {
       >
         {{ t('common.actions.cancel') }}
       </UiButton>
-      <UiButton variant="primary" type="submit" form="clone-form" :loading="cloning">
+      <UiButton variant="primary" type="submit" form="clone-form" :loading="cloning" :kbd="cloning ? undefined : 'Enter'">
         {{ cloning ? t('project.clone.cloning') : phase === 'error' ? t('common.actions.retry') : t('project.clone.clone') }}
       </UiButton>
     </template>
@@ -473,18 +538,82 @@ watch(error, async (e) => {
 
 <style scoped>
 .cl { display: grid; }
-.cl .cl__picker { display: flex; gap: var(--space-2); }
-.cl .cl__picker .input { flex: 1; min-width: 0; }
-.cl .input.cl__mono { font-family: var(--font-mono); font-size: var(--text-xs); }
-.cl .input:disabled { color: var(--fg-muted); cursor: default; }
+.cl .input.cl__mono, .cl__picker-input.cl__mono { font-family: var(--font-mono); font-size: var(--text-xs); }
+.cl .input:disabled, .cl__picker-input:disabled { color: var(--fg-muted); cursor: default; }
+.cl__row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3); align-items: start; margin-top: var(--space-4); }
+.cl__row > .field { margin-top: 0; }
+
+/* Destination: the path and its Browse button in one well, styled as the dialog's inputs. */
+.cl__picker {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  height: 34px;
+  padding: 0 var(--space-1) 0 10px;
+  background: var(--bg-inset);
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 1px var(--line-soft);
+  transition: box-shadow var(--dur-fast) var(--ease-out);
+}
+.cl__picker:hover:not(.is-disabled):not(:focus-within) { box-shadow: inset 0 0 0 1px var(--line); }
+.cl__picker:focus-within { box-shadow: inset 0 0 0 1px var(--accent-line), 0 0 0 3px var(--accent-soft); }
+.field.has-error .cl__picker { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ripe-error) 60%, transparent); }
+.cl__picker-input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  outline: none;
+}
 .cl__browse { margin-top: var(--space-2); }
+
+/* Where: a segmented control when it is a choice of a few. */
+.cl__where-row { display: flex; align-items: center; gap: var(--space-1); }
+.cl__where {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: var(--space-1);
+  padding: 3px;
+  border-radius: calc(var(--radius-md) + 1px);
+  background: var(--bg-inset);
+  box-shadow: inset 0 0 0 1px var(--line-soft);
+}
+.cl__where-opt {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--fg-subtle);
+  white-space: nowrap;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.cl__where-opt:hover:not(:disabled):not(.is-on) { color: var(--fg); background: var(--bg-hover); }
+.cl__where-opt.is-on { background: var(--bg-raised); color: var(--fg); box-shadow: 0 1px 2px var(--scrim), inset 0 0 0 1px var(--line-soft); }
+.cl__where-opt:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.cl__where-opt:disabled { opacity: 0.55; }
+.cl__where-opt :deep(svg) { width: 14px; height: 14px; stroke-width: 1.75; flex: none; }
+.cl__where-label { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cl__where-sub { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; color: var(--fg-faint); }
+
 .cl__note {
   margin: var(--space-3) 0 0;
   font-size: var(--text-xs);
   line-height: var(--leading-normal);
   color: var(--fg-subtle);
 }
-.cl__note + .field { margin-top: var(--space-4); }
 .cl__link {
   display: inline;
   padding: 0;
@@ -495,23 +624,23 @@ watch(error, async (e) => {
 }
 .cl__link:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
 .cl__link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.cl__preview-place { flex: none; font-size: var(--text-xs); font-weight: 560; color: var(--fg-muted); }
+.cl__note-icon { width: 12px; height: 12px; stroke-width: 1.85; flex: none; }
 
+/* Where the clone lands, as a quiet line under the fields. */
 .cl__preview {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin: var(--space-5) 0 0;
-  padding: var(--space-2) var(--space-3);
-  background: var(--bg-inset);
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-sm);
+  min-width: 0;
+  margin: var(--space-4) 0 0;
+  font-size: var(--text-xs);
+  color: var(--fg-faint);
 }
-.cl__preview :deep(svg) { width: 14px; height: 14px; stroke-width: 1.75; color: var(--fg-subtle); flex: none; }
+.cl__preview :deep(svg) { width: 12px; height: 12px; stroke-width: 1.85; flex: none; }
+.cl__preview-into, .cl__preview-place { flex: none; }
 .cl__preview-path {
   min-width: 0;
   font-family: var(--font-mono);
-  font-size: var(--text-xs);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -520,8 +649,8 @@ watch(error, async (e) => {
 }
 .cl__preview-inner { direction: ltr; unicode-bidi: isolate; }
 .cl__preview-base { color: var(--fg-subtle); }
-.cl__preview-leaf { color: var(--fg); font-weight: 600; }
-.cl__preview-leaf.is-empty { color: var(--fg-faint); font-weight: 400; }
+.cl__preview-leaf { color: var(--fg); }
+.cl__preview-leaf.is-empty { color: var(--fg-faint); }
 
 /* ---------- progress ---------- */
 .cl__progress {

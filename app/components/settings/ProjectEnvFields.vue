@@ -3,7 +3,7 @@ import { Eye, EyeOff, Plus, X } from 'lucide-vue-next'
 import { applyEntries, entriesFromPaste, isValidKey, parseEnv } from '~/utils/dotenv'
 
 /**
- * An env file as rows of name and value. The file's text stays the source of truth: rows are
+ * An env file as rows of name and value (rows of the Environment variables card). The file's text stays the source of truth: rows are
  * parsed from it, and every edit is written back with `applyEntries` against the text the rows
  * came from, so comments, order and quoting of the lines nobody touched come through unchanged.
  * Values are secrets: masked until shown, never logged. `revealed` is the section's one
@@ -23,6 +23,7 @@ let lastWritten: string | null = null
 let lastKey = ''
 const rows = ref<Row[]>([])
 const list = ref<HTMLElement | null>(null)
+const rootEl = ref<HTMLElement | null>(null)
 
 function sync(text: string) {
   base = text
@@ -107,7 +108,7 @@ function removeRow(i: number) {
   write()
   const next = rows.value[i] ?? rows.value[i - 1]
   if (next) focusInput(next.id, 'key')
-  else void nextTick(() => list.value?.parentElement?.querySelector<HTMLElement>('.envf__add')?.focus())
+  else void nextTick(() => rootEl.value?.querySelector<HTMLElement>('.envf__add')?.focus())
 }
 
 function onKeyEnter(row: Row) {
@@ -145,13 +146,9 @@ defineExpose({ addRow })
 </script>
 
 <template>
-  <div class="envf">
-    <div class="envf__head">
-      <span class="envf__col">{{ t('settings.envFields.name') }}</span>
-      <span class="envf__col">{{ t('settings.mcpPairs.value') }}</span>
-    </div>
-
-    <div ref="list" class="envf__list">
+  <!-- Rows of the variables card: one per variable, then the row that adds one -->
+  <div ref="rootEl" class="envf">
+    <div v-if="rows.length" ref="list" class="envf__list">
       <div v-for="(row, i) in rows" :key="row.id" class="envf__item">
         <div class="envf__row" role="group" :aria-label="row.key.trim() || t('settings.mcpPairs.new.variable')">
           <input
@@ -222,44 +219,35 @@ defineExpose({ addRow })
 </template>
 
 <style scoped>
-.envf { display: grid; gap: var(--space-1); }
-
-.envf__head,
-.envf__row {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 22px 22px;
-  align-items: center;
-  gap: var(--space-1) var(--space-2);
-}
-.envf__head { min-height: 22px; }
-.envf__col { font-size: var(--text-xs); font-weight: 560; color: var(--fg-subtle); }
-
-.envf__list { display: grid; gap: var(--space-1); }
-.envf__item { display: grid; gap: 2px; }
+.envf__item { padding: 6px var(--space-3) 6px var(--space-4); }
+.envf__item + .envf__item, .envf__foot { box-shadow: 0 -1px 0 var(--line-soft); }
+.envf__row { display: flex; align-items: center; gap: var(--space-2); }
 
 .envf__in {
   height: 28px;
-  width: 100%;
   min-width: 0;
-  padding: 0 var(--space-2);
+  padding: 0 10px;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--fg);
   background: var(--bg-inset);
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--radius-sm);
-  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: box-shadow var(--dur-fast) var(--ease-out);
 }
+.envf__key { flex: 0 1 200px; }
+.envf__value { flex: 1 1 0; }
 .envf__in::placeholder { color: var(--fg-faint); }
-.envf__in:hover { border-color: var(--line-strong); }
+.envf__in:hover:not(:focus) { box-shadow: inset 0 0 0 1px var(--line-strong); }
 .envf__in:focus-visible { outline: none; }
-.envf__in:focus { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
+.envf__in:focus { box-shadow: inset 0 0 0 1px var(--accent-line), 0 0 0 3px var(--accent-soft); }
 .envf__value.is-masked { -webkit-text-security: disc; }
-.envf__key.is-error { border-color: color-mix(in oklch, var(--ripe-error) 60%, transparent); }
-.envf__key.is-warn { border-color: color-mix(in oklch, var(--ripe-waiting) 55%, transparent); }
+.envf__key.is-error { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ripe-error) 60%, transparent); }
+.envf__key.is-warn { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ripe-waiting) 55%, transparent); }
 
 .envf__msg {
-  margin: 0 0 var(--space-1);
+  margin: var(--space-1) 0 0;
   font-size: var(--text-xs);
   line-height: var(--leading-tight);
   text-wrap: pretty;
@@ -268,11 +256,18 @@ defineExpose({ addRow })
 .envf__msg.is-warn { color: var(--ripe-waiting-fg); }
 .envf__msg.is-note { color: var(--fg-subtle); }
 
-.envf__empty { margin: var(--space-2) 0; font-size: var(--text-sm); color: var(--fg-subtle); }
+.envf__empty { margin: 0; padding: var(--space-3) var(--space-4); font-size: var(--text-sm); color: var(--fg-subtle); }
 .envf__empty code { font-size: var(--text-xs); color: var(--fg-muted); }
 
-.envf__foot { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-1); }
-.envf__add { margin-left: calc(var(--space-2) * -1); }
-.envf__hint { margin: 0 0 0 auto; font-size: var(--text-xs); color: var(--fg-subtle); text-align: right; text-wrap: pretty; }
+.envf__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-height: 42px;
+  padding: var(--space-1) var(--space-4) var(--space-1) var(--space-2);
+}
+.envf__hint { margin: 0 0 0 auto; font-size: var(--text-xs); color: var(--fg-faint); text-align: right; text-wrap: pretty; }
 .envf__hint.is-warn { color: var(--ripe-waiting-fg); }
+.envf :deep(.btn svg) { width: 14px; height: 14px; }
 </style>

@@ -187,3 +187,155 @@ body.is-reordering .sb__actions { opacity: 0 !important; }
   --vscode-strokeThickness: 1px;
   --vscode-shadow-lg: var(--shadow-pop);
 }
+
+/* ---------- Islands ----------
+   A part of the window that floats on the ground (see tokens.css, Settings > Appearance > Layout).
+   The frame (AppWorkspace) places them; an island only paints itself and clips its content. */
+.island {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-island);
+  border-radius: var(--island-radius);
+  box-shadow: var(--island-edge);
+  overflow: hidden;
+}
+/* ---------- Floating layers: menus, popups and dialogs ----------
+   A floating layer is a raised island: the island radius (a dialog a step rounder), a hairline edge and the
+   one floating shadow. Its rows are the rows used everywhere else. Every menu-like popup in Mango (UiMenu,
+   the branch popup, the composer's pickers, selects) builds on these classes, so they all look alike.
+
+   .pop          the surface (position it yourself; menus are teleported to <body> with fixed positioning)
+   .pop-search   a search row at the top, with a hairline under it
+   .pop-head     a small group heading (`.pop-head--fold` when it folds: a button with a chevron)
+   .pop-row      a row: icon slot (.pop-ic), label (.pop-label), quiet detail (.pop-aside), keys (.pop-keys)
+                 states: .is-active (highlighted), .is-checked, .is-danger, :disabled / .is-disabled
+   .pop-check    the check column of a one-of-a-set row (accent ink)
+   .pop-sep      a divider
+   .pop-foot     actions on the menu's subject, stacked, on a step lower than the list
+   .pop-detail   a line at the bottom that explains the highlighted row
+   .kbd-chip     a key cap (outlined); `.kbd-chip--on-fill` on a filled button */
+.pop {
+  background: var(--bg-raised);
+  border-radius: var(--island-radius);
+  box-shadow: var(--shadow-pop), inset 0 0 0 1px var(--line);
+  padding: var(--space-1);
+  font-size: var(--text-sm);
+  outline: none;
+  transform-origin: var(--pop-origin, top left);
+  animation: pop-in var(--dur-fast) var(--ease-out) both;
+}
+:root[data-theme='light'] .pop { box-shadow: var(--shadow-pop), 0 0 0 1px var(--line); }
+@keyframes pop-in { from { opacity: 0; transform: translateY(-3px) scale(0.98); } }
+/* A menu that opens upward grows from its bottom edge. */
+.pop.is-up { --pop-origin: bottom left; animation-name: pop-in-up; }
+@keyframes pop-in-up { from { opacity: 0; transform: translateY(3px) scale(0.98); } }
+
+.pop-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 34px;
+  margin: calc(var(--space-1) * -1) calc(var(--space-1) * -1) var(--space-1);
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--line-soft);
+  color: var(--fg-faint);
+}
+.pop-search svg { width: 14px; height: 14px; stroke-width: 1.75; flex: none; }
+.pop-search input { flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: none; color: var(--fg); font-size: var(--text-sm); }
+.pop-search input::placeholder { color: var(--fg-faint); }
+
+.pop-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: var(--space-2) var(--space-2) 3px;
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--fg-faint);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pop-head .pop-count { font-weight: 500; }
+.pop-head--fold {
+  width: 100%;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.pop-head--fold:hover, .pop-head--fold.is-active { background: var(--bg-hover); color: var(--fg-subtle); }
+.pop-head--fold svg { width: 12px; height: 12px; stroke-width: 2; flex: none; margin-left: -2px; }
+.pop-sep { height: 1px; margin: var(--space-1) 6px; background: var(--line-soft); }
+
+.pop-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  text-align: left;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+.pop-row.is-active { background: var(--bg-active); color: var(--fg); }
+.pop-row.is-checked .pop-label { color: var(--fg); font-weight: 500; }
+.pop-row:disabled, .pop-row.is-disabled { color: var(--fg-faint); }
+.pop-row.is-danger { color: var(--ripe-error-fg); }
+.pop-row.is-danger.is-active { background: color-mix(in oklch, var(--ripe-error) 14%, transparent); }
+.pop-ic { width: 16px; display: grid; place-items: center; flex: none; color: var(--fg-subtle); }
+.pop-ic svg { width: 14px; height: 14px; stroke-width: 1.75; }
+.pop-row.is-active .pop-ic { color: var(--fg-muted); }
+.pop-row.is-danger .pop-ic, .pop-row:disabled .pop-ic { color: inherit; }
+.pop-check { width: 16px; display: grid; place-items: center; flex: none; color: var(--accent-ink); }
+.pop-check svg { width: 14px; height: 14px; stroke-width: 2; }
+.pop-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pop-aside { flex: 0 1 auto; max-width: 50%; overflow: hidden; text-overflow: ellipsis; color: var(--fg-faint); font-size: var(--text-xs); }
+.pop-keys { display: flex; gap: 3px; margin-left: 6px; flex: none; }
+
+.kbd-chip {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: var(--radius-xs);
+  /* --line, not --line-soft: the soft one disappears on the raised surface in dark mode. */
+  box-shadow: inset 0 0 0 1px var(--line);
+  font: 500 var(--text-2xs)/1 var(--font-ui);
+  color: var(--fg-faint);
+}
+.pop-row.is-active .kbd-chip { color: var(--fg-subtle); }
+.kbd-chip--on-fill { box-shadow: none; background: color-mix(in oklch, currentColor 16%, transparent); color: inherit; opacity: 0.85; }
+
+.pop-foot {
+  display: flex;
+  flex-direction: column;
+  margin: var(--space-1) calc(var(--space-1) * -1) calc(var(--space-1) * -1);
+  padding: var(--space-1);
+  background: var(--bg-panel);
+  border-top: 1px solid var(--line-soft);
+  border-radius: 0 0 var(--island-radius) var(--island-radius);
+}
+.pop-detail {
+  margin: var(--space-1) calc(var(--space-1) * -1) calc(var(--space-1) * -1);
+  padding: 9px var(--space-3) 10px;
+  background: var(--bg-panel);
+  border-top: 1px solid var(--line-soft);
+  border-radius: 0 0 var(--island-radius) var(--island-radius);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--fg-subtle);
+  white-space: normal;
+}
+.pop-detail b { color: var(--fg); font-weight: 600; }
+
+/* The control that opened a menu stays marked while it is open (menus set aria-expanded on it). */
+[aria-haspopup][aria-expanded='true'] { background: var(--bg-active); color: var(--fg); }

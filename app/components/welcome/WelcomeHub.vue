@@ -169,7 +169,7 @@ const rowEls = () => Array.from(root.value?.querySelectorAll<HTMLElement>('[data
 function onKey(e: KeyboardEvent) {
   if (ws.paletteOpen || ws.dialog || e.altKey || e.ctrlKey || e.metaKey) return
   const target = e.target as HTMLElement | null
-  if (target?.closest('input, textarea, [contenteditable="true"]')) return
+  if (target?.closest?.('input, textarea, [contenteditable="true"]')) return
   const rows = rowEls()
   if (!rows.length) return
   const i = rows.indexOf(document.activeElement as HTMLElement)
@@ -202,140 +202,145 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="root" class="hub">
-    <div class="hub__col">
-      <header class="hub__head">
-        <UiMangoMark :size="40" class="hub__mark" aria-hidden="true" />
-        <h1 class="hub__title">Mango</h1>
-        <p class="hub__lede">{{ t('start.hub.lede') }}</p>
-      </header>
+  <!-- One island on the window's ground; the hub scrolls inside it, so the island's focus outline stays put. -->
+  <div class="hub-island island">
+    <div ref="root" class="hub">
+      <div class="hub__col">
+        <header class="hub__head">
+          <UiMangoMark :size="40" class="hub__mark" aria-hidden="true" />
+          <h1 class="hub__title">Mango</h1>
+          <p class="hub__lede">{{ t('start.hub.lede') }}</p>
+        </header>
 
-      <div v-if="envs.hosts.length" class="hub__where">
-        <span aria-hidden="true">{{ t('start.hub.where') }}</span>
-        <ProjectWhere variant="quiet" :label="t('start.hub.where')" :model-value="where" @update:model-value="ws.setWhere" />
-      </div>
+        <div v-if="envs.hosts.length" class="hub__where">
+          <span aria-hidden="true">{{ t('start.hub.where') }}</span>
+          <ProjectWhere variant="quiet" :label="t('start.hub.where')" :model-value="where" @update:model-value="ws.setWhere" />
+        </div>
 
-      <ul class="actions" :aria-label="t('start.hub.actions')">
-        <li v-for="a in actions" :key="a.id">
-          <button
-            type="button"
-            class="row action"
-            :class="{ 'action--primary': a.primary }"
-            data-row
-            :aria-keyshortcuts="a.keys.length ? [ariaMod, ...a.keys.slice(1)].join('+') : undefined"
-            @click="a.run()"
-          >
-            <span class="action__icon"><component :is="a.icon" /></span>
-            <span class="action__text">
-              <span class="action__title">{{ a.title }}</span>
-              <span class="action__desc">{{ a.description }}</span>
-            </span>
-            <span v-if="a.keys.length" class="keys" aria-hidden="true">
-              <kbd v-for="k in a.keys" :key="k">{{ k }}</kbd>
-            </span>
-          </button>
-        </li>
-      </ul>
-
-      <p v-if="error" class="hub__error" role="alert">
-        <span>
-          <i18n-t v-if="error.path" keypath="start.hub.openFailed" scope="global">
-            <template #path><code>{{ tildify(error.path) }}</code></template>
-          </i18n-t>
-          <template v-else>{{ t('start.hub.openFailedPlain') }}</template>
-          {{ ' ' }}<span class="hub__error-detail">{{ error.message }}.</span>
-          <template v-if="error.path">{{ ' ' }}{{ t('start.hub.moved') }}</template>
-        </span>
-        <span class="hub__error-actions">
-          <UiButton
-            v-if="error.path && ws.recent.some(r => r.path === error!.path)"
-            size="sm"
-            variant="ghost"
-            @click="forget(ws.recent.find(r => r.path === error!.path)!)"
-          >
-            {{ t('start.hub.removeRecent') }}
-          </UiButton>
-          <UiIconButton :label="t('start.hub.dismiss')" size="sm" @click="error = null"><X /></UiIconButton>
-        </span>
-      </p>
-
-      <section class="recent" aria-labelledby="hub-recent">
-        <h2 id="hub-recent" class="recent__label">{{ t('start.hub.recent') }}</h2>
-        <ul v-if="ws.listedRecent.length" class="recent__list">
-          <li v-for="p in ws.listedRecent" :key="p.path" class="recent__item">
+        <ul class="actions" :aria-label="t('start.hub.actions')">
+          <li v-for="a in actions" :key="a.id">
             <button
               type="button"
-              class="row recent__row"
-              :class="{ 'is-opening': opening === p.path }"
+              class="row action"
+              :class="{ 'action--primary': a.primary }"
               data-row
-              :data-path="p.path"
-              :aria-busy="opening === p.path || undefined"
-              :aria-label="rowLabel(p)"
-              @click="open(p)"
+              :aria-keyshortcuts="a.keys.length ? [ariaMod, ...a.keys.slice(1)].join('+') : undefined"
+              @click="a.run()"
             >
-              <UiProjectBadge :name="p.name" :path="p.path" :hue="ws.projectPrefs[p.path]?.color" />
-              <span class="recent__text">
-                <span class="recent__line">
-                  <span class="recent__name">{{ p.name }}</span>
-                  <span v-if="remotePlace(p.path)" class="chip chip--remote" :title="t('start.hub.instance', { instance: remotePlace(p.path)!.instance, host: remotePlace(p.path)!.host })">
-                    <Server aria-hidden="true" />{{ remotePlace(p.path)!.where }}
-                  </span>
-                  <span v-else-if="p.isGit && p.branch" class="chip" :title="t('start.hub.branch', { branch: p.branch })">
-                    <GitBranch aria-hidden="true" />{{ p.branch }}
-                  </span>
-                </span>
-                <span class="recent__path" :title="shownPath(p.path)">{{ shownPath(p.path) }}</span>
+              <span class="action__icon"><component :is="a.icon" /></span>
+              <span class="action__text">
+                <span class="action__title">{{ a.title }}</span>
+                <span class="action__desc">{{ a.description }}</span>
               </span>
-              <span v-if="win.projectElsewhere(p.path)" class="recent__time">{{ t('start.hub.otherWindow') }}</span>
-              <span v-else class="recent__time tabular">{{ ago(p.lastOpened) }}</span>
-            </button>
-            <button
-              v-if="!win.projectElsewhere(p.path)"
-              type="button"
-              class="recent__forget recent__window"
-              tabindex="-1"
-              :aria-label="t('start.hub.newWindowNamed', { name: p.name })"
-              :title="t('start.hub.newWindow')"
-              @click.stop="win.openInNewWindow(p.path)"
-            >
-              <AppWindow aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              class="recent__forget"
-              tabindex="-1"
-              :aria-label="t('start.hub.removeRecentNamed', { name: p.name })"
-              :title="t('start.hub.removeRecentKey')"
-              @click.stop="forget(p)"
-            >
-              <X aria-hidden="true" />
+              <span v-if="a.keys.length" class="keys" aria-hidden="true">
+                <kbd v-for="k in a.keys" :key="k">{{ k }}</kbd>
+              </span>
             </button>
           </li>
         </ul>
-        <p v-else class="recent__empty">{{ t('start.hub.empty') }}</p>
-      </section>
 
-      <footer v-if="noAgents" class="agents">
-        <button type="button" class="agents__settings" @click="ws.openSetup()">
-          <Download />
-          <span>{{ t('start.hub.noAgents') }}</span>
-        </button>
-      </footer>
+        <p v-if="error" class="hub__error" role="alert">
+          <span>
+            <i18n-t v-if="error.path" keypath="start.hub.openFailed" scope="global">
+              <template #path><code>{{ tildify(error.path) }}</code></template>
+            </i18n-t>
+            <template v-else>{{ t('start.hub.openFailedPlain') }}</template>
+            {{ ' ' }}<span class="hub__error-detail">{{ error.message }}.</span>
+            <template v-if="error.path">{{ ' ' }}{{ t('start.hub.moved') }}</template>
+          </span>
+          <span class="hub__error-actions">
+            <UiButton
+              v-if="error.path && ws.recent.some(r => r.path === error!.path)"
+              size="sm"
+              variant="ghost"
+              @click="forget(ws.recent.find(r => r.path === error!.path)!)"
+            >
+              {{ t('start.hub.removeRecent') }}
+            </UiButton>
+            <UiIconButton :label="t('start.hub.dismiss')" size="sm" @click="error = null"><X /></UiIconButton>
+          </span>
+        </p>
+
+        <section class="recent" aria-labelledby="hub-recent">
+          <h2 id="hub-recent" class="recent__label">{{ t('start.hub.recent') }}</h2>
+          <ul v-if="ws.listedRecent.length" class="recent__list">
+            <li v-for="p in ws.listedRecent" :key="p.path" class="recent__item">
+              <button
+                type="button"
+                class="row recent__row"
+                :class="{ 'is-opening': opening === p.path }"
+                data-row
+                :data-path="p.path"
+                :aria-busy="opening === p.path || undefined"
+                :aria-label="rowLabel(p)"
+                @click="open(p)"
+              >
+                <UiProjectBadge :name="p.name" :path="p.path" :hue="ws.projectPrefs[p.path]?.color" />
+                <span class="recent__text">
+                  <span class="recent__line">
+                    <span class="recent__name">{{ p.name }}</span>
+                    <span v-if="remotePlace(p.path)" class="chip chip--remote" :title="t('start.hub.instance', { instance: remotePlace(p.path)!.instance, host: remotePlace(p.path)!.host })">
+                      <Server aria-hidden="true" />{{ remotePlace(p.path)!.where }}
+                    </span>
+                    <span v-else-if="p.isGit && p.branch" class="chip" :title="t('start.hub.branch', { branch: p.branch })">
+                      <GitBranch aria-hidden="true" />{{ p.branch }}
+                    </span>
+                  </span>
+                  <span class="recent__path" :title="shownPath(p.path)">{{ shownPath(p.path) }}</span>
+                </span>
+                <span v-if="win.projectElsewhere(p.path)" class="recent__time">{{ t('start.hub.otherWindow') }}</span>
+                <span v-else class="recent__time tabular">{{ ago(p.lastOpened) }}</span>
+              </button>
+              <button
+                v-if="!win.projectElsewhere(p.path)"
+                type="button"
+                class="recent__forget recent__window"
+                tabindex="-1"
+                :aria-label="t('start.hub.newWindowNamed', { name: p.name })"
+                :title="t('start.hub.newWindow')"
+                @click.stop="win.openInNewWindow(p.path)"
+              >
+                <AppWindow aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                class="recent__forget"
+                tabindex="-1"
+                :aria-label="t('start.hub.removeRecentNamed', { name: p.name })"
+                :title="t('start.hub.removeRecentKey')"
+                @click.stop="forget(p)"
+              >
+                <X aria-hidden="true" />
+              </button>
+            </li>
+          </ul>
+          <p v-else class="recent__empty">{{ t('start.hub.empty') }}</p>
+        </section>
+
+        <footer v-if="noAgents" class="agents">
+          <button type="button" class="agents__settings" @click="ws.openSetup()">
+            <Download />
+            <span>{{ t('start.hub.noAgents') }}</span>
+          </button>
+        </footer>
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
+.hub-island {
+  flex: 1;
+  display: flex;
+  /* The window's margin, as around the workspace's islands (none in the classic layout). */
+  margin: 0 var(--island-pad) var(--island-pad);
+}
 .hub {
   flex: 1;
   min-width: 0;
   min-height: 0;
   display: flex;
   overflow-y: auto;
-  background: var(--bg-canvas);
-  border: 1px solid var(--line-soft);
-  border-bottom: 0;
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
 }
 
 /* Centered column, sitting a little above the optical middle. */

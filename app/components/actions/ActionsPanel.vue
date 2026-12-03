@@ -192,7 +192,8 @@ const backLabel = computed(() => (run.value ? `#${run.value.number}` : ''))
 <template>
   <!-- Shown in the tool window on the right (see AppToolPanel), which owns width and resizing. -->
   <section class="ap" :aria-label="title" @keydown.esc="actions.job ? closeJob() : undefined">
-    <header class="ap__head">
+    <!-- A slim row under the forge window's tabs: the filters (or the way back) and the tools. -->
+    <header v-if="path" class="ap__head">
       <button
         v-if="actions.job && run"
         ref="backButton"
@@ -207,9 +208,48 @@ const backLabel = computed(() => (run.value ? `#${run.value.number}` : ''))
         <span class="ap__back-title">{{ actions.job.name }}</span>
       </button>
       <template v-else>
-        <UiIconButton v-if="focusedId !== null" :label="t('actions.all')" size="sm" @click="back"><ArrowLeft /></UiIconButton>
-        <h2 class="ap__title" :title="repoName || undefined">{{ title }}</h2>
-        <div v-if="path" class="ap__tools">
+        <button v-if="focusedId !== null" type="button" class="ap__back" :aria-label="t('actions.all')" :title="t('actions.all')" @click="back">
+          <ArrowLeft aria-hidden="true" />
+          <span v-if="backLabel" class="ap__back-tag tabular">{{ backLabel }}</span>
+          <span v-if="run" class="ap__back-title">{{ rowTitle(run) }}</span>
+        </button>
+        <!-- Which runs: all branches or this one, and one workflow or all -->
+        <template v-else>
+          <div class="ap__seg" role="radiogroup" :aria-label="t('actions.scopeLabel')">
+            <button
+              v-for="s in (['all', 'branch'] as const)"
+              :key="s"
+              type="button"
+              role="radio"
+              class="ap__seg-btn"
+              :class="{ 'is-on': actions.scope === s }"
+              :aria-checked="actions.scope === s"
+              :title="s === 'branch' && branch ? branch : undefined"
+              @click="actions.setScope(s)"
+            >
+              {{ t(`actions.scope.${s}`) }}
+            </button>
+          </div>
+          <UiMenu v-if="workflows.length > 1" :items="workflowItems" placement="bottom-end" :width="220" :max-width="320" :label="t('actions.workflow')">
+            <template #default="{ open: menuOpen, toggle }">
+              <button
+                type="button"
+                class="ap__flow"
+                :class="{ 'is-open': menuOpen, 'is-set': workflowName }"
+                :aria-expanded="menuOpen"
+                aria-haspopup="menu"
+                :aria-label="`${t('actions.workflow')}: ${workflowName ?? t('actions.allWorkflows')}`"
+                :title="workflowName ?? t('actions.allWorkflows')"
+                @click="toggle"
+              >
+                <ListFilter aria-hidden="true" />
+                <span v-if="workflowName">{{ workflowName }}</span>
+                <ChevronDown class="ap__flow-chev" aria-hidden="true" />
+              </button>
+            </template>
+          </UiMenu>
+        </template>
+        <div class="ap__tools" :title="repoName || undefined">
           <UiIconButton :label="t('actions.readAgain')" :class="{ 'ap__spinning': refreshing }" :disabled="refreshing || needsBranch || undefined" @click="refresh"><RefreshCw /></UiIconButton>
           <UiIconButton v-if="siteUrl && focusedId === null" :label="t('actions.onSite', { site })" @click="openExternal(siteUrl)"><ExternalLink /></UiIconButton>
         </div>
@@ -258,43 +298,6 @@ const backLabel = computed(() => (run.value ? `#${run.value.number}` : ''))
     </template>
 
     <template v-else>
-      <!-- Which runs: all branches or this one, and one workflow or all -->
-      <div class="ap__filters">
-        <div class="ap__seg" role="radiogroup" :aria-label="t('actions.scopeLabel')">
-          <button
-            v-for="s in (['all', 'branch'] as const)"
-            :key="s"
-            type="button"
-            role="radio"
-            class="ap__seg-btn"
-            :class="{ 'is-on': actions.scope === s }"
-            :aria-checked="actions.scope === s"
-            :title="s === 'branch' && branch ? branch : undefined"
-            @click="actions.setScope(s)"
-          >
-            {{ t(`actions.scope.${s}`) }}
-          </button>
-        </div>
-        <UiMenu v-if="workflows.length > 1" :items="workflowItems" placement="bottom-end" :width="220" :max-width="320" :label="t('actions.workflow')">
-          <template #default="{ open: menuOpen, toggle }">
-            <button
-              type="button"
-              class="ap__flow"
-              :class="{ 'is-open': menuOpen, 'is-set': workflowName }"
-              :aria-expanded="menuOpen"
-              aria-haspopup="menu"
-              :aria-label="`${t('actions.workflow')}: ${workflowName ?? t('actions.allWorkflows')}`"
-              :title="workflowName ?? t('actions.allWorkflows')"
-              @click="toggle"
-            >
-              <ListFilter aria-hidden="true" />
-              <span v-if="workflowName">{{ workflowName }}</span>
-              <ChevronDown class="ap__flow-chev" aria-hidden="true" />
-            </button>
-          </template>
-        </UiMenu>
-      </div>
-
       <div v-if="needsBranch" class="ap__quiet"><p>{{ t('actions.noBranch') }}</p></div>
       <!-- Nothing read yet -->
       <div v-else-if="!data && list?.error" class="ap__quiet">
@@ -360,35 +363,23 @@ const backLabel = computed(() => (run.value ? `#${run.value.number}` : ''))
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  height: var(--tabbar-h);
-  border-bottom: 1px solid var(--line);
-  padding: 0 var(--space-2) 0 var(--space-3);
+  /* A slim row under the forge window's tabs (AppForgePanel), in line with the rows below. */
+  min-height: 32px;
+  padding: 3px var(--space-2);
 }
-.ap__head:has(> .icon-btn:first-child) { padding-left: var(--space-2); }
-.ap__title {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--fg);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ap__tools { flex: none; display: flex; align-items: center; gap: 2px; }
+.ap__tools { flex: none; display: flex; align-items: center; gap: 2px; margin-left: auto; }
 .ap__spinning :deep(svg) { animation: ap-turn 1s linear infinite; }
 .ap__back {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 26px;
-  margin-left: calc(-1 * var(--space-1));
-  padding: 0 var(--space-2) 0 6px;
+  min-height: 26px;
+  padding: 3px var(--space-2) 3px 6px;
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
+  line-height: 1.4;
   text-align: left;
   color: var(--fg-muted);
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
@@ -396,18 +387,12 @@ const backLabel = computed(() => (run.value ? `#${run.value.number}` : ''))
 .ap__back:hover { background: var(--bg-hover); color: var(--fg); }
 .ap__back:active { background: var(--bg-active); }
 .ap__back:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.ap__back svg { flex: none; width: 15px; height: 15px; stroke-width: 1.85; }
+.ap__back svg { flex: none; width: 15px; height: 15px; margin-top: 1px; stroke-width: 1.85; }
+.ap__back { align-items: flex-start; }
 .ap__back-tag { flex: none; font-weight: 600; color: var(--fg); }
-.ap__back-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ap__back-title { min-width: 0; overflow-wrap: anywhere; }
 
 /* ---------- filters ---------- */
-.ap__filters {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-}
 .ap__seg {
   display: inline-flex;
   padding: 2px;
@@ -433,7 +418,6 @@ const backLabel = computed(() => (run.value ? `#${run.value.number}` : ''))
   gap: 5px;
   min-width: 0;
   height: 26px;
-  margin-left: auto;
   padding: 0 6px;
   border-radius: var(--radius-sm);
   font-size: var(--text-xs);
@@ -451,16 +435,16 @@ const backLabel = computed(() => (run.value ? `#${run.value.number}` : ''))
   gap: var(--space-2);
   justify-items: start;
   padding: var(--space-3) var(--space-4);
-  border-top: 1px solid var(--line-soft);
   font-size: var(--text-sm);
   color: var(--fg-subtle);
 }
 .ap__quiet p { margin: 0; max-width: 46ch; overflow-wrap: anywhere; }
 
-.ap__scroll { flex: 1; min-height: 0; overflow: auto; border-top: 1px solid var(--line-soft); }
+.ap__scroll { flex: 1; min-height: 0; overflow: auto; }
 .ap__foot {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
   padding: var(--space-2) var(--space-3);
@@ -521,11 +505,12 @@ const backLabel = computed(() => (run.value ? `#${run.value.number}` : ''))
 .ap__turn { animation: ap-turn 2.4s linear infinite; }
 @keyframes ap-turn { to { transform: rotate(360deg); } }
 .ap__text { flex: 1; min-width: 0; display: grid; gap: 1px; }
-.ap__name { min-width: 0; font-size: var(--text-sm); font-weight: 520; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ap__name { min-width: 0; font-size: var(--text-sm); font-weight: 520; color: var(--fg-muted); line-height: 1.45; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .ap__row:hover .ap__name { color: var(--fg); }
-.ap__sub { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-xs); color: var(--fg-faint); white-space: nowrap; }
-.ap__flow-name { flex: none; max-width: 40%; font-weight: 540; color: var(--fg-subtle); overflow: hidden; text-overflow: ellipsis; }
-.ap__tag { min-width: 0; font-family: var(--font-mono); font-size: var(--text-2xs); overflow: hidden; text-overflow: ellipsis; }
+/* The meta line wraps when the window is narrow, rather than cutting the workflow or the branch. */
+.ap__sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-width: 0; font-size: var(--text-xs); color: var(--fg-faint); }
+.ap__flow-name { flex: none; max-width: 100%; font-weight: 540; color: var(--fg-subtle); overflow-wrap: anywhere; }
+.ap__tag { min-width: 0; font-family: var(--font-mono); font-size: var(--text-2xs); overflow-wrap: anywhere; }
 .ap__grow { flex: none; }
 .ap__when { flex: none; margin-left: auto; padding-top: 3px; font-size: var(--text-2xs); color: var(--fg-faint); }
 .ap__when.is-running { color: var(--ripe-running-fg); }
@@ -540,12 +525,12 @@ const backLabel = computed(() => (run.value ? `#${run.value.number}` : ''))
 @keyframes ap-breathe { 50% { opacity: 0.45; } }
 .ap__more { align-self: flex-start; margin: var(--space-2) var(--space-2) 0; }
 
-.ap__skeleton { display: grid; gap: 14px; padding: var(--space-4); border-top: 1px solid var(--line-soft); }
+.ap__skeleton { display: grid; gap: 14px; padding: var(--space-4); }
 .ap__skeleton span { display: flex; align-items: center; gap: var(--space-2); }
 .ap__skeleton i { width: 15px; height: 15px; border-radius: var(--radius-xs); background: var(--bg-hover); }
 .ap__skeleton b { height: 10px; border-radius: var(--radius-xs); background: var(--bg-hover); }
 
-.ap__empty { display: grid; gap: var(--space-3); justify-items: start; padding: var(--space-4); border-top: 1px solid var(--line-soft); font-size: var(--text-sm); color: var(--fg-subtle); }
+.ap__empty { display: grid; gap: var(--space-3); justify-items: start; padding: var(--space-4); font-size: var(--text-sm); color: var(--fg-subtle); }
 .ap__empty h3 { margin: 0; font-size: var(--text-md); font-weight: 600; color: var(--fg); }
 .ap__empty p { margin: 0; max-width: 46ch; }
 </style>

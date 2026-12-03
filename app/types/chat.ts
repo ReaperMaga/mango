@@ -108,7 +108,7 @@ export interface Message {
   outcome?: 'done' | 'stopped' | 'error'
   /** User messages in a sub-agent's chat: the task the parent agent wrote, not the person. */
   fromAgent?: boolean
-  /** Agent messages: Mango compacted the chat during a break (Settings > Behaviour); nobody asked for it. */
+  /** Agent messages: Mango compacted the chat during a break (Settings > Chats); nobody asked for it. */
   idle?: true
   /** Kept by the user: listed under "Pinned" in the message list. */
   pinned?: true

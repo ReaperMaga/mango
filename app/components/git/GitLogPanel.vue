@@ -520,8 +520,7 @@ function onSearchKey(e: KeyboardEvent) {
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
-  border-bottom: 1px solid var(--line-soft);
+  padding: 2px var(--space-2) 6px 10px;
 }
 .gl__search {
   flex: 0 1 320px;
@@ -532,11 +531,12 @@ function onSearchKey(e: KeyboardEvent) {
   height: 28px;
   padding: 0 var(--space-1) 0 var(--space-2);
   background: var(--bg-inset);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+  border: 0;
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 1px var(--line-soft);
+  transition: box-shadow var(--dur-fast) var(--ease-out);
 }
-.gl__search:focus-within { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
+.gl__search:focus-within { box-shadow: inset 0 0 0 1px var(--accent-line), 0 0 0 3px var(--accent-soft); }
 .gl__search > svg { flex: none; width: 14px; height: 14px; stroke-width: 1.75; color: var(--fg-subtle); }
 .gl__search input {
   flex: 1;

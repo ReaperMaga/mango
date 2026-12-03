@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Directive } from 'vue'
-import { ArrowDown, ChevronDown, ChevronUp, CornerLeftUp, List, Pin, Search, Square, X } from 'lucide-vue-next'
+import { ArrowDown, ChevronDown, ChevronUp, CornerDownLeft, CornerLeftUp, FolderGit2, GitPullRequest, List, Pin, Search, Square, X } from 'lucide-vue-next'
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads, type Pane } from '~/stores/threads'
 import { useModels } from '~/stores/models'
@@ -11,8 +11,11 @@ import { vcsTerms } from '~/utils/vcs'
 import { attachmentDrafts, drafts } from '~/utils/drafts'
 import { DUR, EASE_OUT, motionMs } from '~/utils/motion'
 import { findRequest } from '~/utils/chatFind'
-import { dayLabel, sameDay } from '~/utils/time'
+import { dayLabel, sameDay, shortAgo, useNow } from '~/utils/time'
 import { formatLocale } from '~/i18n'
+import { chatTitle } from '~/utils/chatTexts'
+import { useWorktrees } from '~/composables/useWorktrees'
+import { useForge } from '~/stores/forge'
 
 const props = defineProps<{ pane: Pane; split: boolean; active: boolean }>()
 
@@ -79,9 +82,72 @@ watch([() => props.pane.threadId, () => props.active], async ([, active]) => {
   composer.value?.focus()
 })
 
+/* ---------- a new chat: the start screen's options and the chats to pick up again ---------- */
+
+/** Nothing said yet: the start screen (question, large composer, options, recent chats) instead of the conversation. */
+const fresh = computed(() => !thread.value || (!thread.value.messages.length && !thread.value.parentId && !busy.value))
+const wts = useWorktrees()
+/** An empty pane's draft goes into a new worktree when it is sent (a chat's own flag: `awaitingWorktree`). */
+const draftWorktree = ref(false)
+const inWorktree = computed(() => (thread.value ? !!thread.value.awaitingWorktree : draftWorktree.value))
+/** Offered while the chat still works in the project folder itself (not in a worktree of its own already). */
+const canWorktree = computed(() => wts.supported.value && !thread.value?.worktree)
+
+/**
+ * "In a new worktree" on a chat that has said nothing yet: the chat is swapped for one that waits for its
+ * worktree (or back), in the same place in the strip, keeping its agent, model, permissions and draft. The
+ * untouched one it replaces goes, so no empty "New chat" is left behind in the list.
+ */
+function toggleWorktree() {
+  const path = ws.activeProjectPath
+  const old = thread.value
+  if (!path) return
+  if (!old) { draftWorktree.value = !draftWorktree.value; return }
+  threads.focusPane(props.pane.id)
+  const next = old.awaitingWorktree ? threads.create(path, old.agent) : threads.createAwaitingWorktree(path, old.agent)
+  if (next.id === old.id) return
+  threads.setModel(next.id, old.model)
+  threads.setMode(next.id, old.mode)
+  threads.setEffort(next.id, old.effort ?? null)
+  const words = drafts.get(old.id)
+  const attached = attachmentDrafts.get(old.id)
+  if (words) drafts.set(next.id, words)
+  if (attached?.length) attachmentDrafts.set(next.id, attached)
+  threads.placeTab(next.id, old.id)
+  if (old.title === 'New chat' && !old.messages.length) {
+    drafts.delete(old.id)
+    attachmentDrafts.delete(old.id)
+    threads.remove(old.id)
+  } else {
+    threads.closeTab(old.id)
+  }
+  nextTick(() => composer.value?.focus())
+}
+
+/** Pull requests and issues are linked to a chat: the Pull requests tool window links one to this chat. */
+const forge = useForge()
+watch(() => ws.activeProjectPath, p => forge.ensure(p), { immediate: true })
+const canLink = computed(() => !!thread.value && !!ws.activeProject?.isGit && vcsTerms(ws.activeProject.vcs).forge)
+function linkItem() {
+  threads.focusPane(props.pane.id)
+  ws.openTool('links')
+}
+
+/** The project's settled chats, latest first: three to pick up again, or all of them on request. */
+const RECENT = 3
+const allSettled = ref(false)
+const settled = computed(() => (ws.activeProjectPath ? threads.forProject(ws.activeProjectPath) : [])
+  .filter(c => c.status === 'done' && c.id !== thread.value?.id)
+  .sort((a, b) => b.updatedAt - a.updatedAt))
+const recent = computed(() => (allSettled.value ? settled.value : settled.value.slice(0, RECENT)))
+const now = useNow()
+
 async function start(text: string, attachments: Attachment[]) {
   if (!ws.activeProjectPath) return
-  const chat = threads.create(ws.activeProjectPath, draft.agent, ws.activeProject?.branch ?? null)
+  const chat = draftWorktree.value && wts.supported.value
+    ? threads.createAwaitingWorktree(ws.activeProjectPath, draft.agent)
+    : threads.create(ws.activeProjectPath, draft.agent, ws.activeProject?.branch ?? null)
+  draftWorktree.value = false
   threads.setModel(chat.id, draft.model)
   threads.setMode(chat.id, draft.mode)
   threads.setEffort(chat.id, draft.effort)
@@ -327,31 +393,30 @@ onBeforeUnmount(unpaint)
 
 <template>
   <section class="pane" :class="{ 'is-active': active, 'is-split': split }" data-drop-zone @keydown="onKey">
-    <!-- Thread -->
-    <template v-if="thread">
-      <div v-if="thread.messages.length" class="pane__bar">
-        <div v-if="findOpen" class="find" role="search">
-          <Search class="find__icon" aria-hidden="true" />
-          <input
-            ref="findField"
-            v-model="query"
-            class="find__field"
-            type="search"
-            :placeholder="t('chat.pane.find')"
-            :aria-label="t('chat.pane.find')"
-            autocomplete="off"
-            spellcheck="false"
-            @keydown="onFindKey"
-          >
-          <span class="find__count tabular" aria-live="polite">{{ query.trim() ? (hits.length ? t('chat.pane.matchOf', { at: at + 1, total: hits.length }) : t('chat.pane.noMatches')) : '' }}</span>
-          <UiIconButton size="sm" :label="t('chat.pane.prevMatch')" @click="step(-1)"><ChevronUp /></UiIconButton>
-          <UiIconButton size="sm" :label="t('chat.pane.nextMatch')" @click="step(1)"><ChevronDown /></UiIconButton>
-          <UiIconButton size="sm" :label="t('chat.pane.closeFind')" @click="closeFind"><X /></UiIconButton>
-        </div>
-        <template v-else>
-          <UiIconButton size="sm" :label="t('chat.pane.find')" @click="openFind"><Search /></UiIconButton>
-        </template>
+    <!-- A chat under way -->
+    <template v-if="thread && !fresh">
+      <!-- Find and the message list: two buttons in the pane's tab strip (ChatArea), their layers float over the top right. -->
+      <Teleport v-if="thread.messages.length" defer :to="`#ca-pane-tools-${pane.id}`">
+        <UiIconButton size="sm" :label="t('chat.pane.find')" :active="findOpen" @click="findOpen ? closeFind() : openFind()"><Search /></UiIconButton>
         <UiIconButton size="sm" :label="t('chat.pane.messageList')" :active="listOpen" @click="listOpen = !listOpen"><List /></UiIconButton>
+      </Teleport>
+      <div v-if="findOpen" class="find" role="search">
+        <Search class="find__icon" aria-hidden="true" />
+        <input
+          ref="findField"
+          v-model="query"
+          class="find__field"
+          type="search"
+          :placeholder="t('chat.pane.find')"
+          :aria-label="t('chat.pane.find')"
+          autocomplete="off"
+          spellcheck="false"
+          @keydown="onFindKey"
+        >
+        <span class="find__count tabular" aria-live="polite">{{ query.trim() ? (hits.length ? t('chat.pane.matchOf', { at: at + 1, total: hits.length }) : t('chat.pane.noMatches')) : '' }}</span>
+        <UiIconButton size="sm" :label="t('chat.pane.prevMatch')" @click="step(-1)"><ChevronUp /></UiIconButton>
+        <UiIconButton size="sm" :label="t('chat.pane.nextMatch')" @click="step(1)"><ChevronDown /></UiIconButton>
+        <UiIconButton size="sm" :label="t('chat.pane.closeFind')" @click="closeFind"><X /></UiIconButton>
       </div>
 
       <div v-if="listOpen" class="mlist" role="dialog" :aria-label="t('chat.pane.messages')">
@@ -373,20 +438,6 @@ onBeforeUnmount(unpaint)
       <div class="pane__stage">
       <div ref="scroller" class="pane__scroll" @scroll.passive="onScroll">
         <div class="pane__col">
-          <div v-if="!thread.messages.length" class="pane__fresh">
-            <p v-if="thread.awaitingWorktree">{{ t('chat.pane.awaiting', { agent: AGENTS[thread.agent].name, term }) }}</p>
-            <i18n-t v-else-if="thread.worktree" :keypath="thread.branch ? 'chat.pane.readyBranch' : 'chat.pane.readyWorktree'" tag="p" scope="global">
-              <template #agent>{{ AGENTS[thread.agent].name }}</template>
-              <template #term>{{ term }}</template>
-              <template #name><code :title="thread.worktree">{{ worktreeName(thread.worktree) }}</code></template>
-              <template #branch><code>{{ thread.branch }}</code></template>
-              <template #project>{{ ws.activeProject?.name }}</template>
-            </i18n-t>
-            <i18n-t v-else keypath="chat.pane.ready" tag="p" scope="global">
-              <template #agent>{{ AGENTS[thread.agent].name }}</template>
-              <template #project><code>{{ ws.activeProject?.name }}</code></template>
-            </i18n-t>
-          </div>
           <!-- Opening a chat shows its history at once; only messages that arrive after rise in (v-rise). -->
           <template v-for="(m, i) in thread.messages" :key="m.id">
             <p v-if="newDay(i)" v-rise="!present.has(m.id)" class="pane__day tabular">{{ dayLabel(m.createdAt) }}</p>
@@ -449,11 +500,30 @@ onBeforeUnmount(unpaint)
       </div>
     </template>
 
-    <!-- Empty pane: start a chat right here -->
+    <!-- A new chat (nothing said yet), or an empty pane: start it right here. -->
     <div v-else class="pane__empty">
       <div class="pane__start">
         <i18n-t keypath="chat.pane.hello" tag="h2" scope="global" class="pane__hello"><template #project><span>{{ ws.activeProject?.name }}</span></template></i18n-t>
         <ChatComposer
+          v-if="thread"
+          ref="composer"
+          v-model:text="text"
+          v-model:attachments="files"
+          :agent="thread.agent"
+          :model="thread.model"
+          :mode="thread.mode"
+          :effort="thread.effort ?? null"
+          large
+          :autofocus="active"
+          :history="history"
+          @send="(text, attachments, opposite) => threads.send(thread!.id, text, attachments, opposite)"
+          @update:model="m => threads.setModel(thread!.id, m)"
+          @update:agent="(a, m) => threads.setAgent(thread!.id, a, m)"
+          @update:mode="m => threads.setMode(thread!.id, m)"
+          @update:effort="e => threads.setEffort(thread!.id, e)"
+        />
+        <ChatComposer
+          v-else
           ref="composer"
           v-model:text="draftText"
           v-model:attachments="draftFiles"
@@ -466,6 +536,45 @@ onBeforeUnmount(unpaint)
           :autofocus="active"
           @send="start"
         />
+
+        <div v-if="canWorktree || canLink" class="pane__opts">
+          <button v-if="canWorktree" type="button" class="pane__opt" role="switch" :aria-checked="inWorktree" @click="toggleWorktree">
+            <FolderGit2 aria-hidden="true" />{{ t('chat.pane.inWorktree', { term: wts.term.value }) }}<span class="pane__switch" aria-hidden="true" />
+          </button>
+          <button v-if="canLink" type="button" class="pane__opt" @click="linkItem">
+            <GitPullRequest aria-hidden="true" />{{ t(`links.panel.link.${forge.providerOf(ws.activeProjectPath)}`) }}
+          </button>
+        </div>
+        <!-- Where a chat in a worktree runs: said once, under its options. -->
+        <div v-if="thread?.awaitingWorktree || thread?.worktree || inWorktree" class="pane__note">
+          <p v-if="inWorktree">{{ t('chat.pane.awaiting', { agent: AGENTS[thread?.agent ?? draft.agent].name, term }) }}</p>
+          <i18n-t v-else-if="thread?.worktree" :keypath="thread.branch ? 'chat.pane.readyBranch' : 'chat.pane.readyWorktree'" tag="p" scope="global">
+            <template #agent>{{ AGENTS[thread.agent].name }}</template>
+            <template #term>{{ term }}</template>
+            <template #name><code :title="thread.worktree">{{ worktreeName(thread.worktree) }}</code></template>
+            <template #branch><code>{{ thread.branch }}</code></template>
+            <template #project>{{ ws.activeProject?.name }}</template>
+          </i18n-t>
+        </div>
+
+        <section v-if="recent.length" class="pane__recent" :aria-labelledby="`pick-up-${pane.id}`">
+          <div class="pane__recent-head">
+            <h3 :id="`pick-up-${pane.id}`" class="pane__recent-title">{{ t('chat.pane.pickUp') }}</h3>
+            <button v-if="settled.length > RECENT" type="button" class="pane__recent-all" :aria-expanded="allSettled" @click="allSettled = !allSettled">
+              {{ allSettled ? t('chat.pane.fewerSettled') : t('chat.pane.allSettled', { n: settled.length }) }}
+            </button>
+          </div>
+          <ul class="pane__recent-list" :class="{ 'is-all': allSettled }">
+            <li v-for="c in recent" :key="c.id">
+              <button type="button" class="pane__row" :title="chatTitle(c.title)" @click="threads.show(c.id, pane.id)">
+                <UiRipenessDot :status="c.status" :size="11" />
+                <span class="pane__row-title">{{ chatTitle(c.title) }}</span>
+                <span class="pane__row-go" aria-hidden="true">{{ t('common.actions.open') }}<CornerDownLeft /></span>
+                <time class="pane__row-when tabular" :datetime="new Date(c.updatedAt).toISOString()">{{ shortAgo(c.updatedAt, now) }}</time>
+              </button>
+            </li>
+          </ul>
+        </section>
       </div>
     </div>
   </section>
@@ -478,35 +587,34 @@ onBeforeUnmount(unpaint)
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: var(--bg-canvas);
+  /* The island it sits in paints the ground. */
+  background: none;
   position: relative;
 }
 
 .pane__stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .pane__scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
 
-.pane__bar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: var(--space-1);
-  min-height: 30px;
-  padding: var(--space-1) var(--space-3) 0;
-}
+/* Find: a floating bar at the top right of the conversation while it is open (its button sits in the tab strip). */
 .find {
-  flex: 1;
-  max-width: 420px;
+  position: absolute;
+  z-index: 5;
+  top: var(--space-2);
+  right: var(--space-4);
+  width: min(420px, calc(100% - var(--space-8)));
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  height: 26px;
+  height: 32px;
   padding: 0 var(--space-1) 0 var(--space-2);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--bg-panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-pop);
 }
-.find:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.find:focus-within { border-color: var(--accent-line); }
+/* Both open: the list goes under the find bar. */
+.find ~ .mlist { top: calc(var(--space-2) + 40px); }
 .find__icon { flex: none; width: 13px; height: 13px; color: var(--fg-faint); }
 .find__field { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: var(--fg); font: inherit; font-size: var(--text-sm); }
 .find__field::-webkit-search-cancel-button { display: none; }
@@ -544,8 +652,8 @@ onBeforeUnmount(unpaint)
 .mlist {
   position: absolute;
   z-index: 5;
-  top: 34px;
-  left: var(--space-3);
+  top: var(--space-2);
+  right: var(--space-4);
   width: min(340px, calc(100% - var(--space-6)));
   max-height: min(60%, 420px);
   display: flex;
@@ -581,13 +689,11 @@ onBeforeUnmount(unpaint)
 .pane__col {
   max-width: 780px;
   margin: 0 auto;
-  padding: var(--space-6) var(--space-6) var(--space-8);
+  padding: var(--space-5) var(--space-6) var(--space-6);
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
 }
-.pane__fresh { color: var(--fg-subtle); font-size: var(--text-sm); }
-.pane__fresh code { font-size: var(--text-xs); color: var(--fg-muted); }
 
 .pane__composer {
   flex: none;
@@ -621,24 +727,130 @@ onBeforeUnmount(unpaint)
 .pane__sub-parent:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .pane__sub :deep(svg) { width: 13px; height: 13px; }
 
+/* ---------- a new chat: the question, a larger composer, its options, the chats to pick up ---------- */
 .pane__empty {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  display: grid;
-  place-items: center;
-  padding: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--space-10) var(--space-6) var(--space-12);
 }
-.pane__start { width: min(680px, 100%); margin-top: -8vh; }
+/* Centred while it fits; a short pane scrolls from the top instead of cutting the question off. */
+.pane__start {
+  width: min(700px, 100%);
+  margin-block: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
 .pane__hello {
-  margin: 0 0 var(--space-5);
-  font-size: var(--text-xl);
-  font-weight: 620;
-  letter-spacing: -0.015em;
+  margin: 0 0 6px 2px;
+  font-size: var(--text-2xl);
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  line-height: var(--leading-tight);
   text-wrap: balance;
   color: var(--fg-muted);
 }
 .pane__hello span { color: var(--fg); }
+
+.pane__opts { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 2px; }
+.pane__opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 1px var(--line-soft);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--fg-subtle);
+  white-space: nowrap;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.pane__opt:hover { background: var(--bg-hover); color: var(--fg); }
+.pane__opt:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.pane__opt svg { width: 13px; height: 13px; stroke-width: 1.85; flex: none; }
+/* The worktree option is a switch: a small track whose knob slides over and takes the accent when on. */
+.pane__switch {
+  position: relative;
+  flex: none;
+  width: 22px;
+  height: 12px;
+  border-radius: var(--radius-pill);
+  background: var(--line);
+  transition: background var(--dur-fast) var(--ease-out);
+}
+.pane__switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--fg-subtle);
+  transition: transform var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+}
+.pane__opt[aria-checked='true'] { color: var(--fg); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.pane__opt[aria-checked='true'] svg { color: var(--accent-ink); }
+.pane__opt[aria-checked='true'] .pane__switch { background: var(--accent); }
+.pane__opt[aria-checked='true'] .pane__switch::after { transform: translateX(10px); background: var(--accent-fg); }
+
+.pane__note { padding: 0 2px; color: var(--fg-subtle); font-size: var(--text-sm); line-height: var(--leading-normal); }
+.pane__note p { margin: 0; max-width: 70ch; text-wrap: pretty; }
+.pane__note code { font-size: var(--text-xs); color: var(--fg-muted); }
+
+.pane__recent { margin-top: 26px; }
+.pane__recent-head { display: flex; align-items: baseline; gap: var(--space-2); padding: 0 2px 6px; }
+.pane__recent-title { margin: 0; font-size: var(--text-xs); font-weight: 600; color: var(--fg-subtle); }
+.pane__recent-all {
+  margin-left: auto;
+  border-radius: var(--radius-xs);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--fg-faint);
+  transition: color var(--dur-fast) var(--ease-out);
+}
+.pane__recent-all:hover { color: var(--fg); }
+.pane__recent-all:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.pane__recent-list { margin: 0; padding: 0; list-style: none; }
+.pane__recent-list.is-all { max-height: 360px; overflow-y: auto; }
+/* Quiet rows with a hairline between them; the line gives way around the row under the pointer. */
+.pane__recent-list li + li { box-shadow: 0 -1px 0 var(--line-soft); }
+.pane__recent-list li:hover, .pane__recent-list li:hover + li { box-shadow: none; }
+.pane__row {
+  display: grid;
+  grid-template-columns: 11px minmax(0, 1fr) auto auto;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  text-align: left;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+.pane__row:hover { background: var(--bg-hover); }
+.pane__row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.pane__row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); }
+.pane__row:hover .pane__row-title { color: var(--fg); }
+.pane__row-when { font-size: var(--text-xs); color: var(--fg-faint); }
+.pane__row-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--text-xs);
+  color: var(--fg-faint);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.pane__row-go svg { width: 12px; height: 12px; }
+.pane__row:hover .pane__row-go, .pane__row:focus-visible .pane__row-go { opacity: 1; }
 
 /* The working line rises into place like a new message (v-rise). Nothing on leave: a cleared chat should just be clear. */
 .msg-enter-active { transition: opacity var(--dur-med) var(--ease-out), transform var(--dur-med) var(--ease-out); }

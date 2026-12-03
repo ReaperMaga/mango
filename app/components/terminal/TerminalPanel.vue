@@ -352,7 +352,7 @@ const profileItems = computed<MenuItem[]>(() => {
 
 <template>
   <section
-    class="terminal-panel"
+    class="terminal-panel island"
     :class="{ 'is-dragging': dragging, 'is-animating': animating }"
     :style="panelStyle"
     :aria-label="hasPanelTabs ? t('terminal.bottomPanel') : t('terminal.label')"
@@ -548,18 +548,20 @@ const profileItems = computed<MenuItem[]>(() => {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: var(--bg-inset);
-  border-top: 1px solid var(--line-soft);
+  background: var(--bg-island);
+  /* An island (base.css) that lets its resize handle reach up into the gap. */
+  overflow: visible;
 }
 .terminal-panel.is-animating {
   transition: height var(--dur-med) var(--ease-out);
 }
 
 /* ---------- resize handle ---------- */
+/* In the gap above the island (its middle), so the island's edge stays clean. */
 .terminal-panel__handle {
   position: absolute;
   z-index: 5;
-  top: -4px;
+  top: calc(-3px - var(--island-gap) / 2);
   left: 0;
   right: 0;
   height: 6px;
@@ -589,13 +591,14 @@ const profileItems = computed<MenuItem[]>(() => {
 }
 
 /* ---------- header ---------- */
+/* Pill tabs like the chat's, tool buttons at the right. */
 .terminal-panel__header {
   flex: none;
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  height: 32px;
-  padding: 0 var(--space-1) 0 var(--space-2);
+  height: 36px;
+  padding: 0 6px;
 }
 
 .terminal-panel__tabs {
@@ -620,24 +623,27 @@ const profileItems = computed<MenuItem[]>(() => {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 24px;
-  max-width: 200px;
-  padding: 0 var(--space-1) 0 var(--space-2);
-  border-radius: var(--radius-sm);
+  gap: 7px;
+  height: 28px;
+  max-width: 220px;
+  padding: 0 6px 0 10px;
+  border-radius: var(--radius-md);
   color: var(--fg-subtle);
-  font-size: var(--text-xs);
-  line-height: 1;
+  font-size: var(--text-sm);
+  /* Room for descenders: the title clips its overflow (for the ellipsis), so a line-height of 1 cut the g and y. */
+  line-height: 1.4;
   white-space: nowrap;
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 .term-tab:hover {
   color: var(--fg-muted);
+  background: var(--bg-hover);
 }
 .term-tab.is-active {
   color: var(--fg);
-  background: var(--bg-hover);
+  background: var(--bg-panel);
+  box-shadow: inset 0 0 0 1px var(--line-soft);
 }
 .term-tab:focus-visible {
   outline-offset: -1px;
@@ -649,13 +655,12 @@ const profileItems = computed<MenuItem[]>(() => {
 
 .term-tab__icon {
   flex: none;
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
   stroke-width: 1.75;
   opacity: 0.75;
 }
 .term-tab.is-active .term-tab__icon {
-  color: var(--accent-ink);
   opacity: 1;
 }
 /* A run that is still going: its play mark in the done grade, like a running configuration in an IDE. */
@@ -704,8 +709,8 @@ const profileItems = computed<MenuItem[]>(() => {
   flex: none;
   display: inline-grid;
   place-items: center;
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   border-radius: var(--radius-xs);
   color: var(--fg-subtle);
   opacity: 0;
@@ -722,7 +727,7 @@ const profileItems = computed<MenuItem[]>(() => {
 }
 .term-tab__close:hover {
   color: var(--fg);
-  background: var(--bg-active);
+  background: var(--bg-hover);
 }
 
 .terminal-panel__actions {
@@ -748,10 +753,13 @@ const profileItems = computed<MenuItem[]>(() => {
 }
 
 /* ---------- body ---------- */
+/* The island lets its handle out, so the body keeps the island's lower corners itself. */
 .terminal-panel__body {
   flex: 1;
   min-height: 0;
   position: relative;
+  overflow: hidden;
+  border-radius: 0 0 var(--island-radius) var(--island-radius);
 }
 .terminal-panel__view {
   position: absolute;

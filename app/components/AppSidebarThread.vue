@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { pluginMenuItems } from '~/plugin-host/menus'
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, CircleCheck, CircleDot, FolderGit2, FolderMinus, MoreHorizontal, Pencil, Trash2, Columns2, AppWindow } from 'lucide-vue-next'
+import { defineComponent, h } from 'vue'
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, CircleCheck, FolderGit2, FolderMinus, MoreHorizontal, Pencil, Trash2, Columns2, AppWindow } from 'lucide-vue-next'
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads, isBusy } from '~/stores/threads'
 import { AGENTS, displayStatus, hasUnreadResult, waitingFor, type Thread } from '~/types/chat'
@@ -9,8 +10,11 @@ import { stateOf } from '~/utils/linkState'
 import { itemNumber } from '~/utils/forge'
 import type { MenuItem } from '~/types/ui'
 import { worktreeName } from '~/utils/worktrees'
+import { chatTitle, toolLabel } from '~/utils/chatTexts'
+import { baseName } from '~/utils/paths'
 import { vcsTerms } from '~/utils/vcs'
 import { useWindows } from '~/stores/windows'
+import RipenessDot from '~/components/ui/RipenessDot.vue'
 
 /**
  * One chat's row in the sidebar. Its own component so that a change to one chat (a streamed reply moves its
@@ -67,21 +71,54 @@ const linkMark = computed(() => {
   }
 })
 
-/** Status first when it says something; otherwise who the chat is with. */
-const subtitle = computed(() => {
+/** Who the chat is with. */
+const agentName = computed(() => {
+  const name = AGENTS[props.chat.agent].name
+  return props.chat.simulated ? `${name} · ${t('shell.sidebar.simulated')}` : name
+})
+
+/** The tool the running turn is using now, said as its row in the chat says it: "Editing GitPanel.vue". */
+function currentTool(chat: Thread): string | null {
+  const last = chat.messages[chat.messages.length - 1]
+  if (last?.role !== 'agent') return null
+  for (let i = last.parts.length - 1; i >= 0; i--) {
+    const p = last.parts[i]!
+    if (p.type !== 'tool' || p.status !== 'running') continue
+    const verb = p.label ? toolLabel(p.label) : t(`chat.tool.doing.${p.tool}`)
+    const raw = (p.target || '').split('\n')[0]!.trim()
+    const target = p.tool === 'read' || p.tool === 'edit' || p.tool === 'write' ? baseName(raw) : raw
+    return target ? `${verb} ${target}` : verb
+  }
+  return null
+}
+
+/** What went wrong, from the run's own notice: "Failed · Claude Code is not signed in". */
+function failure(chat: Thread): string {
+  const last = chat.messages[chat.messages.length - 1]
+  const notice = last?.parts.findLast(p => p.type === 'notice' && p.level === 'error')
+  const why = notice?.type === 'notice' ? notice.text.split('\n')[0]!.trim().replace(/\.$/, '') : ''
+  return why ? `${t('shell.status.error')} · ${why}` : t('shell.status.error')
+}
+
+/**
+ * The meta line: what the chat is doing when it is doing something (in its state's colour),
+ * otherwise who it is with. The group heading already says the status.
+ */
+const meta = computed<{ text: string; tone: 'waiting' | 'running' | 'error' | 'quiet'; named: boolean }>(() => {
   const chat = props.chat
-  const agent = chat.simulated ? `${AGENTS[chat.agent].name} · ${t('shell.sidebar.simulated')}` : AGENTS[chat.agent].name
   const live = threads.live[chat.id]
   const background = live?.tasks.filter(x => x.status === 'running').length ?? 0
   switch (shown.value) {
-    case 'waiting': return t(waitingFor(chat) === 'answer' ? 'shell.chat.needsAnswer' : 'shell.chat.needsApproval')
+    case 'waiting': return { text: t(waitingFor(chat) === 'answer' ? 'shell.chat.needsAnswer' : 'shell.chat.needsApproval'), tone: 'waiting', named: false }
     case 'working':
-      if (chat.status === 'running' && background) return live?.idle ? t('shell.sidebar.waitingOnTasks', background) : t('shell.sidebar.inBackground', { n: background })
-      return chat.status === 'queued' ? t('shell.chat.starting') : chat.status === 'running' ? t('shell.chat.working') : `${t('shell.status.working')} · ${agent}`
-    case 'error': return t('shell.status.error')
-    case 'done': return `${t('shell.status.done')} · ${agent}`
-    case 'archived': return `${t('shell.status.archived')} · ${agent}`
-    default: return agent
+      if (chat.status === 'running') {
+        if (background) return { text: live?.idle ? t('shell.sidebar.waitingOnTasks', background) : t('shell.sidebar.inBackground', { n: background }), tone: 'running', named: false }
+        return { text: currentTool(chat) ?? t('shell.chat.working'), tone: 'running', named: false }
+      }
+      if (chat.status === 'queued') return { text: t('shell.chat.starting'), tone: 'quiet', named: false }
+      return { text: agentName.value, tone: 'quiet', named: true }
+    case 'error': return { text: failure(chat), tone: 'error', named: false }
+    default: return { text: agentName.value, tone: 'quiet', named: true }
   }
 })
 
@@ -125,6 +162,13 @@ function toggleMenu(open: boolean, toggle: () => void) {
   else void withMenu(() => toggle())
 }
 
+/* The marks beside the status choices: the ripeness dot for Working and Settled, the archive box for Archived. */
+const statusMark = {
+  working: defineComponent({ render: () => h(RipenessDot, { status: 'working', size: 11 }) }),
+  done: defineComponent({ render: () => h(RipenessDot, { status: 'done', size: 11 }) }),
+  archived: Archive,
+}
+
 function threadMenu(): MenuItem[] {
   const chat = props.chat
   const shownNow = displayStatus(chat)
@@ -138,11 +182,12 @@ function threadMenu(): MenuItem[] {
       { label: t('shell.chat.moveUp'), icon: ArrowUp, kbd: 'Alt+↑', divider: true, disabled: order.indexOf(chat.id) <= 0, onSelect: () => threads.move(chat.id, -1) },
       { label: t('shell.chat.moveDown'), icon: ArrowDown, kbd: 'Alt+↓', disabled: order.indexOf(chat.id) === order.length - 1, onSelect: () => threads.move(chat.id, 1) },
     ]),
-    // Status. Settled is only set with the row's mark.
-    { label: t('shell.status.working'), icon: CircleDot, divider: true, checked: shownNow === 'working' || shownNow === 'waiting', disabled: busyNow, onSelect: () => threads.setStatus(chat.id, 'working') },
-    { label: t('shell.status.archived'), icon: Archive, checked: shownNow === 'archived', disabled: busyNow, onSelect: () => { if (!chat.archived) ws.confirmThen('archive', { title: t('shell.chat.archiveTitle'), body: t('shell.chat.archiveBody', { title: chatTitle(chat.title) }), label: t('shell.chat.archiveLabel') }, () => threads.archive(chat.id)) } },
+    // Status: one of a set, the check on the left and each status's own mark on the right.
+    { group: t('shell.chat.statusGroup'), label: t('shell.status.working'), check: 'radio', icon: statusMark.working, checked: shownNow === 'working' || shownNow === 'waiting', disabled: busyNow, onSelect: () => threads.setStatus(chat.id, 'working') },
+    { label: t('shell.status.done'), check: 'radio', icon: statusMark.done, checked: shownNow === 'done', disabled: busyNow, onSelect: () => threads.setStatus(chat.id, 'done') },
+    { label: t('shell.status.archived'), check: 'radio', icon: statusMark.archived, checked: shownNow === 'archived', disabled: busyNow, onSelect: () => { if (!chat.archived) ws.confirmThen('archive', { title: t('shell.chat.archiveTitle'), body: t('shell.chat.archiveBody', { title: chatTitle(chat.title) }), label: t('shell.chat.archiveLabel'), subject: chat.id }, () => threads.archive(chat.id)) } },
     ...(chat.worktree ? [{ label: t('shell.remove.menu', { term: term.value }), icon: FolderMinus, divider: true, disabled: busyNow, onSelect: () => emit('removeWorktree') }] : []),
-    { label: t('shell.chat.delete'), icon: Trash2, danger: true, divider: !chat.worktree, onSelect: () => ws.confirmThen('delete', { title: t('shell.chat.deleteTitle'), body: t('shell.chat.deleteBody', { title: chatTitle(chat.title) }), label: t('shell.chat.delete'), danger: true }, () => threads.remove(chat.id)) },
+    { label: t('shell.chat.delete'), icon: Trash2, danger: true, divider: !chat.worktree, onSelect: () => ws.confirmThen('delete', { title: t('shell.chat.deleteTitle'), body: t('shell.chat.deleteBody', { title: chatTitle(chat.title) }), label: t('shell.chat.delete'), danger: true, subject: chat.id }, () => threads.remove(chat.id)) },
     ...pluginMenuItems('thread', { threadId: chat.id }),
   ]
 }
@@ -159,6 +204,7 @@ function threadMenu(): MenuItem[] {
       'is-dragging': dragging,
       'is-drop-before': drop === 'before',
       'is-drop-after': drop === 'after',
+      'is-menu-open': menuOn,
     }"
     role="button"
     tabindex="0"
@@ -173,44 +219,43 @@ function threadMenu(): MenuItem[] {
     @contextmenu.prevent="openContextMenu"
   >
     <UiRipenessDot :status="chat.archived ? 'archived' : chat.status" :unseen="hasUnreadResult(chat) || (!chat.archived && !chat.seen && chat.status === 'waiting')" />
-    <div class="sb__thread-text">
-      <input
-        v-if="renaming"
-        ref="renameField"
-        v-model="renameText"
-        class="sb__rename"
-        :aria-label="t('shell.sidebar.chatTitle')"
-        @click.stop
-        @keydown.enter.prevent="commitRename"
-        @keydown.esc.prevent="renaming = false"
-        @blur="commitRename"
-      >
-      <span v-else class="sb__titleline">
-        <component
-          :is="linkMark.icon"
-          v-if="linkMark"
-          class="sb__link-icon"
-          :class="`is-${linkMark.tone}`"
-          aria-hidden="true"
-        />
-        <span class="sb__title">{{ chatTitle(chat.title) }}</span>
-      </span>
-      <span class="sb__subline">
-        <span class="sb__sub" :class="`sb__sub--${shown}`">{{ subtitle }}</span>
-        <span v-if="chat.worktree" class="sb__wt" :title="`${t('shell.sidebar.ownTerm', { term, path: chat.worktree })}${chat.branch ? `\n${t('shell.sidebar.branch', { branch: chat.branch })}` : ''}`">
-          <FolderGit2 aria-hidden="true" /><span class="sb__wt-name">{{ chat.branch ? chipBranch(chat.branch) : worktreeName(chat.worktree) }}</span>
-          <span class="sr-only">{{ t('shell.sidebar.inTerm', { term, name: worktreeName(chat.worktree) }) }}</span>
-        </span>
-        <span v-else-if="chat.awaitingWorktree" class="sb__wt" :title="t('shell.sidebar.awaiting', { term })">
-          <FolderGit2 aria-hidden="true" /><span class="sr-only">{{ t('shell.sidebar.awaitingShort', { term }) }}</span>
-        </span>
-        <span v-if="linkMark" :key="linkMark.number" class="sb__link tabular" :class="`is-${linkMark.tone}`" :title="linkMark.label">
-          {{ linkMark.number }}<span v-if="linkMark.others" class="sb__link-more">+{{ linkMark.others }}</span>
-          <span class="sr-only">, {{ linkMark.label }}</span>
-        </span>
-      </span>
-    </div>
+    <input
+      v-if="renaming"
+      ref="renameField"
+      v-model="renameText"
+      class="sb__rename"
+      :aria-label="t('shell.sidebar.chatTitle')"
+      @click.stop
+      @keydown.enter.prevent="commitRename"
+      @keydown.esc.prevent="renaming = false"
+      @blur="commitRename"
+    >
+    <span v-else class="sb__titleline">
+      <component
+        :is="linkMark.icon"
+        v-if="linkMark"
+        class="sb__link-icon"
+        :class="`is-${linkMark.tone}`"
+        aria-hidden="true"
+      />
+      <span class="sb__title">{{ chatTitle(chat.title) }}</span>
+    </span>
     <span class="sb__time tabular">{{ shortAgo(chat.updatedAt, now) }}</span>
+    <span class="sb__subline">
+      <UiAgentIcon :agent="chat.agent" class="sb__agent" />
+      <span class="sb__sub" :class="`is-${meta.tone}`" :title="meta.tone === 'quiet' ? undefined : meta.text">{{ meta.text }}<span v-if="!meta.named" class="sr-only">, {{ agentName }}</span></span>
+      <span v-if="chat.worktree" class="sb__wt" :title="`${t('shell.sidebar.ownTerm', { term, path: chat.worktree })}${chat.branch ? `\n${t('shell.sidebar.branch', { branch: chat.branch })}` : ''}`">
+        <FolderGit2 aria-hidden="true" /><span class="sb__wt-name">{{ chat.branch ? chipBranch(chat.branch) : worktreeName(chat.worktree) }}</span>
+        <span class="sr-only">{{ t('shell.sidebar.inTerm', { term, name: worktreeName(chat.worktree) }) }}</span>
+      </span>
+      <span v-else-if="chat.awaitingWorktree" class="sb__wt" :title="t('shell.sidebar.awaiting', { term })">
+        <FolderGit2 aria-hidden="true" /><span class="sr-only">{{ t('shell.sidebar.awaitingShort', { term }) }}</span>
+      </span>
+      <span v-if="linkMark" :key="linkMark.number" class="sb__link tabular" :class="`is-${linkMark.tone}`" :title="linkMark.label">
+        {{ linkMark.number }}<span v-if="linkMark.others" class="sb__link-more">+{{ linkMark.others }}</span>
+        <span class="sr-only">, {{ linkMark.label }}</span>
+      </span>
+    </span>
     <div class="sb__actions" @click.stop @dblclick.stop>
       <UiIconButton
         v-if="chat.archived"
@@ -240,20 +285,22 @@ function threadMenu(): MenuItem[] {
 </template>
 
 <style scoped>
+/* Dot, title and time on the first line; under them the agent and what the chat is doing. Inset rows, rounded. */
 .sb__thread {
   position: relative;
   display: grid;
-  grid-template-columns: 14px 1fr auto;
-  justify-items: start;
+  grid-template-columns: 12px minmax(0, 1fr) auto;
   align-items: center;
-  column-gap: var(--space-2);
+  column-gap: 9px;
+  row-gap: 1px;
   min-height: 44px;
-  padding: 6px 6px 6px 8px;
-  border-radius: var(--radius-sm);
+  padding: 6px var(--space-2) 6px 9px;
+  border-radius: var(--radius-md);
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease-out);
 }
 .sb__thread:hover { background: var(--bg-hover); }
+.sb__thread:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 /* Reordering: the row being moved fades, an accent line shows where it will land. */
 .sb__thread.is-dragging { opacity: 0.45; }
 .sb__thread.is-drop-before::before, .sb__thread.is-drop-after::after {
@@ -262,7 +309,7 @@ function threadMenu(): MenuItem[] {
   left: 4px;
   right: 4px;
   height: 2px;
-  border-radius: 2px;
+  border-radius: var(--radius-pill);
   background: var(--accent);
   pointer-events: none;
 }
@@ -270,20 +317,23 @@ function threadMenu(): MenuItem[] {
 .sb__thread.is-drop-after::after { bottom: -1.5px; }
 .sb__thread.is-visible { background: var(--bg-hover); }
 .sb__thread.is-current { background: var(--bg-active); }
-.sb__thread .ripe { align-self: start; margin-top: 3px; justify-self: center; }
-.sb__thread-text { min-width: 0; width: 100%; display: grid; gap: 1px; }
+/* The row whose menu is open (right-click or its dots) stays marked until the menu closes. */
+.sb__thread.is-menu-open { background: var(--bg-active); }
+.sb__thread .ripe { grid-column: 1; grid-row: 1; justify-self: center; }
 .sb__title {
   font-size: var(--text-sm);
-  color: var(--fg-muted);
+  font-weight: 500;
+  color: var(--fg);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   line-height: 1.35;
 }
-.sb__thread.is-current .sb__title, .sb__thread.is-unseen .sb__title { color: var(--fg); }
-.sb__thread.is-unseen .sb__title { font-weight: 560; word-spacing: 0.05em; }
-.sb__subline { display: flex; align-items: center; gap: var(--space-2); min-width: 0; width: 100%; }
+/* A result nobody has looked at yet: a heavier title (and the dot's own mark). */
+.sb__thread.is-unseen .sb__title { font-weight: 600; word-spacing: 0.05em; }
+.sb__subline { grid-column: 2 / 4; grid-row: 2; display: flex; align-items: center; gap: 6px; min-width: 0; }
 .sb__subline .sb__sub { flex: 0 1 auto; min-width: 0; }
+.sb__agent { flex: none; width: 12px; height: 12px; color: var(--fg-subtle); }
 /* The pull request the chat is linked to: its state as the icon's colour, the number in quiet ink. */
 .sb__link {
   flex: none;
@@ -296,7 +346,7 @@ function threadMenu(): MenuItem[] {
   color: var(--fg-subtle);
 }
 /* A linked chat leads its title with the pull request's icon, in its state's mark grade. */
-.sb__titleline { display: flex; align-items: center; gap: 5px; min-width: 0; width: 100%; }
+.sb__titleline { grid-column: 2; grid-row: 1; display: flex; align-items: center; gap: 5px; min-width: 0; }
 .sb__titleline .sb__title { min-width: 0; }
 .sb__link-icon { flex: none; width: 13px; height: 13px; stroke-width: 1.9; color: var(--fg-faint); }
 .sb__link-icon.is-running { color: var(--ripe-running); }
@@ -304,7 +354,7 @@ function threadMenu(): MenuItem[] {
 .sb__link-icon.is-done { color: var(--ripe-done); }
 .sb__link-icon.is-error { color: var(--ripe-error); }
 .sb__link-more { margin-left: 2px; color: var(--fg-faint); }
-/* A chat with its own worktree: its branch at the right of the status line, cut short before the status is. */
+/* A chat with its own worktree: its branch at the right of the meta line, cut short before the status is. */
 .sb__wt {
   flex: 0 1 auto;
   min-width: 0;
@@ -323,13 +373,14 @@ function threadMenu(): MenuItem[] {
 .sb__wt + .sb__link { margin-left: 0; }
 .sb__thread.is-current .sb__wt { color: var(--fg-muted); }
 .sb__thread.is-current .sb__link { color: var(--fg-muted); }
+/* What the chat is doing, in its state's text grade: needs you, working, failed; quiet otherwise. */
 .sb__sub { font-size: var(--text-xs); color: var(--fg-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.35; }
-.sb__sub--waiting { color: var(--ripe-waiting-fg); }
-.sb__sub--working { color: var(--fg-subtle); }
-.sb__sub--error { color: var(--ripe-error-fg); }
-.sb__thread.is-visible .sb__sub:not([class*='--waiting']):not([class*='--error']),
+.sb__sub.is-waiting { color: var(--ripe-waiting-fg); font-weight: 500; }
+.sb__sub.is-running { color: var(--ripe-running-fg); }
+.sb__sub.is-error { color: var(--ripe-error-fg); font-weight: 500; }
+.sb__thread.is-visible .sb__sub.is-quiet,
 .sb__thread.is-visible .sb__time { color: var(--fg-subtle); }
-.sb__time { align-self: start; margin-top: 2px; font-size: var(--text-2xs); color: var(--fg-faint); }
+.sb__time { grid-column: 3; grid-row: 1; font-size: var(--text-xs); color: var(--fg-faint); }
 .sb__actions {
   position: absolute;
   right: 4px;
@@ -352,6 +403,8 @@ function threadMenu(): MenuItem[] {
 .sb__thread.is-archived .sb__title { color: var(--fg-subtle); }
 
 .sb__rename {
+  grid-column: 2;
+  grid-row: 1;
   width: 100%;
   height: 20px;
   padding: 0 4px;

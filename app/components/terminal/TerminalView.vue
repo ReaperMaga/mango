@@ -362,7 +362,7 @@ onMounted(async () => {
     term.options.fontFamily = family
     scheduleFit()
   })
-  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-scheme', 'data-font-mono'] })
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-scheme', 'data-font-mono', 'data-layout'] })
 
   if (props.active && props.visible) term.focus()
   await spawn()
@@ -458,7 +458,7 @@ defineExpose({ focus: () => term?.focus(), fit: fitNow })
 .term-view {
   height: 100%;
   min-height: 0;
-  padding: 6px 10px;
+  padding: 4px 14px 10px;
   background: var(--term-bg);
 }
 .term-view__host {

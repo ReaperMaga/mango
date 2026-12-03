@@ -11,37 +11,42 @@ const checkSeq = new Map<string, number>()
 </script>
 
 <script setup lang="ts">
-import type { AuthStatus } from '~/types/ipc'
-import type { AgentsTab } from '~/stores/workspace'
-import { AGENTS, cliOf, isProvider, type AgentId } from '~/types/chat'
+import type { AuthStatus, ProviderInfo } from '~/types/ipc'
+import { AGENTS, cliOf, type AgentId, type ProviderId } from '~/types/chat'
 import { call } from '~/composables/useBackend'
 import { useWorkspace } from '~/stores/workspace'
-import { useThreads } from '~/stores/threads'
 import { useProviders } from '~/stores/providers'
-import { CLI_AGENT_IDS } from '~/utils/providers'
+import { useUsage } from '~/stores/usage'
+import { shortVersion } from '~/utils/agentCli'
+import { balanceText, CLI_AGENT_IDS, providerReady } from '~/utils/providers'
+import { summarize } from '~/utils/usageSummary'
+import { useNow } from '~/utils/time'
 import SettingsSection from './SettingsSection.vue'
-import SettingsRow from './SettingsRow.vue'
-import SettingsSegmented from './SettingsSegmented.vue'
-import SettingsAgentRow from './SettingsAgentRow.vue'
+import SettingsGroup from './SettingsGroup.vue'
+import SettingsItem from './SettingsItem.vue'
+import SettingsStatus from './SettingsStatus.vue'
+import SettingsAgentRow, { authView } from './SettingsAgentRow.vue'
 import SettingsProviderRow from './SettingsProviderRow.vue'
-import SettingsSelect from './SettingsSelect.vue'
-import SettingsSubscription from './SettingsSubscription.vue'
-import SettingsUsage from './SettingsUsage.vue'
-import AgentIcon from '~/components/ui/AgentIcon.vue'
 
-/** `active`: this section is the one on screen (it stays mounted while Settings is open). */
+/**
+ * Settings > Agents: the agent CLIs and the other providers (Claude Code against another vendor's endpoint),
+ * one row each, every row opening its own page (`ws.settingsPage` = the agent's id): sign-in, plan and usage
+ * for an agent, the key and endpoint for a provider.
+ *
+ * `active`: this section is the one on screen. It stays mounted while Settings is open, and so do the agents'
+ * pages, so a sign-in in progress survives a look at another page.
+ */
 const props = defineProps<{ active: boolean }>()
 
 const { t } = useI18n()
 const ws = useWorkspace()
-const threads = useThreads()
-
 const providers = useProviders()
+const usage = useUsage()
+const now = useNow(60_000)
+const root = ref<HTMLElement | null>(null)
 
-// The agent CLIs get a row each; providers (Claude Code against another endpoint) have their own list below.
+// The agent CLIs get a row each; providers (Claude Code against another endpoint) have their own group below.
 const ids: AgentId[] = [...CLI_AGENT_IDS]
-/** Every agent the tabs show: the CLIs, and the providers that are set up. */
-const shownIds = computed(() => providers.offered(null))
 
 function entry(agent: AgentId): AuthEntry {
   return (auth[agent] ??= { status: null, loading: false, error: null })
@@ -84,149 +89,169 @@ async function refresh(agent: AgentId, opts?: { detect?: boolean }) {
   return check(agent)
 }
 
+/* ---------- providers' balances (those billed per token) ---------- */
+
+const balances = reactive<Partial<Record<ProviderId, { text: string; low: boolean } | null>>>({})
+const balanceAt = new Map<ProviderId, number>()
+
+async function readBalance(p: ProviderInfo, force = false) {
+  if (p.billing !== 'tokens' || !p.keySet || p.id === 'custom') {
+    balances[p.id] = null
+    return
+  }
+  if (!force && Date.now() - (balanceAt.get(p.id) ?? 0) < 60_000) return
+  balanceAt.set(p.id, Date.now())
+  try {
+    const b = await providers.balance(p.id)
+    const text = balanceText(b)
+    balances[p.id] = text ? { text, low: b?.available === false } : null
+  } catch {
+    balances[p.id] = null // no balance shown: the provider did not answer
+  }
+}
+
 function checkAll() {
-  for (const id of shownIds.value) check(id)
-  void providers.load(true).then(() => { for (const id of providers.readyIds) check(id) })
+  for (const id of ids) check(id)
+  void usage.refreshReadable()
+  void providers.load(true).then(() => { for (const p of providers.list) void readBalance(p) })
 }
 
 onMounted(() => { if (props.active) checkAll() })
 watch(() => props.active, (on) => { if (on) checkAll() })
-// A key saved or removed here changes what its provider says.
+// A key saved or removed here changes what its provider's balance says.
 watch(() => providers.list.map(p => `${p.id}:${p.keySet}`).join(), () => {
-  if (props.active) for (const p of providers.list) check(p.id)
+  if (props.active) for (const p of providers.list) void readBalance(p, true)
 })
 
-/* ---------- default agent ---------- */
+/* ---------- pages ---------- */
 
-const agentOptions = computed(() => providers.offered(null, threads.defaultAgent)
-  .map(id => ({ value: id, label: AGENTS[id].name, icon: () => h(AgentIcon, { agent: id }) })))
+const agentPage = computed(() => ids.find(id => id === ws.settingsPage) ?? null)
+const providerPage = computed(() => providers.list.find(p => p.id === ws.settingsPage) ?? null)
+const onList = computed(() => !agentPage.value && !providerPage.value)
 
-function setDefault(agent: AgentId) {
-  threads.defaultAgent = agent
-  threads.persistLayout()
+function open(id: AgentId) {
+  ws.settingsPage = id
 }
-
-/** Say so when the chosen default can't answer yet. */
-const defaultProblem = computed(() => {
-  const id = threads.defaultAgent
-  const name = AGENTS[id]?.name ?? id
-  const info = infoOf(id)
-  const status = auth[id]?.status
-  if (info ? !info.installed : status?.installed === false) return t('agents.page.defaultMissing', { name: AGENTS[cliOf(id)].name })
-  if (isProvider(id) && !providers.ready(id)) return t('agents.page.defaultNoKey', { name })
-  if (status && !status.loggedIn) return t('agents.page.defaultSignedOut', { name })
-  return ''
+watch(() => ws.settingsPage, async () => {
+  if (!props.active) return
+  await nextTick()
+  root.value?.closest('.settings__scroll')?.scrollTo({ top: 0 })
 })
 
-/** The heading follows the tab. */
-const HEADINGS = computed<Record<AgentsTab, { title: string; description: string }>>(() => ({
-  agents: {
-    title: t('settings.nav.agents'),
-    description: t('agents.page.description'),
-  },
-  subscription: {
-    title: t('agents.page.subscription'),
-    description: t('agents.page.subscriptionDescription'),
-  },
-  usage: {
-    title: t('agents.page.usage'),
-    description: t('agents.page.usageDescription'),
-  },
+/* ---------- the list ---------- */
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
+const agentRows = computed(() => ids.map((id) => {
+  const info = infoOf(id)
+  const e = entry(id)
+  const view = authView(info?.installed ?? e.status?.installed ?? null, e)
+  if (view === 'missing') return { id, view, meta: [t('agents.page.notFoundHere')] }
+  // This computer's usage only: the row's sign-in is this computer's too.
+  const read = usage.place === 'local' ? usage.entries[id].usage : null
+  const plan = e.status?.loggedIn ? (e.status.plan ? cap(e.status.plan) : null) : null
+  const planName = plan ?? read?.plan ?? null
+  const summary = summarize(read?.windows ?? [], now.value)
+  return {
+    id,
+    view,
+    meta: [
+      planName && t('agents.subscription.plan', { plan: planName }),
+      summary?.text,
+      shortVersion(info?.version ?? null),
+    ],
+  }
 }))
-const heading = computed(() => HEADINGS.value[ws.agentsTab])
+
+const providerRows = computed(() => providers.list.map((p) => {
+  const isCustom = p.id === 'custom'
+  const view = claudeInstalled.value === false ? 'missing' : isCustom && !p.custom ? 'unset' : p.keySet ? 'ready' : 'nokey'
+  return {
+    info: p,
+    name: (isCustom && p.custom?.name) || p.name,
+    view,
+    incomplete: view === 'ready' && !providerReady(p),
+    billing: isCustom ? null : t(`agents.providers.billing.${p.billing}`),
+    balance: balances[p.id] ?? null,
+  }
+}))
 </script>
 
 <template>
-  <SettingsSection
-    :title="heading.title"
-    :description="heading.description"
-  >
-    <SettingsSegmented
-      v-model="ws.agentsTab"
-      class="tabs"
-      :label="t('agents.page.tabs')"
-      :options="[{ value: 'agents', label: t('settings.nav.agents') }, { value: 'subscription', label: t('agents.page.subscription') }, { value: 'usage', label: t('agents.page.usage') }]"
+  <div ref="root" class="agents">
+    <SettingsSection v-show="onList" :title="t('settings.nav.agents')" :description="t('agents.page.description')">
+      <SettingsGroup :note="t('agents.page.later')">
+        <SettingsItem
+          v-for="row in agentRows"
+          :key="row.id"
+          :name="AGENTS[row.id].name"
+          :meta="row.meta"
+          :dim="row.view === 'missing'"
+          to
+          @open="open(row.id)"
+        >
+          <template #icon><UiAgentIcon :agent="row.id" /></template>
+          <UiButton v-if="row.view === 'missing'" size="sm" @click="ws.openSetup()">{{ t('agents.cli.installMore') }}</UiButton>
+          <SettingsStatus v-else-if="row.view === 'in'" tone="good">{{ t('agents.cli.signedIn') }}</SettingsStatus>
+          <SettingsStatus v-else-if="row.view === 'out'" tone="warn">{{ t('agents.cli.notSignedIn') }}</SettingsStatus>
+          <SettingsStatus v-else-if="row.view === 'error'" tone="bad">{{ t('agents.cli.checkFailed') }}</SettingsStatus>
+          <SettingsStatus v-else tone="busy">{{ t('agents.page.checking') }}</SettingsStatus>
+        </SettingsItem>
+      </SettingsGroup>
+
+      <SettingsGroup v-if="providers.list.length" :title="t('agents.providers.title')" :aside="t('agents.providers.aside')">
+        <SettingsItem
+          v-for="row in providerRows"
+          :key="row.info.id"
+          :name="row.name"
+          :dim="row.view === 'missing'"
+          to
+          @open="open(row.info.id)"
+        >
+          <!-- A provider's mark is a framed monogram: in the tile, just its letter. -->
+          <template #icon><span class="letter">{{ row.name.trim().charAt(0).toUpperCase() }}</span></template>
+          <template #meta>
+            <span v-if="row.billing">{{ row.billing }}</span>
+            <span v-if="row.balance" class="tabular" :class="{ bad: row.balance.low }">{{ row.balance.text }}</span>
+            <span v-if="row.info.id === 'custom'" :class="{ mono: !!row.info.custom }">{{ row.info.custom?.baseUrl || t('agents.providers.custom.note') }}</span>
+          </template>
+          <SettingsStatus v-if="row.view === 'missing'" tone="warn">{{ t('agents.providers.needsClaude') }}</SettingsStatus>
+          <SettingsStatus v-else-if="row.view === 'unset'">{{ t('agents.providers.notSetUp') }}</SettingsStatus>
+          <SettingsStatus v-else-if="row.view === 'ready'" :tone="row.incomplete ? 'warn' : 'good'">{{ t('agents.providers.keySaved') }}</SettingsStatus>
+          <SettingsStatus v-else>{{ t('agents.providers.noKey') }}</SettingsStatus>
+        </SettingsItem>
+      </SettingsGroup>
+      <SettingsGroup v-else-if="providers.loadError" :title="t('agents.providers.title')" bare>
+        <p class="error selectable" role="alert">{{ providers.loadError }}</p>
+      </SettingsGroup>
+    </SettingsSection>
+
+    <!-- Each agent's page stays mounted, so its sign-in terminal survives a look at the list. -->
+    <SettingsAgentRow
+      v-for="id in ids"
+      v-show="agentPage === id"
+      :key="id"
+      :agent="id"
+      :name="AGENTS[id].name"
+      :info="infoOf(id)"
+      :auth="entry(id)"
+      :refresh="(opts?: { detect?: boolean }) => refresh(id, opts)"
     />
 
-    <SettingsSubscription v-if="ws.agentsTab === 'subscription'" :ids="shownIds.filter(id => id !== 'custom')" :auth="auth" :info-of="infoOf" />
-    <SettingsUsage v-else-if="ws.agentsTab === 'usage'" />
-
-    <ul v-show="ws.agentsTab === 'agents'" class="agents" :aria-label="t('settings.nav.agents')">
-      <SettingsAgentRow
-        v-for="id in ids"
-        :key="id"
-        :agent="id"
-        :name="AGENTS[id].name"
-        :info="infoOf(id)"
-        :auth="entry(id)"
-        :refresh="(opts?: { detect?: boolean }) => refresh(id, opts)"
-      />
-    </ul>
-
-    <section v-if="ws.agentsTab === 'agents' && providers.list.length" class="providers" :aria-labelledby="'providers-title'">
-      <h3 id="providers-title" class="providers__title">{{ t('agents.providers.title') }}</h3>
-      <p class="providers__lede">{{ t('agents.providers.lede') }}</p>
-      <ul class="agents agents--providers" :aria-label="t('agents.providers.title')">
-        <SettingsProviderRow v-for="p in providers.list" :key="p.id" :info="p" :claude-installed="claudeInstalled" />
-      </ul>
-    </section>
-    <p v-else-if="ws.agentsTab === 'agents' && providers.loadError" class="providers__error" role="alert">{{ providers.loadError }}</p>
-
-    <SettingsRow v-if="ws.agentsTab === 'agents' && agentOptions.length > 1" :label="t('agents.page.default')">
-      <template #hint>
-        <span v-if="defaultProblem" class="warn" role="status">{{ defaultProblem }}</span>
-        <template v-else>{{ t('agents.page.defaultHint') }}</template>
-      </template>
-      <template #default="{ labelId }">
-        <SettingsSegmented
-          v-if="agentOptions.length <= 3"
-          :model-value="threads.defaultAgent"
-          :options="agentOptions"
-          :labelledby="labelId"
-          @update:model-value="setDefault"
-        />
-        <SettingsSelect
-          v-else
-          :model-value="threads.defaultAgent"
-          :options="agentOptions"
-          :labelledby="labelId"
-          :label="t('agents.page.default')"
-          @update:model-value="setDefault"
-        />
-      </template>
-    </SettingsRow>
-
-    <p v-if="ws.agentsTab === 'agents'" class="later">{{ t('agents.page.later') }}</p>
-  </SettingsSection>
+    <!-- A provider's page goes when left: a key typed and not saved goes with it. -->
+    <SettingsProviderRow
+      v-if="providerPage"
+      :key="providerPage.id"
+      :info="providerPage"
+      :claude-installed="claudeInstalled"
+      :balance="balances[providerPage.id] ?? null"
+    />
+  </div>
 </template>
 
 <style scoped>
-.tabs { margin-bottom: var(--space-4); }
-.agents {
-  margin: 0 0 var(--space-3);
-  padding: 0;
-  list-style: none;
-}
-.warn { color: var(--ripe-waiting-fg); }
-.providers { margin: var(--space-6) 0 var(--space-3); }
-.providers__title {
-  margin: 0;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--fg);
-}
-.providers__lede {
-  max-width: 62ch;
-  margin: var(--space-1) 0 var(--space-2);
-  font-size: var(--text-xs);
-  color: var(--fg-subtle);
-  text-wrap: pretty;
-}
-.agents--providers { margin: 0; }
-.providers__error { margin: var(--space-3) 0; font-size: var(--text-xs); color: var(--ripe-error-fg); }
-.later {
-  margin: var(--space-4) 0 0;
-  font-size: var(--text-xs);
-  color: var(--fg-faint);
-}
+.bad { color: var(--ripe-error-fg); }
+.letter { font-size: var(--text-xs); font-weight: 600; color: var(--fg-muted); }
+.mono { font-family: var(--font-mono); font-size: 11px; }
+.error { margin: 0 2px; font-size: var(--text-xs); color: var(--ripe-error-fg); }
 </style>

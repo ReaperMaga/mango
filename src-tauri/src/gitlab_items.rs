@@ -24,7 +24,7 @@ const NOT_A_JOB: &str = "That check is not a GitLab CI job, so Mango cannot show
 
 fn unknown_server(host: &str) -> String {
     format!(
-        "{host} is not one of the GitLab servers Mango knows. Add it in Settings > Version control system > GitLab (signing in to it there \
+        "{host} is not one of the GitLab servers Mango knows. Add it in Settings > Version control > GitLab (signing in to it there \
          does), then try again."
     )
 }
@@ -1132,7 +1132,7 @@ mod tests {
         assert_eq!(route("https://github.com/o/r/pull/3", known, none), Ok(Route::GitHub));
         assert_eq!(route("https://ghe.example.com/o/r/issues/3", known, none), Ok(Route::GitHub));
         // GitLab-shaped, but on a server Mango does not know: refused, never handed to glab.
-        assert!(route("https://evil.example.com/g/p/-/merge_requests/1", known, none).unwrap_err().contains("Settings > Version control system > GitLab"));
+        assert!(route("https://evil.example.com/g/p/-/merge_requests/1", known, none).unwrap_err().contains("Settings > Version control > GitLab"));
     }
 
     #[test]
@@ -1423,7 +1423,7 @@ mod tests {
         ] {
             assert!(parse_job_url(bad).is_err(), "{bad:?} should be refused");
         }
-        assert!(job(&GlabAt::Here, "https://evil.example.com/g/p/-/jobs/1", known).unwrap_err().contains("Settings > Version control system > GitLab"));
+        assert!(job(&GlabAt::Here, "https://evil.example.com/g/p/-/jobs/1", known).unwrap_err().contains("Settings > Version control > GitLab"));
     }
 
     #[test]

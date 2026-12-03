@@ -13,7 +13,7 @@ const TICK_MS = 30_000
 const PLAN_PERCENT = 80
 
 /**
- * Compacts large Claude Code chats shortly before their cache expires (Settings > Behaviour, off unless the
+ * Compacts large Claude Code chats shortly before their cache expires (Settings > Chats, off unless the
  * user chose it: it spends quota by itself). One at a time, and only chats nothing is open about.
  */
 export function useIdleCompaction() {

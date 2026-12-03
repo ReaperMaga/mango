@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowUp, ChevronDown, FileText, Mic, Paperclip, Square, X } from 'lucide-vue-next'
+import { ArrowUp, ChevronDown, FileText, Gauge, Mic, Paperclip, Square, X } from 'lucide-vue-next'
 import type { UnlistenFn } from '@tauri-apps/api/event'
 import { useWorkspace } from '~/stores/workspace'
 import { useVoice } from '~/stores/voice'
@@ -13,7 +13,7 @@ import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, blobToBase64, formatSize, makeTh
 import { baseName } from '~/utils/paths'
 import { openImage } from '~/utils/imageViewer'
 import ChatCommandMenu, { type CommandMatch } from '~/components/chat/ChatCommandMenu.vue'
-import ChatRunMenu from '~/components/chat/ChatRunMenu.vue'
+import ChatRunMenu, { PERMISSION_MODES } from '~/components/chat/ChatRunMenu.vue'
 import AgentIcon from '~/components/ui/AgentIcon.vue'
 
 /**
@@ -109,7 +109,7 @@ function onKey(e: KeyboardEvent) {
     return
   }
   if (e.key === 'Enter' && !e.isComposing) {
-    // Send key "Enter": Enter sends, Shift+Enter breaks the line, Ctrl/Cmd+Enter sends the other way (see Settings > Behaviour).
+    // Send key "Enter": Enter sends, Shift+Enter breaks the line, Ctrl/Cmd+Enter sends the other way (see Settings > Chats).
     // Send key "Ctrl/Cmd+Enter": that sends, Ctrl/Cmd+Shift+Enter sends the other way, Enter breaks the line.
     const mod = isMod(e)
     if (ws.sendKey === 'enter' ? e.shiftKey && !mod : !mod) return
@@ -621,22 +621,28 @@ const sendTitle = computed(() => (props.busy
         :effort="effort"
         :efforts="efforts"
         :fallback-effort="fallbackEffort"
-        :effort-text="effortText"
         :busy="busy"
         :started="started"
         @pick="pickModel"
         @update:effort="e => emit('update:effort', e)"
         @update:mode="m => emit('update:mode', m)"
       >
-        <template #default="{ toggle, open }">
-          <button type="button" class="cp__chip cp__run" :class="{ 'is-open': open }" :title="runTitle" aria-haspopup="menu" :aria-expanded="open" @click="toggle">
+        <!-- Three small pickers, each opening its own menu: model, effort, permissions. -->
+        <template #default="{ toggle, at }">
+          <button type="button" class="cp__chip cp__run" data-picker="model" :class="{ 'is-open': at === 'model' }" :title="runTitle" aria-haspopup="menu" :aria-expanded="at === 'model'" @click="toggle('model')">
             <AgentIcon :agent="agent" class="cp__agent" />
             <span class="cp__chip-text">{{ models.label(agent, model, where) }}</span>
-            <span class="cp__run-more cp__mode-text">
-              <template v-if="efforts.length && (effort || fallbackEffort)"><span class="cp__dot" aria-hidden="true">·</span>{{ effortText }}</template>
-              <span class="cp__dot" aria-hidden="true">·</span><span :class="{ 'cp__auto': mode === 'auto' }">{{ t(`general.modes.${mode}.label`) }}</span>
-            </span>
-            <ChevronDown />
+            <ChevronDown class="cp__chev" />
+          </button>
+          <button v-if="efforts.length" type="button" class="cp__chip cp__effort" data-picker="effort" :class="{ 'is-open': at === 'effort' }" :title="effortTitle" :aria-label="effortTitle" aria-haspopup="menu" :aria-expanded="at === 'effort'" @click="toggle('effort')">
+            <Gauge class="cp__effort-icon" aria-hidden="true" />
+            <span class="cp__chip-text cp__effort-text">{{ effortText }}</span>
+            <ChevronDown class="cp__chev" />
+          </button>
+          <button type="button" class="cp__chip cp__mode" data-picker="mode" :class="{ 'is-open': at === 'mode' }" :title="t('chat.composer.permissions', { mode: t(`general.modes.${mode}.label`) })" aria-haspopup="menu" :aria-expanded="at === 'mode'" @click="toggle('mode')">
+            <component :is="PERMISSION_MODES[mode].icon" class="cp__mode-icon" aria-hidden="true" />
+            <span class="cp__chip-text cp__mode-text">{{ t(`general.modes.${mode}.label`) }}</span>
+            <ChevronDown class="cp__chev" />
           </button>
         </template>
       </ChatRunMenu>
@@ -717,21 +723,23 @@ const sendTitle = computed(() => (props.busy
 </template>
 
 <style scoped>
+/* A block one step up from the island, with a hairline edge that takes the accent while you write. */
 .cp {
   container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-3) var(--space-2) var(--space-2) var(--space-3);
+  gap: 6px;
+  padding: 10px var(--space-2) var(--space-2) 14px;
   background: var(--bg-panel);
-  border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-soft);
+  box-shadow: inset 0 0 0 1px var(--line-soft);
   cursor: text;
-  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+  transition: box-shadow var(--dur-fast) var(--ease-out);
 }
-.cp:focus-within { border-color: var(--line-strong); box-shadow: var(--shadow-soft), 0 0 0 3px var(--accent-soft); }
-.cp.is-dropping { border-color: var(--accent-line); box-shadow: var(--shadow-soft), 0 0 0 3px var(--accent-soft); }
+.cp:focus-within { box-shadow: inset 0 0 0 1px var(--accent-line); }
+.cp.is-dropping { box-shadow: inset 0 0 0 1px var(--accent-line), 0 0 0 3px var(--accent-soft); }
+/* The new-chat screen's composer: more room to write, and a larger hand. */
+.cp--large { padding: 14px var(--space-3) 10px var(--space-4); }
 .cp { position: relative; }
 .cp__drop {
   position: absolute;
@@ -811,41 +819,49 @@ const sendTitle = computed(() => (props.busy
   line-height: 1.55;
   color: var(--fg);
 }
-.cp--large .cp__input { min-height: 48px; }
+.cp--large .cp__input { min-height: 64px; font-size: var(--text-lg); }
 .cp__input:focus-visible { outline: none; }
 .cp__input::placeholder { color: var(--fg-faint); }
 .cp__bar { display: flex; align-items: center; gap: 2px; cursor: default; }
 .cp__spacer { flex: 1; }
 
+/* The pickers: small ghost buttons (model, effort, permissions); the permission mode reads in the accent. */
 .cp__chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   height: 26px;
   padding: 0 6px 0 8px;
   border-radius: var(--radius-sm);
   font-size: var(--text-xs);
-  font-weight: 540;
-  color: var(--fg-subtle);
+  font-weight: 500;
+  color: var(--fg-muted);
   white-space: nowrap;
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
+.cp__chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 .cp__chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cp__bar :deep(.run-anchor) { flex: 0 1 auto; }
 .cp__chip { min-width: 0; max-width: 100%; }
 .cp__chip svg { flex: none; }
 /* Narrow panes (split view at small window sizes): keep the model, drop the rest to icons. */
+.cp__effort-icon { display: none; }
 @container (max-width: 400px) {
-  .cp__mode-text { display: none; }
+  /* The effort stays reachable as its gauge. */
+  .cp__mode-text, .cp__effort-text { display: none; }
+  .cp__effort-icon { display: block; }
   .cp__bar :deep(.icon-btn:not(.cp__keep)) { display: none; }
   .cp__voice-text--error { display: none; }
 }
-.cp__chip:hover, .cp__chip.is-open { background: var(--bg-hover); color: var(--fg); }
-.cp__chip svg { width: 12px; height: 12px; stroke-width: 2; opacity: 0.7; }
-.cp__chip .cp__agent { width: 13px; height: 13px; opacity: 1; }
-.cp__run-more { display: inline-flex; align-items: baseline; gap: 5px; min-width: 0; overflow: hidden; white-space: nowrap; font-weight: 450; }
-.cp__dot { color: var(--fg-faint); }
-.cp__auto { color: var(--accent-ink); font-weight: 540; }
+.cp__chip:hover { background: var(--bg-hover); color: var(--fg); }
+/* The picker whose menu is open stays marked, as every opener is (base.css). */
+.cp__chip.is-open { background: var(--bg-active); color: var(--fg); }
+.cp__chip svg { width: 12px; height: 12px; stroke-width: 2; }
+.cp__chip .cp__chev { margin-left: -2px; color: var(--fg-faint); }
+.cp__chip .cp__agent { width: 13px; height: 13px; }
+.cp__mode { color: var(--accent-ink); }
+.cp__mode:hover, .cp__mode.is-open { color: var(--accent-ink); }
+.cp__mode .cp__chev { color: currentColor; opacity: 0.7; }
 
 .cp__voice {
   display: flex;
@@ -929,15 +945,16 @@ const sendTitle = computed(() => (props.busy
   width: 28px;
   height: 28px;
   margin-left: var(--space-1);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: var(--accent);
   color: var(--accent-fg);
   transition: background var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
 }
-.cp__send svg { width: 16px; height: 16px; stroke-width: 2.25; }
+.cp__send svg { width: 15px; height: 15px; stroke-width: 2.25; }
+.cp__send:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .cp__send:hover:not(:disabled) { background: var(--accent-strong); }
 .cp__send:active:not(:disabled) { transform: scale(0.94); }
-.cp__send:disabled { background: var(--bg-active); color: var(--fg-faint); }
+.cp__send:disabled { background: var(--bg-hover); color: var(--fg-faint); }
 .cp__send--stop { background: var(--fg); color: var(--bg-canvas); }
 .cp__send--stop svg { width: 11px; height: 11px; fill: currentColor; }
 .cp__send--stop:hover { background: var(--fg-muted); }

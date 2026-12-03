@@ -21,7 +21,6 @@ When you open a folder, Mango walks up from it looking for a `.git` or a `.plast
 | Checkin | **Check in** with a checkin comment; the result line names the new changeset (`cs:12`) |
 | Undo | Discard a change (with the same two-step confirm as git); controlled changes are undone with `cm undo`, private and only-added files are deleted |
 | Update | **Update** brings the workspace to the newest changeset on its branch (`cm update`), with a count of newer changesets |
-| History | Recent changesets of the branch |
 | Branches | Switch, create, rename, delete and merge, from the branch popup |
 | Code reviews | The branch's reviews and the repository's open ones in the Pull requests tool window; request a review of the branch |
 | Locks | See who holds which file, lock files and release your own locks (see below) |

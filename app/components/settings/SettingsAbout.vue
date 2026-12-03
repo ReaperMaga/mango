@@ -2,11 +2,12 @@
 import { Check, Copy } from 'lucide-vue-next'
 import { isTauri } from '~/composables/useBackend'
 import { formatLocale } from '~/i18n'
+import SettingsGroup from './SettingsGroup.vue'
+import SettingsRow from './SettingsRow.vue'
 
 const { t } = useI18n()
 
 /** Settings > Maintenance: the version running, the commit and build it came from. */
-/* ---------- about ---------- */
 const build = useBuildInfo()
 const builtOn = computed(() => (build.dev ? '' : new Date(build.builtAt).toLocaleDateString(formatLocale(), { year: 'numeric', month: 'short', day: 'numeric' })))
 /** The desktop shell's runtime; the browser preview has none. */
@@ -46,57 +47,38 @@ onBeforeUnmount(() => clearTimeout(copiedTimer))
 </script>
 
 <template>
-    <div class="group about">
-      <div class="about__head">
-        <h3 class="group__title">{{ t('settings.about.title') }}</h3>
-        <UiButton size="sm" variant="ghost" :aria-label="copied ? t('settings.about.infoCopied') : t('settings.about.copyInfo')" @click="copyInfo">
-          <Check v-if="copied" /><Copy v-else />{{ copied ? t('common.actions.copied') : t('settings.about.copyInfo') }}
-        </UiButton>
-      </div>
-      <dl class="about__list">
-        <dt>{{ t('settings.about.version') }}</dt>
-        <dd>
-          <span class="tabular selectable">{{ build.version }}</span>
-          <span v-if="build.dev" class="about__tag" :title="t('settings.about.devHint')">{{ t('settings.about.dev') }}</span>
-        </dd>
-        <template v-if="build.commit">
-          <dt>{{ t('settings.about.commit') }}</dt>
-          <dd class="about__mono selectable">{{ build.commit }}</dd>
-        </template>
-        <template v-if="builtOn">
-          <dt>{{ t('settings.about.built') }}</dt>
-          <dd class="tabular">{{ builtOn }}</dd>
-        </template>
-        <template v-if="tauri">
-          <dt>Tauri</dt>
-          <dd class="tabular selectable">{{ tauri }}</dd>
-        </template>
-      </dl>
-    </div>
+  <SettingsGroup :title="t('settings.about.title')">
+    <template #actions>
+      <UiButton size="sm" variant="ghost" :aria-label="copied ? t('settings.about.infoCopied') : t('settings.about.copyInfo')" @click="copyInfo">
+        <Check v-if="copied" /><Copy v-else />{{ copied ? t('common.actions.copied') : t('common.actions.copy') }}
+      </UiButton>
+    </template>
+
+    <SettingsRow :label="t('settings.about.version')" :keywords="build.dev ? t('settings.about.dev') : undefined">
+      <span class="value tabular selectable">{{ build.version }}</span>
+      <span v-if="build.dev" class="tag" :title="t('settings.about.devHint')">{{ t('settings.about.dev') }}</span>
+    </SettingsRow>
+    <SettingsRow v-if="build.commit" :label="t('settings.about.commit')">
+      <span class="value mono selectable">{{ build.commit }}</span>
+    </SettingsRow>
+    <SettingsRow v-if="builtOn" :label="t('settings.about.built')">
+      <span class="value tabular">{{ builtOn }}</span>
+    </SettingsRow>
+    <SettingsRow v-if="tauri" label="Tauri">
+      <span class="value tabular selectable">{{ tauri }}</span>
+    </SettingsRow>
+  </SettingsGroup>
 </template>
 
 <style scoped>
-.group { padding-top: var(--space-4); border-top: 1px solid var(--line-soft); }
-.group__title { margin: 0; font-size: var(--text-sm); font-weight: 560; }
-.about { margin-top: var(--space-6); }
-.about__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 28px; }
-.about__head :deep(svg) { width: 14px; height: 14px; }
-.about__list {
-  display: grid;
-  grid-template-columns: 88px minmax(0, 1fr);
-  gap: var(--space-2) var(--space-3);
-  margin: var(--space-3) 0 0;
-  font-size: var(--text-sm);
-}
-.about__list dt { color: var(--fg-subtle); }
-.about__list dd { margin: 0; display: flex; align-items: center; gap: var(--space-2); min-width: 0; color: var(--fg); }
-.about__mono { font-family: var(--font-mono); font-size: var(--text-xs); }
-.about__tag {
-  padding: 1px 7px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--line);
+.value { font-size: var(--text-sm); color: var(--fg-subtle); }
+.mono { font-family: var(--font-mono); font-size: var(--text-xs); }
+.tag {
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  box-shadow: inset 0 0 0 1px var(--line);
   font-size: var(--text-2xs);
-  font-weight: 560;
+  font-weight: 500;
   color: var(--fg-subtle);
   white-space: nowrap;
 }

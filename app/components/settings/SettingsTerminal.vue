@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { Minus, Plus, RefreshCw } from 'lucide-vue-next'
+import { Check, Minus, Plus, RefreshCw } from 'lucide-vue-next'
 import { useWorkspace, type CursorStyle } from '~/stores/workspace'
 import SettingsSection from './SettingsSection.vue'
+import SettingsGroup from './SettingsGroup.vue'
+import SettingsItem from './SettingsItem.vue'
 import SettingsRow from './SettingsRow.vue'
 import SettingsSegmented from './SettingsSegmented.vue'
+import SettingsSwitch from './SettingsSwitch.vue'
 
 const { t } = useI18n()
 const ws = useWorkspace()
@@ -21,6 +24,19 @@ function choose(id: string) {
   ws.setTerminalProfile(id === systemDefault.value?.id ? null : id)
 }
 
+/** The shells are one radio group: arrow keys move the choice, as native radios do. */
+const shellList = ref<HTMLElement | null>(null)
+function onShellKey(e: KeyboardEvent) {
+  const step = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0
+  if (!step || !ws.terminalProfiles.length) return
+  e.preventDefault()
+  const list = ws.terminalProfiles
+  const at = list.findIndex(p => p.id === chosen.value)
+  const next = list[(at + step + list.length) % list.length]!
+  choose(next.id)
+  void nextTick(() => shellList.value?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus())
+}
+
 const cursors = computed<Array<{ value: CursorStyle; label: string }>>(() => [
   { value: 'bar', label: t('settings.terminal.bar') },
   { value: 'block', label: t('settings.terminal.block') },
@@ -35,67 +51,53 @@ function setBlink(on: boolean) {
   ws.persist()
 }
 
-const name = useId()
-const labelId = useId()
-const hintId = useId()
-const blinkId = useId()
-
 onMounted(() => { if (!ws.terminalProfiles.length) ws.loadTerminalProfiles() })
 </script>
 
 <template>
   <SettingsSection :title="t('settings.nav.terminal')" :description="t('settings.terminal.description')">
-    <div class="group">
-      <div class="group__head">
-        <div>
-          <h3 :id="labelId" class="group__title">{{ t('settings.terminal.shell') }}</h3>
-          <p :id="hintId" class="group__hint">
-            {{ t('settings.terminal.shellHint') }}
-          </p>
-        </div>
+    <SettingsGroup :title="t('settings.terminal.shell')" :note="t('settings.terminal.shellHint')">
+      <template #actions>
         <UiButton size="sm" variant="ghost" :loading="ws.terminalProfilesLoading" @click="ws.loadTerminalProfiles()">
           <RefreshCw v-if="!ws.terminalProfilesLoading" />{{ t('settings.terminal.lookAgain') }}
         </UiButton>
-      </div>
+      </template>
 
       <p v-if="missingChoice" class="note" role="status">
         {{ t('settings.terminal.missing', { shell: ws.defaultTerminalProfile?.name ?? '' }) }}
       </p>
 
-      <div v-if="ws.terminalProfiles.length" class="shells" role="radiogroup" :aria-labelledby="labelId" :aria-describedby="hintId">
-        <label v-for="p in ws.terminalProfiles" :key="p.id" class="shell">
-          <input
-            class="shell__input"
-            type="radio"
-            :name="name"
-            :value="p.id"
-            :checked="chosen === p.id"
-            @change="choose(p.id)"
-          >
-          <span class="shell__face">
-            <span class="shell__radio" aria-hidden="true" />
-            <span class="shell__text">
-              <span class="shell__label">
-                {{ p.name }}
-                <span v-if="p.isDefault" class="shell__tag">{{ t('settings.terminal.systemDefault') }}</span>
-              </span>
-              <code class="shell__path">{{ [p.path, ...p.args].join(' ') }}</code>
-            </span>
-          </span>
-        </label>
+      <div v-if="ws.terminalProfiles.length" ref="shellList" class="shells" role="radiogroup" :aria-label="t('settings.terminal.shell')" @keydown="onShellKey">
+        <SettingsItem
+          v-for="p in ws.terminalProfiles"
+          :key="p.id"
+          class="shell"
+          :name="p.name"
+          :meta="[[p.path, ...p.args].join(' ')]"
+          meta-mono
+          :keywords="p.isDefault ? t('settings.terminal.systemDefault') : undefined"
+          role="radio"
+          :aria-checked="chosen === p.id"
+          :tabindex="chosen === p.id || (!chosen && p === ws.terminalProfiles[0]) ? 0 : -1"
+          @click="choose(p.id)"
+          @keydown.enter.space.prevent="choose(p.id)"
+        >
+          <template #name>
+            {{ p.name }}<span v-if="p.isDefault" class="tag">{{ t('settings.terminal.systemDefault') }}</span>
+          </template>
+          <Check v-if="chosen === p.id" class="shell__check" aria-hidden="true" />
+        </SettingsItem>
       </div>
       <p v-else-if="ws.terminalProfilesLoading" class="note" role="status">{{ t('settings.terminal.looking') }}</p>
-      <p v-else class="note" role="status">
-        {{ t('settings.terminal.none') }}
-      </p>
-    </div>
+      <p v-else class="note" role="status">{{ t('settings.terminal.none') }}</p>
+    </SettingsGroup>
 
-    <div class="rows">
+    <SettingsGroup :title="t('settings.terminal.look')">
       <SettingsRow :label="t('settings.terminal.fontSize')" :hint="t('settings.terminal.fontSizeHint')">
         <template #default="{ labelId: id }">
           <div class="stepper" role="group" :aria-labelledby="id">
             <UiIconButton size="sm" :label="t('settings.terminal.smaller')" :disabled="ws.terminalFontSize <= 9" @click="ws.setTerminalFontSize(ws.terminalFontSize - 0.5)"><Minus /></UiIconButton>
-            <output class="stepper__value tabular" aria-live="polite">{{ ws.terminalFontSize }} px</output>
+            <output class="stepper__value tabular" aria-live="polite">{{ ws.terminalFontSize }}<span class="stepper__unit">px</span></output>
             <UiIconButton size="sm" :label="t('settings.terminal.larger')" :disabled="ws.terminalFontSize >= 22" @click="ws.setTerminalFontSize(ws.terminalFontSize + 0.5)"><Plus /></UiIconButton>
           </div>
         </template>
@@ -109,106 +111,48 @@ onMounted(() => { if (!ws.terminalProfiles.length) ws.loadTerminalProfiles() })
 
       <SettingsRow :label="t('settings.terminal.blink')">
         <template #default="{ labelId: id }">
-          <button
-            :id="blinkId"
-            type="button"
-            class="switch"
-            role="switch"
-            :aria-checked="ws.terminalCursorBlink"
-            :aria-labelledby="id"
-            @click="setBlink(!ws.terminalCursorBlink)"
-          >
-            <span class="switch__knob" aria-hidden="true" />
-          </button>
+          <SettingsSwitch :model-value="ws.terminalCursorBlink" :labelledby="id" @update:model-value="setBlink" />
         </template>
       </SettingsRow>
-    </div>
+    </SettingsGroup>
   </SettingsSection>
 </template>
 
 <style scoped>
-.group { padding-top: var(--space-4); border-top: 1px solid var(--line-soft); }
-.group__head { display: flex; align-items: flex-start; gap: var(--space-4); }
-.group__head > div { flex: 1; min-width: 0; }
-.group__title { margin: 0; font-size: var(--text-sm); font-weight: 560; }
-.group__hint { margin: 2px 0 0; font-size: var(--text-xs); color: var(--fg-subtle); text-wrap: pretty; max-width: 58ch; }
-.note { margin: var(--space-3) 0 0; font-size: var(--text-sm); color: var(--fg-subtle); }
+.note { margin: 0; padding: var(--space-3) var(--space-4); font-size: var(--text-sm); color: var(--fg-subtle); text-wrap: pretty; }
+.note + .shells { box-shadow: 0 -1px 0 var(--line-soft); }
 
-.shells {
-  display: grid;
-  gap: 2px;
-  /* Rows hang out by their own padding, so the radios line up with the heading. */
-  margin: var(--space-3) calc(var(--space-2) * -1) 0;
-}
-.shell { position: relative; display: block; }
-.shell__input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.shell__face {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: var(--space-2);
-  border-radius: var(--radius-sm);
-  transition: background var(--dur-fast) var(--ease-out);
-}
-.shell__input:hover + .shell__face { background: var(--bg-hover); }
-.shell__input:checked + .shell__face { background: var(--bg-active); }
-.shell__input:focus-visible + .shell__face { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.shell__radio {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 14px;
-  height: 14px;
-  margin-top: 2px;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-  transition: background var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
-}
-.shell__radio::after {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent-fg);
-  transform: scale(0);
-  transition: transform var(--dur-fast) var(--ease-out);
-}
-.shell__input:checked + .shell__face .shell__radio { background: var(--accent); box-shadow: none; }
-.shell__input:checked + .shell__face .shell__radio::after { transform: scale(1); }
-.shell__text { display: grid; gap: 1px; min-width: 0; }
-.shell__label { display: flex; align-items: baseline; gap: var(--space-2); font-size: var(--text-sm); font-weight: 560; color: var(--fg); }
-.shell__tag { font-size: var(--text-2xs); font-weight: 500; color: var(--fg-subtle); }
-.shell__path {
-  font-size: var(--text-xs);
+/* The shells: rows of the group's card, the chosen one marked at its end. */
+.shells { border-radius: inherit; }
+.shells > :not([style*='display: none']) ~ * { box-shadow: 0 -1px 0 var(--line-soft); }
+.shell { cursor: pointer; outline: none; }
+.shell:hover { background: var(--bg-hover); }
+.shell:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring) !important; }
+.shell__check { width: 15px; height: 15px; color: var(--accent-ink); }
+.tag {
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: var(--text-2xs);
+  font-weight: 500;
   color: var(--fg-subtle);
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
-
-.rows { margin-top: var(--space-5); border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); }
-.rows > * + * { border-top: 1px solid var(--line-soft); }
 
 .stepper { display: flex; align-items: center; gap: var(--space-1); }
-.stepper__value { min-width: 58px; text-align: center; font-size: var(--text-sm); color: var(--fg); }
-
-.switch {
-  position: relative;
-  width: 32px;
-  height: 18px;
-  border-radius: var(--radius-pill);
-  background: var(--bg-active);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-  transition: background var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+.stepper__value {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  width: 72px;
+  height: 28px;
+  padding: 0 var(--space-2) 0 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: var(--text-sm);
+  color: var(--fg);
 }
-.switch__knob {
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--fg-muted);
-  transition: transform var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
-}
-.switch[aria-checked='true'] { background: var(--accent); box-shadow: none; }
-.switch[aria-checked='true'] .switch__knob { transform: translateX(14px); background: var(--accent-fg); }
+.stepper__unit { font-size: var(--text-xs); color: var(--fg-faint); }
 </style>

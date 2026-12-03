@@ -109,6 +109,8 @@ export function useShortcuts() {
     actions: () => { if (ws.hasProject && vcsTerms(ws.activeProject?.vcs).forge && useForge().connected(ws.activeProjectPath)) ws.toggleActions() },
     'git-log': () => { if (ws.hasProject) useGitLog().open() },
     env: () => { if (ws.hasProject) ws.toggleEnv() },
+    // Leaving it is this key again, or showing any part it put away (never Escape, which belongs to everything else).
+    'focus-mode': () => { if (ws.hasProject) ws.toggleFocusMode() },
     // Never the browser's "save page"; only a file tab has something to save.
     'save-file': () => {
       const id = threads.activePane.threadId

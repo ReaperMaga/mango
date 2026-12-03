@@ -1,17 +1,20 @@
 <script setup lang="ts">
-import { CircleAlert, Eye, EyeOff, FilePlus, List, RefreshCw, TextCursorInput, Trash2, TriangleAlert } from 'lucide-vue-next'
-import { useWorkspace, type EnvEditMode } from '~/stores/workspace'
+import { Eye, EyeOff, FileCode, FilePlus, MoreHorizontal, RefreshCw, Trash2 } from 'lucide-vue-next'
+import type { MenuItem } from '~/types/ui'
+import { useWorkspace } from '~/stores/workspace'
 import { envNameProblem, useProjectEnv } from '~/stores/projectEnv'
 import { parseEnv } from '~/utils/dotenv'
 import { isMod, modLabel } from '~/composables/useShortcuts'
-import SettingsSegmented from './SettingsSegmented.vue'
+import SettingsGroup from './SettingsGroup.vue'
+import SettingsRow from './SettingsRow.vue'
 import ProjectEnvFields from './ProjectEnvFields.vue'
 
 /**
- * Settings > Projects > Environment variables: the .env-style files at the picked project's root
- * (a remote project's too; the backend reaches into its environment). Each file is edited as
- * rows or as raw text; both edit the same draft, which stays in memory (`stores/projectEnv.ts`)
- * until it is saved, so moving to another file, section or project keeps it.
+ * Settings > Projects > a project > Environment variables: the .env-style files at the project's root
+ * (a remote project's too; the backend reaches into its environment), as one group: a toolbar of the
+ * files and what to do with them, then the file's variables (or its raw text). Both views edit the same
+ * draft, which stays in memory (`stores/projectEnv.ts`) until it is saved, so moving to another file,
+ * page or project keeps it. Revert and Save sit at the group's heading while there are changes.
  */
 const props = defineProps<{
   /** The project's folder (an `env://` path for a remote project). */
@@ -22,16 +25,7 @@ const props = defineProps<{
 const { t } = useI18n()
 const ws = useWorkspace()
 const env = useProjectEnv()
-const headId = useId()
 
-/* Opened as "Environment variables" (palette): bring this block into view below the project's other settings. */
-const sectionEl = ref<HTMLElement | null>(null)
-onMounted(() => {
-  if (ws.settingsAnchor !== 'project-env') return
-  ws.settingsAnchor = null
-  // After Settings has scrolled the new section to the top.
-  requestAnimationFrame(() => sectionEl.value?.scrollIntoView({ block: 'start' }))
-})
 const mod = ref('Ctrl')
 onMounted(() => { mod.value = modLabel() })
 
@@ -86,12 +80,11 @@ function onTabKey(e: KeyboardEvent) {
   void nextTick(() => tabsEl.value?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus())
 }
 
-/* ---------- mode ---------- */
+/* ---------- fields or raw ---------- */
 
-const modes = computed<Array<{ value: EnvEditMode; label: string; icon: typeof List }>>(() => [
-  { value: 'fields', label: t('settings.env.fields'), icon: List },
-  { value: 'raw', label: t('settings.env.raw'), icon: TextCursorInput },
-])
+function toggleRaw() {
+  ws.setEnvEditMode(ws.envEditMode === 'raw' ? 'fields' : 'raw')
+}
 const invalid = ref(0)
 watch(() => ws.envEditMode, (m) => { if (m === 'raw') invalid.value = 0 })
 
@@ -244,6 +237,14 @@ async function deleteFile() {
   }
 }
 
+/** The file actions that are not used every time: looking for files again, deleting the one shown. */
+const moreItems = computed<MenuItem[]>(() => [
+  { label: t('settings.env.lookAgain'), icon: RefreshCw, disabled: listing.value, onSelect: () => { void refresh() } },
+  ...(current.value && doc.value
+    ? [{ label: t('settings.env.deleteNamed', { name: current.value.name }), icon: Trash2, danger: true, onSelect: () => { confirmDelete.value = true; creating.value = false } }]
+    : []),
+])
+
 /* ---------- git ---------- */
 
 const ignoring = ref(false)
@@ -291,16 +292,26 @@ const tabId = (name: string) => `${panelId}-tab-${encodeURIComponent(name)}`
 </script>
 
 <template>
-  <section id="project-env" ref="sectionEl" class="pe" :aria-labelledby="headId" @keydown="onKeydown">
-    <header class="pe__head">
-      <h3 :id="headId" class="pe__title">{{ t('settings.mcpPairs.variables') }}</h3>
-      <p class="pe__desc">{{ t('settings.env.description', { name }) }}</p>
-    </header>
-    <div>
-      <!-- Files, with the actions on files at the end of the row -->
-      <div class="pe__files">
+  <SettingsGroup :title="t('settings.mcpPairs.variables')" bare @keydown="onKeydown">
+    <template v-if="current && doc && (dirty || doc.saving)" #actions>
+      <span class="sr-only" aria-live="polite">{{ doc.saving ? t('settings.env.saving') : t('settings.env.unsaved') }}</span>
+      <UiButton size="sm" variant="ghost" :disabled="doc.saving" @click="revert">{{ t('settings.env.revert') }}</UiButton>
+      <UiButton
+        size="sm"
+        :variant="creating || doc.conflict ? 'secondary' : 'primary'"
+        :disabled="!canSave"
+        :loading="doc.saving"
+        :title="saveTitle"
+        @click="save()"
+      >
+        {{ t('common.actions.save') }}
+      </UiButton>
+    </template>
+
+    <div class="sgroup__card pe">
+      <!-- The files, then what to do with them -->
+      <div v-if="files.length" class="pe__bar">
         <div
-          v-if="files.length"
           ref="tabsEl"
           class="pe__tabs"
           role="tablist"
@@ -325,55 +336,68 @@ const tabId = (name: string) => `${panelId}-tab-${encodeURIComponent(name)}`
             <span v-if="isDirty(f.name)" class="pe__dot" aria-hidden="true" />
           </button>
         </div>
-        <div class="pe__files-actions">
-          <UiButton v-if="files.length || creating" size="sm" :aria-expanded="creating" @click="creating ? cancelNew() : startNew()"><FilePlus />{{ t('settings.env.newFile') }}</UiButton>
-          <UiIconButton size="sm" :label="t('settings.env.lookAgain')" :disabled="listing" @click="refresh"><RefreshCw /></UiIconButton>
+        <div class="pe__tools">
           <UiButton
-            v-if="current && doc"
+            v-if="doc && !doc.unreadable && (ws.envEditMode === 'fields' || revealed)"
             size="sm"
             variant="ghost"
-            :title="t('settings.env.deleteNamed', { name: current.name })"
-            :aria-expanded="confirmDelete"
-            @click="confirmDelete = !confirmDelete; creating = false"
+            :aria-pressed="revealed"
+            @click="revealed = !revealed"
           >
-            <Trash2 />{{ t('settings.env.deleteFile') }}
+            <EyeOff v-if="revealed" aria-hidden="true" /><Eye v-else aria-hidden="true" />{{ revealed ? t('settings.env.hideValues') : t('settings.env.showValues') }}
           </UiButton>
+          <UiButton v-if="doc && !doc.unreadable" size="sm" variant="ghost" class="pe__toggle" :aria-pressed="ws.envEditMode === 'raw'" @click="toggleRaw">
+            <FileCode aria-hidden="true" />{{ t('settings.env.raw') }}
+          </UiButton>
+          <UiIconButton size="sm" :label="t('settings.env.newFile')" :active="creating" :aria-expanded="creating" @click="creating ? cancelNew() : startNew()"><FilePlus /></UiIconButton>
+          <UiMenu :items="moreItems" placement="bottom-end" :width="220" :label="t('settings.env.more')">
+            <template #default="{ toggle, open }">
+              <UiIconButton size="sm" :label="t('settings.env.more')" :active="open" aria-haspopup="menu" :aria-expanded="open" @click="toggle"><MoreHorizontal /></UiIconButton>
+            </template>
+          </UiMenu>
         </div>
       </div>
 
+      <!-- A new file: its name, in place -->
       <form v-if="creating" class="pe__new" @submit.prevent="createFile" @keydown.esc.stop.prevent="cancelNew">
-        <UiField :label="t('settings.env.fileName')" :for="newId" :error="newError" :hint="t('settings.env.fileNameHint')">
-          <div class="pe__new-row">
+        <SettingsRow :label="t('settings.env.fileName')">
+          <template #hint>
+            <span v-if="newError" :id="`${newId}-msg`" class="pe__err" role="alert">{{ newError }}</span>
+            <template v-else>{{ t('settings.env.fileNameHint') }}</template>
+          </template>
+          <template #default="{ labelId }">
             <input
               :id="newId"
               ref="newInput"
               v-model="newName"
-              class="input pe__new-input"
+              class="pe__in"
               type="text"
               autocomplete="off"
               autocapitalize="off"
               spellcheck="false"
               placeholder=".env.local"
+              :aria-labelledby="labelId"
+              :aria-invalid="!!newError || undefined"
+              :aria-describedby="newError ? `${newId}-msg` : undefined"
               @input="newError = null"
             >
-            <UiButton size="sm" type="submit" variant="primary" :loading="newBusy">{{ t('settings.env.create') }}</UiButton>
             <UiButton size="sm" variant="ghost" @click="cancelNew">{{ t('common.actions.cancel') }}</UiButton>
-          </div>
-        </UiField>
+            <UiButton size="sm" type="submit" :loading="newBusy">{{ t('settings.env.create') }}</UiButton>
+          </template>
+        </SettingsRow>
       </form>
 
-      <p v-if="listError" class="pe__note is-error selectable" role="alert">
-        <CircleAlert aria-hidden="true" />{{ t('settings.env.listError') }} {{ listError }}
-      </p>
-      <p v-else-if="listing && !files.length" class="pe__note" role="status">{{ t('settings.env.looking') }}</p>
+      <p v-if="listError" class="pe__line is-error selectable" role="alert">{{ t('settings.env.listError') }} {{ listError }}</p>
+      <p v-else-if="listing && !files.length" class="pe__line" role="status">{{ t('settings.env.looking') }}</p>
       <div v-else-if="!files.length && !creating" class="pe__empty">
-        <p>
-          {{ t('settings.env.empty') }}
-        </p>
-        <UiButton size="sm" variant="primary" @click="startNew"><FilePlus />{{ t('settings.env.newFile') }}</UiButton>
+        <p>{{ t('settings.env.empty') }}</p>
+        <div class="pe__answers">
+          <UiIconButton size="sm" :label="t('settings.env.lookAgain')" :disabled="listing" @click="refresh"><RefreshCw /></UiIconButton>
+          <UiButton size="sm" @click="startNew"><FilePlus aria-hidden="true" />{{ t('settings.env.newFile') }}</UiButton>
+        </div>
       </div>
 
-      <!-- The file shown -->
+      <!-- The file shown: questions and messages about it first, then its variables -->
       <div
         v-if="current && doc"
         :id="panelId"
@@ -384,12 +408,11 @@ const tabId = (name: string) => `${panelId}-tab-${encodeURIComponent(name)}`
       >
         <div
           v-if="confirmDelete"
-          class="pe__msg is-danger pe__ask"
+          class="pe__msg pe__ask"
           role="alertdialog"
           :aria-label="t('settings.env.deleteNamed', { name: current.name })"
           @keydown.esc.stop.prevent="confirmDelete = false"
         >
-          <Trash2 class="pe__msg-icon" aria-hidden="true" />
           <p class="pe__msg-text">
             <i18n-t keypath="settings.env.deleteAsk" scope="global">
               <template #file><code>{{ current.name }}</code></template>
@@ -398,14 +421,13 @@ const tabId = (name: string) => `${panelId}-tab-${encodeURIComponent(name)}`
             {{ t('settings.env.deleteFinal') }}
             <span v-if="deleteError" class="pe__msg-error selectable" role="alert">{{ deleteError }}</span>
           </p>
-          <div class="pe__msg-actions">
+          <div class="pe__answers">
             <UiButton size="sm" variant="ghost" data-autofocus @click="confirmDelete = false">{{ t('settings.mcp.keep') }}</UiButton>
             <UiButton size="sm" variant="danger" :loading="deleting" @click="deleteFile">{{ t('settings.env.deleteFile') }}</UiButton>
           </div>
         </div>
 
         <div v-if="current.ignored === false" class="pe__msg is-waiting" role="note">
-          <TriangleAlert class="pe__msg-icon" aria-hidden="true" />
           <p class="pe__msg-text">
             <i18n-t keypath="settings.env.notIgnored" scope="global">
               <template #lead><span class="pe__msg-lead">{{ t('settings.env.notIgnoredLead') }}</span></template>
@@ -414,48 +436,12 @@ const tabId = (name: string) => `${panelId}-tab-${encodeURIComponent(name)}`
             {{ ' ' }}
             <span v-if="ignoreError" class="pe__msg-error selectable" role="alert">{{ ignoreError }}</span>
           </p>
-          <div class="pe__msg-actions">
+          <div class="pe__answers">
             <UiButton size="sm" :loading="ignoring" @click="addToGitignore">{{ t('settings.env.addIgnore') }}</UiButton>
           </div>
         </div>
 
-        <div class="pe__bar">
-          <SettingsSegmented
-            :model-value="ws.envEditMode"
-            :options="modes"
-            :label="t('settings.env.editAs')"
-            @update:model-value="ws.setEnvEditMode"
-          />
-          <UiButton
-            v-if="!doc.unreadable && (ws.envEditMode === 'fields' || revealed)"
-            size="sm"
-            variant="ghost"
-            :aria-pressed="revealed"
-            @click="revealed = !revealed"
-          >
-            <EyeOff v-if="revealed" /><Eye v-else />{{ revealed ? t('settings.env.hideValues') : t('settings.env.showValues') }}
-          </UiButton>
-          <span class="pe__state" aria-live="polite">
-            <template v-if="doc.saving">{{ t('settings.env.saving') }}</template>
-            <template v-else-if="dirty">{{ t('settings.env.unsaved') }}</template>
-          </span>
-          <template v-if="dirty || doc.saving">
-            <UiButton size="sm" variant="ghost" :disabled="doc.saving" @click="revert">{{ t('settings.env.revert') }}</UiButton>
-            <UiButton
-              size="sm"
-              :variant="creating || doc.conflict ? 'secondary' : 'primary'"
-              :disabled="!canSave"
-              :loading="doc.saving"
-              :title="saveTitle"
-              @click="save()"
-            >
-              {{ t('common.actions.save') }}
-            </UiButton>
-          </template>
-        </div>
-
         <div v-if="doc.conflict" class="pe__msg is-waiting" role="alert">
-          <TriangleAlert class="pe__msg-icon" aria-hidden="true" />
           <p class="pe__msg-text">
             <i18n-t keypath="settings.env.conflict" scope="global">
               <template #lead><span class="pe__msg-lead">{{ t('settings.env.conflictLead') }}</span></template>
@@ -470,164 +456,149 @@ const tabId = (name: string) => `${panelId}-tab-${encodeURIComponent(name)}`
             <span v-else-if="diffSame" class="pe__diff">{{ t('settings.env.same') }}</span>
             <span v-if="diskError" class="pe__msg-error selectable" role="alert">{{ diskError }}</span>
           </p>
-          <div class="pe__msg-actions">
+          <div class="pe__answers">
             <UiButton size="sm" variant="ghost" :loading="diskBusy" :aria-expanded="!!diskDiff" @click="compareWithDisk">{{ diskDiff ? t('settings.env.hideDiff') : t('settings.env.compare') }}</UiButton>
             <UiButton size="sm" :disabled="doc.saving" @click="reloadFromDisk">{{ t('settings.env.useDisk') }}</UiButton>
             <UiButton size="sm" variant="danger" :loading="doc.saving" @click="save(true)">{{ t('settings.env.overwrite') }}</UiButton>
           </div>
         </div>
         <div v-else-if="doc.error" class="pe__msg is-danger" role="alert">
-          <CircleAlert class="pe__msg-icon" aria-hidden="true" />
           <p class="pe__msg-text selectable">{{ doc.error }}</p>
-          <div class="pe__msg-actions">
+          <div class="pe__answers">
             <UiButton size="sm" variant="ghost" @click="doc.error = null">{{ t('settings.env.dismiss') }}</UiButton>
           </div>
         </div>
 
-
-        <p v-if="doc.loading && !doc.saved && !dirty" class="pe__note" role="status">{{ t('settings.env.reading', { name: current.name }) }}</p>
-        <p v-else-if="doc.unreadable" class="pe__note">
+        <p v-if="doc.loading && !doc.saved && !dirty" class="pe__line" role="status">{{ t('settings.env.reading', { name: current.name }) }}</p>
+        <p v-else-if="doc.unreadable" class="pe__line">
           {{ doc.unreadable === 'binary' ? t('settings.env.binary', { name: current.name }) : t('settings.env.tooLarge', { name: current.name }) }}
         </p>
-        <template v-else>
-          <ProjectEnvFields
-            v-if="ws.envEditMode === 'fields'"
-            :doc-key="`${root}\u0000${current.name}`"
-            :text="doc.text"
-            :revealed="revealed"
-            @update:text="setText"
-            @invalid="invalid = $event"
-          />
-          <div v-else-if="!revealed" class="pe__msg pe__gate" :style="{ '--rows': rawRows }">
-            <EyeOff class="pe__msg-icon" aria-hidden="true" />
-            <i18n-t keypath="settings.env.hidden" tag="p" scope="global" class="pe__msg-text">
-              <template #file><code>{{ current.name }}</code></template>
-            </i18n-t>
-            <div class="pe__msg-actions">
-              <UiButton size="sm" @click="showToEdit"><Eye />{{ t('settings.env.showToEdit') }}</UiButton>
-            </div>
+        <ProjectEnvFields
+          v-else-if="ws.envEditMode === 'fields'"
+          :doc-key="`${root}\u0000${current.name}`"
+          :text="doc.text"
+          :revealed="revealed"
+          @update:text="setText"
+          @invalid="invalid = $event"
+        />
+        <div v-else-if="!revealed" class="pe__msg pe__gate" :style="{ '--rows': rawRows }">
+          <i18n-t keypath="settings.env.hidden" tag="p" scope="global" class="pe__msg-text">
+            <template #file><code>{{ current.name }}</code></template>
+          </i18n-t>
+          <div class="pe__answers">
+            <UiButton size="sm" @click="showToEdit"><Eye aria-hidden="true" />{{ t('settings.env.showToEdit') }}</UiButton>
           </div>
-          <textarea
-            v-else
-            ref="rawEl"
-            v-model="rawText"
-            :rows="rawRows"
-            class="pe__raw"
-            :aria-label="t('settings.env.asText', { name: current.name })"
-            autocomplete="off"
-            autocapitalize="off"
-            spellcheck="false"
-            data-1p-ignore
-            data-lpignore="true"
-            wrap="off"
-            placeholder="NAME=value"
-          />
-        </template>
+        </div>
+        <textarea
+          v-else
+          ref="rawEl"
+          v-model="rawText"
+          :rows="rawRows"
+          class="pe__raw"
+          :aria-label="t('settings.env.asText', { name: current.name })"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          data-1p-ignore
+          data-lpignore="true"
+          wrap="off"
+          placeholder="NAME=value"
+        />
       </div>
     </div>
-  </section>
+    <template #note>{{ t('settings.env.description', { name }) }}</template>
+  </SettingsGroup>
 </template>
 
 <style scoped>
-/* A block of Settings > Projects: its heading matches that page's own ("New chats", "Danger"). */
-.pe { scroll-margin-top: var(--space-5); }
-.pe__head { margin: var(--space-6) 0 var(--space-3); }
-.pe__title { margin: 0; font-size: var(--text-md); font-weight: 600; }
-.pe__desc { margin: var(--space-1) 0 0; max-width: 62ch; font-size: var(--text-sm); color: var(--fg-subtle); text-wrap: pretty; }
-
-/* ---- files: tabs with the file actions at the end ---- */
-.pe__files {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--space-2);
-  border-bottom: 1px solid var(--line-soft);
-}
-.pe__tabs {
-  flex: 1;
-  min-width: 0;
+/* ---- the toolbar: the files at the left, what to do with them at the right ---- */
+.pe__bar {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 6px var(--space-2) 6px var(--space-3);
+}
+.pe__tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
   gap: 2px;
+  max-width: 100%;
+  padding: 2px;
+  background: var(--bg-inset);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
 }
 .pe__tab {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  max-width: 220px;
-  height: 32px;
-  padding: 0 var(--space-3);
+  min-width: 0;
+  height: 24px;
+  padding: 0 10px;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--fg-subtle);
-  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
 }
-.pe__tab:hover { background: var(--bg-hover); color: var(--fg); }
-.pe__tab.is-current { color: var(--fg); box-shadow: inset 0 -2px 0 var(--accent); }
-.pe__tab-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pe__dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
-.pe__files-actions { display: flex; align-items: center; gap: var(--space-1); margin-left: auto; padding-bottom: 3px; }
+.pe__tab:hover { color: var(--fg); }
+.pe__tab.is-current { color: var(--fg); background: var(--bg-raised); border-color: var(--line); }
+.pe__tab-name { overflow-wrap: anywhere; }
+.pe__dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.pe__tools { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.pe__tools :deep(.btn[aria-pressed='true']) { color: var(--fg); background: var(--bg-hover); }
 
-/* ---- new file: an inline field, not a dialog ---- */
-.pe__new { margin-top: var(--space-4); }
-.pe__new-row { display: flex; align-items: center; gap: var(--space-2); }
-.pe__new-row .pe__new-input { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: var(--text-xs); }
-
-.pe__note {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  margin: var(--space-4) 0 0;
-  font-size: var(--text-sm);
-  color: var(--fg-subtle);
+/* ---- a new file ---- */
+.pe__in {
+  width: 200px;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 10px;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--fg);
+  background: var(--bg-inset);
+  border: 0;
+  border-radius: var(--radius-sm);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: box-shadow var(--dur-fast) var(--ease-out);
 }
-.pe__note svg { flex: none; width: 15px; height: 15px; margin-top: 1px; stroke-width: 1.85; color: var(--ripe-error); }
-.pe__note.is-error { color: var(--ripe-error-fg); }
+.pe__in::placeholder { color: var(--fg-faint); }
+.pe__in:focus-visible { outline: none; }
+.pe__in:focus { box-shadow: inset 0 0 0 1px var(--accent-line), 0 0 0 3px var(--accent-soft); }
+.pe__in[aria-invalid='true'] { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ripe-error) 60%, transparent); }
+.pe__err { color: var(--ripe-error-fg); }
 
+/* ---- one-line states, and no files yet ---- */
+.pe__line { margin: 0; padding: var(--space-3) var(--space-4); font-size: var(--text-sm); color: var(--fg-subtle); text-wrap: pretty; }
+.pe__line.is-error { color: var(--ripe-error-fg); }
 .pe__empty {
-  display: grid;
-  justify-items: start;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-3);
-  margin-top: var(--space-5);
+  padding: var(--space-4);
 }
-.pe__empty p { margin: 0; max-width: 58ch; font-size: var(--text-sm); color: var(--fg-subtle); text-wrap: pretty; }
+.pe__empty p { flex: 1 1 36ch; margin: 0; font-size: var(--text-sm); color: var(--fg-subtle); text-wrap: pretty; }
 
-/* ---- the file ---- */
-.pe__panel { display: grid; gap: var(--space-3); margin-top: var(--space-3); }
-.pe__bar { display: flex; align-items: center; gap: var(--space-2); min-height: 26px; }
-.pe__state { margin-left: auto; font-size: var(--text-xs); color: var(--fg-subtle); white-space: nowrap; }
+/* ---- the file: each part a row of the card ---- */
+.pe__panel > * + * { box-shadow: 0 -1px 0 var(--line-soft); }
 
-/*
- * Messages: icon, text, then the answers at the end of the row; on a narrow window the answers
- * wrap under the text. Only the tone changes between them.
- */
+/* Messages: the text, then its answers at the end of the row (under it on a narrow window). Tone is in the words, not a fill. */
 .pe__msg {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--space-2) var(--space-3);
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--bg-panel);
-  --msg-tone: var(--fg-subtle);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
 }
-.pe__msg.is-waiting {
-  --msg-tone: var(--ripe-waiting);
-  border-color: color-mix(in oklch, var(--ripe-waiting) 35%, transparent);
-  background: color-mix(in oklch, var(--ripe-waiting) 6%, transparent);
-}
-.pe__msg.is-danger {
-  --msg-tone: var(--ripe-error);
-  border-color: color-mix(in oklch, var(--ripe-error) 35%, transparent);
-  background: color-mix(in oklch, var(--ripe-error) 7%, transparent);
-}
-.pe__msg-icon { flex: none; width: 15px; height: 15px; margin-top: 5px; stroke-width: 1.85; color: var(--msg-tone); }
 .pe__msg-text {
   flex: 1 1 32ch;
   min-width: 0;
   margin: 0;
-  padding: 3px 0;
   font-size: var(--text-sm);
   line-height: var(--leading-normal);
   color: var(--fg-muted);
@@ -635,46 +606,38 @@ const tabId = (name: string) => `${panelId}-tab-${encodeURIComponent(name)}`
 }
 .pe__msg-text code { font-size: var(--text-xs); color: var(--fg); }
 .pe__msg.is-waiting .pe__msg-lead { font-weight: 560; color: var(--ripe-waiting-fg); }
-.pe__msg.is-danger .pe__msg-text.selectable { color: var(--ripe-error-fg); }
+.pe__msg.is-danger .pe__msg-text { color: var(--ripe-error-fg); }
 .pe__msg-error { display: block; margin-top: var(--space-1); font-size: var(--text-xs); color: var(--ripe-error-fg); }
 /* The conflict's comparison: names only, never values. */
 .pe__diff { display: grid; gap: 2px; margin-top: var(--space-2); font-size: var(--text-xs); color: var(--fg-subtle); }
 .pe__diff-row { display: flex; gap: var(--space-3); min-width: 0; }
 .pe__diff-label { flex: none; width: 9.5em; color: var(--fg-subtle); }
 .pe__diff-row code { min-width: 0; overflow-wrap: anywhere; }
+.pe__answers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin-left: auto; }
 
-.pe__msg-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-left: auto; }
-
-/* Raw while the values are hidden: a calm gate where the text would be. */
+/* Raw while the values are hidden: as tall as the text it stands in for, so showing it doesn't move what is below. */
 .pe__gate {
-  align-items: center;
   align-content: center;
-  /* As tall as the text it stands in for, so showing it doesn't move what is below. */
-  min-height: calc(var(--rows, 8) * 1.6 * var(--text-xs) + var(--space-2) * 2 + 2px);
-  padding-block: var(--space-3);
-  background: var(--bg-inset);
+  min-height: calc(var(--rows, 8) * 1.6 * var(--text-xs) + var(--space-3) * 2);
 }
-.pe__gate .pe__msg-icon { margin-top: 0; }
-.pe__gate .pe__msg-text { padding: 0; }
 
 .pe__raw {
   display: block;
   width: 100%;
   /* Sized by `rows` (the text's lines, 8 to 28), not by the window. */
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-4);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   line-height: 1.6;
   tab-size: 4;
   color: var(--fg);
-  background: var(--bg-inset);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
+  background: transparent;
+  border: 0;
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
   resize: none;
   overflow: auto;
-  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 .pe__raw::placeholder { color: var(--fg-faint); }
 .pe__raw:focus-visible { outline: none; }
-.pe__raw:focus { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
+.pe :deep(.btn svg) { width: 14px; height: 14px; }
 </style>

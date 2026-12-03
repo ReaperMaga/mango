@@ -181,13 +181,13 @@ const shown = (qi: number) => {
 </template>
 
 <style scoped>
+/* Like an approval: a card on the panel step with a blush hairline, the answer as the accent fill. */
 .qa {
-  margin: 6px 0;
-  padding: var(--space-3);
-  border-radius: var(--radius-md);
-  border: 1px solid color-mix(in oklch, var(--ripe-waiting) 55%, transparent);
-  background: color-mix(in oklch, var(--ripe-waiting) 7%, var(--bg-panel));
-  box-shadow: var(--shadow-soft);
+  margin: 4px 0;
+  padding: var(--space-3) var(--space-3) var(--space-3) 14px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ripe-waiting) 45%, transparent);
   font-size: var(--text-sm);
 }
 .qa__head { display: flex; align-items: center; gap: var(--space-2); font-weight: 580; color: var(--fg); }
@@ -218,12 +218,12 @@ const shown = (qi: number) => {
   padding: 7px 10px;
   border: 1px solid var(--line-soft);
   border-radius: var(--radius-sm);
-  background: var(--bg-panel);
+  background: var(--bg-island);
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
 }
 .qa__opt:hover { background: var(--bg-raised); border-color: var(--line-strong); }
-.qa__opt.is-on { border-color: var(--accent-line); background: color-mix(in oklch, var(--accent) 9%, var(--bg-panel)); }
+.qa__opt.is-on { border-color: var(--accent-line); background: color-mix(in oklch, var(--accent) 9%, var(--bg-island)); }
 .qa__opt:has(.qa__input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .qa__input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
 .qa__mark {
@@ -242,7 +242,7 @@ const shown = (qi: number) => {
 .qa__mark.is-box { border-radius: var(--radius-xs); }
 .qa__mark svg { width: 10px; height: 10px; stroke-width: 3; opacity: 0; }
 .qa__opt.is-on .qa__mark { border-color: var(--accent); background: var(--accent); }
-.qa__opt.is-on .qa__mark.is-dot { box-shadow: inset 0 0 0 3px var(--bg-panel); }
+.qa__opt.is-on .qa__mark.is-dot { box-shadow: inset 0 0 0 3px var(--bg-island); }
 .qa__opt.is-on .qa__mark svg { opacity: 1; }
 .qa__copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .qa__label { color: var(--fg); font-weight: 540; line-height: var(--leading-tight); }

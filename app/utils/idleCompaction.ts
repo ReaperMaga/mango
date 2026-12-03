@@ -10,7 +10,7 @@ import { cliOf } from '../types/chat.ts'
  * Pure functions, shared by the line over the composer and the timer (tests/idleCompaction.test.ts).
  */
 
-/** Settings > Behaviour. 'auto' still asks where it could not compact by itself (the computer slept). */
+/** Settings > Chats. 'auto' still asks where it could not compact by itself (the computer slept). */
 export type IdleCompaction = 'ask' | 'auto' | 'off'
 
 /** How large a chat has to be: what Settings offers. Below these a conversation is cheap enough to read again. */

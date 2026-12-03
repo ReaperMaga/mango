@@ -43,7 +43,7 @@ const isStep = (p: Part): p is Step =>
 /** Runs of two or more thinking/tool rows fold into one ChatSteps; everything else renders on its own. */
 const segments = computed<Segment[]>(() => {
   const parts = props.message.parts
-  // Which rows Settings > Behaviour shows. Approvals, questions and errors always show.
+  // Which rows Settings > Chats shows. Approvals, questions and errors always show.
   const mode = ws.toolCalls
   const lastText = parts.map(p => p.type).lastIndexOf('text')
   const shown = parts.map((p, i) => i).filter((i) => {
@@ -290,13 +290,12 @@ ${a.path}`"
 <style scoped>
 .msg { display: flex; flex-direction: column; gap: 2px; }
 .msg--user { align-items: flex-end; }
+/* Your message: a bubble on the panel step, at the right, its corner towards the line it came from. */
 .msg__bubble {
-  max-width: min(88%, 620px);
+  max-width: min(82%, 620px);
   padding: 10px 14px;
-  border-radius: var(--radius-lg);
-  border-bottom-right-radius: var(--radius-xs);
+  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-xs) var(--radius-lg);
   background: var(--bg-panel);
-  border: 1px solid var(--line-soft);
 }
 .msg__files {
   display: flex;
@@ -315,7 +314,6 @@ ${a.path}`"
   height: 44px;
   max-width: 240px;
   padding: 0 var(--space-3) 0 10px;
-  border: 1px solid var(--line-soft);
   border-radius: var(--radius-md);
   background: var(--bg-panel);
 }
@@ -335,7 +333,7 @@ ${a.path}`"
 .msg__file-size { font-size: var(--text-2xs); color: var(--fg-subtle); }
 .msg__from { margin: 0 0 2px; font-size: var(--text-xs); color: var(--fg-faint); }
 .msg__user-text { margin: 0; white-space: pre-wrap; line-height: var(--leading-chat); overflow-wrap: anywhere; }
-.msg__text { margin: 6px 0 2px; }
+.msg__text { margin: 2px 0; }
 .msg__meta {
   display: flex;
   align-items: center;

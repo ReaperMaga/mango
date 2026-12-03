@@ -96,7 +96,7 @@ watch(() => [props.item.headSha, method.value], () => { if (!busy.value) asking.
         <component :is="ICON[status.tone]" class="lm__icon" aria-hidden="true" />
         <span class="lm__words">
           <span class="lm__title">{{ status.title }}</span>
-          <span v-if="status.detail" class="lm__detail">{{ status.detail }}</span>
+          <template v-if="status.detail"><span class="lm__dot" aria-hidden="true"> · </span><span class="lm__detail">{{ status.detail }}</span></template>
         </span>
       </p>
 
@@ -156,24 +156,26 @@ watch(() => [props.item.headSha, method.value], () => { if (!busy.value) asking.
 </template>
 
 <style scoped>
+/* A slim bar at the foot of the island, under a hairline: one line of status, the merge button at the right. */
 .lm {
   flex: none;
   display: grid;
   gap: var(--space-2);
-  padding: var(--space-3);
+  padding: var(--space-2) var(--space-2) var(--space-2) 14px;
   border-top: 1px solid var(--line-soft);
 }
 .lm__bar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
 
-.lm__status { flex: 1 1 160px; min-width: 0; display: flex; align-items: flex-start; gap: var(--space-2); margin: 0; }
-.lm__icon { flex: none; width: 15px; height: 15px; margin-top: 1px; stroke-width: 2; color: var(--fg-subtle); }
-.lm__words { display: grid; min-width: 0; }
-.lm__title { font-size: var(--text-sm); font-weight: 550; line-height: 18px; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lm__detail { font-size: var(--text-xs); line-height: 16px; color: var(--fg-subtle); }
-.lm__status.is-done .lm__icon { color: var(--ripe-done); }
-.lm__status.is-running .lm__icon { color: var(--ripe-running); }
-.lm__status.is-queued .lm__icon { color: var(--ripe-queued); }
-.lm__status.is-error .lm__icon { color: var(--ripe-error); }
+.lm__status { flex: 1 1 140px; min-width: 0; display: flex; align-items: flex-start; gap: var(--space-2); margin: 0; }
+.lm__icon { flex: none; width: 13px; height: 13px; margin-top: 2px; stroke-width: 2.1; color: var(--fg-subtle); }
+.lm__words { display: block; min-width: 0; font-size: var(--text-xs); line-height: 1.5; }
+.lm__dot { color: var(--fg-faint); }
+.lm__title { font-weight: 560; color: var(--fg); }
+.lm__detail { color: var(--fg-subtle); }
+.lm__status.is-done .lm__icon, .lm__status.is-done .lm__title { color: var(--ripe-done-fg); }
+.lm__status.is-running .lm__icon, .lm__status.is-running .lm__title { color: var(--ripe-running-fg); }
+.lm__status.is-queued .lm__icon, .lm__status.is-queued .lm__title { color: var(--ripe-queued-fg); }
+.lm__status.is-error .lm__icon, .lm__status.is-error .lm__title { color: var(--ripe-error-fg); }
 .lm__status.is-checking .lm__icon { animation: lm-turn 1.1s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .lm__status.is-checking .lm__icon { animation: none; } }
 @keyframes lm-turn { to { transform: rotate(360deg); } }
@@ -184,9 +186,9 @@ watch(() => [props.item.headSha, method.value], () => { if (!busy.value) asking.
   display: flex;
   margin-left: auto;
   height: 28px;
-  border: 1px solid var(--line);
   border-radius: var(--radius-sm);
-  background: var(--bg-raised);
+  background: var(--bg-panel);
+  box-shadow: inset 0 0 0 1px var(--line);
   overflow: hidden;
 }
 .lm__go, .lm__method {
@@ -201,16 +203,16 @@ watch(() => [props.item.headSha, method.value], () => { if (!busy.value) asking.
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 .lm__go { padding: 0 var(--space-3) 0 10px; }
-.lm__method { padding: 0 7px; border-left: 1px solid var(--line); }
+.lm__method { padding: 0 7px; box-shadow: inset 1px 0 0 var(--line); }
 .lm__go svg { width: 14px; height: 14px; stroke-width: 1.85; }
 .lm__method svg { width: 14px; height: 14px; stroke-width: 2; }
 .lm__go:hover:not(:disabled), .lm__method:hover, .lm__method.is-open { background: var(--bg-hover); }
 .lm__go:disabled { color: var(--fg-faint); cursor: default; }
 .lm__go:focus-visible, .lm__method:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: 0; }
 
-.lm__split.is-ready { border-color: transparent; background: var(--accent); }
+.lm__split.is-ready { box-shadow: none; background: var(--accent); }
 .lm__split.is-ready .lm__go, .lm__split.is-ready .lm__method { color: var(--accent-fg); }
-.lm__split.is-ready .lm__method { border-left-color: color-mix(in oklch, var(--accent-fg) 22%, transparent); }
+.lm__split.is-ready .lm__method { box-shadow: inset 1px 0 0 color-mix(in oklch, var(--accent-fg) 22%, transparent); }
 .lm__split.is-ready .lm__go:hover, .lm__split.is-ready .lm__method:hover, .lm__split.is-ready .lm__method.is-open { background: var(--accent-strong); }
 
 .lm__note { margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); }
@@ -218,18 +220,14 @@ watch(() => [props.item.headSha, method.value], () => { if (!busy.value) asking.
 .lm__btns { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-1); margin-top: var(--space-2); }
 .lm__btns :deep(svg) { width: 14px; height: 14px; stroke-width: 1.85; }
 
-.lm__ask {
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--bg-raised);
-}
+/* The question before merging: words and two buttons, on the island. */
+.lm__ask { padding: 0; }
 .lm__ask p { margin: 0; font-size: var(--text-xs); line-height: var(--leading-normal); color: var(--fg-muted); overflow-wrap: anywhere; }
 .lm__ask code {
   padding: 0 4px;
   border-radius: var(--radius-xs);
   background: var(--bg-hover);
-  border: 1px solid var(--line-soft);
+  font-family: var(--font-mono);
   font-size: var(--text-2xs);
   color: var(--fg);
 }

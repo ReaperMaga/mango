@@ -57,6 +57,7 @@ export const files: Messages['files'] = {
     renameRefused: 'Безопасно переименовать нельзя: это имя может использоваться в других файлах',
   },
   editor: {
+    path: 'Где находится файл',
     editing: 'Редактирование {file}',
     label: 'Редактор',
     saving: 'Сохранение…',

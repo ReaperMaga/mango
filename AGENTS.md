@@ -116,7 +116,7 @@ src-tauri/src/
                      from its git remotes (`project_forge`, nested groups), running `glab`. The `gh_*` commands dispatch here by forge
   gitlab_items.rs    merge requests (as `kind: 'pr'`), issues, merging, MR create and CI job logs through `glab` (GraphQL + REST)
   gitlab_releases.rs GitLab releases and pipelines (as runs): retry, run again, cancel
-  hosting.rs         Settings > Version control system: `gh` / `glab` sign-in status, sign in (in a PTY, host validated) and sign out
+  hosting.rs         Settings > Version control: `gh` / `glab` sign-in status, sign in (in a PTY, host validated) and sign out
   browser.rs         browser tabs: native child webviews over the main window (`browser_*`), http(s) only
   browser_mcp.rs     the browser tools agents get: an MCP server on 127.0.0.1, one secret URL per chat
   mcp.rs             the user's own MCP servers (`mcp_servers`, `mcp_servers_save`): mcp-servers.json, owner-only, checked on save
@@ -239,7 +239,7 @@ mobile/              the iOS app (Expo SDK 58, React Native, expo-router): its o
   Owner-only Incus actions and sharing refuse machines. `env_machine_look` is captured and changes nothing (keys only, or as `agent`).
 - A machine's Lore server (`lore_machines.rs`, `EnvMachineLore*.vue`, `utils/machineLore.ts`): set up with where it listens and its
   sign-in (`LoreSetup`, saved on the machine), never as the plain `lore-server` recipe (which `install_plan` refuses on a machine); its
-  Settings > Version control system > Lore entry points at the machine with `origin`. Values reach the root script as positional arguments only, after
+  Settings > Version control > Lore entry points at the machine with `origin`. Values reach the root script as positional arguments only, after
   `lore_machines::clean_setup`. A setup never touches a `lore.service` Mango did not write, never switches Docker and service under a
   running server, and a removal keeps the data (the `mango-lore-data` volume, or /var/lib/lore). Docker's proxy accepts on the host
   port before the server is up, so readiness waits for the server's own answer (`answers`). Older builds kept the machine in the Lore

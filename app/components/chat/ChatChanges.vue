@@ -141,9 +141,9 @@ const plural = (n: number) => t('chat.changes.count', n)
 <style scoped>
 .changes {
   margin: var(--space-3) 0 var(--space-1);
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--bg-panel);
+  box-shadow: inset 0 0 0 1px var(--line-soft);
   font-size: var(--text-sm);
   overflow: hidden;
 }

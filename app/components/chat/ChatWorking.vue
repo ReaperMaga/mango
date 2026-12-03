@@ -89,7 +89,7 @@ const elapsed = computed(() => formatDuration(Math.max(0, now.value - startedAt.
 <template>
   <div class="wk" :class="[`wk--${thread.status}`, { 'wk--reconnecting': reconnecting }]" role="status" aria-live="polite">
     <UiRipenessDot :status="thread.status" :size="13" />
-    <span class="wk__label">{{ activity }}<span class="wk__dots" aria-hidden="true"><i /><i /><i /></span></span>
+    <span class="wk__label">{{ activity }}</span>
     <span v-if="reconnecting" class="wk__note">{{ t('chat.working.goesOn') }}</span>
     <span class="wk__time tabular">{{ elapsed }}</span>
     <i18n-t v-if="thread.status !== 'waiting'" keypath="chat.working.toStop" tag="span" scope="global" class="wk__hint"><template #key><kbd>Esc</kbd></template></i18n-t>
@@ -105,7 +105,26 @@ const elapsed = computed(() => formatDuration(Math.max(0, now.value - startedAt.
   font-size: var(--text-sm);
   color: var(--fg-muted);
 }
-.wk__label { font-weight: 520; color: var(--fg); }
+.wk__label { display: inline-block; font-weight: 500; color: var(--fg); }
+/*
+ * At work, the words shimmer: a lighter band passes along them (a moving mask, the colour stays the text's).
+ * Waiting on you stands still, in blush. Reduced motion (Settings > Appearance or the system's) stills it too.
+ */
+.wk:not(.wk--waiting) .wk__label {
+  -webkit-mask-image: linear-gradient(90deg, black 0%, black 38%, color-mix(in srgb, black 40%, transparent) 50%, black 62%, black 100%);
+  mask-image: linear-gradient(90deg, black 0%, black 38%, color-mix(in srgb, black 40%, transparent) 50%, black 62%, black 100%);
+  -webkit-mask-size: 250% 100%;
+  mask-size: 250% 100%;
+  animation: wk-shimmer 2.2s linear infinite;
+}
+@keyframes wk-shimmer {
+  from { -webkit-mask-position: 100% 0; mask-position: 100% 0; }
+  to { -webkit-mask-position: 0% 0; mask-position: 0% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wk:not(.wk--waiting) .wk__label { animation: none; -webkit-mask-image: none; mask-image: none; }
+}
+:root[data-motion='reduced'] .wk:not(.wk--waiting) .wk__label { animation: none; -webkit-mask-image: none; mask-image: none; }
 .wk--waiting .wk__label { color: var(--ripe-waiting-fg); }
 /* A dropped connection is not the agent's doing: said quietly, the run goes on. */
 .wk--reconnecting .wk__label { color: var(--fg-muted); }
@@ -118,22 +137,4 @@ const elapsed = computed(() => formatDuration(Math.max(0, now.value - startedAt.
 }
 .wk__time { color: var(--fg-subtle); }
 .wk__hint { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-xs); color: var(--fg-faint); }
-
-/* Three dots that take turns: unmistakably "in progress" without shouting. */
-.wk__dots { display: inline-flex; gap: 3px; margin-left: 5px; vertical-align: 1px; }
-.wk__dots i {
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.25;
-  animation: wk-dot 1.2s var(--ease-in-out) infinite;
-}
-.wk__dots i:nth-child(2) { animation-delay: 0.15s; }
-.wk__dots i:nth-child(3) { animation-delay: 0.3s; }
-.wk--waiting .wk__dots { display: none; }
-@keyframes wk-dot {
-  0%, 60%, 100% { opacity: 0.25; transform: translateY(0); }
-  30% { opacity: 1; transform: translateY(-2px); }
-}
 </style>

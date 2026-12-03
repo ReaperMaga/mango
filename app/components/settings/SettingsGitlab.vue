@@ -4,11 +4,12 @@ import { call } from '~/composables/useBackend'
 import { hostingCli, hostingState, loadGitlabHosts, refreshHosting } from '~/composables/hostingStatus'
 import { GITLAB_COM, gitlabHostProblem, normalizeHost } from '~/utils/gitHosts'
 import SettingsHostingRow from './SettingsHostingRow.vue'
+import SettingsItem from './SettingsItem.vue'
 
 /**
- * Settings > Version control system > GitLab: the GitLab CLI, which Mango reads merge requests, issues,
- * pipelines and releases through, and the self-managed GitLab servers whose projects it treats as GitLab
- * ones. The page asks both CLIs (`refreshHosting`).
+ * Settings > Version control > GitLab: the GitLab CLI, which Mango reads merge requests, issues, pipelines and
+ * releases through, its sign-ins, and the self-managed GitLab servers whose projects it treats as GitLab ones,
+ * all in one card. The page asks both CLIs (`refreshHosting`).
  */
 const { t } = useI18n()
 
@@ -16,10 +17,8 @@ const draft = ref('')
 const draftError = ref<string | null>(null)
 const saving = ref(false)
 const removing = ref<string | null>(null)
-const fieldId = useId()
 const hintId = useId()
 const input = ref<HTMLInputElement | null>(null)
-const serversId = useId()
 
 /** Servers glab holds a sign-in for: they would come straight back, so they can't be removed here. */
 const glabHosts = computed(() => new Set(hostingCli('glab')?.accounts.map(a => a.host) ?? []))
@@ -63,150 +62,94 @@ onMounted(() => { if (!hostingState.hosts) void loadGitlabHosts() })
 </script>
 
 <template>
-  <div>
-    <ul class="clis" :aria-label="t('settings.vcs.gitlabTools')">
-      <SettingsHostingRow
-        tool="glab"
-        name="GitLab CLI"
-        :icon="Gitlab"
-        :default-host="GITLAB_COM"
-        :other-hint="t('agents.hosting.glabOther')"
-        other-placeholder="gitlab.example.com"
-        :cli="hostingCli('glab')"
-        :loading="hostingState.loading"
-        :error="hostingState.error"
-        :refresh="refreshHosting"
-      />
-    </ul>
+  <SettingsHostingRow
+    tool="glab"
+    name="GitLab CLI"
+    title="GitLab"
+    :aside="t('settings.vcs.gitlab')"
+    :icon="Gitlab"
+    :default-host="GITLAB_COM"
+    :other-hint="t('agents.hosting.glabOther')"
+    other-placeholder="gitlab.example.com"
+    :cli="hostingCli('glab')"
+    :loading="hostingState.loading"
+    :error="hostingState.error"
+    :refresh="refreshHosting"
+  >
+    <!-- self-managed servers -->
+    <SettingsItem
+      v-for="h in hostingState.hosts ?? []"
+      :key="h"
+      :name="h"
+      :meta="[glabHosts.has(h) ? t('agents.hosting.known') : t('agents.hosting.selfManaged')]"
+    >
+      <template #icon><Gitlab /></template>
+      <UiIconButton
+        v-if="!glabHosts.has(h)"
+        size="sm"
+        :label="t('agents.hosting.remove', { host: h })"
+        :disabled="removing === h"
+        @click="remove(h)"
+      ><X /></UiIconButton>
+    </SettingsItem>
 
-    <section class="servers" :aria-labelledby="serversId">
-      <h4 :id="serversId" class="servers__title">{{ t('agents.hosting.servers') }}</h4>
-      <p class="servers__note">
-        <i18n-t keypath="agents.hosting.serversNote" scope="global">
-          <template #something><i>{{ t('agents.hosting.something') }}</i></template>
-        </i18n-t>
-      </p>
+    <p v-if="hostingState.hostsError" class="err selectable" role="alert">{{ hostingState.hostsError }}</p>
 
-      <ul v-if="hostingState.hosts?.length" class="servers__list" :aria-label="t('agents.hosting.serversLabel')">
-        <li v-for="h in hostingState.hosts" :key="h" class="server">
-          <Gitlab class="server__mark" aria-hidden="true" />
-          <span class="server__host selectable">{{ h }}</span>
-          <span v-if="glabHosts.has(h)" class="server__meta">{{ t('agents.hosting.known') }}</span>
-          <UiIconButton
-            v-else
-            size="sm"
-            :label="t('agents.hosting.remove', { host: h })"
-            :disabled="removing === h"
-            @click="remove(h)"
-          ><X /></UiIconButton>
-        </li>
-      </ul>
-      <p v-else-if="hostingState.hosts" class="servers__empty">{{ t('agents.hosting.empty') }}</p>
+    <form class="add" @submit.prevent="add">
+      <div class="add__line">
+        <input
+          ref="input"
+          v-model="draft"
+          class="add__input"
+          :class="{ 'has-error': !!draftError }"
+          type="text"
+          spellcheck="false"
+          autocomplete="off"
+          placeholder="git.example.com"
+          :aria-label="t('agents.hosting.add')"
+          :aria-describedby="hintId"
+          :aria-invalid="!!draftError || undefined"
+          @input="draftError = null"
+        >
+        <UiButton class="add__go" size="sm" variant="ghost" type="submit" :loading="saving">{{ t('agents.hosting.add') }}</UiButton>
+      </div>
+      <p v-if="draftError" :id="hintId" class="add__hint add__hint--error" role="alert">{{ draftError }}</p>
+      <p v-else :id="hintId" class="add__hint">{{ t('agents.hosting.addHint') }}</p>
+    </form>
 
-      <p v-if="hostingState.hostsError" class="servers__error selectable" role="alert">{{ hostingState.hostsError }}</p>
-
-      <form class="add" @submit.prevent="add">
-        <label class="add__label" :for="fieldId">{{ t('agents.hosting.add') }}</label>
-        <div class="add__line">
-          <input
-            :id="fieldId"
-            ref="input"
-            v-model="draft"
-            class="add__input"
-            :class="{ 'has-error': !!draftError }"
-            type="text"
-            spellcheck="false"
-            autocomplete="off"
-            placeholder="git.example.com"
-            :aria-describedby="hintId"
-            :aria-invalid="!!draftError || undefined"
-            @input="draftError = null"
-          >
-          <UiButton size="sm" type="submit" :loading="saving">{{ t('common.actions.add') }}</UiButton>
-        </div>
-        <p v-if="draftError" :id="hintId" class="add__hint add__hint--error" role="alert">{{ draftError }}</p>
-        <p v-else :id="hintId" class="add__hint">{{ t('agents.hosting.addHint') }}</p>
-      </form>
-    </section>
-  </div>
+    <template #note>
+      <i18n-t keypath="agents.hosting.serversNote" scope="global">
+        <template #something><i>{{ t('agents.hosting.something') }}</i></template>
+      </i18n-t>
+    </template>
+  </SettingsHostingRow>
 </template>
 
 <style scoped>
-.clis {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
+.err { margin: 0; padding: var(--space-2) var(--space-4); font-size: var(--text-xs); color: var(--ripe-error-fg); text-wrap: pretty; }
 
-.servers { margin-top: var(--space-6); }
-.servers__title {
-  margin: 0;
-  font-size: var(--text-md);
-  font-weight: 600;
-  letter-spacing: -0.005em;
-  color: var(--fg);
-}
-.servers__note {
-  margin: var(--space-1) 0 var(--space-3);
-  max-width: 62ch;
-  font-size: var(--text-xs);
-  color: var(--fg-subtle);
-  text-wrap: pretty;
-}
-.servers__list {
-  margin: 0 0 var(--space-3);
-  padding: 0;
-  list-style: none;
-  border-top: 1px solid var(--line-soft);
-}
-.server {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 34px;
-  border-bottom: 1px solid var(--line-soft);
-  font-size: var(--text-sm);
-}
-.server__mark { flex: none; width: 14px; height: 14px; stroke-width: 1.75; color: var(--fg-subtle); }
-.server__host {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--fg);
-}
-.server__meta { flex: none; font-size: var(--text-xs); color: var(--fg-subtle); }
-.servers__empty {
-  margin: 0 0 var(--space-3);
-  font-size: var(--text-xs);
-  color: var(--fg-faint);
-}
-.servers__error {
-  margin: 0 0 var(--space-3);
-  font-size: var(--text-xs);
-  color: var(--ripe-error-fg);
-  text-wrap: pretty;
-}
-
-.add { display: grid; gap: 6px; max-width: 420px; }
-.add__label { font-size: var(--text-xs); font-weight: 560; color: var(--fg-muted); }
-.add__line { display: flex; align-items: center; gap: var(--space-2); }
+.add { display: grid; gap: 6px; padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4); }
+.add__line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .add__input {
-  flex: 1;
-  min-width: 0;
-  height: 32px;
-  padding: 0 var(--space-3);
+  flex: 0 1 280px;
+  min-width: 160px;
+  height: 30px;
+  padding: 0 10px;
+  color: var(--fg);
   background: var(--bg-inset);
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+  box-shadow: inset 0 0 0 1px var(--line-soft);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  transition: box-shadow var(--dur-fast) var(--ease-out);
 }
 .add__input::placeholder { color: var(--fg-faint); }
+.add__input:hover:not(:focus) { box-shadow: inset 0 0 0 1px var(--line); }
 .add__input:focus-visible { outline: none; }
-.add__input:focus { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
-.add__input.has-error { border-color: color-mix(in oklch, var(--ripe-error) 60%, transparent); }
-.add__hint { margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); line-height: var(--leading-tight); }
+.add__input:focus { box-shadow: inset 0 0 0 1px var(--accent-line), 0 0 0 3px var(--accent-soft); }
+.add__input.has-error { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ripe-error) 60%, transparent); }
+.add__go { margin-left: auto; }
+.add__hint { margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); line-height: var(--leading-tight); text-wrap: pretty; }
 .add__hint--error { color: var(--ripe-error-fg); }
 </style>

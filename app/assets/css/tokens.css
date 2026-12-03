@@ -51,6 +51,13 @@
   --sidebar-w: 264px;
   --tabbar-h: 38px;
 
+  /* Islands (Settings > Appearance > Layout). Each part of the window (chats, the chat panes, the tool
+     window, the bottom panel) is an island on the window's ground, set apart by space instead of lines.
+     The colours are in the theme blocks: --bg-ground under everything, --bg-island for the islands. */
+  --island-gap: 6px;                                   /* between islands, and around them */
+  --island-pad: var(--island-gap);                     /* the window's margin around the islands */
+  --island-radius: calc(10px * var(--radius-scale));
+
   /* Motion */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
@@ -91,6 +98,12 @@
   --bg-hover: oklch(0.27 calc(0.012 * var(--ground-tint)) var(--hue-ground) / 0.55);
   --bg-active: oklch(0.30 calc(0.014 * var(--ground-tint)) var(--hue-ground) / 0.7);
   --bg-inset: oklch(0.145 calc(0.009 * var(--ground-tint)) var(--hue-ground));        /* terminal, code */
+  /* Islands: the ground sits a step below the app ground, so islands read as raised without a shadow.
+     Derived from --bg-app, so every scheme (and a plugin's) gets one. */
+  --bg-ground: color-mix(in oklab, var(--bg-app) 80%, black);
+  --bg-island: var(--bg-canvas);
+  --island-seam: var(--bg-ground);                     /* what shows between islands */
+  --island-edge: none;                                 /* an island's own outline (light needs one) */
 
   --line: oklch(0.30 calc(0.012 * var(--ground-tint)) var(--hue-ground));
   --line-soft: oklch(0.26 calc(0.011 * var(--ground-tint)) var(--hue-ground));
@@ -173,6 +186,11 @@
   --bg-hover: oklch(0.90 calc(0.010 * var(--ground-tint)) var(--hue-ink) / 0.55);
   --bg-active: oklch(0.88 calc(0.014 * var(--ground-tint)) var(--hue-ink) / 0.75);
   --bg-inset: oklch(0.975 calc(0.005 * var(--ground-tint)) var(--hue-ink));
+  --bg-ground: color-mix(in oklab, var(--bg-app) 96%, black);
+  --bg-island: var(--bg-canvas);
+  --island-seam: var(--bg-ground);
+  /* A near-white island on a light grey ground needs an edge. */
+  --island-edge: 0 0 0 1px var(--line-soft);
 
   --line: oklch(0.88 calc(0.008 * var(--ground-tint)) var(--hue-ink));
   --line-soft: oklch(0.92 calc(0.006 * var(--ground-tint)) var(--hue-ink));
@@ -645,3 +663,19 @@
 :root[data-font-mono='source-code-pro'] { --font-mono: 'Source Code Pro Variable', 'JetBrains Mono Variable', ui-monospace, monospace; }
 :root[data-font-mono='geist-mono'] { --font-mono: 'Geist Mono Variable', 'JetBrains Mono Variable', ui-monospace, monospace; }
 :root[data-font-mono='system'] { --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, Menlo, monospace; }
+
+/* ---------- Layout (Settings > Appearance) ----------
+   `data-island-gap` sets the space between islands; `data-layout='classic'` puts the parts edge to edge
+   again: no margin, no corners, a hairline seam (the 1px gap shows --island-seam), the old grounds. */
+:root[data-island-gap='tight'] { --island-gap: 4px; }
+:root[data-island-gap='roomy'] { --island-gap: 10px; }
+:root[data-layout='classic'] {
+  --island-gap: 1px;
+  --island-pad: 0px;
+  --island-radius: 0px;
+  --bg-ground: var(--bg-app);
+  --island-seam: var(--line-soft);
+  --island-edge: none;
+}
+/* The terminal is drawn in its island's colour (xterm reads --term-bg; TerminalView re-reads it on a layout change). */
+:root:not([data-layout='classic']) { --term-bg: var(--bg-island); }

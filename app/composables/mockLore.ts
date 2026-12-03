@@ -66,7 +66,7 @@ export async function mockLoreCheck(input: string): Promise<LoreServerCheck> {
   const host = url.slice(url.indexOf('://') + 3).replace(/:\d+$/, '')
   const port = /:(\d+)$/.exec(url)?.[1] ?? '41337'
   const base = { url, auth: 'unknown' as const, user: null, repositories: null, dataChecked: false }
-  if (!cli.installed) return { ...base, reach: 'noCli', message: 'The Lore CLI (lore) is not installed on this computer. Install it in Settings > Version control system > Lore.' }
+  if (!cli.installed) return { ...base, reach: 'noCli', message: 'The Lore CLI (lore) is not installed on this computer. Install it in Settings > Version control > Lore.' }
   if (host.endsWith('.lan')) {
     return { ...base, reach: 'timeout', message: `${host} doesn't answer on port ${port}. The computer may be off or unreachable from here, or a firewall blocks the port: Lore needs TCP and UDP port ${port} open.` }
   }
@@ -137,9 +137,9 @@ export async function mockLoreCreate(server: string | null, repository: string) 
   const url = normalizeLoreServer(server)
   const check = await mockLoreCheck(server)
   if (check.reach !== 'ok' && check.reach !== 'udp') {
-    throw new Error(`Could not create the Lore repository ${repository}: ${url} did not answer. Check that the server is running and that its port is open (Lore uses TCP and UDP on the same port). Settings > Version control system > Lore can check it.`)
+    throw new Error(`Could not create the Lore repository ${repository}: ${url} did not answer. Check that the server is running and that its port is open (Lore uses TCP and UDP on the same port). Settings > Version control > Lore can check it.`)
   }
-  if (check.auth === 'signedOut') throw new Error(`Could not create the Lore repository ${repository}: you're not signed in to ${url}. Sign in in Settings > Version control system > Lore, then try again.`)
+  if (check.auth === 'signedOut') throw new Error(`Could not create the Lore repository ${repository}: you're not signed in to ${url}. Sign in in Settings > Version control > Lore, then try again.`)
   if (url && (repos[url] ?? []).includes(repository)) {
     throw new Error(`Could not create the Lore repository ${repository}: ${url} already has a repository with that name. Clone it instead, or pick another name.`)
   }

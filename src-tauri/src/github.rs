@@ -18,9 +18,9 @@ pub(crate) const TIMEOUT: Duration = Duration::from_secs(45);
 /// A pull request with a long description and many images is still far below this.
 pub(crate) const STDOUT_CAP: usize = 8 * 1024 * 1024;
 
-pub(crate) const MISSING: &str = "The GitHub CLI (gh) is not installed. Install it from Settings > Version control system > GitHub \
+pub(crate) const MISSING: &str = "The GitHub CLI (gh) is not installed. Install it from Settings > Version control > GitHub \
      (or https://cli.github.com), then sign in there.";
-const SIGNED_OUT: &str = "The GitHub CLI is not signed in. Sign in from Settings > Version control system > GitHub, then try again.";
+const SIGNED_OUT: &str = "The GitHub CLI is not signed in. Sign in from Settings > Version control > GitHub, then try again.";
 const BAD_REFERENCE: &str =
     "Paste a pull request or issue link (https://github.com/owner/repo/pull/12) or its number (#12).";
 

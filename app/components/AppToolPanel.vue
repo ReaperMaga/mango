@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { useWorkspace } from '~/stores/workspace'
+import { useWorkspace, isForgeTool } from '~/stores/workspace'
 import { useForge } from '~/stores/forge'
+import { forgeName } from '~/utils/forge'
 import { holdOverlay } from '~/composables/useOverlay'
 import { pluginToolWindow } from '~/plugin-host/registry'
 import { isPluginRef } from '~/plugin-host/ids'
@@ -8,8 +9,8 @@ import PluginToolWindow from '~/plugin-host/ui/PluginToolWindow.vue'
 
 /**
  * The open tool window on the right of the chats: where the project runs, its files,
- * source control, the chat's pull requests and issues, the project's releases or its workflow runs. Owns the width; the panel
- * inside owns its own header.
+ * source control, or the forge window (the chat's pull requests and issues, the project's releases and its
+ * workflow runs, a tab each: AppForgePanel). Owns the width; the panel inside owns its own header.
  */
 
 const { t } = useI18n()
@@ -20,6 +21,8 @@ const pluginWin = computed(() => pluginToolWindow(ws.toolPanel))
 /** The Pull requests window is Merge requests for a project on GitLab. */
 const forge = useForge()
 const label = computed(() => pluginWin.value?.title
+  // The forge window is named after its forge, like its header.
+  ?? (isForgeTool(ws.toolPanel) && forge.connected(ws.activeProjectPath) ? forgeName(forge.providerOf(ws.activeProjectPath)) : null)
   ?? (ws.toolPanel === 'links' && forge.providerOf(ws.activeProjectPath) === 'gitlab' ? t('shell.tools.mergeRequests') : null)
   ?? (ws.toolPanel === 'actions' && forge.providerOf(ws.activeProjectPath) === 'gitlab' ? t('shell.tools.pipelines') : null)
   ?? labels.value[ws.toolPanel ?? 'files'] ?? t('shell.tools.fallback'))
@@ -46,14 +49,12 @@ function endResize() {
 </script>
 
 <template>
-  <aside ref="root" class="tp" :style="{ width: `${ws.toolWidth}px`, '--tool-w': `${ws.toolWidth}px`, '--left-w': `${ws.sidebarOpen ? ws.sidebarWidth : 0}px` }" :aria-label="label">
+  <aside ref="root" class="tp island" :style="{ width: `${ws.toolWidth}px`, '--tool-w': `${ws.toolWidth}px`, '--left-w': `${ws.sidebarOpen ? ws.sidebarWidth : 0}px` }" :aria-label="label">
     <!-- Switching tools: the old one goes at once, the new one settles in. Not on open: the window itself slides then. -->
     <Transition name="tp-swap">
       <AppToolEnv v-if="ws.toolPanel === 'env'" />
       <FilesPanel v-else-if="ws.toolPanel === 'files'" />
-      <LinksPanel v-else-if="ws.toolPanel === 'links'" />
-      <ReleasesPanel v-else-if="ws.toolPanel === 'releases'" />
-      <ActionsPanel v-else-if="ws.toolPanel === 'actions'" />
+      <AppForgePanel v-else-if="isForgeTool(ws.toolPanel)" />
       <PluginToolWindow v-else-if="isPluginRef(ws.toolPanel)" :key="ws.toolPanel" :win="pluginWin" />
       <GitPanel v-else />
     </Transition>
@@ -80,14 +81,15 @@ function endResize() {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: var(--bg-app);
+  /* An island (base.css) without clipping: the resize handle reaches past its left edge, into the gap. */
+  overflow: visible;
 }
 .tp-swap-enter-active { transition: opacity var(--dur-med) var(--ease-out), transform var(--dur-med) var(--ease-out); }
 .tp-swap-enter-from { opacity: 0; transform: translateY(4px); }
 .tp__resize {
   position: absolute;
   top: 0;
-  left: -3px;
+  left: calc(-3px - var(--island-gap) / 2);
   bottom: 0;
   width: 6px;
   cursor: col-resize;

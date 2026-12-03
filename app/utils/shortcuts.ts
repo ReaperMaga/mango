@@ -52,6 +52,8 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   { id: 'actions', get label() { return t('shell.shortcuts.labels.actions') }, group: 'Layout', scope: 'workspace', key: 'Mod+Shift+A' },
   { id: 'git-log', get label() { return t('shell.shortcuts.labels.git-log') }, group: 'Layout', scope: 'workspace', key: 'Mod+Alt+9' },
   { id: 'env', get label() { return t('shell.shortcuts.labels.env') }, group: 'Layout', scope: 'workspace', key: 'Mod+Shift+H' },
+  // As JetBrains' "Hide all tool windows": the chat alone, the chats as a rail of dots.
+  { id: 'focus-mode', get label() { return t('shell.shortcuts.labels.focus-mode') }, group: 'Layout', scope: 'workspace', key: 'Mod+Shift+F12' },
 
   { id: 'find-chat', get label() { return t('shell.shortcuts.labels.find-chat') }, group: 'Tabs', scope: 'workspace', key: 'Mod+F' },
   { id: 'close-tab', get label() { return t('shell.shortcuts.labels.close-tab') }, group: 'Tabs', scope: 'workspace', key: 'Mod+W' },

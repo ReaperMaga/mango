@@ -111,6 +111,9 @@ export const project: Messages['project'] = {
     hintEnvCredentials: 'Der Host verlangt Zugangsdaten. Melde dich in {place} bei der GitHub CLI an und versuche es erneut.',
     hintNotFound: 'Prüfe Besitzer und Namen des Repositorys und ob du Zugriff darauf hast.',
     hintNetwork: 'Prüfe deine Netzwerkverbindung und den Hostnamen.',
+    into: 'Nach',
+    intoPlace: 'in {place}',
+    ownSignIn: 'Nutzt deine eigene Git-Anmeldung',
   },
   openEnv: {
     title: 'Ordner öffnen',

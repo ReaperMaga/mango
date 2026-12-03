@@ -17,6 +17,7 @@ export const shell: Messages['shell'] = {
     toSide: 'Daneben öffnen',
     moveUp: 'Nach oben',
     moveDown: 'Nach unten',
+    statusGroup: 'Status',
     archive: 'Chat archivieren',
     archiveTitle: 'Chat archivieren?',
     archiveBody: '„{title}“ wandert ins Archiv. Du kannst ihn jederzeit zurückholen.',
@@ -51,6 +52,7 @@ export const shell: Messages['shell'] = {
     releases: 'Releases',
     actions: 'Actions',
     pipelines: 'Pipelines',
+    forge: 'Code-Hosting',
     gitLog: 'Git-Log',
     terminal: 'Terminal',
     fallback: 'Werkzeugfenster',
@@ -90,7 +92,7 @@ export const shell: Messages['shell'] = {
     nameBilling: '{name}, {plan}.',
     accounts: 'Konten und Nutzung',
     newChatsWith: 'Neue Chats starten mit',
-    subscription: 'Abo',
+    subscription: 'Tarif und Nutzung',
     addAgent: 'Agent hinzufügen …',
     signIn: 'Bei {name} anmelden …',
     signOut: 'Von {name} abmelden …',
@@ -136,6 +138,10 @@ export const shell: Messages['shell'] = {
     startFirst: 'Ersten Chat beginnen',
     showSettled: 'Erledigte Chats anzeigen',
     showArchived: 'Archivierte Chats anzeigen',
+    today: 'Heute',
+    filter: 'Chats filtern',
+    clearFilter: 'Filter leeren',
+    noMatch: 'Keine passenden Chats',
   },
   remove: {
     menu: '{term} entfernen …',
@@ -155,6 +161,9 @@ export const shell: Messages['shell'] = {
     goToItem: 'Projekte kommen nach …',
     openOn: '{name} auf {site} öffnen',
     elsewhere: 'In einem anderen Fenster',
+    openHere: 'In diesem Fenster geöffnet',
+    recent: 'Zuletzt verwendet',
+    findProject: 'Projekt suchen',
     openFailed: 'Projekt konnte nicht geöffnet werden',
     closeProject: '{name} schließen',
     forget: '{name} aus „Zuletzt“ entfernen',
@@ -186,12 +195,17 @@ export const shell: Messages['shell'] = {
     title: 'Projekt öffnen',
     body: 'Wo möchtest du {name} öffnen? In diesem Fenster steht es neben den Projekten, die hier schon offen sind.',
     remember: 'Auswahl merken',
-    hint: 'Später änderbar unter Einstellungen > Präferenzen.',
+    hint: 'Später änderbar unter Einstellungen > Allgemein.',
     thisWindow: 'Dieses Fenster',
   },
   workspace: {
     toPanel: 'In den unteren Bereich verschieben',
     toTerminal: 'In den Terminalbereich verschieben',
+  },
+  focusRail: {
+    label: 'Laufende Chats',
+    leave: 'Fokusmodus verlassen und Seitenleiste zeigen',
+    chat: '{title} · {status}',
   },
   update: {
     restart: 'Aktualisieren und neu starten',
@@ -365,6 +379,22 @@ export const shell: Messages['shell'] = {
     lightTheme: 'Zum hellen Design wechseln',
     darkTheme: 'Zum dunklen Design wechseln',
     demo: 'Demo-Chats laden',
+    focusMode: 'Fokusmodus',
+    leaveFocus: 'Fokusmodus verlassen',
+    scopeLabel: 'Anzeigen',
+    scopes: {
+      all: 'Alles',
+      chats: 'Chats',
+      commands: 'Befehle',
+      projects: 'Projekte',
+    },
+    keys: {
+      move: 'bewegen',
+      open: 'öffnen',
+      scope: 'nächste Art',
+    },
+    count: '{n} Treffer | {n} Treffer',
+    nothingHere: 'Hier ist noch nichts',
     groups: {
       actions: 'Aktionen',
       plugins: 'Plugins',
@@ -375,6 +405,8 @@ export const shell: Messages['shell'] = {
   menu: {
     label: 'Menü',
     notNow: 'jetzt nicht',
+    search: 'Suchen',
+    noMatches: 'Keine Treffer',
   },
   image: {
     gone: 'Dieses Bild ist nicht mehr auf der Festplatte.',
@@ -387,11 +419,10 @@ export const shell: Messages['shell'] = {
   shortcuts: {
     title: 'Tastenkürzel',
     description: 'Alle Tasten, auf die Mango reagiert. Wähle eine aus und drücke die neue Kombination. Backspace löscht sie, Esc bricht ab.',
-    resetAll: 'Alle auf Standard zurücksetzen',
+    resetAll: 'Alle zurücksetzen',
     hold: 'Halte {mod} gedrückt und drücke die Taste.',
     press: 'Drücke die neue Taste. Sie muss {mod} enthalten.',
     reset: '{label} auf {key} zurücksetzen',
-    resetTo: 'Auf {key} zurücksetzen',
     pressKeys: 'Tasten drücken …',
     notSet: 'Nicht belegt',
     alwaysOn: 'Immer aktiv',
@@ -434,6 +465,7 @@ export const shell: Messages['shell'] = {
       'new-browser': 'Neuer Browser-Tab',
       'save-file': 'Datei speichern',
       'markdown-preview': 'Markdown-Vorschau neben dem Editor',
+      'focus-mode': 'Fokusmodus',
     },
   },
   notify: {
@@ -520,5 +552,9 @@ export const shell: Messages['shell'] = {
   },
   builtIns: {
     gitLog: 'Das Git-Log gehört jetzt zu Mango, deshalb läuft dieses Plugin nicht mehr. Du kannst es entfernen.',
+  },
+  confirm: {
+    dontAsk: 'Nicht mehr fragen',
+    messages: '{n} Nachricht | {n} Nachrichten',
   },
 }

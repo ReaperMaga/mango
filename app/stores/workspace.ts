@@ -41,6 +41,12 @@ export const CORNERS = ['sharp', 'default', 'round'] as const
 export type Corners = typeof CORNERS[number]
 export const MOTIONS = ['system', 'full', 'reduced'] as const
 export type Motion = typeof MOTIONS[number]
+/** How the window's parts sit (Settings > Appearance > Layout): floating islands, or edge to edge. */
+export const LAYOUTS = ['islands', 'classic'] as const
+export type Layout = typeof LAYOUTS[number]
+/** The space between islands. */
+export const ISLAND_GAPS = ['tight', 'regular', 'roomy'] as const
+export type IslandGap = typeof ISLAND_GAPS[number]
 
 export interface TerminalTab {
   id: string
@@ -99,6 +105,10 @@ export interface TerminalPlacement {
  * the project's files, source control, and the chat's pull requests and issues.
  */
 export type ToolView = 'env' | 'files' | 'changes' | 'links' | 'releases' | 'actions' | PluginRef
+/** The tool windows that share one window, a tab each (Pull requests, Releases, Actions): the project's forge. */
+export type ForgeTool = 'links' | 'releases' | 'actions'
+export const FORGE_TOOLS: readonly ForgeTool[] = ['links', 'releases', 'actions']
+export const isForgeTool = (v: unknown): v is ForgeTool => v === 'links' || v === 'releases' || v === 'actions'
 /** Enter sends (Shift+Enter breaks the line), or Ctrl/Cmd+Enter sends (Enter breaks the line). */
 /** Interface and code fonts (see tokens.css). */
 export const UI_FONTS = ['inter', 'geist', 'dm-sans', 'manrope', 'system'] as const
@@ -153,11 +163,14 @@ const projectPrefsOf = (): Record<string, ProjectPrefs> => loadPrefs().projectPr
 /** A yes/no question before something is archived or deleted. */
 export interface ConfirmAsk { title: string; body: string; label: string; danger?: boolean; run: () => void
   /** Only something to read: one button, no Cancel. */
-  info?: boolean }
+  info?: boolean
+  /** The chat the question is about (its id): the dialog shows it above the question. */
+  subject?: string
+  /** Set by `confirmThen`: the preference that asks, which "Don't ask again" turns off. */
+  kind?: 'archive' | 'delete' }
 /** "Open project: this window or a new one?" waiting for its answer (null: cancelled). */
 export interface OpenWhereAsk { name: string; answer: (choice: 'this' | 'new' | null) => void }
-export type AgentsTab = 'agents' | 'subscription' | 'usage'
-/** The parts of Settings > Version control system. */
+/** The parts of Settings > Version control. */
 export type VcsPart = 'github' | 'gitlab' | 'lore'
 /** Built-in sections, plus `plugin:<pluginId>.<pageId>` for a settings page a plugin registered (Settings > Plugins when it is gone). */
 export type SettingsSection = 'agents' | 'environments' | 'vcs' | 'terminal' | 'mcp' | 'voice' | 'appearance' | 'general' | 'editor' | 'projects' | 'behavior' | 'notifications' | 'shortcuts' | 'maintenance' | 'archive' | 'changelog' | 'plugins' | `plugin:${string}`
@@ -276,10 +289,10 @@ let tabSeq = 0
  * storage; another window (`stores/windows.ts`) keeps its own in memory and leaves the stored ones
  * alone. Every other pref is shared: a change in one window reaches the others (`syncShared`).
  */
-const WINDOW_KEYS = ['openProjects', 'activeProjectPath', 'sidebarOpen', 'sidebarWidth', 'terminalOpen', 'terminalHeight', 'panelPluginTab', 'panelOrder', 'panelTabPlaces', 'toolPanel', 'toolWidth', 'lastToolPanel'] as const
-const SHARED_KEYS = ['locale', 'theme', 'scheme', 'textSize', 'corners', 'motion', 'fontUi', 'fontMono', 'diffView', 'filesView', 'terminalProfileId', 'terminalFontSize', 'terminalCursorStyle',
+const WINDOW_KEYS = ['openProjects', 'activeProjectPath', 'sidebarOpen', 'sidebarWidth', 'terminalOpen', 'terminalHeight', 'panelPluginTab', 'panelOrder', 'panelTabPlaces', 'toolPanel', 'toolWidth', 'lastToolPanel', 'lastForgeTool', 'focusMode'] as const
+const SHARED_KEYS = ['locale', 'theme', 'scheme', 'textSize', 'corners', 'motion', 'layout', 'islandGap', 'fontUi', 'fontMono', 'diffView', 'filesView', 'terminalProfileId', 'terminalFontSize', 'terminalCursorStyle',
   'terminalCursorBlink', 'defaultMode', 'envEditMode', 'envExtraFiles', 'projectPrefs', 'sendKey', 'followUp', 'toolCalls', 'idleCompaction', 'idleTokens', 'confirmArchive', 'confirmDelete', 'setupSeen', 'where',
-  'openProjectIn', 'gitLogWidth', 'editorAutoSave', 'editorSmoothCaret', 'editorLanguageServers'] as const
+  'openProjectIn', 'gitLogWidth', 'editorAutoSave', 'editorSmoothCaret', 'editorLanguageServers', 'editorMinimap'] as const
 /** Saved beside `panelTabPlaces` and, like it, per window: the built-in panel tabs those places know of. */
 const KNOWN_TABS_KEY = 'builtInTabs'
 
@@ -315,6 +328,10 @@ const initialState = () => {
       fontUi: (UI_FONTS.includes(prefs.fontUi) ? prefs.fontUi : 'inter') as UiFont,
       fontMono: (MONO_FONTS.includes(prefs.fontMono) ? prefs.fontMono : 'jetbrains-mono') as MonoFont,
       motion: (MOTIONS.includes(prefs.motion) ? prefs.motion : 'system') as Motion,
+      layout: (LAYOUTS.includes(prefs.layout) ? prefs.layout : 'islands') as Layout,
+      islandGap: (ISLAND_GAPS.includes(prefs.islandGap) ? prefs.islandGap : 'regular') as IslandGap,
+      /** Focus: the chat alone, with a rail of the chats' ripeness dots; sidebar, tool window and panel put away. */
+      focusMode: prefs.focusMode === true,
       sidebarOpen: prefs.sidebarOpen ?? true,
       sidebarWidth: (prefs.sidebarWidth ?? 264) as number,
 
@@ -356,6 +373,8 @@ const initialState = () => {
       editorAutoSave: prefs.editorAutoSave !== false,
       /** Settings > Editor: the caret glides between positions. On unless turned off. */
       editorSmoothCaret: prefs.editorSmoothCaret !== false,
+      /** A small map of the file at the editor's right edge (Settings > Editor). */
+      editorMinimap: prefs.editorMinimap !== false,
       /** Settings > Editor: offer language servers at all; each project still has to allow them (`ProjectPrefs.languageServers`). */
       editorLanguageServers: prefs.editorLanguageServers !== false,
 
@@ -371,6 +390,8 @@ const initialState = () => {
       toolWidth: (prefs.toolWidth ?? 340) as number,
       /** The tool window shown last: what the titlebar's panel toggle brings back. */
       lastToolPanel: (toolView(prefs.lastToolPanel) ?? toolView(prefs.toolPanel) ?? 'changes') as ToolView,
+      /** The forge window's tab shown last (Pull requests, Releases or Actions): what its stripe button opens. */
+      lastForgeTool: (isForgeTool(prefs.lastForgeTool) ? prefs.lastForgeTool : isForgeTool(prefs.toolPanel) ? prefs.toolPanel : 'links') as ForgeTool,
 
       /** Settings > Projects > Environment variables: rows or plain text. */
       envEditMode: (prefs.envEditMode === 'raw' ? 'raw' : 'fields') as EnvEditMode,
@@ -392,22 +413,25 @@ const initialState = () => {
       recordingShortcut: false,
       /** Per-project overrides, by project path (Settings > Projects). */
       projectPrefs: projectPrefsOf(),
-      /** Ask before archiving / deleting a chat (Settings > Preferences). */
+      /** Ask before archiving / deleting a chat (Settings > General). */
       confirmArchive: (prefs.confirmArchive ?? false) as boolean,
       confirmDelete: (prefs.confirmDelete ?? true) as boolean,
       /** The question on screen (ConfirmDialog); null when none. Not persisted. */
       confirm: null as null | ConfirmAsk,
-      /** Opening a project in a window that holds others: this window or a new one (Settings > Preferences). */
+      /** Opening a project in a window that holds others: this window or a new one (Settings > General). */
       openProjectIn: openProjectInOf(prefs.openProjectIn),
       /** The "This window or New window" question on screen (OpenWhereDialog); null when none. Not persisted. */
       openWhere: null as null | OpenWhereAsk,
 
       /** Settings view; the value is the section to show. */
       settings: null as null | SettingsSection,
+      /**
+       * A page inside the section (an agent, a project, a server), or null for the section's own page. Each
+       * section names its pages (e.g. 'claude', a project path); changing section clears it. Not persisted.
+       */
+      settingsPage: null as null | string,
       /** A block of the section to scroll to once it shows (Projects > Environment variables). Not persisted. */
       settingsAnchor: null as null | 'project-env' | 'project-mcp' | `vcs-${VcsPart}`,
-      /** which tab of Settings > Agents shows; not persisted */
-      agentsTab: 'agents' as AgentsTab,
 
       paletteOpen: false,
       /**
@@ -487,6 +511,9 @@ export const useWorkspace = defineStore('workspace', {
           textSize: this.textSize,
           corners: this.corners,
           motion: this.motion,
+          layout: this.layout,
+          islandGap: this.islandGap,
+          focusMode: this.focusMode,
           fontUi: this.fontUi,
           fontMono: this.fontMono,
           sidebarOpen: this.sidebarOpen,
@@ -502,6 +529,7 @@ export const useWorkspace = defineStore('workspace', {
           toolPanel: this.toolPanel,
           toolWidth: this.toolWidth,
           lastToolPanel: this.lastToolPanel,
+          lastForgeTool: this.lastForgeTool,
           diffView: this.diffView,
           filesView: this.filesView,
           terminalProfileId: this.terminalProfileId,
@@ -510,6 +538,7 @@ export const useWorkspace = defineStore('workspace', {
           terminalCursorBlink: this.terminalCursorBlink,
           editorAutoSave: this.editorAutoSave,
           editorSmoothCaret: this.editorSmoothCaret,
+          editorMinimap: this.editorMinimap,
           editorLanguageServers: this.editorLanguageServers,
           defaultMode: this.defaultMode,
           envEditMode: this.envEditMode,
@@ -751,7 +780,7 @@ export const useWorkspace = defineStore('workspace', {
       })
     },
 
-    /** The question's answer; `remember` keeps it for next time (Settings > Preferences sets it back). */
+    /** The question's answer; `remember` keeps it for next time (Settings > General sets it back). */
     answerWhere(choice: 'this' | 'new' | null, remember = false) {
       if (choice && remember) {
         this.openProjectIn = choice
@@ -766,7 +795,7 @@ export const useWorkspace = defineStore('workspace', {
       try {
         await useWindows().openProjectWindow(path)
       } catch (e) {
-        this.notify(t('shell.windows.notOpened'), e instanceof Error ? e.message : String(e))
+        this.notice(t('shell.windows.notOpened'), e instanceof Error ? e.message : String(e))
       }
     },
 
@@ -953,6 +982,21 @@ export const useWorkspace = defineStore('workspace', {
       this.applyTheme()
       this.persist()
     },
+    setLayout(layout: Layout) {
+      this.layout = layout
+      this.applyTheme()
+      this.persist()
+    },
+    setIslandGap(gap: IslandGap) {
+      this.islandGap = gap
+      this.applyTheme()
+      this.persist()
+    },
+    /** Focus mode on or off (`force`), or the other way round. */
+    toggleFocusMode(force?: boolean) {
+      this.focusMode = force ?? !this.focusMode
+      this.persist()
+    },
     cycleTheme() {
       this.setTheme(this.resolvedTheme() === 'dark' ? 'light' : 'dark')
     },
@@ -966,6 +1010,8 @@ export const useWorkspace = defineStore('workspace', {
       root.scheme = effectiveScheme(this.scheme, isPluginSchemeRegistered)
       root.textSize = this.textSize
       root.corners = this.corners
+      root.layout = this.layout
+      root.islandGap = this.islandGap
       root.fontUi = this.fontUi === 'inter' ? '' : this.fontUi
       root.fontMono = this.fontMono === 'jetbrains-mono' ? '' : this.fontMono
       root.motion = this.motion === 'system'
@@ -974,15 +1020,22 @@ export const useWorkspace = defineStore('workspace', {
     },
 
     /** Settings > Editor. */
-    setEditor(patch: Partial<Record<'editorAutoSave' | 'editorSmoothCaret' | 'editorLanguageServers', boolean>>) {
+    setEditor(patch: Partial<Record<'editorAutoSave' | 'editorSmoothCaret' | 'editorLanguageServers' | 'editorMinimap', boolean>>) {
       Object.assign(this, patch)
       this.persist()
     },
 
     /* ---------- layout ---------- */
     toggleSidebar() {
-      this.sidebarOpen = !this.sidebarOpen
+      // In focus mode the sidebar is put away whatever it was: asking for it leaves focus and shows it.
+      this.sidebarOpen = this.leaveFocus() ? true : !this.sidebarOpen
       this.persist()
+    },
+    /** Leave focus mode, if on (anything that shows a part focus put away does). True when it was on. */
+    leaveFocus(): boolean {
+      if (!this.focusMode) return false
+      this.focusMode = false
+      return true
     },
     setSidebarWidth(w: number) {
       this.sidebarWidth = Math.round(Math.min(560, Math.max(200, w)))
@@ -990,22 +1043,28 @@ export const useWorkspace = defineStore('workspace', {
 
     /** Open a tool window on the right. */
     openTool(view: ToolView) {
+      this.leaveFocus()
       this.toolPanel = view
       this.lastToolPanel = view
+      if (isForgeTool(view)) this.lastForgeTool = view
       this.persist()
     },
     /** Show a tool window; again (or `force` false) to close it. */
     toggleTool(view: ToolView, force?: boolean) {
+      if (this.leaveFocus() && force === undefined) force = true
       const showing = this.toolPanel === view
       this.toolPanel = (force ?? !showing) ? view : null
       if (this.toolPanel) this.lastToolPanel = this.toolPanel
+      if (isForgeTool(this.toolPanel)) this.lastForgeTool = this.toolPanel
       this.persist()
     },
     /** Show the tool window used last, or put the open one away. */
     toggleToolPanel(force?: boolean) {
+      if (this.leaveFocus() && force === undefined) force = true
       const show = force ?? !this.toolPanel
       this.toolPanel = show ? (this.toolPanel ?? this.lastToolPanel) : null
       if (this.toolPanel) this.lastToolPanel = this.toolPanel
+      if (isForgeTool(this.toolPanel)) this.lastForgeTool = this.toolPanel
       this.persist()
     },
     closeTool() {
@@ -1072,20 +1131,24 @@ export const useWorkspace = defineStore('workspace', {
       this.recent = this.recent.map(rename).sort(byPinned(this.projectPrefs))
     },
     /** Run `run` now, or after the user agrees when that kind of action is set to ask first. */
-    confirmThen(kind: 'archive' | 'delete', ask: Omit<ConfirmAsk, 'run'>, run: () => void) {
+    confirmThen(kind: 'archive' | 'delete', ask: Omit<ConfirmAsk, 'run' | 'kind'>, run: () => void) {
       if (!(kind === 'archive' ? this.confirmArchive : this.confirmDelete)) return run()
-      this.confirm = { ...ask, run }
+      this.confirm = { ...ask, kind, run }
     },
     /** Tell the user something that did not happen and why (one OK button). */
-    notify(title: string, body: string) {
+    notice(title: string, body: string) {
       this.confirm = { title, body, label: t('shell.ok'), info: true, run: () => {} }
     },
-    openSettings(section: SettingsSection = 'general', tab?: AgentsTab) {
+    /**
+     * Open Settings on `section`, and on one of its pages when `page` names one (an agent's id in Agents).
+     * The second argument is unused: it named a tab of Agents, which became pages.
+     */
+    openSettings(section: SettingsSection = 'general', page?: string) {
       this.settings = section
-      if (tab) this.agentsTab = tab
+      this.settingsPage = page ?? null
       this.paletteOpen = false
     },
-    /** Settings > Version control system, scrolled to one of its parts (GitHub, GitLab, Lore) when named. */
+    /** Settings > Version control, scrolled to one of its parts (GitHub, GitLab, Lore) when named. */
     openVcs(part?: VcsPart) {
       this.settingsAnchor = part ? `vcs-${part}` : null
       this.openSettings('vcs')
@@ -1093,12 +1156,12 @@ export const useWorkspace = defineStore('workspace', {
     /** Settings > Projects for the active project, scrolled to its environment variables. */
     openProjectEnv() {
       this.settingsAnchor = 'project-env'
-      this.openSettings('projects')
+      this.openSettings('projects', this.activeProjectPath ?? undefined)
     },
     /** Settings > Projects for the active project, scrolled to its MCP servers. */
     openProjectMcp() {
       this.settingsAnchor = 'project-mcp'
-      this.openSettings('projects')
+      this.openSettings('projects', this.activeProjectPath ?? undefined)
     },
     openUsage() {
       this.dialog = 'usage'
@@ -1126,6 +1189,7 @@ export const useWorkspace = defineStore('workspace', {
      * shortcut): it hides the panel while they show, and otherwise shows them, also over a plugin tab.
      */
     toggleTerminal(force?: boolean) {
+      if (force !== false && this.leaveFocus()) force = true
       if (force === undefined && this.activePanelTab) {
         this.panelPluginTab = null
         this.terminalOpen = false
@@ -1155,6 +1219,7 @@ export const useWorkspace = defineStore('workspace', {
         if (tabId) useThreads().show(tabId)
         return
       }
+      this.leaveFocus()
       if (place) delete this.panelTabPlaces[ref]
       this.panelPluginTab = ref
       this.terminalOpen = true

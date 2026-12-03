@@ -17,6 +17,7 @@ export const shell: Messages['shell'] = {
     toSide: 'Открыть сбоку',
     moveUp: 'Переместить вверх',
     moveDown: 'Переместить вниз',
+    statusGroup: 'Статус',
     archive: 'Архивировать чат',
     archiveTitle: 'Архивировать чат?',
     archiveBody: '«{title}» переместится в архив. Чат можно вернуть в любой момент.',
@@ -51,6 +52,7 @@ export const shell: Messages['shell'] = {
     releases: 'Релизы',
     actions: 'Actions',
     pipelines: 'Пайплайны',
+    forge: 'Хостинг кода',
     gitLog: 'Git-лог',
     terminal: 'Терминал',
     fallback: 'Панель инструментов',
@@ -90,7 +92,7 @@ export const shell: Messages['shell'] = {
     nameBilling: '{name}, {plan}.',
     accounts: 'Аккаунты и использование',
     newChatsWith: 'Новые чаты начинать с',
-    subscription: 'Подписка',
+    subscription: 'Тариф и расход',
     addAgent: 'Добавить агента…',
     signIn: 'Войти в {name}…',
     signOut: 'Выйти из {name}…',
@@ -136,6 +138,10 @@ export const shell: Messages['shell'] = {
     startFirst: 'Начать первый чат',
     showSettled: 'Показывать завершённые чаты',
     showArchived: 'Показывать архивные чаты',
+    today: 'Сегодня',
+    filter: 'Фильтр чатов',
+    clearFilter: 'Очистить фильтр',
+    noMatch: 'Нет подходящих чатов',
   },
   remove: {
     menu: 'Удалить {term}…',
@@ -155,6 +161,9 @@ export const shell: Messages['shell'] = {
     goToItem: 'Где открывать проекты…',
     openOn: 'Открыть {name} на {site}',
     elsewhere: 'В другом окне',
+    openHere: 'Открыты в этом окне',
+    recent: 'Недавние',
+    findProject: 'Найти проект',
     openFailed: 'Не удалось открыть проект',
     closeProject: 'Закрыть {name}',
     forget: 'Убрать {name} из недавних',
@@ -186,12 +195,17 @@ export const shell: Messages['shell'] = {
     title: 'Открыть проект',
     body: 'Где открыть {name}? В этом окне он будет рядом с уже открытыми здесь проектами.',
     remember: 'Запомнить выбор',
-    hint: 'Это можно изменить в «Настройки > Предпочтения».',
+    hint: 'Это можно изменить в «Настройки > Общие».',
     thisWindow: 'Это окно',
   },
   workspace: {
     toPanel: 'Переместить на нижнюю панель',
     toTerminal: 'Переместить на панель терминала',
+  },
+  focusRail: {
+    label: 'Чаты в работе',
+    leave: 'Выйти из режима фокуса и показать боковую панель',
+    chat: '{title} · {status}',
   },
   update: {
     restart: 'Обновить и перезапустить',
@@ -365,6 +379,22 @@ export const shell: Messages['shell'] = {
     lightTheme: 'Включить светлую тему',
     darkTheme: 'Включить тёмную тему',
     demo: 'Загрузить демо-чаты',
+    focusMode: 'Режим фокуса',
+    leaveFocus: 'Выйти из режима фокуса',
+    scopeLabel: 'Показать',
+    scopes: {
+      all: 'Всё',
+      chats: 'Чаты',
+      commands: 'Команды',
+      projects: 'Проекты',
+    },
+    keys: {
+      move: 'выбрать',
+      open: 'открыть',
+      scope: 'следующий вид',
+    },
+    count: '{n} результат | {n} результата | {n} результатов',
+    nothingHere: 'Здесь пока ничего нет',
     groups: {
       actions: 'Действия',
       plugins: 'Плагины',
@@ -375,6 +405,8 @@ export const shell: Messages['shell'] = {
   menu: {
     label: 'Меню',
     notNow: 'не сейчас',
+    search: 'Поиск',
+    noMatches: 'Ничего не найдено',
   },
   image: {
     gone: 'Этого изображения больше нет на диске.',
@@ -387,11 +419,10 @@ export const shell: Messages['shell'] = {
   shortcuts: {
     title: 'Горячие клавиши',
     description: 'Все клавиши, на которые отвечает Mango. Выберите одну и нажмите новое сочетание. Backspace очищает, Esc отменяет.',
-    resetAll: 'Сбросить всё по умолчанию',
+    resetAll: 'Сбросить все',
     hold: 'Удерживайте {mod} и нажмите клавишу.',
     press: 'Нажмите новое сочетание. Оно должно включать {mod}.',
     reset: 'Сбросить «{label}» на {key}',
-    resetTo: 'Сбросить на {key}',
     pressKeys: 'Нажмите клавиши…',
     notSet: 'Не задано',
     alwaysOn: 'Всегда включены',
@@ -434,6 +465,7 @@ export const shell: Messages['shell'] = {
       'new-browser': 'Новая вкладка браузера',
       'save-file': 'Сохранить файл',
       'markdown-preview': 'Просмотр Markdown рядом с редактором',
+      'focus-mode': 'Режим фокуса',
     },
   },
   notify: {
@@ -520,5 +552,9 @@ export const shell: Messages['shell'] = {
   },
   builtIns: {
     gitLog: 'Git-лог теперь часть Mango, поэтому этот плагин больше не запускается. Его можно удалить.',
+  },
+  confirm: {
+    dontAsk: 'Больше не спрашивать',
+    messages: '{n} сообщение | {n} сообщения | {n} сообщений',
   },
 }

@@ -6,8 +6,8 @@ import { EFFORT_LABELS } from '~/types/chat'
  * left. "Default" leaves it to the CLI; the slider then shows the CLI's own level
  * (when it says), and moving it picks a level explicitly. Only a placeholder
  * position (the CLI never said) is drawn in a muted tone.
- * A panel, shown inside the composer's run menu (ChatRunMenu); Escape or Enter hands
- * the keyboard back to it (`done`).
+ * The body of the composer's effort menu (ChatRunMenu), on its `.pop` surface: the line
+ * at the bottom explains the level under the pointer, else the one chosen.
  */
 const props = defineProps<{
   efforts: string[]
@@ -17,11 +17,13 @@ const props = defineProps<{
   fallback?: string
   agentName: string
 }>()
-const emit = defineEmits<{ 'update:modelValue': [effort: string | null]; done: [] }>()
+const emit = defineEmits<{ 'update:modelValue': [effort: string | null] }>()
 
 const { t } = useI18n()
 const range = ref<HTMLInputElement | null>(null)
+const track = ref<HTMLElement | null>(null)
 
+const THUMB = 14
 const last = computed(() => Math.max(1, props.efforts.length - 1))
 const isDefault = computed(() => !props.modelValue)
 /** Default with no level from the CLI: the thumb is only a placeholder. */
@@ -38,9 +40,23 @@ const valueText = computed(() => {
   if (!isDefault.value) return effortLabel(props.modelValue!)
   return props.fallback ? t('chat.effort.defaultLevel', { level: effortLabel(props.fallback).toLowerCase() }) : t('chat.effort.default')
 })
-const hint = computed(() => {
-  if (isDefault.value) return props.fallback ? t('chat.effort.usual', { agent: props.agentName }) : t('chat.effort.configured', { agent: props.agentName })
-  return EFFORT_LABELS[props.modelValue!] ? t(`chat.effort.hints.${props.modelValue}`) : ''
+
+/** The level under the pointer on the track (null: the pointer is elsewhere). */
+const hovered = ref<number | null>(null)
+function onTrackMove(e: PointerEvent) {
+  const r = range.value?.getBoundingClientRect()
+  if (!r || r.width <= THUMB) return
+  const f = (e.clientX - r.left - THUMB / 2) / (r.width - THUMB)
+  hovered.value = Math.max(0, Math.min(props.efforts.length - 1, Math.round(f * last.value)))
+}
+
+const detail = computed(() => {
+  const level = hovered.value != null ? props.efforts[hovered.value] : props.modelValue
+  if (level) return { title: effortLabel(level), text: EFFORT_LABELS[level] ? t(`chat.effort.hints.${level}`) : '' }
+  return {
+    title: valueText.value,
+    text: props.fallback ? t('chat.effort.usual', { agent: props.agentName }) : t('chat.effort.configured', { agent: props.agentName }),
+  }
 })
 
 function set(i: number) {
@@ -48,15 +64,6 @@ function set(i: number) {
   if (level && level !== props.modelValue) emit('update:modelValue', level)
 }
 const onInput = (e: Event) => set(Number((e.target as HTMLInputElement).value))
-
-function onKey(e: KeyboardEvent) {
-  if (e.key === 'Escape' || e.key === 'Enter') {
-    // Escape here goes back to the menu; it must not reach the pane, which would stop the agent.
-    e.preventDefault()
-    e.stopPropagation()
-    emit('done')
-  }
-}
 
 defineExpose({ focus: () => range.value?.focus({ preventScroll: true }) })
 </script>
@@ -67,41 +74,42 @@ defineExpose({ focus: () => range.value?.focus({ preventScroll: true }) })
     :class="{ 'is-unknown': isUnknown }"
     role="group"
     :aria-label="t('chat.effort.reasoning')"
-    :style="{ '--f': fraction }"
-    @keydown="onKey"
+    :style="{ '--f': fraction, '--thumb': `${THUMB}px` }"
   >
-    <div class="ef__head">
-      <span class="ef__title">{{ t('chat.effort.title') }}</span>
+    <div class="pop-head ef__head">
+      <span>{{ t('chat.effort.title') }}</span>
       <span class="ef__value" aria-live="polite">{{ valueText }}</span>
     </div>
-    <input
-      ref="range"
-      class="ef__range"
-      type="range"
-      min="0"
-      :max="efforts.length - 1"
-      step="1"
-      :value="index"
-      :aria-valuetext="valueText"
-      :aria-label="t('chat.effort.level')"
-      @input="onInput"
-    >
-    <div class="ef__ticks">
-      <button
-        v-for="(level, i) in efforts"
-        :key="level"
-        type="button"
-        tabindex="-1"
-        class="ef__tick"
-        :class="{ 'is-on': !isDefault && i === index, 'is-first': i === 0, 'is-last': i === efforts.length - 1 }"
-        :style="{ '--at': i / last }"
-        @click="set(i)"
+    <div ref="track" class="ef__track" @pointermove="onTrackMove" @pointerleave="hovered = null">
+      <input
+        ref="range"
+        class="ef__range"
+        type="range"
+        min="0"
+        :max="efforts.length - 1"
+        step="1"
+        :value="index"
+        :aria-valuetext="valueText"
+        :aria-label="t('chat.effort.level')"
+        @input="onInput"
       >
-        {{ effortLabel(level) }}
-      </button>
+      <div class="ef__ticks">
+        <button
+          v-for="(level, i) in efforts"
+          :key="level"
+          type="button"
+          tabindex="-1"
+          class="ef__tick"
+          :class="{ 'is-on': !isDefault && i === index, 'is-first': i === 0, 'is-last': i === efforts.length - 1 }"
+          :style="{ '--at': i / last }"
+          @click="set(i)"
+        >
+          {{ effortLabel(level) }}
+        </button>
+      </div>
     </div>
-    <div class="ef__foot">
-      <span class="ef__hint">{{ hint }}</span>
+    <div class="pop-detail ef__detail">
+      <span class="ef__hint"><b>{{ detail.title }}</b><template v-if="detail.text"> · {{ detail.text }}</template></span>
       <button
         type="button"
         class="ef__default"
@@ -117,26 +125,23 @@ defineExpose({ focus: () => range.value?.focus({ preventScroll: true }) })
 
 <style scoped>
 .ef {
-  --thumb: 14px;
   --fill: var(--accent);
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-2) var(--space-1);
-  font-size: var(--text-sm);
 }
 .ef.is-unknown { --fill: var(--fg-faint); }
-.ef__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
-.ef__title { font-weight: 560; color: var(--fg); }
-.ef__value { font-size: var(--text-xs); color: var(--fg-muted); }
-.ef:not(.is-unknown) .ef__value { color: var(--accent-ink); font-weight: 540; }
+.ef__head { justify-content: space-between; }
+.ef__value { font-weight: 500; color: var(--fg-muted); }
+.ef:not(.is-unknown) .ef__value { color: var(--accent-ink); }
 
+.ef__track { padding: var(--space-1) var(--space-2) var(--space-2); }
 .ef__range {
   -webkit-appearance: none;
   appearance: none;
+  display: block;
   width: 100%;
   height: 20px;
-  margin: 2px 0 0;
+  margin: 0;
   background: transparent;
   cursor: pointer;
 }
@@ -168,7 +173,7 @@ defineExpose({ focus: () => range.value?.focus({ preventScroll: true }) })
 .ef__range::-moz-range-progress { height: 4px; border-radius: var(--radius-pill); background: var(--fill); }
 .ef__range::-moz-range-thumb { width: var(--thumb); height: var(--thumb); border-radius: 50%; background: var(--fill); border: 2px solid var(--bg-raised); }
 
-.ef__ticks { position: relative; height: 18px; margin-top: -4px; }
+.ef__ticks { position: relative; height: 18px; margin-top: 2px; }
 .ef__tick {
   position: absolute;
   top: 0;
@@ -186,28 +191,31 @@ defineExpose({ focus: () => range.value?.focus({ preventScroll: true }) })
 .ef__tick:hover { color: var(--fg); }
 .ef__tick.is-on { color: var(--accent-ink); font-weight: 560; }
 
-.ef__foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--line-soft);
+.ef__detail { display: flex; align-items: center; gap: var(--space-2); }
+/* Two lines' room whatever it says, so the menu never changes size under the pointer. */
+.ef__hint {
+  flex: 1;
+  min-width: 0;
+  height: 3em;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
 }
-.ef__hint { min-width: 0; font-size: var(--text-xs); line-height: var(--leading-tight); color: var(--fg-subtle); }
 .ef__default {
   flex: none;
-  height: 24px;
+  height: 22px;
   padding: 0 var(--space-2);
   border-radius: var(--radius-sm);
-  border: 1px solid var(--line);
+  box-shadow: inset 0 0 0 1px var(--line);
   font-size: var(--text-xs);
-  font-weight: 540;
+  font-weight: 500;
   color: var(--fg-muted);
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 .ef__default:hover { background: var(--bg-hover); color: var(--fg); }
-.ef__default[aria-pressed='true'] { background: var(--bg-active); color: var(--fg); border-color: var(--line-strong); }
+.ef__default[aria-pressed='true'] { background: var(--bg-active); color: var(--fg); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .ef__default:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 @media (prefers-reduced-motion: reduce) {
