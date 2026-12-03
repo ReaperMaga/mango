@@ -136,7 +136,6 @@ export const shell = {
     startFirst: 'Start the first chat',
     showSettled: 'Show settled chats',
     showArchived: 'Show archived chats',
-    today: 'Today',
     filter: 'Filter chats',
     clearFilter: 'Clear filter',
     noMatch: 'No chats match',

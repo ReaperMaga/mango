@@ -23,16 +23,16 @@ const width = computed(() => ws.sidebarWidth)
 
 /**
  * The sidebar lists the chats of the project chosen in the titlebar, grouped by
- * status: what needs the user, then the rest in play (always shown), then what was settled
- * today, then older settled chats and the archived ones, which fold away.
+ * status: what needs the user, then the rest in play (always shown), then the settled chats and
+ * the archived ones, which fold away.
  *
  * The groups are slices of one list in the user's order (`threads.forProject`), so dragging a row
  * within its group still places it in that one order.
  */
-type SectionId = 'needs' | 'active' | 'today' | 'settled' | 'archived'
+type SectionId = 'needs' | 'active' | 'settled' | 'archived'
 type Foldable = 'settled' | 'archived'
 const isFoldable = (x: unknown): x is Foldable => x === 'settled' || x === 'archived'
-/* v2: Settled holds only chats settled before today now, and starts folded. */
+/* v2: Settled starts folded. */
 const SECTIONS_KEY = 'mango.sidebar.closed.v2'
 const closed = ref(new Set<Foldable>(['settled', 'archived']))
 try {
@@ -76,20 +76,14 @@ function clearFilter() {
   filterField.value?.focus()
 }
 
-/** Local midnight: settled chats from then on are Today's. Moves with the list's clock. */
-const startOfDay = computed(() => new Date(now.value).setHours(0, 0, 0, 0))
-
 const sections = computed(() => {
   const path = ws.activeProjectPath
   const live = path ? threads.forProject(path).filter(matches) : []
   const inPlay = live.filter(c => c.status !== 'done')
-  const settled = live.filter(c => c.status === 'done')
-  const day = startOfDay.value
   const all = [
     { id: 'needs' as const, title: t('shell.status.waiting'), foldable: false, threads: inPlay.filter(c => displayStatus(c) === 'waiting') },
     { id: 'active' as const, title: t('shell.status.working'), foldable: false, threads: inPlay.filter(c => displayStatus(c) !== 'waiting') },
-    { id: 'today' as const, title: t('shell.sidebar.today'), foldable: false, threads: settled.filter(c => c.updatedAt >= day) },
-    { id: 'settled' as const, title: t('shell.status.done'), foldable: true, threads: settled.filter(c => c.updatedAt < day) },
+    { id: 'settled' as const, title: t('shell.status.done'), foldable: true, threads: live.filter(c => c.status === 'done') },
     { id: 'archived' as const, title: t('shell.status.archived'), foldable: true, threads: path ? threads.archivedFor(path).filter(matches) : [] },
   ]
   // Working is always there (it holds the "start a chat" row) unless a filter is on; the others only when they have something.
@@ -595,8 +589,8 @@ function endResize() {
 .sb__filter-clear svg { width: 13px; height: 13px; stroke-width: 1.9; }
 .sb__nomatch { margin: 0; padding: var(--space-3) var(--space-2); font-size: var(--text-xs); color: var(--fg-faint); }
 
-/* Rows sit inset from the island's edges. */
-.sb__scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 0 6px var(--space-2); }
+/* Rows sit inset from the island's edges. The list scrolls only up and down: never a sideways bar. */
+.sb__scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; display: flex; flex-direction: column; padding: 0 6px var(--space-2); }
 .sb__group { flex: none; }
 /* Settled and Archived sit at the bottom of the list, away from what is in play; whichever comes first takes the space. */
 .sb__group--settled, .sb__group--archived { margin-top: auto; }
