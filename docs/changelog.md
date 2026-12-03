@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.20.2
+
+### Fixes
+
+- More room between the icon and the name in the start screen's recent project chips.
+
 ## 0.20.1
 
 ### Fixes
