@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.20.5
+
+### Fixes
+
+- Space a menu row's aside icon from its text.
+
 ## 0.20.4
 
 ### Fixes
