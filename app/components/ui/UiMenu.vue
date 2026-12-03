@@ -522,7 +522,7 @@ defineExpose({ show: () => show(), showAt, close, toggle })
 .menu__hint { display: flex; align-items: flex-start; gap: 4px; min-width: 0; font-size: var(--text-xs); line-height: 1.4; color: var(--fg-faint); white-space: normal; }
 .menu__hint-text { min-width: 0; overflow-wrap: anywhere; }
 .menu__hint-icon { width: 11px; height: 11px; flex: none; stroke-width: 2; color: var(--fg-faint); }
-.menu__aside-icon { width: 12px; height: 12px; flex: none; stroke-width: 1.75; color: var(--fg-faint); margin-right: -5px; }
+.menu__aside-icon { width: 12px; height: 12px; flex: none; stroke-width: 1.75; color: var(--fg-faint); margin-right: -4px; }
 .pop-label.is-mono { font-family: var(--font-mono); font-size: var(--text-xs); }
 .pop-aside.is-mono, .menu__hint.is-mono .menu__hint-text { font-family: var(--font-mono); font-size: calc(11.5px * var(--text-scale)); }
 .pop-row.is-active .pop-aside { color: var(--fg-subtle); }
@@ -534,6 +534,8 @@ defineExpose({ show: () => show(), showAt, close, toggle })
 .menu__item.is-near .menu__text { flex: 0 1 auto; }
 .menu__item.is-near .pop-aside { flex: 1 1 0; max-width: none; min-width: 0; margin-left: -3px; text-align: left; }
 .menu__item.is-near .menu__aside-icon { margin-left: -3px; }
+/* Its icon already sits close to the name: the text keeps the icon's gap rather than pulling in too. */
+.menu__item.is-near .menu__aside-icon + .pop-aside { margin-left: 0; }
 .menu__hit { background: none; color: var(--accent-ink); font-weight: 600; }
 .menu__sample { flex: none; margin-left: auto; font-size: var(--text-xs); color: var(--fg-faint); }
 .menu__mark { flex: none; display: grid; place-items: center; min-width: 16px; color: var(--fg-faint); }
