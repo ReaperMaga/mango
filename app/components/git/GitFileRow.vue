@@ -22,6 +22,8 @@ const props = defineProps<{
   menu?: MenuItem[] | null
   /** The working copy the path is relative to: what the file's icon is asked of (plugins' icons too). */
   root?: string | null
+  /** Its checkbox was just clicked: it shows the state it is going to while git catches up. */
+  flipped?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -73,7 +75,10 @@ const checkLabel = computed(() => {
   if (props.staged) return t('git.row.unstage', { name: parts.value.name })
   return props.file.conflicted ? t('git.row.resolve', { name: parts.value.name }) : t('git.row.stage', { name: parts.value.name })
 })
+/** What the checkbox shows: the list it is in, or the one it is on its way to. */
+const checked = computed(() => props.staged !== !!props.flipped)
 function onCheck() {
+  if (props.flipped) return
   if (props.staged) emit('unstage')
   else emit('stage')
 }
@@ -125,14 +130,14 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onOutsidePress, 
         type="button"
         role="checkbox"
         class="gf__check"
-        :class="{ 'is-on': staged }"
-        :aria-checked="staged"
+        :class="{ 'is-on': checked }"
+        :aria-checked="checked"
         :aria-label="checkLabel"
         :title="checkLabel"
         :disabled="disabled"
         @click="onCheck"
       >
-        <Check v-if="staged" aria-hidden="true" />
+        <Check v-if="checked" aria-hidden="true" />
       </button>
       <button
         type="button"

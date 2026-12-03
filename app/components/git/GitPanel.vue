@@ -470,11 +470,50 @@ function toggle(file: GitFile, isStaged: boolean) {
   if (isDiffTab(current) && current !== id) threads.replaceTab(current, id)
   else threads.show(id)
 }
+/**
+ * A row's checkbox ticks at once (`flips`, by row key) while git catches up. Clicks made while an action
+ * runs are not dropped: they wait and go to git together as the next call.
+ */
+const flips = ref(new Set<string>())
+const pending = { at: null as string | null, stage: new Set<string>(), unstage: new Set<string>() }
+let draining: Promise<void> | null = null
+function flip(file: GitFile, toStaged: boolean) {
+  const at = path.value
+  const key = gitFileKey(file.path, !toStaged)
+  if (!at || flips.value.has(key)) return
+  if (pending.at !== at) Object.assign(pending, { at, stage: new Set(), unstage: new Set() })
+  ;(toStaged ? pending.stage : pending.unstage).add(file.path)
+  flips.value.add(key)
+  drain()
+}
+function drain() {
+  if (draining) return
+  draining = (async () => {
+    // The panel's own action (or another one) is running: wait for it rather than be refused.
+    while (git.busy) await new Promise(resolve => setTimeout(resolve, 30))
+    while (pending.at && (pending.stage.size || pending.unstage.size)) {
+      const at = pending.at
+      for (const dir of ['stage', 'unstage'] as const) {
+        const files = [...pending[dir]]
+        if (!files.length) continue
+        pending[dir].clear()
+        const work = git[dir](at, files)
+        animated(work)
+        await work
+        for (const f of files) flips.value.delete(gitFileKey(f, dir === 'unstage'))
+      }
+    }
+  })().finally(() => {
+    draining = null
+    flips.value.clear()
+  })
+}
+watch(path, () => { pending.at = null; flips.value.clear() }, { flush: 'sync' })
 function stage(file: GitFile) {
-  if (path.value) animated(git.stage(path.value, [file.path]))
+  flip(file, true)
 }
 function unstage(file: GitFile) {
-  if (path.value) animated(git.unstage(path.value, [file.path]))
+  flip(file, false)
 }
 function stageAll() {
   if (!path.value) return
@@ -953,6 +992,7 @@ const initMenu = computed<MenuItem[]>(() => {
               :disabled="waiting"
               :lock="lockOf(f.path)"
               :menu="fileMenu(f, true)"
+              :flipped="flips.has(gitFileKey(f.path, true))"
               @toggle="toggle(f, true)"
               @unstage="unstage(f)"
             />
@@ -1028,6 +1068,7 @@ const initMenu = computed<MenuItem[]>(() => {
                 :disabled="waiting"
                 :lock="lockOf(f.path)"
                 :menu="fileMenu(f, false)"
+                :flipped="flips.has(gitFileKey(f.path, false))"
                 @toggle="toggle(f, false)"
                 @stage="stage(f)"
                 @ask="confirming = gitFileKey(f.path, false)"
