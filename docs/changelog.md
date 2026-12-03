@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.20.0
+
+### New
+
+- Islands layout, redesigned menus, dialogs, tool windows and settings.
+
 ## 0.19.0
 
 ### New
