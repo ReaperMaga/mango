@@ -589,8 +589,8 @@ function endResize() {
 .sb__filter-clear svg { width: 13px; height: 13px; stroke-width: 1.9; }
 .sb__nomatch { margin: 0; padding: var(--space-3) var(--space-2); font-size: var(--text-xs); color: var(--fg-faint); }
 
-/* Rows sit inset from the island's edges. */
-.sb__scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 0 6px var(--space-2); }
+/* Rows sit inset from the island's edges. The list scrolls only up and down: never a sideways bar. */
+.sb__scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; display: flex; flex-direction: column; padding: 0 6px var(--space-2); }
 .sb__group { flex: none; }
 /* Settled and Archived sit at the bottom of the list, away from what is in play; whichever comes first takes the space. */
 .sb__group--settled, .sb__group--archived { margin-top: auto; }
