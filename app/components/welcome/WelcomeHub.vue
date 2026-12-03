@@ -521,7 +521,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   max-width: 180px;
   height: 18px;
   padding: 0 6px;
