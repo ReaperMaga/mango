@@ -83,7 +83,7 @@ export const project = {
     signIn: 'Sign in to {server} in {place}…',
     urlBadLore: 'Use lore://server/repository, with :port after the server when it isn\'t 41337.',
     noteLore: 'Cloned by the Lore CLI inside {place}, with the sign-in there.',
-    hintLore: 'Settings > Version control system > Lore checks the server and signs you in.',
+    hintLore: 'Settings > Version control > Lore checks the server and signs you in.',
     destination: 'Destination',
     destinationEnv: 'Destination in the environment',
     parentMissing: 'Choose where to put the clone.',

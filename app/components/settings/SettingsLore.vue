@@ -1,26 +1,28 @@
 <script setup lang="ts">
-import { CircleDashed, ExternalLink, Layers, RefreshCw, Server, TriangleAlert } from 'lucide-vue-next'
+import { ExternalLink, RefreshCw } from 'lucide-vue-next'
 import { call, openExternal } from '~/composables/useBackend'
 import { useLore } from '~/stores/lore'
 import { useEnvironments } from '~/stores/environments'
+import SettingsGroup from './SettingsGroup.vue'
+import SettingsRow from './SettingsRow.vue'
+import SettingsStatus from './SettingsStatus.vue'
+import SettingsCliJob from './SettingsCliJob.vue'
 import SettingsLoreForm from './SettingsLoreForm.vue'
 import SettingsLoreServer from './SettingsLoreServer.vue'
-import LoginTerminal from './LoginTerminal.vue'
 
 /**
- * Settings > Version control system > Lore: the Lore CLI on this computer (installed with Epic's own
- * installer, in a terminal here) and the Lore servers Mango offers for new projects, each checked from this
- * computer and signed in to through the CLI. Its own part beside GitHub and GitLab: Lore is a version control
- * of its own, with its own CLI, servers and sign-in, not a forge for git repositories.
+ * Settings > Version control > Lore, as a group: the Lore CLI on this computer (installed with Epic's own
+ * installer, in a terminal under its row), the Lore servers Mango offers for new projects (each checked from
+ * this computer and signed in to through the CLI), and a line to add one. Lore is a version control of its own,
+ * with its own CLI, servers and sign-in, not a forge for git repositories.
  *
- * Environments run `lore` inside themselves, with their own sign-in: this section manages this computer's.
+ * Environments run `lore` inside themselves, with their own sign-in: this manages this computer's.
  */
 /** `active`: this section is the one on screen (it stays mounted while Settings is open). */
 const props = defineProps<{ active: boolean }>()
 
 const { t } = useI18n()
 const lore = useLore()
-const serversId = useId()
 const envs = useEnvironments()
 
 /** A server of one's own: a machine in Environments, with the Lore server picked (Incus or a single machine). */
@@ -51,13 +53,10 @@ watch(() => props.active, (on) => { if (on) void show() })
 interface Job { phase: 'running' | 'checking' | 'failed'; note: string; attempt: number }
 const job = ref<Job | null>(null)
 let attempts = 0
-const termFocused = ref(false)
-const jobEl = ref<HTMLElement | null>(null)
 const startInstall = (cols: number, rows: number) => call('setup_install', { tool: 'lore', cols, rows })
 
 function install() {
   job.value = { phase: 'running', note: '', attempt: ++attempts }
-  nextTick(() => jobEl.value?.scrollIntoView({ block: 'nearest' }))
 }
 
 /* The New project dialog's Install button lands here and starts it. */
@@ -100,6 +99,11 @@ function help() {
   void openExternal(lore.cli?.helpUrl ?? 'https://epicgames.github.io/lore/how-to/install-lore-cli/').catch(() => {})
 }
 
+const jobTitle = computed(() => {
+  const p = job.value?.phase
+  return p === 'checking' ? t('lore.cli.checkingInstall') : p === 'failed' ? t('lore.cli.stillMissing') : t('lore.cli.installing')
+})
+
 /* ---------- adding a server ---------- */
 
 const form = ref<InstanceType<typeof SettingsLoreForm> | null>(null)
@@ -122,176 +126,104 @@ async function add(name: string, url: string) {
 </script>
 
 <template>
-  <div>
-    <div class="cli" :class="`cli--${view}`">
-      <div class="cli__head">
-        <span class="cli__lead" aria-hidden="true"><Layers class="cli__mark" /></span>
-        <h4 class="cli__name">{{ t('lore.cli.name') }}</h4>
-        <template v-if="lore.cli?.installed">
-          <span v-if="lore.cli.version" class="cli__version tabular">{{ lore.cli.version }}</span>
-          <code v-if="lore.cli.path" class="cli__path selectable" :title="lore.cli.path">{{ lore.cli.path }}</code>
-        </template>
-        <span class="cli__grow" />
-        <UiIconButton size="sm" :label="t('lore.cli.recheck')" :disabled="lore.cliLoading" @click="refresh">
-          <RefreshCw :class="{ 'is-turning': lore.cliLoading }" />
-        </UiIconButton>
-      </div>
+  <SettingsGroup title="Lore" :aside="t('settings.vcs.lore')">
+    <template #actions>
+      <UiButton size="sm" variant="ghost" :title="t('lore.machine.ownText')" @click="setUpOwn">{{ t('lore.machine.own') }}</UiButton>
+    </template>
 
-      <p v-if="view === 'checking'" class="cli__state" role="status">
-        <span class="cli__lead" aria-hidden="true"><span class="ring" /></span>
-        <span class="cli__more">{{ t('lore.cli.checking') }}</span>
-      </p>
-      <p v-else-if="view === 'error'" class="cli__state" role="status">
-        <span class="cli__lead" aria-hidden="true"><TriangleAlert class="cli__icon cli__icon--error" /></span>
-        <span class="cli__word cli__word--error">{{ t('lore.cli.checkFailed') }}</span>
-        <span class="cli__more selectable">{{ lore.cliError }}</span>
-      </p>
-      <template v-else-if="view === 'missing'">
-        <p class="cli__state" role="status">
-          <span class="cli__lead" aria-hidden="true"><CircleDashed class="cli__icon cli__icon--idle" /></span>
-          <span class="cli__word">{{ t('lore.cli.notInstalled') }}</span>
-          <span class="cli__more"><i18n-t keypath="lore.cli.notFound" scope="global"><template #command><code>lore</code></template></i18n-t></span>
-        </p>
-        <div v-if="!job" class="cli__after">
-          <span v-if="lore.cli?.install" class="cli__more">
-            <i18n-t keypath="lore.cli.canInstall" scope="global">
+    <!-- the CLI -->
+    <SettingsRow :label="t('lore.cli.name')" keywords="lore">
+      <template #label>
+        {{ t('lore.cli.name') }}<span v-if="lore.cli?.installed && lore.cli.version" class="ver tabular">{{ lore.cli.version }}</span>
+      </template>
+      <template v-if="view === 'error' || view === 'missing' || !!lore.cli?.path" #hint>
+        <span v-if="view === 'error'" class="selectable">{{ lore.cliError }}</span>
+        <template v-else-if="view === 'missing'">
+          <i18n-t keypath="lore.cli.notFound" scope="global"><template #command><code>lore</code></template></i18n-t>
+          <template v-if="!job">
+            {{ ' ' }}<i18n-t v-if="lore.cli?.install" keypath="lore.cli.canInstall" scope="global">
               <template #via>{{ lore.cli.install.via }}</template>
               <template #command><code class="selectable">{{ lore.cli.install.command }}</code></template>
             </i18n-t>
-          </span>
-          <span v-else class="cli__more">{{ t('lore.cli.installYourself') }}</span>
-          <span class="cli__actions">
-            <UiButton v-if="lore.cli?.install" size="sm" @click="install">{{ t('common.actions.install') }}</UiButton>
-            <UiButton v-else size="sm" variant="ghost" @click="help"><ExternalLink />{{ t('agents.cli.howToInstall') }}</UiButton>
-          </span>
-        </div>
+            <template v-else>{{ t('lore.cli.installYourself') }}</template>
+          </template>
+        </template>
+        <code v-else class="path selectable">{{ lore.cli?.path }}</code>
       </template>
 
-      <section
-        v-if="job"
-        ref="jobEl"
-        class="job"
-        :class="[`job--${job.phase}`, { 'is-focused': termFocused }]"
-        :aria-label="t('lore.cli.install')"
+      <SettingsStatus v-if="view === 'checking'" tone="busy">{{ t('lore.cli.checking') }}</SettingsStatus>
+      <SettingsStatus v-else-if="view === 'error'" tone="bad">{{ t('lore.cli.checkFailed') }}</SettingsStatus>
+      <template v-else-if="view === 'missing'">
+        <SettingsStatus>{{ t('lore.cli.notInstalled') }}</SettingsStatus>
+        <template v-if="!job">
+          <UiButton v-if="lore.cli?.install" size="sm" @click="install">{{ t('common.actions.install') }}</UiButton>
+          <UiButton v-else size="sm" variant="ghost" @click="help"><ExternalLink />{{ t('agents.cli.howToInstall') }}</UiButton>
+        </template>
+      </template>
+      <UiIconButton v-if="view !== 'checking'" size="sm" :label="t('lore.cli.recheck')" :disabled="lore.cliLoading" @click="refresh">
+        <RefreshCw :class="{ 'is-turning': lore.cliLoading }" />
+      </UiIconButton>
+    </SettingsRow>
+
+    <!-- the installer, under the CLI -->
+    <div v-if="job" class="vcs-below">
+      <SettingsCliJob
+        :phase="job.phase"
+        :title="jobTitle"
+        :note="job.note"
+        :label="t('lore.cli.install')"
+        :term-label="t('lore.cli.installer')"
+        :start="startInstall"
+        :attempt="job.attempt"
+        :rows="10"
+        help
+        @exit="onExit"
+        @failed="onFailed"
+        @retry="install"
+        @close="closeJob"
+        @help="help"
       >
-        <header class="job__head">
-          <span class="job__status" role="status">
-            <TriangleAlert v-if="job.phase === 'failed'" class="job__warn" aria-hidden="true" />
-            <span v-else class="ring" :class="{ 'ring--work': job.phase === 'running' }" aria-hidden="true" />
-            <span class="job__title">{{ job.phase === 'checking' ? t('lore.cli.checkingInstall') : job.phase === 'failed' ? t('lore.cli.stillMissing') : t('lore.cli.installing') }}</span>
-          </span>
-          <span v-if="job.phase !== 'checking'" class="job__actions">
-            <template v-if="job.phase === 'failed'">
-              <UiButton size="sm" @click="install">{{ t('common.actions.retry') }}</UiButton>
-              <UiButton size="sm" variant="ghost" @click="help"><ExternalLink />{{ t('agents.cli.howToInstall') }}</UiButton>
-            </template>
-            <UiButton size="sm" variant="ghost" @click="closeJob">{{ job.phase === 'running' ? t('common.actions.cancel') : t('common.actions.close') }}</UiButton>
-          </span>
-        </header>
-        <p v-if="job.phase === 'failed'" class="job__note selectable" role="alert">{{ job.note }} {{ t('agents.cli.outputKept') }}</p>
-        <div class="job__term" @focusin="termFocused = true" @focusout="termFocused = false">
-          <LoginTerminal :key="job.attempt" :start="startInstall" :label="t('lore.cli.installer')" :rows="10" @exit="onExit" @failed="onFailed" />
-        </div>
-        <p v-if="job.phase === 'running'" class="job__hint">{{ t('agents.cli.answerInstaller') }}</p>
-      </section>
+        <template #hint>{{ t('agents.cli.answerInstaller') }}</template>
+      </SettingsCliJob>
     </div>
 
-    <section class="servers" :aria-labelledby="serversId">
-      <h4 :id="serversId" class="servers__title">{{ t('lore.servers.title') }}</h4>
-      <p class="servers__note">{{ t('lore.servers.note') }}</p>
+    <!-- the servers -->
+    <SettingsLoreServer v-for="s in lore.servers ?? []" :key="s.id" :server="s" :cli-installed="!!lore.cli?.installed" />
+    <p v-if="lore.serversError" class="err selectable" role="alert">{{ lore.serversError }}</p>
 
-      <ul v-if="lore.servers?.length" class="servers__list" :aria-label="t('lore.servers.list')">
-        <SettingsLoreServer v-for="s in lore.servers" :key="s.id" :server="s" :cli-installed="!!lore.cli?.installed" />
-      </ul>
-      <p v-else-if="lore.servers" class="servers__empty">{{ t('lore.servers.empty') }}</p>
-      <p v-if="lore.serversError" class="servers__error selectable" role="alert">{{ lore.serversError }}</p>
+    <!-- adding one -->
+    <SettingsLoreForm
+      ref="form"
+      class="add"
+      :server="null"
+      :list="lore.servers ?? []"
+      :saving="saving"
+      :error="saveError"
+      @edit="saveError = null"
+      @save="add"
+    />
 
-      <h5 class="servers__add">{{ t('lore.servers.add') }}</h5>
-      <SettingsLoreForm ref="form" class="servers__form" :server="null" :list="lore.servers ?? []" :saving="saving" :error="saveError" @edit="saveError = null" @save="add" />
-
-      <h5 class="servers__add">{{ t('lore.machine.own') }}</h5>
-      <div class="servers__own">
-        <p class="servers__own-text">{{ t('lore.machine.ownText') }}</p>
-        <UiButton size="sm" @click="setUpOwn"><Server />{{ t('lore.machine.setUp') }}</UiButton>
-      </div>
-
-      <p class="servers__env">
-        <i18n-t keypath="lore.servers.envNote" scope="global">
-          <template #command><code>lore login</code></template>
-        </i18n-t>
-      </p>
-    </section>
-  </div>
+    <template #note>
+      {{ t('lore.servers.note') }}
+      <i18n-t keypath="lore.servers.envNote" scope="global">
+        <template #command><code>lore login</code></template>
+      </i18n-t>
+    </template>
+  </SettingsGroup>
 </template>
 
 <style scoped>
-.cli {
-  padding: var(--space-3) 0;
-  border-top: 1px solid var(--line-soft);
-  border-bottom: 1px solid var(--line-soft);
-}
-.cli__lead { flex: none; display: inline-grid; place-items: center; width: 14px; height: 14px; }
-.cli__head { display: flex; align-items: center; gap: var(--space-2); height: 28px; min-width: 0; }
-.cli__mark { width: 14px; height: 14px; color: var(--fg); stroke-width: 1.75; }
-.cli--missing .cli__mark { color: var(--fg-subtle); }
-.cli__name { margin: 0; flex: none; font-size: var(--text-md); font-weight: 600; letter-spacing: -0.005em; color: var(--fg); }
-.cli__version { flex: none; margin-left: var(--space-1); font-size: var(--text-xs); color: var(--fg-subtle); }
-.cli__path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); color: var(--fg-faint); }
-.cli__grow { flex: 1; }
+.ver { margin-left: var(--space-2); font-family: var(--font-mono); font-size: 11px; color: var(--fg-faint); }
+.path { font-size: 11px; color: var(--fg-subtle); overflow-wrap: anywhere; }
+:deep(.srow__hint code) { font-size: 11px; color: var(--fg-muted); overflow-wrap: anywhere; }
+:deep(.sgroup__note code) { font-size: 11px; color: var(--fg-subtle); }
 .is-turning { animation: lore-turn 0.8s linear infinite; }
 @keyframes lore-turn { to { transform: rotate(360deg); } }
-.cli__state { display: flex; align-items: center; gap: var(--space-2); min-height: 30px; margin: 0; min-width: 0; font-size: var(--text-sm); }
-.cli__icon { width: 14px; height: 14px; stroke-width: 1.85; }
-.cli__icon--error { color: var(--ripe-error); }
-.cli__icon--idle { color: var(--ripe-idle); }
-.cli__word { flex: none; font-weight: 560; color: var(--fg-muted); }
-.cli__word--error { color: var(--ripe-error-fg); }
-.cli__more { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); }
-.cli__more code { font-size: var(--text-xs); color: var(--fg); }
-.cli__actions { flex: none; display: inline-flex; align-items: center; gap: var(--space-1); margin-left: auto; padding-left: var(--space-2); }
-.cli__after { display: flex; align-items: center; gap: var(--space-3); margin: var(--space-1) 0 0 22px; font-size: var(--text-xs); }
-.cli__after .cli__more { color: var(--fg-subtle); }
+@media (prefers-reduced-motion: reduce) { .is-turning { animation: none; } }
 
-.servers { margin-top: var(--space-6); }
-.servers__title { margin: 0; font-size: var(--text-md); font-weight: 600; letter-spacing: -0.005em; color: var(--fg); }
-.servers__note { margin: var(--space-1) 0 var(--space-3); max-width: 62ch; font-size: var(--text-xs); color: var(--fg-subtle); text-wrap: pretty; }
-.servers__list { margin: 0 0 var(--space-3); padding: 0; list-style: none; border-top: 1px solid var(--line-soft); }
-.servers__empty { margin: 0 0 var(--space-3); font-size: var(--text-xs); color: var(--fg-faint); }
-.servers__error { margin: 0 0 var(--space-3); font-size: var(--text-xs); color: var(--ripe-error-fg); text-wrap: pretty; }
-.servers__add { margin: var(--space-5) 0 var(--space-2); font-size: var(--text-sm); font-weight: 600; color: var(--fg); }
-.servers__form { max-width: 620px; }
-.servers__own { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); max-width: 620px; }
-.servers__own-text { margin: 0; max-width: 56ch; font-size: var(--text-xs); color: var(--fg-subtle); text-wrap: pretty; }
-.servers__env { margin: var(--space-5) 0 0; max-width: 62ch; font-size: var(--text-xs); color: var(--fg-subtle); text-wrap: pretty; }
-.servers__env code { font-size: var(--text-2xs); color: var(--fg-muted); }
-
-.job {
-  margin: var(--space-2) 0 var(--space-1);
-  scroll-margin: var(--space-4);
-  background: var(--bg-panel);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
-}
-.job.is-focused { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
-.job--failed, .job--failed.is-focused { border-color: color-mix(in oklch, var(--ripe-error) 45%, transparent); box-shadow: none; }
-.job__head { display: flex; align-items: center; gap: var(--space-2); min-height: 38px; padding: 0 var(--space-2) 0 var(--space-3); }
-.job__status { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); }
-.job__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: 560; }
-.job__warn { flex: none; width: 14px; height: 14px; stroke-width: 1.85; color: var(--ripe-error); }
-.job__actions { flex: none; display: inline-flex; align-items: center; gap: var(--space-1); }
-.job__note { margin: 0; padding: 0 var(--space-3) var(--space-2); font-size: var(--text-xs); color: var(--ripe-error-fg); text-wrap: pretty; }
-.job__term { border-top: 1px solid var(--line-soft); background: var(--term-bg); }
-.job__hint { margin: 0; padding: var(--space-2) var(--space-3); border-top: 1px solid var(--line-soft); font-size: var(--text-xs); color: var(--fg-subtle); text-wrap: pretty; }
-.ring {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  border: 1.75px solid var(--fg-subtle);
-  border-right-color: transparent;
-  animation: lore-turn 0.7s linear infinite;
-}
-.ring--work { border-color: var(--ripe-running); border-right-color: transparent; }
+/* A panel under the row above it (the installer): part of that row, so no divider. */
+.vcs-below { padding: 0 var(--space-4) var(--space-3); }
+:global(.sgroup__card > .vcs-below.vcs-below) { box-shadow: none; }
+.err { margin: 0; padding: var(--space-2) var(--space-4); font-size: var(--text-xs); color: var(--ripe-error-fg); text-wrap: pretty; }
+.add { padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4); }
 </style>

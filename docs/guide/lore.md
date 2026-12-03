@@ -4,7 +4,7 @@
 
 ## Requirements
 
-- **The `lore` CLI.** **Settings > Version control system > Lore** shows whether it is installed. Mango installs a missing one with Epic's own installer, in a terminal you watch. **Get started** offers it too.
+- **The `lore` CLI.** **Settings > Version control > Lore** shows whether it is installed. Mango installs a missing one with Epic's own installer, in a terminal you watch. **Get started** offers it too.
 - **A sign-in, where the server wants one.** Sign in with `lore login`; Mango runs it in a terminal and never sees a token.
 
 ## How Mango detects a repository
@@ -39,7 +39,7 @@ In an environment, creating and cloning run the Lore CLI inside it, signed in th
 
 ## Lore servers
 
-**Settings > Version control system > Lore** lists the servers you saved: `lore://host`, or `lore://host:port` when the port isn't 41337. Each is checked from this computer:
+**Settings > Version control > Lore** lists the servers you saved: `lore://host`, or `lore://host:port` when the port isn't 41337. Each is checked from this computer:
 
 - whether the name resolves,
 - whether it answers, and on which port it does not (Lore needs TCP for listing and creating, and UDP, QUIC, for file data, on the same port),
@@ -49,13 +49,13 @@ In an environment, creating and cloning run the Lore CLI inside it, signed in th
 
 ## Your own Lore server on a Linux machine
 
-A Lore server runs on a machine in [Environments](./environments): **Add machine** there with the Lore server component ticked (**Set up a server…** in **Settings > Version control system > Lore** opens that same dialog), or **Set up…** in the Lore server section of a machine already there.
+A Lore server runs on a machine in [Environments](./environments): **Add machine** there with the Lore server component ticked (**Set up a server…** in **Settings > Version control > Lore** opens that same dialog), or **Set up…** in the Lore server section of a machine already there.
 
 1. **Mango looks first.** With keys, it checks the machine (Docker, Incus, systemd, sudo, its addresses) without changing anything. With a password it can't, and you decide.
 2. **Pick how it runs:** in Docker (Epic's own server image, pinned by digest; x86_64) or as a systemd service (the pinned, checksum-checked release).
 3. **Pick the address and port** it listens on. Its HTTP endpoint stays off.
 
-Every step runs in a terminal in the dialog. The machine's own setup signs in to your account, where `ssh` asks for the machine's password and `sudo` for yours; the Lore server then runs as the machine's `agent` user, which needs no password. Mango never sees or keeps a password. It joins Settings > Version control system > Lore, where its row leads back to the machine.
+Every step runs in a terminal in the dialog. The machine's own setup signs in to your account, where `ssh` asks for the machine's password and `sudo` for yours; the Lore server then runs as the machine's `agent` user, which needs no password. Mango never sees or keeps a password. It joins Settings > Version control > Lore, where its row leads back to the machine.
 
 The Lore server section on the machine's page shows how it runs, where it listens and its address for clients, with **Change…**, **Update**, **Restart** and **Remove from the machine**. Removing asks first and keeps the data: the `mango-lore-data` volume or `/var/lib/lore`.
 
@@ -88,6 +88,6 @@ Without a domain, Mango offers an sslip.io name for a public IPv4 address.
 Clients then use `lores://your.domain:41337` and sign in with `lore login`. The port is part of the address: without one, `lores://` means 443, where the sign-in pages answer.
 
 - **Sign in on this computer**, on the environment's page, saves the server and runs `lore login` right there.
-- **Sign in** in New project's Lore choice opens Settings > Version control system > Lore with it already running.
+- **Sign in** in New project's Lore choice opens Settings > Version control > Lore with it already running.
 
 Passwords and the GitHub client secret are typed in the terminal on the server, never in Mango. Users are added and removed from the same place.

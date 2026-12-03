@@ -173,7 +173,7 @@ const projectItems = computed<MenuItem[]>(() => [
     : []),
   ...(ws.activeProject
     ? [
-        { foot: true, label: t('shell.titlebar.projectSettings'), icon: FolderCog, onSelect: () => ws.openSettings('projects') },
+        { foot: true, label: t('shell.titlebar.projectSettings'), icon: FolderCog, onSelect: () => ws.openSettings('projects', ws.activeProject?.path) },
         ...(!isEnvPath(ws.activeProject.path) && ws.activeProject.vcs !== 'lore'
           ? [{ foot: true, label: t('shell.titlebar.loreInit'), icon: FolderGit2, onSelect: () => { const p = ws.activeProject; if (p) useLore().initFor = { path: p.path, name: p.name } } }]
           : []),

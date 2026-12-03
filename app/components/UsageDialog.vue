@@ -24,7 +24,7 @@ const refresh = () => usage.refreshReadable(true)
 
 function signIn() {
   close()
-  ws.openSettings('agents', 'agents')
+  ws.openSettings('agents')
 }
 </script>
 

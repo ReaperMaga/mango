@@ -123,12 +123,12 @@ const accountItems = computed<MenuItem[]>(() => {
   }))
   items.push(
     { label: t('shell.usage.title'), icon: Gauge, divider: true, kbd: ws.keyLabel('usage'), onSelect: () => ws.openUsage() },
-    { label: t('shell.foot.subscription'), icon: CreditCard, onSelect: () => ws.openSettings('agents', 'subscription') },
+    { label: t('shell.foot.subscription'), icon: CreditCard, onSelect: () => ws.openSettings('agents', id) },
   )
   if (ids.value.some(missing)) items.push({ label: t('shell.foot.addAgent'), icon: Plus, onSelect: () => ws.openSetup() })
   // A provider has a key, not a sign-in.
   const provider = isProvider(id)
-  if (signedOut(id)) items.push({ label: provider ? t('shell.foot.addKey', { name }) : t('shell.foot.signIn', { name }), icon: provider ? KeyRound : LogIn, onSelect: () => ws.openSettings('agents') })
+  if (signedOut(id)) items.push({ label: provider ? t('shell.foot.addKey', { name }) : t('shell.foot.signIn', { name }), icon: provider ? KeyRound : LogIn, onSelect: () => ws.openSettings('agents', id) })
   else if (!missing(id)) items.push({ label: provider ? t('shell.foot.removeKey', { name }) : t('shell.foot.signOut', { name }), icon: LogOut, onSelect: askLogout })
   return items
 })
@@ -221,7 +221,7 @@ async function logout() {
       </template>
     </UiMenu>
 
-    <UiButton v-if="signedOut(current)" size="sm" class="sf__signin" @click="ws.openSettings('agents')">{{ isProvider(current) ? t('agents.providers.addKey') : t('common.actions.signIn') }}</UiButton>
+    <UiButton v-if="signedOut(current)" size="sm" class="sf__signin" @click="ws.openSettings('agents', current)">{{ isProvider(current) ? t('agents.providers.addKey') : t('common.actions.signIn') }}</UiButton>
 
     <UiMenu :items="helpItems" placement="top-end" :width="250" :label="t('shell.foot.help')">
       <template #default="{ toggle, open }">

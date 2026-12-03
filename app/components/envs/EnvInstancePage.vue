@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {
-  ChevronDown, CircleCheck, CircleDashed, Ellipsis, FolderGit2, Gauge, Info, Link2, MonitorPlay, Pencil, Play, RefreshCw, RotateCw, Share2, Square,
-  SquareTerminal, Trash2, TriangleAlert, X,
+  ChevronDown, Ellipsis, FolderGit2, Gauge, LogOut, MonitorPlay, Pencil, Play, RefreshCw, RotateCw, Share2, Square,
+  SquareTerminal, Trash2, X,
 } from 'lucide-vue-next'
 import { directProblem, directState, envComponentName, instanceKey, machineProblem, machineState, shareDay, useEnvironments } from '~/stores/environments'
 import type { EnvComponent, EnvComponentId, EnvInstanceAction, EnvLoginTool, EnvVersions } from '~/types/ipc'
@@ -22,6 +22,11 @@ import EnvResizeDialog from './EnvResizeDialog.vue'
 import EnvVersionPicker from './EnvVersionPicker.vue'
 import EnvGitlabServer from './EnvGitlabServer.vue'
 import { GITLAB_COM } from '~/utils/gitHosts'
+import SettingsSection from '~/components/settings/SettingsSection.vue'
+import SettingsGroup from '~/components/settings/SettingsGroup.vue'
+import SettingsRow from '~/components/settings/SettingsRow.vue'
+import SettingsItem from '~/components/settings/SettingsItem.vue'
+import SettingsStatus from '~/components/settings/SettingsStatus.vue'
 
 /**
  * One instance: its state and power actions, ways into it (project, shell,
@@ -88,7 +93,8 @@ const sharing = ref(false)
 const renaming = ref(false)
 const resizing = ref(false)
 const moreItems = computed<MenuItem[]>(() => [
-  { label: t('envs.instance.restart'), icon: RotateCw, disabled: !running.value, onSelect: () => act('restart') },
+  desktopItem.value,
+  { label: t('envs.instance.restart'), icon: RotateCw, divider: true, disabled: !running.value, onSelect: () => act('restart') },
   { label: t('envs.common.share'), icon: Share2, disabled: !running.value, onSelect: () => { sharing.value = true } },
   { label: t('envs.instance.rename'), icon: Pencil, divider: true, disabled: !!busy.value, onSelect: () => { renaming.value = true } },
   { label: t('envs.instance.resize'), icon: Gauge, disabled: !!busy.value, onSelect: () => { resizing.value = true } },
@@ -179,10 +185,17 @@ async function removeMachine() {
   }
 }
 const machineItems = computed<MenuItem[]>(() => [
-  { label: t('envs.machine.edit'), icon: Pencil, onSelect: () => { envs.dialog = { kind: 'host', id: props.hostId } } },
+  desktopItem.value,
+  { label: t('envs.machine.edit'), icon: Pencil, divider: true, onSelect: () => { envs.dialog = { kind: 'host', id: props.hostId } } },
   { label: t('envs.machine.setUpAgain'), icon: RotateCw, disabled: jobRunning.value, onSelect: setUpMachine },
   { label: t('envs.machine.remove'), icon: Trash2, danger: true, divider: true, onSelect: () => { removingMachine.value = true } },
 ])
+const joinedItems = computed<MenuItem[]>(() => [
+  desktopItem.value,
+  { label: t('envs.instance.rename'), icon: Pencil, divider: true, onSelect: () => { envs.dialog = { kind: 'host', id: props.hostId } } },
+  { label: t('envs.instance.leaveMore'), icon: LogOut, danger: true, divider: true, onSelect: () => { leaving.value = true; leaveError.value = null } },
+])
+
 /** Where everyday commands sign in: the agent user on the machine. */
 const agentLogin = computed(() => {
   const h = host.value
@@ -361,6 +374,13 @@ function shell() {
 
 const desktopShown = ref(!!envs.desktops[key.value])
 const desktopInstalled = computed(() => installed('desktop'))
+const desktopItem = computed<MenuItem>(() => ({
+  label: t('envs.instance.openDesktop'),
+  icon: MonitorPlay,
+  hint: desktopInstalled.value === false ? t('envs.instance.desktopFirst') : undefined,
+  disabled: !running.value || desktopInstalled.value === false,
+  onSelect: () => { desktopShown.value = true },
+}))
 const projectOpen = ref(false)
 
 /* ---------- next steps handed over (e.g. from the create dialog) ---------- */
@@ -388,422 +408,350 @@ const created = computed(() => {
   if (!ms) return null
   return new Date(ms).toLocaleDateString(formatLocale(), { year: 'numeric', month: 'short', day: 'numeric' })
 })
-const memory = computed(() => inst.value?.memory?.replace(/([0-9])([A-Za-z])/, '$1 $2') ?? null)
-const disk = computed(() => inst.value?.disk?.replace(/([0-9])([A-Za-z])/, '$1 $2') ?? null)
+const spaced = (v: string | null | undefined) => v?.replace(/([0-9])([A-Za-z])/, '$1 $2') ?? null
+/** "4 CPUs · 8 GiB memory · 40 GiB disk"; what is not set follows the server's profile (an Incus instance). */
+const size = computed(() => {
+  const i = inst.value
+  if (!i) return ''
+  const memory = spaced(i.memory)
+  const disk = spaced(i.disk)
+  if (single.value) {
+    return [i.cpus ? t('envs.server.cpuCount', i.cpus) : null, memory ? t('envs.instance.sizeMemory', { size: memory }) : null].filter(Boolean).join(' · ') || '–'
+  }
+  return [
+    i.cpus ? t('envs.server.cpuCount', i.cpus) : t('envs.instance.defaultCpus'),
+    memory ? t('envs.instance.sizeMemory', { size: memory }) : t('envs.instance.defaultMemory'),
+    disk ? t('envs.instance.sizeDisk', { size: disk }) : t('envs.instance.defaultDisk'),
+  ].join(' · ')
+})
+const addressList = computed(() => (inst.value ? [inst.value.tailscaleIp, ...inst.value.ipv4].filter(Boolean).join(', ') : ''))
+/** The line under the title of a joined environment or a machine. */
+const singleState = computed(() => joinedState.value ?? ownState.value)
+/** Its crumbs: Environments, and its server for an Incus instance. */
+const crumbs = computed(() => [
+  { label: t('envs.common.title'), onClick: () => envs.home() },
+  ...(single.value ? [] : [{ label: host.value?.name ?? t('envs.crumbs.server'), onClick: () => envs.select(props.hostId) }]),
+])
+const title = computed(() => (single.value && host.value ? host.value.name : props.name))
 </script>
 
+
 <template>
-  <div class="ip">
-    <template v-if="inst">
-    <template v-if="direct && host">
+  <SettingsSection :title="title" :crumbs="crumbs">
+    <template #title><span data-page-title tabindex="-1">{{ title }}</span></template>
+    <template #description>
+      <span v-if="!inst">
+        <template v-if="envs.loadingInstances[hostId]">{{ t('envs.instance.looking') }}</template>
+        <template v-else>{{ host ? t('envs.instance.gone', { host: host.name }) : t('envs.instance.goneServer') }}</template>
+      </span>
       <!-- joined from a link: the owner's environment -->
-      <header class="ip__head">
-        <div class="ip__title-row">
-          <h2 class="ip__title" data-page-title tabindex="-1">{{ host.name }}</h2>
-          <span v-if="joinedState" class="ip__state" :class="`ip__state--${joinedState.tone}`" role="status">
-            <span v-if="joinedState.tone === 'checking'" class="ring" aria-hidden="true" />
-            <TriangleAlert v-else-if="joinedState.tone === 'bad'" class="ip__state-warn" aria-hidden="true" />
-            <span v-else class="ip__state-mark" aria-hidden="true" />
-            {{ joinedState.label }}
-          </span>
-          <span class="ip__actions">
-            <UiIconButton :label="t('envs.common.checkAgain')" :disabled="probing" @click="reconnect">
-              <RefreshCw :class="{ 'is-turning': probing }" />
-            </UiIconButton>
-            <UiButton variant="ghost" size="sm" @click="envs.dialog = { kind: 'host', id: hostId }"><Pencil />{{ t('common.actions.rename') }}</UiButton>
-            <UiButton v-if="!leaving" variant="ghost" size="sm" @click="leaving = true">{{ t('envs.instance.leave') }}</UiButton>
-          </span>
-        </div>
-        <p class="ip__meta">
-          <span>{{ t('envs.instance.sharedFrom') }}</span>
-          <span class="ip__mono selectable">{{ direct.sharedFrom }}</span>
-          <template v-if="host.name !== name"><span aria-hidden="true">·</span><span class="ip__keep">{{ t('envs.instance.nameThere', { name }) }}</span></template>
-          <template v-if="inst.image"><span aria-hidden="true">·</span><span class="ip__clip" :title="inst.image">{{ inst.image }}</span></template>
-        </p>
-
-        <div v-if="leaving" class="ip__confirm" role="group" :aria-label="t('envs.instance.leaveLabel')">
-          <span>{{ t('envs.instance.leaveConfirm', { name: host.name }) }}</span>
-          <span class="ip__confirm-actions">
-            <UiButton variant="ghost" size="sm" :disabled="leaveBusy" @click="leaving = false">{{ t('common.actions.cancel') }}</UiButton>
-            <UiButton variant="danger" size="sm" :loading="leaveBusy" @click="leave">{{ t('envs.instance.leave') }}</UiButton>
-          </span>
-        </div>
-        <p v-if="leaveError" class="ip__error selectable" role="alert">{{ t('envs.instance.leaveFailed', { error: leaveError }) }}</p>
-      </header>
-
-      <!-- can't use it: why, and what to do, calmly -->
-      <div v-if="problem" class="ip__problem" role="status">
-        <p class="ip__problem-title">
-          <template v-if="problem === 'expired'">{{ t('envs.instance.expired', { day: accessEnds }) }}</template>
-          <template v-else-if="problem === 'host-key'">{{ t('envs.instance.hostKey', { name }) }}</template>
-          <template v-else-if="problem === 'refused'">{{ t('envs.instance.refused', { name }) }}</template>
-          <template v-else>{{ t('envs.instance.unreachable', { name }) }}</template>
-        </p>
-        <p class="ip__problem-text">
-          <template v-if="problem === 'expired'">
-            {{ t('envs.instance.expiredText') }}
-          </template>
-          <template v-else-if="problem === 'host-key'">
-            {{ t('envs.instance.hostKeyText') }}
-          </template>
-          <template v-else-if="problem === 'refused'">
-            {{ t('envs.instance.refusedText') }}
-          </template>
-          <template v-else>
-            {{ direct && /^100\./.test(endpoint) ? t('envs.instance.unreachableTailnet') : t('envs.instance.unreachableText') }}
-          </template>
-        </p>
-        <p v-if="probe?.error && problem !== 'expired'" class="ip__problem-raw selectable">{{ probe.error }}</p>
-        <div class="ip__problem-actions">
-          <UiButton v-if="problem === 'unreachable'" size="sm" :loading="probing" @click="reconnect">{{ t('envs.common.checkAgain') }}</UiButton>
-          <UiButton v-else size="sm" @click="envs.openJoin()"><Link2 />{{ t('envs.instance.joinNew') }}</UiButton>
-        </div>
-      </div>
-
-      <dl class="ip__facts">
-        <div class="ip__fact">
-          <dt>{{ t('envs.common.connectsTo') }}</dt>
-          <dd class="ip__mono selectable" :title="endpoint">{{ endpoint }}</dd>
-        </div>
-        <div class="ip__fact">
-          <dt>{{ t('envs.common.accessEnds') }}</dt>
-          <dd v-if="accessEnds" class="tabular" :class="{ 'ip__ended': problem === 'expired' }">{{ accessEnds }}</dd>
-          <dd v-else class="ip__off">{{ t('envs.common.whenRevoked') }}</dd>
-        </div>
-        <div v-if="inst.ipv4.length || inst.tailscaleIp" class="ip__fact ip__fact--wide">
-          <dt>{{ t('envs.instance.addressesInside') }}</dt>
-          <dd class="ip__mono selectable">{{ [inst.tailscaleIp, ...inst.ipv4].filter(Boolean).join(', ') }}</dd>
-        </div>
-      </dl>
-    </template>
-
-    <template v-else-if="machine && host">
+      <span v-else-if="direct && host" class="ip__desc">
+        <span>{{ t('envs.instance.sharedFrom') }} <span class="ip__mono selectable">{{ direct.sharedFrom }}</span></span>
+        <span v-if="host.name !== name">{{ t('envs.instance.nameThere', { name }) }}</span>
+        <span v-if="inst.image">{{ inst.image }}</span>
+      </span>
       <!-- a single machine of the user's: the machine itself -->
-      <header class="ip__head">
-        <div class="ip__title-row">
-          <h2 class="ip__title" data-page-title tabindex="-1">{{ host.name }}</h2>
-          <span v-if="ownState" class="ip__state" :class="`ip__state--${ownState.tone}`" role="status">
-            <span v-if="ownState.tone === 'checking'" class="ring" aria-hidden="true" />
-            <TriangleAlert v-else-if="ownState.tone === 'bad'" class="ip__state-warn" aria-hidden="true" />
-            <span v-else class="ip__state-mark" aria-hidden="true" />
-            {{ ownState.label }}
-          </span>
-          <span class="ip__actions">
-            <UiIconButton :label="t('envs.common.checkAgain')" :disabled="probing" @click="reconnect">
-              <RefreshCw :class="{ 'is-turning': probing }" />
-            </UiIconButton>
-            <UiMenu :items="machineItems" placement="bottom-end" :width="220" :label="t('envs.instance.moreActions')">
-              <template #default="{ toggle, open }">
-                <UiIconButton :label="t('envs.instance.moreActions')" :active="open" aria-haspopup="menu" :aria-expanded="open" @click="toggle">
-                  <Ellipsis />
-                </UiIconButton>
-              </template>
-            </UiMenu>
-          </span>
-        </div>
-        <p class="ip__meta">
-          <span>{{ t('envs.machine.kind') }}</span>
-          <span class="ip__mono selectable">{{ host.ssh }}</span>
-          <template v-if="probe?.os"><span aria-hidden="true">·</span><span class="ip__clip">{{ probe.os }}</span></template>
-        </p>
-
-        <div v-if="removingMachine" class="ip__confirm" role="group" :aria-label="t('envs.machine.remove')">
-          <span>{{ t('envs.machine.removeConfirm', { name: host.name }) }}</span>
-          <span class="ip__confirm-actions">
-            <UiButton variant="ghost" size="sm" :disabled="removeBusy" @click="removingMachine = false">{{ t('common.actions.cancel') }}</UiButton>
-            <UiButton variant="danger" size="sm" :loading="removeBusy" @click="removeMachine">{{ t('envs.machine.removeAction') }}</UiButton>
-          </span>
-        </div>
-        <p v-if="removeError" class="ip__error selectable" role="alert">{{ t('envs.machine.removeFailed', { error: removeError }) }}</p>
-      </header>
-
-      <!-- can't use it yet: why, and what to do -->
-      <div v-if="machineTrouble" class="ip__problem" role="status">
-        <p class="ip__problem-title">
-          <template v-if="machineTrouble === 'setup'">{{ t('envs.machine.notSetUp', { name: host.name }) }}</template>
-          <template v-else-if="machineTrouble === 'host-key'">{{ t('envs.machine.hostKey', { name: host.name }) }}</template>
-          <template v-else>{{ t('envs.instance.unreachable', { name: host.name }) }}</template>
-        </p>
-        <p class="ip__problem-text">
-          <template v-if="machineTrouble === 'setup'">{{ t('envs.machine.notSetUpText', { ssh: host.ssh }) }}</template>
-          <template v-else-if="machineTrouble === 'host-key'">{{ t('envs.machine.hostKeyText') }}</template>
-          <template v-else>{{ t('envs.machine.unreachableText') }}</template>
-        </p>
-        <p v-if="probe?.error" class="ip__problem-raw selectable">{{ probe.error }}</p>
-        <div class="ip__problem-actions">
-          <UiButton v-if="machineTrouble === 'setup'" variant="primary" size="sm" :disabled="jobRunning" @click="setUpMachine">{{ t('envs.machine.setUpAction') }}</UiButton>
-          <UiButton v-else size="sm" :loading="probing" @click="reconnect">{{ t('envs.common.checkAgain') }}</UiButton>
-        </div>
-      </div>
-
-      <dl class="ip__facts">
-        <div class="ip__fact">
-          <dt>{{ t('envs.machine.signsIn') }}</dt>
-          <dd class="ip__mono selectable" :title="agentLogin">{{ agentLogin }}</dd>
-        </div>
-        <div class="ip__fact">
-          <dt>{{ t('envs.common.addresses') }}</dt>
-          <dd class="ip__mono selectable">{{ [inst.tailscaleIp, ...inst.ipv4].filter(Boolean).join(', ') || '–' }}</dd>
-        </div>
-        <div class="ip__fact">
-          <dt>{{ t('envs.common.cpus') }}</dt>
-          <dd class="tabular">{{ inst.cpus ?? '–' }}</dd>
-        </div>
-        <div class="ip__fact">
-          <dt>{{ t('envs.common.memory') }}</dt>
-          <dd class="tabular">{{ memory ?? '–' }}</dd>
-        </div>
-      </dl>
-    </template>
-
-    <template v-else>
-      <header class="ip__head">
-        <div class="ip__title-row">
-          <h2 class="ip__title" data-page-title tabindex="-1">{{ name }}</h2>
-          <EnvStatus :status="inst.status" :busy="busy" word />
-          <span class="ip__actions">
-            <UiButton
-              v-if="stopped"
-              variant="primary"
-              size="sm"
-              :loading="busy === 'start'"
-              :disabled="!!busy"
-              @click="act('start')"
-            >
-              <Play />{{ t('envs.instance.start') }}
-            </UiButton>
-            <UiButton v-else size="sm" :loading="busy === 'stop'" :disabled="!!busy || inst.status !== 'running'" @click="act('stop')">
-              <Square />{{ t('envs.common.stop') }}
-            </UiButton>
-            <UiMenu :items="moreItems" placement="bottom-end" :width="200" :label="t('envs.instance.moreActions')">
-              <template #default="{ toggle, open }">
-                <UiIconButton :label="t('envs.instance.moreActions')" :active="open" aria-haspopup="menu" :aria-expanded="open" @click="toggle">
-                  <Ellipsis />
-                </UiIconButton>
-              </template>
-            </UiMenu>
-          </span>
-        </div>
-        <p class="ip__meta">
-          <span>{{ inst.kind === 'vm' ? t('envs.instance.vmOn') : t('envs.instance.containerOn') }}</span>
+      <span v-else-if="machine && host" class="ip__desc">
+        <span>{{ t('envs.machine.kind') }}</span>
+        <span class="ip__mono selectable">{{ host.ssh }}</span>
+        <span v-if="probe?.os">{{ probe.os }}</span>
+      </span>
+      <span v-else class="ip__desc">
+        <span>
+          {{ inst.kind === 'vm' ? t('envs.instance.vmOn') : t('envs.instance.containerOn') }}
           <button type="button" class="ip__link" @click="envs.select(hostId)">{{ host?.name ?? t('envs.instance.itsServer') }}</button>
-          <template v-if="inst.image"><span aria-hidden="true">·</span><span class="ip__clip" :title="inst.image">{{ inst.image }}</span></template>
-        </p>
-        <p v-if="actionError" class="ip__error selectable" role="alert">{{ actionError }}</p>
-        <p v-if="note" class="ip__note" role="status">
-          <Info class="ip__note-icon" aria-hidden="true" />
-          <span class="selectable">{{ note }}</span>
-          <UiIconButton :label="t('envs.instance.dismiss')" size="sm" @click="dismissNote"><X /></UiIconButton>
-        </p>
-      </header>
-
-      <dl class="ip__facts">
-        <div class="ip__fact">
-          <dt>{{ t('envs.common.addresses') }}</dt>
-          <dd class="ip__mono selectable">{{ inst.ipv4.join(', ') || '–' }}</dd>
-        </div>
-        <div class="ip__fact">
-          <dt>Tailscale</dt>
-          <dd v-if="inst.tailscaleIp" class="ip__mono selectable">{{ inst.tailscaleIp }}</dd>
-          <dd v-else class="ip__off">{{ host?.tailscale ? t('envs.instance.notOnTailnet') : t('envs.instance.tailscaleOff') }}</dd>
-        </div>
-        <div class="ip__fact">
-          <dt>{{ t('envs.common.cpus') }}</dt>
-          <dd class="tabular">{{ inst.cpus ?? t('envs.instance.serverDefault') }}</dd>
-        </div>
-        <div class="ip__fact">
-          <dt>{{ t('envs.common.memory') }}</dt>
-          <dd class="tabular">{{ memory ?? t('envs.instance.serverDefault') }}</dd>
-        </div>
-        <div class="ip__fact">
-          <dt>{{ t('envs.common.disk') }}</dt>
-          <dd class="tabular">{{ disk ?? t('envs.instance.poolDefault') }}</dd>
-        </div>
-        <div v-if="created" class="ip__fact">
-          <dt>{{ t('envs.instance.created') }}</dt>
-          <dd class="tabular">{{ created }}</dd>
-        </div>
-      </dl>
+        </span>
+        <span v-if="inst.image">{{ inst.image }}</span>
+      </span>
     </template>
 
-      <!-- ways in -->
-      <div class="ip__work">
-        <UiButton :variant="stopped || (single && !running) ? 'secondary' : 'primary'" :disabled="!running" @click="projectOpen = true">
+    <template #actions>
+      <template v-if="inst">
+        <UiButton
+          :variant="stopped || (single && !running) ? 'secondary' : 'primary'"
+          size="sm"
+          :disabled="!running"
+          @click="projectOpen = true"
+        >
           <FolderGit2 />{{ t('envs.instance.openProject') }}
         </UiButton>
-        <UiButton :disabled="!running || jobRunning" :title="busyTitle" @click="shell"><SquareTerminal />{{ t('envs.instance.shell') }}</UiButton>
-        <UiButton
-          :disabled="!running || desktopInstalled === false"
-          :title="desktopInstalled === false ? t('envs.instance.desktopFirst') : undefined"
-          @click="desktopShown = true"
-        >
-          <MonitorPlay />{{ t('envs.common.desktop') }}
-        </UiButton>
-        <span v-if="stopped" class="ip__work-hint">{{ t('envs.instance.startHint') }}</span>
+        <UiButton size="sm" :disabled="!running || jobRunning" :title="busyTitle" @click="shell"><SquareTerminal />{{ t('envs.instance.shell') }}</UiButton>
+        <template v-if="!single">
+          <UiButton v-if="stopped" variant="primary" size="sm" :loading="busy === 'start'" :disabled="!!busy" @click="act('start')">
+            <Play />{{ t('envs.instance.start') }}
+          </UiButton>
+          <UiButton v-else size="sm" :loading="busy === 'stop'" :disabled="!!busy || inst.status !== 'running'" @click="act('stop')">
+            <Square />{{ t('envs.common.stop') }}
+          </UiButton>
+        </template>
+        <UiIconButton v-else :label="t('envs.common.checkAgain')" :disabled="probing" @click="reconnect">
+          <RefreshCw :class="{ 'is-turning': probing }" />
+        </UiIconButton>
+        <UiMenu :items="direct ? joinedItems : machine ? machineItems : moreItems" placement="bottom-end" :width="220" :label="t('envs.instance.moreActions')">
+          <template #default="{ toggle, open }">
+            <UiIconButton :label="t('envs.instance.moreActions')" :active="open" aria-haspopup="menu" :aria-expanded="open" @click="toggle">
+              <Ellipsis />
+            </UiIconButton>
+          </template>
+        </UiMenu>
+      </template>
+      <UiButton v-else size="sm" @click="envs.select(hostId)">{{ host ? t('envs.instance.backTo', { host: host.name }) : t('envs.instance.backToServer') }}</UiButton>
+    </template>
+
+    <template v-if="inst">
+      <div class="ip__status" role="status">
+        <EnvStatus v-if="single" :state="singleState" />
+        <EnvStatus v-else :status="inst.status" :busy="busy" />
+        <span v-if="stopped" class="ip__status-hint">{{ t('envs.instance.startHint') }}</span>
       </div>
 
-      <div v-if="job" ref="jobEl" class="ip__job">
-        <EnvTerminal
-          :key="job.id"
-          :start="job.start"
-          :title="job.title"
-          :done-title="job.doneTitle"
-          :failed-title="job.failedTitle"
-          :label="job.label"
-          :rows="job.rows"
-          :sign-in="job.signIn"
-          :shell="job.shell"
-          @exit="onJobExit"
-          @close="closeJob"
-        >
-          <template v-if="job.hint" #hint>{{ job.hint }}</template>
-        </EnvTerminal>
-      </div>
+      <!-- what happened to it, what Mango was asked to do -->
+      <SettingsGroup v-if="actionError || note || leaving || leaveError || removingMachine || removeError">
+        <p v-if="actionError" class="ip__block ip__error selectable" role="alert">{{ actionError }}</p>
+        <SettingsRow v-if="note" :label="note" role="status">
+          <UiIconButton :label="t('envs.instance.dismiss')" size="sm" @click="dismissNote"><X /></UiIconButton>
+        </SettingsRow>
+        <SettingsRow v-if="leaving && host" :label="t('envs.instance.leaveConfirm', { name: host.name })" role="group" :aria-label="t('envs.instance.leaveLabel')">
+          <UiButton variant="ghost" size="sm" :disabled="leaveBusy" @click="leaving = false">{{ t('common.actions.cancel') }}</UiButton>
+          <UiButton variant="danger" size="sm" :loading="leaveBusy" @click="leave">{{ t('envs.instance.leave') }}</UiButton>
+        </SettingsRow>
+        <p v-if="leaveError" class="ip__block ip__error selectable" role="alert">{{ t('envs.instance.leaveFailed', { error: leaveError }) }}</p>
+        <SettingsRow v-if="removingMachine && host" :label="t('envs.machine.removeConfirm', { name: host.name })" role="group" :aria-label="t('envs.machine.remove')">
+          <UiButton variant="ghost" size="sm" :disabled="removeBusy" @click="removingMachine = false">{{ t('common.actions.cancel') }}</UiButton>
+          <UiButton variant="danger" size="sm" :loading="removeBusy" @click="removeMachine">{{ t('envs.machine.removeAction') }}</UiButton>
+        </SettingsRow>
+        <p v-if="removeError" class="ip__block ip__error selectable" role="alert">{{ t('envs.machine.removeFailed', { error: removeError }) }}</p>
+      </SettingsGroup>
 
-      <EnvDesktop v-if="desktopShown && running" :host-id="hostId" :instance="name" @close="desktopShown = false" />
+      <!-- a joined environment it can't use: why, and what to do, calmly -->
+      <SettingsGroup v-if="direct && problem">
+        <SettingsRow
+          :label="problem === 'expired' ? t('envs.instance.expired', { day: accessEnds })
+            : problem === 'host-key' ? t('envs.instance.hostKey', { name })
+              : problem === 'refused' ? t('envs.instance.refused', { name })
+                : t('envs.instance.unreachable', { name })"
+          role="status"
+        >
+          <template #hint>
+            <template v-if="problem === 'expired'">{{ t('envs.instance.expiredText') }}</template>
+            <template v-else-if="problem === 'host-key'">{{ t('envs.instance.hostKeyText') }}</template>
+            <template v-else-if="problem === 'refused'">{{ t('envs.instance.refusedText') }}</template>
+            <template v-else>{{ /^100\./.test(endpoint) ? t('envs.instance.unreachableTailnet') : t('envs.instance.unreachableText') }}</template>
+            <span v-if="probe?.error && problem !== 'expired'" class="ip__raw selectable">{{ probe.error }}</span>
+          </template>
+          <UiButton v-if="problem === 'unreachable'" size="sm" :loading="probing" @click="reconnect">{{ t('envs.common.checkAgain') }}</UiButton>
+          <UiButton v-else size="sm" @click="envs.openJoin()">{{ t('envs.instance.joinNew') }}</UiButton>
+        </SettingsRow>
+      </SettingsGroup>
+
+      <!-- a machine it can't use yet: why, and what to do -->
+      <SettingsGroup v-if="machine && host && machineTrouble">
+        <SettingsRow
+          :label="machineTrouble === 'setup' ? t('envs.machine.notSetUp', { name: host.name })
+            : machineTrouble === 'host-key' ? t('envs.machine.hostKey', { name: host.name })
+              : t('envs.instance.unreachable', { name: host.name })"
+          role="status"
+        >
+          <template #hint>
+            <template v-if="machineTrouble === 'setup'">{{ t('envs.machine.notSetUpText', { ssh: host.ssh }) }}</template>
+            <template v-else-if="machineTrouble === 'host-key'">{{ t('envs.machine.hostKeyText') }}</template>
+            <template v-else>{{ t('envs.machine.unreachableText') }}</template>
+            <span v-if="probe?.error" class="ip__raw selectable">{{ probe.error }}</span>
+          </template>
+          <UiButton v-if="machineTrouble === 'setup'" variant="primary" size="sm" :disabled="jobRunning" @click="setUpMachine">{{ t('envs.machine.setUpAction') }}</UiButton>
+          <UiButton v-else size="sm" :loading="probing" @click="reconnect">{{ t('envs.common.checkAgain') }}</UiButton>
+        </SettingsRow>
+      </SettingsGroup>
+
+      <!-- facts -->
+      <SettingsGroup v-if="direct">
+        <SettingsRow :label="t('envs.common.connectsTo')">
+          <span class="ip__value ip__mono selectable">{{ endpoint }}</span>
+        </SettingsRow>
+        <SettingsRow :label="t('envs.common.accessEnds')">
+          <span v-if="accessEnds" class="ip__value tabular" :class="{ 'ip__value--ended': problem === 'expired' }">{{ accessEnds }}</span>
+          <span v-else class="ip__value ip__value--off">{{ t('envs.common.whenRevoked') }}</span>
+        </SettingsRow>
+        <SettingsRow v-if="addressList" :label="t('envs.instance.addressesInside')">
+          <span class="ip__value ip__mono selectable">{{ addressList }}</span>
+        </SettingsRow>
+      </SettingsGroup>
+      <SettingsGroup v-else-if="machine">
+        <SettingsRow :label="t('envs.machine.signsIn')">
+          <span class="ip__value ip__mono selectable">{{ agentLogin }}</span>
+        </SettingsRow>
+        <SettingsRow :label="t('envs.common.addresses')">
+          <span class="ip__value ip__mono selectable">{{ addressList || '–' }}</span>
+        </SettingsRow>
+        <SettingsRow :label="t('envs.instance.size')">
+          <span class="ip__value tabular">{{ size }}</span>
+        </SettingsRow>
+      </SettingsGroup>
+      <SettingsGroup v-else>
+        <SettingsRow :label="t('envs.common.addresses')">
+          <span class="ip__value ip__mono selectable">{{ inst.ipv4.join(', ') || '–' }}</span>
+        </SettingsRow>
+        <SettingsRow label="Tailscale">
+          <span v-if="inst.tailscaleIp" class="ip__value ip__mono selectable">{{ inst.tailscaleIp }}</span>
+          <span v-else class="ip__value ip__value--off">{{ host?.tailscale ? t('envs.instance.notOnTailnet') : t('envs.instance.tailscaleOff') }}</span>
+        </SettingsRow>
+        <SettingsRow :label="t('envs.instance.size')">
+          <span class="ip__value tabular">{{ size }}</span>
+        </SettingsRow>
+        <SettingsRow v-if="created" :label="t('envs.instance.created')">
+          <span class="ip__value tabular">{{ created }}</span>
+        </SettingsRow>
+      </SettingsGroup>
+
+      <!-- a job: an installer, a sign-in, a shell -->
+      <SettingsGroup v-if="job" bare>
+        <div ref="jobEl" class="ip__job">
+          <EnvTerminal
+            :key="job.id"
+            :start="job.start"
+            :title="job.title"
+            :done-title="job.doneTitle"
+            :failed-title="job.failedTitle"
+            :label="job.label"
+            :rows="job.rows"
+            :sign-in="job.signIn"
+            :shell="job.shell"
+            @exit="onJobExit"
+            @close="closeJob"
+          >
+            <template v-if="job.hint" #hint>{{ job.hint }}</template>
+          </EnvTerminal>
+        </div>
+      </SettingsGroup>
+
+      <SettingsGroup v-if="desktopShown && running" bare>
+        <EnvDesktop :host-id="hostId" :instance="name" @close="desktopShown = false" />
+      </SettingsGroup>
 
       <!-- sign in -->
-      <section class="ip__sec" aria-labelledby="ip-signin">
-        <h3 id="ip-signin" class="ip__h3">{{ t('common.actions.signIn') }}</h3>
-        <p v-if="running" class="ip__desc">{{ t('envs.instance.signInHint', { name: machine && host ? host.name : name }) }}</p>
-        <p v-else class="ip__desc">{{ single ? t('envs.instance.signInReach') : t('envs.instance.signInStart') }}</p>
-        <div class="ip__logins">
-          <template v-for="l in LOGINS" :key="l.tool">
-            <UiMenu v-if="l.tool === 'glab'" :items="gitlabItems" :width="240" :label="t('envs.instance.gitlabServer')">
-              <template #default="{ toggle, open }">
-                <UiButton
-                  size="sm"
-                  :disabled="!running || jobRunning || installed(l.tool) === false"
-                  :title="installed(l.tool) === false ? t('envs.instance.installFirst', { name: l.name }) : busyTitle"
-                  :aria-expanded="open"
-                  aria-haspopup="menu"
-                  @click="openGitlabMenu(toggle)"
-                >
-                  {{ l.name }}<ChevronDown class="ip__more" />
-                </UiButton>
-              </template>
-            </UiMenu>
-            <UiButton
-              v-else
-              size="sm"
-              :disabled="!running || jobRunning || installed(l.tool) === false"
-              :title="installed(l.tool) === false ? t('envs.instance.installFirst', { name: l.name }) : busyTitle"
-              @click="login(l.tool, l.name)"
-            >
-              <UiAgentIcon v-if="l.agent" :agent="l.agent" class="ip__agent" />{{ l.name }}
-            </UiButton>
+      <SettingsGroup
+        :title="t('common.actions.signIn')"
+        :note="running ? t('envs.instance.signInHint', { name: title }) : single ? t('envs.instance.signInReach') : t('envs.instance.signInStart')"
+      >
+        <SettingsItem v-for="l in LOGINS" :key="l.tool" :name="l.name">
+          <SettingsStatus v-if="installed(l.tool) === false">{{ t('envs.common.notInstalled') }}</SettingsStatus>
+          <UiMenu v-else-if="l.tool === 'glab'" :items="gitlabItems" placement="bottom-end" :width="240" :label="t('envs.instance.gitlabServer')">
+            <template #default="{ toggle, open }">
+              <UiButton
+                size="sm"
+                :disabled="!running || jobRunning"
+                :title="busyTitle"
+                :aria-expanded="open"
+                aria-haspopup="menu"
+                @click="openGitlabMenu(toggle)"
+              >
+                {{ t('common.actions.signIn') }}<ChevronDown class="ip__chev" />
+              </UiButton>
+            </template>
+          </UiMenu>
+          <UiButton v-else size="sm" :disabled="!running || jobRunning" :title="busyTitle" @click="login(l.tool, l.name)">
+            {{ t('common.actions.signIn') }}
+          </UiButton>
+          <template v-if="l.tool === 'glab' && otherServer && running && !jobRunning" #below>
+            <EnvGitlabServer @pick="loginGitlab" @cancel="otherServer = false" />
           </template>
-        </div>
-        <EnvGitlabServer
-          v-if="otherServer && running && !jobRunning"
-          class="ip__server"
-          @pick="loginGitlab"
-          @cancel="otherServer = false"
-        />
-      </section>
+        </SettingsItem>
+      </SettingsGroup>
 
-      <!-- who else may use it (only its owner shares it) -->
       <!-- a Lore server in it: where to reach it, inside and outside the server -->
       <template v-if="machine">
         <EnvMachineLore v-if="hasLoreServer || machine.lore" :host-id="hostId" :instance="name" :running="running" :job-busy="jobRunning" />
       </template>
       <EnvLoreServer v-else-if="hasLoreServer" :host-id="hostId" :instance="name" :running="running" />
 
-      <EnvSharing v-if="!single" :host-id="hostId" :instance="name" :running="running" @share="sharing = true" />
-
       <!-- components -->
-      <section class="ip__sec" aria-labelledby="ip-comps">
-        <header class="ip__sec-head">
-          <h3 id="ip-comps" class="ip__h3">{{ t('envs.common.components') }}</h3>
-          <span class="ip__sec-actions">
-            <UiIconButton :label="t('envs.common.checkAgain')" size="sm" :disabled="!running || loadingComponents" @click="loadComponents(true)">
-              <RefreshCw :class="{ 'is-turning': loadingComponents }" />
-            </UiIconButton>
-            <UiButton
-              variant="ghost"
-              size="sm"
-              :disabled="!running || jobRunning || !installedOnes.length"
-              :title="busyTitle"
-              @click="install(installedOnes)"
-            >
-              {{ t('envs.common.updateAll') }}
-            </UiButton>
-          </span>
-        </header>
+      <SettingsGroup :title="t('envs.common.components')">
+        <template #actions>
+          <UiIconButton :label="t('envs.common.checkAgain')" size="sm" :disabled="!running || loadingComponents" @click="loadComponents(true)">
+            <RefreshCw :class="{ 'is-turning': loadingComponents }" />
+          </UiIconButton>
+          <UiButton
+            variant="ghost"
+            size="sm"
+            :disabled="!running || jobRunning || !installedOnes.length"
+            :title="busyTitle"
+            @click="install(installedOnes)"
+          >
+            {{ t('envs.common.updateAll') }}
+          </UiButton>
+        </template>
 
         <!-- A joined environment that can't be reached: what was installed may no longer be true, so don't show it as current. -->
-        <p v-if="!running && (!components || problem || machineTrouble)" class="ip__desc">
+        <p v-if="!running && (!components || problem || machineTrouble)" class="ip__block ip__quiet">
           {{ single ? t('envs.instance.componentsReach') : t('envs.instance.componentsStart') }}
         </p>
-        <p v-else-if="componentError" class="ip__error" role="alert">
+        <p v-else-if="componentError" class="ip__block ip__error" role="alert">
           {{ t('envs.instance.componentsFailed') }} <span class="selectable">{{ componentError }}</span>
         </p>
 
-        <ul v-if="components && !problem && !machineTrouble" class="comps">
-          <li v-for="c in components" :key="c.id" class="comp">
-            <span class="comp__lead" aria-hidden="true">
-              <CircleCheck v-if="c.installed" class="comp__icon comp__icon--ok" />
-              <CircleDashed v-else class="comp__icon" />
-            </span>
-            <span class="comp__text">
-              <span class="comp__line">
-                <span class="comp__name">{{ envComponentName(c.id) }}</span>
-                <span v-if="c.installed && c.version" class="comp__version selectable">{{ c.version }}</span>
-                <span v-if="!c.installed" class="comp__state">{{ t('envs.common.notInstalled') }}</span>
-              </span>
-              <span class="comp__desc">{{ machine && c.id === 'lore-server' ? t('envs.machine.loreComponent') : c.description }}</span>
-            </span>
-            <span class="comp__actions">
-              <EnvVersionPicker
-                v-if="c.versioned"
-                :component="c.id"
-                :name="envComponentName(c.id)"
-                :installed="c.installed ? c.version : null"
-                placement="bottom-end"
-                @pick="(v) => v && install([c], { [c.id]: v })"
-              >
-                <template #default="{ toggle, open }">
-                  <UiButton
-                    variant="ghost"
-                    size="sm"
-                    :disabled="!running || jobRunning"
-                    :title="busyTitle ?? (c.installed ? t('envs.instance.otherVersion', { name: envComponentName(c.id) }) : t('envs.instance.pickVersion', { name: envComponentName(c.id) }))"
-                    aria-haspopup="dialog"
-                    :aria-expanded="open"
-                    @click="toggle"
-                  >
-                    {{ t('envs.instance.version') }}<ChevronDown class="comp__chev" />
-                  </UiButton>
-                </template>
-              </EnvVersionPicker>
-              <UiButton
-                :variant="c.installed ? 'ghost' : 'secondary'"
-                size="sm"
-                :disabled="!running || jobRunning"
-                :title="busyTitle"
-                @click="install([c])"
-              >
-                {{ c.installed ? t('envs.common.update') : t('common.actions.install') }}
-              </UiButton>
-            </span>
-          </li>
-        </ul>
-        <ul v-else-if="loadingComponents" class="comps" aria-busy="true" :aria-label="t('envs.common.checkingComponents')">
-          <li v-for="n in 4" :key="n" class="comp comp--skeleton" aria-hidden="true">
-            <span class="bone bone--icon" /><span class="bone bone--text" />
-          </li>
-        </ul>
-      </section>
-    </template>
+        <template v-if="components && !problem && !machineTrouble">
+          <SettingsItem
+            v-for="c in components"
+            :key="c.id"
+            :name="envComponentName(c.id)"
+            :meta="[machine && c.id === 'lore-server' ? t('envs.machine.loreComponent') : c.description]"
+          >
+            <template #name>
+              {{ envComponentName(c.id) }}
+              <span v-if="c.installed && c.version" class="ip__version selectable">{{ c.version }}</span>
+            </template>
+            <UiButton
+              v-if="c.id === 'desktop' && c.installed"
+              variant="ghost"
+              size="sm"
+              :disabled="!running || desktopShown"
+              @click="desktopShown = true"
+            >
+              {{ t('envs.instance.open') }}
+            </UiButton>
+            <EnvVersionPicker
+              v-if="c.versioned"
+              :component="c.id"
+              :name="envComponentName(c.id)"
+              :installed="c.installed ? c.version : null"
+              placement="bottom-end"
+              @pick="(v) => v && install([c], { [c.id]: v })"
+            >
+              <template #default="{ toggle, open }">
+                <UiButton
+                  variant="ghost"
+                  size="sm"
+                  :disabled="!running || jobRunning"
+                  :title="busyTitle ?? (c.installed ? t('envs.instance.otherVersion', { name: envComponentName(c.id) }) : t('envs.instance.pickVersion', { name: envComponentName(c.id) }))"
+                  aria-haspopup="dialog"
+                  :aria-expanded="open"
+                  @click="toggle"
+                >
+                  {{ t('envs.instance.version') }}<ChevronDown class="ip__chev" />
+                </UiButton>
+              </template>
+            </EnvVersionPicker>
+            <UiButton
+              :variant="c.installed ? 'ghost' : 'secondary'"
+              size="sm"
+              :disabled="!running || jobRunning"
+              :title="busyTitle"
+              @click="install([c])"
+            >
+              {{ c.installed ? t('envs.common.update') : t('common.actions.install') }}
+            </UiButton>
+          </SettingsItem>
+        </template>
+        <div v-else-if="loadingComponents" aria-busy="true" :aria-label="t('envs.common.checkingComponents')">
+          <div v-for="n in 4" :key="n" class="ip__bones" aria-hidden="true">
+            <span class="bone bone--name" /><span class="bone bone--text" />
+          </div>
+        </div>
+      </SettingsGroup>
 
-    <div v-else class="ip__missing">
-      <h2 class="ip__title" data-page-title tabindex="-1">{{ name }}</h2>
-      <p class="ip__desc">
-        <template v-if="envs.loadingInstances[hostId]">{{ t('envs.instance.looking') }}</template>
-        <template v-else>{{ host ? t('envs.instance.gone', { host: host.name }) : t('envs.instance.goneServer') }}</template>
-      </p>
-      <UiButton size="sm" @click="envs.select(hostId)">{{ host ? t('envs.instance.backTo', { host: host.name }) : t('envs.instance.backToServer') }}</UiButton>
-    </div>
+      <!-- who else may use it (only its owner shares it) -->
+      <EnvSharing v-if="!single" :host-id="hostId" :instance="name" :running="running" @share="sharing = true" />
+    </template>
 
     <EnvShareDialog v-if="!single" :open="sharing" :host-id="hostId" :instance="name" @close="sharing = false" />
     <template v-if="!single">
@@ -827,39 +775,14 @@ const disk = computed(() => inst.value?.disk?.replace(/([0-9])([A-Za-z])/, '$1 $
       @deleted="onDeleted"
     />
     <EnvProjectDialog :open="projectOpen" :host-id="hostId" :instance="name" @close="projectOpen = false" />
-  </div>
+  </SettingsSection>
 </template>
 
 <style scoped>
-.ip { display: grid; gap: var(--space-5); }
-
-.ip__head { display: grid; gap: var(--space-1); }
-.ip__title-row { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
-.ip__title {
-  min-width: 0;
-  margin: 0;
-  font-size: var(--text-xl);
-  font-weight: 620;
-  letter-spacing: -0.015em;
-  line-height: var(--leading-tight);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ip__title:focus { outline: none; }
-.ip__actions { flex: none; display: inline-flex; align-items: center; gap: var(--space-1); margin-left: auto; }
-.ip__meta {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-  margin: 0;
-  font-size: var(--text-xs);
-  color: var(--fg-subtle);
-  white-space: nowrap;
-}
+/* Facts in one line of text, wrapping between words where they must. */
+.ip__desc > * + *::before { content: ' · '; white-space: pre; color: var(--fg-faint); }
+.ip__mono { font-family: var(--font-mono); font-size: 0.92em; }
 .ip__link {
-  flex: none;
   color: var(--accent-ink);
   font-weight: 560;
   border-radius: var(--radius-xs);
@@ -869,145 +792,36 @@ const disk = computed(() => inst.value?.disk?.replace(/([0-9])([A-Za-z])/, '$1 $
   transition: text-decoration-color var(--dur-fast) var(--ease-out);
 }
 .ip__link:hover { text-decoration-color: currentColor; }
-.ip__clip { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.ip__meta > .ip__mono { min-width: 0; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; }
 
-/* ---- a joined environment: its state (colour, fill and a word), leaving, what's wrong ---- */
-.ip__state {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--text-xs);
-  font-weight: 560;
-  color: var(--fg-subtle);
-  white-space: nowrap;
-}
-.ip__state-mark {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1.25px var(--ripe-idle);
-}
-.ip__state--ready { color: var(--fg-muted); }
-.ip__state--ready .ip__state-mark { background: var(--ripe-queued); box-shadow: none; }
-/* Needs a new link: half full in the "needs you" colour. */
-.ip__state--setup { color: var(--ripe-waiting-fg); }
-.ip__state--setup .ip__state-mark {
-  box-shadow: inset 0 0 0 1.25px var(--ripe-waiting);
-  background: linear-gradient(var(--ripe-waiting), var(--ripe-waiting)) bottom / 100% 50% no-repeat;
-}
-.ip__state--bad { color: var(--ripe-error-fg); }
-.ip__state-warn { flex: none; width: 12px; height: 12px; stroke-width: 2; color: var(--ripe-error); }
-
-.ip__confirm {
+.ip__status {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  margin-top: var(--space-2);
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
-  font-size: var(--text-sm);
-  color: var(--fg);
-  background: color-mix(in oklch, var(--ripe-error) 8%, transparent);
-  border: 1px solid color-mix(in oklch, var(--ripe-error) 35%, transparent);
-  border-radius: var(--radius-md);
-  text-wrap: pretty;
+  gap: var(--space-1) var(--space-3);
+  margin: calc(var(--space-6) * -1 + var(--space-3)) 0 var(--space-6);
 }
-.ip__confirm-actions { flex: none; display: inline-flex; gap: var(--space-1); }
+.ip__status-hint { font-size: var(--text-xs); color: var(--fg-subtle); }
 
-.ip__problem {
-  display: grid;
-  justify-items: start;
-  gap: var(--space-1);
-  padding: var(--space-4);
-  background: var(--bg-panel);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-}
-.ip__problem-title { margin: 0; font-size: var(--text-md); font-weight: 600; color: var(--fg); }
-.ip__problem-text { margin: 0; max-width: 70ch; font-size: var(--text-sm); color: var(--fg-muted); text-wrap: pretty; }
-.ip__problem-raw { margin: var(--space-1) 0 0; max-width: 70ch; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--fg-subtle); overflow-wrap: anywhere; }
-.ip__problem-actions { margin-top: var(--space-2); }
-.ip__fact--wide { grid-column: span 2; }
-.ip__keep { flex: none; }
-.ip__fact dd.ip__ended { font-weight: 560; color: var(--ripe-waiting-fg); }
+.ip__block { margin: 0; padding: var(--space-3) var(--space-4); font-size: var(--text-sm); text-wrap: pretty; }
+.ip__error { font-size: var(--text-xs); color: var(--ripe-error-fg); }
+.ip__quiet { color: var(--fg-subtle); }
+.ip__raw { display: block; margin-top: 2px; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--fg-subtle); overflow-wrap: anywhere; }
 
-.ring {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  border: 1.5px solid var(--fg-subtle);
-  border-right-color: transparent;
-  animation: ip-turn 0.7s linear infinite;
-}
-.ip__error { margin: 0; font-size: var(--text-xs); color: var(--ripe-error-fg); text-wrap: pretty; }
-.ip__note { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-1) 0 0; font-size: var(--text-xs); color: var(--fg-muted); text-wrap: pretty; }
-.ip__note-icon { flex: none; width: 13px; height: 13px; color: var(--fg-subtle); }
+.ip__value { font-size: var(--text-sm); color: var(--fg-muted); text-align: right; overflow-wrap: anywhere; }
+.ip__value.ip__mono { font-size: var(--text-xs); }
+.ip__value--off { color: var(--fg-subtle); }
+.ip__value--ended { font-weight: 560; color: var(--ripe-waiting-fg); }
 
-.ip__facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-  gap: var(--space-3) var(--space-5);
-  margin: 0;
-  padding: var(--space-4) 0;
-  border-top: 1px solid var(--line-soft);
-  border-bottom: 1px solid var(--line-soft);
-}
-.ip__fact { display: grid; gap: 2px; min-width: 0; }
-.ip__fact dt { font-size: var(--text-xs); color: var(--fg-subtle); }
-.ip__fact dd { margin: 0; min-width: 0; font-size: var(--text-sm); color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ip__fact dd.ip__mono { font-family: var(--font-mono); font-size: var(--text-xs); }
-.ip__fact dd.ip__off { color: var(--fg-subtle); }
-
-.ip__work { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.ip__work-hint { font-size: var(--text-xs); color: var(--fg-subtle); }
 .ip__job { scroll-margin: var(--space-4); }
+.ip__chev { width: 13px; height: 13px; margin-right: -2px; color: var(--fg-subtle); }
+.ip__version { font-family: var(--font-mono); font-size: 11px; font-weight: 400; color: var(--fg-faint); }
 
-/* ---- sections ---- */
-.ip__sec { display: grid; gap: var(--space-2); margin-top: var(--space-3); }
-.ip__sec-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
-.ip__sec-actions { display: inline-flex; align-items: center; gap: var(--space-1); }
-.ip__h3 { margin: 0; font-size: var(--text-lg); font-weight: 620; letter-spacing: -0.01em; }
-.ip__desc { margin: 0; max-width: 70ch; font-size: var(--text-sm); color: var(--fg-subtle); text-wrap: pretty; }
-.ip__logins { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-1); }
-.ip__agent { width: 13px; height: 13px; }
-.ip__more { color: var(--fg-subtle); }
-.ip__server { margin-top: var(--space-2); }
-
-/* ---- components ---- */
-.comps { display: grid; margin: 0; padding: 0; list-style: none; }
-.comp {
-  display: grid;
-  grid-template-columns: 14px 1fr auto;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: 48px;
-  padding: var(--space-2) 0;
-  border-top: 1px solid var(--line-soft);
-}
-.comp:last-child { border-bottom: 1px solid var(--line-soft); }
-.comp__lead { display: grid; place-items: center; align-self: start; height: 20px; }
-.comp__icon { width: 14px; height: 14px; stroke-width: 1.85; color: var(--ripe-idle); }
-.comp__icon--ok { color: var(--ripe-queued); }
-.comp__text { display: grid; min-width: 0; }
-.comp__line { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
-.comp__name { flex: none; font-size: var(--text-md); font-weight: 600; color: var(--fg); }
-.comp__version { min-width: 0; font-size: var(--text-xs); color: var(--fg-subtle); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.comp__state { font-size: var(--text-xs); font-weight: 560; color: var(--fg-subtle); }
-.comp__desc { font-size: var(--text-xs); color: var(--fg-subtle); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.comp__actions { display: inline-flex; align-items: center; gap: var(--space-1); }
-.comp__actions .comp__chev { width: 13px; height: 13px; margin-right: -2px; color: var(--fg-subtle); }
-
-.comp--skeleton { grid-template-columns: 14px 1fr; }
+.ip__bones { display: flex; align-items: center; gap: var(--space-4); min-height: 54px; padding: 0 var(--space-4); }
 .bone { height: 10px; border-radius: var(--radius-xs); background: var(--bg-hover); }
-.bone--icon { width: 14px; height: 14px; border-radius: 50%; }
-.bone--text { width: 40%; height: 12px; }
-
-.ip__missing { display: grid; justify-items: start; gap: var(--space-3); }
+.bone--name { width: 18%; height: 12px; }
+.bone--text { width: 36%; }
 
 .is-turning { animation: ip-turn 0.8s linear infinite; }
 @keyframes ip-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .is-turning { animation: none; } }
 </style>

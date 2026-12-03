@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { Monitor, Moon, Sun } from 'lucide-vue-next'
-import { useWorkspace, type ColorScheme, type SchemeId, type Corners, type IslandGap, type MonoFont, type Motion, type TextSize, type Theme, type UiFont } from '~/stores/workspace'
+import { useWorkspace, type ColorScheme, type SchemeId, type Corners, type IslandGap, type Layout, type MonoFont, type Motion, type TextSize, type Theme, type UiFont } from '~/stores/workspace'
 import SettingsSection from './SettingsSection.vue'
+import SettingsGroup from './SettingsGroup.vue'
 import SettingsRow from './SettingsRow.vue'
 import SettingsSegmented from './SettingsSegmented.vue'
 import SettingsSchemePicker from './SettingsSchemePicker.vue'
@@ -12,8 +12,7 @@ import { isPluginSchemeRegistered, pluginNames, reg } from '~/plugin-host/regist
 
 const { t } = useI18n()
 const ws = useWorkspace()
-const layoutId = useId()
-/** Space and the focus outline only mean something with islands: classic hides them. */
+/** Space between islands only means something with islands: classic hides it. */
 const islands = computed(() => ws.layout === 'islands')
 
 const islandGaps = computed<Array<{ value: IslandGap; label: string }>>(() => [
@@ -22,11 +21,11 @@ const islandGaps = computed<Array<{ value: IslandGap; label: string }>>(() => [
   { value: 'roomy', label: t('appearance.islandGap.roomy') },
 ])
 
-const themes = computed<Array<{ value: Theme; label: string; icon: typeof Sun }>>(() => [
-  { value: 'dark', label: t('appearance.theme.dark'), icon: Moon },
-  { value: 'light', label: t('appearance.theme.light'), icon: Sun },
-  { value: 'system', label: t('appearance.theme.system'), icon: Monitor },
-])
+/** Theme tiles draw the current layout; layout tiles draw the current theme. */
+const themes = computed(() => (['dark', 'light', 'system'] as const)
+  .map(value => ({ value: value as Theme, label: t(`appearance.theme.${value}`), look: ws.layout, theme: value })))
+const layouts = computed(() => (['islands', 'classic'] as const)
+  .map(value => ({ value: value as Layout, label: t(`appearance.layout.${value}`), look: value })))
 
 const builtinSchemes = computed<Array<{ value: ColorScheme; label: string }>>(() => [
   { value: 'mango', label: t('appearance.scheme.names.mango') },
@@ -56,6 +55,7 @@ const schemes = computed<Array<{ value: SchemeId; label: string; swatch?: string
 ])
 /** A plugin scheme whose plugin is not running shows as what applies: Mango. */
 const schemeShown = computed(() => effectiveScheme(ws.scheme, isPluginSchemeRegistered) as SchemeId)
+const schemeWords = computed(() => schemes.value.map(s => s.label).join(' '))
 
 const uiFonts = computed<Array<{ value: UiFont; label: string }>>(() => [
   { value: 'inter', label: 'Inter' },
@@ -94,44 +94,9 @@ const motions = computed<Array<{ value: Motion; label: string }>>(() => [
 
 <template>
   <SettingsSection :title="t('settings.nav.appearance')" :description="t('appearance.description')">
-    <h3 :id="layoutId" class="head">{{ t('appearance.layout.heading') }}</h3>
-    <SettingsLayoutPicker :model-value="ws.layout" :labelledby="layoutId" @update:model-value="ws.setLayout" />
-    <div class="card card--after-picker">
-      <SettingsRow v-if="islands" :label="t('appearance.islandGap.label')" :hint="t('appearance.islandGap.hint')">
-        <template #default="{ labelId }">
-          <SettingsSegmented
-            :model-value="ws.islandGap"
-            :options="islandGaps"
-            :labelledby="labelId"
-            @update:model-value="ws.setIslandGap"
-          />
-        </template>
-      </SettingsRow>
-      <SettingsRow :label="t('appearance.corners.label')" :hint="t('appearance.corners.hint')">
-        <template #default="{ labelId }">
-          <SettingsSegmented
-            :model-value="ws.corners"
-            :options="corners"
-            :labelledby="labelId"
-            @update:model-value="ws.setCorners"
-          />
-        </template>
-      </SettingsRow>
-    </div>
-
-    <h3 class="head">{{ t('appearance.color') }}</h3>
-    <div class="card">
-      <SettingsRow :label="t('appearance.theme.label')" :hint="t('appearance.theme.hint')">
-        <template #default="{ labelId }">
-          <SettingsSegmented
-            :model-value="ws.theme"
-            :options="themes"
-            :labelledby="labelId"
-            @update:model-value="ws.setTheme"
-          />
-        </template>
-      </SettingsRow>
-      <SettingsRow stacked :label="t('appearance.scheme.label')" :hint="t('appearance.scheme.hint')">
+    <SettingsGroup :title="t('appearance.theme.label')">
+      <SettingsLayoutPicker :model-value="ws.theme" :options="themes" :label="t('appearance.theme.label')" @update:model-value="ws.setTheme" />
+      <SettingsRow :label="t('appearance.scheme.label')" :hint="t('appearance.scheme.hint')" :keywords="schemeWords">
         <template #default="{ labelId }">
           <SettingsSchemePicker
             :model-value="schemeShown"
@@ -141,11 +106,24 @@ const motions = computed<Array<{ value: Motion; label: string }>>(() => [
           />
         </template>
       </SettingsRow>
-    </div>
+    </SettingsGroup>
 
-    <h3 class="head">{{ t('appearance.text') }}</h3>
-    <div class="card">
-      <SettingsRow :label="t('appearance.fontUi.label')" :hint="t('appearance.fontUi.hint')">
+    <SettingsGroup :title="t('appearance.layout.heading')">
+      <SettingsLayoutPicker :model-value="ws.layout" :options="layouts" :label="t('appearance.layout.heading')" @update:model-value="ws.setLayout" />
+      <SettingsRow v-if="islands" :label="t('appearance.islandGap.label')">
+        <template #default="{ labelId }">
+          <SettingsSegmented :model-value="ws.islandGap" :options="islandGaps" :labelledby="labelId" @update:model-value="ws.setIslandGap" />
+        </template>
+      </SettingsRow>
+      <SettingsRow :label="t('appearance.corners.label')">
+        <template #default="{ labelId }">
+          <SettingsSegmented :model-value="ws.corners" :options="corners" :labelledby="labelId" @update:model-value="ws.setCorners" />
+        </template>
+      </SettingsRow>
+    </SettingsGroup>
+
+    <SettingsGroup :title="t('appearance.text')">
+      <SettingsRow :label="t('appearance.fontUi.label')">
         <template #default="{ labelId }">
           <SettingsSelect :model-value="ws.fontUi" :options="uiFonts" :labelledby="labelId" :label="t('appearance.fontUi.label')" @update:model-value="v => ws.setFonts({ ui: v })" />
         </template>
@@ -157,40 +135,17 @@ const motions = computed<Array<{ value: Motion; label: string }>>(() => [
       </SettingsRow>
       <SettingsRow :label="t('appearance.textSize.label')" :hint="t('appearance.textSize.hint')">
         <template #default="{ labelId }">
-          <SettingsSegmented
-            :model-value="ws.textSize"
-            :options="textSizes"
-            :labelledby="labelId"
-            @update:model-value="ws.setTextSize"
-          />
+          <SettingsSegmented :model-value="ws.textSize" :options="textSizes" :labelledby="labelId" @update:model-value="ws.setTextSize" />
         </template>
       </SettingsRow>
-    </div>
+    </SettingsGroup>
 
-    <h3 class="head">{{ t('appearance.motionHead') }}</h3>
-    <div class="card">
+    <SettingsGroup :title="t('appearance.motionHead')">
       <SettingsRow :label="t('appearance.motion.label')" :hint="t('appearance.motion.hint')">
         <template #default="{ labelId }">
-          <SettingsSegmented
-            :model-value="ws.motion"
-            :options="motions"
-            :labelledby="labelId"
-            @update:model-value="ws.setMotion"
-          />
+          <SettingsSegmented :model-value="ws.motion" :options="motions" :labelledby="labelId" @update:model-value="ws.setMotion" />
         </template>
       </SettingsRow>
-    </div>
+    </SettingsGroup>
   </SettingsSection>
 </template>
-
-<style scoped>
-.head { margin: var(--space-6) 0 var(--space-3); font-size: var(--text-md); font-weight: 600; }
-.head:first-of-type { margin-top: 0; }
-.card {
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-md);
-  background: var(--bg-panel);
-}
-.card--after-picker { margin-top: var(--space-3); }
-.card :deep(.srow) { padding: var(--space-3) var(--space-4); }
-</style>

@@ -170,8 +170,7 @@ export interface ConfirmAsk { title: string; body: string; label: string; danger
   kind?: 'archive' | 'delete' }
 /** "Open project: this window or a new one?" waiting for its answer (null: cancelled). */
 export interface OpenWhereAsk { name: string; answer: (choice: 'this' | 'new' | null) => void }
-export type AgentsTab = 'agents' | 'subscription' | 'usage'
-/** The parts of Settings > Version control system. */
+/** The parts of Settings > Version control. */
 export type VcsPart = 'github' | 'gitlab' | 'lore'
 /** Built-in sections, plus `plugin:<pluginId>.<pageId>` for a settings page a plugin registered (Settings > Plugins when it is gone). */
 export type SettingsSection = 'agents' | 'environments' | 'vcs' | 'terminal' | 'mcp' | 'voice' | 'appearance' | 'general' | 'editor' | 'projects' | 'behavior' | 'notifications' | 'shortcuts' | 'maintenance' | 'archive' | 'changelog' | 'plugins' | `plugin:${string}`
@@ -414,22 +413,25 @@ const initialState = () => {
       recordingShortcut: false,
       /** Per-project overrides, by project path (Settings > Projects). */
       projectPrefs: projectPrefsOf(),
-      /** Ask before archiving / deleting a chat (Settings > Preferences). */
+      /** Ask before archiving / deleting a chat (Settings > General). */
       confirmArchive: (prefs.confirmArchive ?? false) as boolean,
       confirmDelete: (prefs.confirmDelete ?? true) as boolean,
       /** The question on screen (ConfirmDialog); null when none. Not persisted. */
       confirm: null as null | ConfirmAsk,
-      /** Opening a project in a window that holds others: this window or a new one (Settings > Preferences). */
+      /** Opening a project in a window that holds others: this window or a new one (Settings > General). */
       openProjectIn: openProjectInOf(prefs.openProjectIn),
       /** The "This window or New window" question on screen (OpenWhereDialog); null when none. Not persisted. */
       openWhere: null as null | OpenWhereAsk,
 
       /** Settings view; the value is the section to show. */
       settings: null as null | SettingsSection,
+      /**
+       * A page inside the section (an agent, a project, a server), or null for the section's own page. Each
+       * section names its pages (e.g. 'claude', a project path); changing section clears it. Not persisted.
+       */
+      settingsPage: null as null | string,
       /** A block of the section to scroll to once it shows (Projects > Environment variables). Not persisted. */
       settingsAnchor: null as null | 'project-env' | 'project-mcp' | `vcs-${VcsPart}`,
-      /** which tab of Settings > Agents shows; not persisted */
-      agentsTab: 'agents' as AgentsTab,
 
       paletteOpen: false,
       /**
@@ -778,7 +780,7 @@ export const useWorkspace = defineStore('workspace', {
       })
     },
 
-    /** The question's answer; `remember` keeps it for next time (Settings > Preferences sets it back). */
+    /** The question's answer; `remember` keeps it for next time (Settings > General sets it back). */
     answerWhere(choice: 'this' | 'new' | null, remember = false) {
       if (choice && remember) {
         this.openProjectIn = choice
@@ -1137,12 +1139,16 @@ export const useWorkspace = defineStore('workspace', {
     notice(title: string, body: string) {
       this.confirm = { title, body, label: t('shell.ok'), info: true, run: () => {} }
     },
-    openSettings(section: SettingsSection = 'general', tab?: AgentsTab) {
+    /**
+     * Open Settings on `section`, and on one of its pages when `page` names one (an agent's id in Agents).
+     * The second argument is unused: it named a tab of Agents, which became pages.
+     */
+    openSettings(section: SettingsSection = 'general', page?: string) {
       this.settings = section
-      if (tab) this.agentsTab = tab
+      this.settingsPage = page ?? null
       this.paletteOpen = false
     },
-    /** Settings > Version control system, scrolled to one of its parts (GitHub, GitLab, Lore) when named. */
+    /** Settings > Version control, scrolled to one of its parts (GitHub, GitLab, Lore) when named. */
     openVcs(part?: VcsPart) {
       this.settingsAnchor = part ? `vcs-${part}` : null
       this.openSettings('vcs')
@@ -1150,12 +1156,12 @@ export const useWorkspace = defineStore('workspace', {
     /** Settings > Projects for the active project, scrolled to its environment variables. */
     openProjectEnv() {
       this.settingsAnchor = 'project-env'
-      this.openSettings('projects')
+      this.openSettings('projects', this.activeProjectPath ?? undefined)
     },
     /** Settings > Projects for the active project, scrolled to its MCP servers. */
     openProjectMcp() {
       this.settingsAnchor = 'project-mcp'
-      this.openSettings('projects')
+      this.openSettings('projects', this.activeProjectPath ?? undefined)
     },
     openUsage() {
       this.dialog = 'usage'

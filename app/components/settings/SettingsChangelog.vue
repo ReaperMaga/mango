@@ -1,19 +1,23 @@
 <script setup lang="ts">
-import { ChevronRight, ExternalLink } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, ExternalLink } from 'lucide-vue-next'
 import { Marked } from 'marked'
 import changelogSource from '~~/docs/changelog.md?raw'
 import { openExternal } from '~/composables/useBackend'
 import { parseChangelog } from '~/utils/changelog'
 import { releaseUrl, RELEASES_URL } from '~/utils/releases'
 import { safeHtml } from '~/utils/safeHtml'
+import { useWorkspace } from '~/stores/workspace'
 import SettingsSection from './SettingsSection.vue'
+import SettingsGroup from './SettingsGroup.vue'
 
 /**
- * Settings > Changelog: what changed in each version, newest first, from the same file as the
- * docs site (`docs/changelog.md`, baked into the build). The version you run is marked; the
- * newest entry starts open, the rest fold away.
+ * Settings > What's new (the changelog, reached from Maintenance and the rail's foot): what changed in each
+ * version, newest first, from the same file as the docs site (`docs/changelog.md`, baked into the build).
+ * The version you run is marked; the newest entry starts open, the others are one-line rows that open on a click.
  */
 const { t } = useI18n()
+const ws = useWorkspace()
+const crumbs = computed(() => [{ label: t('settings.nav.maintenance'), onClick: () => ws.openSettings('maintenance') }])
 const build = useBuildInfo()
 const releases = parseChangelog(changelogSource)
 
@@ -27,6 +31,11 @@ const inline = (text: string) => safeHtml(md.parseInline(text) as string)
 
 const open = reactive(new Set<string>(releases.slice(0, 1).map(r => r.version)))
 const toggle = (v: string) => { if (!open.delete(v)) open.add(v) }
+/** A click anywhere on a release's line opens or closes it, except on its GitHub link. */
+function onHead(e: MouseEvent, v: string) {
+  if ((e.target as HTMLElement).closest('.icon-btn')) return
+  toggle(v)
+}
 
 const isCurrent = (v: string) => v === build.version
 const isReleased = (v: string) => /^\d/.test(v)
@@ -42,88 +51,85 @@ function onClick(e: MouseEvent) {
 </script>
 
 <template>
-  <SettingsSection :title="t('settings.nav.changelog')" :description="t('settings.changelog.description')">
-    <ol class="log" role="list" @click="onClick">
-      <li v-for="r in releases" :key="r.version" class="log__release">
-        <h3 class="log__head">
-          <button type="button" class="log__toggle" :aria-expanded="open.has(r.version)" @click="toggle(r.version)">
-            <ChevronRight class="log__caret" :class="{ 'is-open': open.has(r.version) }" aria-hidden="true" />
-            <span class="log__version tabular">{{ r.version }}</span>
-            <span v-if="isCurrent(r.version)" class="log__tag is-current">{{ t('settings.changelog.installed') }}</span>
+  <SettingsSection :title="t('settings.whatsNew')" :description="t('settings.changelog.description')" :crumbs="crumbs">
+    <SettingsGroup>
+      <div v-for="r in releases" :key="r.version" class="rel" :class="{ 'is-open': open.has(r.version) }" @click="onClick">
+        <h3 class="rel__head" @click="onHead($event, r.version)">
+          <button type="button" class="rel__toggle" :aria-expanded="open.has(r.version)">
+            <span class="rel__version tabular">{{ r.version }}</span>
+            <span v-if="isCurrent(r.version)" class="tag">{{ t('settings.changelog.installed') }}</span>
           </button>
-          <button
-            v-if="isReleased(r.version)"
-            type="button"
-            class="log__link"
-            :title="t('settings.changelog.release', { version: r.version })"
+          <UiIconButton
+            v-if="isReleased(r.version) && open.has(r.version)"
+            size="sm"
+            :label="t('settings.changelog.release', { version: r.version })"
             @click="openExternal(releaseUrl(r.version))"
           >
-            <ExternalLink aria-hidden="true" /><span class="sr-only">{{ t('settings.changelog.release', { version: r.version }) }}</span>
-          </button>
+            <ExternalLink />
+          </UiIconButton>
+          <component :is="open.has(r.version) ? ChevronDown : ChevronRight" class="rel__caret" aria-hidden="true" />
         </h3>
 
-        <div v-show="open.has(r.version)" class="log__body">
-          <p v-for="(p, i) in r.intro" :key="i" class="log__intro" v-html="inline(p)" />
-          <section v-for="(g, gi) in r.groups" :key="gi" class="log__group">
-            <h4 v-if="g.title" class="log__group-title">{{ g.title }}</h4>
-            <ul class="log__items">
+        <div v-if="open.has(r.version)" class="rel__body">
+          <p v-for="(p, i) in r.intro" :key="i" class="rel__intro" v-html="inline(p)" />
+          <section v-for="(g, gi) in r.groups" :key="gi" class="rel__group">
+            <h4 v-if="g.title" class="rel__group-title">{{ g.title }}</h4>
+            <ul class="rel__items">
               <li v-for="(it, ii) in g.items" :key="ii" v-html="inline(it)" />
             </ul>
           </section>
         </div>
-      </li>
-    </ol>
-    <i18n-t keypath="settings.changelog.all" tag="p" scope="global" class="log__all">
-      <template #link><a :href="RELEASES_URL" class="log__a" @click.prevent="openExternal(RELEASES_URL)">{{ t('settings.updates.githubReleases') }}</a></template>
-    </i18n-t>
+      </div>
+
+      <template #note>
+        <i18n-t keypath="settings.changelog.all" tag="span" scope="global">
+          <template #link><a :href="RELEASES_URL" class="link" @click.prevent="openExternal(RELEASES_URL)">{{ t('settings.updates.githubReleases') }}</a></template>
+        </i18n-t>
+      </template>
+    </SettingsGroup>
   </SettingsSection>
 </template>
 
 <style scoped>
-.log { list-style: none; margin: 0; padding: 0; }
-.log__release { padding: var(--space-3) 0; border-top: 1px solid var(--line-soft); }
-.log__release:first-child { border-top: 0; padding-top: 0; }
+.rel:first-child { border-top-left-radius: inherit; border-top-right-radius: inherit; }
+.rel:last-child { border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
+.rel:not(.is-open):hover { background: var(--bg-hover); }
 
-.log__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin: 0; min-height: 28px; }
-.log__toggle {
+.rel__head { display: flex; align-items: center; gap: var(--space-1); margin: 0; padding-right: var(--space-3); }
+.rel__toggle {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   flex: 1;
   min-width: 0;
-  height: 28px;
+  min-height: 42px;
+  padding: 0 var(--space-2) 0 var(--space-4);
   text-align: left;
-  border-radius: var(--radius-sm);
+  border-radius: inherit;
 }
-.log__toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.log__caret { width: 14px; height: 14px; flex: none; color: var(--fg-subtle); transition: transform var(--dur-fast) var(--ease-out); }
-.log__caret.is-open { transform: rotate(90deg); }
-.log__version { font-size: var(--text-md); font-weight: 600; color: var(--fg); }
-.log__tag { font-size: var(--text-xs); color: var(--fg-subtle); }
-.log__tag.is-current { color: var(--accent-ink); font-weight: 560; }
-.log__link {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  flex: none;
-  color: var(--fg-faint);
+.rel.is-open .rel__toggle { min-height: 48px; }
+.rel__version { font-size: var(--text-md); font-weight: 600; color: var(--fg); }
+.rel:not(.is-open) .rel__version { font-weight: 500; }
+.rel__head { cursor: pointer; }
+.rel__caret { flex: none; width: 14px; height: 14px; color: var(--fg-faint); }
+.tag {
+  padding: 1px 6px;
   border-radius: var(--radius-xs);
-  transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  color: var(--fg-subtle);
+  white-space: nowrap;
 }
-.log__link:hover { color: var(--fg); background: var(--bg-hover); }
-.log__link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.log__link svg { width: 13px; height: 13px; stroke-width: 1.75; }
 
-.log__body { padding: var(--space-1) 0 var(--space-2) calc(14px + var(--space-2)); max-width: 68ch; }
-.log__intro { margin: var(--space-1) 0 var(--space-2); font-size: var(--text-sm); color: var(--fg-muted); text-wrap: pretty; }
-.log__group { margin-top: var(--space-3); }
-.log__group:first-child { margin-top: var(--space-1); }
-.log__group-title { margin: 0 0 var(--space-1); font-size: var(--text-sm); font-weight: 560; color: var(--fg); }
-.log__items { margin: 0; padding-left: var(--space-4); display: grid; gap: var(--space-1); font-size: var(--text-sm); line-height: var(--leading-normal); color: var(--fg-muted); }
-.log__items li::marker { color: var(--fg-faint); }
-.log__items :deep(strong) { font-weight: 560; color: var(--fg); }
-.log__items :deep(code), .log__intro :deep(code) {
+.rel__body { padding: 0 var(--space-4) var(--space-4); max-width: 72ch; }
+.rel__intro { margin: 0 0 var(--space-2); font-size: var(--text-sm); color: var(--fg-muted); text-wrap: pretty; }
+.rel__group + .rel__group { margin-top: var(--space-3); }
+.rel__group-title { margin: 0 0 var(--space-1); font-size: var(--text-xs); font-weight: 600; color: var(--fg-subtle); }
+.rel__items { margin: 0; padding-left: var(--space-4); display: grid; gap: var(--space-1); font-size: var(--text-sm); line-height: var(--leading-normal); color: var(--fg-muted); }
+.rel__items li::marker { color: var(--fg-faint); }
+.rel__items :deep(strong) { font-weight: 560; color: var(--fg); }
+.rel__items :deep(code), .rel__intro :deep(code) {
   font-family: var(--font-mono);
   font-size: 0.92em;
   padding: 0 4px;
@@ -131,11 +137,6 @@ function onClick(e: MouseEvent) {
   background: var(--bg-inset);
   color: var(--fg);
 }
-.log__items :deep(a), .log__intro :deep(a) { color: var(--accent-ink); text-underline-offset: 2px; }
-
-.log__all { margin: var(--space-5) 0 0; font-size: var(--text-xs); color: var(--fg-subtle); }
-.log__a { color: var(--accent-ink); text-underline-offset: 2px; }
-.log__a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--radius-xs); }
-
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.rel__items :deep(a), .rel__intro :deep(a) { color: var(--accent-ink); text-underline-offset: 2px; }
+.link { color: var(--accent-ink); text-underline-offset: 2px; }
 </style>

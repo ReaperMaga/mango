@@ -43,7 +43,7 @@ const isStep = (p: Part): p is Step =>
 /** Runs of two or more thinking/tool rows fold into one ChatSteps; everything else renders on its own. */
 const segments = computed<Segment[]>(() => {
   const parts = props.message.parts
-  // Which rows Settings > Behaviour shows. Approvals, questions and errors always show.
+  // Which rows Settings > Chats shows. Approvals, questions and errors always show.
   const mode = ws.toolCalls
   const lastText = parts.map(p => p.type).lastIndexOf('text')
   const shown = parts.map((p, i) => i).filter((i) => {

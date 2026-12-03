@@ -2,38 +2,42 @@
 
 Open Settings with <kbd>Ctrl</kbd> <kbd>,</kbd>, the **Settings** button at the bottom of the sidebar, or the command palette. Press <kbd>Ctrl</kbd> <kbd>,</kbd> again or <kbd>Esc</kbd> to close it. Settings covers the workspace while it is open, so workspace shortcuts pause until you close it.
 
-The list on the left has two headlines: **General** (Preferences, Projects, Appearance, Notifications, Voice) and **Technical** (Environments, Terminal, Shortcuts, Behaviour, Maintenance). Agents, Archive and Changelog sit at the bottom. <kbd>↑</kbd> and <kbd>↓</kbd> move between sections.
+The list on the left holds every page, in four groups: General, Appearance, Editor, Terminal, Shortcuts, Notifications and Voice; **AI** (Agents, Chats, MCP servers); **Code** (Projects, Version control, Environments); and **Mango** (Plugins, Archive, Maintenance). <kbd>↑</kbd> and <kbd>↓</kbd> move between pages. At the bottom are the version you run and **What's new**, the changelog.
 
-## Preferences
+Every page looks the same: a title and one sentence, then groups of settings, each a card of rows with the setting on the left and its control on the right. Lists of things (agents, projects, servers, plugins) are rows too; a row with an arrow opens that thing's own page, and the line above its title leads back.
 
-**Permissions for new chats** sets the [permission mode](./chats#permission-modes) every new chat starts with: Plan, Ask first, Accept edits or Full auto. You can still change it in any chat.
+**Search settings** at the top of the list (<kbd>Ctrl/⌘</kbd> <kbd>F</kbd>) finds settings by their name and description. The results show the matching settings with their controls, so you can change them right there; a page's name in the results opens the page. Pages that are lists (Agents, Projects, Version control, Environments, Plugins, Archive) come up as links. <kbd>Esc</kbd> clears the search.
 
-**Confirmations** are two switches: ask before a chat is archived (off by default) and before it is deleted (on by default).
+## General
 
+- **Interface language**: System, English, Deutsch or Русский. Agent replies and terminal output are not translated.
+- **Confirmations**: ask before a chat is archived (off by default) and before it is deleted (on by default).
+- **Open a project in**: when the window already has other projects open, ask each time, use this window, or open a new window.
 
-## Maintenance
+## Appearance
 
-**Updates** shows whether a newer release is out, with **Check now**, **Update and restart** and **Release notes**, and the switch for **Check for updates automatically**. See [Updates](./updates).
+- **Theme**: Dark, Light or System (follows your computer's light or dark setting), each a small picture of the window. The sun / moon button in the titlebar switches theme too.
+- **Color scheme**: Mango, Blue, Teal, Green, Purple, Pink, Red, Slate, Uchiha (near-black with a crimson accent), Graphite, Ink, Cocoa, Neon or Solar, plus the ones plugins add; hover a swatch for its name. A scheme tints the background and sets the accent color; status colors stay the same.
+- **Layout**: Islands (each part of the window floats as a rounded island on a darker ground, set apart by space) or Classic (the parts sit edge to edge, divided by thin lines).
+- **Space between islands**: Tight, Regular or Roomy. Islands only.
+- **Interface font**: Inter, Geist, DM Sans, Manrope or your system font.
+- **Code font**: JetBrains Mono, Fira Code, Source Code Pro, Geist Mono or your system monospace font. It applies to code, paths, the editor and the terminal straight away.
+- **Text size**: Small, Default, Large or Extra large. Scales the interface text; the terminal keeps its own size.
+- **Corners**: Sharp, Default or Round. In the Islands layout this rounds the islands too.
+- **Animations**: System (follows your computer's setting), Full or Reduced.
 
-**About Mango** shows the version, the commit it was built from, the build date and the Tauri version. Builds run from source with `pnpm dev` or `pnpm app` are marked **Development build**. **Copy version info** copies all of it, which is handy for a bug report.
+## Terminal
 
-## Projects
+- **Shell for new terminals**: every shell Mango found on this computer, with its path and arguments. The system default is marked. **Look again** searches again, for example after installing a shell. Terminals that are already open keep their shell. If the shell you picked is no longer installed, new terminals use the system default and the section says so.
+- **Font size**: from 9 to 22 px in half-pixel steps. Applies to open terminals straight away.
+- **Cursor**: Bar, Block or Underline.
+- **Blinking cursor**: on or off.
 
-Settings for one project at a time: pick it at the top ("Applying settings for").
+See [Terminal](./terminal) for the panel itself.
 
-- **Name**: shows the project under another name in Mango. The folder is not renamed.
-- **Project icon**: the project's initials on a color. Automatic picks one from the folder; choose a color to set your own.
-- **Pin**: pinned projects come first in the project lists.
-- **Archive**: hides the project from the Recent list and closes it. Its chats and folder are kept, and opening the project again brings it back.
-- **New chats**: the **Agent**, **Model** and **Permissions** a new chat in this project starts with, instead of the defaults.
-- **Environment variables**: the project's `.env` files, one tab each. Every `.env`, `.env.*` and `*.env` at the project root shows up on its own; example files such as `.env.example` stay out unless you add them by name. **New file** creates one under any name, and **Delete file** removes one (after asking). Edit a file as **Fields**, rows of name and value, or as **Raw** text: values stay hidden until you press **Show values**. Pasting `NAME=value` lines into a name adds them all, and lines you don't touch, comments and quoting are kept. Changes are drafts until you **Save** (<kbd>Ctrl/⌘</kbd> <kbd>S</kbd>) or **Revert**; if the file changed on disk in the meantime, Mango asks before overwriting it. A file git doesn't ignore gets a warning with **Add to .gitignore**. "Environment variables" in the command palette opens this part directly.
-- **Remove project** (under **Danger**): asks first, then deletes the project's entry and its chats. Files on disk are not touched.
+## Shortcuts
 
-## Behaviour
-
-- **Send shortcut**: Enter sends and <kbd>Shift</kbd> <kbd>Enter</kbd> breaks the line (the default), or <kbd>Ctrl/⌘</kbd> <kbd>Enter</kbd> sends and Enter breaks the line.
-- **Follow-up behavior**: what happens to a message you write while the agent works. **Queue** (the default) holds it until the turn ends; **Steer** hands it to the running turn, which reads it at its next step. The other key combination does the opposite for one message: <kbd>Ctrl/⌘</kbd> <kbd>Enter</kbd> with Enter as the send shortcut, or <kbd>Ctrl/⌘</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> with the other.
-- **Tool calls in chat**: **Show all**, **Hide successful** (failures stay), **Hide all**, or **Zen** (only the final answers). Approvals, questions and errors always show.
+Every shortcut in the [shortcut list](./shortcuts) can be changed. Select a key, then press the new combination: it must include <kbd>Ctrl/⌘</kbd>, and Mango refuses a combination that another action has, or that the system and text fields use (copy, paste, undo and the like). <kbd>Backspace</kbd> clears a shortcut, <kbd>Esc</kbd> cancels, the arrow button beside a changed key puts the default back, and **Reset all** at the top undoes every change. Tooltips, menus and the command palette show the keys you chose. <kbd>Ctrl/⌘</kbd> <kbd>1</kbd> to <kbd>9</kbd> (switch tab) and <kbd>Ctrl/⌘</kbd> <kbd>J</kbd> (terminal) stay as they are.
 
 ## Notifications
 
@@ -46,13 +50,9 @@ Mango can tell you about a chat while you are in another window, so you can leav
 - **Play a sound** uses the system's notification sound.
 - **Send a test** shows a notification right away and tells you if the system refused it. On macOS and Windows, notifications must also be allowed for Mango in the system settings.
 
-## Shortcuts
-
-Every shortcut in the [shortcut list](./shortcuts) can be changed. Select a key, then press the new combination: it must include <kbd>Ctrl/⌘</kbd>, and Mango refuses a combination that another action has, or that the system and text fields use (copy, paste, undo and the like). <kbd>Backspace</kbd> clears a shortcut, <kbd>Esc</kbd> cancels, the arrow button beside a changed key puts the default back, and **Reset all to defaults** undoes every change. Tooltips, menus and the command palette show the keys you chose. <kbd>Ctrl/⌘</kbd> <kbd>1</kbd> to <kbd>9</kbd> (switch tab) and <kbd>Ctrl/⌘</kbd> <kbd>J</kbd> (terminal) stay as they are.
-
 ## Agents
 
-Mango runs the agent CLIs installed on your computer, and you sign in with each tool's own sign-in, so your credentials stay with it. Each agent has a row with its version and the path of the command Mango found.
+Mango runs the agent CLIs installed on your computer, and you sign in with each tool's own sign-in, so your credentials stay with it. Each agent has a row with its state, its plan and how much of its weekly limit is used; the row opens the agent's page, with its version and path, its account and plan, and its usage limits and when they reset.
 
 - **Not installed**: Mango could not find the command. **Install…** opens [Get started](./getting-started#get-started), which runs the vendor's installer for you. If you installed it yourself, press **Check again**.
 - **Not signed in**: **Sign in** runs the CLI's own login (`claude auth login` or `codex login`) in a terminal right inside the row. Finish in your browser; **Open sign-in page** and **Copy link** help when the CLI prints a link. If the page gives you a code, paste it into the terminal and press <kbd>Enter</kbd> (the code may stay hidden as you paste). Mango checks the sign-in again when the command ends.
@@ -60,7 +60,7 @@ Mango runs the agent CLIs installed on your computer, and you sign in with each 
 
 The refresh button on a row checks the agent again, for example after you installed or signed in from your own terminal.
 
-**Default agent for new chats** picks which agent an empty chat starts with. You can still pick the other one in any chat.
+The agent new chats start with is set in **Chats**.
 
 ### Other providers
 
@@ -72,27 +72,35 @@ Claude Code can also run against another model provider with your API key, as an
 
 A provider shows up in a chat's agent menu once its key is saved. Providers need Claude Code installed and run only in projects on this computer, never in a remote environment.
 
+## Chats
+
+- **New chats**: the **Agent** an empty chat starts with, and the [permission mode](./chats#permission-modes) every new chat starts with: Plan, Ask first, Accept edits or Full auto. You can still change both in any chat, and a project can set its own.
+- **Send with**: Enter sends and <kbd>Shift</kbd> <kbd>Enter</kbd> breaks the line (the default), or <kbd>Ctrl/⌘</kbd> <kbd>Enter</kbd> sends and Enter breaks the line.
+- **While the agent works**: what happens to a message you write while the agent works. **Queue** (the default) holds it until the turn ends; **Steer** hands it to the running turn, which reads it at its next step. The other key combination does the opposite for one message: <kbd>Ctrl/⌘</kbd> <kbd>Enter</kbd> with Enter as the send shortcut, or <kbd>Ctrl/⌘</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> with the other.
+- **Tool calls**: **Show all**, **Hide successful** (failures stay), **Hide all**, or **Zen** (only the final answers). Approvals, questions and errors always show.
+- **Long breaks**: after about an hour, a large Claude Code chat's next message has the whole conversation read again. Mango can ask to compact it first when you return, compact it by itself, or leave it (Off); **Above** sets how large a chat has to be.
+
+## Projects
+
+A list of your projects, open ones first. A project's row opens its page, and the project menu in the titlebar ("Project settings") opens the current project's page directly.
+
+
+- **Name**: shows the project under another name in Mango. The folder is not renamed.
+- **Project icon**: the project's initials on a color. Automatic picks one from the folder; choose a color to set your own.
+- **Pin**: pinned projects come first in the project lists.
+- **Archive**: hides the project from the Recent list and closes it. Its chats and folder are kept, and opening the project again brings it back.
+- **New chats**: the **Agent**, **Model** and **Permissions** a new chat in this project starts with, instead of the defaults in Chats.
+- **Environment variables**: the project's `.env` files, one tab each. Every `.env`, `.env.*` and `*.env` at the project root shows up on its own; example files such as `.env.example` stay out unless you add them by name. **New file** creates one under any name, and **Delete file** removes one (after asking). Edit a file as **Fields**, rows of name and value, or as **Raw** text: values stay hidden until you press **Show values**. Pasting `NAME=value` lines into a name adds them all, and lines you don't touch, comments and quoting are kept. Changes are drafts until you **Save** (<kbd>Ctrl/⌘</kbd> <kbd>S</kbd>) or **Revert**; if the file changed on disk in the meantime, Mango asks before overwriting it. A file git doesn't ignore gets a warning with **Add to .gitignore**. "Environment variables" in the command palette opens this part directly.
+- **Remove project**: asks first, then deletes the project's entry and its chats. Files on disk are not touched.
+
 ## Archive
 
-Every chat you archived, newest first, with the project, the agent and when it last changed. **Restore** brings a chat back to the sidebar; the trash button deletes it (after asking, unless Delete confirmation is off). With archived chats in more than one project, a menu at the top filters by project.
+Every chat you archived, newest first, with the project, the agent and when it last changed. **Restore** brings a chat back to the sidebar; the trash button deletes it (after asking, unless **Before deleting a chat** is off in General). With archived chats in more than one project, a menu at the top right filters by project.
 
-## Terminal
+## Maintenance
 
-- **Shell for new terminals**: every shell Mango found on this computer, with its path and arguments. The system default is marked. **Look again** searches again, for example after installing a shell. Terminals that are already open keep their shell. If the shell you picked is no longer installed, new terminals use the system default and the section says so.
-- **Font size**: from 9 to 22 px in half-pixel steps. Applies to open terminals straight away.
-- **Cursor**: Bar, Block or Underline.
-- **Blinking cursor**: on or off.
+**Updates** shows whether a newer release is out, with **Check now**, **Update and restart** and **Release notes**, and the switch for **Check for updates automatically**. See [Updates](./updates).
 
-See [Terminal](./terminal) for the panel itself.
+**About Mango** shows the version, the commit it was built from, the build date and the Tauri version. Builds run from source with `pnpm dev` or `pnpm app` are marked **Development build**. **Copy version info** copies all of it, which is handy for a bug report.
 
-## Appearance
-
-- **Layout**: Islands (each part of the window floats as a rounded island on a darker ground, set apart by space) or Classic (the parts sit edge to edge, divided by thin lines).
-- **Space between islands**: Tight, Regular or Roomy. Islands only.
-- **Theme**: Dark, Light or System (follows your computer's light or dark setting). The sun / moon button in the titlebar switches theme too.
-- **Color scheme**: Mango, Blue, Teal, Green, Purple, Pink, Red, Slate, Uchiha (near-black with a crimson accent) or Graphite. A scheme tints the background and sets the accent color; status colors stay the same.
-- **Interface font**: Inter, Geist, DM Sans, Manrope or your system font.
-- **Code font**: JetBrains Mono, Fira Code, Source Code Pro, Geist Mono or your system monospace font. It applies to code, paths, the editor and the terminal straight away.
-- **Text size**: Small, Default, Large or Extra large. Scales the interface text; the terminal keeps its own size.
-- **Corners**: Sharp, Default or Round. In the Islands layout this rounds the islands too.
-- **Animations**: System (follows your computer's setting), Full or Reduced.
+**What's new**, at the bottom of the list, shows what changed in each version.

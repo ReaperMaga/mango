@@ -309,7 +309,7 @@ pub fn valid_java_version(s: &str) -> Result<(), String> {
 }
 
 /// The GitLab server a `glab` sign-in is for: gitlab.com when none is given, else a host name
-/// (optionally with a port), normalised the way Settings > Version control system > GitLab stores it.
+/// (optionally with a port), normalised the way Settings > Version control > GitLab stores it.
 pub fn valid_gitlab_host(s: Option<&str>) -> Result<String, String> {
     match s.map(str::trim).filter(|s| !s.is_empty()) {
         None => Ok(crate::gitlab::GITLAB_COM.to_string()),

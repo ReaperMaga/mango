@@ -4,7 +4,7 @@ import { useWorkspace } from '~/stores/workspace'
 /**
  * "Open project: this window or a new one?" (`ws.chooseWhere`), asked when the user opens a project
  * in a window that already holds others. Enter opens it here, Escape cancels. "Remember my choice"
- * stops the question; Settings > Preferences brings it back.
+ * stops the question; Settings > General brings it back.
  */
 const { t } = useI18n()
 const ws = useWorkspace()

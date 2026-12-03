@@ -8,11 +8,11 @@ import { repoLabel } from '~/utils/pluginSource'
 import { shortAgo } from '~/utils/time'
 
 /**
- * What Settings > Plugins shows (tab, the plugin open in detail, the Add plugin dialog) and the jobs it
- * started (installs from the catalog, updates), kept outside the components so a job keeps going and
+ * What Settings > Plugins shows (tab, the Add plugin dialog) and the jobs it started (installs from the catalog, updates), kept outside the components so a job keeps going and
  * stays visible while the user looks at another tab or section.
  *
  * `openPlugins()` is the way in from elsewhere (the command palette: "Browse plugins", "Add plugin from link").
+ * A plugin's own page is the section's sub-page: `ws.settingsPage` holds its id.
  */
 
 export type PluginsTab = 'browse' | 'installed'
@@ -28,8 +28,6 @@ export interface PluginJob {
 const state = reactive({
   /** Null: Installed when something is installed, else Browse. */
   tab: null as PluginsTab | null,
-  /** The plugin open in detail (its id), or null for the lists. */
-  detail: null as string | null,
   addOpen: false,
   /** Prefilled into the Add plugin dialog's link field when it opens. */
   addLink: '',
@@ -41,15 +39,14 @@ export function usePluginsView() {
   return state
 }
 
-/** Open Settings > Plugins: a tab, a plugin's detail, or the Add plugin dialog (with a link in it). */
+/** Open Settings > Plugins: a tab, a plugin's page, or the Add plugin dialog (with a link in it). */
 export function openPlugins(opts: { tab?: PluginsTab; detail?: string; add?: boolean | string } = {}) {
   if (opts.tab) state.tab = opts.tab
-  state.detail = opts.detail ?? null
   if (opts.add) {
     state.addLink = typeof opts.add === 'string' ? opts.add : ''
     state.addOpen = true
   }
-  useWorkspace().openSettings('plugins')
+  useWorkspace().openSettings('plugins', opts.detail)
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))

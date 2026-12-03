@@ -1,14 +1,10 @@
 export const general = {
-  description: 'Defaults for new chats, and what Mango asks before it acts.',
+  description: 'Language, windows, and the questions Mango asks before it changes your chats.',
   language: {
     title: 'Language',
-    hint: 'The language of Mango\'s interface. Agent replies and terminal output are not translated.',
+    hint: 'Agent replies and terminal output are not translated.',
     label: 'Interface language',
     system: 'System',
-  },
-  permissions: {
-    title: 'Permissions for new chats',
-    hint: 'How much an agent may do before it checks with you. You can change this in any chat.',
   },
   modes: {
     plan: {
@@ -30,15 +26,12 @@ export const general = {
   },
   confirm: {
     title: 'Confirmations',
-    hint: 'Questions Mango asks before it changes your chats.',
-    archive: 'Archive confirmation',
-    archiveHint: 'Ask before a chat moves to Archived.',
-    delete: 'Delete confirmation',
-    deleteHint: 'Ask before a chat and its messages are deleted.',
+    archive: 'Before archiving a chat',
+    delete: 'Before deleting a chat',
+    deleteHint: 'Deleting removes the chat and its messages for good.',
   },
   windows: {
     title: 'Windows',
-    hint: 'A window can hold several projects side by side, or each can have its own.',
     openIn: 'Open a project in',
     openInHint: 'When this window already has other projects open.',
     ask: 'Ask each time',

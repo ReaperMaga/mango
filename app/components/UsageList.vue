@@ -14,7 +14,7 @@ import { limitLabel } from '~/utils/usageSummary'
 
 /**
  * Each agent's plan limits (the 5-hour and weekly windows, any per-model limit) and when each
- * starts over, as the CLI reports them. Shown in the Usage dialog and in Settings > Agents > Usage.
+ * starts over, as the CLI reports them. Shown in the Usage dialog and in each agent's page in Settings > Agents.
  * Whoever shows it asks the store to read (`useUsage().refreshReadable()`).
  */
 const emit = defineEmits<{ 'sign-in': [] }>()

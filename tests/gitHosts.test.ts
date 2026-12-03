@@ -1,5 +1,5 @@
 /**
- * Server names typed into Settings > Version control system. Plain Node, no dependencies:
+ * Server names typed into Settings > Version control. Plain Node, no dependencies:
  *
  *   node --test tests/gitHosts.test.ts      (or: pnpm test)
  */

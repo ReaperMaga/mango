@@ -142,7 +142,7 @@ function openLoreSettings() {
   ws.openVcs('lore')
 }
 
-/** Settings > Version control system > Lore, with the sign-in for the chosen server already started in its row. */
+/** Settings > Version control > Lore, with the sign-in for the chosen server already started in its row. */
 function signInLore() {
   if (!loreUrl.value) return
   lore.signInAsked = loreUrl.value

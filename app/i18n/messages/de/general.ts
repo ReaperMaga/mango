@@ -1,16 +1,12 @@
 import type { Messages } from '../en/index.ts'
 
 export const general: Messages['general'] = {
-  description: 'Vorgaben für neue Chats und wobei Mango vorher nachfragt.',
+  description: 'Sprache, Fenster und die Fragen, die Mango stellt, bevor es deine Chats ändert.',
   language: {
     title: 'Sprache',
-    hint: 'Die Sprache der Oberfläche. Antworten der Agenten und Terminalausgaben werden nicht übersetzt.',
+    hint: 'Antworten der Agenten und Terminalausgaben werden nicht übersetzt.',
     label: 'Sprache der Oberfläche',
     system: 'System',
-  },
-  permissions: {
-    title: 'Berechtigungen für neue Chats',
-    hint: 'Wie viel ein Agent tun darf, bevor er nachfragt. Du kannst das in jedem Chat ändern.',
   },
   modes: {
     plan: {
@@ -32,15 +28,12 @@ export const general: Messages['general'] = {
   },
   confirm: {
     title: 'Bestätigungen',
-    hint: 'Fragen, die Mango stellt, bevor es deine Chats ändert.',
-    archive: 'Archivieren bestätigen',
-    archiveHint: 'Nachfragen, bevor ein Chat ins Archiv wandert.',
-    delete: 'Löschen bestätigen',
-    deleteHint: 'Nachfragen, bevor ein Chat samt Nachrichten gelöscht wird.',
+    archive: 'Vor dem Archivieren eines Chats',
+    delete: 'Vor dem Löschen eines Chats',
+    deleteHint: 'Beim Löschen sind der Chat und seine Nachrichten endgültig weg.',
   },
   windows: {
     title: 'Fenster',
-    hint: 'Ein Fenster kann mehrere Projekte enthalten, oder jedes bekommt sein eigenes.',
     openIn: 'Projekt öffnen in',
     openInHint: 'Wenn in diesem Fenster schon andere Projekte offen sind.',
     ask: 'Jedes Mal fragen',

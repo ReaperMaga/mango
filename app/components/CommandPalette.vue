@@ -211,7 +211,7 @@ const actions = computed<Item[]>(() => {
   if (ws.activeProject) {
     // Names only: what is in the files never reaches the palette.
     items.push(
-      { id: 'project-settings', group: 'Actions', label: t('shell.palette.projectSettings'), detail: ws.activeProject.name, icon: FolderCog, keywords: 'project settings preferences configure name icon color pin archive agent model permissions env environment variables dotenv', run: () => ws.openSettings('projects') },
+      { id: 'project-settings', group: 'Actions', label: t('shell.palette.projectSettings'), detail: ws.activeProject.name, icon: FolderCog, keywords: 'project settings preferences configure name icon color pin archive agent model permissions env environment variables dotenv', run: () => ws.openSettings('projects', ws.activeProject?.path) },
       { id: 'project-env', group: 'Actions', label: t('shell.palette.projectEnv'), detail: ws.activeProject.name, icon: FileKey, keywords: 'env dotenv .env file variables secrets keys api key token config environment project settings', run: () => ws.openProjectEnv() },
       { id: 'project-mcp', group: 'Actions', label: t('shell.palette.projectMcp'), detail: ws.activeProject.name, icon: Plug, keywords: 'mcp model context protocol servers tools project unity', run: () => ws.openProjectMcp() },
     )

@@ -1,5 +1,5 @@
 /**
- * Lore addresses and names as typed in Settings > Version control system > Lore, New project and Clone. Plain Node:
+ * Lore addresses and names as typed in Settings > Version control > Lore, New project and Clone. Plain Node:
  *
  *   node --test tests/lore.test.ts      (or: pnpm test)
  *

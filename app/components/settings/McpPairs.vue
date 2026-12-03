@@ -3,7 +3,8 @@ import { Eye, EyeOff, Plus, X } from 'lucide-vue-next'
 import type { McpPair } from '~/types/ipc'
 
 /**
- * Names and values of an MCP server: its command's environment variables, or its HTTP headers.
+ * Names and values of an MCP server: its command's environment variables, or its HTTP headers, as the
+ * rows of a settings card (one per pair, then Add).
  * Values are secrets: masked until shown (each row's eye), never logged. Masked with
  * `-webkit-text-security` like the project's .env fields, so password managers leave them alone,
  * and copying a hidden value hands out nothing.
@@ -21,6 +22,7 @@ let seq = 0
 /* Rows that already have a value start hidden; a row the user adds starts shown, to type into. */
 const rows = ref<Row[]>(props.modelValue.map(p => ({ id: ++seq, name: p.name, value: p.value, shown: !p.value })))
 const list = ref<HTMLElement | null>(null)
+const root = ref<HTMLElement | null>(null)
 
 const write = () => emit('update:modelValue', rows.value.map(r => ({ name: r.name, value: r.value })))
 
@@ -62,7 +64,7 @@ function removeRow(i: number) {
   write()
   const next = rows.value[i] ?? rows.value[i - 1]
   if (next) focusInput(next.id, 'name')
-  else void nextTick(() => list.value?.parentElement?.querySelector<HTMLElement>('.pairs__add')?.focus())
+  else void nextTick(() => root.value?.querySelector<HTMLElement>('.pairs__add')?.focus())
 }
 function guardCopy(e: ClipboardEvent, row: Row) {
   if (!row.shown) e.preventDefault()
@@ -86,14 +88,16 @@ function onNamePaste(e: ClipboardEvent, row: Row) {
 const label = computed(() => (props.kind === 'variable' ? t('settings.mcpPairs.variables') : t('settings.mcpPairs.headers')))
 </script>
 
+
 <template>
-  <div class="pairs" role="group" :aria-label="label">
+  <!-- Rows of a settings card: one per pair, then the row that adds one -->
+  <div ref="root" class="pairs" role="group" :aria-label="label">
     <div v-if="rows.length" ref="list" class="pairs__list">
       <div v-for="(row, i) in rows" :key="row.id" class="pairs__item">
         <div class="pairs__row" role="group" :aria-label="row.name.trim() || t(`settings.mcpPairs.new.${kind}`)">
           <input
             v-model="row.name"
-            class="pairs__in"
+            class="pairs__in pairs__name"
             :class="{ 'is-error': problems[row.id] && row.name.trim() }"
             :data-row="row.id"
             data-part="name"
@@ -111,7 +115,7 @@ const label = computed(() => (props.kind === 'variable' ? t('settings.mcpPairs.v
           >
           <input
             v-model="row.value"
-            class="pairs__in"
+            class="pairs__in pairs__value"
             :class="{ 'is-masked': !row.shown }"
             :data-row="row.id"
             data-part="value"
@@ -135,40 +139,38 @@ const label = computed(() => (props.kind === 'variable' ? t('settings.mcpPairs.v
         <p v-if="problems[row.id]" :id="`pairs-msg-${row.id}`" class="pairs__msg">{{ problems[row.id] }}</p>
       </div>
     </div>
-    <UiButton size="sm" variant="ghost" class="pairs__add" @click="addRow"><Plus />{{ t(`settings.mcpPairs.add.${kind}`) }}</UiButton>
+    <div class="pairs__foot">
+      <UiButton size="sm" variant="ghost" class="pairs__add" @click="addRow"><Plus aria-hidden="true" />{{ t(`settings.mcpPairs.add.${kind}`) }}</UiButton>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.pairs { display: grid; justify-items: start; gap: var(--space-1); }
-.pairs__list { display: grid; gap: var(--space-1); width: 100%; }
-.pairs__item { display: grid; gap: 2px; }
-.pairs__row {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 22px 22px;
-  align-items: center;
-  gap: var(--space-2);
-}
+.pairs__item { padding: 7px var(--space-3) 7px var(--space-4); }
+.pairs__item + .pairs__item, .pairs__foot { box-shadow: 0 -1px 0 var(--line-soft); }
+.pairs__row { display: flex; align-items: center; gap: var(--space-2); }
 .pairs__in {
   height: 28px;
-  width: 100%;
   min-width: 0;
-  padding: 0 var(--space-2);
+  padding: 0 10px;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--fg);
   background: var(--bg-inset);
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--radius-sm);
-  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: box-shadow var(--dur-fast) var(--ease-out);
 }
+.pairs__name { flex: 0 1 200px; }
+.pairs__value { flex: 1 1 0; }
 .pairs__in::placeholder { color: var(--fg-faint); }
-.pairs__in:hover { border-color: var(--line-strong); }
+.pairs__in:hover:not(:focus) { box-shadow: inset 0 0 0 1px var(--line-strong); }
 .pairs__in:focus-visible { outline: none; }
-.pairs__in:focus { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
+.pairs__in:focus { box-shadow: inset 0 0 0 1px var(--accent-line), 0 0 0 3px var(--accent-soft); }
 .pairs__in.is-masked { -webkit-text-security: disc; }
-.pairs__in.is-error { border-color: color-mix(in oklch, var(--ripe-error) 60%, transparent); }
-.pairs__msg { margin: 0 0 var(--space-1); font-size: var(--text-xs); line-height: var(--leading-tight); color: var(--ripe-error-fg); }
-.pairs__add { margin-left: calc(var(--space-2) * -1); }
+.pairs__in.is-error { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ripe-error) 60%, transparent); }
+.pairs__msg { margin: var(--space-1) 0 0; font-size: var(--text-xs); line-height: var(--leading-tight); color: var(--ripe-error-fg); text-wrap: pretty; }
+.pairs__foot { display: flex; align-items: center; min-height: 42px; padding: var(--space-1) var(--space-3) var(--space-1) var(--space-2); }
 .pairs :deep(.btn svg) { width: 14px; height: 14px; }
 </style>

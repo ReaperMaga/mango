@@ -109,7 +109,7 @@ function onKey(e: KeyboardEvent) {
     return
   }
   if (e.key === 'Enter' && !e.isComposing) {
-    // Send key "Enter": Enter sends, Shift+Enter breaks the line, Ctrl/Cmd+Enter sends the other way (see Settings > Behaviour).
+    // Send key "Enter": Enter sends, Shift+Enter breaks the line, Ctrl/Cmd+Enter sends the other way (see Settings > Chats).
     // Send key "Ctrl/Cmd+Enter": that sends, Ctrl/Cmd+Shift+Enter sends the other way, Enter breaks the line.
     const mod = isMod(e)
     if (ws.sendKey === 'enter' ? e.shiftKey && !mod : !mod) return
