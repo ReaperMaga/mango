@@ -2,6 +2,13 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.20.1
+
+### Fixes
+
+- Settled chats sit in one group in the sidebar, and the sidebar no longer scrolls sideways.
+- Top-level branches line up with folders in the branch popup.
+
 ## 0.20.0
 
 ### New
