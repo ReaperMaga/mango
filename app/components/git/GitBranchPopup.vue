@@ -837,6 +837,8 @@ defineExpose({ show, close })
                   @click="onRowClick(n.key)"
                   @dblclick="primary(n.row)"
                 >
+                  <!-- The caret's slot, empty: a branch lines up with its sibling folders' icons. -->
+                  <span class="bp__slot" aria-hidden="true" />
                   <span class="pop-label bp__mono">{{ n.label }}</span>
                   <template v-if="n.row.kind === 'local'">
                     <span v-if="n.row.b.ahead || n.row.b.behind" class="bp__track tabular">
@@ -1112,7 +1114,7 @@ defineExpose({ show, close })
 .bp__fold-row .bp__row-btn:hover:not(:disabled) { color: var(--ripe-error-fg); }
 .bp__head-name { overflow: hidden; text-overflow: ellipsis; }
 
-/* Tree rows: a 16px slot (check, caret or worktree icon), indented a slot and a gap per level, so a folder's branches line up under its icon and name. */
+/* Tree rows: a 16px slot (caret, worktree icon, or empty on a branch), indented a slot and a gap per level, so a folder's branches line up under its icon and name. */
 .bp__node { --depth: 1; padding-left: calc(var(--space-2) + (var(--depth) - 1) * 25px); }
 .bp__slot { width: 16px; display: grid; place-items: center; flex: none; }
 .bp__check { width: 14px; height: 14px; stroke-width: 2; flex: none; color: var(--accent-ink); }
