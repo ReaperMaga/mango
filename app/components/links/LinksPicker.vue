@@ -203,13 +203,11 @@ const refLabel = (reference: string) => {
               </span>
             </template>
             <template v-else>
-              <span class="pop-ic pick__ic">
-                <component :is="stateOf(row.item.kind, row.item.state, null, provider).icon" class="pick__icon" :class="`is-${stateOf(row.item.kind, row.item.state, null, provider).tone}`" aria-hidden="true" />
-              </span>
+              <!-- No icon column: the state icon sits inline before its word, so the titles start at the row's edge. -->
               <span class="pick__text">
                 <span class="pick__name"><span class="pick__num tabular">{{ sigil(row.item.kind) }}<mark v-if="numberMatch(row.item.number, query)">{{ String(row.item.number).slice(0, numberMatch(row.item.number, query)) }}</mark>{{ String(row.item.number).slice(numberMatch(row.item.number, query)) }}</span> <template v-for="(seg, s) in highlight(row.item.title, query)" :key="s"><mark v-if="seg.hit">{{ seg.text }}</mark><template v-else>{{ seg.text }}</template></template></span>
                 <span class="pick__sub">
-                  <span class="pick__state" :class="`is-${stateOf(row.item.kind, row.item.state, null, provider).tone}`">{{ stateOf(row.item.kind, row.item.state, null, provider).word }}</span>
+                  <span class="pick__state" :class="`is-${stateOf(row.item.kind, row.item.state, null, provider).tone}`"><component :is="stateOf(row.item.kind, row.item.state, null, provider).icon" class="pick__icon pick__icon--inline" :class="`is-${stateOf(row.item.kind, row.item.state, null, provider).tone}`" aria-hidden="true" />{{ stateOf(row.item.kind, row.item.state, null, provider).word }}</span>
                   <span v-if="row.item.kind === 'pr'" class="pick__ell pick__branch">{{ row.item.headRef }}</span>
                   <span v-else class="pick__ell">{{ t('links.noun.issue') }}</span>
                 </span>
@@ -272,7 +270,8 @@ const refLabel = (reference: string) => {
 .pick__row.is-active .pick__name { color: var(--fg); }
 .pick__num { color: var(--fg-subtle); }
 .pick__sub { display: flex; gap: 6px; min-width: 0; font-size: var(--text-xs); line-height: 1.5; color: var(--fg-faint); white-space: nowrap; }
-.pick__state { font-weight: 560; }
+.pick__state { display: inline-flex; align-items: center; gap: 4px; font-weight: 560; }
+.pick__icon--inline { width: 13px; height: 13px; flex: none; }
 .pick__ell { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pick__branch { font-family: var(--font-mono); font-size: var(--text-2xs); }
 mark { background: none; color: var(--fg); font-weight: 650; }

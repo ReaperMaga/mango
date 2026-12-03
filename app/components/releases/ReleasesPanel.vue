@@ -496,14 +496,15 @@ const backLabel = computed(() => {
 .rp__line { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
 .rp__name { min-width: 0; font-size: var(--text-sm); font-weight: 520; color: var(--fg-muted); line-height: 1.45; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .rp__row:hover .rp__name { color: var(--fg); }
-.rp__sub { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-xs); color: var(--fg-faint); white-space: nowrap; }
+/* The meta line wraps when the window is narrow, rather than cutting the tag or the counts. */
+.rp__sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-width: 0; font-size: var(--text-xs); color: var(--fg-faint); }
 .rp__word { flex: none; font-weight: 560; }
 .rp__word.is-running { color: var(--ripe-running-fg); }
 .rp__word.is-error { color: var(--ripe-error-fg); }
 .rp__word.is-done { color: var(--ripe-done-fg); }
 .rp__word.is-idle { color: var(--fg-subtle); }
-.rp__tag { min-width: 0; font-family: var(--font-mono); font-size: var(--text-2xs); overflow: hidden; text-overflow: ellipsis; }
-.rp__grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rp__tag { min-width: 0; font-family: var(--font-mono); font-size: var(--text-2xs); overflow-wrap: anywhere; }
+.rp__grow { min-width: 0; white-space: nowrap; }
 .rp__when { flex: none; margin-left: auto; padding-top: 3px; font-size: var(--text-2xs); color: var(--fg-faint); }
 
 .rp__pill {

@@ -44,8 +44,15 @@ try {
     if (Array.isArray(old) && !old.includes('archived')) closed.value.delete('archived')
   }
 } catch { /* default: Settled and Archived folded */ }
+/* Folding or unfolding a section is instant: the rows' arrive / leave / move animation is for chats that
+   really come or go, not for a section opening (it read as rows sliding in from nowhere). */
+const folding = ref(false)
+let foldTimer: ReturnType<typeof setTimeout> | undefined
 function toggleSection(id: SectionId) {
   if (!isFoldable(id)) return
+  folding.value = true
+  clearTimeout(foldTimer)
+  foldTimer = setTimeout(() => { folding.value = false }, 400)
   const next = new Set(closed.value)
   next.has(id) ? next.delete(id) : next.add(id)
   closed.value = next
@@ -424,7 +431,7 @@ function endResize() {
             v-show="sec.open"
             :key="ws.activeProjectPath ?? ''"
             tag="ul"
-            :name="drag.id ? 'sb-still' : 'sb-row'"
+            :name="drag.id || folding ? 'sb-still' : 'sb-row'"
             class="sb__list"
             role="list"
           >
@@ -591,6 +598,9 @@ function endResize() {
 /* Rows sit inset from the island's edges. */
 .sb__scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 0 6px var(--space-2); }
 .sb__group { flex: none; }
+/* Settled and Archived sit at the bottom of the list, away from what is in play; whichever comes first takes the space. */
+.sb__group--settled, .sb__group--archived { margin-top: auto; }
+.sb__group--settled ~ .sb__group--archived { margin-top: 0; }
 .sb__group-head { display: flex; align-items: center; height: 30px; padding-top: 6px; border-radius: var(--radius-sm); }
 .sb__group-toggle {
   flex: 1;

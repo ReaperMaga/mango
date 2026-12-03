@@ -507,9 +507,10 @@ const backLabel = computed(() => (run.value ? `#${run.value.number}` : ''))
 .ap__text { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .ap__name { min-width: 0; font-size: var(--text-sm); font-weight: 520; color: var(--fg-muted); line-height: 1.45; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .ap__row:hover .ap__name { color: var(--fg); }
-.ap__sub { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-xs); color: var(--fg-faint); white-space: nowrap; }
-.ap__flow-name { flex: none; max-width: 40%; font-weight: 540; color: var(--fg-subtle); overflow: hidden; text-overflow: ellipsis; }
-.ap__tag { min-width: 0; font-family: var(--font-mono); font-size: var(--text-2xs); overflow: hidden; text-overflow: ellipsis; }
+/* The meta line wraps when the window is narrow, rather than cutting the workflow or the branch. */
+.ap__sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-width: 0; font-size: var(--text-xs); color: var(--fg-faint); }
+.ap__flow-name { flex: none; max-width: 100%; font-weight: 540; color: var(--fg-subtle); overflow-wrap: anywhere; }
+.ap__tag { min-width: 0; font-family: var(--font-mono); font-size: var(--text-2xs); overflow-wrap: anywhere; }
 .ap__grow { flex: none; }
 .ap__when { flex: none; margin-left: auto; padding-top: 3px; font-size: var(--text-2xs); color: var(--fg-faint); }
 .ap__when.is-running { color: var(--ripe-running-fg); }
