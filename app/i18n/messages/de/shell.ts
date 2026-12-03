@@ -138,7 +138,6 @@ export const shell: Messages['shell'] = {
     startFirst: 'Ersten Chat beginnen',
     showSettled: 'Erledigte Chats anzeigen',
     showArchived: 'Archivierte Chats anzeigen',
-    today: 'Heute',
     filter: 'Chats filtern',
     clearFilter: 'Filter leeren',
     noMatch: 'Keine passenden Chats',
