@@ -19,7 +19,6 @@ import { siteName } from '~/utils/forge'
 import { formatLocale } from '~/i18n'
 import { diffTabId, isDiffTab } from '~/utils/diffTabs'
 import { isMod, modLabel } from '~/composables/useShortcuts'
-import { shortAgo, useNow } from '~/utils/time'
 import { lockHolder, lockSummary, resultLines, vcsTerms } from '~/utils/vcs'
 import { rowWindow, scrollToRow, type RowRange } from '~/utils/rowWindow'
 import { isEnvPath, parseEnvPath } from '~/utils/envPath'
@@ -41,7 +40,6 @@ const FOCUS_GAP_MS = 3000
 const { t } = useI18n()
 const ws = useWorkspace()
 const git = useGit()
-const now = useNow()
 
 /** The working copy in view: the active chat's worktree, or the project. */
 const path = computed(() => useThreads().workdir ?? ws.activeProjectPath)
@@ -1084,30 +1082,6 @@ const initMenu = computed<MenuItem[]>(() => {
         </section>
         <GitShelves v-if="terms.shelves && path" ref="shelvesView" :path="path" />
 
-        <section class="gp__sec gp__sec--history">
-          <div class="gp__sec-head">
-            <button type="button" class="gp__sec-toggle" :aria-expanded="repo?.historyOpen ?? false" @click="path && git.toggleHistory(path)">
-              <ChevronRight class="gp__caret" :class="{ 'is-open': repo?.historyOpen }" aria-hidden="true" />
-              <span>{{ t('git.panel.history') }}</span>
-            </button>
-          </div>
-          <template v-if="repo?.historyOpen">
-            <ul v-if="repo.log.length" class="gp__log" role="list">
-              <li
-                v-for="(c, i) in repo.log"
-                :key="c.hash"
-                class="gp__commit-item"
-                :title="`${c.subject}\n${c.author} · ${new Date(c.time).toLocaleString(formatLocale())}${i < ahead ? `\n${t('git.panel.notPushed')}` : ''}`"
-              >
-                <span class="gp__subject">{{ c.subject || t('git.noMessage') }}</span>
-                <ArrowUp v-if="i < ahead" class="gp__unpushed" :aria-label="t('git.panel.notPushed')" />
-                <code class="gp__hash">{{ c.shortHash }}</code>
-                <span class="gp__when tabular">{{ shortAgo(c.time, now) }}</span>
-              </li>
-            </ul>
-            <p v-else class="gp__quiet">{{ repo.logHead === undefined ? t('git.panel.readingHistory') : isUnity ? t('git.panel.noChangesets') : t('git.noCommits') }}</p>
-          </template>
-        </section>
       </template>
 
       <div v-else-if="status" class="gp__empty">
@@ -1583,27 +1557,6 @@ const initMenu = computed<MenuItem[]>(() => {
 .gp__ask-btns { display: flex; justify-content: flex-end; gap: var(--space-1); margin-top: var(--space-2); }
 
 .gp__quiet { margin: 0; padding: var(--space-3) var(--space-2) var(--space-2) 14px; font-size: var(--text-sm); color: var(--fg-subtle); }
-
-.gp__log { list-style: none; margin: 2px 6px 0; padding: 0; }
-.gp__commit-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 28px;
-  padding: 0 var(--space-2);
-}
-.gp__subject {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--text-sm);
-  color: var(--fg-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.gp__unpushed { width: 12px; height: 12px; flex: none; stroke-width: 2; color: var(--accent-ink); }
-.gp__hash { flex: none; font-size: var(--text-2xs); color: var(--fg-faint); }
-.gp__when { flex: none; min-width: 26px; text-align: right; font-size: var(--text-2xs); color: var(--fg-faint); }
 
 .gp__empty { padding: var(--space-4) var(--space-3) var(--space-3) 14px; display: grid; justify-items: start; gap: var(--space-3); }
 .gp__empty p { margin: 0; font-size: var(--text-sm); line-height: var(--leading-normal); color: var(--fg-subtle); }

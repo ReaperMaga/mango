@@ -56,13 +56,9 @@ The buttons at the top of the view:
 
 A branch that does not track a remote branch yet gets **Publish branch** instead, which pushes it and starts tracking it. The name of the upstream branch is shown next to the branch name.
 
-## History
-
-The **History** group at the bottom lists recent commits: subject, short hash and age. An up arrow marks commits that are not pushed yet. Hover a commit for its author and date.
-
 ## Git log
 
-For more than the recent commits, open the **Git log**: the button at the foot of the tool stripe, <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>9</kbd>, or **Show Git log** in the command palette. It is a tab in the bottom panel and shows the history of the folder in view (the active chat's worktree when it has one) as a commit graph, with branches and merges as coloured lanes and branch, remote and tag chips on their commits.
+For the commits, open the **Git log**: the button at the foot of the tool stripe, <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>9</kbd>, or **Show Git log** in the command palette. It is a tab in the bottom panel and shows the history of the folder in view (the active chat's worktree when it has one) as a commit graph, with branches and merges as coloured lanes and branch, remote and tag chips on their commits.
 
 - **Details**: the selected commit's message, author, parents (click one to go to it) and changed files sit beside the log. Drag the edge between them to resize. Click a file, or press <kbd>Enter</kbd> on it, for its diff in a tab, with **Open file** for the file in your working copy.
 - **Search**: <kbd>Ctrl</kbd> <kbd>F</kbd> in the tab. Text finds commits whose message contains it and `author:name` finds an author. Four or more hex digits jump to that commit. <kbd>Esc</kbd> clears the search.

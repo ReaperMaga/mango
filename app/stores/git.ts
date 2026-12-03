@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { markRaw } from 'vue'
-import type { GhItem, GitAhead, GitBranches, GitBranchList, GitCommit, GitFile, GitStatus, GitWorktree, VcsLock, VcsShelve } from '~/types/ipc'
+import type { GhItem, GitAhead, GitBranches, GitBranchList, GitFile, GitStatus, GitWorktree, VcsLock, VcsShelve } from '~/types/ipc'
 import { t } from '~/i18n'
 import { call } from '~/composables/useBackend'
 import { useWorkspace } from '~/stores/workspace'
@@ -26,10 +26,6 @@ export interface GitRepoState {
   /** Why the last status read failed. */
   error: string | null
   branches: GitBranches | null
-  log: GitCommit[]
-  /** HEAD the log was read at, so it reloads only when history moved. `undefined`: never read. */
-  logHead: string | null | undefined
-  historyOpen: boolean
   /** Commit message draft. */
   message: string
   /** Keys (see `gitFileKey`) of the rows whose diff is open. */
@@ -52,8 +48,6 @@ export interface GitRepoState {
   shelvesError: string | null
 }
 
-export const HISTORY_LIMIT = 20
-
 /** Identity of a row: the same file can appear once staged and once unstaged. */
 export const gitFileKey = (file: string, staged: boolean) => `${staged ? 'staged' : 'changes'}:${file}`
 const parseKey = (key: string) => {
@@ -65,7 +59,7 @@ const parseKey = (key: string) => {
 const reason = (e: unknown) => (typeof e === 'string' ? e : e instanceof Error ? e.message : String(e)).trim() || t('git.somethingWrong')
 
 const newRepo = (): GitRepoState => ({
-  status: null, loading: false, error: null, branches: null, log: [], logHead: undefined, historyOpen: false, message: '', expanded: [], diffs: {}, worktrees: null, vsMain: null, locks: null, shelves: null, shelvesOpen: false, shelvesError: null,
+  status: null, loading: false, error: null, branches: null, message: '', expanded: [], diffs: {}, worktrees: null, vsMain: null, locks: null, shelves: null, shelvesOpen: false, shelvesError: null,
 })
 
 /**
@@ -203,7 +197,7 @@ export const useGit = defineStore('git', {
         if (op?.kind === 'merge' && op.message && !before?.operation && !repo.message.trim()) repo.message = op.message
         this.syncProject(path, status)
         if (!status.isRepo) {
-          Object.assign(repo, { branches: null, log: [], logHead: undefined, expanded: [], diffs: {}, worktrees: null, vsMain: null, locks: null })
+          Object.assign(repo, { branches: null, expanded: [], diffs: {}, worktrees: null, vsMain: null, locks: null })
           delete this.branchLists[path]
           return
         }
@@ -217,7 +211,6 @@ export const useGit = defineStore('git', {
         await Promise.all([
           ...repo.expanded.map(key => this.loadDiff(path, key)),
           repo.branches === null || moved ? this.loadBranches(path) : null,
-          repo.historyOpen && repo.logHead !== status.head ? this.loadLog(path) : null,
           // Worktrees come and go rarely: read once, and again when one is added or removed (or branches move).
           status.vcs === 'git' && (repo.worktrees === null || moved) ? this.loadWorktrees(path) : null,
           // The main folder's branch moves without this folder knowing: read it every time.
@@ -352,15 +345,6 @@ export const useGit = defineStore('git', {
       locksAt.delete(path)
     },
 
-    async loadLog(path: string) {
-      const repo = this.ensure(path)
-      const head = repo.status?.head ?? null
-      try {
-        repo.log = await call('git_log', { path, limit: HISTORY_LIMIT })
-        repo.logHead = head
-      } catch { /* history stays as it was */ }
-    },
-
     async loadShelves(path: string) {
       const repo = this.ensure(path)
       try {
@@ -402,11 +386,6 @@ export const useGit = defineStore('git', {
     closeDiff(path: string, key: string) {
       const repo = this.repos[path]
       if (repo?.expanded.includes(key)) repo.expanded = repo.expanded.filter(k => k !== key)
-    },
-    toggleHistory(path: string) {
-      const repo = this.ensure(path)
-      repo.historyOpen = !repo.historyOpen
-      if (repo.historyOpen && repo.logHead !== (repo.status?.head ?? null)) void this.loadLog(path)
     },
     dismiss() {
       this.lastError = null
@@ -478,8 +457,6 @@ export const useGit = defineStore('git', {
       })
       if (ok) {
         repo.message = ''
-        repo.logHead = undefined
-        if (repo.historyOpen) void this.loadLog(path)
       }
       return ok
     },
