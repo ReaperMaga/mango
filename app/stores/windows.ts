@@ -178,7 +178,7 @@ export const useWindows = defineStore('windows', {
         if (chat && threads.isBusyChat(id)) {
           // A run cannot follow the chat to another window: keep it here until it is done.
           threads.show(id)
-          useWorkspace().notify(t('shell.chat.stillWorking'), t('shell.windows.stays', { title: chat.title }))
+          useWorkspace().notice(t('shell.chat.stillWorking'), t('shell.windows.stays', { title: chat.title }))
           return
         }
         void this.returnChat()
@@ -621,7 +621,7 @@ export const useWindows = defineStore('windows', {
       try {
         await this.openProjectWindow(path)
       } catch (e) {
-        useWorkspace().notify(t('shell.windows.notOpened'), e instanceof Error ? e.message : String(e))
+        useWorkspace().notice(t('shell.windows.notOpened'), e instanceof Error ? e.message : String(e))
       }
     },
 
@@ -668,7 +668,7 @@ export const useWindows = defineStore('windows', {
       try {
         await this.openChatWindow(id, place)
       } catch (e) {
-        useWorkspace().notify(t('shell.windows.notMoved'), e instanceof Error ? e.message : String(e))
+        useWorkspace().notice(t('shell.windows.notMoved'), e instanceof Error ? e.message : String(e))
       }
     },
 
@@ -691,7 +691,7 @@ export const useWindows = defineStore('windows', {
       const threads = useThreads()
       const root = threads.byId(this.spec.threadId)
       if (root && threads.isBusyChat(root.id)) {
-        useWorkspace().notify(t('shell.windows.notReturned'), t('shell.windows.busy', { title: root.title }))
+        useWorkspace().notice(t('shell.windows.notReturned'), t('shell.windows.busy', { title: root.title }))
         return
       }
       if (!await this._savedToClose()) {

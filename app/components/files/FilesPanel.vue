@@ -488,7 +488,7 @@ function setExcluded(rel: string, on: boolean) {
 }
 
 async function copyPath(text: string) {
-  if (!(await copyText(text))) ws.notify(t('files.menu.copyFailed'), text)
+  if (!(await copyText(text))) ws.notice(t('files.menu.copyFailed'), text)
 }
 
 const rowMenuItems = computed<MenuItem[]>(() => {

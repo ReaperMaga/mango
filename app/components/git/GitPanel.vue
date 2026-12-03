@@ -569,7 +569,7 @@ function openWorkingFile(rel: string) {
 }
 
 async function copyPath(text: string) {
-  if (!(await copyText(text))) ws.notify(t('files.menu.copyFailed'), text)
+  if (!(await copyText(text))) ws.notice(t('files.menu.copyFailed'), text)
 }
 /** The full path, inside its environment for a remote project. */
 function fullPath(at: string, rel: string) {
@@ -584,7 +584,7 @@ async function ignore(name: string) {
   try {
     await call('env_gitignore_add', { root: at, name })
   } catch (e) {
-    ws.notify(t('git.panel.ignoreFailed'), reason(e))
+    ws.notice(t('git.panel.ignoreFailed'), reason(e))
   }
   await git.refresh(at)
 }

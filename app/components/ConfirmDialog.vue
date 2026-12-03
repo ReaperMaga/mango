@@ -5,8 +5,8 @@ import { AGENTS } from '~/types/chat'
 import { chatTitle } from '~/utils/chatTexts'
 
 /**
- * The yes/no question `ws.confirmThen` raises before a chat is archived or deleted (Settings > Preferences
- * turns it off, and so does "Don't ask again" here), or a notice with one button (`ws.notify`).
+ * The yes/no question `ws.confirmThen` raises before a chat is archived or deleted (Settings > General
+ * turns it off, and so does "Don't ask again" here), or a notice with one button (`ws.notice`).
  * A question about a chat (`subject`) shows the chat itself above what happens to it.
  * Enter presses the action (it has the focus), Escape cancels.
  */

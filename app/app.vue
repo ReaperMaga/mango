@@ -53,7 +53,7 @@ watch(() => ws.activeProject?.name, (name) => {
 /* Something this window could not take over (a chat still running in another window). */
 watch(() => win.refused, (reason) => {
   if (!reason) return
-  ws.notify(t('shell.windows.openedElsewhere'), reason)
+  ws.notice(t('shell.windows.openedElsewhere'), reason)
   win.refused = null
 })
 

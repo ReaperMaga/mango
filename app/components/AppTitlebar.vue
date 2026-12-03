@@ -138,7 +138,7 @@ function projectItem(p: ProjectInfo, here: boolean): MenuItem {
     onSelect: here
       ? () => ws.setActiveProject(p.path)
       : () => void ws.openProjectAsking(p.path).catch((e: unknown) =>
-          ws.notify(t('shell.titlebar.openFailed'), e instanceof Error ? e.message : String(e))),
+          ws.notice(t('shell.titlebar.openFailed'), e instanceof Error ? e.message : String(e))),
     // Open here: close it. A recent one: take it off the list (one open in another window is that window's to close).
     remove: here
       ? { label: t('shell.titlebar.closeProject', { name: p.name }), onSelect: () => ws.closeProject(p.path) }

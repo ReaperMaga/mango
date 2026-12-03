@@ -793,7 +793,7 @@ export const useWorkspace = defineStore('workspace', {
       try {
         await useWindows().openProjectWindow(path)
       } catch (e) {
-        this.notify(t('shell.windows.notOpened'), e instanceof Error ? e.message : String(e))
+        this.notice(t('shell.windows.notOpened'), e instanceof Error ? e.message : String(e))
       }
     },
 
@@ -1134,7 +1134,7 @@ export const useWorkspace = defineStore('workspace', {
       this.confirm = { ...ask, kind, run }
     },
     /** Tell the user something that did not happen and why (one OK button). */
-    notify(title: string, body: string) {
+    notice(title: string, body: string) {
       this.confirm = { title, body, label: t('shell.ok'), info: true, run: () => {} }
     },
     openSettings(section: SettingsSection = 'general', tab?: AgentsTab) {

@@ -354,7 +354,7 @@ export const useRunConfigs = defineStore('run', {
         this.forwards.push(live)
         return live
       } catch (e) {
-        useWorkspace().notify(t('run.forwardFailed', { port }), e instanceof Error ? e.message : String(e))
+        useWorkspace().notice(t('run.forwardFailed', { port }), e instanceof Error ? e.message : String(e))
         return null
       }
     },
