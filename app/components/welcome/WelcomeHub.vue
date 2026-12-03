@@ -280,10 +280,10 @@ onBeforeUnmount(() => {
                   <span class="recent__line">
                     <span class="recent__name">{{ p.name }}</span>
                     <span v-if="remotePlace(p.path)" class="chip chip--remote" :title="t('start.hub.instance', { instance: remotePlace(p.path)!.instance, host: remotePlace(p.path)!.host })">
-                      <Server aria-hidden="true" />{{ remotePlace(p.path)!.where }}
+                      <Server aria-hidden="true" /><span class="chip__text">{{ remotePlace(p.path)!.where }}</span>
                     </span>
                     <span v-else-if="p.isGit && p.branch" class="chip" :title="t('start.hub.branch', { branch: p.branch })">
-                      <GitBranch aria-hidden="true" />{{ p.branch }}
+                      <GitBranch aria-hidden="true" /><span class="chip__text">{{ p.branch }}</span>
                     </span>
                   </span>
                   <span class="recent__path" :title="shownPath(p.path)">{{ shownPath(p.path) }}</span>
@@ -521,7 +521,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   max-width: 180px;
   height: 18px;
   padding: 0 6px;
@@ -538,6 +538,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 }
 /* An instance and server name, not code. */
 .chip--remote { font-family: var(--font-ui); }
+.chip__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .chip :deep(svg) { width: 11px; height: 11px; stroke-width: 2; flex: none; color: var(--fg-subtle); }
 
 .recent__forget {
