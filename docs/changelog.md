@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.20.4
+
+### Fixes
+
+- Changes: a file's checkbox ticks the moment it is clicked, and quick clicks on several files are no longer lost.
+
 ## 0.20.3
 
 ### Fixes
