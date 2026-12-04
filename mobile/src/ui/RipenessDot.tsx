@@ -2,7 +2,7 @@ import { useEffect, useId, useRef } from 'react'
 import { Animated, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 import Svg, { Circle, Defs, Mask, Path, Rect } from 'react-native-svg'
 import type { Thread, ThreadStatus } from '~/types/chat'
-import { easeInOut, easeOut, motion, useReducedMotion, useTheme, type Colors } from '@/theme'
+import { darken, easeInOut, easeOut, motion, useReducedMotion, useTheme, type Colors } from '@/theme'
 
 /**
  * Mango's signature status mark, ported from the desktop's `ui/RipenessDot.vue`: a small fruit
@@ -46,15 +46,23 @@ export interface RipenessDotProps {
   size?: number
   /** A result or request nobody has looked at: a soft halo ring in the status colour. */
   unseen?: boolean
+  /**
+   * The fruit in a deeper shade of its colour: the phone's Unsettled chats, which are half-ripe like
+   * working ones but have no run going. The desktop has no such step, so the status itself is unchanged.
+   */
+  deep?: boolean
   style?: StyleProp<ViewStyle>
 }
 
-export function RipenessDot({ status, size = 12, unseen = false, style }: RipenessDotProps) {
+/** How much darker a `deep` mark is: burnt orange in the light theme, a copper in the dark one. */
+const DEEP = 0.28
+
+export function RipenessDot({ status, size = 12, unseen = false, deep = false, style }: RipenessDotProps) {
   const t = useTheme()
   const reduced = useReducedMotion()
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const l = look[status]
-  const color = t.colors[l.c]
+  const color = deep ? darken(t.colors[l.c], DEEP) : t.colors[l.c]
 
   // The fill line, in grid units. Moving it is the ripening: 420ms, or a breathing loop while running.
   const level = useRef(new Animated.Value(l.level)).current

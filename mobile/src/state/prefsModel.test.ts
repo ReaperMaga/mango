@@ -34,3 +34,23 @@ describe('normalizePrefs', () => {
     expect(normalizePrefs(null).projectModes).toEqual({})
   })
 })
+
+describe('foldedSections', () => {
+  it('starts with settled folded', () => {
+    expect(normalizePrefs({}).foldedSections).toEqual({ settled: true })
+    expect(normalizePrefs({ foldedSections: 'x' }).foldedSections).toEqual({ settled: true })
+  })
+
+  it('keeps what was chosen, and drops what is not a known yes or no', () => {
+    expect(normalizePrefs({ foldedSections: { settled: false, working: true, needs: 'yes', other: true } }).foldedSections).toEqual({ settled: false, working: true })
+  })
+})
+
+describe('seenVersion', () => {
+  it('is kept when it is a version, and null otherwise', () => {
+    expect(normalizePrefs({ seenVersion: '0.3.0' }).seenVersion).toBe('0.3.0')
+    expect(normalizePrefs({ seenVersion: 'latest' }).seenVersion).toBeNull()
+    expect(normalizePrefs({ seenVersion: 3 }).seenVersion).toBeNull()
+    expect(normalizePrefs({}).seenVersion).toBeNull()
+  })
+})

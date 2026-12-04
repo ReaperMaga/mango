@@ -8,6 +8,7 @@ import { ChevronDown, ChevronRight, ExternalLink, GitBranch, MessagesSquare, Shi
 import { makeStyles, space, useTheme } from '@/theme'
 import { Button, EmptyState, IconButton, ListRow, ListSection, Text } from '@/ui'
 import { ThreadRow, useNow } from '@/chat'
+import { ThreadSections } from '@/screens/ThreadSections'
 import { backend } from '@/remote'
 import { envOf, syncEnv } from '@/remote/chatSync'
 import { LIVE_LIST_MS } from '@/screens/livePoll'
@@ -110,7 +111,45 @@ export default function ProjectScreen() {
         }}
       />
 
-      <ListSection>
+      {chats.length
+        ? <ThreadSections chats={chats} elsewhere={elsewhere} now={now} onOpen={open} onLongPress={setActionsFor} />
+        : (
+            <EmptyState
+              icon={MessagesSquare}
+              title="No chats in this project yet"
+              body="Start one here, or on your computer: chats in an environment show up on every computer that opens it."
+              action={<Button label="New chat" variant="primary" icon={Plus} onPress={() => setNewChat(true)} />}
+            />
+          )}
+
+      {archived.length
+        ? (
+            <View style={s.archived}>
+              <ListSection>
+                <ListRow
+                  title="Archived"
+                  detail={String(archived.length)}
+                  accessory="none"
+                  trailing={showArchived
+                    ? <ChevronDown size={18} strokeWidth={2} color={t.colors.fgFaint} />
+                    : <ChevronRight size={18} strokeWidth={2} color={t.colors.fgFaint} />}
+                  onPress={() => setShowArchived(v => !v)}
+                />
+              </ListSection>
+              {showArchived
+                ? (
+                    <ListSection>
+                      {archived.map(th => (
+                        <ThreadRow key={th.id} thread={th} elsewhere={elsewhere[th.id]} now={now} onPress={() => open(th.id)} onLongPress={() => setActionsFor(th.id)} />
+                      ))}
+                    </ListSection>
+                  )
+                : null}
+            </View>
+          )
+        : null}
+
+      <ListSection title="Project">
         <ListRow
           title="Changes"
           subtitle={gitError ? gitError : git ? (git.repo ? (git.branch ?? 'Detached HEAD') : 'Not a git repository') : 'Reading git…'}
@@ -153,50 +192,6 @@ export default function ProjectScreen() {
           onPress={() => setPickingMode(true)}
         />
       </ListSection>
-
-      {chats.length
-        ? (
-            <ListSection title="Chats">
-              {chats.map(th => (
-                <ThreadRow key={th.id} thread={th} elsewhere={elsewhere[th.id]} now={now} onPress={() => open(th.id)} onLongPress={() => setActionsFor(th.id)} />
-              ))}
-            </ListSection>
-          )
-        : (
-            <EmptyState
-              icon={MessagesSquare}
-              title="No chats in this project yet"
-              body="Start one here, or on your computer: chats in an environment show up on every computer that opens it."
-              action={<Button label="New chat" variant="primary" icon={Plus} onPress={() => setNewChat(true)} />}
-            />
-          )}
-
-      {archived.length
-        ? (
-            <View style={s.archived}>
-              <ListSection>
-                <ListRow
-                  title="Archived"
-                  detail={String(archived.length)}
-                  accessory="none"
-                  trailing={showArchived
-                    ? <ChevronDown size={18} strokeWidth={2} color={t.colors.fgFaint} />
-                    : <ChevronRight size={18} strokeWidth={2} color={t.colors.fgFaint} />}
-                  onPress={() => setShowArchived(v => !v)}
-                />
-              </ListSection>
-              {showArchived
-                ? (
-                    <ListSection>
-                      {archived.map(th => (
-                        <ThreadRow key={th.id} thread={th} elsewhere={elsewhere[th.id]} now={now} onPress={() => open(th.id)} onLongPress={() => setActionsFor(th.id)} />
-                      ))}
-                    </ListSection>
-                  )
-                : null}
-            </View>
-          )
-        : null}
 
       <OptionSheet<PermissionMode | 'default'>
         visible={pickingMode}

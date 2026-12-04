@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Message, Part } from '~/types/chat'
-import { changeTree, editsOf, gitChangeFor, initiallyClosed, SHORT, totals, turnChanges, visibleRows } from './changes'
+import { changeTree, editsOf, footprintLabel, gitChangeFor, initiallyClosed, replyFootprint, SHORT, totals, turnChanges, visibleRows } from './changes'
 
 const edit = (target: string, extra: Partial<Extract<Part, { type: 'tool' }>> = {}): Part =>
   ({ type: 'tool', tool: 'edit', target, status: 'ok', ...extra })
@@ -84,5 +84,27 @@ describe('editsOf', () => {
 
   it('is empty when only a summary was recorded', () => {
     expect(editsOf([edit('a.ts', { summary: '+3' })], 'a.ts')).toEqual([])
+  })
+})
+
+describe('replyFootprint', () => {
+  const reply = (parts: Part[]): Message => ({ id: 'r', role: 'agent', parts, createdAt: 1 })
+  const ask: Message = { id: 'u', role: 'user', parts: [{ type: 'text', text: 'go' }], createdAt: 1 }
+
+  it('counts the files and lines of the latest reply', () => {
+    const f = replyFootprint({ messages: [ask, reply([edit('a.ts', { summary: '+3 −1' }), edit('b.ts', { summary: '+2' })])] })
+    expect(f).toEqual({ files: 2, add: 5, del: 1 })
+    expect(footprintLabel(f!)).toBe('2 files · +5 −1')
+  })
+
+  it('reads only the latest reply, and says nothing when it changed no file', () => {
+    const first = reply([edit('a.ts', { summary: '+3' })])
+    const last = reply([{ type: 'text', text: 'Looks fine as is.' }])
+    expect(replyFootprint({ messages: [ask, first, ask, last] })).toBeNull()
+  })
+
+  it('has nothing for a chat the agent has not answered, and says "file" for one', () => {
+    expect(replyFootprint({ messages: [ask] })).toBeNull()
+    expect(footprintLabel({ files: 1, add: 1, del: 0 })).toBe('1 file · +1 −0')
   })
 })

@@ -136,6 +136,15 @@ export function withAlpha(hex: string, alpha: number): string {
   return `rgba(${parseInt(m[1]!, 16)}, ${parseInt(m[2]!, 16)}, ${parseInt(m[3]!, 16)}, ${alpha})`
 }
 
+/** `#rrggbb` with each channel scaled down by `amount` (0 to 1): the same colour, deeper. Anything else is returned as it is. */
+export function darken(hex: string, amount: number): string {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex)
+  if (!m) return hex
+  const k = 1 - Math.min(Math.max(amount, 0), 1)
+  const ch = (h: string) => Math.round(parseInt(h, 16) * k).toString(16).padStart(2, '0')
+  return `#${ch(m[1]!)}${ch(m[2]!)}${ch(m[3]!)}`
+}
+
 /* ---------- Type ----------
  * Inter for the interface, JetBrains Mono only for code, paths, branches and diffs (The Machine
  * Text Rule). The desktop runs Inter Variable at fractional weights; the phone has the static

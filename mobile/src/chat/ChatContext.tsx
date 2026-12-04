@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Pressable, View } from 'react-native'
 import Svg, { Circle } from 'react-native-svg'
 import { Minimize2 } from 'lucide-react-native'
@@ -95,7 +96,7 @@ export function ContextButton({ usage, pending, agentName, onPress, compact }: {
 
 interface Row { id: string; label: string; tokens: number; kind: 'used' | 'buffer' | 'free'; color: string }
 
-export function ChatContextSheet({ visible, onClose, usage, pending, agentName, running, onCompact }: {
+export function ChatContextSheet({ visible, onClose, usage, pending, agentName, running, onCompact, extra }: {
   visible: boolean
   onClose: () => void
   usage: ContextUsage | null
@@ -105,15 +106,21 @@ export function ChatContextSheet({ visible, onClose, usage, pending, agentName, 
   /** A turn runs: compacting waits until it is done. */
   running: boolean
   onCompact: () => void
+  /** More under the context window: the agent's plan limits (the screen reads them; this stays presentational). */
+  extra?: ReactNode
 }) {
   const t = useTheme()
   const s = useStyles()
   if (!usage) {
     return (
-      <Sheet visible={visible} onClose={onClose} title="Context window">
-        <View style={[s.body, s.emptyBody]}>
-          {pending ? <Spinner size={16} /> : <ContextRing usage={null} size={20} />}
-          <Text variant="bodySm" tone="muted" style={s.emptyText}>{waiting(agentName, pending)}</Text>
+      <Sheet visible={visible} onClose={onClose} title="Usage">
+        <View style={s.body}>
+          <Text variant="captionStrong" tone="subtle" style={s.heading} accessibilityRole="header">Context window</Text>
+          <View style={s.emptyBody}>
+            {pending ? <Spinner size={16} /> : <ContextRing usage={null} size={20} />}
+            <Text variant="bodySm" tone="muted" style={s.emptyText}>{waiting(agentName, pending)}</Text>
+          </View>
+          {extra}
         </View>
       </Sheet>
     )
@@ -145,8 +152,9 @@ export function ChatContextSheet({ visible, onClose, usage, pending, agentName, 
   const firstFree = rows.findIndex(r => r.kind !== 'used')
 
   return (
-    <Sheet visible={visible} onClose={onClose} title="Context window">
+    <Sheet visible={visible} onClose={onClose} title="Usage">
       <View style={s.body}>
+        <Text variant="captionStrong" tone="subtle" style={s.heading} accessibilityRole="header">Context window</Text>
         <View style={s.summary}>
           {pct !== null ? <Text variant="headline" tone={level === 'ok' ? 'fg' : LEVEL_TONE[level]} tabular>{pct}%</Text> : null}
           <Text variant="bodySm" tone="muted" tabular>
@@ -192,6 +200,7 @@ export function ChatContextSheet({ visible, onClose, usage, pending, agentName, 
           onPress={() => { onClose(); onCompact() }}
         />
         {running ? <Text variant="caption" tone="faint" style={s.note}>Compacting waits until {agentName} is done with this turn.</Text> : null}
+        {extra}
       </View>
     </Sheet>
   )
@@ -212,6 +221,7 @@ const useStyles = makeStyles(t => ({
   rowLabel: { flex: 1 },
   rowPct: { width: 40, textAlign: 'right' },
   note: { paddingHorizontal: space[1] },
-  emptyBody: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingHorizontal: space[1], paddingBottom: space[4] },
+  heading: { paddingHorizontal: space[1], marginBottom: -space[1] },
+  emptyBody: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingHorizontal: space[1], paddingBottom: space[2] },
   emptyText: { flex: 1 },
 }))

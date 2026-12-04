@@ -1,9 +1,13 @@
+import { useEffect } from 'react'
 import { useRouter } from 'expo-router'
 import Constants from 'expo-constants'
 import { LayoutGrid } from 'lucide-react-native'
 import { useTheme } from '@/theme'
 import { Banner, ListRow, ListSection, Text } from '@/ui'
 import { backend } from '@/remote'
+import { usePrefs } from '@/state/prefs'
+import { notesFor } from '@/whatsNew'
+import { WhatsNewList } from '@/screens/WhatsNew'
 import { SettingsPage } from '@/screens/settings/SettingsPage'
 
 /** Settings > About: what this build is. */
@@ -11,6 +15,9 @@ export default function AboutSettings() {
   const t = useTheme()
   const router = useRouter()
   const version = Constants.expoConfig?.version ?? '–'
+  const notes = notesFor(version)
+  // Reading the notes here is seeing them: Home's card does not come back for this version.
+  useEffect(() => { if (notes && usePrefs.getState().seenVersion !== version) usePrefs.getState().set('seenVersion', version) }, [notes, version])
   return (
     <SettingsPage id="about">
       <ListSection>
@@ -20,6 +27,14 @@ export default function AboutSettings() {
           ? <ListRow title="Component gallery" leading={<LayoutGrid size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />} onPress={() => router.push('/dev/gallery')} />
           : null}
       </ListSection>
+
+      {notes
+        ? (
+            <ListSection title={`New in ${notes.version}`}>
+              <WhatsNewList release={notes} />
+            </ListSection>
+          )
+        : null}
 
       {backend.real
         ? null

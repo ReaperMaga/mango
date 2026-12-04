@@ -13,7 +13,7 @@ import { answerQuestion as answerRun, interruptRun, isRunning, readAgentContext,
 import { type ChatFiles, ChatHistory } from '@/state/chatHistory'
 import { chatFiles } from '@/state/chatFiles'
 import type { FollowUp } from '@/state/prefsModel'
-import { byListOrder, errorText, isBusy, isClear, isCommand, isSafeId, normalizeLoaded, runElsewhere, titleFrom, uid, type ElsewhereRun } from '@/state/threadModel'
+import { byListOrder, errorText, isBusy, isClear, isCommand, isSafeId, normalizeLoaded, runElsewhere, stillMarked, titleFrom, uid, type ElsewhereRun, type StatusMark } from '@/state/threadModel'
 
 /**
  * The phone's chats: a zustand port of the desktop's `app/stores/threads.ts`, without what only a
@@ -134,6 +134,12 @@ export interface ThreadsState {
   remove(id: string): void
   /** Set a chat's status by hand: Working, or Settled. While an agent runs, the run owns the status. */
   setStatus(id: string, status: 'working' | 'done'): void
+  /**
+   * Put a chat's marks back as they were before a swipe (its undo). Only while the chat is still as
+   * the swipe left it (`from`): if it was moved on since (a run, another change, another computer),
+   * the undo is not the person's wish any more and does nothing.
+   */
+  restoreMark(id: string, mark: StatusMark, from: Pick<StatusMark, 'status' | 'archived'>): void
   setAgent(id: string, agent: AgentId): void
   /**
    * A chat shown without a context reading gets one from its CLI, without a turn: once per chat
@@ -405,6 +411,13 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
     const t = get().byId(id)
     if (!t || isBusy(t)) return
     get().edit(id, (d) => { d.status = status; d.seen = true; d.archived = false })
+    get().persist(id)
+  },
+
+  restoreMark(id, mark, from) {
+    const t = get().byId(id)
+    if (!t || isBusy(t) || !stillMarked(t, from)) return
+    get().edit(id, (d) => { d.status = mark.status; d.seen = mark.seen; d.archived = mark.archived })
     get().persist(id)
   },
 
