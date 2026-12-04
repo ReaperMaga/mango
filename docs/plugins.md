@@ -55,6 +55,8 @@ In **Settings > Plugins**, choose **Add local folder** and pick `hello/`. Press 
 | `styles` | | A CSS file, relative to the folder, added to the app while the plugin is active. |
 | `minAppVersion` | | The oldest Mango it works with. An older Mango lists the plugin as incompatible and does not run it. |
 | `settings` | | Settings fields, shown on the plugin's page in Settings > Plugins (below). |
+| `tags` | | Free words (`"git"`, `"theme"`) Browse shows on the plugin's card and filters by, when it is listed from a saved repository (see [Several plugins in one repository](#several-plugins-in-one-repository)). |
+| `icon` | | A lucide icon name in kebab-case (`"notebook-pen"`) shown on its card in Browse, like `tags`. |
 
 ### Settings fields
 
@@ -802,7 +804,8 @@ the standalone file types the stores, backend and `Thread` loosely.
 
 In **Settings > Plugins**:
 
-- **Browse plugins** lists the catalog. Choose a plugin and **Install**.
+- **Browse plugins** lists the catalog, and the plugins of the repositories saved there with **Add repository**
+  ([several plugins in one repository](#several-plugins-in-one-repository)). Choose a plugin and **Install**.
 - **Add from a link** takes a git repository URL (`https://…`, `ssh://…` or `git@host:owner/repo`), optionally
   a branch, tag or commit, and a folder inside the repository. One repository can hold several plugins; without a
   folder, Mango lists every plugin it finds in it and you pick. Mango clones with your own git and credentials, so
@@ -858,6 +861,26 @@ install it with the repository URL and, if needed, the folder.
   so a plugin for an API that is not released yet runs there.)
 - Ship the built `main.js` in the repository (Mango does not build plugins), and a README that says what the plugin
   does, which settings it has, and what it reaches outside the API (network, escape hatches).
+
+### Several plugins in one repository
+
+One repository can hold any number of plugins: one folder per plugin, each with its own `mango-plugin.json` (and
+its built `main.js`), a few folders deep at most:
+
+```
+my-plugins/
+  notes/mango-plugin.json
+  notes/main.js
+  themes/orchard-night/mango-plugin.json
+  themes/orchard-night/main.js
+```
+
+People can install one with the repository link and its folder, or save the whole repository with **Add repository**
+in Settings > Plugins > Browse (a branch or tag, and a folder to look under, are optional). Every plugin in it then
+shows in Browse beside the catalog, from the manifests: `name`, `description`, `author`, `version`, and the optional
+`tags` and `icon`. Browse reads the repository again on Refresh, and by itself after an hour, so a new plugin or a
+bumped version shows without anyone touching the catalog. Give each plugin an `id` of its own: a plugin whose id the
+catalog or an earlier saved repository already lists is shown only from there.
 
 ### Getting into the catalog
 

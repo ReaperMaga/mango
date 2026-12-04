@@ -1,11 +1,13 @@
 import { defineStore } from 'pinia'
-import type { InstalledPlugin, PluginCatalogResult, PluginProbe, PluginSource, PluginUpdateInfo } from '~/types/ipc'
+import type { InstalledPlugin, PluginCatalogEntry, PluginCatalogResult, PluginProbe, PluginRepoListing, PluginSource, PluginUpdateInfo } from '~/types/ipc'
 import { builtInPluginNote } from '~/utils/builtIns'
-import { call, onWindows, postWindows } from '~/composables/useBackend'
+import { mergeCatalog } from '~/utils/pluginCatalog'
+import { call, on, onWindows, postWindows } from '~/composables/useBackend'
 
 /**
  * Installed plugins as the backend keeps them (`plugins.json` in the app data folder, see
- * src-tauri/src/plugins.rs), the official catalog, and each plugin's settings values.
+ * src-tauri/src/plugins.rs), the official catalog, the plugin repositories the user saved for Browse
+ * (`repos`, kept by the backend too), and each plugin's settings values.
  *
  * This store only manages: what runs, and how, is `app/plugin-host/runtime.ts` (`usePluginRuntime`),
  * which watches `enabled` here and (re)activates plugins when it changes.
@@ -51,6 +53,14 @@ export const usePlugins = defineStore('plugins', {
     catalog: null as PluginCatalogResult | null,
     catalogLoading: false,
     catalogError: null as string | null,
+    /** Saved plugin repositories and their plugins at the last scan, in the order they were saved. */
+    repos: [] as PluginRepoListing[],
+    reposLoaded: false,
+    reposLoading: false,
+    /** Reading the saved repositories failed as a whole (one repository's failure is its own `error`). */
+    reposError: null as string | null,
+    /** git's last progress line while the repositories are fetched again. */
+    reposLine: '',
     settingsValues: loadSettings(),
     /** Bumped on every change so other windows and the runtime can react. */
     revision: 0,
@@ -67,6 +77,9 @@ export const usePlugins = defineStore('plugins', {
       return plugin?.manifest.settings?.find(f => f.key === key)?.default
     },
     updateCount: s => Object.values(s.updates).filter(u => u.hasUpdate).length,
+    /** What Browse lists: the official catalog, then the saved repositories' plugins, one per id. */
+    browseEntries: (s): PluginCatalogEntry[] => mergeCatalog(s.catalog?.catalog.plugins ?? [], s.repos, id => !!builtInPluginNote(id)),
+    repoById: s => (id: string) => s.repos.find(r => r.repo.id === id) ?? null,
   },
 
   actions: {
@@ -185,6 +198,47 @@ export const usePlugins = defineStore('plugins', {
       } finally {
         this.catalogLoading = false
       }
+    },
+
+    /** The saved repositories, each fetched again when its scan is old (or `force`). */
+    async loadRepos(force = false) {
+      if (this.reposLoading) return
+      if (this.reposLoaded && !force) return
+      this.reposLoading = true
+      this.reposLine = ''
+      const jobId = pluginJobId()
+      const stop = await on('plugins://progress', (p) => { if (p.jobId === jobId) this.reposLine = p.line.trim() })
+      try {
+        this.repos = await call('plugins_repos', { force, jobId })
+        this.reposLoaded = true
+        this.reposError = null
+      } catch (e) {
+        this.reposError = e instanceof Error ? e.message : String(e)
+      } finally {
+        stop()
+        this.reposLoading = false
+        this.reposLine = ''
+      }
+    },
+
+    /** Browse's Refresh: the catalog and every saved repository, fetched again. */
+    async refreshBrowse() {
+      await Promise.all([this.loadCatalog(true), this.loadRepos(true)])
+    },
+
+    /** Save a repository (scanned first; the backend refuses one with no plugin, or one saved already). */
+    async addRepo(source: { url: string; ref: string | null; subpath: string | null }, jobId = pluginJobId()): Promise<PluginRepoListing> {
+      const listing = await call('plugins_repo_add', { source, jobId })
+      const at = this.repos.findIndex(r => r.repo.id === listing.repo.id)
+      if (at >= 0) this.repos[at] = listing
+      else this.repos.push(listing)
+      return listing
+    },
+
+    /** Forget a saved repository; plugins installed from it stay installed. */
+    async removeRepo(id: string) {
+      await call('plugins_repo_remove', { id })
+      this.repos = this.repos.filter(r => r.repo.id !== id)
     },
 
     setSetting(id: string, key: string, value: unknown) {

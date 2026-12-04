@@ -48,6 +48,9 @@ pub struct PluginCatalogEntry {
     pub source: CatalogSource,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_app_version: Option<String>,
+    /// The saved plugin repository (`repos.rs`) an entry was listed from; never in the official catalog.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -91,6 +94,7 @@ pub fn parse_catalog(bytes: &[u8]) -> Result<PluginCatalog, String> {
         .iter()
         .filter_map(|p| serde_json::from_value::<PluginCatalogEntry>(p.clone()).ok())
         .filter(|p| valid_id(&p.id) && !p.name.trim().is_empty() && !p.source.url.trim().is_empty())
+        .map(|p| PluginCatalogEntry { repo: None, ..p })
         .collect();
     Ok(PluginCatalog { schema: 1, plugins })
 }

@@ -250,6 +250,16 @@ official catalog, install from any git repository (a branch, tag or folder of it
 all in **Settings > Plugins**, where each plugin can be turned off, updated, reloaded or removed and shows its settings
 and log. A plugin is trusted code with the same rights as Mango, so install only ones you trust.
 
+**Add repository** in Browse saves a git repository (optionally a branch or tag, and a folder in it) that holds plugins,
+often several, one per folder. Mango looks through it, and every plugin it finds shows in Browse beside the catalog:
+searchable, with its tags and icon, the repository it comes from on its card, and one click to install. The source
+filter picks the official catalog, everything else (Community), or one saved repository. A plugin whose id the catalog
+or an earlier repository already lists is shown once, from there. Refresh fetches the catalog and every saved
+repository again, and a repository is fetched by itself when its last look is over an hour old; one that can't be
+reached keeps showing its last plugins and says why. The saved repositories are listed under the plugins, with how
+many plugins each holds and when it was last read; removing one takes its plugins out of Browse, and the ones
+installed from it stay installed.
+
 The official plugins are in [`plugins/`](https://github.com/ReaperMaga/mango/tree/main/plugins/). Writing one: [Writing plugins](/plugins).
 
 For Unity projects there is the official [Unity plugin](https://github.com/ReaperMaga/mango/tree/main/plugins/unity/): it recognises them and marks them in the

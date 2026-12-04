@@ -1,7 +1,8 @@
-import type { PluginCatalogEntry } from '~/types/ipc'
+import type { PluginCatalogEntry, PluginRepoListing } from '~/types/ipc'
 
 /**
- * Searching and filtering the official catalog in Settings > Plugins > Browse. Pure (plain-Node
+ * Searching and filtering the plugins in Settings > Plugins > Browse: the official catalog and the plugins of
+ * the repositories the user saved (`mergeCatalog`). Pure (plain-Node
  * testable, tests/pluginCatalog.test.ts): imports only types.
  *
  * The search is forgiving: case and accents are ignored, every word of the query must be found
@@ -9,7 +10,11 @@ import type { PluginCatalogEntry } from '~/types/ipc'
  * matches the name when its letters appear in order ("fcstmr" finds "Focus timer").
  */
 
-export type CatalogOrigin = 'all' | 'official' | 'community'
+/**
+ * Who a plugin comes from: everything, the official catalog, every other (community catalog entries and saved
+ * repositories' plugins), or one saved repository (`repo:<PluginRepo.id>`, see `repoOrigin`).
+ */
+export type CatalogOrigin = 'all' | 'official' | 'community' | `repo:${string}`
 export type CatalogState = 'any' | 'installed' | 'available'
 
 export interface CatalogQuery {
@@ -18,6 +23,38 @@ export interface CatalogQuery {
   state: CatalogState
   /** One tag, or null for every tag. */
   tag: string | null
+}
+
+/** The origin that picks one saved repository's plugins. */
+export const repoOrigin = (id: string): CatalogOrigin => `repo:${id}`
+
+/** The saved repository an origin picks, null for the others. */
+export function originRepo(origin: CatalogOrigin): string | null {
+  return origin.startsWith('repo:') ? origin.slice('repo:'.length) : null
+}
+
+/**
+ * What Browse lists: the official catalog first, then each saved repository's plugins in the order the
+ * repositories were saved. A plugin whose id is already listed (in the catalog or an earlier repository) is left
+ * out, so one id is one card and installs from one place. Repository entries are marked as such whatever the
+ * backend sent (`official: false`, `repo` = their repository). `hide` leaves out more (plugins built into Mango).
+ */
+export function mergeCatalog(official: PluginCatalogEntry[], repos: PluginRepoListing[], hide: (id: string) => boolean = () => false): PluginCatalogEntry[] {
+  const seen = new Set<string>()
+  const out: PluginCatalogEntry[] = []
+  for (const e of official) {
+    if (seen.has(e.id) || hide(e.id)) continue
+    seen.add(e.id)
+    out.push(e)
+  }
+  for (const listing of repos) {
+    for (const e of listing.entries) {
+      if (seen.has(e.id) || hide(e.id)) continue
+      seen.add(e.id)
+      out.push({ ...e, official: false, repo: listing.repo.id })
+    }
+  }
+  return out
 }
 
 const fold = (s: string) => s.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase()
@@ -63,9 +100,11 @@ export function catalogTags(entries: PluginCatalogEntry[]): string[] {
 /** The entries that pass the filters, best match first (official before community on a tie, then by name). */
 export function filterCatalog(entries: PluginCatalogEntry[], q: CatalogQuery, isInstalled: (id: string) => boolean): PluginCatalogEntry[] {
   const out: Array<{ e: PluginCatalogEntry; score: number }> = []
+  const repo = originRepo(q.origin)
   for (const e of entries) {
     if (q.origin === 'official' && !e.official) continue
     if (q.origin === 'community' && e.official) continue
+    if (repo !== null && e.repo !== repo) continue
     if (q.state === 'installed' && !isInstalled(e.id)) continue
     if (q.state === 'available' && isInstalled(e.id)) continue
     if (q.tag && !e.tags.some(t => t.trim().toLowerCase() === q.tag)) continue

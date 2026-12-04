@@ -1,4 +1,4 @@
-import type { InstalledPlugin, PluginAsset, PluginCandidate, PluginCatalog, PluginCatalogEntry, PluginCatalogResult, PluginManifest, PluginProbe, PluginSource, PluginUpdateInfo } from '~/types/ipc'
+import type { InstalledPlugin, PluginAsset, PluginCandidate, PluginCatalog, PluginCatalogEntry, PluginCatalogResult, PluginManifest, PluginProbe, PluginRepoListing, PluginSource, PluginUpdateInfo } from '~/types/ipc'
 import { repoLabel } from '~/utils/pluginSource'
 
 /**
@@ -8,7 +8,11 @@ import { repoLabel } from '~/utils/pluginSource'
  * in localStorage, so a reload keeps them. Probing, update checks and updates print a few
  * git-like progress lines first, as the real clone does.
  *
- * Try in the preview: a link with "missing" in it fails like a repository that does not exist.
+ * Saved plugin repositories (`plugins_repos`, `plugins_repo_*`) live in memory for the session: any
+ * repository holds a few made-up plugins named after its owner, and installs from them work.
+ *
+ * Try in the preview: a link with "missing" in it fails like a repository that does not exist, one with
+ * "empty" holds no plugin, and a saved one with "flaky" in it fails each time Browse is refreshed.
  */
 
 type Emit = (event: string, payload: unknown) => void
@@ -191,6 +195,8 @@ async function probe(source: Extract<PluginSource, { kind: 'git' }>, jobId: stri
     const official = await repoManifests()
     found = official.map(o => ({ ...o, origin: { kind: 'repo', base: o.subpath.slice('plugins/'.length) } as Origin }))
     if (!found.length) found = DEMO.map(d => ({ subpath: d.subpath, manifest: d.manifest, origin: { kind: 'inline', files: d.files } as Origin }))
+  } else if (repoPluginsKnown.has(repoKey(source.url))) {
+    found = repoPlugins(source.url).map(d => ({ subpath: d.subpath, manifest: d.manifest, origin: { kind: 'inline', files: d.files } as Origin }))
   } else {
     found = DEMO.map(d => ({ subpath: d.subpath, manifest: d.manifest, origin: { kind: 'inline', files: d.files } as Origin }))
   }
@@ -364,6 +370,99 @@ async function catalog(): Promise<PluginCatalogResult> {
   }
 }
 
+/* ---------- saved plugin repositories (this session only) ---------- */
+
+const repoKey = (url: string) => repoLabel(url).toLowerCase()
+/** Repositories scanned this session: their links install their own made-up plugins. */
+const repoPluginsKnown = new Set<string>()
+let savedRepos: PluginRepoListing[] = []
+
+/** A repository's made-up plugins, named after its owner so two repositories don't collide. */
+function repoPlugins(url: string): InlinePlugin[] {
+  const [, owner = 'someone', name = 'plugins'] = repoLabel(url).split('/')
+  const slug = owner.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'someone'
+  const author = owner
+  const main = (what: string) => `export function activate(mango) {\n  mango.log.info('${what} ready')\n}\n`
+  return [
+    {
+      subpath: 'scratch-notes',
+      manifest: {
+        id: `${slug}.scratch-notes`, name: 'Scratch notes', version: '0.4.0', author, main: 'main.js', icon: 'notebook-pen',
+        tags: ['notes', 'productivity'], description: `A notes tool window kept per project. From ${name}.`,
+      },
+      files: { 'main.js': main('Scratch notes') },
+    },
+    {
+      subpath: 'branch-glance',
+      manifest: {
+        id: `${slug}.branch-glance`, name: 'Branch glance', version: '1.1.2', author, main: 'main.js', icon: 'git-branch',
+        tags: ['git'], description: 'Shows how far the current branch is ahead of and behind its upstream, in the status bar.',
+      },
+      files: { 'main.js': main('Branch glance') },
+    },
+    {
+      subpath: 'themes/orchard-night',
+      manifest: {
+        id: `${slug}.orchard-night`, name: 'Orchard night', version: '0.9.0', author, main: 'main.js', icon: 'moon',
+        tags: ['theme'], description: 'A low-contrast dark colour scheme for long evenings.',
+      },
+      files: { 'main.js': main('Orchard night') },
+    },
+  ]
+}
+
+async function scanRepo(listing: PluginRepoListing, jobId: string, emit: Emit): Promise<PluginRepoListing> {
+  const { repo } = listing
+  await progress(emit, jobId, repo.url)
+  if (/flaky/i.test(repo.url) && listing.scannedAt) {
+    return { ...listing, error: `git could not reach ${repoLabel(repo.url)}: the connection timed out. Showing the plugins from the last scan.` }
+  }
+  repoPluginsKnown.add(repoKey(repo.url))
+  const entries = repoPlugins(repo.url)
+    .filter(p => !repo.subpath || p.subpath === repo.subpath || p.subpath.startsWith(`${repo.subpath}/`))
+    .map((p): PluginCatalogEntry => ({
+      id: p.manifest.id, name: p.manifest.name, description: p.manifest.description ?? '', author: p.manifest.author ?? '',
+      version: p.manifest.version, tags: p.manifest.tags ?? [], icon: p.manifest.icon,
+      official: false, repo: repo.id, source: { url: repo.url, ref: repo.ref, subpath: p.subpath },
+    }))
+  return { repo, entries, commit: hex(40), scannedAt: Date.now(), error: null }
+}
+
+async function reposList(force: boolean, jobId: string, emit: Emit): Promise<PluginRepoListing[]> {
+  await sleep(150)
+  const out: PluginRepoListing[] = []
+  for (const listing of savedRepos) {
+    out.push(force || Date.now() - listing.scannedAt > 3600_000 ? await scanRepo(listing, jobId, emit) : listing)
+  }
+  savedRepos = out
+  return clone(out)
+}
+
+async function repoAdd(source: { url: string; ref: string | null; subpath: string | null }, jobId: string, emit: Emit): Promise<PluginRepoListing> {
+  const label = repoLabel(source.url)
+  if (savedRepos.some(r => repoKey(r.repo.url) === repoKey(source.url) && r.repo.ref === source.ref && r.repo.subpath === source.subpath)) {
+    await sleep(200)
+    throw new Error(`${label} is saved already.`)
+  }
+  if (/missing|nope|404/i.test(source.url)) {
+    await sleep(500)
+    throw new Error(`git could not clone ${source.url}: the repository does not exist, or it is private and git has no access to it.`)
+  }
+  const repo = { id: `repo-${hex(8)}`, url: source.url, ref: source.ref, subpath: source.subpath, addedAt: Date.now() }
+  if (/empty/i.test(source.url)) {
+    await progress(emit, jobId, source.url)
+    throw new Error(`No plugin was found in ${label}: there is no mango-plugin.json in it (a few folders deep). Check the link, or name the folder that holds the plugins.`)
+  }
+  if (source.ref && /^bad/i.test(source.ref)) {
+    await sleep(400)
+    throw new Error(`git could not find the branch or tag ${source.ref} in ${label}.`)
+  }
+  const listing = await scanRepo({ repo, entries: [], commit: null, scannedAt: 0, error: null }, jobId, emit)
+  if (!listing.entries.length) throw new Error(`There is no mango-plugin.json under ${source.subpath} of ${label}. Check the folder, or leave it empty to look through the whole repository.`)
+  savedRepos.push({ ...listing, error: null })
+  return clone(listing)
+}
+
 /* ---------- commands ---------- */
 
 export async function mockPlugins(cmd: string, args: any, emit: Emit): Promise<unknown> {
@@ -389,6 +488,12 @@ export async function mockPlugins(cmd: string, args: any, emit: Emit): Promise<u
     case 'plugins_read': return read(args.id, args.path)
     case 'plugins_asset': return asset(args.id, args.path)
     case 'plugins_catalog': return catalog()
+    case 'plugins_repos': return reposList(!!args.force, args.jobId, emit)
+    case 'plugins_repo_add': return repoAdd(args.source, args.jobId, emit)
+    case 'plugins_repo_remove': {
+      savedRepos = savedRepos.filter(r => r.repo.id !== args.id)
+      return
+    }
     case 'plugins_dir': return PLUGINS_DIR
     case 'plugins_reveal': return
   }

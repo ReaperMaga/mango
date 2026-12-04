@@ -35,7 +35,7 @@ pub fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-fn lock(m: &Mutex<()>) -> MutexGuard<'_, ()> {
+pub(super) fn lock(m: &Mutex<()>) -> MutexGuard<'_, ()> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -127,11 +127,13 @@ pub struct Ctx {
     registry: Mutex<()>,
     /// Held while anything changes `repos/` or `installed/` (taken before `registry`).
     repos: Mutex<()>,
+    /// Held while `plugin-repos.json` or `sources/` change (`repos.rs`); never together with the others.
+    pub(super) sources: Mutex<()>,
 }
 
 impl Ctx {
     pub fn new(base: PathBuf) -> Self {
-        Ctx { base, registry: Mutex::new(()), repos: Mutex::new(()) }
+        Ctx { base, registry: Mutex::new(()), repos: Mutex::new(()), sources: Mutex::new(()) }
     }
 
     fn registry_file(&self) -> PathBuf {
@@ -583,7 +585,7 @@ impl Ctx {
     }
 
     /// The newest commit of a source: fetched, or the pinned commit itself.
-    fn latest(&self, repo: &Path, reference: Option<&str>, progress: &dyn Fn(&str)) -> Result<String, String> {
+    pub(super) fn latest(&self, repo: &Path, reference: Option<&str>, progress: &dyn Fn(&str)) -> Result<String, String> {
         match reference {
             Some(r) if is_sha_like(r) => gitops::resolve(repo, r),
             _ => gitops::fetch(repo, reference, progress),
@@ -731,7 +733,7 @@ fn info(id: &str, current: Option<String>, latest: Result<(String, Option<String
 // Files and folders
 // ---------------------------------------------------------------------------
 
-fn is_regular_file(p: &Path) -> bool {
+pub(super) fn is_regular_file(p: &Path) -> bool {
     fs::symlink_metadata(p).map(|m| m.is_file()).unwrap_or(false)
 }
 
@@ -852,7 +854,7 @@ fn copy_tree(src: &Path, dst: &Path, budget: &mut CopyBudget) -> Result<(), Stri
 }
 
 /// Moves a folder; copies it when a rename is not possible (another drive, a locked file).
-fn move_dir(src: &Path, dst: &Path) -> Result<(), String> {
+pub(super) fn move_dir(src: &Path, dst: &Path) -> Result<(), String> {
     if fs::rename(src, dst).is_ok() {
         return Ok(());
     }
