@@ -106,8 +106,9 @@ Delete `mobile/android/` afterwards, or keep it out of commits (it is in `.gitig
 
 ## Ship a build
 
-1. Set the version in `mobile/app.json` (`expo.version`) and keep `mobile/package.json` in step. Skip this to send another iOS build of the same version (re-run **Mobile (iOS)** by hand); an Android release needs a new version, since each tag has one release.
-2. Commit, tag and push:
+1. Write the release notes: in `mobile/src/whatsNew.ts`, move what stands in `UNRELEASED` into a new entry at the top of `RELEASES`, under the new version (one plain sentence per change, `new` or `fix`; the phone shows only the latest entry, in Settings > About and once on Home after the update). `pnpm test` in `mobile/` fails until the version in `app.json` has an entry.
+2. Set the version in `mobile/app.json` (`expo.version`) and keep `mobile/package.json` in step. Skip this to send another iOS build of the same version (re-run **Mobile (iOS)** by hand); an Android release needs a new version, since each tag has one release.
+3. Commit, tag and push:
 
    ```bash
    git commit -am "chore(release): mobile-vX.Y.Z"
