@@ -21,6 +21,20 @@ export interface PhoneRelease {
 /** Newest first. Add the entry when `expo.version` goes up: a test fails until the current version has one. */
 export const RELEASES: readonly PhoneRelease[] = [
   {
+    version: '0.4.0',
+    items: [
+      { kind: 'new', text: 'Home sorts your chats by what is going on: Needs you, Working, Unsettled and Settled, and each group folds.' },
+      { kind: 'new', text: 'Every chat row shows the last thing said, what a running chat is doing, and the lines its last reply changed.' },
+      { kind: 'new', text: 'The context ring in a chat opens Usage: the context window and your agent’s plan limits.' },
+      { kind: 'new', text: 'Home offers a new chat in your recent projects with one tap, and shows whether each environment is connected.' },
+      { kind: 'new', text: 'What’s new: this list, in Settings > About and once after an update.' },
+      { kind: 'new', text: 'Slide a chat’s row to settle or archive it, with Undo for a few seconds. A screen reader has the same actions on the row.' },
+      { kind: 'new', text: 'Search your chats from Home, by title, project or what was said in them.' },
+      { kind: 'new', text: 'A chat that moves to another group slides in there, so you can see where it went.' },
+      { kind: 'fix', text: 'The button that jumps to the newest message shows up as soon as you scroll up, and no longer hides behind the message box.' },
+    ],
+  },
+  {
     version: '0.3.0',
     items: [
       { kind: 'new', text: 'The phone app is on Android: download the APK from the mobile release on GitHub.' },
@@ -36,17 +50,7 @@ export const RELEASES: readonly PhoneRelease[] = [
  * Written ahead of the next release: when `expo.version` goes up, move these into `RELEASES` under
  * the new version (and empty this). Never shown to anyone from here.
  */
-export const UNRELEASED: readonly WhatsNewItem[] = [
-  { kind: 'new', text: 'Home sorts your chats by what is going on: Needs you, Working, Unsettled and Settled, and each group folds.' },
-  { kind: 'new', text: 'Every chat row shows the last thing said, what a running chat is doing, and the lines its last reply changed.' },
-  { kind: 'new', text: 'The context ring in a chat opens Usage: the context window and your agent’s plan limits.' },
-  { kind: 'new', text: 'Home offers a new chat in your recent projects with one tap, and shows whether each environment is connected.' },
-  { kind: 'new', text: 'What’s new: this list, in Settings > About and once after an update.' },
-  { kind: 'new', text: 'Slide a chat’s row to settle or archive it, with Undo for a few seconds. A screen reader has the same actions on the row.' },
-  { kind: 'new', text: 'Search your chats from Home, by title, project or what was said in them.' },
-  { kind: 'new', text: 'A chat that moves to another group slides in there, so you can see where it went.' },
-  { kind: 'fix', text: 'The button that jumps to the newest message shows up as soon as you scroll up, and no longer hides behind the message box.' },
-]
+export const UNRELEASED: readonly WhatsNewItem[] = []
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/
 
