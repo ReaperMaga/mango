@@ -1,0 +1,91 @@
+/**
+ * What changed in the phone app, for Settings > About and the card Home shows once after an update.
+ * Written by hand, one entry per `expo.version` in `app.json` (the desktop's `docs/changelog.md` is
+ * made from its commits and leaves the phone's out). Only the latest release is shown: the phone is
+ * not a place to browse history, GitHub's releases are. Plain data and functions, so it runs in Node.
+ */
+
+export interface WhatsNewItem {
+  /** `new`: something you can do now. `fix`: something that did not work and does. */
+  kind: 'new' | 'fix'
+  /** One sentence, as the person would say it: no commit words, ends with a full stop. */
+  text: string
+}
+
+export interface PhoneRelease {
+  /** `expo.version` it shipped as: `major.minor.patch`. */
+  version: string
+  items: readonly WhatsNewItem[]
+}
+
+/** Newest first. Add the entry when `expo.version` goes up: a test fails until the current version has one. */
+export const RELEASES: readonly PhoneRelease[] = [
+  {
+    version: '0.3.0',
+    items: [
+      { kind: 'new', text: 'The phone app is on Android: download the APK from the mobile release on GitHub.' },
+      { kind: 'new', text: 'GitLab merge requests, issues, pipelines and releases show up beside GitHub’s.' },
+      { kind: 'new', text: 'Send PDFs and other files to an agent working in a remote project.' },
+      { kind: 'new', text: 'A large Claude Code chat offers to compact itself after a long break.' },
+      { kind: 'new', text: 'Open a project’s GitHub repository or GitLab project from its screen.' },
+    ],
+  },
+]
+
+/**
+ * Written ahead of the next release: when `expo.version` goes up, move these into `RELEASES` under
+ * the new version (and empty this). Never shown to anyone from here.
+ */
+export const UNRELEASED: readonly WhatsNewItem[] = [
+  { kind: 'new', text: 'Home sorts your chats by what is going on: Needs you, Working, Unsettled and Settled, and each group folds.' },
+  { kind: 'new', text: 'Every chat row shows the last thing said, what a running chat is doing, and the lines its last reply changed.' },
+  { kind: 'new', text: 'The context ring in a chat opens Usage: the context window and your agent’s plan limits.' },
+  { kind: 'new', text: 'Home offers a new chat in your recent projects with one tap, and shows whether each environment is connected.' },
+  { kind: 'new', text: 'What’s new: this list, in Settings > About and once after an update.' },
+  { kind: 'new', text: 'Slide a chat’s row to settle or archive it, with Undo for a few seconds. A screen reader has the same actions on the row.' },
+  { kind: 'new', text: 'Search your chats from Home, by title, project or what was said in them.' },
+  { kind: 'new', text: 'A chat that moves to another group slides in there, so you can see where it went.' },
+  { kind: 'fix', text: 'The button that jumps to the newest message shows up as soon as you scroll up, and no longer hides behind the message box.' },
+]
+
+const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/
+
+/** `a` before `b` is negative; null for a version that is not `major.minor.patch`. */
+export function compareVersions(a: string, b: string): number | null {
+  const x = SEMVER.exec(a)
+  const y = SEMVER.exec(b)
+  if (!x || !y) return null
+  for (let i = 1; i <= 3; i++) {
+    const d = Number(x[i]) - Number(y[i])
+    if (d) return d
+  }
+  return 0
+}
+
+/**
+ * The notes for the app at `version`: its own entry, else the newest one before it (a build with
+ * no entry of its own still says what the last release brought). Null for an unknown version or
+ * when every entry is newer.
+ */
+export function notesFor(version: string, releases: readonly PhoneRelease[] = RELEASES): PhoneRelease | null {
+  let best: PhoneRelease | null = null
+  for (const r of releases) {
+    const c = compareVersions(r.version, version)
+    if (c === null || c > 0) continue
+    if (!best || (compareVersions(r.version, best.version) ?? 0) > 0) best = r
+  }
+  return best
+}
+
+/** The items by kind, in the order written: what is new, then what is fixed. */
+export function groupItems(items: readonly WhatsNewItem[]): { new: WhatsNewItem[]; fix: WhatsNewItem[] } {
+  return { new: items.filter(i => i.kind === 'new'), fix: items.filter(i => i.kind === 'fix') }
+}
+
+/**
+ * Whether Home shows the card: the app is a version the person has not seen notes for, there are
+ * notes, and they have set the app up (a first run has nothing to compare with, and is busy joining).
+ */
+export function shouldAnnounce(seen: string | null, version: string, hasNotes: boolean, setUp: boolean): boolean {
+  return hasNotes && setUp && seen !== version
+}

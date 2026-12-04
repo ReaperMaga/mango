@@ -373,3 +373,42 @@ describe('message actions', () => {
     expect(store().byId('t-act1')!.messages).toHaveLength(3)
   })
 })
+
+describe('restoreMark (the undo of a swipe)', () => {
+  beforeEach(async () => { await store().load(memoryChatFiles()) })
+  const make = () => store().create({ projectPath: PROJECT, agent: 'claude' })
+
+  it('puts a settled chat back as it was', async () => {
+    const t = make()
+    const { markOf } = await import('@/state/threadModel')
+    const before = markOf(store().byId(t.id)!)
+    store().setStatus(t.id, 'done')
+    const after = markOf(store().byId(t.id)!)
+    store().restoreMark(t.id, before, after)
+    expect(store().byId(t.id)!.status).toBe(before.status)
+    expect(store().byId(t.id)!.archived).toBe(before.archived)
+  })
+
+  it('brings an archived chat back to the list', async () => {
+    const t = make()
+    const { markOf } = await import('@/state/threadModel')
+    store().setStatus(t.id, 'working')
+    const before = markOf(store().byId(t.id)!)
+    store().archive(t.id)
+    expect(store().byId(t.id)!.archived).toBe(true)
+    store().restoreMark(t.id, before, markOf(store().byId(t.id)!))
+    expect(store().byId(t.id)!.archived).toBeFalsy()
+  })
+
+  it('does nothing once the chat has been moved on since the swipe', async () => {
+    const t = make()
+    const { markOf } = await import('@/state/threadModel')
+    const before = markOf(store().byId(t.id)!)
+    store().setStatus(t.id, 'done')
+    const after = markOf(store().byId(t.id)!)
+    store().setStatus(t.id, 'working') // someone put it back by hand, or another change
+    store().archive(t.id)
+    store().restoreMark(t.id, before, after)
+    expect(store().byId(t.id)!.archived).toBe(true)
+  })
+})

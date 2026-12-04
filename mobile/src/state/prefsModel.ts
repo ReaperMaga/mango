@@ -15,8 +15,16 @@ export type FollowUp = 'queue' | 'steer'
 /** How Home lists chats: a folder per project (open one for its chats), or every chat in one list. */
 export type HomeView = 'projects' | 'latest'
 
+/** The four groups of chats Home and a project show. */
+export type SectionKey = 'needs' | 'working' | 'unsettled' | 'settled'
+export const SECTION_KEYS: readonly SectionKey[] = ['needs', 'working', 'unsettled', 'settled']
+
 export interface AppPrefs {
   homeView: HomeView
+  /** The app version whose "What's new" the person has seen or dismissed; null before any. */
+  seenVersion: string | null
+  /** Which of those groups are folded to their header. A missing key is open. */
+  foldedSections: Partial<Record<SectionKey, boolean>>
   toolCalls: ToolCalls
   /** The permission mode a new chat starts with. */
   defaultMode: PermissionMode
@@ -47,12 +55,15 @@ export const TOOL_CALLS: ReadonlyArray<{ value: ToolCalls; label: string; hint: 
 ]
 
 export const HOME_VIEWS: ReadonlyArray<{ value: HomeView; label: string; hint: string }> = [
+  { value: 'latest', label: 'Chats by status', hint: 'Needs you, Working and Settled, across every project.' },
   { value: 'projects', label: 'By project', hint: 'A folder per project. Open one to see its chats.' },
-  { value: 'latest', label: 'Latest first', hint: 'Every chat in one list, the newest on top.' },
 ]
 
 export const DEFAULT_PREFS: AppPrefs = {
-  homeView: 'projects',
+  homeView: 'latest',
+  // Settled is the quietest group: it starts folded, and keeps what the person chose after that.
+  foldedSections: { settled: true },
+  seenVersion: null,
   toolCalls: 'all',
   defaultMode: 'ask',
   projectModes: {},
@@ -82,6 +93,17 @@ function projectModesOf(v: unknown): Record<string, PermissionMode> {
   return out
 }
 
+/** The saved folded groups: known keys with a yes or no, else the default (a newer or hand-edited file). */
+function foldedOf(v: unknown): Partial<Record<SectionKey, boolean>> {
+  if (!v || typeof v !== 'object') return { ...DEFAULT_PREFS.foldedSections }
+  const out: Partial<Record<SectionKey, boolean>> = {}
+  for (const k of SECTION_KEYS) {
+    const f = (v as Record<string, unknown>)[k]
+    if (typeof f === 'boolean') out[k] = f
+  }
+  return out
+}
+
 /** The mode a new chat in this project starts with: the project's own, else the default. */
 export const modeForProject = (prefs: Pick<AppPrefs, 'defaultMode' | 'projectModes'>, path: string): PermissionMode =>
   prefs.projectModes[path] ?? prefs.defaultMode
@@ -92,6 +114,8 @@ export function normalizePrefs(raw: unknown): AppPrefs {
   const notify = (o.notify && typeof o.notify === 'object' ? o.notify : {}) as Record<string, unknown>
   return {
     homeView: oneOf(o.homeView, HOME_VIEWS.map(v => v.value), DEFAULT_PREFS.homeView),
+    foldedSections: foldedOf(o.foldedSections),
+    seenVersion: typeof o.seenVersion === 'string' && /^\d+\.\d+\.\d+$/.test(o.seenVersion) ? o.seenVersion : null,
     toolCalls: oneOf(o.toolCalls, TOOL_CALLS.map(t => t.value), DEFAULT_PREFS.toolCalls),
     defaultMode: oneOf(o.defaultMode, MODES.map(m => m.value), DEFAULT_PREFS.defaultMode),
     projectModes: projectModesOf(o.projectModes),

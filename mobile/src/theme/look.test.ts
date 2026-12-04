@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildFonts, familiesFor } from './fonts'
 import { DEFAULT_LOOK, lookSummary, normalizeLook, RADIUS_SCALE, SCHEMES, TEXT_SCALE } from './look'
 import { generated } from './schemes.generated'
-import { fontSizeFor, radiusFor, typeFor } from './tokens'
+import { darken, fontSizeFor, radiusFor, typeFor } from './tokens'
 
 describe('normalizeLook', () => {
   it('is the default for nothing or junk', () => {
@@ -69,5 +69,19 @@ describe('lookSummary', () => {
   it('names the scheme, and the text size when it is not the default', () => {
     expect(lookSummary(DEFAULT_LOOK)).toBe('Mango')
     expect(lookSummary({ ...DEFAULT_LOOK, scheme: 'blue', textSize: 'large' })).toBe('Blue · Large text')
+  })
+})
+
+describe('darken', () => {
+  it('scales each channel down and keeps the hex form', () => {
+    expect(darken('#ec6f00', 0.28)).toBe('#aa5000')
+    expect(darken('#ffffff', 0.5)).toBe('#808080')
+  })
+
+  it('leaves white-less edge cases and non-hex colours alone', () => {
+    expect(darken('#ff903d', 0)).toBe('#ff903d')
+    expect(darken('#000000', 0.5)).toBe('#000000')
+    expect(darken('rgba(1, 2, 3, 0.5)', 0.5)).toBe('rgba(1, 2, 3, 0.5)')
+    expect(darken('#ffffff', 5)).toBe('#000000')
   })
 })

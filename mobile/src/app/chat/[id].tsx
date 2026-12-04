@@ -9,6 +9,7 @@ import { makeStyles, space, useTheme } from '@/theme'
 import { Badge, Banner, Button, ButtonRow, EmptyState, IconButton, ListRow, ListSection, Sheet, Text, haptic } from '@/ui'
 import { ChatComposer, ChatContextSheet, ChatFind, ChatMessage, ChatMessageActions, ChatWorking } from '@/chat'
 import { dayLabel, sameDay } from '@/chat/time'
+import { atEnd, awayFromEnd } from '@/chat/scrollEnd'
 import { ChatTasks, ChatTasksSheet } from '@/chat/ChatTasks'
 import { ChatLinksBar, ChatLinksSheet } from '@/chat/ChatLinks'
 import { readTaskOutput } from '@/agents/run'
@@ -27,9 +28,9 @@ import { useLinkDetails } from '@/screens/useLinkDetails'
 import { useLinks } from '@/state/links'
 import { validRef } from '@/remote/forge'
 import { useForge } from '@/screens/useForge'
+import { PlanLimits } from '@/screens/PlanLimits'
+import { usePlanUsage } from '@/screens/usePlanUsage'
 
-/** How close to the end (pt) still counts as "at the bottom": new output then keeps it in view. */
-const STICK = 80
 
 /**
  * A chat: the conversation, the live "working" row while the agent runs, and the composer above
@@ -68,6 +69,8 @@ export default function ChatScreen() {
   const linkDetails = useLinkDetails(root?.id ?? id, root?.projectPath ?? null, links, linksOpen)
   // The project's forge names the sheet ("Merge requests" on GitLab): read once it opens.
   const linksForge = useForge(linksOpen ? root?.projectPath ?? null : null)
+  // The agent's plan limits, read once the usage sheet is open (a chat with nothing to read shows none).
+  const planUsage = usePlanUsage(thread?.agent ?? 'claude', thread?.projectPath ?? '', contextOpen && !!thread)
   const readOutput = useCallback((taskId: string) => readTaskOutput(id, taskId), [id])
   const files = useAttachments(thread?.projectPath ?? null)
   const [findOpen, setFindOpen] = useState(false)
@@ -104,10 +107,10 @@ export default function ChatScreen() {
   }, [])
 
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
-    atBottom.current = contentSize.height - contentOffset.y - layoutMeasurement.height < STICK
-    // Far from the end (more than a screen): offer the way back down.
-    const far = contentSize.height - contentOffset.y - layoutMeasurement.height > layoutMeasurement.height
+    const m = e.nativeEvent
+    atBottom.current = atEnd(m)
+    // A little way up already: offer the way back down.
+    const far = awayFromEnd(m)
     setAway(prev => (prev === far ? prev : far))
   }
   const toLatest = () => { atBottom.current = true; list.current?.scrollToEnd({ animated: true }) }
@@ -200,79 +203,81 @@ export default function ChatScreen() {
     >
       {header}
       <ChatLinksBar links={links} onPress={onLinksBar} />
-      <FlatList
-        ref={list}
-        data={rows}
-        keyExtractor={r => r.key}
-        renderItem={({ item }) => (item.kind === 'day'
-          ? <DayMark ts={item.ts} />
-          : (
-              <Item
-                message={item.message}
-                thread={thread}
-                last={item.last}
-                toolCalls={toolCalls}
-                onOpenChild={childId => router.push({ pathname: '/chat/[id]', params: { id: childId } })}
-                onActions={openActions}
-              />
-            ))}
-        onScrollToIndexFailed={(info) => {
-          // The row is not measured yet: go near it, then try again.
-          list.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false })
-          setTimeout(() => list.current?.scrollToIndex({ index: info.index, animated: true, viewPosition: 0.1 }), 120)
-        }}
-        contentContainerStyle={[s.content, !thread.messages.length && s.emptyContent]}
-        ListHeaderComponent={(
-          <View style={s.head}>
-            {thread.simulated ? <Badge label="Simulated" dashed style={s.center} /> : null}
-            {offline
-              ? (
-                  <Banner
-                    title="No internet connection"
-                    message={busy
-                      ? `${agentName} keeps working in ${env?.name ?? 'its environment'}. Mango reconnects when this phone is back online.`
-                      : 'Messages can go out once this phone is back online.'}
-                  />
-                )
-              : conn?.state === 'error' && env
-                ? <Banner tone="error" message={`${env.name} can't be reached right now, so messages can't go out. ${conn.message ?? ''}`.trim()} />
-                // A running chat says it in its working row.
-                : conn?.state === 'reconnecting' && env && !live?.reconnecting
-                  ? <Banner message={reconnectingText([env.name])} />
-                  : null}
-          </View>
-        )}
-        ListEmptyComponent={(
-          <EmptyState
-            title={`What should ${agentName} do?`}
-            body={`It works in ${projectName(thread.projectPath)}${env ? `, ${placeOf(thread.projectPath, env)}` : ''}. Ask it to build, fix or explain something.`}
-          />
-        )}
-        ListFooterComponent={(
-          <View style={s.foot}>
-            {queue?.length ? queue.map(q => <Queued key={q.id} q={q} threadId={id} running={busy} />) : null}
-            {busy ? <ChatWorking thread={thread} waitingOnTasks={tasksLeft} reconnectingTo={live?.reconnecting ? env?.name ?? 'the environment' : null} /> : null}
-            {!busy && elsewhere ? <ChatWorking thread={thread} elsewhere={elsewhere} /> : null}
-            {live?.tasks.length ? <ChatTasks tasks={live.tasks} onPress={() => setTasksOpen(true)} /> : null}
-          </View>
-        )}
-        onScroll={onScroll}
-        scrollEventThrottle={32}
-        onContentSizeChange={follow}
-        onLayout={follow}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="interactive"
-        initialNumToRender={20}
-      />
-      {away
-        ? (
-            <View style={s.jump} pointerEvents="box-none">
-              <Pressable onPress={toLatest} accessibilityRole="button" accessibilityLabel="Jump to latest message" style={({ pressed }) => [s.jumpBtn, pressed && s.jumpPressed]}>
-                <ArrowDown size={18} strokeWidth={2} color={t.colors.fg} />
-              </Pressable>
+      <View style={s.list}>
+        <FlatList
+          ref={list}
+          data={rows}
+          keyExtractor={r => r.key}
+          renderItem={({ item }) => (item.kind === 'day'
+            ? <DayMark ts={item.ts} />
+            : (
+                <Item
+                  message={item.message}
+                  thread={thread}
+                  last={item.last}
+                  toolCalls={toolCalls}
+                  onOpenChild={childId => router.push({ pathname: '/chat/[id]', params: { id: childId } })}
+                  onActions={openActions}
+                />
+              ))}
+          onScrollToIndexFailed={(info) => {
+            // The row is not measured yet: go near it, then try again.
+            list.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false })
+            setTimeout(() => list.current?.scrollToIndex({ index: info.index, animated: true, viewPosition: 0.1 }), 120)
+          }}
+          contentContainerStyle={[s.content, !thread.messages.length && s.emptyContent]}
+          ListHeaderComponent={(
+            <View style={s.head}>
+              {thread.simulated ? <Badge label="Simulated" dashed style={s.center} /> : null}
+              {offline
+                ? (
+                    <Banner
+                      title="No internet connection"
+                      message={busy
+                        ? `${agentName} keeps working in ${env?.name ?? 'its environment'}. Mango reconnects when this phone is back online.`
+                        : 'Messages can go out once this phone is back online.'}
+                    />
+                  )
+                : conn?.state === 'error' && env
+                  ? <Banner tone="error" message={`${env.name} can't be reached right now, so messages can't go out. ${conn.message ?? ''}`.trim()} />
+                  // A running chat says it in its working row.
+                  : conn?.state === 'reconnecting' && env && !live?.reconnecting
+                    ? <Banner message={reconnectingText([env.name])} />
+                    : null}
             </View>
-          )
-        : null}
+          )}
+          ListEmptyComponent={(
+            <EmptyState
+              title={`What should ${agentName} do?`}
+              body={`It works in ${projectName(thread.projectPath)}${env ? `, ${placeOf(thread.projectPath, env)}` : ''}. Ask it to build, fix or explain something.`}
+            />
+          )}
+          ListFooterComponent={(
+            <View style={s.foot}>
+              {queue?.length ? queue.map(q => <Queued key={q.id} q={q} threadId={id} running={busy} />) : null}
+              {busy ? <ChatWorking thread={thread} waitingOnTasks={tasksLeft} reconnectingTo={live?.reconnecting ? env?.name ?? 'the environment' : null} /> : null}
+              {!busy && elsewhere ? <ChatWorking thread={thread} elsewhere={elsewhere} /> : null}
+              {live?.tasks.length ? <ChatTasks tasks={live.tasks} onPress={() => setTasksOpen(true)} /> : null}
+            </View>
+          )}
+          onScroll={onScroll}
+          scrollEventThrottle={32}
+          onContentSizeChange={follow}
+          onLayout={follow}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          initialNumToRender={20}
+        />
+        {away
+          ? (
+              <View style={s.jump} pointerEvents="box-none">
+                <Pressable onPress={toLatest} accessibilityRole="button" accessibilityLabel="Jump to latest message" style={({ pressed }) => [s.jumpBtn, pressed && s.jumpPressed]}>
+                  <ArrowDown size={18} strokeWidth={2} color={t.colors.fg} />
+                </Pressable>
+              </View>
+            )
+          : null}
+      </View>
       <View style={[s.composer, { paddingBottom: keyboard ? space[2] : Math.max(insets.bottom, space[2]) }]}>
         {files.error
           ? <Banner tone="error" message={files.error} onDismiss={files.clearError} style={s.attachError} />
@@ -325,6 +330,7 @@ export default function ChatScreen() {
         pending={!!contextPending}
         agentName={agentName}
         running={busy}
+        extra={<PlanLimits state={planUsage} agentName={agentName} />}
         // Not through `send`: the draft and its attachments stay for the next message.
         onCompact={() => { atBottom.current = true; void store.send(id, '/compact') }}
       />
@@ -429,7 +435,8 @@ const useStyles = makeStyles(t => ({
   center: { alignSelf: 'center' },
   foot: { gap: space[3] },
   day: { alignSelf: 'center', marginVertical: space[1] },
-  jump: { position: 'absolute', right: space[4], bottom: 96, alignItems: 'flex-end' },
+  list: { flex: 1 },
+  jump: { position: 'absolute', right: space[4], bottom: space[3], alignItems: 'flex-end' },
   jumpBtn: {
     width: 40,
     height: 40,

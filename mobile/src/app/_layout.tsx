@@ -8,6 +8,7 @@ import { navigationTheme, ThemeProvider, useAppearance, useTheme } from '@/theme
 import { startApp, useAppLifecycle, useNetworkWatch } from '@/screens/lifecycle'
 import { useNotificationTaps } from '@/notify/taps'
 import { useThreads } from '@/state/threads'
+import { UndoHost } from '@/screens/UndoHost'
 
 // The splash stays up until the saved appearance and its fonts are in, so nothing flashes.
 SplashScreen.preventAutoHideAsync().catch(() => {})
@@ -72,6 +73,7 @@ function Root() {
         <Stack.Screen name="add-server" options={{ ...modal, title: 'Add a server' }} />
         <Stack.Screen name="settings/index" options={{ title: 'Settings' }} />
       </Stack>
+      <UndoHost />
     </NavigationThemeProvider>
   )
 }

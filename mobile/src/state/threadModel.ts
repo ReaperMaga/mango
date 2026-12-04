@@ -18,6 +18,15 @@ export const isClear = (text: string) => /^\/clear\s*$/.test(text.trim())
 /** Running, starting or waiting for an approval: its status belongs to the run. */
 export const isBusy = (t: Thread) => t.status === 'running' || t.status === 'queued' || t.status === 'waiting'
 
+/** What marks a chat as settled, put away or unread: kept before a swipe so it can be put back exactly. */
+export interface StatusMark { status: Thread['status']; seen: boolean; archived?: boolean }
+
+export const markOf = (t: Pick<Thread, 'status' | 'seen' | 'archived'>): StatusMark => ({ status: t.status, seen: t.seen, archived: t.archived })
+
+/** Whether a chat is still as `mark` says (put away or not, same status): nothing moved it on since. */
+export const stillMarked = (t: Pick<Thread, 'status' | 'archived'>, mark: Pick<StatusMark, 'status' | 'archived'>): boolean =>
+  t.status === mark.status && !!t.archived === !!mark.archived
+
 /**
  * A run of this chat that another computer is driving, as the copy it saved says. Loading a chat
  * turns `running`, `queued` and `waiting` into plain Working (nothing runs *here*), so this is

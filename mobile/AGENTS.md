@@ -66,6 +66,7 @@ src/theme/           tokens.ts + schemes.generated.ts (every colour scheme of ap
                      ThemeProvider (the `Theme` a component reads: colours, fonts, sizes, radii, all per look)
 plugins/             withReleaseSigning.js: config plugin, Android release signing and versionCode (see Commands)
 scripts/             schemes.ts + oklch.ts: tokens.css -> schemes.generated.ts (`pnpm schemes`, `pnpm schemes:check`)
+src/whatsNew.ts     the phone's own release notes (`RELEASES`, hand-written, one entry per `expo.version`; `UNRELEASED` waits for the next one): Settings > About and Home's card after an update (`screens/WhatsNew.tsx`)
 src/ui/, src/chat/   the component kit and chat components (presentational)
 src/app/             routes (expo-router); settings/ is one screen per category (SettingsPage: tab strip + page)
 src/screens/         shared screen code and the app lifecycle; settings/ holds the category list and the tab strip

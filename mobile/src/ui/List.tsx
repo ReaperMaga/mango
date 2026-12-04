@@ -1,8 +1,9 @@
 import { Children, createContext, Fragment, isValidElement, useContext, type ReactNode } from 'react'
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
-import { Check, ChevronRight } from 'lucide-react-native'
+import { Check, ChevronDown, ChevronRight } from 'lucide-react-native'
 import { makeStyles, space, touch, useTheme } from '@/theme'
 import { Text } from './Text'
+import { haptic } from './haptics'
 
 /**
  * An iOS inset grouped list in Mango's grounds: the section is Panel Lift on the canvas (lighter,
@@ -29,28 +30,63 @@ export interface ListSectionProps {
   aside?: ReactNode
   children: ReactNode
   style?: StyleProp<ViewStyle>
+  /**
+   * Makes the header a button that folds the rows away (needs a title). `folded` says which it is
+   * now: the rows are not drawn, and `aside` is what shows of them (a count, their marks).
+   */
+  folded?: boolean
+  onToggleFold?: () => void
+  /** A mark before the title (a status dot): the group's colour. */
+  lead?: ReactNode
+  /** The group lies on the waiting wash: the one group that asks something of the person. */
+  tint?: boolean
 }
 
-export function ListSection({ title, footer, aside, children, style }: ListSectionProps) {
+export function ListSection({ title, footer, aside, children, style, folded = false, onToggleFold, lead, tint = false }: ListSectionProps) {
+  const t = useTheme()
   const s = useStyles()
   const ground = useContext(ListGround)
   const rows = Children.toArray(children)
+  const foldable = !!(title && onToggleFold)
+  const head = (
+    <>
+      {foldable ? <ChevronDown size={16} strokeWidth={2.25} color={t.colors.fgSubtle} style={folded ? s.chevFolded : undefined} /> : null}
+      {lead ? <View style={s.lead}>{lead}</View> : null}
+      {title ? <Text variant="captionStrong" tone="subtle" style={s.headTitle} accessibilityRole={foldable ? undefined : 'header'}>{title}</Text> : <View style={{ flex: 1 }} />}
+      {aside}
+    </>
+  )
   return (
     <View style={[s.section, style]}>
-      {title || aside ? (
-        <View style={s.head}>
-          {title ? <Text variant="captionStrong" tone="subtle" style={s.headTitle} accessibilityRole="header">{title}</Text> : <View style={{ flex: 1 }} />}
-          {aside}
-        </View>
-      ) : null}
-      <View style={[s.group, ground === 'raised' && s.groupRaised]}>
-        {rows.map((row, i) => (
-          <RowPosition.Provider key={isValidElement(row) && row.key != null ? row.key : i} value={{ first: i === 0 }}>
-            <Fragment>{row}</Fragment>
-          </RowPosition.Provider>
-        ))}
-      </View>
-      {footer ? <Text variant="caption" tone="faint" style={s.footer}>{footer}</Text> : null}
+      {title || aside
+        ? foldable
+          ? (
+              <Pressable
+                onPress={() => { haptic('select'); onToggleFold() }}
+                accessibilityRole="button"
+                accessibilityLabel={title}
+                accessibilityHint={folded ? 'Shows the chats' : 'Hides the chats'}
+                accessibilityState={{ expanded: !folded }}
+                hitSlop={{ top: 6, bottom: 6 }}
+                style={({ pressed }) => [s.head, s.headFold, pressed && s.headPressed]}
+              >
+                {head}
+              </Pressable>
+            )
+          : <View style={s.head}>{head}</View>
+        : null}
+      {folded
+        ? null
+        : (
+            <View style={[s.group, ground === 'raised' && s.groupRaised, tint && s.groupTint]}>
+              {rows.map((row, i) => (
+                <RowPosition.Provider key={isValidElement(row) && row.key != null ? row.key : i} value={{ first: i === 0 }}>
+                  <Fragment>{row}</Fragment>
+                </RowPosition.Provider>
+              ))}
+            </View>
+          )}
+      {footer && !folded ? <Text variant="caption" tone="faint" style={s.footer}>{footer}</Text> : null}
     </View>
   )
 }
@@ -128,6 +164,9 @@ export function ListRow({ title, subtitle, subtitleTone = 'subtle', subtitleMono
 const useStyles = makeStyles(t => ({
   section: { gap: 6 },
   head: { flexDirection: 'row', alignItems: 'center', minHeight: 24, paddingHorizontal: space[4] },
+  headFold: { gap: space[1], paddingLeft: space[3], minHeight: 32, borderRadius: t.radius.md },
+  headPressed: { backgroundColor: t.colors.bgHover },
+  chevFolded: { transform: [{ rotate: '-90deg' }] },
   headTitle: { flex: 1 },
   group: {
     backgroundColor: t.colors.bgPanel,
@@ -137,6 +176,8 @@ const useStyles = makeStyles(t => ({
     borderColor: t.colors.lineSoft,
     overflow: 'hidden',
   },
+  groupTint: { backgroundColor: t.colors.waitingWash },
+  lead: { marginHorizontal: 2 },
   groupRaised: { backgroundColor: 'transparent', borderWidth: 1, borderColor: t.colors.line },
   footer: { paddingHorizontal: space[4] },
   row: { flexDirection: 'row', alignItems: 'stretch', minHeight: touch.row, paddingLeft: space[4] },
