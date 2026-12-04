@@ -31,6 +31,8 @@ const state = reactive({
   addOpen: false,
   /** Prefilled into the Add plugin dialog's link field when it opens. */
   addLink: '',
+  /** The Add plugin repository dialog (Browse). */
+  repoOpen: false,
   /** Running or failed jobs, by plugin id. A finished one is removed. */
   jobs: {} as Record<string, PluginJob>,
 })
@@ -127,6 +129,13 @@ export async function updatePlugin(id: string): Promise<boolean> {
 
 export function dismissJob(id: string) {
   delete state.jobs[id]
+}
+
+/** `owner/repo` (GitLab: `group/sub/repo`) for a saved repository, as Browse names it; the host is left out. */
+export function repoShort(url: string): string {
+  const label = repoLabel(url)
+  const cut = label.indexOf('/')
+  return cut > 0 && cut < label.length - 1 ? label.slice(cut + 1) : label
 }
 
 /** The words for a job in progress. */

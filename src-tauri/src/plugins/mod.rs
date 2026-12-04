@@ -10,10 +10,12 @@
 //! - `installed/<id>/`: a copy of each git plugin's folder; what it runs from.
 //! - `.staging/<probeId>/`: a probe's checkout, waiting for `plugins_install`.
 //! - `catalog-cache.json`: the last official catalog fetched.
+//! - `plugin-repos.json` and `sources/<id>/`: plugin repositories the user saved, and their clones (`repos.rs`).
 //!
 //! The logic lives in `store.rs` and takes a plain base folder (no `AppHandle`), so it is testable.
 
 mod catalog;
+mod repos;
 mod store;
 mod gitops;
 mod validate;
@@ -169,6 +171,7 @@ pub struct ProbeSource {
 }
 
 use catalog::PluginCatalogResult;
+use repos::PluginRepoListing;
 
 // ---------------------------------------------------------------------------
 // State and plumbing
@@ -309,6 +312,26 @@ pub async fn plugins_asset(app: AppHandle, id: String, path: String) -> Result<P
 pub async fn plugins_catalog(app: AppHandle, force: bool) -> Result<PluginCatalogResult, String> {
     let ctx = ctx(&app)?;
     catalog::catalog(&ctx.base, force).await
+}
+
+#[tauri::command]
+pub async fn plugins_repos(app: AppHandle, force: bool, job_id: String) -> Result<Vec<PluginRepoListing>, String> {
+    let ctx = ctx(&app)?;
+    let emit = progress(app, job_id);
+    blocking(move || ctx.repos(force, &emit)).await
+}
+
+#[tauri::command]
+pub async fn plugins_repo_add(app: AppHandle, source: ProbeSource, job_id: String) -> Result<PluginRepoListing, String> {
+    let ctx = ctx(&app)?;
+    let emit = progress(app, job_id);
+    blocking(move || ctx.repo_add(&source.url, source.reference.as_deref(), source.subpath.as_deref(), &emit)).await
+}
+
+#[tauri::command]
+pub async fn plugins_repo_remove(app: AppHandle, id: String) -> Result<(), String> {
+    let ctx = ctx(&app)?;
+    blocking(move || ctx.repo_remove(&id)).await
 }
 
 #[tauri::command]

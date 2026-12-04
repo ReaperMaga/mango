@@ -58,6 +58,10 @@ export interface PluginManifest {
   styles?: string
   minAppVersion?: string
   settings?: PluginSettingField[]
+  /** Shown in Settings > Plugins > Browse when the plugin is listed from a saved repository. */
+  tags?: string[]
+  /** A lucide icon name (kebab-case), shown in Browse like `tags`. */
+  icon?: string
 }
 
 /* ---------------------------------------------------------------- chats (loosely: see app/types/chat.ts) */

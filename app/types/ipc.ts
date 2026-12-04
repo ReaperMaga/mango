@@ -1531,6 +1531,10 @@ export interface PluginManifest {
   /** Oldest Mango version it works with (semver). Older apps refuse to activate it. */
   minAppVersion?: string
   settings?: PluginSettingField[]
+  /** Free tags Browse filters by, when the plugin is listed from a saved plugin repository. */
+  tags?: string[]
+  /** A lucide icon name (kebab-case) shown in Browse, when listed from a saved plugin repository. */
+  icon?: string
 }
 
 /**
@@ -1644,6 +1648,8 @@ export interface PluginCatalogEntry {
   /** Where to install it from (a `plugins_probe` source). */
   source: { url: string; ref: string | null; subpath: string | null }
   minAppVersion?: string
+  /** Set on entries listed from a saved plugin repository (`PluginRepo.id`), absent in the official catalog. */
+  repo?: string
 }
 
 export interface PluginCatalog {
@@ -1657,6 +1663,34 @@ export interface PluginCatalogResult {
   fetchedAt: number
   /** Served from the cached copy because the network fetch failed (the reason). */
   stale: string | null
+}
+
+/**
+ * A repository the user saved in Settings > Plugins > Browse: every plugin in it (each folder with a
+ * `mango-plugin.json`, as `plugins_probe` finds them) is listed beside the official catalog.
+ */
+export interface PluginRepo {
+  /** Stable id Mango gave it when saved. */
+  id: string
+  url: string
+  ref: string | null
+  /** Look only under this folder of the repository (null: the whole repository). */
+  subpath: string | null
+  /** Unix ms. */
+  addedAt: number
+}
+
+/** One saved repository and what it holds at its last scan. */
+export interface PluginRepoListing {
+  repo: PluginRepo
+  /** Its plugins as catalog entries (`official: false`, `repo` = this repo's id, `source.subpath` = the plugin's folder). */
+  entries: PluginCatalogEntry[]
+  /** The commit scanned, null when it was never scanned. */
+  commit: string | null
+  /** Unix ms of the scan these entries come from (0 when never scanned). */
+  scannedAt: number
+  /** The last scan failed (the reason); `entries` are then the last good scan's, if any. */
+  error: string | null
 }
 
 export interface Commands {
@@ -2313,6 +2347,15 @@ export interface Commands {
    * the app data folder for an hour (`force` skips the cache). Falls back to the cached copy when offline.
    */
   plugins_catalog: [{ force: boolean }, PluginCatalogResult]
+  /**
+   * The saved plugin repositories and their plugins. Each is fetched again when its last scan is older than
+   * an hour (or `force`); a repository that can't be reached keeps its last scan and says why in `error`.
+   */
+  plugins_repos: [{ force: boolean; jobId: string }, PluginRepoListing[]]
+  /** Save a repository: scanned first; refused when it holds no plugin or is saved already. */
+  plugins_repo_add: [{ source: { url: string; ref: string | null; subpath: string | null }; jobId: string }, PluginRepoListing]
+  /** Forget a saved repository (plugins installed from it stay installed). */
+  plugins_repo_remove: [{ id: string }, void]
   /** Show a plugin's folder (the plugins folder when `id` is null) in the system file manager. */
   plugins_reveal: [{ id: string | null }, void]
   /** The folder plugins are installed in (for "Open plugins folder"). */
