@@ -714,7 +714,7 @@ function answerConsent(on: boolean) {
   font-size: var(--text-xs);
 }
 .fe.is-split:not(.is-active) .fe__head { opacity: 0.72; }
-/* Breadcrumbs: the folders faint, the file itself in the text colour; a long path gives way from the left. */
+/* Breadcrumbs: the folders faint, the file itself in the text colour; the folders give way first, the file name only when nothing else is left. */
 .fe__crumbs {
   min-width: 0;
   display: flex;
@@ -728,7 +728,8 @@ function answerConsent(on: boolean) {
   color: var(--fg-faint);
 }
 .fe__crumb {
-  flex: 0 1 auto;
+  /* Folders take the squeeze first: the name (shrink 1) gives way only once they are down to their 2ch. */
+  flex: 0 1000 auto;
   min-width: 2ch;
   /* A pill around the name on hover; the inset keeps the text where it was. */
   margin: 0 -3px;
@@ -745,18 +746,17 @@ function answerConsent(on: boolean) {
   transition: color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
 }
 .fe__crumb:hover { background: var(--bg-hover); color: var(--fg-muted); }
-.fe__crumb--file { max-width: 100%; }
+/* The pill's -3px margins make the button 6px wider than the h2 it sits in: without the 6px the name always lost its last letters. */
+.fe__crumb--file { max-width: calc(100% + 6px); }
 .fe__crumb--file:hover { color: var(--fg); }
 .fe__crumb-sep { flex: none; width: 12px; height: 12px; stroke-width: 1.75; color: var(--fg-faint); opacity: 0.7; }
 .fe__name {
   margin: 0;
-  flex: none;
-  max-width: 60%;
+  flex: 0 1 auto;
+  min-width: 0;
   font-size: var(--text-xs);
   font-weight: 500;
   color: var(--fg-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .fe__lang { flex: none; color: var(--fg-faint); white-space: nowrap; }
 .fe__state { flex: none; font-weight: 500; color: var(--fg-subtle); white-space: nowrap; }
