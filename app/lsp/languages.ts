@@ -46,6 +46,7 @@ export const PROFILES: Record<LspServerId, ServerProfile> = {
   go: { clientWatches: true },
   clangd: {},
   csharp: { clientWatches: true, metadataUris: true },
+  java: {},
   // Its TypeScript is the TypeScript server's, which watches for itself (`lsp/vue.ts`).
   vue: {},
 }

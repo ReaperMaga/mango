@@ -104,7 +104,7 @@ export interface AuthStatus {
 }
 
 /** A language server Mango knows how to run (`lsp_servers`). The backend owns each one's command line. */
-export type LspServerId = 'typescript' | 'rust' | 'python' | 'go' | 'clangd' | 'csharp' | 'vue'
+export type LspServerId = 'typescript' | 'rust' | 'python' | 'go' | 'clangd' | 'csharp' | 'java' | 'vue'
 
 export interface LspServer {
   id: LspServerId

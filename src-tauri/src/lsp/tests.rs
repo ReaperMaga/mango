@@ -425,7 +425,7 @@ fn a_window_has_a_limit() {
 fn the_contract_uses_camel_case() {
     let list = list_servers(&Search::new([], None));
     let value = serde_json::to_value(&list).unwrap();
-    assert_eq!(value.as_array().unwrap().len(), 7);
+    assert_eq!(value.as_array().unwrap().len(), servers::SERVERS.len());
     let first = &value[0];
     assert_eq!(first["id"], "typescript");
     assert_eq!(first["installed"], false);
@@ -708,6 +708,24 @@ const CSHARP: Case = Case {
     at: (4, 17),
     expect: "MangoRipeness",
 };
+/// No build file: the JDK on PATH alone. It answers only in a class with a package.
+const JAVA: Case = Case {
+    server: "java",
+    language: "java",
+    file: "src/main/java/mango/Main.java",
+    text: "package mango;
+
+class Main {
+    void ripen() {
+        String word = \"mango\";
+        word.toUpp
+    }
+}
+",
+    extra: &[],
+    at: (5, 18),
+    expect: "toUpperCase",
+};
 /// A workspace on TypeScript 7, which has no tsserver: the installed TypeScript takes over.
 const TYPESCRIPT_7: Case = Case {
     extra: &[("package.json", "{}"), ("node_modules/typescript/package.json", "{\"name\":\"typescript\",\"version\":\"7.0.2\"}")],
@@ -921,6 +939,14 @@ fn real_clangd() {
 fn real_csharp_ls() {
     for end in [End::Polite, End::Stop, End::Kill] {
         drive(&CSHARP, &real_search, false, end);
+    }
+}
+
+#[test]
+#[ignore = "needs java_lsp and a JDK"]
+fn real_java_lsp() {
+    for end in [End::Polite, End::Stop, End::Kill] {
+        drive(&JAVA, &real_search, false, end);
     }
 }
 

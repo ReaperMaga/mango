@@ -348,6 +348,7 @@ const mock = (() => {
     ['go', 'gopls', ['go'], 'go install golang.org/x/tools/gopls@latest', 'https://go.dev/gopls/#installation'],
     ['clangd', 'clangd', ['c', 'cpp'], null, 'https://clangd.llvm.org/installation'],
     ['csharp', 'csharp-ls', ['csharp'], 'dotnet tool install --global csharp-ls', 'https://github.com/razzmatazz/csharp-language-server'],
+    ['java', 'java_lsp', ['java'], 'cargo install --locked --git https://github.com/emilycares/java_lsp java_lsp', 'https://github.com/emilycares/java_lsp'],
     ['vue', 'vue-language-server', ['vue'], 'npm install -g @vue/language-server typescript-language-server typescript@6', 'https://github.com/vuejs/language-tools/tree/master/packages/language-server'],
   ] satisfies [LspServerId, string, string[], string | null, string][])
     .map(([id, name, languages, install, helpUrl]) => ({ id, name, languages, installed: false, path: null, install, helpUrl }))
