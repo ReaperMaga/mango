@@ -2,6 +2,16 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.23.0
+
+### New
+
+- Editor: a Java language server for hover, completion and go to definition in Java files.
+
+### Fixes
+
+- File tabs show the whole file name.
+
 ## 0.22.0
 
 ### New
