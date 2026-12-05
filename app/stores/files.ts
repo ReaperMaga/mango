@@ -149,6 +149,8 @@ const unsaved = (f: OpenFile) => f.dirty || f.saving
 const autoSaves = () => useWorkspace().editorAutoSave
 /** Settings > Editor: a single click reuses the project's preview tab (else every file gets a tab of its own). */
 const previewTabs = () => useWorkspace().editorPreviewTabs
+/** Counts `reveal` calls: of two that overlap, the one asked for last is what ends up selected. */
+let revealSeq = 0
 
 /** The text a write under way, or one that failed, sent: found on disk, it was written after all. */
 const attempted = new WeakMap<OpenFile, string>()
@@ -343,8 +345,9 @@ export const useFiles = defineStore('files', {
       tree.revealed = null
     },
 
-    /** Open every folder on the way to `file` and select it. */
+    /** Open every folder on the way to `file` (a file or a folder) and select it. */
     async reveal(projectPath: string, file: string) {
+      const seq = ++revealSeq
       const tree = this.treeOf(projectPath)
       const parts = file.split('/')
       for (let i = 1; i < parts.length; i++) {
@@ -352,6 +355,8 @@ export const useFiles = defineStore('files', {
         if (!tree.expanded.includes(dir)) tree.expanded.push(dir)
         if (!this._freshen(projectPath, dir)) await this.loadDir(projectPath, dir)
       }
+      // Something else was asked for while these folders were read (the tree following the open file as it appears).
+      if (seq !== revealSeq) return
       tree.selected = file
       tree.revealed = { file }
     },

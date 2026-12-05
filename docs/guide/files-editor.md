@@ -13,7 +13,7 @@ Files carry their git status. Excluded files (ignored by git, or excluded by you
 - sort by name or file type, and keep folders on top or not,
 - keep the open file selected. The target button selects it once.
 
-**Show in Files** finds a file even when it is hidden.
+**Show in Files** finds a file even when it is hidden. Click a folder in the breadcrumbs above an open file to select that folder in the tree; click the file's name to select the file.
 
 ### File actions
 

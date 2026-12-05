@@ -396,9 +396,19 @@ watch([path, currentFile, () => ws.filesView.follow], () => {
   if (ws.filesView.follow) locate()
 }, { immediate: true })
 
-/* A file asked for (here or with "Show in Files") is brought into view, also when the tree only now appears. */
-watch([() => tree.value?.revealed, list], ([revealed, el]) => {
-  if (revealed && el) el.querySelector(`[data-path="${CSS.escape(revealed.file)}"]`)?.scrollIntoView({ block: 'nearest' })
+/*
+ * A file or folder asked for (here, with "Show in Files" or the editor's breadcrumbs) is brought into view, also when
+ * the tree only now appears. A folder that shares a row with others (compact folders) selects that row.
+ */
+watch([() => tree.value?.revealed, list], async ([revealed, el]) => {
+  if (!revealed || !el) return
+  const row = entryRows.value.find(r => r.key === revealed.file) ?? entryRows.value.find(r => r.chain.includes(revealed.file))
+  const key = row?.key ?? revealed.file
+  if (row && key !== revealed.file && path.value) files.treeOf(path.value).selected = key
+  // A long tree draws only the rows in view: scroll the row in before looking for it.
+  bringIntoView(key)
+  await nextTick()
+  el.querySelector(`[data-path="${CSS.escape(key)}"]`)?.scrollIntoView({ block: 'nearest' })
 }, { flush: 'post', immediate: true })
 
 /* ---------- view options ---------- */

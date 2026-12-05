@@ -58,6 +58,7 @@ export const files: Messages['files'] = {
   },
   editor: {
     path: 'Wo die Datei liegt',
+    showCrumb: '{name} in Dateien anzeigen',
     editing: '{file} bearbeiten',
     label: 'Editor',
     saving: 'Wird gespeichert …',
