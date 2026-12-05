@@ -34,10 +34,23 @@ export type Connect = (handlers: {
 
 export type SessionState = 'starting' | 'ready' | 'restarting' | 'failed' | 'stopped'
 
+/** One piece of work a server reports (`$/progress`), while it lasts. */
+export interface ProgressTask {
+  token: string | number
+  title: string
+  message: string
+  /** 0 to 100; null: it does not say how far along it is. */
+  percentage: number | null
+  /** The server lets the user cancel it (`window/workDoneProgress/cancel`). */
+  cancellable: boolean
+}
+
 export interface SessionView {
   state: SessionState
-  /** The work it reports (indexing, loading), while there is some. */
+  /** The work it reports (indexing, loading), while there is some: the first piece, in one line. */
   busy: string | null
+  /** Every piece of work it reports, the oldest first. */
+  tasks: ProgressTask[]
   /** Why it failed, or is starting again. */
   error: string | null
 }
@@ -85,6 +98,9 @@ const STABLE = 180_000
 /** Diagnostics kept for files that are not open (a server may not send them again on opening). */
 const MAX_REPORTED = 2000
 const MAX_REASON = 300
+/** What a server says of its work is shown, not kept: a title or message longer than this is cut. */
+const MAX_WORK_TEXT = 200
+const NO_WORK = { busy: null, tasks: [] as ProgressTask[] } as const
 
 /** The profile's options with the backend's on top, one level deep; nothing when neither has any. */
 export function initializationOptions(profile: unknown, backend: Record<string, unknown> | undefined): unknown {
@@ -101,7 +117,7 @@ export function crashReason(name: string, code: number | null, stderr: string): 
 }
 
 export class Session {
-  view: SessionView = { state: 'stopped', busy: null, error: null }
+  view: SessionView = { state: 'stopped', ...NO_WORK, error: null }
   caps: ServerCapabilities = {}
   /** The folder the server runs in; null until it started. */
   root: string | null = null
@@ -112,11 +128,13 @@ export class Session {
   private sync = syncOptions({})
   private docs = new Map<string, Doc>()
   private reported = new Map<string, Marker[]>()
-  private progress = new Map<string | number, { title: string; message: string; percentage: number | null }>()
+  private progress = new Map<string | number, ProgressTask>()
   private watched: WatchedFiles | null = null
   /** A connection belongs to the attempt that made it: one of an attempt given up on is killed. */
   private attempt = 0
   private crashes = 0
+  /** Counts stops and restarts: a restart goes on only while no other came after it. */
+  private turns = 0
   private readyAt = 0
   private restartTimer?: ReturnType<typeof setTimeout>
   private exited?: () => void
@@ -185,7 +203,7 @@ export class Session {
     clearTimeout(this.restartTimer)
     const attempt = ++this.attempt
     const current = () => attempt === this.attempt
-    this.set({ state: 'starting', busy: null, error: null })
+    this.set({ state: 'starting', ...NO_WORK, error: null })
     try {
       const connection = await this.options.connect({
         message: (text) => { if (current()) this.rpc?.receive(text) },
@@ -274,7 +292,7 @@ export class Session {
 
   private fail(error: string) {
     this.drop()
-    this.set({ state: 'failed', busy: null, error })
+    this.set({ state: 'failed', ...NO_WORK, error })
   }
 
   private crashed(error: string) {
@@ -283,7 +301,7 @@ export class Session {
     const delay = (this.options.backoff ?? BACKOFF)[this.crashes++]
     if (delay === undefined) return this.fail(error)
     this.drop()
-    this.set({ state: 'restarting', busy: null, error })
+    this.set({ state: 'restarting', ...NO_WORK, error })
     this.restartTimer = setTimeout(() => void this.start(), delay)
   }
 
@@ -294,28 +312,52 @@ export class Session {
     void this.start()
   }
 
+  /** The user's "restart": it leaves as asked and starts again, with the open documents. */
+  async restart() {
+    if (this.view.state === 'stopped') return
+    const { rpc, connection, ready } = this
+    const turn = ++this.turns
+    clearTimeout(this.restartTimer)
+    this.crashes = 0
+    this.set({ state: 'restarting', ...NO_WORK, error: null })
+    if (ready && rpc && connection) await this.leave(rpc)
+    // Stopped, or restarted again, while it left.
+    if (turn !== this.turns) return
+    this.drop()
+    await this.start()
+  }
+
   /** Ask it to leave, then make sure. `now`: it may not run any more, so it is killed unasked. */
   async stop(now = false) {
     const { rpc, connection, ready } = this
+    this.turns++
     clearTimeout(this.restartTimer)
     // Providers see it gone at once, however long leaving takes.
-    this.set({ state: 'stopped', busy: null, error: null })
-    if (!now && ready && rpc && connection) {
-      const gone = new Promise<void>((resolve) => {
-        this.exited = () => {
-          resolve()
-          rpc.close()
-        }
-      })
-      try {
-        await rpc.request('shutdown', undefined, { timeout: SHUTDOWN_TIMEOUT })
-        rpc.notify('exit')
-        let timer: ReturnType<typeof setTimeout> | undefined
-        await Promise.race([gone, new Promise<void>((resolve) => { timer = setTimeout(resolve, SHUTDOWN_TIMEOUT) })])
-        clearTimeout(timer)
-      } catch { /* killed below */ }
-    }
+    this.set({ state: 'stopped', ...NO_WORK, error: null })
+    if (!now && ready && rpc && connection) await this.leave(rpc)
     this.drop()
+  }
+
+  /** `shutdown` and `exit`, waiting a moment for the process to go; whoever called this kills it after. */
+  private async leave(rpc: Rpc) {
+    const gone = new Promise<void>((resolve) => {
+      this.exited = () => {
+        resolve()
+        rpc.close()
+      }
+    })
+    try {
+      await rpc.request('shutdown', undefined, { timeout: SHUTDOWN_TIMEOUT })
+      rpc.notify('exit')
+      let timer: ReturnType<typeof setTimeout> | undefined
+      await Promise.race([gone, new Promise<void>((resolve) => { timer = setTimeout(resolve, SHUTDOWN_TIMEOUT) })])
+      clearTimeout(timer)
+    } catch { /* killed after */ }
+  }
+
+  /** Ask it to cancel a piece of work it said may be cancelled. */
+  cancel(token: string | number) {
+    if (this.progress.get(token)?.cancellable) this.rpc?.notify('window/workDoneProgress/cancel', { token })
   }
 
   /* ---------- documents */
@@ -497,20 +539,27 @@ export class Session {
     const { token, value } = params ?? {}
     if ((typeof token !== 'string' && typeof token !== 'number') || !value) return
     if (value.kind === 'end') {
-      this.progress.delete(token)
+      if (!this.progress.delete(token)) return
     } else {
       const had = this.progress.get(token)
       if (value.kind !== 'begin' && !had) return
+      const percentage = typeof value.percentage === 'number' && Number.isFinite(value.percentage)
+        ? Math.min(100, Math.max(0, Math.round(value.percentage)))
+        : had?.percentage ?? null
       this.progress.set(token, {
-        title: value.kind === 'begin' ? String(value.title ?? '') : had!.title,
-        message: typeof value.message === 'string' ? value.message : had?.message ?? '',
-        percentage: typeof value.percentage === 'number' ? Math.round(value.percentage) : had?.percentage ?? null,
+        token,
+        title: value.kind === 'begin' ? String(value.title ?? '').slice(0, MAX_WORK_TEXT) : had!.title,
+        message: typeof value.message === 'string' ? value.message.slice(0, MAX_WORK_TEXT) : had?.message ?? '',
+        percentage,
+        // A report may change it; the begin says it first.
+        cancellable: typeof value.cancellable === 'boolean' ? value.cancellable : had?.cancellable ?? false,
       })
     }
-    const first = this.progress.values().next().value
+    const tasks = [...this.progress.values()]
+    const first = tasks[0]
     const busy = first
       ? `${[first.title, first.message].filter(Boolean).join(': ') || t('files.server.working')}`.slice(0, 120) + (first.percentage === null ? '' : ` (${first.percentage}%)`)
       : null
-    if (busy !== this.view.busy) this.set({ busy })
+    this.set({ busy, tasks })
   }
 }

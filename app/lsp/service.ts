@@ -57,6 +57,10 @@ interface LanguageService {
   /** The running servers answering for a model with this feature, the file's own first. */
   served(model: Monaco.editor.ITextModel, feature: Feature): Served[]
   retry(key: PoolKey<LspServerId>): void
+  /** The user's restart: it leaves and starts again, keeping its files. */
+  restart(key: PoolKey<LspServerId>): void
+  /** Ask it to cancel a piece of work it reported as cancellable. */
+  cancel(key: PoolKey<LspServerId>, token: string | number): void
 }
 
 let service: LanguageService | null = null
@@ -403,5 +407,7 @@ function create(monaco: MonacoApi): LanguageService {
     track: update,
     served,
     retry: key => pool.get(key)?.retry(),
+    restart: key => void pool.get(key)?.restart(),
+    cancel: (key, token) => pool.get(key)?.cancel(token),
   }
 }

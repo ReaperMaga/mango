@@ -518,6 +518,8 @@ const server = computed(() => {
   if (!at || !editable.value || !language.value || isEnvPath(at.projectPath) || !ws.editorLanguageServers) return null
   return servers.serverFor(lspLanguage(at.file, language.value))
 })
+/** Every server that answers for the file, its own first (a .vue file's has TypeScript's beside it). */
+const fileServers = computed(() => (server.value && tab.value && language.value ? servers.serversFor(lspLanguage(tab.value.file, language.value)) : []))
 /** What an answer binds (`setConsent`): the project, or a folder that is no worktree of it. Not known until looked at. */
 const consentFor = computed(() => (tab.value ? servers.folders[tab.value.projectPath]?.project : undefined))
 /** An installed server fits this file and that project has not answered yet. */
@@ -573,7 +575,7 @@ function answerConsent(on: boolean) {
       <span class="fe__spacer" />
       <span v-if="state" class="fe__state" :class="{ 'is-dirty': f?.dirty && !f?.saving }">{{ state }}</span>
       <span v-if="languageName && editable && !svgPreview" class="fe__lang">{{ languageName }}</span>
-      <FilesLanguageStatus v-if="server" :key="server.id" :server="server" :root="tab.projectPath" />
+      <FilesLanguageStatus v-if="server" :key="server.id" :servers="fileServers" :root="tab.projectPath" />
       <div v-if="kind === 'svg' && editable" class="fe__view" role="radiogroup" :aria-label="t('files.editor.svgAs')">
         <button type="button" role="radio" :aria-checked="svgPreview" :class="{ 'is-on': svgPreview }" @click="setView('preview')">
           <Eye />{{ t('files.editor.preview') }}
