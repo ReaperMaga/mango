@@ -31,6 +31,7 @@ const LANGUAGES = computed<Record<LspServerId, string>>(() => ({
   go: 'Go',
   clangd: t('agents.languageServers.clangd'),
   csharp: 'C#',
+  java: 'Java',
   vue: 'Vue',
 }))
 

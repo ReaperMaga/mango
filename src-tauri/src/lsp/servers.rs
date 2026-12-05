@@ -21,7 +21,7 @@ pub struct Server {
     pub help_url: &'static str,
 }
 
-pub const SERVERS: [Server; 7] = [
+pub const SERVERS: [Server; 8] = [
     Server {
         id: "typescript",
         name: "typescript-language-server",
@@ -76,6 +76,15 @@ pub const SERVERS: [Server; 7] = [
         programs: &[Program { bin: "csharp-ls", args: &[], module: None }],
         help_url: "https://github.com/razzmatazz/csharp-language-server",
     },
+    // It reads the project from its working folder (the project's, `resolve::cwd_for`): a Maven
+    // or Gradle build there, which it runs to fetch dependencies, and the JDK of the `java` on PATH.
+    Server {
+        id: "java",
+        name: "java_lsp",
+        languages: &["java"],
+        programs: &[Program { bin: "java_lsp", args: &[], module: None }],
+        help_url: "https://github.com/emilycares/java_lsp",
+    },
     // For the TypeScript in a .vue file it asks the TypeScript server, which loads the plugin of
     // the same package (`Search::vue_plugin`); the page carries the requests between the two.
     Server {
@@ -90,6 +99,9 @@ pub const SERVERS: [Server; 7] = [
         help_url: "https://github.com/vuejs/language-tools/tree/master/packages/language-server",
     },
 ];
+
+/// java_lsp's repository, which `cargo install` builds it from.
+const JAVA_LSP_GIT: &str = "https://github.com/emilycares/java_lsp";
 
 /// The Vue server's script, relative to the folder of npm's shims (Windows).
 const VUE_MODULE: &str = "node_modules/@vue/language-server/bin/vue-language-server.js";
@@ -119,6 +131,8 @@ pub fn plan_for(server: &Server, os: Os, find: &dyn Fn(&str) -> Option<PathBuf>)
         "vue" => npm(os, &find("npm")?, &["@vue/language-server", "typescript-language-server", "typescript@6"]),
         "rust" => has("rustup").then(|| Plan::direct(&["rustup", "component", "add", "rust-analyzer"], "rustup")),
         "go" => has("go").then(|| Plan::direct(&["go", "install", "golang.org/x/tools/gopls@latest"], "Go")),
+        // It has no releases: Cargo builds it from the repository, with its own lock file.
+        "java" => has("cargo").then(|| Plan::direct(&["cargo", "install", "--locked", "--git", JAVA_LSP_GIT, "java_lsp"], "Cargo")),
         "csharp" => csharp_ls(dotnet_sdk(&find("dotnet")?)?),
         "clangd" => match os {
             Os::Windows => has("winget")
@@ -211,7 +225,7 @@ mod tests {
     #[test]
     fn only_known_ids() {
         let ids: Vec<&str> = SERVERS.iter().map(|s| s.id).collect();
-        assert_eq!(ids, ["typescript", "rust", "python", "go", "clangd", "csharp", "vue"]);
+        assert_eq!(ids, ["typescript", "rust", "python", "go", "clangd", "csharp", "java", "vue"]);
         for bad in ["", "sh", "gopls", "../go", "go ", "GO", "go\0", "rust-analyzer; calc"] {
             assert!(by_id(bad).is_err(), "{bad:?}");
         }
@@ -219,10 +233,10 @@ mod tests {
 
     #[test]
     fn constants_are_plain_words() {
-        // They land on cmd.exe's command line for a shim.
+        // They land on cmd.exe's command line for a shim, where `_` means nothing either.
         for program in SERVERS.iter().flat_map(|s| s.programs) {
             for word in program.args.iter().chain([&program.bin]) {
-                assert!(word.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'), "{word}");
+                assert!(word.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'), "{word}");
             }
         }
     }
@@ -250,6 +264,10 @@ mod tests {
             assert_eq!(shown("rust", os, &["rustup"]).as_deref(), Some("rustup component add rust-analyzer"));
             assert_eq!(shown("go", os, &["go"]).as_deref(), Some("go install golang.org/x/tools/gopls@latest"));
             assert_eq!(shown("csharp", os, &["dotnet"]).as_deref(), Some("dotnet tool install --global csharp-ls"));
+            assert_eq!(
+                shown("java", os, &["cargo"]).as_deref(),
+                Some("cargo install --locked --git https://github.com/emilycares/java_lsp java_lsp")
+            );
             for server in &SERVERS {
                 assert!(plan_for(server, os, &with(&[])).is_none(), "{}: nothing to install it with", server.id);
             }
