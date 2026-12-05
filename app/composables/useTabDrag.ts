@@ -6,10 +6,13 @@ import { insertionIndex, isTerminalTab, paneZone, parseTerminalTab } from '~/uti
 import { dragPlace, tearOffPlace } from '~/utils/windows'
 import { parsePanelEditorTab } from '~/plugin-host/ids'
 import { findPanelTab } from '~/composables/panelTabs'
+import { useFiles } from '~/stores/files'
+import { fileTabId, parseFileTab } from '~/utils/fileTabs'
 
 /*
- * Dragging a tab: a terminal or a panel tab (between the docked panel and the main area) or a chat (within the tab
- * strip, into a pane, or out of the window into a window of its own). Pointer events only, never
+ * Dragging a tab: a terminal or a panel tab (between the docked panel and the main area), a chat (within the tab
+ * strip, into a pane, or out of the window into a window of its own), or a file from the Files tool window (onto
+ * the tab strip or into a pane, where it opens in a tab of its own). Pointer events only, never
  * HTML5 drag and drop, which the desktop webview takes over on Windows. The pointer is captured once
  * a drag starts, so moves and the release outside the window still arrive.
  *
@@ -31,6 +34,8 @@ export type DragItem =
   | { kind: 'panelTab'; id: string; from: 'panel' | 'editor' }
   /** A chat (a thread id), from its tab or its row in the sidebar. */
   | { kind: 'chat'; id: string; from: 'tab' | 'sidebar' }
+  /** A project file (its file tab id, open or not), from its row in the Files tool window. */
+  | { kind: 'file'; id: string; from: 'files' }
 
 export type TabDrop =
   | { kind: 'strip'; paneId: string | undefined; before: string | null; line: Box }
@@ -88,6 +93,10 @@ export const pressPanelTab = (e: PointerEvent, ref: string, from: 'panel' | 'edi
 /** Press on a chat's tab. */
 export const pressChatTab = (e: PointerEvent, threadId: string) => pressTab(e, { kind: 'chat', id: threadId, from: 'tab' })
 
+/** Press on a file's row in the Files tool window: dragged onto the tab strip or a pane, it opens in a tab of its own. */
+export const pressFile = (e: PointerEvent, projectPath: string, file: string) =>
+  pressTab(e, { kind: 'file', id: fileTabId(projectPath, file), from: 'files' })
+
 function begin(item: DragItem): boolean {
   if (item.kind === 'terminal') {
     const tab = useWorkspace().terminalTabs.find(t => t.id === item.id)
@@ -98,6 +107,11 @@ function begin(item: DragItem): boolean {
     const tab = findPanelTab(item.id)
     if (!tab) return false
     tabDrag.title = tab.title
+    tabDrag.remote = false
+  } else if (item.kind === 'file') {
+    const f = parseFileTab(item.id)
+    if (!f) return false
+    tabDrag.title = f.name
     tabDrag.remote = false
   } else {
     const t = useThreads().byId(item.id)
@@ -138,6 +152,7 @@ function onUp(e: PointerEvent) {
   if (!item || !drop) return
   if (item.kind === 'terminal') return dropTerminal(item.id, drop)
   if (item.kind === 'panelTab') return dropPanelTab(item.id, drop)
+  if (item.kind === 'file') return dropFile(item.id, drop)
   dropChat(item.id, drop, e)
 }
 
@@ -153,6 +168,25 @@ function dropPanelTab(ref: string, drop: TabDrop) {
   if (drop.kind === 'panel') ws.movePanelTabToPanel(ref, drop.before)
   else if (drop.kind === 'strip') ws.movePanelTabToEditor(ref, { before: drop.before, paneId: drop.paneId })
   else if (drop.kind === 'pane') ws.movePanelTabToEditor(ref, drop.split ? { split: true } : { paneId: drop.paneId })
+}
+
+/** A file let go on the tab strip opens there, in a tab that stays; on a pane, in that pane (or a new one on the right). */
+function dropFile(tabId: string, drop: TabDrop) {
+  const f = parseFileTab(tabId)
+  if (!f) return
+  const files = useFiles()
+  const threads = useThreads()
+  const id = files.ensureOpen(f.projectPath, f.file)
+  if (drop.kind === 'strip') {
+    threads.placeTab(id, drop.before, drop.paneId)
+    threads.show(id, drop.paneId)
+  } else if (drop.kind === 'pane') {
+    threads.showOnly(id, drop.split ? 'split' : drop.paneId)
+  } else {
+    return
+  }
+  files.pin(id)
+  threads.persistLayout()
 }
 
 function dropChat(id: string, drop: TabDrop, e: PointerEvent) {
@@ -254,7 +288,7 @@ function lineAt(row: Box, tabs: Box[], index: number): Box {
 
 /** Whether a tab of the main area's strip is the dragged item's own (left out of the gaps). */
 function isDraggedTab(item: DragItem, tabId: string | undefined): boolean {
-  if (item.kind === 'chat') return tabId === item.id
+  if (item.kind === 'chat' || item.kind === 'file') return tabId === item.id
   if (item.kind === 'panelTab') return parsePanelEditorTab(tabId)?.ref === item.id
   return parseTerminalTab(tabId)?.terminalId === item.id
 }
@@ -294,7 +328,7 @@ function dropAt(x: number, y: number): TabDrop | null {
   if (kind === 'pane' && el.dataset.paneId) {
     const box = boxOf(el)
     const shown = threads.panes.find(p => p.id === el.dataset.paneId)?.threadId
-    const own = item.kind === 'chat' ? shown === item.id
+    const own = item.kind === 'chat' || item.kind === 'file' ? shown === item.id
       : item.kind === 'panelTab' ? parsePanelEditorTab(shown)?.ref === item.id
       : isTerminalTab(shown) && parseTerminalTab(shown)!.terminalId === item.id
     // Splitting needs something to stay on the left.

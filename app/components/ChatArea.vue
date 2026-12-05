@@ -242,7 +242,7 @@ function onTabPress(e: PointerEvent, t: Tab) {
   else if (t.kind === 'panel') pressPanelTab(e, t.ref, 'editor')
   else if (t.kind === 'chat') pressChatTab(e, t.id)
 }
-const isDragged = (t: Tab) => !!tabDrag.item && tabDrag.item.id === (t.kind === 'terminal' ? t.term.id : t.kind === 'panel' ? t.ref : t.kind === 'chat' ? t.id : null)
+const isDragged = (t: Tab) => !!tabDrag.item && tabDrag.item.id === (t.kind === 'terminal' ? t.term.id : t.kind === 'panel' ? t.ref : t.kind === 'chat' || t.kind === 'file' ? t.id : null)
 
 function onTabAux(e: MouseEvent, id: string) {
   if (e.button === 1) { e.preventDefault(); threads.closeTab(id) }
