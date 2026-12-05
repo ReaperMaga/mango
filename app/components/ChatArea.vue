@@ -134,6 +134,9 @@ function newChat(paneId: string) {
 /** "worktree", or "workspace" for a Unity VCS project. */
 const wtTerm = (projectPath: string) => vcsTerms(ws.openProjects.find(p => p.path === projectPath)?.vcs).worktree
 
+/** Tabs named after a file, whose whole name is shown (chats, pages and terminals stay capped). */
+const namesFile = (tab: Tab) => ['file', 'diff', 'merge', 'commit', 'decompiled'].includes(tab.kind)
+
 function tabTitle(tab: Tab, i: number) {
   const keys = i < 9 ? ` (${mod.value}+${i + 1})` : ''
   if (tab.kind === 'diff') return `${t('shell.tabs.changesIn', { file: tab.file })}${keys}`
@@ -468,6 +471,7 @@ function lookOf(tab: { id: string, kind: string, file: string }) {
                   'is-active': strip.pane.threadId === tab.id && threads.activePaneId === strip.pane.id,
                   'is-shown': strip.pane.threadId === tab.id,
                   'is-dragged': isDragged(tab),
+                  'is-named': namesFile(tab),
                 }"
                 role="tab"
                 tabindex="0"
@@ -724,6 +728,8 @@ function lookOf(tab: { id: string, kind: string, file: string }) {
 /* A narrow strip (a split at the smallest window) scrolls rather than squeezing a tab to nothing; the shown one keeps its name longest. */
 .ca__tab { min-width: 72px; }
 .ca__tab.is-shown { min-width: min(120px, 100%); }
+/* A tab named after a file shows the whole name: it keeps its width and the strip scrolls instead. */
+.ca__tab.is-named { flex: none; max-width: 640px; }
 /* Opening and closing: the width (and so the neighbours' place) follows max-width; reordering slides by transform. */
 .ca-tab-enter-active, .ca-tab-leave-active {
   overflow: hidden;
@@ -737,6 +743,7 @@ function lookOf(tab: { id: string, kind: string, file: string }) {
 .ca-tab-leave-active { pointer-events: none; }
 /* margin-right cancels the strip's 2px gap, so a closing tab leaves no step behind. */
 .ca-tab-enter-from, .ca-tab-leave-to { max-width: 0; padding-left: 0; padding-right: 0; margin-right: -2px; opacity: 0; }
+.ca__tab.is-named.ca-tab-enter-from, .ca__tab.is-named.ca-tab-leave-to { max-width: 0; }
 .ca-tab-move { transition: transform var(--dur-med) var(--ease-out); }
 .ca__tab:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 /* What the pane shows: lifted onto the panel step. In the pane without the keyboard it reads a shade quieter. */
