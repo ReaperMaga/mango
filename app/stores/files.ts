@@ -147,6 +147,10 @@ const textState = (c: FileContent) => ({
 type Match = (f: OpenFile) => boolean
 const unsaved = (f: OpenFile) => f.dirty || f.saving
 const autoSaves = () => useWorkspace().editorAutoSave
+/** Settings > Editor: a single click reuses the project's preview tab (else every file gets a tab of its own). */
+const previewTabs = () => useWorkspace().editorPreviewTabs
+/** Counts `reveal` calls: of two that overlap, the one asked for last is what ends up selected. */
+let revealSeq = 0
 
 /** The text a write under way, or one that failed, sent: found on disk, it was written after all. */
 const attempted = new WeakMap<OpenFile, string>()
@@ -232,7 +236,7 @@ export const useFiles = defineStore('files', {
     },
     isPreview: s => (tabId: string) => {
       const p = parseFileTab(tabId)
-      return !!p && s.preview[p.projectPath] === tabId
+      return !!p && previewTabs() && s.preview[p.projectPath] === tabId
     },
   },
 
@@ -341,8 +345,9 @@ export const useFiles = defineStore('files', {
       tree.revealed = null
     },
 
-    /** Open every folder on the way to `file` and select it. */
+    /** Open every folder on the way to `file` (a file or a folder) and select it. */
     async reveal(projectPath: string, file: string) {
+      const seq = ++revealSeq
       const tree = this.treeOf(projectPath)
       const parts = file.split('/')
       for (let i = 1; i < parts.length; i++) {
@@ -350,6 +355,8 @@ export const useFiles = defineStore('files', {
         if (!tree.expanded.includes(dir)) tree.expanded.push(dir)
         if (!this._freshen(projectPath, dir)) await this.loadDir(projectPath, dir)
       }
+      // Something else was asked for while these folders were read (the tree following the open file as it appears).
+      if (seq !== revealSeq) return
       tree.selected = file
       tree.revealed = { file }
     },
@@ -619,10 +626,29 @@ export const useFiles = defineStore('files', {
 
     /**
      * Show a file in the active pane. A single click (`pin` false) reuses the
-     * project's preview tab; `pin` opens a tab that stays.
+     * project's preview tab when preview tabs are on (Settings > Editor); `pin`, or preview tabs
+     * off, opens a tab that stays.
      */
     async openFile(projectPath: string, file: string, pin = false) {
       const threads = useThreads()
+      const id = this.ensureOpen(projectPath, file)
+      if (!previewTabs()) pin = true
+      const wasOpen = threads.tabs.includes(id)
+      const preview = this.preview[projectPath] ?? null
+      if (!wasOpen && !pin && preview && preview !== id && threads.tabs.includes(preview) && !this.isUnsaved(preview)) {
+        threads.replaceTab(preview, id)
+        this.forget(preview)
+      }
+      threads.show(id)
+      if (pin) this.pin(id)
+      else if (!wasOpen) this.preview[projectPath] = id
+    },
+
+    /**
+     * Make a file open (read, or being read) without showing it anywhere; the caller puts its tab
+     * where it goes (a file dragged onto the tab strip). Returns its tab id.
+     */
+    ensureOpen(projectPath: string, file: string): string {
       const id = fileTabId(projectPath, file)
       this.treeOf(projectPath).selected = file
       // Language servers may run only in the folder the user allowed: is it still that one?
@@ -635,15 +661,7 @@ export const useFiles = defineStore('files', {
         }
         void this._firstRead(id)
       }
-      const wasOpen = threads.tabs.includes(id)
-      const preview = this.preview[projectPath] ?? null
-      if (!wasOpen && !pin && preview && preview !== id && threads.tabs.includes(preview) && !this.isUnsaved(preview)) {
-        threads.replaceTab(preview, id)
-        this.forget(preview)
-      }
-      threads.show(id)
-      if (pin) this.pin(id)
-      else if (!wasOpen) this.preview[projectPath] = id
+      return id
     },
 
     /**
@@ -672,6 +690,11 @@ export const useFiles = defineStore('files', {
     pin(tabId: string) {
       const p = parseFileTab(tabId)
       if (p && this.preview[p.projectPath] === tabId) this.preview[p.projectPath] = null
+    },
+
+    /** Preview tabs were turned off: each one open now stays as a tab of its own. */
+    pinAll() {
+      for (const key of Object.keys(this.preview)) this.preview[key] = null
     },
 
     async read(tabId: string) {

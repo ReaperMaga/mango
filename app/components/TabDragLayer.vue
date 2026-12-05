@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { AppWindow, Server, SquareTerminal } from 'lucide-vue-next'
+import { AppWindow, FileText, Server, SquareTerminal } from 'lucide-vue-next'
 import { tabDrag, type Box } from '~/composables/useTabDrag'
 import { findPanelTab } from '~/composables/panelTabs'
 import PluginIcon from '~/plugin-host/ui/PluginIcon.vue'
 import { useThreads } from '~/stores/threads'
 import { useWindows } from '~/stores/windows'
+import { fileLook } from '~/plugin-host/fileHooks'
+import { parseFileTab } from '~/utils/fileTabs'
 
 /**
  * What a tab drag shows over everything: the tab following the pointer, and where it would land (a
@@ -19,6 +21,13 @@ const at = (b: Box) => ({ left: `${b.left}px`, top: `${b.top}px`, width: `${b.wi
 const chat = computed(() => (tabDrag.item?.kind === 'chat' ? threads.byId(tabDrag.item.id) : null))
 /** A panel tab being dragged (its icon). */
 const panelTab = computed(() => (tabDrag.item?.kind === 'panelTab' ? findPanelTab(tabDrag.item.id) : null))
+/** Another tab of the main area being dragged (a file, a diff, a browser...): the look its tab has. */
+const tabLook = computed(() => (tabDrag.item?.kind === 'tab' ? tabDrag.item.look : null))
+/** A file being dragged from the Files tool window: its icon and tint, as its tab will show them. */
+const file = computed(() => {
+  const f = tabDrag.item?.kind === 'file' ? parseFileTab(tabDrag.item.id) : null
+  return f ? fileLook({ projectPath: f.projectPath, path: f.file, name: f.name, isDir: false, open: false }) : null
+})
 /** The chat window's own chat goes back when it is let go over another window; anything else gets a new window. */
 const own = computed(() => win.spec.kind === 'chat' && !!chat.value && threads.rootOf(chat.value.id)?.id === win.spec.threadId)
 /* A chat at work cannot move: its run stays in this window. */
@@ -70,6 +79,9 @@ const area = computed(() => {
           <AppWindow v-if="out && !own" class="tdl__icon" />
           <UiRipenessDot v-else-if="chat" :status="chat.archived ? 'archived' : chat.status" :size="11" />
           <PluginIcon v-else-if="panelTab" :icon="panelTab.icon" class="tdl__icon" />
+          <component :is="file.icon ?? FileText" v-else-if="file" class="tdl__icon" :style="{ color: file.tint ?? 'var(--fg-subtle)' }" />
+          <PluginIcon v-else-if="tabLook?.plugin" :icon="tabLook.plugin" class="tdl__icon" />
+          <component :is="tabLook.icon ?? FileText" v-else-if="tabLook" class="tdl__icon" :style="{ color: tabLook.tint ?? 'var(--fg-subtle)' }" />
           <component :is="tabDrag.remote ? Server : SquareTerminal" v-else class="tdl__icon" />
           <span class="tdl__title">{{ tabDrag.title }}</span>
         </span>

@@ -13,7 +13,7 @@ Files carry their git status. Excluded files (ignored by git, or excluded by you
 - sort by name or file type, and keep folders on top or not,
 - keep the open file selected. The target button selects it once.
 
-**Show in Files** finds a file even when it is hidden.
+**Show in Files** finds a file even when it is hidden. Click a folder in the breadcrumbs above an open file to select that folder in the tree; click the file's name to select the file.
 
 ### File actions
 
@@ -31,7 +31,7 @@ Delete asks first and moves to the Recycle Bin or Trash. What the trash cannot t
 
 ## Opening files
 
-A click previews a file in a tab (the next click replaces it); a double-click or an edit keeps the tab.
+A click opens a file in a tab of its own. If you'd rather have single clicks reuse one preview tab (the next click replaces it; a double-click or an edit keeps it), turn on **Reuse one tab for single-clicked files** in Settings > Editor. Drag a file from the tree onto the tab bar to open it in a new tab exactly there, or onto a pane to open it in that pane.
 
 - **Pictures** (PNG, JPEG, GIF, WebP, AVIF, BMP, ICO) open in a viewer that fits them to the pane and zooms (buttons, <kbd>Ctrl</kbd> + wheel, <kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd>).
 - **SVG** files open as a picture with a Preview / Code switch; the preview follows unsaved edits.

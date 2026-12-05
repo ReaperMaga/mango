@@ -19,12 +19,14 @@ import type { MenuItem } from '~/types/ui'
 import { pluginMenuItems } from '~/plugin-host/menus'
 import { markFolders } from '~/utils/filesSync'
 import { offsetsOf, piecesOf, scrollToOffset, windowByOffsets } from '~/utils/treeWindow'
+import { dragJustEnded, pressFile } from '~/composables/useTabDrag'
 
 /**
  * The Files tool window on the right: the active project's folders as a tree,
  * read as it opens (each folder with the next level ahead, see stores/files.ts).
- * A file the pointer rests on, or the keyboard moves to, is read ahead so it opens at once. A click previews a file in the main
- * pane, a double-click (or Enter) keeps its tab. Names carry the same git
+ * A file the pointer rests on, or the keyboard moves to, is read ahead so it opens at once. A click opens a file in the main
+ * pane (in the preview tab when Settings > Editor has preview tabs on), a double-click (or Enter) keeps its tab. A file
+ * dragged onto the tab strip or a pane opens in a tab of its own there (composables/useTabDrag.ts). Names carry the same git
  * status colours and letters as the Changes view. A right-click (or F2, Delete)
  * creates, renames and deletes (composables/useFileActions.ts). View options (what shows, in
  * which order) are prefs; what a row is, is worked out in utils/fileTree.ts. A long tree (a Unity
@@ -194,10 +196,17 @@ function onAnimationEnd(e: AnimationEvent) {
 watch(path, () => (revealing.value = null))
 
 function activate(row: Row, pin: boolean) {
+  if (dragJustEnded()) return // the click that ends a drag is not a click
   if (row.type !== 'entry' || !path.value || files.isDeleting(path.value, row.entry.path)) return
   select(row.key)
   if (row.entry.isDir) expand(row, !row.open)
   else void files.openFile(path.value, row.entry.path, pin)
+}
+
+/** Press on a file's row: dragged out to the tab strip or a pane, it opens there. */
+function onRowPress(e: PointerEvent, row: EntryRow) {
+  if (row.entry.isDir || !path.value || files.isDeleting(path.value, row.entry.path)) return
+  pressFile(e, path.value, row.entry.path)
 }
 
 function select(p: string) {
@@ -387,9 +396,19 @@ watch([path, currentFile, () => ws.filesView.follow], () => {
   if (ws.filesView.follow) locate()
 }, { immediate: true })
 
-/* A file asked for (here or with "Show in Files") is brought into view, also when the tree only now appears. */
-watch([() => tree.value?.revealed, list], ([revealed, el]) => {
-  if (revealed && el) el.querySelector(`[data-path="${CSS.escape(revealed.file)}"]`)?.scrollIntoView({ block: 'nearest' })
+/*
+ * A file or folder asked for (here, with "Show in Files" or the editor's breadcrumbs) is brought into view, also when
+ * the tree only now appears. A folder that shares a row with others (compact folders) selects that row.
+ */
+watch([() => tree.value?.revealed, list], async ([revealed, el]) => {
+  if (!revealed || !el) return
+  const row = entryRows.value.find(r => r.key === revealed.file) ?? entryRows.value.find(r => r.chain.includes(revealed.file))
+  const key = row?.key ?? revealed.file
+  if (row && key !== revealed.file && path.value) files.treeOf(path.value).selected = key
+  // A long tree draws only the rows in view: scroll the row in before looking for it.
+  bringIntoView(key)
+  await nextTick()
+  el.querySelector(`[data-path="${CSS.escape(key)}"]`)?.scrollIntoView({ block: 'nearest' })
 }, { flush: 'post', immediate: true })
 
 /* ---------- view options ---------- */
@@ -656,6 +675,7 @@ function titleFor(row: EntryRow) {
           :title="titleFor(row)"
           :aria-busy="(!!path && files.isDeleting(path, row.entry.path)) || undefined"
           @click="activate(row, false)"
+          @pointerdown="onRowPress($event, row)"
           @pointerenter="preloadSoon(row)"
           @pointerleave="preloadCancel"
           @dblclick="!row.entry.isDir && activate(row, true)"

@@ -29,6 +29,11 @@ const ws = useWorkspace()
           <SettingsSwitch :model-value="ws.editorMinimap" :labelledby="labelId" @update:model-value="v => ws.setEditor({ editorMinimap: v })" />
         </template>
       </SettingsRow>
+      <SettingsRow :label="t('settings.editor.previewTabs')" :hint="t('settings.editor.previewTabsHint')">
+        <template #default="{ labelId }">
+          <SettingsSwitch :model-value="ws.editorPreviewTabs" :labelledby="labelId" @update:model-value="v => ws.setEditor({ editorPreviewTabs: v })" />
+        </template>
+      </SettingsRow>
     </SettingsGroup>
 
     <SettingsLanguageServers />

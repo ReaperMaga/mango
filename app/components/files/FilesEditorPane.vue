@@ -456,10 +456,23 @@ async function reload() {
   await nextTick()
   if (props.active && !typingElsewhere()) editor?.focus()
 }
-function revealInTree() {
-  if (!tab.value) return
+/**
+ * Open the Files tool window with `rel` (this file, or a folder above it) selected. Once the window is up: one that
+ * only now appears selects the open file by itself (when it follows it), and this is asked for after that.
+ */
+async function showInFiles(rel: string) {
+  const at = tab.value?.projectPath
+  if (!at) return
   ws.openTool('files')
-  void files.reveal(tab.value.projectPath, tab.value.file)
+  await nextTick()
+  void files.reveal(at, rel)
+}
+function revealInTree() {
+  if (tab.value) void showInFiles(tab.value.file)
+}
+/** A breadcrumb was pressed: its folder (the `i`th) is selected in the Files tool window. */
+function revealCrumb(i: number) {
+  void showInFiles(crumbs.value.slice(0, i + 1).join('/'))
 }
 
 function formatSize(n: number) {
@@ -542,13 +555,20 @@ function answerConsent(on: boolean) {
 <template>
   <section class="fe" :class="{ 'is-active': active, 'is-split': split }" :aria-label="tab ? t('files.editor.editing', { file: tab.file }) : t('files.editor.label')">
     <header v-if="tab" class="fe__head">
-      <!-- Where the file is, as breadcrumbs: its folders faint, the file itself last. -->
-      <nav class="fe__crumbs" :aria-label="t('files.editor.path')" :title="tab.file">
+      <!-- Where the file is, as breadcrumbs: its folders faint, the file itself last. Each shows itself in the Files tool window. -->
+      <nav class="fe__crumbs" :aria-label="t('files.editor.path')">
         <template v-for="(part, i) in crumbs" :key="i">
-          <span class="fe__crumb selectable">{{ part }}</span>
+          <button
+            type="button"
+            class="fe__crumb"
+            :title="t('files.editor.showCrumb', { name: crumbs.slice(0, i + 1).join('/') })"
+            @click="revealCrumb(i)"
+          >{{ part }}</button>
           <ChevronRight class="fe__crumb-sep" aria-hidden="true" />
         </template>
-        <h2 class="fe__name">{{ tab.name }}</h2>
+        <h2 class="fe__name">
+          <button type="button" class="fe__crumb fe__crumb--file" :title="t('files.editor.showCrumb', { name: tab.file })" @click="revealInTree">{{ tab.name }}</button>
+        </h2>
       </nav>
       <span class="fe__spacer" />
       <span v-if="state" class="fe__state" :class="{ 'is-dirty': f?.dirty && !f?.saving }">{{ state }}</span>
@@ -700,11 +720,33 @@ function answerConsent(on: boolean) {
   display: flex;
   align-items: center;
   gap: 5px;
+  /* Room for the crumbs' hover pills, which reach 3px past their text. */
+  margin: 0 -3px;
+  padding: 0 3px;
   overflow: hidden;
   white-space: nowrap;
   color: var(--fg-faint);
 }
-.fe__crumb { flex: 0 1 auto; min-width: 2ch; overflow: hidden; text-overflow: ellipsis; }
+.fe__crumb {
+  flex: 0 1 auto;
+  min-width: 2ch;
+  /* A pill around the name on hover; the inset keeps the text where it was. */
+  margin: 0 -3px;
+  padding: 1px 3px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: inherit;
+  font: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+.fe__crumb:hover { background: var(--bg-hover); color: var(--fg-muted); }
+.fe__crumb--file { max-width: 100%; }
+.fe__crumb--file:hover { color: var(--fg); }
 .fe__crumb-sep { flex: none; width: 12px; height: 12px; stroke-width: 1.75; color: var(--fg-faint); opacity: 0.7; }
 .fe__name {
   margin: 0;
@@ -747,7 +789,7 @@ function answerConsent(on: boolean) {
 .fe__view button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
 /* Markdown's three layouts: icons alone, named on hover, as JetBrains shows them. */
 .fe__view.is-icons button { width: 26px; padding: 0; justify-content: center; }
-.fe.is-split .fe__crumb, .fe.is-split .fe__crumb-sep { display: none; }
+.fe.is-split .fe__crumb:not(.fe__crumb--file), .fe.is-split .fe__crumb-sep { display: none; }
 
 .fe__bar {
   flex: none;

@@ -280,6 +280,8 @@ export const settings: Messages['settings'] = {
     autoSaveHint: 'Speichert kurz nach dem Tippen, beim Wechseln und bevor Agenten und Git deine Dateien verwenden. Eine auf der Festplatte geänderte Datei wird nie ohne Nachfrage überschrieben.',
     smooth: 'Sanfte Einfügemarke',
     minimap: 'Minimap',
+    previewTabs: 'Einen Tab für einfach angeklickte Dateien wiederverwenden',
+    previewTabsHint: 'Eine Datei, die du in Dateien einmal anklickst, ersetzt die vorige, bis du sie bearbeitest oder doppelt anklickst. Aus: Jede Datei öffnet sich in einem eigenen Tab.',
     intelligence: 'Code-Intelligenz',
     servers: 'Language Server',
     serversHint: 'Bessere Vervollständigung, Fehleranzeige und Sprung zur Definition. Jedes Projekt fragt zuerst, da ein Language Server Code des Projekts ausführen kann.',

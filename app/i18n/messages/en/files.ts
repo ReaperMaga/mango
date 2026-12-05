@@ -56,6 +56,7 @@ export const files = {
   },
   editor: {
     path: 'Where the file is',
+    showCrumb: 'Show {name} in Files',
     editing: 'Editing {file}',
     label: 'Editor',
     saving: 'Saving…',
