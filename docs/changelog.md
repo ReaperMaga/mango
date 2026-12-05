@@ -2,6 +2,18 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.24.0
+
+### New
+
+- Editor: click the language server status to see what the server is working on.
+
+### Fixes
+
+- The editor header shows the whole file name.
+- A tab's close button stays at its right edge.
+- Tabs with short file names no longer leave empty room.
+
 ## 0.23.0
 
 ### New
