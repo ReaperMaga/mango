@@ -772,10 +772,12 @@ function lookOf(tab: { id: string, kind: string, file: string }) {
 .ca__tab-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A file opened with a single click: the next one replaces it until it is edited or double-clicked. */
 .ca__tab-title.is-preview { font-style: italic; }
-/* The close button always takes its room (every tab keeps its width) but shows on hover and on the shown tab. */
+/* The close button always takes its room (every tab keeps its width) but shows on hover and on the shown tab.
+   It sits at the tab's right edge: a short name in a tab held at its min-width leaves the room before it, not after. */
 .ca__tab-x {
   display: grid;
   place-items: center;
+  margin-left: auto;
   width: 18px;
   height: 18px;
   border-radius: var(--radius-xs);
