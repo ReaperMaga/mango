@@ -31,7 +31,7 @@ Delete asks first and moves to the Recycle Bin or Trash. What the trash cannot t
 
 ## Opening files
 
-A click previews a file in a tab (the next click replaces it); a double-click or an edit keeps the tab.
+A click opens a file in a tab of its own. If you'd rather have single clicks reuse one preview tab (the next click replaces it; a double-click or an edit keeps it), turn on **Reuse one tab for single-clicked files** in Settings > Editor.
 
 - **Pictures** (PNG, JPEG, GIF, WebP, AVIF, BMP, ICO) open in a viewer that fits them to the pane and zooms (buttons, <kbd>Ctrl</kbd> + wheel, <kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd>).
 - **SVG** files open as a picture with a Preview / Code switch; the preview follows unsaved edits.

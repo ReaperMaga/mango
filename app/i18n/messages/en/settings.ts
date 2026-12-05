@@ -278,6 +278,8 @@ export const settings = {
     autoSaveHint: 'Saves shortly after you stop typing, when you switch away, and before agents and Git use your files. A file that changed on disk is never overwritten without asking.',
     smooth: 'Smooth caret',
     minimap: 'Minimap',
+    previewTabs: 'Reuse one tab for single-clicked files',
+    previewTabsHint: 'A file you click once in Files replaces the last one until you edit it or double-click it. Off, every file opens in a tab of its own.',
     intelligence: 'Code intelligence',
     servers: 'Language servers',
     serversHint: 'Smarter completion, errors and go to definition. Each project asks first, as a language server can run the project\'s code.',

@@ -292,7 +292,7 @@ let tabSeq = 0
 const WINDOW_KEYS = ['openProjects', 'activeProjectPath', 'sidebarOpen', 'sidebarWidth', 'terminalOpen', 'terminalHeight', 'panelPluginTab', 'panelOrder', 'panelTabPlaces', 'toolPanel', 'toolWidth', 'lastToolPanel', 'lastForgeTool', 'focusMode'] as const
 const SHARED_KEYS = ['locale', 'theme', 'scheme', 'textSize', 'corners', 'motion', 'layout', 'islandGap', 'fontUi', 'fontMono', 'diffView', 'filesView', 'terminalProfileId', 'terminalFontSize', 'terminalCursorStyle',
   'terminalCursorBlink', 'defaultMode', 'envEditMode', 'envExtraFiles', 'projectPrefs', 'sendKey', 'followUp', 'toolCalls', 'idleCompaction', 'idleTokens', 'confirmArchive', 'confirmDelete', 'setupSeen', 'where',
-  'openProjectIn', 'gitLogWidth', 'editorAutoSave', 'editorSmoothCaret', 'editorLanguageServers', 'editorMinimap'] as const
+  'openProjectIn', 'gitLogWidth', 'editorAutoSave', 'editorSmoothCaret', 'editorLanguageServers', 'editorMinimap', 'editorPreviewTabs'] as const
 /** Saved beside `panelTabPlaces` and, like it, per window: the built-in panel tabs those places know of. */
 const KNOWN_TABS_KEY = 'builtInTabs'
 
@@ -375,6 +375,8 @@ const initialState = () => {
       editorSmoothCaret: prefs.editorSmoothCaret !== false,
       /** A small map of the file at the editor's right edge (Settings > Editor). */
       editorMinimap: prefs.editorMinimap !== false,
+      /** Settings > Editor: a single click on a file reuses one preview tab; off (the default), every file opens a tab of its own. */
+      editorPreviewTabs: prefs.editorPreviewTabs === true,
       /** Settings > Editor: offer language servers at all; each project still has to allow them (`ProjectPrefs.languageServers`). */
       editorLanguageServers: prefs.editorLanguageServers !== false,
 
@@ -539,6 +541,7 @@ export const useWorkspace = defineStore('workspace', {
           editorAutoSave: this.editorAutoSave,
           editorSmoothCaret: this.editorSmoothCaret,
           editorMinimap: this.editorMinimap,
+          editorPreviewTabs: this.editorPreviewTabs,
           editorLanguageServers: this.editorLanguageServers,
           defaultMode: this.defaultMode,
           envEditMode: this.envEditMode,
@@ -1020,8 +1023,10 @@ export const useWorkspace = defineStore('workspace', {
     },
 
     /** Settings > Editor. */
-    setEditor(patch: Partial<Record<'editorAutoSave' | 'editorSmoothCaret' | 'editorLanguageServers' | 'editorMinimap', boolean>>) {
+    setEditor(patch: Partial<Record<'editorAutoSave' | 'editorSmoothCaret' | 'editorLanguageServers' | 'editorMinimap' | 'editorPreviewTabs', boolean>>) {
       Object.assign(this, patch)
+      // No more preview tabs: the one open now stays as a tab of its own.
+      if (patch.editorPreviewTabs === false) useFiles().pinAll()
       this.persist()
     },
 
