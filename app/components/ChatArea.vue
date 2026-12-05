@@ -19,7 +19,7 @@ import { useFiles } from '~/stores/files'
 import { browserTitle, useBrowser, type Browser } from '~/stores/browser'
 import { isBrowserTab, isBlank } from '~/utils/browserTabs'
 import { isTerminalTab, parseTerminalTab } from '~/utils/terminalTabs'
-import { dragJustEnded, pressChatTab, pressPanelTab, pressTerminalTab, tabDrag } from '~/composables/useTabDrag'
+import { dragJustEnded, pressChatTab, pressOtherTab, pressPanelTab, pressTerminalTab, tabDrag, type TabLook } from '~/composables/useTabDrag'
 import { useWindows } from '~/stores/windows'
 import { isEnvPath } from '~/utils/envPath'
 import { openExternal } from '~/composables/useBackend'
@@ -235,14 +235,32 @@ function onTabClick(id: string) {
 
 /**
  * A terminal's tab can be dragged within the strip, into a pane, or back to the panel; a chat's within
- * the strip, into a pane, or out of the window into a window of its own.
+ * the strip, into a pane, or out of the window into a window of its own; any other within the strip or into a pane.
  */
 function onTabPress(e: PointerEvent, t: Tab) {
   if (t.kind === 'terminal') pressTerminalTab(e, t.term.id, 'editor')
   else if (t.kind === 'panel') pressPanelTab(e, t.ref, 'editor')
   else if (t.kind === 'chat') pressChatTab(e, t.id)
+  else pressOtherTab(e, t.id, t.title, dragLook(t))
 }
-const isDragged = (t: Tab) => !!tabDrag.item && tabDrag.item.id === (t.kind === 'terminal' ? t.term.id : t.kind === 'panel' ? t.ref : t.kind === 'chat' || t.kind === 'file' ? t.id : null)
+const isDragged = (t: Tab) => !!tabDrag.item && tabDrag.item.id === (t.kind === 'terminal' ? t.term.id : t.kind === 'panel' ? t.ref : t.id)
+
+/** The icon a tab shows, for the tab that follows the pointer while it is dragged. */
+function dragLook(t: Exclude<Tab, { kind: 'chat' | 'terminal' | 'panel' }>): TabLook {
+  switch (t.kind) {
+    case 'diff': return { icon: markRaw(FileDiff), tint: lookOf(t).tint }
+    case 'merge': return { icon: markRaw(GitMerge) }
+    case 'commit': return { icon: markRaw(GitCommitHorizontal) }
+    case 'decompiled': return { icon: markRaw(FileCode) }
+    case 'browser': return { icon: markRaw(Globe) }
+    // A plugin's icon may be a component: kept out of the drag state's reactivity, like the others.
+    case 'plugin': return { plugin: t.icon && typeof t.icon === 'object' ? markRaw(t.icon) : t.icon }
+    case 'file': {
+      const look = lookOf(t)
+      return { icon: look.icon ? markRaw(look.icon) : null, tint: look.tint }
+    }
+  }
+}
 
 function onTabAux(e: MouseEvent, id: string) {
   if (e.button === 1) { e.preventDefault(); threads.closeTab(id) }

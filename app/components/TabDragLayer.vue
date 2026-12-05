@@ -21,6 +21,8 @@ const at = (b: Box) => ({ left: `${b.left}px`, top: `${b.top}px`, width: `${b.wi
 const chat = computed(() => (tabDrag.item?.kind === 'chat' ? threads.byId(tabDrag.item.id) : null))
 /** A panel tab being dragged (its icon). */
 const panelTab = computed(() => (tabDrag.item?.kind === 'panelTab' ? findPanelTab(tabDrag.item.id) : null))
+/** Another tab of the main area being dragged (a file, a diff, a browser...): the look its tab has. */
+const tabLook = computed(() => (tabDrag.item?.kind === 'tab' ? tabDrag.item.look : null))
 /** A file being dragged from the Files tool window: its icon and tint, as its tab will show them. */
 const file = computed(() => {
   const f = tabDrag.item?.kind === 'file' ? parseFileTab(tabDrag.item.id) : null
@@ -78,6 +80,8 @@ const area = computed(() => {
           <UiRipenessDot v-else-if="chat" :status="chat.archived ? 'archived' : chat.status" :size="11" />
           <PluginIcon v-else-if="panelTab" :icon="panelTab.icon" class="tdl__icon" />
           <component :is="file.icon ?? FileText" v-else-if="file" class="tdl__icon" :style="{ color: file.tint ?? 'var(--fg-subtle)' }" />
+          <PluginIcon v-else-if="tabLook?.plugin" :icon="tabLook.plugin" class="tdl__icon" />
+          <component :is="tabLook.icon ?? FileText" v-else-if="tabLook" class="tdl__icon" :style="{ color: tabLook.tint ?? 'var(--fg-subtle)' }" />
           <component :is="tabDrag.remote ? Server : SquareTerminal" v-else class="tdl__icon" />
           <span class="tdl__title">{{ tabDrag.title }}</span>
         </span>
