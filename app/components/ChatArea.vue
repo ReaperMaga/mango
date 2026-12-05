@@ -728,8 +728,9 @@ function lookOf(tab: { id: string, kind: string, file: string }) {
 /* A narrow strip (a split at the smallest window) scrolls rather than squeezing a tab to nothing; the shown one keeps its name longest. */
 .ca__tab { min-width: 72px; }
 .ca__tab.is-shown { min-width: min(120px, 100%); }
-/* A tab named after a file shows the whole name: it keeps its width and the strip scrolls instead. */
-.ca__tab.is-named { flex: none; max-width: 640px; }
+/* A tab named after a file shows the whole name: it keeps its width and the strip scrolls instead.
+   It never shrinks, so it needs no floor either: a short name (lib.rs) hugs its close button. */
+.ca__tab.is-named { flex: none; min-width: 0; max-width: 640px; }
 /* Opening and closing: the width (and so the neighbours' place) follows max-width; reordering slides by transform. */
 .ca-tab-enter-active, .ca-tab-leave-active {
   overflow: hidden;
