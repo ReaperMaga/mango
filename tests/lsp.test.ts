@@ -476,6 +476,57 @@ test('work it reports shows until it ends', async () => {
   await session.stop()
 })
 
+test('every piece of work is listed, and only a cancellable one is cancelled', async () => {
+  const { session, runs, sent } = pretend()
+  await session.start()
+  const progress = (token: string | number, value: object) => runs[0]!.receive({ method: '$/progress', params: { token, value } })
+  progress('a', { kind: 'begin', title: 'Indexing', percentage: 10, cancellable: false })
+  progress(7, { kind: 'begin', title: 'Loading', message: 'crates', cancellable: true })
+  progress('a', { kind: 'report', percentage: 140 })
+  // A report for work that never began is not invented.
+  progress('nobody', { kind: 'report', message: 'x' })
+  assert.deepEqual(session.view.tasks, [
+    { token: 'a', title: 'Indexing', message: '', percentage: 100, cancellable: false },
+    { token: 7, title: 'Loading', message: 'crates', percentage: null, cancellable: true },
+  ])
+  session.cancel('a')
+  session.cancel(7)
+  assert.deepEqual(sent.filter(m => m.method === 'window/workDoneProgress/cancel').map(m => m.params), [{ token: 7 }])
+  progress(7, { kind: 'end' })
+  assert.deepEqual(session.view.tasks.map(t => t.token), ['a'])
+  await session.stop()
+  assert.deepEqual(session.view.tasks, [])
+})
+
+test('a restart leaves as asked and comes back with the documents', async () => {
+  const { session, runs, methods, views } = pretend()
+  session.open({ file: 'a.rs', language: 'rust', text: () => 'x' })
+  await session.start()
+  runs[0]!.receive({ method: '$/progress', params: { token: 1, value: { kind: 'begin', title: 'Indexing' } } })
+  await session.restart()
+  assert.equal(runs.length, 2)
+  assert.equal(runs[0]!.killed, true)
+  assert.equal(session.view.state, 'ready')
+  assert.deepEqual(session.view.tasks, [])
+  assert.ok(views.some(v => v.state === 'restarting' && !v.tasks.length))
+  // Never stopped on the way: the interface keeps it in view.
+  assert.ok(!views.some(v => v.state === 'stopped'))
+  assert.deepEqual(methods().filter(m => m !== 'workspace/didChangeConfiguration'), [
+    'initialize', 'initialized', 'textDocument/didOpen', 'shutdown', 'exit', 'initialize', 'initialized', 'textDocument/didOpen',
+  ])
+  await session.stop()
+})
+
+test('a stop while restarting wins', async () => {
+  const { session, runs } = pretend()
+  await session.start()
+  const restarting = session.restart()
+  await session.stop(true)
+  await restarting
+  assert.equal(runs.length, 1)
+  assert.equal(session.view.state, 'stopped')
+})
+
 test('a crash restarts with the documents, only so many times', async () => {
   const { session, views, runs, sent, markers } = pretend({ backoff: [1, 1] })
   await session.start()
