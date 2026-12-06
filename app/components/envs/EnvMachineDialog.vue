@@ -393,6 +393,7 @@ watch(() => envs.dialog, (d) => {
           v-model:versions="versions"
           :legend="t('envs.create.install')"
           :descriptions="{ 'lore-server': t('envs.machine.loreComponent') }"
+          machine
         />
 
         <template v-if="withLore">

@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import type {
   EnvComponent, EnvComponentId, EnvCreateInput, EnvDesktop, EnvHost, EnvHostAddresses, EnvInstance, EnvInstanceAction, EnvJoinPreview,
   EnvLoginTool, EnvLoreServer,
-  EnvDirListing, EnvMachineAccess, EnvMachineInput, EnvMachineLook, EnvProbe, EnvResizeInput, EnvShare, EnvShareVia, EnvVersion, EnvVersions,
+  EnvDirListing, EnvMachineAccess, EnvMachineInput, EnvMachineLook, EnvProbe, EnvResizeInput, EnvShare, EnvShareVia, EnvUnityEditor, EnvVersion, EnvVersions,
   LoreMachineAction, LoreNew, LoreServer, LoreSetup,
 } from '~/types/ipc'
 import { call } from '~/composables/useBackend'
@@ -34,7 +34,15 @@ export const ENV_HOME_DIR = '/home/agent'
  * The one-click components, for choosing them before an instance exists (the create dialog).
  * Once an instance runs, `env_components` is the source of truth for versions and requirements.
  */
-export const ENV_COMPONENTS: ReadonlyArray<{ id: EnvComponentId; requires: EnvComponentId[]; versioned?: boolean }> = [
+export const ENV_COMPONENTS: ReadonlyArray<{
+  id: EnvComponentId
+  requires: EnvComponentId[]
+  versioned?: boolean
+  /** A single machine's only (`MACHINE_ONLY` in recipes.rs): the GPU desktop shares its own screen, Unity runs on it. */
+  machineOnly?: boolean
+  /** Can't be installed alongside this one (`EXCLUSIVE`): the two desktops serve on the same ports. */
+  excludes?: EnvComponentId
+}> = [
   // Same order and requirements as the backend's recipes (src-tauri/src/envs/recipes.rs).
   { id: 'base', requires: [] },
   { id: 'node', requires: ['base'], versioned: true },
@@ -46,7 +54,9 @@ export const ENV_COMPONENTS: ReadonlyArray<{ id: EnvComponentId; requires: EnvCo
   { id: 'claude', requires: ['base'] },
   { id: 'codex', requires: ['base'] },
   { id: 'chromium', requires: ['base', 'node'] },
-  { id: 'desktop', requires: ['base'] },
+  { id: 'desktop', requires: ['base'], excludes: 'gpu-desktop' },
+  { id: 'gpu-desktop', requires: ['base'], machineOnly: true, excludes: 'desktop' },
+  { id: 'unity', requires: ['base'], machineOnly: true },
   { id: 'docker', requires: ['base'] },
   { id: 'tailscale', requires: ['base'] },
 ]
@@ -492,8 +502,11 @@ export const useEnvironments = defineStore('environments', {
     create(input: EnvCreateInput, cols: number, rows: number) {
       return call('env_create', { input, cols, rows })
     },
-    install(hostId: string, instance: string, components: EnvComponentId[], cols: number, rows: number, versions?: EnvVersions) {
-      return call('env_install', { hostId, instance, components, ...(versions && Object.keys(versions).length ? { versions } : {}), cols, rows })
+    /** `unity`: the Unity Editor to install along with Unity Hub (none: the Hub alone, or an update). */
+    install(hostId: string, instance: string, components: EnvComponentId[], cols: number, rows: number, versions?: EnvVersions, unity?: EnvUnityEditor | null) {
+      return call('env_install', {
+        hostId, instance, components, ...(versions && Object.keys(versions).length ? { versions } : {}), ...(unity ? { unity } : {}), cols, rows,
+      })
     },
     shell(hostId: string, instance: string, cwd: string | null, cols: number, rows: number) {
       return call('env_shell', { hostId, instance, cwd, cols, rows })

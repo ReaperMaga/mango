@@ -1346,7 +1346,8 @@ export type EnvInstanceAction = 'start' | 'stop' | 'restart' | 'delete'
 
 /** What an instance can have installed with one click (and updated the same way). */
 export type EnvComponentId =
-  | 'base' | 'claude' | 'codex' | 'gh' | 'glab' | 'lore' | 'lore-server' | 'node' | 'java' | 'chromium' | 'desktop' | 'docker' | 'tailscale'
+  | 'base' | 'claude' | 'codex' | 'gh' | 'glab' | 'lore' | 'lore-server' | 'node' | 'java' | 'chromium' | 'desktop'
+  | 'gpu-desktop' | 'unity' | 'docker' | 'tailscale'
 
 export interface EnvComponent {
   id: EnvComponentId
@@ -1360,6 +1361,20 @@ export interface EnvComponent {
   versioned: boolean
   /** For a component that is a service (the Lore server): whether it runs; null for the others. */
   running?: boolean | null
+  /** Unity's installed Editor versions (`6000.0.23f1`), newest first; empty for the others. */
+  editors?: string[]
+}
+
+/**
+ * The Unity Editor to install along with Unity Hub (`env_install`'s `unity`), checked as the backend
+ * does (`utils/unity.ts`). Modules are Unity Hub's ids from `UNITY_MODULES`.
+ */
+export interface EnvUnityEditor {
+  /** `6000.0.23f1` */
+  version: string
+  /** `1c4764c07fb4` */
+  changeset: string
+  modules: string[]
 }
 
 /** Versions picked for components that take one, by component id; a missing one takes the default. */
@@ -2252,8 +2267,9 @@ export interface Commands {
   /**
    * Install or update components (with what they require), in a terminal; returns the pty id. `versions` picks
    * versions for Node.js and Java; without one they install the default, or keep what is installed on an update.
+   * `unity` is the Unity Editor (and modules) to install along with Unity Hub; without one, the Hub alone.
    */
-  env_install: [{ hostId: string; instance: string; components: EnvComponentId[]; versions?: EnvVersions; cols: number; rows: number }, string]
+  env_install: [{ hostId: string; instance: string; components: EnvComponentId[]; versions?: EnvVersions; unity?: EnvUnityEditor | null; cols: number; rows: number }, string]
   /** The versions a component can install, newest first (read from nodejs.org or SDKMAN, not from an environment). */
   env_versions: [{ component: EnvComponentId }, EnvVersion[]]
   /** The Lore server in an instance: running or not, its URLs inside and outside the server, where it can be published. */

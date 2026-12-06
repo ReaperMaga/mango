@@ -63,12 +63,16 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
-use super::{hosts, ssh, valid_instance, valid_java_version, valid_master_path, valid_node_version, valid_tag, EnvHost};
+use super::{
+    hosts, ssh, valid_instance, valid_java_version, valid_master_path, valid_node_version, valid_tag, valid_unity_changeset,
+    valid_unity_module, valid_unity_version, EnvHost, UNITY_MODULES,
+};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvComponent {
-    /// "base" | "claude" | "codex" | "gh" | "glab" | "lore" | "lore-server" | "node" | "java" | "chromium" | "desktop" | "docker" | "tailscale"
+    /// "base" | "claude" | "codex" | "gh" | "glab" | "lore" | "lore-server" | "node" | "java" | "chromium" | "desktop"
+    /// | "gpu-desktop" | "unity" | "docker" | "tailscale"
     pub id: String,
     pub name: String,
     pub description: String,
@@ -80,6 +84,8 @@ pub struct EnvComponent {
     pub versioned: bool,
     /// For a component that is a service (the Lore server): whether it runs. `None` for the others.
     pub running: Option<bool>,
+    /// Unity's installed Editor versions (`6000.0.23f1`), newest first; empty for the others.
+    pub editors: Vec<String>,
 }
 
 pub(crate) struct Recipe {
@@ -180,6 +186,22 @@ pub(crate) const RECIPES: &[Recipe] = &[
         description: "An XFCE desktop you can open from Mango (VNC and noVNC, reachable only through Mango).",
         requires: &["base"],
         script: DESKTOP,
+        version_var: None,
+    },
+    Recipe {
+        id: "gpu-desktop",
+        name: "GPU desktop",
+        description: "The machine's own screen, drawn by its NVIDIA GPU, to open from Mango (x11vnc and noVNC, reachable only through Mango). Single machines with Ubuntu Desktop 22.04 or 24.04 and a working NVIDIA driver: GDM logs the agent user in on X11. Without a monitor it needs an HDMI or DisplayPort dummy plug. Takes the Desktop's place.",
+        requires: &["base"],
+        script: GPU_DESKTOP,
+        version_var: None,
+    },
+    Recipe {
+        id: "unity",
+        name: "Unity",
+        description: "Unity Hub and Unity's command line from Unity's apt repository, and the Editor version and modules you pick, installed for the agent user. Single machines only. Sign in to Unity and pick a license in the Hub, over the desktop.",
+        requires: &["base"],
+        script: UNITY,
         version_var: None,
     },
     Recipe {
@@ -650,6 +672,12 @@ const DESKTOP: &str = r##"say "Desktop: XFCE, TigerVNC and noVNC (localhost only
 need_systemd "The desktop"
 apt_install xfce4 xfce4-terminal dbus-x11 x11-xserver-utils xfonts-base fonts-dejavu-core adwaita-icon-theme tigervnc-standalone-server novnc websockify
 grp=$(id -gn agent)
+# The GPU desktop shares the machine's screen on the same ports: this one takes its place.
+if [ -f /etc/systemd/system/mango-x11vnc.service ]; then
+  systemctl disable --now mango-x11vnc.service >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/mango-x11vnc.service
+  echo "The GPU desktop's VNC server is off: this desktop uses its ports. GDM still logs the agent user in on the screen."
+fi
 # Skip XFCE's "which panel layout?" question on the first start.
 cfg=/home/agent/.config/xfce4/xfconf/xfce-perchannel-xml
 if [ ! -f "$cfg/xfce4-panel.xml" ] && [ -f /etc/xdg/xfce4/panel/default.xml ]; then
@@ -727,6 +755,241 @@ fi
 echo "The desktop is running. Open it from Mango."
 "##;
 
+/// The machine's own screen instead of a desktop of Mango's: GDM on Xorg logs the agent user in
+/// (so what runs there, Unity, runs as the user the agents run as), and x11vnc shares that session on
+/// 127.0.0.1:5901 behind the same noVNC service as the desktop (`remote.rs` opens either). Drivers are
+/// the owner's: it checks for a working NVIDIA driver and a GPU-drawn screen, and stops with what to
+/// do when there is none. `mango-display` prints that session's DISPLAY and XAUTHORITY for others.
+const GPU_DESKTOP: &str = r##"say "GPU desktop: the machine's own screen (GDM on X11, NVIDIA), shared through x11vnc and noVNC (localhost only)"
+need_systemd "The GPU desktop"
+os_id=$(. /etc/os-release && echo "${ID:-}")
+os_v=$(. /etc/os-release && echo "${VERSION_ID:-}")
+case "$os_id $os_v" in
+  "ubuntu 22.04"|"ubuntu 24.04") ;;
+  *) fail "the GPU desktop needs Ubuntu Desktop 22.04 or 24.04 (GNOME on Xorg, which Unity supports); this machine runs ${os_id:-an unknown system} ${os_v}." ;;
+esac
+[ -f /etc/gdm3/custom.conf ] && [ -x /usr/sbin/gdm3 ] \
+  || fail "the GPU desktop shares the screen GDM shows, and GDM is not installed. Install Ubuntu's desktop (sudo apt install ubuntu-desktop-minimal), reboot, and install the GPU desktop again."
+say "Checking the NVIDIA driver"
+gpu=
+if ! command -v nvidia-smi >/dev/null 2>&1 || ! gpu=$(nvidia-smi --query-gpu=name,driver_version --format=csv,noheader 2>&1); then
+  [ -z "$gpu" ] || echo "$gpu"
+  fail "this machine has no working NVIDIA driver. Install one, reboot, and install the GPU desktop again: sudo ubuntu-drivers install, or for a GTX 10-series (Pascal) card sudo apt install nvidia-driver-580, the last driver branch for Pascal. With Secure Boot on, enroll the driver's key when the reboot asks. Mango does not install drivers itself."
+fi
+echo "$gpu"
+apt_install x11vnc novnc websockify mesa-utils x11-utils dbus-bin
+install -d -m 0755 /usr/local/lib/mango
+changed=0
+put /usr/local/bin/mango-display 0755 <<'EOF' && changed=1
+#!/bin/sh
+# Added by Mango: the DISPLAY and XAUTHORITY of this user's own session on the machine's screen
+# (GDM on X11), as shell assignments: eval "$(mango-display)". Fails when there is none.
+uid=$(id -u)
+ok() {
+  case "$1" in :*[!0-9.]*|:) return 1 ;; :*) ;; *) return 1 ;; esac
+  for a in "/run/user/$uid/gdm/Xauthority" "$HOME/.Xauthority"; do
+    [ -r "$a" ] || continue
+    printf 'export DISPLAY=%s XAUTHORITY=%s\n' "$1" "$a"
+    exit 0
+  done
+  return 1
+}
+for s in $(loginctl list-sessions --no-legend 2>/dev/null | awk -v u="$uid" '$2 == u { print $1 }'); do
+  [ "$(loginctl show-session "$s" -p Type --value 2>/dev/null)" = x11 ] || continue
+  [ "$(loginctl show-session "$s" -p State --value 2>/dev/null)" != closing ] || continue
+  ok "$(loginctl show-session "$s" -p Display --value 2>/dev/null)"
+done
+# The Xorg GDM starts for this user runs as the user and owns its socket.
+for x in /tmp/.X11-unix/X*; do
+  [ -S "$x" ] && [ -O "$x" ] && ok ":${x##*/X}"
+done
+echo "mango-display: $(id -un) has no session on this machine's screen. GDM logs the agent user in by itself; a machine without a monitor needs an HDMI or DisplayPort dummy plug." >&2
+exit 1
+EOF
+put /usr/local/lib/mango/gpu-desktop-vnc 0755 <<'EOF' && changed=1
+#!/bin/bash
+# Mango GPU desktop: x11vnc on 127.0.0.1:5901 only (no VNC password: only Mango's SSH tunnel reaches
+# it), sharing this user's own session on the machine's screen. Exits while there is none, and
+# systemd tries again.
+set -u
+env=$(/usr/local/bin/mango-display) || exit 1
+eval "$env"
+exec x11vnc -display "$DISPLAY" -auth "$XAUTHORITY" -localhost -noipv6 -rfbport 5901 -nopw -forever -shared \
+  -noxdamage -xkb -repeat -desktop "Mango GPU ($(hostname))"
+EOF
+put /etc/systemd/system/mango-x11vnc.service 0644 <<'EOF' && changed=1
+[Unit]
+Description=Mango GPU desktop (x11vnc sharing the agent user's session on the screen, localhost only)
+After=display-manager.service
+
+[Service]
+User=agent
+WorkingDirectory=/home/agent
+Environment=HOME=/home/agent USER=agent LOGNAME=agent
+ExecStart=/usr/local/lib/mango/gpu-desktop-vnc
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+EOF
+put /etc/systemd/system/mango-novnc.service 0644 <<'EOF' && changed=1
+[Unit]
+Description=Mango desktop in the browser (noVNC on 127.0.0.1:6080)
+After=network.target mango-x11vnc.service
+Wants=mango-x11vnc.service
+
+[Service]
+User=agent
+ExecStart=/usr/bin/websockify --web /usr/share/novnc 127.0.0.1:6080 127.0.0.1:5901
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+EOF
+if [ -f /etc/systemd/system/mango-vnc.service ]; then
+  echo "The Desktop (Xvnc) is off: the GPU desktop uses its ports."
+  systemctl disable --now mango-vnc.service >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/mango-vnc.service
+  changed=1
+fi
+systemctl daemon-reload
+say "GDM: X11, and the agent user logged in by itself"
+gdm_conf=/etc/gdm3/custom.conf
+[ -e "$gdm_conf.mango-orig" ] || cp -p "$gdm_conf" "$gdm_conf.mango-orig"
+gdm_changed=0
+awk -v want='WaylandEnable=false\nAutomaticLoginEnable=true\nAutomaticLogin=agent' '
+  BEGIN { n = split(want, w, "\n") }
+  /^[[:space:]]*(WaylandEnable|AutomaticLoginEnable|AutomaticLogin)[[:space:]]*=/ { next }
+  { print }
+  /^[[:space:]]*\[daemon\][[:space:]]*$/ && !done { for (i = 1; i <= n; i++) print w[i]; done = 1 }
+  END { if (!done) { print "[daemon]"; for (i = 1; i <= n; i++) print w[i] } }
+' "$gdm_conf" | put "$gdm_conf" 0644 && gdm_changed=1
+# No first-login wizard, and nothing that locks the screen (the agent user has no password to unlock
+# it with) or suspends the machine while nobody types on it.
+grp=$(id -gn agent)
+install -d -o agent -g "$grp" -m 0755 /home/agent/.config
+if [ ! -e /home/agent/.config/gnome-initial-setup-done ]; then
+  echo yes > /home/agent/.config/gnome-initial-setup-done
+  chown agent:"$grp" /home/agent/.config/gnome-initial-setup-done
+fi
+as_agent 'dbus-run-session -- sh -c "gsettings set org.gnome.desktop.screensaver lock-enabled false && gsettings set org.gnome.desktop.lockdown disable-lock-screen true && gsettings set org.gnome.desktop.session idle-delay 0 && gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type nothing"' \
+  || echo "Could not turn the screen lock and automatic suspend off for the agent user: do it in its Settings, over the desktop."
+on_screen() { runuser -u agent -- /usr/local/bin/mango-display 2>/dev/null; }
+if [ "$gdm_changed" = 1 ] || ! on_screen >/dev/null; then
+  # Restarting GDM signs out whoever is on the screen: never someone else.
+  for s in $(loginctl list-sessions --no-legend 2>/dev/null | awk -v u="$(id -u agent)" '$2 != u && $3 != "gdm" { print $1 }'); do
+    case "$(loginctl show-session "$s" -p Type --value 2>/dev/null)" in
+      x11|wayland) fail "$(loginctl show-session "$s" -p Name --value) is signed in on the machine's screen. Sign out there (or reboot), then install the GPU desktop again: GDM logs the agent user in instead." ;;
+    esac
+  done
+  say "Restarting GDM, which logs the agent user in on the screen"
+  systemctl restart display-manager.service
+fi
+shown=
+for _ in $(seq 90); do
+  if shown=$(on_screen); then break; fi
+  shown=
+  sleep 1
+done
+[ -n "$shown" ] || fail "GDM did not log the agent user in on the screen within 90 seconds. A machine without a monitor needs an HDMI or DisplayPort dummy plug; otherwise see journalctl -b -u gdm, reboot, and install the GPU desktop again."
+echo "The agent user's session: ${shown#export }"
+say "Checking that the screen is drawn by the GPU"
+glx=$(runuser -u agent -- sh -c 'eval "$(/usr/local/bin/mango-display)" && glxinfo -B' 2>&1) \
+  || { echo "$glx"; fail "glxinfo could not open the screen (see above)."; }
+renderer=$(printf '%s\n' "$glx" | sed -n 's/^OpenGL renderer string: //p' | head -n 1)
+echo "OpenGL renderer: ${renderer:-unknown}"
+case "$renderer" in
+  ""|*llvmpipe*|*softpipe*|*"Software Rasterizer"*)
+    fail "the screen is drawn in software (${renderer:-no renderer}), not by the NVIDIA GPU. Check that the driver is loaded (nvidia-smi), that the screen or dummy plug is on the NVIDIA card, reboot, and install the GPU desktop again." ;;
+esac
+systemctl enable mango-x11vnc.service mango-novnc.service
+if [ "$changed" = 1 ]; then
+  systemctl restart mango-x11vnc.service mango-novnc.service
+else
+  systemctl start mango-x11vnc.service mango-novnc.service
+fi
+up=
+for _ in $(seq 40); do
+  if (exec 3<>/dev/tcp/127.0.0.1/5901) 2>/dev/null && (exec 3<>/dev/tcp/127.0.0.1/6080) 2>/dev/null; then up=1; break; fi
+  sleep 0.5
+done
+if [ -z "$up" ]; then
+  systemctl --no-pager status mango-x11vnc.service mango-novnc.service || true
+  fail "the GPU desktop did not start (see the service status above)."
+fi
+echo "The GPU desktop is running, drawn by the $renderer. Open it from Mango."
+"##;
+
+/// Unity Hub (the window, for signing in to Unity and picking a license) and Unity's command line
+/// (`unity`, which replaced the Hub's `--headless` commands in Hub 4), both from Unity's signed apt
+/// repository, and an Editor with modules when one was picked (`MANGO_UNITY_VERSION`, `_CHANGESET`,
+/// `_MODULES`: checked by `check_unity`, empty for the Hub alone), installed as the agent user in the
+/// terminal the user watches, where license questions are theirs to answer. Signing in is the user's
+/// too (the Hub over the desktop, or `unity auth login`): Mango never takes credentials.
+const UNITY: &str = r##"say "Unity Hub and Unity's command line (from Unity's apt repository)"
+[ "$(dpkg --print-architecture)" = amd64 ] || fail "Unity Hub and the Unity Editor run on x86-64 Linux only, not $(dpkg --print-architecture)."
+unity_os=$(. /etc/os-release && echo "${ID:-} ${VERSION_ID:-}")
+case "$unity_os" in
+  "ubuntu 22.04"|"ubuntu 24.04") ;;
+  *) echo "Unity supports Ubuntu 22.04 and 24.04; this is ${unity_os}. Carrying on, but the Editor may not run here." ;;
+esac
+install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://hub.unity3d.com/linux/keys/public -o /tmp/mango-unityhub.asc
+gpg --dearmor --yes -o /tmp/mango-unityhub.gpg /tmp/mango-unityhub.asc
+install -m 0644 /tmp/mango-unityhub.gpg /etc/apt/keyrings/unityhub.gpg
+rm -f /tmp/mango-unityhub.asc /tmp/mango-unityhub.gpg
+echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/unityhub.gpg] https://hub.unity3d.com/linux/repos/deb stable main" > /etc/apt/sources.list.d/unityhub.list
+apt_get update
+APT_FRESH=1
+apt_get install unityhub unity-cli
+command -v unity >/dev/null 2>&1 || fail "the unity-cli package did not install Unity's command line (unity)."
+echo "Unity Hub $(dpkg-query -W -f='${Version}' unityhub), Unity CLI $(dpkg-query -W -f='${Version}' unity-cli)"
+unity_has() {
+  as_agent "unity editors path $(printf %q "$1")" >/dev/null 2>&1 && return 0
+  local d
+  for d in /home/agent/Unity/Hub/Editor "$(sed -n 's/^ *"\(.*\)" *$/\1/p' /home/agent/.config/UnityHub/secondaryInstallPath.json 2>/dev/null)"; do
+    [ -n "$d" ] && [ -x "$d/$1/Editor/Unity" ] && return 0
+  done
+  return 1
+}
+# unity's exit codes: 3 is "sign in first", 7 a network failure worth another try.
+unity_run() {
+  local rc=0
+  as_agent "$1" || rc=$?
+  case "$rc" in
+    0) ;;
+    3) fail "Unity's command line wants you signed in first: run unity auth login in a terminal in this environment, or sign in in Unity Hub over the desktop, then install again." ;;
+    7) fail "Unity's command line lost the network (see above). Installing again resumes." ;;
+    *) fail "Unity's command line stopped with exit code $rc (see above)." ;;
+  esac
+}
+if [ -n "${MANGO_UNITY_VERSION:-}" ]; then
+  uv=$(printf %q "$MANGO_UNITY_VERSION")
+  mods=
+  if [ -n "${MANGO_UNITY_MODULES:-}" ]; then
+    mods=" -m"
+    for m in $MANGO_UNITY_MODULES; do mods="$mods $(printf %q "$m")"; done
+  fi
+  if unity_has "$MANGO_UNITY_VERSION"; then
+    if [ -n "$mods" ]; then
+      say "Unity $MANGO_UNITY_VERSION: adding modules ($MANGO_UNITY_MODULES)"
+      unity_run "unity install-modules --editor-version $uv$mods --cm"
+    else
+      echo "Unity $MANGO_UNITY_VERSION is installed already."
+    fi
+  else
+    say "Unity $MANGO_UNITY_VERSION ($MANGO_UNITY_CHANGESET) for the agent user: a download of several GB. Answer its license questions below."
+    unity_run "unity install $uv -c $(printf %q "$MANGO_UNITY_CHANGESET")$mods --cm"
+    unity_has "$MANGO_UNITY_VERSION" || fail "Unity $MANGO_UNITY_VERSION is not installed (see above). Check the version and changeset, and the free disk space in /home/agent."
+  fi
+fi
+say "Unity Editors installed for the agent user"
+as_agent 'unity editors -i' || true
+echo "Sign in to Unity and pick your license in Unity Hub, over the desktop (or unity auth login in a terminal): Mango never takes your Unity password."
+"##;
+
 const DOCKER: &str = r##"say "Docker Engine (from Docker's apt repository)"
 need_systemd "Docker"
 os=$(. /etc/os-release && echo "${ID:-}")
@@ -790,12 +1053,15 @@ say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 fail() { printf '\n\033[1;31mMango: %s\033[0m\n' "$*" >&2; exit 1; }
 "##;
 
-/// Runs the instance script `$SCRIPT` in `$T`. With `$NEST` = 1 (Docker) a container
+/// Runs the instance script `$SCRIPT` (packed, `ssh::packed`: as it is, everything at once does not
+/// fit a Windows command line) in `$T`. With `$NEST` = 1 (Docker) a container
 /// gets nesting and syscall interception, and restarts once if it lacked them. With
 /// `$TUN` = 1 (Tailscale) it makes sure the instance has `/dev/net/tun`; with `$KEY`
 /// (a path on the master) it hands the Tailscale auth key to the instance as a
 /// root-only file in /run.
-pub(crate) const MASTER_INSTALL: &str = r##"if [ "$NEST" = 1 ] \
+pub(crate) const MASTER_INSTALL: &str = r##"SCRIPT=$(printf '%s' "$SCRIPT" | base64 -d | gzip -dc) \
+  || fail "the install script did not arrive whole (this server needs base64 and gzip). Run it again."
+if [ "$NEST" = 1 ] \
   && incus info "$T" 2>/dev/null | grep -q '^[[:space:]]*Type:[[:space:]]*container' \
   && [ "$(incus config get "$T" security.nesting 2>/dev/null)" != true ]; then
   say "Letting $T run Docker: turning on nesting, which restarts it once"
@@ -860,6 +1126,37 @@ pub(crate) struct InstallPlan {
 /// Versions picked for components that take one (`Recipe::version_var`), by component id.
 pub(crate) type Versions = BTreeMap<String, String>;
 
+/// The Unity Editor to install along with Unity Hub (`env_install`'s `unity`): checked by
+/// [`check_unity`], handed to the script quoted as `MANGO_UNITY_*`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnityEditor {
+    /// `6000.0.23f1`
+    pub version: String,
+    /// `1c4764c07fb4`
+    pub changeset: String,
+    /// Hub module ids from `UNITY_MODULES`.
+    #[serde(default)]
+    pub modules: Vec<String>,
+}
+
+fn check_unity(u: &UnityEditor) -> Result<(), String> {
+    valid_unity_version(&u.version)?;
+    valid_unity_changeset(&u.changeset)?;
+    if u.modules.len() > UNITY_MODULES.len() {
+        return Err("Pick each Unity module once.".into());
+    }
+    u.modules.iter().try_for_each(|m| valid_unity_module(m))
+}
+
+/// Components that can't be installed side by side: they serve on the same ports.
+const EXCLUSIVE: &[(&str, &str)] = &[("desktop", "gpu-desktop")];
+
+/// Components for a single machine only, never an Incus instance or a joined environment: the GPU
+/// desktop shares the machine's own screen, which an instance does not have, and Unity is meant for
+/// that screen.
+pub(crate) const MACHINE_ONLY: &[&str] = &["gpu-desktop", "unity"];
+
 /// Check a picked version for a component; only versioned components take one.
 fn valid_version(id: &str, v: &str) -> Result<(), String> {
     match id {
@@ -875,16 +1172,18 @@ fn valid_version(id: &str, v: &str) -> Result<(), String> {
 /// Build the install script for `ids` (with their requirements) in `instance`, with the
 /// `versions` picked for some of them (none: the default, or what is installed on an update).
 pub(crate) fn install_plan(host: &EnvHost, instance: &str, ids: &[String], versions: &Versions) -> Result<InstallPlan, String> {
-    install_plan_with(host, instance, ids, versions, "")
+    install_plan_with(host, instance, ids, versions, None, "")
 }
 
-/// [`install_plan`], with `after_base` (a constant bash snippet) run right after the base system:
-/// setting a machine up authorizes Mango's key for the agent user there (`machine`).
+/// [`install_plan`], with the Unity Editor to install along with Unity Hub (none: the Hub alone, or
+/// what is there on an update), and `after_base` (a constant bash snippet) run right after the base
+/// system: setting a machine up authorizes Mango's key for the agent user there (`machine`).
 pub(crate) fn install_plan_with(
     host: &EnvHost,
     instance: &str,
     ids: &[String],
     versions: &Versions,
+    unity: Option<&UnityEditor>,
     after_base: &str,
 ) -> Result<InstallPlan, String> {
     valid_instance(instance)?;
@@ -892,8 +1191,22 @@ pub(crate) fn install_plan_with(
         // On a machine it listens on the machine's own addresses: set up with its address, port and sign-in.
         return Err("On a single machine, set the Lore server up from the machine's page: it asks where it listens and who may sign in.".into());
     }
+    if host.machine.is_none() {
+        if let Some(r) = ids.iter().filter_map(|id| recipe(id)).find(|r| MACHINE_ONLY.contains(&r.id)) {
+            return Err(format!("{} installs on a single machine only (it uses the machine's own screen), not in an Incus or shared environment.", r.name));
+        }
+    }
+    for (a, b) in EXCLUSIVE {
+        if ids.iter().any(|id| id == a) && ids.iter().any(|id| id == b) {
+            let name = |id: &str| recipe(id).map_or(String::new(), |r| r.name.to_string());
+            return Err(format!("Pick either {} or {}: they use the same ports.", name(a), name(b)));
+        }
+    }
     for (id, v) in versions {
         valid_version(id, v)?;
+    }
+    if let Some(u) = unity {
+        check_unity(u)?;
     }
     let recipes = resolve(ids)?;
     let tailscale = recipes.iter().any(|r| r.id == "tailscale");
@@ -922,6 +1235,12 @@ pub(crate) fn install_plan_with(
             s.push_str(&format!("{var}={}\n", ssh::quote(v)));
         }
     }
+    if recipes.iter().any(|r| r.id == "unity") {
+        let u = unity.cloned().unwrap_or_default();
+        s.push_str(&format!("MANGO_UNITY_VERSION={}\n", ssh::quote(&u.version)));
+        s.push_str(&format!("MANGO_UNITY_CHANGESET={}\n", ssh::quote(&u.changeset)));
+        s.push_str(&format!("MANGO_UNITY_MODULES={}\n", ssh::quote(&u.modules.join(" "))));
+    }
     s.push_str(BASICS);
     s.push_str(HEADER);
     if recipes.iter().any(|r| r.id == "lore" || r.id == "lore-server") {
@@ -937,21 +1256,28 @@ pub(crate) fn install_plan_with(
     Ok(InstallPlan { script: s, tailscale, key_file, nesting })
 }
 
-/// The values `MASTER_INSTALL` reads, as positional arguments: T SCRIPT KEY TUN NEST.
+/// The values `MASTER_INSTALL` reads, as positional arguments: T SCRIPT (packed) KEY TUN NEST.
 pub(crate) fn master_install_args(target: &str, plan: &InstallPlan) -> Vec<String> {
     vec![
         target.to_string(),
-        plan.script.clone(),
+        ssh::packed(&plan.script),
         plan.key_file.clone().unwrap_or_default(),
         if plan.tailscale { "1".into() } else { String::new() },
         if plan.nesting { "1".into() } else { String::new() },
     ]
 }
 
+/// Runs the packed install script it is given (`$1`) in a host without a master (bash, as root).
+const UNPACK_AND_RUN: &str = r##"S=$(printf '%s' "$1" | base64 -d | gzip -dc) \
+  || { printf '\nMango: the install script did not arrive whole (this needs base64 and gzip). Run it again.\n' >&2; exit 1; }
+exec bash -c "$S"
+"##;
+
 /// The remote argv (for `ssh::argv`) installing `plan` into `instance`.
 pub(crate) fn install_remote(host: &EnvHost, instance: &str, plan: &InstallPlan) -> Result<Vec<String>, String> {
     if host.single().is_some() {
-        let inner = ["bash".to_string(), "-c".into(), plan.script.clone()];
+        // Packed, as on a master: everything at once does not fit a Windows command line as it is.
+        let inner = ["bash".to_string(), "-c".into(), UNPACK_AND_RUN.into(), "mango-install".into(), ssh::packed(&plan.script)];
         return ssh::in_instance(host, instance, ssh::Mode::Tty, &inner);
     }
     let script = format!("{MASTER_PRELUDE}T=$1 SCRIPT=$2 KEY=$3 TUN=$4 NEST=$5\n{MASTER_INSTALL}");
@@ -998,6 +1324,24 @@ fi
 if [ -f /etc/systemd/system/mango-vnc.service ] && [ -f /etc/systemd/system/mango-novnc.service ] && command -v Xvnc >/dev/null 2>&1; then
   row desktop "$(dpkg-query -W -f='${Version}' xfce4-session 2>/dev/null || echo installed)"
 fi
+if [ -f /etc/systemd/system/mango-x11vnc.service ] && command -v x11vnc >/dev/null 2>&1; then
+  v=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | first)
+  row gpu-desktop "${v:-installed}"
+fi
+if dpkg-query -W -f='${Status}' unityhub 2>/dev/null | grep -q ' installed$'; then
+  row unity "$(dpkg-query -W -f='${Version}' unityhub 2>/dev/null || echo installed)"
+  # Editors in the Hub's own folder, and in the one set with install-path --set.
+  eds=
+  for d in /home/agent/Unity/Hub/Editor "$(sed -n 's/^ *"\(.*\)" *$/\1/p' /home/agent/.config/UnityHub/secondaryInstallPath.json 2>/dev/null)"; do
+    [ -n "$d" ] && [ -d "$d" ] || continue
+    for e in "$d"/*/Editor/Unity; do
+      [ -x "$e" ] || continue
+      v=${e%/Editor/Unity}
+      case " $eds " in *" ${v##*/} "*) ;; *) eds="$eds ${v##*/}" ;; esac
+    done
+  done
+  row unity.editors "$eds"
+fi
 command -v docker >/dev/null 2>&1 && row docker "$(docker --version 2>/dev/null | first)"
 command -v tailscale >/dev/null 2>&1 && row tailscale "$(tailscale version 2>/dev/null | first)"
 exit 0
@@ -1017,6 +1361,11 @@ fn upstream_version(v: &str) -> String {
     v.rsplit_once('-').map_or(v, |(up, _)| up).to_string()
 }
 
+/// A Unity version's numbers, to sort by: `2022.3.9f1` before `2022.3.10f1`.
+fn unity_order(v: &str) -> Vec<u32> {
+    v.split(|c: char| !c.is_ascii_digit()).filter_map(|p| p.parse().ok()).collect()
+}
+
 /// Turn the probe's output into the full component list.
 pub(crate) fn parse_probe(out: &str) -> Vec<EnvComponent> {
     let found: Vec<(&str, &str)> =
@@ -1027,7 +1376,7 @@ pub(crate) fn parse_probe(out: &str) -> Vec<EnvComponent> {
             let raw = found.iter().find(|(k, _)| *k == r.id).map(|(_, v)| *v);
             let version = raw.and_then(|v| match r.id {
                 "base" | "java" => Some(v.to_string()).filter(|v| v != "installed"),
-                "desktop" => Some(upstream_version(v)).filter(|v| v != "installed"),
+                "desktop" | "unity" => Some(upstream_version(v)).filter(|v| v != "installed"),
                 // `lore 0.14.0+2389`: the release, without its build number.
                 "lore" | "lore-server" => version_token(v).map(|t| t.split('+').next().unwrap_or_default().to_string()),
                 _ => version_token(v),
@@ -1035,6 +1384,18 @@ pub(crate) fn parse_probe(out: &str) -> Vec<EnvComponent> {
             let state_key = format!("{}.state", r.id);
             let running = (r.id == "lore-server" && raw.is_some())
                 .then(|| found.iter().any(|(k, v)| *k == state_key && *v == "active"));
+            let mut editors: Vec<String> = match (r.id, raw) {
+                ("unity", Some(_)) => found
+                    .iter()
+                    .filter(|(k, _)| *k == "unity.editors")
+                    .flat_map(|(_, v)| v.split_whitespace())
+                    .filter(|v| valid_unity_version(v).is_ok())
+                    .map(String::from)
+                    .collect(),
+                _ => Vec::new(),
+            };
+            editors.sort_by_key(|v| std::cmp::Reverse(unity_order(v)));
+            editors.dedup();
             EnvComponent {
                 id: r.id.into(),
                 name: r.name.into(),
@@ -1044,6 +1405,7 @@ pub(crate) fn parse_probe(out: &str) -> Vec<EnvComponent> {
                 requires: r.requires.iter().map(|s| s.to_string()).collect(),
                 versioned: r.version_var.is_some(),
                 running,
+                editors,
             }
         })
         .collect()
@@ -1071,9 +1433,14 @@ pub async fn env_components(app: AppHandle, host_id: String, instance: String) -
         let inner = ["sh".to_string(), "-c".into(), PROBE.into()];
         let remote = ssh::in_instance(&host, &instance, ssh::Mode::Batch, &inner)?;
         let out = ssh::run(&host, &remote, Duration::from_secs(60)).map_err(|e| exec_error(&instance, e))?;
-        Ok(parse_probe(&out))
+        Ok(for_host(&host, parse_probe(&out)))
     })
     .await
+}
+
+/// The components `host` can have: a single machine's own screen is not an Incus instance's.
+pub(crate) fn for_host(host: &EnvHost, list: Vec<EnvComponent>) -> Vec<EnvComponent> {
+    list.into_iter().filter(|c| host.machine.is_some() || !MACHINE_ONLY.contains(&c.id.as_str())).collect()
 }
 
 #[tauri::command]
@@ -1084,6 +1451,7 @@ pub async fn env_install(
     instance: String,
     components: Vec<String>,
     versions: Option<Versions>,
+    unity: Option<UnityEditor>,
     cols: u16,
     rows: u16,
 ) -> Result<String, String> {
@@ -1091,7 +1459,7 @@ pub async fn env_install(
         return Err("Pick at least one component to install.".into());
     }
     let host = hosts::get(&app, &host_id)?;
-    let plan = install_plan(&host, &instance, &components, &versions.unwrap_or_default())?;
+    let plan = install_plan_with(&host, &instance, &components, &versions.unwrap_or_default(), unity.as_ref(), "")?;
     let argv = ssh::argv(&host, ssh::Mode::Tty, &install_remote(&host, &instance, &plan)?)?;
     crate::pty::start(app, &state, None, cols, rows, Some(argv), &[])
 }
@@ -1421,12 +1789,242 @@ mod tests {
     #[test]
     fn scripts_parse() {
         let check = crate::bin::assert_parses;
-        let all: Vec<String> = RECIPES.iter().map(|r| r.id.to_string()).collect();
+        let all = incus_all();
         let ts = EnvTailscale { tags: vec!["tag:mango".into()], auth_key_file: None };
         let p = install_plan(&host(Some(ts)), "dev", &all, &Versions::new()).unwrap();
         check("bash", &p.script);
+        // A machine's: the GPU desktop instead of the desktop, and Unity with an Editor.
+        let p = install_plan_with(&machine(), "box", &machine_all(), &Versions::new(), Some(&editor()), "").unwrap();
+        check("bash", &p.script);
         check("sh", PROBE);
         check("sh", &format!("{MASTER_PRELUDE}{MASTER_INSTALL}"));
+        check("bash", UNPACK_AND_RUN);
+        // The helpers the GPU desktop writes, as they land on the machine.
+        for (name, start, shell) in [
+            ("mango-display", "put /usr/local/bin/mango-display 0755 <<'EOF' && changed=1", "sh"),
+            ("gpu-desktop-vnc", "put /usr/local/lib/mango/gpu-desktop-vnc 0755 <<'EOF' && changed=1", "bash"),
+        ] {
+            check(shell, &heredoc(&p.script, start).unwrap_or_else(|| panic!("{name}")));
+        }
+    }
+
+    /// A packed install script comes back whole and runs, on a master and without one. Skipped where
+    /// there is no such shell; the script goes through stdin (MSYS shells re-parse a command line).
+    #[test]
+    fn packed_scripts_unpack_and_run() {
+        use std::io::Write;
+        let script = "x=\"it's\"\necho \"$x $((6 * 7))\"\n";
+        let packed = ssh::packed(script);
+        let master_unpack: String = MASTER_INSTALL.lines().take(2).map(|l| format!("{l}\n")).collect();
+        for (shell, body) in [
+            ("bash", format!("set -- '{packed}'\n{UNPACK_AND_RUN}")),
+            ("sh", format!("{MASTER_PRELUDE}SCRIPT='{packed}'\n{master_unpack}printf '%s' \"$SCRIPT\" | bash\n")),
+        ] {
+            let Some(sh) = crate::bin::test_shell(shell) else { continue };
+            let mut child = std::process::Command::new(sh)
+                .arg("-s")
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            child.stdin.take().unwrap().write_all(body.as_bytes()).unwrap();
+            let out = child.wait_with_output().unwrap();
+            assert_eq!(String::from_utf8_lossy(&out.stdout).replace('\r', ""), "it's 42\n", "{shell}");
+        }
+    }
+
+    /// The GPU desktop's edit of GDM's custom.conf, run on Ubuntu's own file: Xorg and the agent user's
+    /// automatic login in [daemon], someone else's automatic login replaced, comments and other
+    /// sections kept, and the same file again on a second run. Skipped without bash.
+    #[test]
+    fn gdm_settings_edit() {
+        use std::io::Write;
+        let Some(bash) = crate::bin::test_shell("bash") else { return };
+        let start = GPU_DESKTOP.find("awk -v want=").unwrap();
+        let end = start + GPU_DESKTOP[start..].find("' \"$gdm_conf\" | put").unwrap() + 1;
+        let awk = &GPU_DESKTOP[start..end];
+        let edit = |conf: &str| {
+            let mut child = std::process::Command::new(&bash)
+                .arg("-s")
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            let body = format!("{awk} <<'CONF'\n{conf}CONF\n");
+            child.stdin.take().unwrap().write_all(body.as_bytes()).unwrap();
+            String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap().replace('\r', "")
+        };
+        let ubuntu = "# GDM configuration storage\n\n[daemon]\nAutomaticLoginEnable=true\nAutomaticLogin=someone\n\n\
+                      # Uncomment the line below to force the login screen to use Xorg\n#WaylandEnable=false\n\n\
+                      # Enabling automatic login\n#  AutomaticLoginEnable = true\n#  AutomaticLogin = user1\n\n[security]\n\n[xdmcp]\n";
+        let once = edit(ubuntu);
+        assert!(once.starts_with("# GDM configuration storage\n\n[daemon]\nWaylandEnable=false\nAutomaticLoginEnable=true\nAutomaticLogin=agent\n\n"), "{once}");
+        assert!(!once.contains("someone") && once.contains("#WaylandEnable=false\n") && once.contains("#  AutomaticLogin = user1\n"));
+        assert!(once.ends_with("[security]\n\n[xdmcp]\n"), "{once}");
+        assert_eq!(edit(&once), once, "a second run changes nothing");
+        // No [daemon] section at all: one is added.
+        assert_eq!(edit("[security]\n"), "[security]\n[daemon]\nWaylandEnable=false\nAutomaticLoginEnable=true\nAutomaticLogin=agent\n");
+    }
+
+    /// The body of the heredoc that starts on the line `start` (up to its `EOF`).
+    fn heredoc(script: &str, start: &str) -> Option<String> {
+        let at = script.find(&format!("{start}\n"))? + start.len() + 1;
+        let end = script[at..].find("\nEOF\n")?;
+        Some(script[at..at + end + 1].to_string())
+    }
+
+    /// Every component an Incus environment can have at once (the GPU desktop is a machine's).
+    fn incus_all() -> Vec<String> {
+        RECIPES.iter().map(|r| r.id.to_string()).filter(|id| !MACHINE_ONLY.contains(&id.as_str())).collect()
+    }
+
+    /// Every component a machine can have at once: its Lore server is set up apart, and the GPU
+    /// desktop takes the desktop's place.
+    fn machine_all() -> Vec<String> {
+        RECIPES.iter().map(|r| r.id.to_string()).filter(|id| id != "lore-server" && id != "desktop").collect()
+    }
+
+    fn machine() -> EnvHost {
+        EnvHost {
+            id: "m".into(),
+            name: "Box".into(),
+            ssh: "me@box".into(),
+            incus_remote: None,
+            machine: Some(crate::envs::EnvMachine {
+                instance: "box".into(),
+                key_file: "/k/m".into(),
+                public_key: "ssh-ed25519 AAAA mango-machine:m".into(),
+                password: false,
+                lore: None,
+            }),
+            ..host(None)
+        }
+    }
+
+    /// An environment joined from a share link: no master, no screen of its own.
+    fn joined() -> EnvHost {
+        let mut h = host(None);
+        h.direct = Some(crate::envs::EnvDirect {
+            instance: "dev".into(),
+            host_key: String::new(),
+            shared_from: "forge/dev".into(),
+            share_id: "s".into(),
+            expires_at: None,
+        });
+        h
+    }
+
+    fn editor() -> UnityEditor {
+        UnityEditor { version: "6000.0.23f1".into(), changeset: "1c4764c07fb4".into(), modules: vec!["linux-il2cpp".into(), "android".into()] }
+    }
+
+    #[test]
+    fn gpu_desktop_is_a_machines_and_replaces_the_desktop() {
+        assert_eq!(order(&["gpu-desktop"]), ["base", "gpu-desktop"]);
+        // Not in an Incus environment, nor in a joined one: neither has a screen of its own.
+        let e = install_plan(&host(None), "dev", &ids(&["gpu-desktop"]), &Versions::new()).unwrap_err();
+        assert!(e.contains("single machine"), "{e}");
+        assert!(install_plan(&joined(), "dev", &ids(&["gpu-desktop"]), &Versions::new()).is_err());
+        // Never both desktops at once: they serve on the same ports.
+        let e = install_plan(&machine(), "box", &ids(&["desktop", "claude", "gpu-desktop"]), &Versions::new()).unwrap_err();
+        assert!(e.contains("Desktop") && e.contains("GPU desktop"), "{e}");
+        assert!(install_plan(&machine(), "box", &ids(&["desktop"]), &Versions::new()).is_ok());
+
+        let p = install_plan(&machine(), "box", &ids(&["gpu-desktop"]), &Versions::new()).unwrap();
+        let s = &p.script;
+        // It checks the driver before it changes anything, and never installs one.
+        let driver = s.find("nvidia-smi --query-gpu=name,driver_version").unwrap();
+        assert!(driver < s.find("apt_install x11vnc").unwrap());
+        assert!(driver < s.find("gdm_conf=/etc/gdm3/custom.conf").unwrap());
+        assert!(s.contains("sudo apt install nvidia-driver-580") && !s.contains("apt_install nvidia") && !s.contains("apt_get install nvidia"));
+        assert!(s.contains("\"ubuntu 22.04\"|\"ubuntu 24.04\")"));
+        // GDM: Xorg, the agent user logged in by itself; the owner's file is kept once.
+        assert!(s.contains("WaylandEnable=false\\nAutomaticLoginEnable=true\\nAutomaticLogin=agent"));
+        assert!(s.contains("cp -p \"$gdm_conf\" \"$gdm_conf.mango-orig\""));
+        // The same contract as the desktop: VNC on 127.0.0.1:5901 only, noVNC on 127.0.0.1:6080.
+        assert!(s.contains("-localhost -noipv6 -rfbport 5901 -nopw"));
+        assert!(s.contains("ExecStart=/usr/bin/websockify --web /usr/share/novnc 127.0.0.1:6080 127.0.0.1:5901"));
+        assert!(s.contains("User=agent\nWorkingDirectory=/home/agent\nEnvironment=HOME=/home/agent USER=agent LOGNAME=agent\nExecStart=/usr/local/lib/mango/gpu-desktop-vnc"));
+        // A screen drawn in software is refused.
+        assert!(s.contains("*llvmpipe*") && s.contains("glxinfo -B"));
+        assert!(s.contains("dummy plug"));
+        // It switches the desktop off, and the desktop switches it off.
+        assert!(s.contains("systemctl disable --now mango-vnc.service"));
+        let p = install_plan(&host(None), "dev", &ids(&["desktop"]), &Versions::new()).unwrap();
+        assert!(p.script.contains("systemctl disable --now mango-x11vnc.service"));
+        // The base system's script comes first.
+        let p = install_plan(&machine(), "box", &ids(&["gpu-desktop"]), &Versions::new()).unwrap();
+        assert!(p.script.find("useradd").unwrap() < p.script.find("Checking the NVIDIA driver").unwrap());
+    }
+
+    #[test]
+    fn unity_installs_the_hub_and_the_editor_picked() {
+        assert_eq!(order(&["unity"]), ["base", "unity"]);
+        assert_eq!(order(&["unity", "claude", "codex"]), ["base", "claude", "codex", "unity"]);
+        // A single machine's only: never in an Incus environment or a joined one.
+        let e = install_plan(&host(None), "dev", &ids(&["unity"]), &Versions::new()).unwrap_err();
+        assert!(e.starts_with("Unity installs on a single machine only"), "{e}");
+        assert!(install_plan_with(&host(None), "dev", &ids(&["unity"]), &Versions::new(), Some(&editor()), "").is_err());
+        assert!(install_plan(&joined(), "dev", &ids(&["claude", "unity"]), &Versions::new()).is_err());
+        assert!(install_plan(&joined(), "dev", &ids(&["claude"]), &Versions::new()).is_ok());
+        // The Hub alone: from Unity's signed repository, and the variables empty.
+        let p = install_plan(&machine(), "box", &ids(&["unity"]), &Versions::new()).unwrap();
+        let s = &p.script;
+        assert!(s.contains("https://hub.unity3d.com/linux/keys/public"));
+        assert!(s.contains("signed-by=/etc/apt/keyrings/unityhub.gpg] https://hub.unity3d.com/linux/repos/deb stable main"));
+        assert!(s.contains("apt_get install unityhub unity-cli"));
+        // Hub 4 has no --headless commands: Unity's own command line installs Editors.
+        assert!(!s.contains("--headless"));
+        assert!(s.contains("MANGO_UNITY_VERSION=''\nMANGO_UNITY_CHANGESET=''\nMANGO_UNITY_MODULES=''\n"));
+        assert!(s.find("MANGO_UNITY_VERSION=").unwrap() < s.find("say() {").unwrap());
+        // Credentials never: no sign-in flags anywhere.
+        for flag in ["-username", "-password", "--password", "-serial"] {
+            assert!(!s.contains(flag), "{flag}");
+        }
+        // With an Editor: the checked values, quoted, before the scripts.
+        let p = install_plan_with(&machine(), "box", &ids(&["unity"]), &Versions::new(), Some(&editor()), "").unwrap();
+        assert!(p.script.contains("MANGO_UNITY_VERSION=6000.0.23f1\nMANGO_UNITY_CHANGESET=1c4764c07fb4\nMANGO_UNITY_MODULES='linux-il2cpp android'\n"));
+        assert!(p.script.contains("unity_run \"unity install $uv -c $(printf %q \"$MANGO_UNITY_CHANGESET\")$mods --cm\""));
+        assert!(p.script.contains("unity_run \"unity install-modules --editor-version $uv$mods --cm\""));
+        // License questions are the user's to answer: never accepted for them.
+        assert!(!p.script.contains("--accept-eula") && !p.script.contains("terms accept"));
+        // An Editor for a plan without Unity is checked, then left out.
+        let p = install_plan_with(&host(None), "dev", &ids(&["claude"]), &Versions::new(), Some(&editor()), "").unwrap();
+        assert!(!p.script.contains("MANGO_UNITY") && !p.script.contains("unityhub"));
+        // Bad values are refused, never interpolated.
+        let bad = |f: &dyn Fn(&mut UnityEditor)| {
+            let mut u = editor();
+            f(&mut u);
+            install_plan_with(&machine(), "box", &ids(&["unity"]), &Versions::new(), Some(&u), "").is_err()
+        };
+        assert!(bad(&|u| u.version = "6000.0.23f1; reboot".into()));
+        assert!(bad(&|u| u.version = String::new()));
+        assert!(bad(&|u| u.changeset = "$(id)".into()));
+        assert!(bad(&|u| u.changeset = "1C4764C07FB4".into()));
+        assert!(bad(&|u| u.modules = vec!["android --cm".into()]));
+        assert!(bad(&|u| u.modules = vec!["vision-os".into()]));
+        assert!(bad(&|u| u.modules = vec!["android".into(); UNITY_MODULES.len() + 1]));
+    }
+
+    #[test]
+    fn unity_and_gpu_probe() {
+        let c = parse_probe("unity\t3.13.1\nunity.editors\t 2022.3.9f1 6000.0.23f1 2022.3.10f1 bogus;id\ngpu-desktop\t580.95.05\n");
+        let get = |id: &str| c.iter().find(|x| x.id == id).unwrap().clone();
+        assert_eq!(get("unity").version.as_deref(), Some("3.13.1"));
+        assert_eq!(get("unity").editors, ["6000.0.23f1", "2022.3.10f1", "2022.3.9f1"]);
+        assert_eq!(get("gpu-desktop").version.as_deref(), Some("580.95.05"));
+        assert!(get("desktop").editors.is_empty() && !get("desktop").installed);
+        let c = parse_probe("gpu-desktop\tinstalled\nunity.editors\t6000.0.23f1\n");
+        assert!(c.iter().find(|x| x.id == "gpu-desktop").unwrap().version.is_none());
+        // Editors without the Hub are not Unity installed.
+        let u = c.iter().find(|x| x.id == "unity").unwrap();
+        assert!(!u.installed && u.editors.is_empty());
+        // An Incus or joined environment never lists the GPU desktop or Unity; a machine lists both.
+        for id in ["gpu-desktop", "unity"] {
+            assert!(!for_host(&host(None), parse_probe("")).iter().any(|x| x.id == id), "{id}");
+            assert!(!for_host(&joined(), parse_probe("")).iter().any(|x| x.id == id), "{id}");
+            assert!(for_host(&machine(), parse_probe("")).iter().any(|x| x.id == id), "{id}");
+        }
     }
 
     /// The Lore scripts for real, outside an instance (network, Linux, ports 41437 and 41439 free):
@@ -1658,7 +2256,10 @@ Available Java Versions for Linux 64bit
         assert_eq!(remote[7], "1");
         let l = ssh::line(&remote);
         assert!(l.starts_with("sh -c 'set -eu\n"), "{l}");
-        assert!(l.contains(" mango-install os1:dev 'set -Eeuo pipefail\n"), "{l}");
+        // The instance script travels packed, and is unpacked before anything else on the master.
+        assert_eq!(ssh::unpacked(&remote[5]), p.script);
+        assert!(l.contains(&format!(" mango-install os1:dev {} ", remote[5])), "{l}");
+        assert!(remote[2].find("base64 -d | gzip -dc").unwrap() < remote[2].find("incus exec \"$T\" -t -- bash -c \"$SCRIPT\"").unwrap());
         assert_eq!(remote[8], "");
         assert!(l.ends_with(" '~/keys/ts' 1 ''"), "{}", &l[l.len() - 60..]);
         // Single quotes inside the scripts are closed and escaped.
@@ -1685,8 +2286,10 @@ Available Java Versions for Linux 64bit
         assert!(p.key_file.is_none(), "no master to hold a key file");
         let remote = install_remote(&h, "dev", &p).unwrap();
         assert_eq!(&remote[..5], ["sudo", "-n", "--", "bash", "-c"]);
-        assert_eq!(remote[5], p.script);
-        assert_eq!(remote.len(), 6);
+        assert_eq!(remote[5], UNPACK_AND_RUN);
+        assert_eq!(remote[6], "mango-install");
+        assert_eq!(ssh::unpacked(&remote[7]), p.script);
+        assert_eq!(remote.len(), 8);
         assert!(install_remote(&h, "other", &p).is_err());
     }
 
@@ -1694,13 +2297,17 @@ Available Java Versions for Linux 64bit
     fn everything_fits_a_windows_command_line() {
         let ts = EnvTailscale { tags: vec!["tag:mango".into()], auth_key_file: Some("~/k".into()) };
         let h = host(Some(ts));
-        let all: Vec<String> = RECIPES.iter().map(|r| r.id.to_string()).collect();
-        let p = install_plan(&h, "dev", &all, &Versions::new()).unwrap();
+        let p = install_plan(&h, "dev", &incus_all(), &Versions::new()).unwrap();
         let l = ssh::line(&install_remote(&h, "dev", &p).unwrap());
         assert!(l.is_ascii(), "keep scripts ASCII: they cross Windows argv conversion");
         // CreateProcess allows 32767 characters; Windows quoting escapes '"' and '\'.
         let windows = l.len() + l.matches(['"', '\\']).count() + 300;
         assert!(windows < 30_000, "{windows}");
+        // A machine's install from its page goes through sudo on the command line as well.
+        let m = machine();
+        let p = install_plan_with(&m, "box", &machine_all(), &Versions::new(), Some(&editor()), "").unwrap();
+        let n = ssh::windows_length(&install_remote(&m, "box", &p).unwrap());
+        assert!(n < 30_000, "{n}");
     }
 
     #[test]

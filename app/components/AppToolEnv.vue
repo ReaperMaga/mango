@@ -71,6 +71,8 @@ const loadingComponents = computed(() => !!(key.value && envs.loadingComponents[
 const componentError = computed(() => (key.value ? envs.componentErrors[key.value] ?? null : null))
 const installed = (id: string) => components.value?.find(c => c.id === id)?.installed ?? null
 const installedOnes = computed(() => (components.value ?? []).filter(c => c.installed))
+/** A desktop to open: Mango's own, or a machine's own screen (the GPU desktop). Unknown until checked. */
+const hasDesktop = computed(() => installed('desktop') !== false || installed('gpu-desktop') === true)
 
 /* ---------- sharing (the owner's view) ---------- */
 
@@ -287,7 +289,7 @@ function openInEnv() {
         <div class="te__actions">
           <UiButton size="sm" :disabled="!running" @click="ws.newTerminal(path)"><SquareTerminal />{{ t('envs.tool.openShell') }}</UiButton>
           <UiButton
-            v-if="installed('desktop') !== false"
+            v-if="hasDesktop"
             size="sm"
             :disabled="!running"
             @click="settings('open-desktop')"

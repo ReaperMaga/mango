@@ -8,7 +8,7 @@ Everything starts in **Settings > Environments** (also **Environments** in the c
 
 ## A single machine
 
-The machine itself is the environment, set up like a container: the `agent` user with passwordless `sudo` and a work folder, then the components you pick (the same ones as a [new environment](#create-an-environment)). Debian and Ubuntu only.
+The machine itself is the environment, set up like a container: the `agent` user with passwordless `sudo` and a work folder, then the components you pick (the same ones as a [new environment](#create-an-environment), plus the GPU desktop and Unity, which only a single machine offers). Debian and Ubuntu only.
 
 - **Setting it up** signs in to your own account there, in a terminal in the dialog, where `ssh` asks for the machine's password (if you chose a password) and `sudo` for yours. It installs the base system and adds a key Mango made for this machine to the `agent` user, then installs the rest.
 - **Everyday work** (agents, git, files, terminals, installing more) signs in as `agent` with that key, so nothing asks for a password again. Your `~/.ssh/config` still applies (aliases, jump hosts, known hosts).
@@ -16,6 +16,40 @@ The machine itself is the environment, set up like a container: the `agent` user
 - If Mango can't sign in as `agent` (the setup didn't finish, or the key went missing), its row and page say so and offer **Set up…** again. Running the setup again is safe.
 - Its page has no start, stop or sharing. Its ⋯ menu edits how Mango reaches your account (name, destination, port, key file or password), sets it up again, and removes it from Mango, which takes Mango's key off the machine when it answers and leaves the `agent` user, what is installed and the projects there.
 - A **Lore server** on a machine listens on the machine's own address and port, so it is set up with its own options: see [Lore](./lore#your-own-lore-server-on-a-linux-machine).
+- A machine with a graphics card can share **its own screen** and run **Unity**: see [Unity on a GPU machine](#unity-on-a-gpu-machine).
+
+### Unity on a GPU machine
+
+A single machine with Ubuntu Desktop 22.04 or 24.04 and an NVIDIA card can run the Unity Editor on its real, GPU-drawn screen, which you open from Mango like the desktop. Unity on Linux supports only those two Ubuntu releases, on X11 (Ubuntu 26.04 has no X11 session for GNOME).
+
+**Before you start** (on the machine, once):
+
+1. Install the NVIDIA driver and reboot: `sudo ubuntu-drivers install`, or for a GTX 10-series card (Pascal) `sudo apt install nvidia-driver-580`, the last driver branch that supports it. With Secure Boot on, enroll the driver's key when the reboot asks. Mango checks the driver but never installs one.
+2. Without a monitor, plug an HDMI or DisplayPort dummy plug into the card: the driver shows no screen without one.
+
+**The GPU desktop** component then:
+
+- checks the driver (`nvidia-smi`) and stops with what to do when there is none,
+- sets GDM to X11 and to log the `agent` user in by itself, so Unity runs as the user the agents run as (they share files and `localhost` ports). Your `custom.conf` is kept once as `/etc/gdm3/custom.conf.mango-orig`. If someone else is signed in on the screen, it asks you to sign them out first, since restarting GDM would end their session,
+- turns off the screen lock (the `agent` user has no password to unlock it with), blanking and automatic suspend for that session,
+- checks that the screen is drawn by the GPU (`glxinfo`), not in software,
+- shares the session with `x11vnc` on `127.0.0.1` only, behind the same noVNC page as the desktop, so **Open desktop** works the same way.
+
+It is offered on single machines only, and takes the place of the **Desktop** (they use the same ports; installing one switches the other off). Scripts on the machine find its display with `eval "$(mango-display)"`.
+
+**Unity** installs Unity Hub and Unity's command line (`unity`) from Unity's own apt repository, for the `agent` user. Like the GPU desktop it is offered on single machines only, not in Incus or shared environments. Its **Install…** button asks how:
+
+- **Hub and an Editor:** Mango offers the version your projects in this environment were saved with (their `ProjectSettings/ProjectVersion.txt`), or you type one with its changeset, or paste a `unityhub://` link from Unity's download archive. Tick the modules (Linux IL2CPP, Linux Dedicated Server, Windows, macOS, Android with its SDK, NDK and JDK, iOS, Web, Documentation). Unity's command line installs it in a terminal on the page, where you answer its license questions. **Add Editor…** adds another Editor or more modules later.
+- **Hub only:** install Editors yourself in a terminal in the environment:
+
+  ```sh
+  unity editors -i                                                     # what is installed
+  unity install 6000.0.23f1 -c 1c4764c07fb4 -m linux-il2cpp --cm       # an Editor, with modules
+  unity install-modules --editor-version 6000.0.23f1 -m android --cm   # more modules
+  unity install-path --set ~/Unity/Hub/Editor                          # where Editors go
+  ```
+
+The Editors installed show on the Unity row. Sign in to Unity and pick a license in Unity Hub over the desktop (or run `unity auth login` in a terminal): Mango never asks for your Unity password.
 
 ## An Incus server
 
@@ -44,6 +78,8 @@ Optional, per server. New environments join your tailnet with the tags you set (
 | Java | SDKMAN for the `agent` user, with the current Temurin LTS or any vendor and version SDKMAN offers |
 | Chromium for agents | A headless Chromium with Playwright's MCP server, registered with Claude Code and Codex, so agents can open pages, read them and take screenshots |
 | Desktop | An XFCE desktop you can view in Mango |
+| GPU desktop | Single machines only: the machine's own screen, drawn by its NVIDIA GPU, to view in Mango instead of the desktop. See [Unity on a GPU machine](#unity-on-a-gpu-machine) |
+| Unity | Single machines only: Unity Hub and Unity's command line, and the Editor and modules you pick. See [Unity on a GPU machine](#unity-on-a-gpu-machine) |
 | Docker | Engine with Compose and Buildx, usable by the `agent` user. A container gets Incus nesting turned on, which restarts an existing one once |
 | Tailscale | Joins your tailnet |
 | Lore, Lore server | Epic Games' [Lore](./lore) CLI, and a Lore server running as a service |
