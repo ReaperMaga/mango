@@ -815,6 +815,14 @@ fn desktop_status(out: &str, instance: &str) -> Result<(), String> {
         "active" => Ok(()),
         "no-socat" => Err(format!("socat is missing in {instance}. Install (or update) the base component first.")),
         "activating" | "reloading" => Err(format!("The desktop in {instance} is still starting. Try again in a moment.")),
+        // The GPU desktop's x11vnc waits (restarting) for the agent user's session on the screen.
+        "gpu-activating" | "gpu-reloading" => Err(format!(
+            "The GPU desktop in {instance} has no screen session to share yet: GDM logs the agent user in when the machine starts. A machine without a monitor needs an HDMI or DisplayPort dummy plug. Try again in a moment, or install the GPU desktop again to see what is wrong."
+        )),
+        other if other.starts_with("gpu-") => Err(format!(
+            "The GPU desktop's VNC server is not running in {instance} (its service is {}). Install the GPU desktop again to see what is wrong.",
+            &other[4..]
+        )),
         other => Err(format!(
             "Install the Desktop component first: the desktop is not running in {instance}{}. If it is installed, restart the environment.",
             if other.is_empty() { String::new() } else { format!(" (its service is {other})") }
@@ -823,7 +831,11 @@ fn desktop_status(out: &str, instance: &str) -> Result<(), String> {
 }
 
 fn desktop_check_line(host: &EnvHost, instance: &str) -> Result<Vec<String>, String> {
-    let script = "command -v socat >/dev/null 2>&1 || { echo no-socat; exit 0; }; systemctl is-active mango-novnc.service 2>/dev/null; exit 0";
+    // The GPU desktop (a machine's own screen) puts x11vnc behind the same noVNC service.
+    let script = "command -v socat >/dev/null 2>&1 || { echo no-socat; exit 0; }; \
+                  if [ -f /etc/systemd/system/mango-x11vnc.service ]; then \
+                  s=$(systemctl is-active mango-x11vnc.service 2>/dev/null); [ \"$s\" = active ] || { echo \"gpu-${s:-inactive}\"; exit 0; }; fi; \
+                  systemctl is-active mango-novnc.service 2>/dev/null; exit 0";
     ssh::in_instance(host, instance, Mode::Batch, &["sh".into(), "-c".into(), script.into()])
 }
 
@@ -1266,6 +1278,8 @@ mod tests {
         assert!(desktop_status("inactive\n", "dev").unwrap_err().starts_with("Install the Desktop component first"));
         assert!(desktop_status("", "dev").unwrap_err().starts_with("Install the Desktop component first"));
         assert!(desktop_status("activating", "dev").unwrap_err().contains("still starting"));
+        assert!(desktop_status("gpu-activating\n", "box").unwrap_err().contains("dummy plug"));
+        assert!(desktop_status("gpu-failed\n", "box").unwrap_err().contains("its service is failed"));
         let l = ssh::line(&desktop_check_line(&host(), "dev").unwrap());
         assert!(l.starts_with("incus exec dev -T -- sh -c ") && l.contains("mango-novnc.service"), "{l}");
     }

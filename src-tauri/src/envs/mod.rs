@@ -9,9 +9,9 @@
 //! - `ssh`:     building and running `ssh … incus …` command lines, quoting
 //! - `hosts`:   the saved masters (`environments.json`), validation, probing
 //! - `incus`:   listing, creating, starting/stopping/deleting instances
-//! - `recipes`: one-click components (agents, gh, Node.js, Java, desktop, Tailscale)
-//!              and their install/update scripts, run in a PTY the user watches;
-//!              the versions Node.js and Java offer
+//! - `recipes`: one-click components (agents, gh, Node.js, Java, desktop, GPU desktop,
+//!              Unity, Tailscale) and their install/update scripts, run in a PTY the user
+//!              watches; the versions Node.js and Java offer, the Unity Editor picked
 //! - `lore`:    a Lore server's state in an instance, and publishing it outside the
 //!              server (Incus proxy devices on the master)
 //! - `remote`:  a shell or sign-in terminal inside an instance, and the
@@ -308,6 +308,39 @@ pub fn valid_java_version(s: &str) -> Result<(), String> {
     ok.then_some(()).ok_or_else(|| format!("\"{s}\" is not an SDKMAN Java identifier. They look like 21.0.5-tem."))
 }
 
+/// A Unity Editor version as Unity Hub installs it: `6000.0.23f1`, `2022.3.50f1` (a year or major,
+/// minor, patch, then an alpha, beta, final or patch release number).
+pub fn valid_unity_version(s: &str) -> Result<(), String> {
+    let digits = |p: &str, max: usize| (1..=max).contains(&p.len()) && all_chars(p, |c| c.is_ascii_digit());
+    let ok = (|| {
+        let mut parts = s.splitn(3, '.');
+        let (major, minor, rest) = (parts.next()?, parts.next()?, parts.next()?);
+        let at = rest.find(['a', 'b', 'f', 'p'])?;
+        let (patch, release) = (&rest[..at], &rest[at + 1..]);
+        Some(major.len() == 4 && digits(major, 4) && digits(minor, 3) && digits(patch, 3) && digits(release, 3))
+    })()
+    .unwrap_or(false);
+    ok.then_some(()).ok_or_else(|| format!("\"{s}\" is not a Unity Editor version. They look like 6000.0.23f1."))
+}
+
+/// A Unity Editor build's changeset: the 12 hex digits after its version (`1c4764c07fb4`).
+pub fn valid_unity_changeset(s: &str) -> Result<(), String> {
+    let ok = s.len() == 12 && all_chars(s, |c| c.is_ascii_digit() || ('a'..='f').contains(&c));
+    ok.then_some(()).ok_or_else(|| format!("\"{s}\" is not a Unity changeset. It is the 12 characters in brackets after the version, such as 1c4764c07fb4."))
+}
+
+/// The Unity Hub modules Mango offers for an Editor (Hub's own ids). Android comes with its SDK, NDK
+/// and JDK (the Hub's child modules).
+pub const UNITY_MODULES: &[&str] = &["linux-il2cpp", "linux-server", "windows-mono", "mac-mono", "android", "ios", "webgl", "documentation"];
+
+/// A Unity Hub module from [`UNITY_MODULES`].
+pub fn valid_unity_module(s: &str) -> Result<(), String> {
+    UNITY_MODULES
+        .contains(&s)
+        .then_some(())
+        .ok_or_else(|| format!("Mango doesn't offer a Unity module called \"{s}\"."))
+}
+
 /// The GitLab server a `glab` sign-in is for: gitlab.com when none is given, else a host name
 /// (optionally with a port), normalised the way Settings > Version control > GitLab stores it.
 pub fn valid_gitlab_host(s: Option<&str>) -> Result<String, String> {
@@ -427,6 +460,29 @@ mod tests {
         }
         for bad in ["", "tem", "21", "21-", "21.0.5-tem;id", "21.0.5-tem/../x", "21 -tem", "-21-tem", &format!("1-{}", "a".repeat(64))] {
             assert!(valid_java_version(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn unity_values() {
+        for ok in ["6000.0.23f1", "2022.3.50f1", "6000.3.0b4", "2021.3.45p2", "6000.1.0a10", "2019.4.40f1"] {
+            assert!(valid_unity_version(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "", "6000", "6000.0", "6000.0.23", "6000.0.23x1", "6000.0.23f", "v6000.0.23f1", "600.0.23f1", "6000.0.23f1;id",
+            "6000.0.23f1 ", "6000.0.23f1\n", "6000..23f1", "6000.0.23f1.1", "6000.0.23ff1", "6000.0.f1", "-6000.0.23f1", "6000.0.23f1234",
+        ] {
+            assert!(valid_unity_version(bad).is_err(), "{bad:?}");
+        }
+        assert!(valid_unity_changeset("1c4764c07fb4").is_ok());
+        for bad in ["", "1c4764c07fb", "1c4764c07fb4a", "1C4764C07FB4", "1c4764c07fbg", "1c4764c07f;b", "(1c4764c07fb)"] {
+            assert!(valid_unity_changeset(bad).is_err(), "{bad:?}");
+        }
+        for m in UNITY_MODULES {
+            assert!(valid_unity_module(m).is_ok(), "{m}");
+        }
+        for bad in ["", "android;id", "--cm", "Android", "android-sdk-ndk-tools ", "linux"] {
+            assert!(valid_unity_module(bad).is_err(), "{bad:?}");
         }
     }
 

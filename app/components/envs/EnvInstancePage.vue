@@ -4,7 +4,7 @@ import {
   SquareTerminal, Trash2, X,
 } from 'lucide-vue-next'
 import { directProblem, directState, envComponentName, instanceKey, machineProblem, machineState, shareDay, useEnvironments } from '~/stores/environments'
-import type { EnvComponent, EnvComponentId, EnvInstanceAction, EnvLoginTool, EnvVersions } from '~/types/ipc'
+import type { EnvComponent, EnvComponentId, EnvInstanceAction, EnvLoginTool, EnvUnityEditor, EnvVersions } from '~/types/ipc'
 import type { MenuItem } from '~/types/ui'
 import { formatLocale } from '~/i18n'
 import { useNow } from '~/utils/time'
@@ -20,6 +20,7 @@ import EnvShareDialog from './EnvShareDialog.vue'
 import EnvRenameDialog from './EnvRenameDialog.vue'
 import EnvResizeDialog from './EnvResizeDialog.vue'
 import EnvVersionPicker from './EnvVersionPicker.vue'
+import EnvUnityDialog from './EnvUnityDialog.vue'
 import EnvGitlabServer from './EnvGitlabServer.vue'
 import { GITLAB_COM } from '~/utils/gitHosts'
 import SettingsSection from '~/components/settings/SettingsSection.vue'
@@ -273,7 +274,8 @@ function closeJob() {
 
 const busyTitle = computed(() => (jobRunning.value ? t('envs.job.busy') : undefined))
 
-function install(list: EnvComponent[], versions?: EnvVersions) {
+/** `unity`: the Unity Editor to install along with Unity Hub (`EnvUnityDialog`). */
+function install(list: EnvComponent[], versions?: EnvVersions, unity?: EnvUnityEditor | null) {
   // A machine's Lore server is set up with where it listens: its own dialog, or its section's update.
   if (machine.value && list.some(c => c.id === 'lore-server')) {
     if (list.length === 1) {
@@ -284,12 +286,14 @@ function install(list: EnvComponent[], versions?: EnvVersions) {
   }
   if (!list.length) return
   const one = list.length === 1 ? list[0]! : null
-  const picked = one ? versions?.[one.id] : undefined
+  const picked = one ? versions?.[one.id] ?? (one.id === 'unity' ? unity?.version : undefined) : undefined
   const name = one ? envComponentName(one.id) : ''
   const names = one ? (picked ? `${name} ${picked}` : name) : list.length === installedOnes.value.length && list.every(c => c.installed) ? t('envs.job.everything') : t('envs.job.componentCount', list.length)
   // A picked version other than the installed one replaces it (Node.js) or becomes the default (Java).
-  const switching = !!(one?.installed && picked && picked !== one.version)
-  const updating = !switching && list.every(c => c.installed)
+  const switching = !!(one?.installed && one.versioned && picked && picked !== one.version)
+  // A Unity Editor the environment does not have yet is an install, even with the Hub there.
+  const adding = !!unity && !(one?.editors ?? []).includes(unity.version)
+  const updating = !switching && !adding && list.every(c => c.installed)
   const kind = switching ? 'switch' : updating ? 'update' : 'install'
   const params = { what: names, name, version: picked, place: props.name }
   run({
@@ -297,7 +301,7 @@ function install(list: EnvComponent[], versions?: EnvVersions) {
     doneTitle: t(`envs.job.${kind}.done`, params),
     failedTitle: t(`envs.job.${kind}.failed`),
     label: t(`envs.job.${kind}.label`, params),
-    start: (cols, rows) => envs.install(props.hostId, props.name, list.map(c => c.id), cols, rows, versions),
+    start: (cols, rows) => envs.install(props.hostId, props.name, list.map(c => c.id), cols, rows, versions, unity),
     rows: 12,
     after: () => loadComponents(true),
   })
@@ -373,7 +377,27 @@ function shell() {
 /* ---------- desktop, project ---------- */
 
 const desktopShown = ref(!!envs.desktops[key.value])
-const desktopInstalled = computed(() => installed('desktop'))
+/** Either desktop: Mango's own (Xvnc), or a machine's own screen (the GPU desktop). */
+const desktopInstalled = computed(() => {
+  const a = installed('desktop')
+  const b = installed('gpu-desktop')
+  return a === null && b === null ? null : !!a || !!b
+})
+const isDesktop = (id: EnvComponentId) => id === 'desktop' || id === 'gpu-desktop'
+
+/* ---------- Unity: the Hub, and the Editors Mango installs (EnvUnityDialog) ---------- */
+
+const unityOpen = ref(false)
+const unityComponent = computed(() => components.value?.find(c => c.id === 'unity') ?? null)
+function installUnity(unity: EnvUnityEditor | null) {
+  unityOpen.value = false
+  if (unityComponent.value) install([unityComponent.value], undefined, unity)
+}
+/** The Unity row's line: its Editors once the Hub is there, else what it is. */
+const unityMeta = (c: EnvComponent) => {
+  if (!c.installed) return c.description
+  return c.editors?.length ? t('envs.unity.editorsLine', { list: c.editors.join(', ') }) : t('envs.unity.noEditors')
+}
 const desktopItem = computed<MenuItem>(() => ({
   label: t('envs.instance.openDesktop'),
   icon: MonitorPlay,
@@ -694,14 +718,25 @@ const title = computed(() => (single.value && host.value ? host.value.name : pro
             v-for="c in components"
             :key="c.id"
             :name="envComponentName(c.id)"
-            :meta="[machine && c.id === 'lore-server' ? t('envs.machine.loreComponent') : c.description]"
+            :meta="[machine && c.id === 'lore-server' ? t('envs.machine.loreComponent') : c.id === 'unity' ? unityMeta(c) : c.description]"
           >
             <template #name>
               {{ envComponentName(c.id) }}
               <span v-if="c.installed && c.version" class="ip__version selectable">{{ c.version }}</span>
             </template>
             <UiButton
-              v-if="c.id === 'desktop' && c.installed"
+              v-if="c.id === 'unity' && c.installed"
+              variant="ghost"
+              size="sm"
+              :disabled="!running || jobRunning"
+              :title="busyTitle"
+              aria-haspopup="dialog"
+              @click="unityOpen = true"
+            >
+              {{ t('envs.unity.addEditor') }}
+            </UiButton>
+            <UiButton
+              v-if="isDesktop(c.id) && c.installed"
               variant="ghost"
               size="sm"
               :disabled="!running || desktopShown"
@@ -736,9 +771,10 @@ const title = computed(() => (single.value && host.value ? host.value.name : pro
               size="sm"
               :disabled="!running || jobRunning"
               :title="busyTitle"
-              @click="install([c])"
+              :aria-haspopup="c.id === 'unity' && !c.installed ? 'dialog' : undefined"
+              @click="c.id === 'unity' && !c.installed ? (unityOpen = true) : install([c])"
             >
-              {{ c.installed ? t('envs.common.update') : t('common.actions.install') }}
+              {{ c.installed ? t('envs.common.update') : c.id === 'unity' ? t('envs.unity.installDots') : t('common.actions.install') }}
             </UiButton>
           </SettingsItem>
         </template>
@@ -747,6 +783,15 @@ const title = computed(() => (single.value && host.value ? host.value.name : pro
             <span class="bone bone--name" /><span class="bone bone--text" />
           </div>
         </div>
+        <EnvUnityDialog
+          :open="unityOpen"
+          :host-id="hostId"
+          :instance="name"
+          :hub-installed="!!unityComponent?.installed"
+          :editors="unityComponent?.editors ?? []"
+          @close="unityOpen = false"
+          @install="installUnity"
+        />
       </SettingsGroup>
 
       <!-- who else may use it (only its owner shares it) -->

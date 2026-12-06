@@ -89,7 +89,7 @@ const UNITY_SEED: Record<string, string | null> = (() => {
     'Assets/Scripts/OldShop.cs.meta': metaText(900),
     'Assets/Scripts/NewShop.cs': 'public class NewShop {}\n',
     'Packages/manifest.json': '{\n  "dependencies": {\n    "com.unity.inputsystem": "1.20.0",\n    "com.unity.render-pipelines.universal": "17.5.0",\n    "com.cysharp.unitask": "https://github.com/Cysharp/UniTask.git"\n  }\n}\n',
-    'ProjectSettings/ProjectVersion.txt': 'm_EditorVersion: 6000.5.8f1\n',
+    'ProjectSettings/ProjectVersion.txt': 'm_EditorVersion: 6000.5.8f1\nm_EditorVersionWithRevision: 6000.5.8f1 (5d2e9b07a3c1)\n',
     'ProjectSettings/ProjectSettings.asset': 'PlayerSettings:\n  companyName: Orchard Studio\n  productName: Fruit Stand\n  bundleVersion: 0.3.0\n  activeInputHandler: 1\n',
     'ProjectSettings/GraphicsSettings.asset': 'GraphicsSettings:\n  m_CustomRenderPipeline: {fileID: 11400000, guid: 000000000000000000000000000000aa, type: 2}\n',
     'ProjectSettings/EditorBuildSettings.asset': 'EditorBuildSettings:\n  m_Scenes:\n  - enabled: 1\n    path: Assets/Scenes/Farm.unity\n  - enabled: 0\n    path: Assets/Scenes/Menu.unity\n',

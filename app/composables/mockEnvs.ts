@@ -1,8 +1,10 @@
 import type {
   EnvComponent, EnvComponentId, EnvCreateInput, EnvDesktop, EnvDirListing, EnvHost, EnvInstance, EnvInstanceAction, EnvJoinPreview, EnvLoginTool,
-  EnvHostAddress, EnvHostAddresses, EnvLoreServer, EnvProbe, EnvShare, EnvShareLink, EnvShareVia, EnvVersion, EnvVersions, LoreSignIn, LoreSignInState,
+  EnvHostAddress, EnvHostAddresses, EnvLoreServer, EnvProbe, EnvShare, EnvShareLink, EnvShareVia, EnvUnityEditor, EnvVersion, EnvVersions, LoreSignIn,
+  LoreSignInState,
 } from '~/types/ipc'
 import { GITLAB_COM, normalizeHost } from '~/utils/gitHosts'
+import { validUnityChangeset, validUnityModule, validUnityVersion } from '~/utils/unity'
 import { machineInstanceName } from '~/utils/loreMachine'
 import { mockGitlabHosts, mockGitlabHostsSave } from '~/composables/mockHosting'
 import { mockMachineLook, mockMachineLoreRun } from '~/composables/mockLore'
@@ -53,6 +55,8 @@ const CATALOG: Array<Omit<EnvComponent, 'installed' | 'version' | 'versioned'> &
   { id: 'lore-server', name: 'Lore server', description: "A Lore server (loreserver) running as a service, its data in /var/lib/lore. It has no sign-in: anyone who can reach it can read and write, so only this server's environments reach it unless you publish it.", requires: ['base'], latest: '0.14.0' },
   { id: 'chromium', name: 'Chromium for agents', description: 'A headless Chromium the agents use to open pages and take screenshots.', requires: ['base', 'node'], latest: '143.0.7499.4' },
   { id: 'desktop', name: 'Desktop', description: 'An XFCE desktop you can view in Mango.', requires: ['base'], latest: 'xfce 4.20' },
+  { id: 'gpu-desktop', name: 'GPU desktop', description: "The machine's own screen, drawn by its NVIDIA GPU. Single machines with Ubuntu Desktop only.", requires: ['base'], latest: '580.95.05' },
+  { id: 'unity', name: 'Unity', description: "Unity Hub and Unity's command line, and the Editor you pick.", requires: ['base'], latest: '4.0.2' },
   { id: 'docker', name: 'Docker', description: 'Docker Engine with Compose. A container restarts once to allow it.', requires: ['base'], latest: '29.0.2' },
   { id: 'tailscale', name: 'Tailscale', description: "Joins the server's tailnet.", requires: ['base'], latest: '1.90.6' },
 ]
@@ -73,6 +77,8 @@ interface MockInstance extends Omit<EnvInstance, 'ipv4' | 'tailscaleIp' | 'disk'
   lorePublished?: { address: string; port: number } | null
   /** Its Lore server's sign-in, once set up (`env_lore_auth`). */
   loreAuth?: LoreSignInState | null
+  /** Unity Editors installed (`unity install`), by version. */
+  unityEditors?: string[]
 }
 
 interface MockHost {
@@ -490,7 +496,7 @@ export function createMockEnvs(ctx: MockEnvContext) {
   const head = (s: string) => `\x1b[1m==> ${s}\x1b[0m`
 
   /** The output of installing `ids` (already with what they require), marking each installed as it finishes. */
-  function installSteps(id: string, i: MockInstance, ids: EnvComponentId[], versions: EnvVersions = {}): Array<[number, string | (() => void)]> {
+  function installSteps(id: string, i: MockInstance, ids: EnvComponentId[], versions: EnvVersions = {}, unity: EnvUnityEditor | null = null): Array<[number, string | (() => void)]> {
     const steps: Array<[number, string | (() => void)]> = []
     for (const cid of ids) {
       const c = CATALOG.find(x => x.id === cid)!
@@ -508,7 +514,30 @@ export function createMockEnvs(ctx: MockEnvContext) {
       else if (cid === 'lore') steps.push([450, dim('curl -fsSL https://github.com/EpicGames/lore/releases/download/v0.14.0/lore-v0.14.0-x86_64-unknown-linux-gnu.tar.gz')], [400, 'lore 0.14.0+2389'])
       else if (cid === 'lore-server') steps.push([450, dim('curl -fsSL https://github.com/EpicGames/lore/releases/download/v0.14.0/loreserver-v0.14.0-x86_64-unknown-linux-gnu.tar.gz')], [500, 'Created the system user lore.'], [600, "loreserver 0.14.0 is running on port 41337 (UDP and TCP). It has no sign-in: only this server's environments reach it, unless you publish it from its page in Mango."])
       else if (cid === 'chromium') steps.push([450, dim('npm install -g @playwright/mcp@latest')], [800, 'Downloading Chromium 143.0.7499.4 (playwright build)'], [400, 'Claude Code has the chromium MCP server.'])
-      else if (cid === 'desktop') steps.push([500, dim('apt-get install -y xfce4 tigervnc-standalone-server novnc chromium')], [900, 'Setting up xfce4 (4.20) ...'], [400, 'noVNC listening on 127.0.0.1:6080'])
+      else if (cid === 'desktop') steps.push([500, dim('apt-get install -y xfce4 tigervnc-standalone-server novnc chromium')], [900, 'Setting up xfce4 (4.20) ...'], [400, 'noVNC listening on 127.0.0.1:6080'], [0, () => { delete i.installed['gpu-desktop'] }])
+      else if (cid === 'gpu-desktop') {
+        steps.push(
+          [400, 'NVIDIA GeForce GTX 1060 6GB, 580.95.05'],
+          [500, dim('apt-get install -y x11vnc novnc websockify mesa-utils')],
+          [300, () => { delete i.installed.desktop; out(id, 'The Desktop (Xvnc) is off: the GPU desktop uses its ports.') }],
+          [500, head('GDM: X11, and the agent user logged in by itself')],
+          [900, 'The agent user\'s session: DISPLAY=:0 XAUTHORITY=/run/user/1001/gdm/Xauthority'],
+          [400, 'OpenGL renderer: NVIDIA GeForce GTX 1060 6GB/PCIe/SSE2'],
+        )
+      }
+      else if (cid === 'unity') {
+        steps.push([450, dim('apt-get install -y unityhub unity-cli')], [500, 'Unity Hub 4.0.2, Unity CLI 1.3.0'])
+        if (unity) {
+          const mods = unity.modules.length ? ` -m ${unity.modules.join(' ')}` : ''
+          const has = (i.unityEditors ?? []).includes(unity.version)
+          steps.push(
+            [400, head(has ? `Unity ${unity.version}: adding modules (${unity.modules.join(' ')})` : `Unity ${unity.version} (${unity.changeset}) for the agent user: a download of several GB. Answer its license questions below.`)],
+            [300, dim(has ? `unity install-modules --editor-version ${unity.version}${mods} --cm` : `unity install ${unity.version} -c ${unity.changeset}${mods} --cm`)],
+            [1400, `Installed Unity ${unity.version} ${dim('(simulated)')}`],
+            [0, () => { if (!has) i.unityEditors = [unity.version, ...(i.unityEditors ?? [])] }],
+          )
+        }
+      }
       else if (cid === 'docker') steps.push([450, dim('apt-get install -y docker-ce docker-compose-plugin')], [600, 'Setting up docker-ce (5:29.0.2-1~ubuntu.24.04~noble) ...'], [300, 'The agent user can run docker (in new shells and chats).'])
       else if (cid === 'tailscale') steps.push([450, dim('curl -fsSL https://tailscale.com/install.sh | sh')], [600, 'Installing Tailscale for ubuntu noble'])
       steps.push([350, () => {
@@ -913,10 +942,12 @@ export function createMockEnvs(ctx: MockEnvContext) {
         const { h, i } = instanceOf(args.hostId, args.instance)
         await latency(600)
         mustRun(h, i)
-        return CATALOG.map(c => ({
+        // The GPU desktop shares a machine's own screen: an Incus environment never lists it.
+        return CATALOG.filter(c => c.id !== 'gpu-desktop' || h.host.machine).map(c => ({
           id: c.id, name: c.name, description: c.description, requires: [...c.requires], versioned: !!c.versioned,
           installed: !!i.installed[c.id], version: i.installed[c.id] ?? null,
           running: c.id === 'lore-server' && i.installed[c.id] ? i.status === 'running' : null,
+          editors: c.id === 'unity' && i.installed.unity ? [...(i.unityEditors ?? [])] : [],
         })) satisfies EnvComponent[]
       }
 
@@ -1017,11 +1048,21 @@ export function createMockEnvs(ctx: MockEnvContext) {
         mustRun(h, i)
         const ids = withRequired(args.components as EnvComponentId[])
         if (!ids.length) throw new Error('Pick something to install.')
+        // What the backend refuses (install_plan_with): a machine's own screen elsewhere, both desktops, a bad Editor.
+        if (ids.includes('gpu-desktop') && !h.host.machine) throw new Error('GPU desktop shares a machine\'s own screen, so it installs on a single machine only, not in an Incus environment.')
+        if (ids.includes('gpu-desktop') && ids.includes('desktop')) throw new Error('Pick either Desktop or GPU desktop: they use the same ports.')
+        const unity = (args.unity ?? null) as EnvUnityEditor | null
+        if (unity) {
+          if (!validUnityVersion(unity.version)) throw new Error(`"${unity.version}" is not a Unity Editor version. They look like 6000.0.23f1.`)
+          if (!validUnityChangeset(unity.changeset)) throw new Error(`"${unity.changeset}" is not a Unity changeset. It is the 12 characters in brackets after the version, such as 1c4764c07fb4.`)
+          const bad = unity.modules.find(m => !validUnityModule(m))
+          if (bad !== undefined) throw new Error(`Mango doesn't offer a Unity module called "${bad}".`)
+        }
         await latency(150)
         const id = ctx.newPty()
         play(id, [
           [0, dim(`$ incus exec ${i.name} -- mango-install ${ids.join(' ')}`)],
-          ...installSteps(id, i, ids, args.versions),
+          ...installSteps(id, i, ids, args.versions, ids.includes('unity') ? unity : null),
           [300, ok(`Done ${dim('(simulated: the browser preview installs nothing)')}`)],
         ])
         return id

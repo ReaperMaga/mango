@@ -8,18 +8,21 @@ import EnvVersionPicker from './EnvVersionPicker.vue'
  * The components to install, as ticks: ticking one ticks what it needs (and that can't be unticked on
  * its own), and Node.js and Java get a version to pick. Shared by a new environment and a new machine,
  * so both install from the same catalogue. `notes` adds a line to a component's description, and
- * `descriptions` replaces one (a machine's Lore server is not the one behind Incus).
+ * `descriptions` replaces one (a machine's Lore server is not the one behind Incus). `machine` offers
+ * what only a single machine can have (the GPU desktop); the two desktops are either-or.
  */
 const props = defineProps<{
   legend: string
   notes?: Partial<Record<EnvComponentId, string>>
   descriptions?: Partial<Record<EnvComponentId, string>>
+  machine?: boolean
 }>()
 const picked = defineModel<Set<EnvComponentId>>('picked', { required: true })
 const versions = defineModel<EnvVersions>('versions', { required: true })
 
 const { t } = useI18n()
 
+const shown = computed(() => ENV_COMPONENTS.filter(c => props.machine || !c.machineOnly))
 const effective = computed(() => new Set(effectiveComponents(picked.value)))
 
 /** The ticked component that needs this one, if any (then it can't be unticked on its own). */
@@ -33,7 +36,12 @@ function neededBy(id: EnvComponentId): string | null {
 function toggle(id: EnvComponentId) {
   const next = new Set(picked.value)
   if (next.has(id)) next.delete(id)
-  else next.add(id)
+  else {
+    next.add(id)
+    // The two desktops share their ports: ticking one unticks the other.
+    const other = ENV_COMPONENTS.find(c => c.id === id)?.excludes
+    if (other) next.delete(other)
+  }
   picked.value = next
 }
 
@@ -50,7 +58,7 @@ const versionLabel = (id: EnvComponentId) => versions.value[id] ?? envDefaultVer
   <fieldset class="cp">
     <legend class="cp__label">{{ props.legend }}</legend>
     <ul class="cp__list">
-      <li v-for="c in ENV_COMPONENTS" :key="c.id" class="cp__item">
+      <li v-for="c in shown" :key="c.id" class="cp__item">
         <label class="cp__comp" :class="{ 'is-locked': !!neededBy(c.id) }">
           <input
             type="checkbox"

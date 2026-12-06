@@ -314,7 +314,7 @@ fn setup_remote(host: &EnvHost, ids: &[String], versions: &recipes::Versions) ->
     if !ids.iter().any(|i| i == "base") {
         ids.insert(0, "base".into());
     }
-    let plan = recipes::install_plan_with(host, &m.instance, &ids, versions, AUTHORIZE)?;
+    let plan = recipes::install_plan_with(host, &m.instance, &ids, versions, None, AUTHORIZE)?;
     Ok(vec![
         "sh".into(),
         "-c".into(),
@@ -654,7 +654,9 @@ mod tests {
     /// Everything at once still fits a Windows command line (CreateProcess takes 32767 characters).
     #[test]
     fn setup_fits_a_windows_command_line() {
-        let all: Vec<String> = recipes::RECIPES.iter().map(|r| r.id.to_string()).filter(|id| id != "lore-server").collect();
+        // The GPU desktop takes the desktop's place (never both).
+        let all: Vec<String> =
+            recipes::RECIPES.iter().map(|r| r.id.to_string()).filter(|id| id != "lore-server" && id != "desktop").collect();
         let r = setup_remote(&machine_host(), &all, &recipes::Versions::new()).unwrap();
         let n = ssh::windows_length(&r);
         assert!(n < 30_000, "{n}");
