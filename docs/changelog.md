@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.25.0
+
+### New
+
+- Add a GPU desktop and Unity for single machines.
+
 ## 0.24.0
 
 ### New
