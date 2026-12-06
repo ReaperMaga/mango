@@ -199,7 +199,7 @@ pub(crate) const RECIPES: &[Recipe] = &[
     Recipe {
         id: "unity",
         name: "Unity",
-        description: "Unity Hub and Unity's command line from Unity's apt repository, and the Editor version and modules you pick, installed for the agent user. Sign in to Unity and pick a license in the Hub, over the desktop.",
+        description: "Unity Hub and Unity's command line from Unity's apt repository, and the Editor version and modules you pick, installed for the agent user. Single machines only. Sign in to Unity and pick a license in the Hub, over the desktop.",
         requires: &["base"],
         script: UNITY,
         version_var: None,
@@ -1152,9 +1152,10 @@ fn check_unity(u: &UnityEditor) -> Result<(), String> {
 /// Components that can't be installed side by side: they serve on the same ports.
 const EXCLUSIVE: &[(&str, &str)] = &[("desktop", "gpu-desktop")];
 
-/// Components for a single machine only: the GPU desktop shares the machine's own screen, which an
-/// Incus instance does not have.
-pub(crate) const MACHINE_ONLY: &[&str] = &["gpu-desktop"];
+/// Components for a single machine only, never an Incus instance or a joined environment: the GPU
+/// desktop shares the machine's own screen, which an instance does not have, and Unity is meant for
+/// that screen.
+pub(crate) const MACHINE_ONLY: &[&str] = &["gpu-desktop", "unity"];
 
 /// Check a picked version for a component; only versioned components take one.
 fn valid_version(id: &str, v: &str) -> Result<(), String> {
@@ -1192,7 +1193,7 @@ pub(crate) fn install_plan_with(
     }
     if host.machine.is_none() {
         if let Some(r) = ids.iter().filter_map(|id| recipe(id)).find(|r| MACHINE_ONLY.contains(&r.id)) {
-            return Err(format!("{} shares a machine's own screen, so it installs on a single machine only, not in an Incus environment.", r.name));
+            return Err(format!("{} installs on a single machine only (it uses the machine's own screen), not in an Incus or shared environment.", r.name));
         }
     }
     for (a, b) in EXCLUSIVE {
@@ -1900,6 +1901,19 @@ mod tests {
         }
     }
 
+    /// An environment joined from a share link: no master, no screen of its own.
+    fn joined() -> EnvHost {
+        let mut h = host(None);
+        h.direct = Some(crate::envs::EnvDirect {
+            instance: "dev".into(),
+            host_key: String::new(),
+            shared_from: "forge/dev".into(),
+            share_id: "s".into(),
+            expires_at: None,
+        });
+        h
+    }
+
     fn editor() -> UnityEditor {
         UnityEditor { version: "6000.0.23f1".into(), changeset: "1c4764c07fb4".into(), modules: vec!["linux-il2cpp".into(), "android".into()] }
     }
@@ -1910,15 +1924,7 @@ mod tests {
         // Not in an Incus environment, nor in a joined one: neither has a screen of its own.
         let e = install_plan(&host(None), "dev", &ids(&["gpu-desktop"]), &Versions::new()).unwrap_err();
         assert!(e.contains("single machine"), "{e}");
-        let mut joined = host(None);
-        joined.direct = Some(crate::envs::EnvDirect {
-            instance: "dev".into(),
-            host_key: String::new(),
-            shared_from: "forge/dev".into(),
-            share_id: "s".into(),
-            expires_at: None,
-        });
-        assert!(install_plan(&joined, "dev", &ids(&["gpu-desktop"]), &Versions::new()).is_err());
+        assert!(install_plan(&joined(), "dev", &ids(&["gpu-desktop"]), &Versions::new()).is_err());
         // Never both desktops at once: they serve on the same ports.
         let e = install_plan(&machine(), "box", &ids(&["desktop", "claude", "gpu-desktop"]), &Versions::new()).unwrap_err();
         assert!(e.contains("Desktop") && e.contains("GPU desktop"), "{e}");
@@ -1955,8 +1961,14 @@ mod tests {
     fn unity_installs_the_hub_and_the_editor_picked() {
         assert_eq!(order(&["unity"]), ["base", "unity"]);
         assert_eq!(order(&["unity", "claude", "codex"]), ["base", "claude", "codex", "unity"]);
+        // A single machine's only: never in an Incus environment or a joined one.
+        let e = install_plan(&host(None), "dev", &ids(&["unity"]), &Versions::new()).unwrap_err();
+        assert!(e.starts_with("Unity installs on a single machine only"), "{e}");
+        assert!(install_plan_with(&host(None), "dev", &ids(&["unity"]), &Versions::new(), Some(&editor()), "").is_err());
+        assert!(install_plan(&joined(), "dev", &ids(&["claude", "unity"]), &Versions::new()).is_err());
+        assert!(install_plan(&joined(), "dev", &ids(&["claude"]), &Versions::new()).is_ok());
         // The Hub alone: from Unity's signed repository, and the variables empty.
-        let p = install_plan(&host(None), "dev", &ids(&["unity"]), &Versions::new()).unwrap();
+        let p = install_plan(&machine(), "box", &ids(&["unity"]), &Versions::new()).unwrap();
         let s = &p.script;
         assert!(s.contains("https://hub.unity3d.com/linux/keys/public"));
         assert!(s.contains("signed-by=/etc/apt/keyrings/unityhub.gpg] https://hub.unity3d.com/linux/repos/deb stable main"));
@@ -1970,7 +1982,7 @@ mod tests {
             assert!(!s.contains(flag), "{flag}");
         }
         // With an Editor: the checked values, quoted, before the scripts.
-        let p = install_plan_with(&host(None), "dev", &ids(&["unity"]), &Versions::new(), Some(&editor()), "").unwrap();
+        let p = install_plan_with(&machine(), "box", &ids(&["unity"]), &Versions::new(), Some(&editor()), "").unwrap();
         assert!(p.script.contains("MANGO_UNITY_VERSION=6000.0.23f1\nMANGO_UNITY_CHANGESET=1c4764c07fb4\nMANGO_UNITY_MODULES='linux-il2cpp android'\n"));
         assert!(p.script.contains("unity_run \"unity install $uv -c $(printf %q \"$MANGO_UNITY_CHANGESET\")$mods --cm\""));
         assert!(p.script.contains("unity_run \"unity install-modules --editor-version $uv$mods --cm\""));
@@ -1983,7 +1995,7 @@ mod tests {
         let bad = |f: &dyn Fn(&mut UnityEditor)| {
             let mut u = editor();
             f(&mut u);
-            install_plan_with(&host(None), "dev", &ids(&["unity"]), &Versions::new(), Some(&u), "").is_err()
+            install_plan_with(&machine(), "box", &ids(&["unity"]), &Versions::new(), Some(&u), "").is_err()
         };
         assert!(bad(&|u| u.version = "6000.0.23f1; reboot".into()));
         assert!(bad(&|u| u.version = String::new()));
@@ -2007,9 +2019,12 @@ mod tests {
         // Editors without the Hub are not Unity installed.
         let u = c.iter().find(|x| x.id == "unity").unwrap();
         assert!(!u.installed && u.editors.is_empty());
-        // An Incus environment never lists the GPU desktop; a machine does.
-        assert!(!for_host(&host(None), parse_probe("")).iter().any(|x| x.id == "gpu-desktop"));
-        assert!(for_host(&machine(), parse_probe("")).iter().any(|x| x.id == "gpu-desktop"));
+        // An Incus or joined environment never lists the GPU desktop or Unity; a machine lists both.
+        for id in ["gpu-desktop", "unity"] {
+            assert!(!for_host(&host(None), parse_probe("")).iter().any(|x| x.id == id), "{id}");
+            assert!(!for_host(&joined(), parse_probe("")).iter().any(|x| x.id == id), "{id}");
+            assert!(for_host(&machine(), parse_probe("")).iter().any(|x| x.id == id), "{id}");
+        }
     }
 
     /// The Lore scripts for real, outside an instance (network, Linux, ports 41437 and 41439 free):

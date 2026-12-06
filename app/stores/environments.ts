@@ -38,7 +38,7 @@ export const ENV_COMPONENTS: ReadonlyArray<{
   id: EnvComponentId
   requires: EnvComponentId[]
   versioned?: boolean
-  /** A single machine's only (`MACHINE_ONLY` in recipes.rs): the GPU desktop shares its own screen. */
+  /** A single machine's only (`MACHINE_ONLY` in recipes.rs): the GPU desktop shares its own screen, Unity runs on it. */
   machineOnly?: boolean
   /** Can't be installed alongside this one (`EXCLUSIVE`): the two desktops serve on the same ports. */
   excludes?: EnvComponentId
@@ -56,7 +56,7 @@ export const ENV_COMPONENTS: ReadonlyArray<{
   { id: 'chromium', requires: ['base', 'node'] },
   { id: 'desktop', requires: ['base'], excludes: 'gpu-desktop' },
   { id: 'gpu-desktop', requires: ['base'], machineOnly: true, excludes: 'desktop' },
-  { id: 'unity', requires: ['base'] },
+  { id: 'unity', requires: ['base'], machineOnly: true },
   { id: 'docker', requires: ['base'] },
   { id: 'tailscale', requires: ['base'] },
 ]

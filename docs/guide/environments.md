@@ -8,7 +8,7 @@ Everything starts in **Settings > Environments** (also **Environments** in the c
 
 ## A single machine
 
-The machine itself is the environment, set up like a container: the `agent` user with passwordless `sudo` and a work folder, then the components you pick (the same ones as a [new environment](#create-an-environment)). Debian and Ubuntu only.
+The machine itself is the environment, set up like a container: the `agent` user with passwordless `sudo` and a work folder, then the components you pick (the same ones as a [new environment](#create-an-environment), plus the GPU desktop and Unity, which only a single machine offers). Debian and Ubuntu only.
 
 - **Setting it up** signs in to your own account there, in a terminal in the dialog, where `ssh` asks for the machine's password (if you chose a password) and `sudo` for yours. It installs the base system and adds a key Mango made for this machine to the `agent` user, then installs the rest.
 - **Everyday work** (agents, git, files, terminals, installing more) signs in as `agent` with that key, so nothing asks for a password again. Your `~/.ssh/config` still applies (aliases, jump hosts, known hosts).
@@ -37,7 +37,7 @@ A single machine with Ubuntu Desktop 22.04 or 24.04 and an NVIDIA card can run t
 
 It is offered on single machines only, and takes the place of the **Desktop** (they use the same ports; installing one switches the other off). Scripts on the machine find its display with `eval "$(mango-display)"`.
 
-**Unity** installs Unity Hub and Unity's command line (`unity`) from Unity's own apt repository, for the `agent` user. Its **Install…** button asks how:
+**Unity** installs Unity Hub and Unity's command line (`unity`) from Unity's own apt repository, for the `agent` user. Like the GPU desktop it is offered on single machines only, not in Incus or shared environments. Its **Install…** button asks how:
 
 - **Hub and an Editor:** Mango offers the version your projects in this environment were saved with (their `ProjectSettings/ProjectVersion.txt`), or you type one with its changeset, or paste a `unityhub://` link from Unity's download archive. Tick the modules (Linux IL2CPP, Linux Dedicated Server, Windows, macOS, Android with its SDK, NDK and JDK, iOS, Web, Documentation). Unity's command line installs it in a terminal on the page, where you answer its license questions. **Add Editor…** adds another Editor or more modules later.
 - **Hub only:** install Editors yourself in a terminal in the environment:
@@ -78,8 +78,8 @@ Optional, per server. New environments join your tailnet with the tags you set (
 | Java | SDKMAN for the `agent` user, with the current Temurin LTS or any vendor and version SDKMAN offers |
 | Chromium for agents | A headless Chromium with Playwright's MCP server, registered with Claude Code and Codex, so agents can open pages, read them and take screenshots |
 | Desktop | An XFCE desktop you can view in Mango |
-| GPU desktop | A single machine's own screen, drawn by its NVIDIA GPU, to view in Mango instead of the desktop: see [Unity on a GPU machine](#unity-on-a-gpu-machine) |
-| Unity | Unity Hub and Unity's command line, and the Editor and modules you pick |
+| GPU desktop | Single machines only: the machine's own screen, drawn by its NVIDIA GPU, to view in Mango instead of the desktop. See [Unity on a GPU machine](#unity-on-a-gpu-machine) |
+| Unity | Single machines only: Unity Hub and Unity's command line, and the Editor and modules you pick. See [Unity on a GPU machine](#unity-on-a-gpu-machine) |
 | Docker | Engine with Compose and Buildx, usable by the `agent` user. A container gets Incus nesting turned on, which restarts an existing one once |
 | Tailscale | Joins your tailnet |
 | Lore, Lore server | Epic Games' [Lore](./lore) CLI, and a Lore server running as a service |

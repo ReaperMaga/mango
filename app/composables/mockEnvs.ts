@@ -39,6 +39,9 @@ const wait = (ms: number) => new Promise(r => setTimeout(r, ms))
 const latency = (base: number) => wait(base + Math.round(Math.random() * base * 0.6))
 const rid = (n = 8) => Math.random().toString(36).slice(2, 2 + n)
 
+/** A single machine's only, as the backend's `MACHINE_ONLY`. */
+const MACHINE_ONLY: EnvComponentId[] = ['gpu-desktop', 'unity']
+
 const AGENT_HOME = '/home/agent'
 const WORK_DIR = `${AGENT_HOME}/work`
 
@@ -942,8 +945,8 @@ export function createMockEnvs(ctx: MockEnvContext) {
         const { h, i } = instanceOf(args.hostId, args.instance)
         await latency(600)
         mustRun(h, i)
-        // The GPU desktop shares a machine's own screen: an Incus environment never lists it.
-        return CATALOG.filter(c => c.id !== 'gpu-desktop' || h.host.machine).map(c => ({
+        // The GPU desktop and Unity are a single machine's (MACHINE_ONLY): other environments never list them.
+        return CATALOG.filter(c => !MACHINE_ONLY.includes(c.id) || h.host.machine).map(c => ({
           id: c.id, name: c.name, description: c.description, requires: [...c.requires], versioned: !!c.versioned,
           installed: !!i.installed[c.id], version: i.installed[c.id] ?? null,
           running: c.id === 'lore-server' && i.installed[c.id] ? i.status === 'running' : null,
@@ -1025,6 +1028,8 @@ export function createMockEnvs(ctx: MockEnvContext) {
           cpus: input.cpus, memory: input.memoryGib ? `${input.memoryGib}GiB` : null, disk: input.diskGib ? `${input.diskGib}GiB` : null, createdAt: Date.now(), installed: {},
         }
         const ids = withRequired(input.components)
+        const only = CATALOG.find(c => MACHINE_ONLY.includes(c.id) && ids.includes(c.id))
+        if (only) throw new Error(`${only.name} installs on a single machine only (it uses the machine's own screen), not in an Incus or shared environment.`)
         const pub = input.lorePublish ?? null
         if (pub) {
           if (!ids.includes('lore-server')) throw new Error('Only a Lore server can be published: pick the Lore server component too.')
@@ -1049,7 +1054,8 @@ export function createMockEnvs(ctx: MockEnvContext) {
         const ids = withRequired(args.components as EnvComponentId[])
         if (!ids.length) throw new Error('Pick something to install.')
         // What the backend refuses (install_plan_with): a machine's own screen elsewhere, both desktops, a bad Editor.
-        if (ids.includes('gpu-desktop') && !h.host.machine) throw new Error('GPU desktop shares a machine\'s own screen, so it installs on a single machine only, not in an Incus environment.')
+        const only = CATALOG.find(c => MACHINE_ONLY.includes(c.id) && ids.includes(c.id))
+        if (only && !h.host.machine) throw new Error(`${only.name} installs on a single machine only (it uses the machine's own screen), not in an Incus or shared environment.`)
         if (ids.includes('gpu-desktop') && ids.includes('desktop')) throw new Error('Pick either Desktop or GPU desktop: they use the same ports.')
         const unity = (args.unity ?? null) as EnvUnityEditor | null
         if (unity) {
