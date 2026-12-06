@@ -790,12 +790,15 @@ say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 fail() { printf '\n\033[1;31mMango: %s\033[0m\n' "$*" >&2; exit 1; }
 "##;
 
-/// Runs the instance script `$SCRIPT` in `$T`. With `$NEST` = 1 (Docker) a container
+/// Runs the instance script `$SCRIPT` (packed, `ssh::packed`: as it is, everything at once does not
+/// fit a Windows command line) in `$T`. With `$NEST` = 1 (Docker) a container
 /// gets nesting and syscall interception, and restarts once if it lacked them. With
 /// `$TUN` = 1 (Tailscale) it makes sure the instance has `/dev/net/tun`; with `$KEY`
 /// (a path on the master) it hands the Tailscale auth key to the instance as a
 /// root-only file in /run.
-pub(crate) const MASTER_INSTALL: &str = r##"if [ "$NEST" = 1 ] \
+pub(crate) const MASTER_INSTALL: &str = r##"SCRIPT=$(printf '%s' "$SCRIPT" | base64 -d | gzip -dc) \
+  || fail "the install script did not arrive whole (this server needs base64 and gzip). Run it again."
+if [ "$NEST" = 1 ] \
   && incus info "$T" 2>/dev/null | grep -q '^[[:space:]]*Type:[[:space:]]*container' \
   && [ "$(incus config get "$T" security.nesting 2>/dev/null)" != true ]; then
   say "Letting $T run Docker: turning on nesting, which restarts it once"
@@ -937,21 +940,28 @@ pub(crate) fn install_plan_with(
     Ok(InstallPlan { script: s, tailscale, key_file, nesting })
 }
 
-/// The values `MASTER_INSTALL` reads, as positional arguments: T SCRIPT KEY TUN NEST.
+/// The values `MASTER_INSTALL` reads, as positional arguments: T SCRIPT (packed) KEY TUN NEST.
 pub(crate) fn master_install_args(target: &str, plan: &InstallPlan) -> Vec<String> {
     vec![
         target.to_string(),
-        plan.script.clone(),
+        ssh::packed(&plan.script),
         plan.key_file.clone().unwrap_or_default(),
         if plan.tailscale { "1".into() } else { String::new() },
         if plan.nesting { "1".into() } else { String::new() },
     ]
 }
 
+/// Runs the packed install script it is given (`$1`) in a host without a master (bash, as root).
+const UNPACK_AND_RUN: &str = r##"S=$(printf '%s' "$1" | base64 -d | gzip -dc) \
+  || { printf '\nMango: the install script did not arrive whole (this needs base64 and gzip). Run it again.\n' >&2; exit 1; }
+exec bash -c "$S"
+"##;
+
 /// The remote argv (for `ssh::argv`) installing `plan` into `instance`.
 pub(crate) fn install_remote(host: &EnvHost, instance: &str, plan: &InstallPlan) -> Result<Vec<String>, String> {
     if host.single().is_some() {
-        let inner = ["bash".to_string(), "-c".into(), plan.script.clone()];
+        // Packed, as on a master: everything at once does not fit a Windows command line as it is.
+        let inner = ["bash".to_string(), "-c".into(), UNPACK_AND_RUN.into(), "mango-install".into(), ssh::packed(&plan.script)];
         return ssh::in_instance(host, instance, ssh::Mode::Tty, &inner);
     }
     let script = format!("{MASTER_PRELUDE}T=$1 SCRIPT=$2 KEY=$3 TUN=$4 NEST=$5\n{MASTER_INSTALL}");
@@ -1658,7 +1668,10 @@ Available Java Versions for Linux 64bit
         assert_eq!(remote[7], "1");
         let l = ssh::line(&remote);
         assert!(l.starts_with("sh -c 'set -eu\n"), "{l}");
-        assert!(l.contains(" mango-install os1:dev 'set -Eeuo pipefail\n"), "{l}");
+        // The instance script travels packed, and is unpacked before anything else on the master.
+        assert_eq!(ssh::unpacked(&remote[5]), p.script);
+        assert!(l.contains(&format!(" mango-install os1:dev {} ", remote[5])), "{l}");
+        assert!(remote[2].find("base64 -d | gzip -dc").unwrap() < remote[2].find("incus exec \"$T\" -t -- bash -c \"$SCRIPT\"").unwrap());
         assert_eq!(remote[8], "");
         assert!(l.ends_with(" '~/keys/ts' 1 ''"), "{}", &l[l.len() - 60..]);
         // Single quotes inside the scripts are closed and escaped.
@@ -1685,8 +1698,10 @@ Available Java Versions for Linux 64bit
         assert!(p.key_file.is_none(), "no master to hold a key file");
         let remote = install_remote(&h, "dev", &p).unwrap();
         assert_eq!(&remote[..5], ["sudo", "-n", "--", "bash", "-c"]);
-        assert_eq!(remote[5], p.script);
-        assert_eq!(remote.len(), 6);
+        assert_eq!(remote[5], UNPACK_AND_RUN);
+        assert_eq!(remote[6], "mango-install");
+        assert_eq!(ssh::unpacked(&remote[7]), p.script);
+        assert_eq!(remote.len(), 8);
         assert!(install_remote(&h, "other", &p).is_err());
     }
 
