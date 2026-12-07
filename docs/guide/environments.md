@@ -14,7 +14,8 @@ The machine itself is the environment, set up like a container: the `agent` user
 - **Everyday work** (agents, git, files, terminals, installing more) signs in as `agent` with that key, so nothing asks for a password again. Your `~/.ssh/config` still applies (aliases, jump hosts, known hosts).
 - Agents can change anything on the machine through `agent`'s `sudo`: use a machine meant for this.
 - If Mango can't sign in as `agent` (the setup didn't finish, or the key went missing), its row and page say so and offer **Set up…** again. Running the setup again is safe.
-- Its page has no start, stop or sharing. Its ⋯ menu edits how Mango reaches your account (name, destination, port, key file or password), sets it up again, and removes it from Mango, which takes Mango's key off the machine when it answers and leaves the `agent` user, what is installed and the projects there.
+- Its page has no start or stop. Its ⋯ menu edits how Mango reaches your account (name, destination, port, key file or password, and the public address share links use), sets it up again, shares it, and removes it from Mango, which takes Mango's key and every share link's key off the machine when it answers and leaves the `agent` user, what is installed and the projects there.
+- It can be **shared** with a link, like an environment on a server: see [Sharing a single machine](#sharing-a-single-machine).
 - A **Lore server** on a machine listens on the machine's own address and port, so it is set up with its own options: see [Lore](./lore#your-own-lore-server-on-a-linux-machine).
 - A machine with a graphics card can share **its own screen** and run **Unity**: see [Unity on a GPU machine](#unity-on-a-gpu-machine).
 
@@ -161,6 +162,15 @@ It gives root inside the environment. Mango shows it only once and keeps no copy
 Whoever gets a link needs no server of their own. Open the link in Mango, or paste it under **Settings > Environments > Join with a link** (also **Join a shared environment** in the command palette). Mango shows what it leads to and when access ends before saving anything, then connects straight into that environment.
 
 It appears under **Shared with you**, with everything on this page except starting, stopping, deleting and sharing. **Leave** removes it and deletes its key from your computer.
+
+### Sharing a single machine
+
+A [single machine](#a-single-machine) is shared from **Sharing** on its page (or **Share…** in its ⋯ menu) with the same kind of link, which the desktop app and the [phone app](./ios) join the same way. There is no Incus and no forwarded port: people connect to the machine's own SSH server, as the `agent` user, with the key in the link.
+
+- **Over the network:** at the address Mango reaches the machine at, on the same port, or at the **Public address** you set in its settings (**Edit…**). An address on a private network (a home or office LAN like `192.168.1.20`, a `.local` name) works only for devices on that network or on a VPN into it; Mango says so with the link. A machine Mango reaches through a jump host or proxy needs a public address first.
+- **Tailscale:** the machine's tailnet address, when it is on your tailnet. If Tailscale SSH is on there it answers port 22 itself, so Mango asks you to share over the network instead, or to turn Tailscale SSH off on the machine.
+
+Nothing on the machine is installed, opened or reconfigured: Mango signs in as `agent`, adds the link's key to that user's own `~/.ssh/authorized_keys` and reads the machine's host key, which the link pins. The link gives everything `agent` has, which includes root through its `sudo`: treat it like a key to the machine. **Revoke** takes the key out and ends that link's open sessions; access that ends after 1, 7 or 30 days is enforced by the SSH server itself. Removing the machine from Mango revokes every link to it. Chats made on the machine from your computer and from whoever joined it are the same chats.
 
 ## A Lore server in an environment
 
