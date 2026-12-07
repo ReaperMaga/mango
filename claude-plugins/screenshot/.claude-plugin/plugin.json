@@ -1,0 +1,8 @@
+{
+  "name": "screenshot",
+  "version": "0.1.0",
+  "description": "A Screenshot tool for Linux machines with an X display, and pictures shown inline on their tool call's row (screenshots and the PNG or JPEG files Claude reads).",
+  "author": { "name": "Mango" },
+  "homepage": "https://github.com/ReaperMaga/mango/tree/main/claude-plugins/screenshot",
+  "license": "MIT"
+}

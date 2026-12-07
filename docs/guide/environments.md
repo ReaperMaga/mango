@@ -78,7 +78,7 @@ Optional, per server. New environments join your tailnet with the tags you set (
 | Node.js | Official builds from nodejs.org: the current LTS or any version |
 | Java | SDKMAN for the `agent` user, with the current Temurin LTS or any vendor and version SDKMAN offers |
 | Chromium for agents | A headless Chromium with Playwright's MCP server, registered with Claude Code and Codex, so agents can open pages, read them and take screenshots |
-| Desktop | An XFCE desktop you can view in Mango |
+| Desktop | An XFCE desktop you can view in Mango. Claude Code gets a Screenshot tool for it: ask for a screenshot and the picture shows in the chat |
 | GPU desktop | Single machines only: the machine's own screen, drawn by its NVIDIA GPU, to view in Mango instead of the desktop. See [Unity on a GPU machine](#unity-on-a-gpu-machine) |
 | Unity | Single machines only: Unity Hub and Unity's command line, and the Editor and modules you pick. See [Unity on a GPU machine](#unity-on-a-gpu-machine) |
 | Docker | Engine with Compose and Buildx, usable by the `agent` user. A container gets Incus nesting turned on, which restarts an existing one once |

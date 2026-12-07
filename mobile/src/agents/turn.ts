@@ -1,6 +1,6 @@
-import type { Message, Part, Thread } from '~/types/chat'
+import type { Attachment, Message, Part, Thread } from '~/types/chat'
 import { awaitsUser } from '~/types/chat'
-import type { AgentEvent } from '~/agents/types'
+import type { AgentEvent, ToolImage } from '~/agents/types'
 import { mergeCache, mergeContext } from '~/agents/context'
 import { cacheOwner } from '~/utils/idleCompaction'
 import { envPath, parseEnvPath } from '~/utils/envPath'
@@ -89,7 +89,16 @@ export interface Turn {
  * Start applying a turn's events to chat `threadId`, whose agent reply `first` is already in it.
  * `onEnd` runs when the turn ends, before the status changes (the run is forgotten there).
  */
-export function createTurn(store: Store, threadId: string, first: Message, workdir: string, onEnd: () => void = () => {}): Turn {
+/** More pictures than this on one tool call are noise in the chat (as the desktop's `MAX_TOOL_IMAGES`). */
+const MAX_TOOL_IMAGES = 8
+
+/**
+ * Previews of the pictures a tool produced (screenshots, image files read): the phone has no
+ * attachment store, so a tool row keeps a small JPEG of each as its `thumb` and no `path`.
+ */
+export type ToolPreviews = (images: ToolImage[]) => Promise<Attachment[]>
+
+export function createTurn(store: Store, threadId: string, first: Message, workdir: string, onEnd: () => void = () => {}, previews?: ToolPreviews): Turn {
   const main: Target = { threadId, msgIds: [first.id], msgId: first.id }
   const place = placeOf(workdir)
   /** Sub-agents' chats, by the id of the tool call that started each. */
@@ -214,7 +223,6 @@ export function createTurn(store: Store, threadId: string, first: Message, workd
       case 'tool-update': {
         const to = targetFor(e.agent)
         if (!to) break
-        // Pictures a tool produced are left out: the phone has no attachment store to keep them in.
         editIn(to, (d) => {
           const part = findIn(d, to, 'tool', e.id)
           if (!part) return
@@ -241,6 +249,17 @@ export function createTurn(store: Store, threadId: string, first: Message, workd
         // `gh pr create` and the like: the new pull request or issue belongs to this chat.
         store._linkCreated(to.threadId, part)
         store.persist(to.threadId)
+        const pictures = (e.images ?? []).filter(i => i.data).slice(0, MAX_TOOL_IMAGES)
+        if (previews && pictures.length) {
+          void previews(pictures).then((kept) => {
+            if (!kept.length) return
+            editIn(to, (d) => {
+              const row = findIn(d, to, 'tool', e.id)
+              if (row) row.images = [...(row.images ?? []), ...kept].slice(0, MAX_TOOL_IMAGES)
+            })
+            store.persist(to.threadId)
+          }).catch(() => { /* no preview: the row still says what happened */ })
+        }
         break
       }
       case 'subagent-start': {

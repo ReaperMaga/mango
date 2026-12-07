@@ -1,11 +1,12 @@
-import { useState } from 'react'
-import { Pressable, ScrollView, View } from 'react-native'
+import { useEffect, useState } from 'react'
+import { Image, Pressable, ScrollView, View, type LayoutChangeEvent } from 'react-native'
 import { ArrowUpRight, ChevronRight, CircleAlert, FilePen, FilePlus, FileText, Globe, Search, SquareTerminal, Wrench, type LucideProps } from 'lucide-react-native'
 import type { ComponentType } from 'react'
-import type { Part, ToolKind } from '~/types/chat'
+import type { Attachment, Part, ToolKind } from '~/types/chat'
 import { makeStyles, space, touch, useTheme } from '@/theme'
 import { Spinner, Text } from '@/ui'
 import { ChatDiff } from './ChatDiff'
+import { PictureViewer } from './ChatPicture'
 
 export type ToolPart = Extract<Part, { type: 'tool' }>
 
@@ -44,6 +45,8 @@ export function ChatTool({ part, onOpenChild }: ChatToolProps) {
   const Icon = m.icon
   const failed = part.status === 'error'
 
+  // Previews only: a data URL in the chat, never fetched (the desktop's stored copy is on that computer).
+  const pictures = (part.images ?? []).filter(a => a.thumb?.startsWith('data:image/'))
   const outLines = part.output ? part.output.replace(/\n+$/, '').split('\n') : []
   const outShown = all ? outLines : outLines.slice(0, OUTPUT_LINES)
 
@@ -97,6 +100,14 @@ export function ChatTool({ part, onOpenChild }: ChatToolProps) {
           : null}
       </View>
 
+      {pictures.length
+        ? (
+            <View style={s.pictures} accessibilityLabel="Pictures">
+              {pictures.map(a => <ToolPicture key={a.id} picture={a} />)}
+            </View>
+          )
+        : null}
+
       {open && expandable
         ? part.diff?.length
           ? <ChatDiff lines={part.diff} style={s.detail} />
@@ -115,6 +126,47 @@ export function ChatTool({ part, onOpenChild }: ChatToolProps) {
               </View>
             )
         : null}
+    </View>
+  )
+}
+
+/** Tallest a tool's picture stands in the chat; tap it for the whole thing. */
+const PICTURE_HEIGHT = 240
+
+/**
+ * A picture a tool produced (a screenshot, an image file the agent read), as its preview: as wide as
+ * the column allows (never wider than the preview), capped in height, and full screen on tap.
+ */
+function ToolPicture({ picture }: { picture: Attachment }) {
+  const s = useStyles()
+  const uri = picture.thumb!
+  const [natural, setNatural] = useState<{ w: number; h: number } | null>(null)
+  const [width, setWidth] = useState(0)
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    let live = true
+    Image.getSize(uri, (w, h) => { if (live && w && h) setNatural({ w, h }) }, () => {})
+    return () => { live = false }
+  }, [uri])
+
+  let size: { width: number; height: number } | null = null
+  if (natural && width) {
+    let w = Math.min(width, natural.w)
+    let h = (w * natural.h) / natural.w
+    if (h > PICTURE_HEIGHT) { h = PICTURE_HEIGHT; w = (h * natural.w) / natural.h }
+    size = { width: Math.round(w), height: Math.round(h) }
+  }
+  return (
+    <View onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width - 2)}>
+      <Pressable
+        onPress={() => setOpen(true)}
+        accessibilityRole="imagebutton"
+        accessibilityLabel={`Open picture: ${picture.name}`}
+        style={({ pressed }) => [s.frame, pressed && s.framePressed]}
+      >
+        <Image source={{ uri }} accessibilityIgnoresInvertColors resizeMode="contain" style={size ?? s.sizing} />
+      </Pressable>
+      {open ? <PictureViewer uri={uri} name={picture.name} onClose={() => setOpen(false)} /> : null}
     </View>
   )
 }
@@ -154,5 +206,18 @@ const useStyles = makeStyles(t => ({
   },
   outScroll: { padding: space[3] },
   out: { ...t.fonts.mono, fontSize: t.fontSize.mono - 1, lineHeight: Math.round((t.fontSize.mono - 1) * 1.6), color: t.colors.fgMuted, fontVariant: ['no-common-ligatures', 'no-contextual'] },
+  pictures: { marginTop: 2, marginBottom: 6, marginLeft: 26, gap: space[2] },
+  frame: {
+    alignSelf: 'flex-start',
+    overflow: 'hidden',
+    backgroundColor: t.colors.bgInset,
+    borderWidth: 1,
+    borderColor: t.colors.lineSoft,
+    borderRadius: t.radius.md,
+    borderCurve: 'continuous',
+  },
+  framePressed: { borderColor: t.colors.lineStrong, opacity: 0.9 },
+  // Before the preview has told its size: a common screenshot shape.
+  sizing: { width: 240, height: 135 },
   more: { minHeight: 44, alignItems: 'center', justifyContent: 'center', borderTopWidth: 1, borderTopColor: t.colors.lineSoft },
 }))

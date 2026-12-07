@@ -89,11 +89,11 @@ export const envs: Messages['envs'] = {
     },
     desktop: {
       name: 'Desktop',
-      description: 'Ein XFCE-Desktop, den du in Mango öffnen kannst.',
+      description: 'Ein XFCE-Desktop, den du in Mango öffnen kannst. Claude Code bekommt dafür ein Screenshot-Werkzeug.',
     },
     'gpu-desktop': {
       name: 'GPU-Desktop',
-      description: 'Der eigene Bildschirm dieser Maschine, von ihrer NVIDIA-GPU gezeichnet, in Mango zu öffnen (Ubuntu Desktop 22.04 oder 24.04). Tritt an die Stelle des Desktops.',
+      description: 'Der eigene Bildschirm dieser Maschine, von ihrer NVIDIA-GPU gezeichnet, in Mango zu öffnen (Ubuntu Desktop 22.04 oder 24.04). Claude Code bekommt dafür ein Screenshot-Werkzeug. Tritt an die Stelle des Desktops.',
     },
     unity: {
       name: 'Unity',

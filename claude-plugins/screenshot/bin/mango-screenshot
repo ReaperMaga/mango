@@ -1,0 +1,355 @@
+#!/usr/bin/env python3
+"""mango-screenshot: a PNG of one window, or the whole screen, of this machine's X display.
+
+  mango-screenshot [--window TITLE] [--json]   capture; prints the PNG's path, or JSON with previews
+  mango-screenshot --preview FILE              JSON previews of an existing PNG or JPEG
+
+Pictures are saved under /tmp/screenshots/ and scaled down when the PNG is over 1.5 MB.
+Needs xwd (x11-apps), xwininfo (x11-utils) and Pillow (python3-pil). For the whole screen
+under GNOME, whose compositor garbles `xwd -root`, it asks gnome-screenshot or ffmpeg first.
+Part of Mango's screenshot plugin for Claude Code; it runs as whoever calls it.
+"""
+import argparse
+import base64
+import glob
+import io
+import json
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+OUT_DIR = '/tmp/screenshots'
+MAX_BYTES = 1_500_000
+# What the chat cards embed (an SVG holds at most 131072 characters).
+THUMB_WIDTH = 720
+THUMB_CHARS = 110_000
+# What a terminal draws (an Image holds at most 2 MiB).
+TERMINAL_BYTES = 2_000_000
+
+
+class Fail(Exception):
+    pass
+
+
+def pil():
+    try:
+        from PIL import Image
+    except ImportError:
+        raise Fail('Pillow is missing: install python3-pil (sudo apt install python3-pil).')
+    return Image
+
+
+def run(argv, env=None, timeout=30):
+    try:
+        return subprocess.run(argv, env=env, capture_output=True, timeout=timeout)
+    except FileNotFoundError:
+        raise Fail(f'{argv[0]} is missing.')
+    except subprocess.TimeoutExpired:
+        raise Fail(f'{argv[0]} did not finish within {timeout} s.')
+
+
+def text(b):
+    return b.decode('utf-8', 'replace').strip()
+
+
+# ---------- the display ----------
+
+def can_open(env):
+    try:
+        return subprocess.run(['xwininfo', '-root'], env=env, capture_output=True, timeout=10).returncode == 0
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return False
+
+
+def find_display():
+    """An environment with DISPLAY (and XAUTHORITY where it needs one) of a screen this user can open."""
+    if not shutil.which('xwininfo'):
+        raise Fail('xwininfo is missing: install x11-utils (sudo apt install x11-utils).')
+    base = dict(os.environ)
+    uid = os.getuid()
+    # Mango's GPU desktop knows the session GDM logged this user in to.
+    helper = shutil.which('mango-display')
+    if helper:
+        r = run([helper], timeout=10)
+        if r.returncode == 0:
+            env = dict(base)
+            for key, value in re.findall(r'(DISPLAY|XAUTHORITY)=(\S+)', text(r.stdout)):
+                env[key] = value
+            if can_open(env):
+                return env
+    displays = []
+    if base.get('DISPLAY'):
+        displays.append(base['DISPLAY'])
+    for sock in sorted(glob.glob('/tmp/.X11-unix/X*'), key=lambda s: int(s[16:]) if s[16:].isdigit() else 1 << 30):
+        if sock[16:].isdigit() and ':' + sock[16:] not in displays:
+            displays.append(':' + sock[16:])
+    auths = [base.get('XAUTHORITY'), f'/run/user/{uid}/gdm/Xauthority', os.path.expanduser('~/.Xauthority'), None]
+    for display in displays:
+        for auth in auths:
+            env = dict(base, DISPLAY=display)
+            if auth:
+                if not os.access(auth, os.R_OK):
+                    continue
+                env['XAUTHORITY'] = auth
+            else:
+                env.pop('XAUTHORITY', None)
+            if can_open(env):
+                return env
+    raise Fail('no X display this user can open. Start a desktop on this machine (Mango: the Desktop or GPU desktop component) and try again.')
+
+
+def is_gnome(env):
+    r = subprocess.run(['pgrep', '-u', str(os.getuid()), '-x', 'gnome-shell'], capture_output=True)
+    return r.returncode == 0
+
+
+# ---------- windows ----------
+
+TREE_LINE = re.compile(r'^\s*(0x[0-9a-fA-F]+) (?:"(.*)"|\(has no name\)): \((.*)\)\s+(\d+)x(\d+)[+-]')
+
+
+def windows(env):
+    r = run(['xwininfo', '-root', '-tree'], env)
+    if r.returncode != 0:
+        raise Fail('xwininfo could not list the windows: ' + text(r.stderr))
+    found = []
+    for line in text(r.stdout).splitlines():
+        m = TREE_LINE.match(line)
+        if not m:
+            continue
+        wid, title, cls, w, h = m.group(1), m.group(2) or '', m.group(3), int(m.group(4)), int(m.group(5))
+        if w < 32 or h < 32:
+            continue
+        found.append({'id': wid, 'title': title, 'class': ' '.join(re.findall(r'"([^"]*)"', cls)), 'area': w * h})
+    return found
+
+
+def viewable(env, wid):
+    r = run(['xwininfo', '-id', wid], env, timeout=10)
+    return r.returncode == 0 and 'IsViewable' in text(r.stdout)
+
+
+def find_window(env, want):
+    needle = want.casefold()
+    every = windows(env)
+    hits = [w for w in every if w['title'] and (needle in w['title'].casefold() or needle in w['class'].casefold())]
+    # Titles first, then the biggest: a tool palette of the same app loses to its main window.
+    hits.sort(key=lambda w: (needle not in w['title'].casefold(), -w['area']))
+    for w in hits[:12]:
+        if viewable(env, w['id']):
+            return w
+    shown = sorted({w['title'] for w in every if w['title'] and viewable(env, w['id'])})[:20]
+    listing = '; '.join(f'"{t}"' for t in shown) if shown else 'none with a title'
+    raise Fail(f'no window on the screen matches "{want}". Windows shown now: {listing}.')
+
+
+# ---------- XWD ----------
+
+def channel_order(masks, bpp, msb):
+    """Pillow's raw mode for a true-colour pixel of `bpp` bits with these RGB masks."""
+    nbytes = bpp // 8
+    slots = ['X'] * nbytes
+    for name, mask in zip('RGB', masks):
+        if mask == 0:
+            return None
+        shift = (mask & -mask).bit_length() - 1
+        if shift % 8 or mask >> shift != 0xFF:
+            return None
+        index = shift // 8
+        if index >= nbytes:
+            return None
+        slots[nbytes - 1 - index if msb else index] = name
+    mode = ''.join(slots)
+    return mode if mode in ('RGB', 'BGR', 'RGBX', 'BGRX', 'XRGB', 'XBGR') else None
+
+
+def read_xwd(path):
+    Image = pil()
+    with open(path, 'rb') as f:
+        data = f.read()
+    if len(data) < 100:
+        raise Fail('xwd wrote no picture.')
+    h = struct.unpack('>25I', data[:100])
+    header_size, version, fmt, depth, width, height = h[0], h[1], h[2], h[3], h[4], h[5]
+    byte_order, bpp, bpl, vclass = h[7], h[11], h[12], h[13]
+    masks, ncolors = (h[14], h[15], h[16]), h[19]
+    if version != 7 or fmt != 2:
+        raise Fail(f'xwd wrote a format this script does not read (version {version}, format {fmt}).')
+    if vclass not in (4, 5):
+        raise Fail(f'the display is not true colour (visual class {vclass}).')
+    start = header_size + ncolors * 12
+    pixels = data[start:start + bpl * height]
+    if len(pixels) < bpl * height or not width or not height:
+        raise Fail('xwd wrote a cut-off picture.')
+    if bpp in (24, 32):
+        mode = channel_order(masks, bpp, byte_order == 1)
+        if not mode:
+            raise Fail(f'unsupported pixel layout ({bpp} bits, masks {masks[0]:#x} {masks[1]:#x} {masks[2]:#x}).')
+        return Image.frombuffer('RGB', (width, height), pixels, 'raw', mode, bpl, 1)
+    if bpp == 16 and masks == (0xF800, 0x07E0, 0x001F):
+        return Image.frombuffer('RGB', (width, height), pixels, 'raw', 'BGR;16' if byte_order == 0 else 'RGB;16B', bpl, 1)
+    raise Fail(f'unsupported pixel depth ({bpp} bits per pixel, depth {depth}).')
+
+
+def xwd(env, target, tmp):
+    out = os.path.join(tmp, 'shot.xwd')
+    r = run(['xwd', '-silent', *target, '-out', out], env)
+    if r.returncode != 0:
+        if not shutil.which('xwd'):
+            raise Fail('xwd is missing: install x11-apps (sudo apt install x11-apps).')
+        raise Fail('xwd could not capture: ' + text(r.stderr))
+    return read_xwd(out)
+
+
+# ---------- the whole screen ----------
+
+def opened(path):
+    if not os.path.isfile(path) or os.path.getsize(path) == 0:
+        return None
+    img = pil().open(path)
+    img.load()
+    return img
+
+
+def gnome_screenshot(env, tmp):
+    if not shutil.which('gnome-screenshot'):
+        return None
+    out = os.path.join(tmp, 'screen.png')
+    env = dict(env)
+    bus = f'/run/user/{os.getuid()}/bus'
+    if 'DBUS_SESSION_BUS_ADDRESS' not in env and os.path.exists(bus):
+        env['DBUS_SESSION_BUS_ADDRESS'] = 'unix:path=' + bus
+    try:
+        subprocess.run(['gnome-screenshot', '-f', out], env=env, capture_output=True, timeout=20)
+    except subprocess.TimeoutExpired:
+        return None
+    return opened(out)
+
+
+def ffmpeg(env, tmp):
+    if not shutil.which('ffmpeg'):
+        return None
+    out = os.path.join(tmp, 'screen.png')
+    try:
+        subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'x11grab', '-i', env['DISPLAY'], '-frames:v', '1', out],
+                       env=env, capture_output=True, timeout=20)
+    except subprocess.TimeoutExpired:
+        return None
+    return opened(out)
+
+
+def capture_screen(env, tmp):
+    if is_gnome(env):
+        for how, grab in (('gnome-screenshot', gnome_screenshot), ('ffmpeg', ffmpeg)):
+            img = grab(env, tmp)
+            if img is not None:
+                return img, how
+    return xwd(env, ['-root'], tmp), 'xwd'
+
+
+# ---------- saving ----------
+
+def png_bytes(img):
+    buf = io.BytesIO()
+    img.save(buf, 'PNG', optimize=True)
+    return buf.getvalue()
+
+
+def fit(img, limit):
+    """The PNG of `img`, scaled down until it is at most `limit` bytes."""
+    Image = pil()
+    data = png_bytes(img)
+    for _ in range(8):
+        if len(data) <= limit:
+            break
+        scale = max(0.3, min(0.9, (limit / len(data)) ** 0.5 * 0.95))
+        img = img.resize((max(1, int(img.width * scale)), max(1, int(img.height * scale))), Image.LANCZOS)
+        data = png_bytes(img)
+    return img, data
+
+
+def thumb(img):
+    """A JPEG small enough for a chat card, base64, with its size."""
+    Image = pil()
+    img = img.convert('RGB')
+    if img.width > THUMB_WIDTH:
+        img = img.resize((THUMB_WIDTH, max(1, round(img.height * THUMB_WIDTH / img.width))), Image.LANCZOS)
+    for quality in (72, 60, 48, 36):
+        buf = io.BytesIO()
+        img.save(buf, 'JPEG', quality=quality, optimize=True)
+        b64 = base64.b64encode(buf.getvalue()).decode()
+        if len(b64) <= THUMB_CHARS:
+            return {'thumb': b64, 'thumbWidth': img.width, 'thumbHeight': img.height}
+        img = img.resize((max(1, img.width * 3 // 4), max(1, img.height * 3 // 4)), Image.LANCZOS)
+    return {}
+
+
+def out_dir():
+    for d in (OUT_DIR, f'{OUT_DIR}-{os.getuid()}'):
+        try:
+            os.makedirs(d, mode=0o755, exist_ok=True)
+        except OSError:
+            continue
+        if os.access(d, os.W_OK):
+            return d
+    raise Fail(f'cannot write to {OUT_DIR}.')
+
+
+def slug(s):
+    s = re.sub(r'[^A-Za-z0-9]+', '-', s).strip('-').lower()
+    return s[:40]
+
+
+def capture(want):
+    env = find_display()
+    with tempfile.TemporaryDirectory(prefix='mango-shot-') as tmp:
+        if want:
+            w = find_window(env, want)
+            img, how, title = xwd(env, ['-id', w['id']], tmp), 'xwd', w['title']
+        else:
+            (img, how), title = capture_screen(env, tmp), None
+    img = img.convert('RGB')
+    img, data = fit(img, MAX_BYTES)
+    name = 'screenshot-' + time.strftime('%Y%m%d-%H%M%S') + (f'-{slug(title)}' if title and slug(title) else '') + '.png'
+    path = os.path.join(out_dir(), name)
+    with open(path, 'wb') as f:
+        f.write(data)
+    return {'path': path, 'width': img.width, 'height': img.height, 'bytes': len(data), 'window': title,
+            'display': env.get('DISPLAY'), 'method': how, 'png': base64.b64encode(data).decode(), **thumb(img)}
+
+
+def preview(path):
+    """What a chat card and a terminal need to show a picture file."""
+    Image = pil()
+    img = Image.open(path)
+    img.load()
+    img = img.convert('RGB')
+    small, data = fit(img if img.width <= 1600 else img.resize((1600, max(1, round(img.height * 1600 / img.width))), Image.LANCZOS), TERMINAL_BYTES)
+    return {'path': path, 'width': img.width, 'height': img.height, 'png': base64.b64encode(data).decode(), **thumb(img)}
+
+
+def main():
+    p = argparse.ArgumentParser(description='A PNG of a window or the whole screen of this X display.')
+    p.add_argument('--window', default='', help='part of the window title (or class) to capture; the whole screen without it')
+    p.add_argument('--json', action='store_true', help='print JSON: the path, size and previews')
+    p.add_argument('--preview', metavar='FILE', help='print JSON previews of an existing PNG or JPEG')
+    a = p.parse_args()
+    try:
+        if a.preview:
+            print(json.dumps(preview(a.preview)))
+            return 0
+        shot = capture(a.window.strip())
+    except Fail as e:
+        print(f'mango-screenshot: {e}', file=sys.stderr)
+        return 1
+    print(json.dumps(shot) if a.json else shot['path'])
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
