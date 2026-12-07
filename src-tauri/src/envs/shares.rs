@@ -21,6 +21,21 @@
 //!
 //! Each command is one `ssh master sh -c SCRIPT …` run; the scripts are constants
 //! and every value reaches them as a positional argument.
+//!
+//! A single machine (`EnvHost::machine`) is shared the same way, without Incus: people connect
+//! to the machine's own SSH server as its agent user, at the address Mango reaches it at (or its
+//! public address), or at its tailnet address. Nothing about that server changes. Mango signs in
+//! as the agent user with its key for the machine, appends the share's line to that user's own
+//! `authorized_keys` and reads the host key to pin:
+//!
+//! ```text
+//! expiry-time="…",command="MANGO_SHARE=k3j9x2m4pq; …" ssh-ed25519 AAAA… mango-share id=k3j9x2m4pq via=public … endpoint=192.168.1.20:22 label=…
+//! ```
+//!
+//! The forced command ([`share_command`]) marks the session's processes with `MANGO_SHARE=<id>`
+//! and runs what was asked as sshd would, so a revoke finds that share's sessions as the agent
+//! user, without root or sshd's `ExposeAuthInfo` (which would mean changing the user's sshd
+//! settings). Removing the machine from Mango revokes every share on it (`machine::forget`).
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -64,14 +79,21 @@ pub struct EnvShareLink {
 
 /* ---------- validation ---------- */
 
+/// Only an owner shares: an environment on the user's Incus server, or the user's own machine,
+/// never one joined from a link.
 fn refuse_direct(host: &EnvHost) -> Result<(), String> {
     if host.direct.is_some() {
         return Err("Only the environment's owner can share it.".into());
     }
-    if host.machine.is_some() {
-        return Err(format!("{} is a single machine: Mango shares environments on an Incus server only.", host.name));
-    }
     Ok(())
+}
+
+/// A machine shares its one environment, and nothing else.
+fn machine_instance(host: &EnvHost, instance: &str) -> Result<(), String> {
+    match &host.machine {
+        Some(m) if m.instance != instance => Err(format!("{} is the environment {}, not {instance}.", host.name, m.instance)),
+        _ => Ok(()),
+    }
 }
 
 fn clean_label(label: &str) -> Result<String, String> {
@@ -246,13 +268,80 @@ fn share_address(host: &EnvHost, ssh_g: Option<String>) -> Result<String, String
 
 /// Run `ssh -G <dest>` here (no connection) for the HostName it resolves to.
 pub(super) fn resolve_with_ssh_g(host: &EnvHost) -> Option<String> {
+    ssh_g_hostname(&ssh_g(host, false)?)
+}
+
+/// `ssh -G [-p port] <dest>`'s output (it makes no connection), when it ran.
+fn ssh_g(host: &EnvHost, with_port: bool) -> Option<String> {
     let bin = ssh::ssh_bin().ok()?;
-    let argv = vec![bin.to_string_lossy().into_owned(), "-G".into(), host.ssh.clone()];
-    let out = ssh::command(&argv).stdin(std::process::Stdio::null()).output().ok()?;
-    if !out.status.success() {
-        return None;
+    let mut argv = vec![bin.to_string_lossy().into_owned(), "-G".into()];
+    if let Some(p) = host.port.filter(|_| with_port) {
+        argv.extend(["-p".into(), p.to_string()]);
     }
-    ssh_g_hostname(&String::from_utf8_lossy(&out.stdout))
+    argv.push(host.ssh.clone());
+    let out = ssh::command(&argv).stdin(std::process::Stdio::null()).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Where `ssh -G` says a destination connects: its host, its port, and whether through a jump
+/// host or a proxy command (which other people's devices don't have).
+#[derive(Debug, Default, PartialEq)]
+struct SshTarget {
+    hostname: Option<String>,
+    port: Option<u16>,
+    proxied: bool,
+}
+
+fn parse_ssh_g(out: &str) -> SshTarget {
+    let mut t = SshTarget { hostname: ssh_g_hostname(out), ..Default::default() };
+    for l in out.lines() {
+        let (k, v) = l.split_once(' ').unwrap_or((l, ""));
+        let v = v.trim();
+        match k {
+            "port" => t.port = v.parse().ok().filter(|p| *p != 0),
+            "proxyjump" | "proxycommand" if !v.is_empty() && v != "none" => t.proxied = true,
+            _ => {}
+        }
+    }
+    t
+}
+
+/// The address and port a machine's network share points at: its public address when it has one
+/// (on the port Mango connects to), else where `ssh -G` says Mango's own connection goes.
+fn machine_endpoint(host: &EnvHost, g: Option<SshTarget>) -> Result<(String, u16), String> {
+    let set_it = format!("Set the public address other people reach {} at in its settings (Edit…) and share again.", host.name);
+    let g = g.unwrap_or_default();
+    let port = g.port.or(host.port).unwrap_or(22);
+    if let Some(a) = host.public_address.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
+        return Ok((a.to_string(), port));
+    }
+    if g.proxied {
+        return Err(format!("Mango reaches {} through a jump host or a proxy, which other people can't use. {set_it}", host.name));
+    }
+    let a = g.hostname.unwrap_or_else(|| host_part(&host.ssh).to_string());
+    if !plain_address(&a) || is_loopback(&a) {
+        return Err(format!("{} is reached as \"{a}\", which other people can't use. {set_it}", host.name));
+    }
+    Ok((a, port))
+}
+
+/// An address only devices on the same network reach: a private, shared (CGNAT, tailnet) or
+/// link-local IP, or a name that only a local network resolves.
+fn private_address(a: &str) -> bool {
+    match a.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(ip)) => {
+            let o = ip.octets();
+            ip.is_private() || ip.is_link_local() || (o[0] == 100 && (64..128).contains(&o[1]))
+        }
+        Ok(std::net::IpAddr::V6(ip)) => {
+            let s = ip.segments()[0];
+            s & 0xfe00 == 0xfc00 || s & 0xffc0 == 0xfe80
+        }
+        Err(_) => {
+            let a = a.to_ascii_lowercase();
+            !a.contains('.') || [".local", ".lan", ".home", ".home.arpa", ".internal"].iter().any(|s| a.ends_with(s))
+        }
+    }
 }
 
 /// `host` for an endpoint: IPv6 addresses go in brackets.
@@ -513,6 +602,172 @@ case "$out" in
 esac
 "##;
 
+/* ---------- single machines: scripts, as the agent user ---------- */
+
+/// What a machine share's line makes sshd run instead of the command asked for: it marks the
+/// session (`MANGO_SHARE=<id>`, inherited by everything started in it) and runs that command with
+/// the user's shell, as sshd itself would (a session without one gets a login shell). Run by the
+/// user's shell (`$SHELL -c`); no double quotes or backslashes, so the option needs no escapes
+/// beyond `\"` ([`share_command`]).
+fn share_command_text(id: &str) -> String {
+    format!(
+        "MANGO_SHARE={id}; export MANGO_SHARE; c=${{SSH_ORIGINAL_COMMAND-}}; unset SSH_ORIGINAL_COMMAND; \
+         if [ -n \"$c\" ]; then exec \"${{SHELL:-/bin/sh}}\" -c \"$c\"; fi; exec \"${{SHELL:-/bin/sh}}\" -l"
+    )
+}
+
+/// The `command="…"` option of a machine share's `authorized_keys` line (`id` checked by
+/// [`valid_share_id`]: letters, digits and dashes only).
+fn share_command(id: &str) -> String {
+    format!("command=\"{}\"", share_command_text(id).replace('"', "\\\""))
+}
+
+/// A new share on a machine (bash, as the agent user). Args: N VIA EP OPTS PRE POST E EXPZ.
+/// `EP` is `host:port` for `public`; for `tailscale` the script finds the tailnet address and the
+/// SSH server's port. Changes nothing but the agent user's own `authorized_keys`. Chatter goes to
+/// stderr; results are `mango-endpoint …`, `mango-hostkey …` (and `mango-ufw active`) on stdout.
+pub(super) const MACHINE_CREATE: &str = r##"set -euo pipefail
+exec 3>&1 1>&2
+N=$1 VIA=$2 EP=$3 OPTS=$4 PRE=$5 POST=$6 E=$7 EXPZ=$8
+fail() { printf 'mango-error: %s\n' "$*" >&2; exit 1; }
+[ "$(id -un)" = agent ] || fail "Mango did not reach $N as the agent user. Set the machine up again."
+kt= hk=
+read -r kt hk _ < /etc/ssh/ssh_host_ed25519_key.pub 2>/dev/null || true
+[ "$kt" = ssh-ed25519 ] && [ -n "$hk" ] || fail "$N has no Ed25519 SSH host key (/etc/ssh/ssh_host_ed25519_key.pub), which a link pins. Create one there with sudo ssh-keygen -A."
+
+if [ "$VIA" = tailscale ]; then
+  command -v tailscale >/dev/null 2>&1 || fail "Install Tailscale on $N and sign it in first."
+  ip=$(tailscale ip -4 2>/dev/null | head -n 1 || true)
+  [ -n "$ip" ] || fail "Install Tailscale on $N and sign it in first (it is installed but not on a tailnet)."
+  port=$(sudo -n /usr/sbin/sshd -T 2>/dev/null | awk '$1 == "port" { print $2; exit }' || true)
+  case $port in ''|*[!0-9]*) port=22 ;; esac
+  prefs=$(tailscale debug prefs 2>/dev/null || sudo -n tailscale debug prefs 2>/dev/null || true)
+  if [ "$port" = 22 ] && printf '%s\n' "$prefs" | grep -q '"RunSSH": *true'; then
+    fail "Tailscale SSH answers port 22 on the tailnet address of $N, so a link there would not reach its SSH server. Share it over the network instead, or turn Tailscale SSH off there (sudo tailscale set --ssh=false)."
+  fi
+  EP="$ip:$port"
+fi
+[ -n "$EP" ] || fail "No address to share $N at."
+
+opts=$OPTS
+if [ "$E" != 0 ]; then
+  v=$(dpkg-query -W -f='${Version}' openssh-server 2>/dev/null || true)
+  [ -n "$v" ] || v=$(ssh -V 2>&1 | sed -n 's/^OpenSSH_\([0-9.]*\).*/\1/p')
+  v=${v#*:}
+  maj=0 min=0
+  if [[ $v =~ ^([0-9]+)\.([0-9]+) ]]; then maj=${BASH_REMATCH[1]} min=${BASH_REMATCH[2]}; fi
+  if [ "$maj" -gt 9 ] || { [ "$maj" -eq 9 ] && [ "$min" -ge 1 ]; }; then
+    opts="expiry-time=\"$EXPZ\",$OPTS"
+  elif [ "$maj" -gt 7 ] || { [ "$maj" -eq 7 ] && [ "$min" -ge 7 ]; }; then
+    # Before OpenSSH 9.1 the time is read in the system time zone, with no Z.
+    opts="expiry-time=\"$(unset TZ; date -d "@$E" +%Y%m%d%H%M)\",$OPTS"
+  else
+    fail "The SSH server on $N (OpenSSH ${v:-of unknown version}) is too old for access that ends. Share without an end date, or update it."
+  fi
+fi
+
+install -d -m 0700 "$HOME/.ssh"
+f=$HOME/.ssh/authorized_keys
+touch "$f"
+chmod 0600 "$f"
+if [ -s "$f" ] && [ -n "$(tail -c 1 "$f")" ]; then printf '\n' >> "$f"; fi
+printf '%s %s endpoint=%s %s\n' "$opts" "$PRE" "$EP" "$POST" >> "$f"
+if [ "$VIA" = public ] && command -v ufw >/dev/null 2>&1; then
+  st=$(sudo -n ufw status 2>/dev/null || true)
+  case $st in "Status: active"*) echo "mango-ufw active" >&3 ;; esac
+fi
+echo "mango-endpoint $EP" >&3
+echo "mango-hostkey $hk" >&3
+"##;
+
+/// Lists a machine's share lines (POSIX sh, as the agent user).
+const MACHINE_LIST: &str = r##"grep -sF " mango-share " "$HOME/.ssh/authorized_keys" || true
+"##;
+
+/// Revokes shares on a machine (POSIX sh, as the agent user). Args: ID [KEY]. `ID` is a share's id,
+/// or `*` for every share; `KEY` (optional) also takes the line with that comment off (Mango's own
+/// key for the machine, when it leaves Mango). The file is rewritten in place (its owner, mode and
+/// any link stay), then the sessions marked with a revoked share (`MANGO_SHARE`, see
+/// [`share_command`]) end: the session's own sshd process, which runs as the agent user, is
+/// stopped, closing that connection only. Prints `mango-removed N` and `mango-ended N`.
+pub(super) const MACHINE_REVOKE: &str = r##"set -u
+ID=$1 KEY=${2:-}
+f="$HOME/.ssh/authorized_keys"
+removed=0
+if [ -f "$f" ]; then
+  pick='{ s = 0; m = 0; for (i = 1; i <= NF; i++) { if ($i == "mango-share") s = 1; else if (s && $i == "id=" id) m = 1 }; if (s && id == "*") m = 1; if (key != "" && index($0, " " key) > 0) m = 1 }'
+  removed=$(awk -v id="$ID" -v key="$KEY" "$pick"' m { n++ } END { print n + 0 }' "$f") || exit 1
+  if [ "$removed" -gt 0 ]; then
+    t=$(mktemp "$f.mango.XXXXXX") || exit 1
+    if ! awk -v id="$ID" -v key="$KEY" "$pick"' !m' "$f" > "$t"; then rm -f "$t"; exit 1; fi
+    cat "$t" > "$f" || { rm -f "$t"; exit 1; }
+    rm -f "$t"
+  fi
+fi
+ended=0 seen=' '
+for e in /proc/[0-9]*/environ; do
+  v=$(tr '\0' '\n' < "$e" 2>/dev/null | sed -n 's/^MANGO_SHARE=//p' | head -n 1)
+  [ -n "$v" ] || continue
+  [ "$ID" = '*' ] || [ "$v" = "$ID" ] || continue
+  pid=${e#/proc/}
+  pid=${pid%/environ}
+  pp=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
+  [ -n "$pp" ] || continue
+  case $seen in *" $pp "*) continue ;; esac
+  case $(ps -o comm= -p "$pp" 2>/dev/null) in
+    sshd|sshd-session)
+      if kill -TERM "$pp" 2>/dev/null; then ended=$((ended + 1)); seen="$seen$pp "; fi ;;
+  esac
+done
+printf 'mango-removed %s\nmango-ended %s\n' "$removed" "$ended"
+"##;
+
+/// The remote argv of a new share on a machine.
+fn machine_create_remote(p: &CreatePlan, endpoint: &str, id: &str) -> Vec<String> {
+    vec![
+        "bash".into(),
+        "-c".into(),
+        MACHINE_CREATE.into(),
+        "mango-share".into(),
+        p.instance.to_string(),
+        p.via.to_string(),
+        endpoint.to_string(),
+        share_command(id),
+        p.pre.clone(),
+        p.post.clone(),
+        p.expires_s.to_string(),
+        if p.expires_s > 0 { expiry_timespec(p.expires_s) } else { String::new() },
+    ]
+}
+
+/// The remote argv revoking `id` (or `*`, every share) on a machine, and with `key` Mango's own key too.
+pub(super) fn machine_revoke_remote(id: &str, key: Option<&str>) -> Vec<String> {
+    let mut a: Vec<String> = ["sh", "-c", MACHINE_REVOKE, "mango-share-revoke", id].map(String::from).to_vec();
+    a.extend(key.map(String::from));
+    a
+}
+
+/// The note shown with a new link to a machine.
+fn machine_note(host: &EnvHost, via: &str, c: &Created) -> String {
+    if via == "tailscale" {
+        return format!(
+            "The link works for people on your tailnet (or with {} shared to them in Tailscale) whose ACLs let them reach {} on port {}.",
+            host.name, c.host, c.port
+        );
+    }
+    let mut n = format!("People connect to {} port {}, the SSH server of {}.", c.host, c.port, host.name);
+    if private_address(&c.host) {
+        n.push_str(&format!(
+            " That address is on a private network: only devices on it (or on a VPN into it) reach it. For anyone else, set the address they reach {} at in its settings, or share it over Tailscale.",
+            host.name
+        ));
+    }
+    if c.ufw {
+        n.push_str(&format!(" ufw is active on {}; if it limits who may connect, allow the port: sudo ufw allow {}/tcp", host.name, c.port));
+    }
+    n
+}
+
 fn master(script: &str, name: &str, args: Vec<String>) -> Vec<String> {
     let mut a = vec!["sh".to_string(), "-c".into(), script.to_string(), name.to_string()];
     a.extend(args);
@@ -599,10 +854,30 @@ fn create_note(host: &EnvHost, instance: &str, via: &str, c: &Created) -> String
     n
 }
 
-fn owner_host(app: &AppHandle, host_id: &str) -> Result<EnvHost, String> {
+fn owner_host(app: &AppHandle, host_id: &str, instance: &str) -> Result<EnvHost, String> {
     let host = hosts::get(app, host_id)?;
     refuse_direct(&host)?;
+    machine_instance(&host, instance)?;
     Ok(host)
+}
+
+/// A readable message from a failed script on a machine: its own `mango-error:` line when it
+/// printed one, else what SSH said (already explained by `ssh::run`).
+fn machine_error(e: String) -> String {
+    match e.lines().rev().find_map(|l| l.trim().strip_prefix("mango-error: ")) {
+        Some(m) => m.trim().to_string(),
+        None => e,
+    }
+}
+
+/// Run a share script: on a machine as its agent user, else on the master.
+fn run_share(host: &EnvHost, instance: &str, remote: &[String], timeout: Duration) -> Result<String, String> {
+    let r = ssh::run(host, remote, timeout);
+    if host.machine.is_some() {
+        r.map_err(machine_error)
+    } else {
+        r.map_err(|e| script_error(instance, e))
+    }
 }
 
 /* ---------- commands ---------- */
@@ -611,9 +886,13 @@ fn owner_host(app: &AppHandle, host_id: &str) -> Result<EnvHost, String> {
 pub async fn env_shares(app: AppHandle, host_id: String, instance: String) -> Result<Vec<EnvShare>, String> {
     blocking(move || {
         valid_instance(&instance)?;
-        let host = owner_host(&app, &host_id)?;
-        let remote = master(MASTER_LIST, "mango-shares", vec![ssh::target(&host, &instance)]);
-        let out = ssh::run(&host, &remote, Duration::from_secs(60)).map_err(|e| script_error(&instance, e))?;
+        let host = owner_host(&app, &host_id, &instance)?;
+        let remote = if host.machine.is_some() {
+            vec!["sh".to_string(), "-c".into(), MACHINE_LIST.into()]
+        } else {
+            master(MASTER_LIST, "mango-shares", vec![ssh::target(&host, &instance)])
+        };
+        let out = run_share(&host, &instance, &remote, Duration::from_secs(60))?;
         Ok(parse_shares(&out))
     })
     .await
@@ -633,8 +912,15 @@ pub async fn env_share_create(
         let label = clean_label(&label)?;
         let via = clean_via(&via)?;
         let days = clean_days(expires_in_days)?;
-        let host = owner_host(&app, &host_id)?;
+        let host = owner_host(&app, &host_id, &instance)?;
+        // A machine's network share: its own SSH server, at `host:port`.
+        let mut machine_ep = String::new();
         let endpoint_host = match via {
+            "public" if host.machine.is_some() => {
+                let (a, port) = machine_endpoint(&host, ssh_g(&host, true).map(|o| parse_ssh_g(&o)))?;
+                machine_ep = format!("{}:{port}", endpoint_host(&a));
+                String::new()
+            }
             "public" => {
                 let ssh_g = if host.public_address.is_none() && host.incus_remote.is_none() {
                     resolve_with_ssh_g(&host)
@@ -656,14 +942,19 @@ pub async fn env_share_create(
         let pre = token::public_line(&seed, &comment)?;
         let plan = CreatePlan { instance: &instance, via, endpoint_host, pre, post, expires_s };
 
-        let out = ssh::run(&host, &create_remote(&host, &plan), Duration::from_secs(600))
-            .map_err(|e| script_error(&instance, e))?;
+        let (remote, timeout) = if host.machine.is_some() {
+            (machine_create_remote(&plan, &machine_ep, &id), Duration::from_secs(60))
+        } else {
+            (create_remote(&host, &plan), Duration::from_secs(600))
+        };
+        let out = run_share(&host, &instance, &remote, timeout)?;
         let c = parse_created(&out)?;
         let t = ShareToken {
             v: 1,
             id: id.clone(),
             n: instance.clone(),
-            f: format!("{}/{}", host.name, instance),
+            // A machine is its one environment: its own name says where it comes from.
+            f: if host.machine.is_some() { host.name.clone() } else { format!("{}/{}", host.name, instance) },
             h: c.host.clone(),
             p: c.port,
             u: AGENT_USER.into(),
@@ -687,7 +978,7 @@ pub async fn env_share_create(
                 expires_at: expires_ms,
             },
             url,
-            note: Some(create_note(&host, &instance, via, &c)),
+            note: Some(if host.machine.is_some() { machine_note(&host, via, &c) } else { create_note(&host, &instance, via, &c) }),
         })
     })
     .await
@@ -698,13 +989,13 @@ pub async fn env_share_revoke(app: AppHandle, host_id: String, instance: String,
     blocking(move || {
         valid_instance(&instance)?;
         valid_share_id(&share_id)?;
-        let host = owner_host(&app, &host_id)?;
-        let remote = master(
-            MASTER_REVOKE,
-            "mango-share-revoke",
-            vec![ssh::target(&host, &instance), share_id, INSTANCE_REVOKE.to_string()],
-        );
-        ssh::run(&host, &remote, Duration::from_secs(120)).map_err(|e| script_error(&instance, e))?;
+        let host = owner_host(&app, &host_id, &instance)?;
+        let remote = if host.machine.is_some() {
+            machine_revoke_remote(&share_id, None)
+        } else {
+            master(MASTER_REVOKE, "mango-share-revoke", vec![ssh::target(&host, &instance), share_id, INSTANCE_REVOKE.to_string()])
+        };
+        run_share(&host, &instance, &remote, Duration::from_secs(120))?;
         Ok(())
     })
     .await
@@ -742,6 +1033,155 @@ mod tests {
             expires_at: None,
         });
         assert_eq!(refuse_direct(&h).unwrap_err(), "Only the environment's owner can share it.");
+        // A machine is the user's own: shared, but only its one environment.
+        let m = machine();
+        assert!(refuse_direct(&m).is_ok());
+        assert!(machine_instance(&m, "build-box").is_ok());
+        assert!(machine_instance(&m, "dev").unwrap_err().contains("build-box"));
+        assert!(machine_instance(&host(), "dev").is_ok());
+    }
+
+    fn machine() -> EnvHost {
+        EnvHost {
+            id: "6f1c-22".into(),
+            name: "Build box".into(),
+            ssh: "me@build.example.com".into(),
+            port: None,
+            machine: Some(crate::envs::EnvMachine {
+                instance: "build-box".into(),
+                key_file: "/data/env-keys/6f1c-22".into(),
+                public_key: "ssh-ed25519 AAAA mango-machine:6f1c-22".into(),
+                password: false,
+                lore: None,
+            }),
+            ..host()
+        }
+    }
+
+    #[test]
+    fn where_people_connect_to_a_machine() {
+        let g = parse_ssh_g("user me\nhostname 192.168.1.20\nport 2222\nproxycommand none\n");
+        assert_eq!(g, SshTarget { hostname: Some("192.168.1.20".into()), port: Some(2222), proxied: false });
+        assert!(parse_ssh_g("hostname x\nproxyjump bastion\n").proxied);
+        assert!(parse_ssh_g("hostname x\nproxycommand nc %h %p\n").proxied);
+
+        let m = machine();
+        assert_eq!(machine_endpoint(&m, Some(g)).unwrap(), ("192.168.1.20".into(), 2222));
+        // Without ssh -G: the destination's host, the saved port, else 22.
+        assert_eq!(machine_endpoint(&m, None).unwrap(), ("build.example.com".into(), 22));
+        assert_eq!(machine_endpoint(&EnvHost { port: Some(2200), ..machine() }, None).unwrap().1, 2200);
+        let jumped = parse_ssh_g("hostname 10.0.0.4\nport 22\nproxyjump me@bastion\n");
+        assert!(machine_endpoint(&m, Some(jumped)).unwrap_err().contains("jump host"));
+        assert!(machine_endpoint(&m, Some(parse_ssh_g("hostname 127.0.0.1\n"))).unwrap_err().contains("Edit"));
+        // The public address wins, on the port Mango connects to.
+        let p = EnvHost { public_address: Some("box.example.com".into()), ..machine() };
+        let jumped = parse_ssh_g("hostname 10.0.0.4\nport 2222\nproxyjump me@bastion\n");
+        assert_eq!(machine_endpoint(&p, Some(jumped)).unwrap(), ("box.example.com".into(), 2222));
+
+        for a in ["192.168.1.191", "10.1.2.3", "172.20.0.4", "100.101.7.8", "169.254.1.1", "fd7a:115c::1", "fe80::1", "laptop", "laptop.local", "box.lan"] {
+            assert!(private_address(a), "{a}");
+        }
+        for a in ["203.0.113.24", "8.8.8.8", "2001:db8::7", "box.example.com", "172.32.0.1", "100.128.0.1"] {
+            assert!(!private_address(a), "{a}");
+        }
+    }
+
+    /// What sshd does with a share line's forced command: it runs `$SHELL -c <command>` with the
+    /// command asked for in `SSH_ORIGINAL_COMMAND`.
+    #[test]
+    fn machine_share_sessions_are_marked() {
+        let opt = share_command("k3j9x2m4pq");
+        let inner = opt.strip_prefix("command=\"").and_then(|s| s.strip_suffix('"')).unwrap();
+        // OpenSSH reads `\"` as `"` inside an option, and nothing else specially.
+        let text = inner.replace("\\\"", "\"");
+        assert_eq!(text, share_command_text("k3j9x2m4pq"));
+        assert!(!text.contains('\\') && !text.contains("mango-share") && !text.contains("ssh-ed25519"));
+        assert!(opt.is_ascii() && opt.contains("MANGO_SHARE=k3j9x2m4pq;"));
+
+        let Some(bash) = crate::bin::test_shell("bash") else { return eprintln!("no bash found; skipping") };
+        let shell = bash.to_string_lossy().replace('\\', "/");
+        let asked = r#"printf '%s|%s|%s' "$MANGO_SHARE" "${SSH_ORIGINAL_COMMAND-unset}" "it's"; exit 3"#;
+        let out = std::process::Command::new(&bash)
+            .args(["-c", &text])
+            .env("SHELL", &shell)
+            .env("SSH_ORIGINAL_COMMAND", asked)
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "k3j9x2m4pq|unset|it's");
+        assert_eq!(out.status.code(), Some(3), "the command's own exit status");
+    }
+
+    #[test]
+    fn machine_share_lines() {
+        let (pre, post) = comment_parts("k3j9x2m4pq", "public", 1, Some(2_000), "it's $(reboot)");
+        let plan = CreatePlan {
+            instance: "build-box",
+            via: "public",
+            endpoint_host: String::new(),
+            pre: token::public_line(&[1u8; 32], &pre).unwrap(),
+            post: post.clone(),
+            expires_s: 1_700_086_380,
+        };
+        let r = machine_create_remote(&plan, "192.168.1.20:22", "k3j9x2m4pq");
+        assert_eq!(&r[..2], ["bash", "-c"]);
+        assert_eq!(r.len(), 4 + 8, "MACHINE_CREATE reads 8 arguments");
+        assert_eq!(&r[3..7], ["mango-share", "build-box", "public", "192.168.1.20:22"]);
+        assert_eq!(r[7], share_command("k3j9x2m4pq"));
+        assert_eq!(r[11], "202311152213Z");
+        let l = ssh::line(&r);
+        assert!(l.is_ascii() && !l.contains("$(reboot)"));
+        assert!(ssh::line(&machine_revoke_remote("k3j9x2m4pq", None)).is_ascii());
+
+        // The line as the script writes it reads back as the share (the option's spaces don't matter).
+        let line = format!("expiry-time=\"202311152213Z\",{} {} endpoint=192.168.1.20:22 {post}", r[7], plan.pre);
+        let s = parse_share(&line).unwrap();
+        assert_eq!((s.id.as_str(), s.via.as_str(), s.endpoint.as_str(), s.label.as_str()), ("k3j9x2m4pq", "public", "192.168.1.20:22", "it's $(reboot)"));
+        assert_eq!(parse_shares(&format!("ssh-ed25519 AAAA mango-machine:6f1c-22\n{line}\n")).len(), 1);
+
+        let c = Created { host: "192.168.1.20".into(), port: 22, endpoint: "192.168.1.20:22".into(), host_key: "X".into(), ufw: true };
+        let n = machine_note(&machine(), "public", &c);
+        assert!(n.contains("private network") && n.ends_with("sudo ufw allow 22/tcp"), "{n}");
+        let c = Created { host: "box.example.com".into(), ufw: false, ..c };
+        assert!(!machine_note(&machine(), "public", &c).contains("private"));
+    }
+
+    /// The revoke script takes only that share's line off, and the file keeps its other lines as they were.
+    #[test]
+    fn machine_revoke_keeps_other_keys() {
+        use std::io::Write;
+        let Some(sh) = crate::bin::test_shell("sh") else { return eprintln!("no sh found; skipping") };
+        let home = std::env::temp_dir().join(format!("mango-share-revoke-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(home.join(".ssh")).unwrap();
+        let f = home.join(".ssh/authorized_keys");
+        let share = |id: &str| {
+            let (pre, post) = comment_parts(id, "public", 1, None, "Sam");
+            format!("{} {} endpoint=10.0.0.4:22 {post}", share_command(id), token::public_line(&[2u8; 32], &pre).unwrap())
+        };
+        let before = format!("ssh-ed25519 AAAA me@laptop\nssh-ed25519 BBBB mango-machine:6f1c-22\n{}\n{}", share("aaa"), share("bbb"));
+        std::fs::write(&f, &before).unwrap();
+        let run = |args: &[&str]| {
+            let mut child = std::process::Command::new(&sh)
+                .env("HOME", &home)
+                .args(["-s", "--"])
+                .args(args)
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            child.stdin.take().unwrap().write_all(MACHINE_REVOKE.as_bytes()).unwrap();
+            let out = child.wait_with_output().unwrap();
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        };
+        assert!(run(&["aaa"]).contains("mango-removed 1"));
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), format!("ssh-ed25519 AAAA me@laptop\nssh-ed25519 BBBB mango-machine:6f1c-22\n{}\n", share("bbb")));
+        // Not there (any more): nothing changes.
+        assert!(run(&["aaa"]).contains("mango-removed 0"));
+        assert!(run(&["bb"]).contains("mango-removed 0"));
+        assert!(run(&["bbb"]).contains("mango-removed 1"));
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "ssh-ed25519 AAAA me@laptop\nssh-ed25519 BBBB mango-machine:6f1c-22\n");
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]
@@ -914,18 +1354,121 @@ mod tests {
             !s.contains("system32") && !s.contains("windowsapps")
         };
         if let Some(sh) = ["dash", "sh"].iter().find_map(|s| crate::bin::find(s)).filter(real) {
-            for (name, s) in [("master create", MASTER_CREATE), ("master list", MASTER_LIST), ("master revoke", MASTER_REVOKE)] {
+            for (name, s) in [
+                ("master create", MASTER_CREATE),
+                ("master list", MASTER_LIST),
+                ("master revoke", MASTER_REVOKE),
+                ("machine list", MACHINE_LIST),
+                ("machine revoke", MACHINE_REVOKE),
+            ] {
                 check_syntax(&sh, name, s);
             }
         } else {
             eprintln!("no sh found; skipping");
         }
         if let Some(bash) = crate::bin::find("bash").filter(real) {
-            for (name, s) in [("instance create", INSTANCE_CREATE), ("instance revoke", INSTANCE_REVOKE)] {
+            for (name, s) in [("instance create", INSTANCE_CREATE), ("instance revoke", INSTANCE_REVOKE), ("machine create", MACHINE_CREATE)] {
                 check_syntax(&bash, name, s);
             }
         } else {
             eprintln!("no bash found; skipping");
         }
+    }
+
+    /// Shares a real, set-up single machine for a moment as Mango does, joins the link, then revokes
+    /// it. `MANGO_SHARE_MACHINE` is the machine entry's SSH destination (`me@host`, the agent user
+    /// signs in at the same host), `MANGO_SHARE_MACHINE_KEY` Mango's key for it (`env-keys/<id>`),
+    /// `MANGO_SHARE_MACHINE_PORT` optional. Proves: the link signs in as the agent user with the
+    /// machine's pinned host key, its sessions carry the mark, listing reads it back, a revoke ends a
+    /// live session and nothing can sign in with it again; the agent user's `authorized_keys` ends
+    /// byte for byte as it started.
+    #[test]
+    #[ignore]
+    fn real_machine_share() {
+        let dest = std::env::var("MANGO_SHARE_MACHINE").expect("MANGO_SHARE_MACHINE=me@host");
+        let key = std::env::var("MANGO_SHARE_MACHINE_KEY").expect("MANGO_SHARE_MACHINE_KEY=<env-keys/id>");
+        let port = std::env::var("MANGO_SHARE_MACHINE_PORT").ok().and_then(|p| p.parse().ok());
+        let host = EnvHost {
+            ssh: dest,
+            port,
+            machine: Some(crate::envs::EnvMachine { key_file: key, ..machine().machine.unwrap() }),
+            ..machine()
+        };
+        let read = ["sh".to_string(), "-c".into(), "cat \"$HOME/.ssh/authorized_keys\"; whoami".into()];
+        let before = ssh::run(&host, &read, Duration::from_secs(30)).expect("sign in as the agent user");
+        assert!(before.trim_end().ends_with("agent"), "{before}");
+
+        // As `env_share_create` does it, with an end date (the line gets expiry-time).
+        let id = new_id().unwrap();
+        let created_ms = now_ms();
+        let expires_s = expiry_secs(created_ms / 1000, 1);
+        let (comment, post) = comment_parts(&id, "public", created_ms, Some(expires_s * 1000), "Mango test");
+        let seed = token::new_seed().unwrap();
+        let pre = token::public_line(&seed, &comment).unwrap();
+        let (a, p) = machine_endpoint(&host, ssh_g(&host, true).map(|o| parse_ssh_g(&o))).unwrap();
+        let ep = format!("{}:{p}", endpoint_host(&a));
+        let plan = CreatePlan { instance: "build-box", via: "public", endpoint_host: String::new(), pre, post, expires_s };
+        let out = ssh::run(&host, &machine_create_remote(&plan, &ep, &id), Duration::from_secs(60)).map_err(machine_error);
+        let revoke = || ssh::run(&host, &machine_revoke_remote(&id, None), Duration::from_secs(60)).map_err(machine_error);
+
+        let checked = (|| -> Result<(String, bool), String> {
+            let c = parse_created(&out?)?;
+            let t = ShareToken {
+                v: 1,
+                id: id.clone(),
+                n: "build-box".into(),
+                f: "Build box".into(),
+                h: c.host.clone(),
+                p: c.port,
+                u: AGENT_USER.into(),
+                k: token::encode_seed(&seed),
+                hk: c.host_key.clone(),
+                e: expires_s,
+            };
+            let t = token::decode(&token::encode(&t)?)?;
+            let listed = ssh::run(&host, &["sh".to_string(), "-c".into(), MACHINE_LIST.into()], Duration::from_secs(30))?;
+            let s = parse_shares(&listed).into_iter().find(|s| s.id == id).ok_or("the new share is not listed")?;
+            assert_eq!((s.endpoint.as_str(), s.label.as_str(), s.expires_at), (ep.as_str(), "Mango test", Some(expires_s * 1000)));
+            assert!(listed.contains("expiry-time=\""), "{listed}");
+
+            // Joined, with the link's key and the host key it pins.
+            let dir = std::env::temp_dir().join(format!("mango-real-share-{}", uuid::Uuid::new_v4().simple()));
+            let key = super::super::join::write_key_files(&dir, "joined", &t)?;
+            let joined = super::super::join::host_from_token(&t, "joined", "Build box", &key.to_string_lossy());
+            let who = ssh::run(&joined, &["sh".to_string(), "-c".into(), "printf '%s %s' \"$MANGO_SHARE\" \"$(id -un)\"".into()], Duration::from_secs(30))?;
+            assert_eq!(who, format!("{id} agent"));
+            let root = ssh::in_instance(&joined, "build-box", ssh::Mode::Batch, &["id".into(), "-u".into()])?;
+            assert_eq!(ssh::run(&joined, &root, Duration::from_secs(30))?.trim(), "0", "root through sudo -n, as on the machine");
+
+            // A live session, ended by the revoke.
+            let mut live = ssh::command(&ssh::argv(&joined, ssh::Mode::Batch, &["sleep".into(), "120".into()])?)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .map_err(|e| e.to_string())?;
+            std::thread::sleep(Duration::from_secs(4));
+            let r = revoke()?;
+            assert!(r.contains("mango-removed 1"), "{r}");
+            let mut ended = false;
+            for _ in 0..20 {
+                if live.try_wait().map_err(|e| e.to_string())?.is_some() {
+                    ended = true;
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(500));
+            }
+            let _ = live.kill();
+            let again = ssh::run(&joined, &["true".to_string()], Duration::from_secs(30));
+            let _ = std::fs::remove_dir_all(&dir);
+            assert!(again.is_err(), "the link still signs in after the revoke");
+            Ok((r, ended))
+        })();
+        // Whatever happened above, the share goes.
+        let _ = revoke();
+        let after = ssh::run(&host, &read, Duration::from_secs(30)).unwrap();
+        assert_eq!(after, before, "authorized_keys is back as it was");
+        let (r, ended) = checked.unwrap();
+        assert!(ended && r.contains("mango-ended 1"), "the live session ended: {r}");
     }
 }

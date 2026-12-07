@@ -18,7 +18,7 @@
 //!              desktop (noVNC) tunnel
 //! - `server`:  installing, updating and initialising Incus itself on the master
 //! - `token`:   share links (`mango://join/…`)
-//! - `shares`:  sharing an environment (the owner's side)
+//! - `shares`:  sharing an environment, or a single machine (the owner's side)
 //! - `join`:    joining one from a link (a "direct" host: SSH straight into the
 //!              environment as its agent user, no master, no Incus), and the
 //!              `mango://` deep link
@@ -59,8 +59,8 @@ pub struct EnvHost {
     pub incus_remote: Option<String>,
     /// Join new instances to a tailnet; `None` keeps Tailscale out of it.
     pub tailscale: Option<EnvTailscale>,
-    /// The address other people reach this server at, for share links over a public port;
-    /// `None` uses the host name of `ssh`.
+    /// The address other people reach this server (or machine) at, for share links over a public
+    /// port (a machine's: its SSH server's port); `None` uses the host name of `ssh`.
     #[serde(default)]
     pub public_address: Option<String>,
     /// Set for an environment joined from a share link: SSH goes straight into that

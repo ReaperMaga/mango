@@ -10,7 +10,8 @@ import SettingsRow from '~/components/settings/SettingsRow.vue'
 /**
  * Who an instance is shared with, on its page (a settings group): one row per share link (who it
  * is for, how it reaches the instance, when it ends), each revocable after a
- * second, explicit step. "Share…" asks the page to open the share dialog.
+ * second, explicit step. "Share…" asks the page to open the share dialog. A single machine's
+ * shares are keys for its agent user, read from the machine itself.
  */
 const props = defineProps<{ hostId: string; instance: string; running: boolean }>()
 const emit = defineEmits<{ share: [] }>()
@@ -19,6 +20,11 @@ const { t } = useI18n()
 const envs = useEnvironments()
 const now = useNow()
 const key = computed(() => instanceKey(props.hostId, props.instance))
+/** A single machine: shared through its own SSH server; "not running" means Mango can't reach it. */
+const machine = computed(() => {
+  const h = envs.host(props.hostId)
+  return h?.machine ? h : null
+})
 const shares = computed(() => envs.shares[key.value] ?? null)
 const loading = computed(() => !!envs.loadingShares[key.value])
 const listError = computed(() => envs.shareErrors[key.value] ?? null)
@@ -46,7 +52,12 @@ async function revoke(s: EnvShare) {
   }
 }
 
-const viaWord = (s: EnvShare) => (s.via === 'public' ? t('envs.common.overInternet') : 'Tailscale')
+const viaWord = (s: EnvShare) => (s.via === 'public' ? (machine.value ? t('envs.common.overNetwork') : t('envs.common.overInternet')) : 'Tailscale')
+const description = computed(() => (machine.value
+  ? t('envs.sharing.descriptionMachine', { name: machine.value.name })
+  : t('envs.sharing.description', { name: props.instance })))
+const shareTitle = computed(() => (props.running ? undefined : machine.value ? t('envs.sharing.reachFirst') : t('envs.sharing.startFirst')))
+const revokeTitle = computed(() => (props.running ? undefined : machine.value ? t('envs.sharing.reachToRevoke') : t('envs.sharing.startToRevoke')))
 const ends = (s: EnvShare) => {
   if (!s.expiresAt) return t('envs.sharing.noEnd')
   return shareExpired(s.expiresAt, now.value) ? t('envs.sharing.expired', { day: shareDay(s.expiresAt, now.value) }) : t('envs.sharing.until', { day: shareDay(s.expiresAt, now.value) })
@@ -57,18 +68,18 @@ const ends = (s: EnvShare) => {
   <SettingsGroup
     :title="t('envs.common.sharing')"
     :aside="shares?.length ? String(shares.length) : undefined"
-    :note="t('envs.sharing.description', { name: instance })"
+    :note="description"
   >
     <template #actions>
       <UiIconButton :label="t('envs.common.checkAgain')" size="sm" :disabled="!running || loading" @click="load(true)">
         <RefreshCw :class="{ 'is-turning': loading }" />
       </UiIconButton>
-      <UiButton variant="ghost" size="sm" :disabled="!running" :title="running ? undefined : t('envs.sharing.startFirst')" @click="emit('share')">
+      <UiButton variant="ghost" size="sm" :disabled="!running" :title="shareTitle" @click="emit('share')">
         <Share2 />{{ t('envs.common.share') }}
       </UiButton>
     </template>
 
-    <p v-if="!running && !shares" class="shr__block shr__quiet">{{ t('envs.sharing.startToSee') }}</p>
+    <p v-if="!running && !shares" class="shr__block shr__quiet">{{ machine ? t('envs.sharing.reachToSee') : t('envs.sharing.startToSee') }}</p>
     <p v-else-if="listError" class="shr__block shr__error" role="alert">
       {{ t('envs.sharing.readFailed') }} <span class="selectable">{{ listError }}</span>
     </p>
@@ -90,7 +101,7 @@ const ends = (s: EnvShare) => {
           variant="ghost"
           size="sm"
           :disabled="!running || confirming === s.id"
-          :title="running ? undefined : t('envs.sharing.startToRevoke')"
+          :title="revokeTitle"
           @click="confirming = s.id; revokeError = null"
         >
           {{ shareExpired(s.expiresAt, now) ? t('envs.server.remove') : t('envs.sharing.revoke') }}

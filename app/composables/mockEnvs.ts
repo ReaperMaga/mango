@@ -464,7 +464,8 @@ function children(t: Tree, dir: string): string[] {
 }
 
 /** `forge/dev`: where a share link says it is from. */
-const sharedFrom = (h: MockHost, i: MockInstance) => `${h.host.name}/${i.name}`
+/** Where a link says it comes from: a machine by its own name (it is its one environment). */
+const sharedFrom = (h: MockHost, i: MockInstance) => (h.host.machine ? h.host.name : `${h.host.name}/${i.name}`)
 
 /** A placeholder for the instance's desktop: what the iframe shows in the preview. */
 function desktopPage(instance: string, host: string): string {
@@ -692,7 +693,7 @@ export function createMockEnvs(ctx: MockEnvContext) {
           const h = hostOf(given.id)
           const checked = validHost({ ...given, machine: null })
           if (given.machine?.password && checked.identityFile) throw new Error('Pick a key file or a password, not both.')
-          h.host = { ...checked, incusRemote: null, publicAddress: null, machine: { ...h.host.machine!, password: !!given.machine?.password } }
+          h.host = { ...checked, incusRemote: null, machine: { ...h.host.machine!, password: !!given.machine?.password } }
           return structuredClone(h.host)
         }
         const host = validHost(given)
@@ -1236,16 +1237,18 @@ export function createMockEnvs(ctx: MockEnvContext) {
         if (label.length > 60) throw new Error('Keep who it is for under 60 characters.')
         const via = args.via as EnvShareVia
         if (via === 'tailscale' && !i.tsIp) throw new Error(`Install Tailscale on ${i.name} and sign it in first.`)
-        if (!i.installed.base) throw new Error(`${i.name} has no agent user yet. Install the Base system component first.`)
-        // The first share sets up the environment's own SSH server: slow, once.
-        await latency(i.sshd ? 900 : 4200)
+        const machine = !!h.host.machine
+        if (!machine && !i.installed.base) throw new Error(`${i.name} has no agent user yet. Install the Base system component first.`)
+        // The first share sets up the environment's own SSH server: slow, once. A machine's answers already.
+        await latency(machine ? 700 : i.sshd ? 900 : 4200)
         i.sshd = true
         const shares = (i.shares ??= [])
         const host = via === 'public' ? (h.host.publicAddress || h.host.ssh.replace(/^[^@]*@/, '')) : i.tsIp!
         // Public shares of one instance share its forwarded port (22100–22999); Tailscale ones use 22022.
+        // A machine's are its own SSH server's port.
         const taken = h.instances.flatMap(x => x.shares ?? []).filter(s => s.via === 'public').map(s => Number(s.endpoint.split(':').pop()))
         const own = shares.find(s => s.via === 'public')
-        const port = via === 'tailscale' ? 22022 : own ? Number(own.endpoint.split(':').pop()) : Math.max(22100, ...taken) + 1
+        const port = machine ? (h.host.port ?? 22) : via === 'tailscale' ? 22022 : own ? Number(own.endpoint.split(':').pop()) : Math.max(22100, ...taken) + 1
         const days = args.expiresInDays as number | null
         const created = Date.now()
         const share: EnvShare = {
@@ -1258,9 +1261,11 @@ export function createMockEnvs(ctx: MockEnvContext) {
           k: fakeKey(32), hk: `AAAAC3NzaC1lZDI1NTE5AAAAI${fakeKey(24)}`, e: share.expiresAt ? Math.floor(share.expiresAt / 1000) : 0,
         }
         // What the owner may still need to do, the way the backend words it.
-        const note = via === 'public'
-          ? `If a firewall guards ${h.host.name}, open TCP port ${port} there. ufw is active on it: sudo ufw allow ${port}/tcp`
-          : `Only devices your tailnet's access rules let reach ${host} can use this link.`
+        const note = machine && via === 'public'
+          ? `People connect to ${host} port ${port}, the SSH server of ${h.host.name}. That address is on a private network: only devices on it (or on a VPN into it) reach it. For anyone else, set the public address other people reach ${h.host.name} at in its settings, or share it over Tailscale.`
+          : via === 'public'
+            ? `If a firewall guards ${h.host.name}, open TCP port ${port} there. ufw is active on it: sudo ufw allow ${port}/tcp`
+            : `Only devices your tailnet's access rules let reach ${host} can use this link.`
         return { share: structuredClone(share), url: `${JOIN_PREFIX}${b64url(JSON.stringify(token))}`, note } satisfies EnvShareLink
       }
 

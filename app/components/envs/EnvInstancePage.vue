@@ -43,7 +43,7 @@ import SettingsStatus from '~/components/settings/SettingsStatus.vue'
  * one is stopped and started again).
  *
  * A single machine (a machine host) is the same page for the machine itself: no power
- * actions and no sharing, but setting it up (again), editing how Mango reaches it and
+ * actions, but sharing it (its own SSH server), setting it up (again), editing how Mango reaches it and
  * removing it from Mango; its Lore server is set up with where it listens (EnvMachineLore).
  */
 const props = defineProps<{ hostId: string; name: string }>()
@@ -189,6 +189,7 @@ const machineItems = computed<MenuItem[]>(() => [
   desktopItem.value,
   { label: t('envs.machine.edit'), icon: Pencil, divider: true, onSelect: () => { envs.dialog = { kind: 'host', id: props.hostId } } },
   { label: t('envs.machine.setUpAgain'), icon: RotateCw, disabled: jobRunning.value, onSelect: setUpMachine },
+  { label: t('envs.common.share'), icon: Share2, disabled: !running.value, onSelect: () => { sharing.value = true } },
   { label: t('envs.machine.remove'), icon: Trash2, danger: true, divider: true, onSelect: () => { removingMachine.value = true } },
 ])
 const joinedItems = computed<MenuItem[]>(() => [
@@ -795,10 +796,10 @@ const title = computed(() => (single.value && host.value ? host.value.name : pro
       </SettingsGroup>
 
       <!-- who else may use it (only its owner shares it) -->
-      <EnvSharing v-if="!single" :host-id="hostId" :instance="name" :running="running" @share="sharing = true" />
+      <EnvSharing v-if="!direct" :host-id="hostId" :instance="name" :running="running" @share="sharing = true" />
     </template>
 
-    <EnvShareDialog v-if="!single" :open="sharing" :host-id="hostId" :instance="name" @close="sharing = false" />
+    <EnvShareDialog v-if="!direct" :open="sharing" :host-id="hostId" :instance="name" @close="sharing = false" />
     <template v-if="!single">
       <EnvRenameDialog
         :open="renaming"

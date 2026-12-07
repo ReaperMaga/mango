@@ -8,7 +8,7 @@ The phone speaks SSH itself (SwiftNIO SSH on iOS, sshj on Android). Its keys sta
 
 Under **Settings** on the phone, either:
 
-- **join an environment** by scanning its share code (on the desktop: the environment's page, **Share…**) or opening a `mango://join/…` link, or
+- **join an environment** by scanning its share code (on the desktop: the environment's page, **Share…**; a [single machine](./environments#sharing-a-single-machine) is shared the same way) or opening a `mango://join/…` link, or
 - **add a server** by putting the phone's own key in its `authorized_keys`.
 
 ## Chats

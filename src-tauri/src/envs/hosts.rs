@@ -143,8 +143,9 @@ pub async fn env_host_save(app: AppHandle, host: EnvHost) -> Result<EnvHost, Str
                 slot.name = h.name.clone();
                 h = slot.clone();
             } else if let Some(mut m) = slot.machine.clone() {
-                // A machine: how to reach the user's own account there is theirs to change (and its name);
-                // its environment name, Mango's key and its Lore server stay. No Incus to point at.
+                // A machine: how to reach the user's own account there is theirs to change (and its name,
+                // and the address share links point at); its environment name, Mango's key and its Lore
+                // server stay. No Incus to point at.
                 m.password = h.machine.as_ref().map_or(m.password, |x| x.password);
                 if m.password && h.identity_file.is_some() {
                     return Err("Pick a key file or a password, not both.".into());
@@ -152,7 +153,6 @@ pub async fn env_host_save(app: AppHandle, host: EnvHost) -> Result<EnvHost, Str
                 h.machine = Some(m);
                 h.direct = None;
                 h.incus_remote = None;
-                h.public_address = None;
                 *slot = h.clone();
             } else {
                 h.direct = None;

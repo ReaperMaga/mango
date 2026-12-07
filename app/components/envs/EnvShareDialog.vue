@@ -12,6 +12,10 @@ import EnvQr from './EnvQr.vue'
  * the first share of an instance sets up an SSH server inside it, which takes a
  * while, so the dialog shows that it is working. The result is the link, once:
  * Mango keeps no copy of its key.
+ *
+ * A single machine is shared through its own SSH server, as its agent user: at the
+ * address Mango reaches it at (or its public address), or at its tailnet address.
+ * Nothing is installed or opened there, so creating a link is quick.
  */
 const props = defineProps<{ open: boolean; hostId: string; instance: string }>()
 const emit = defineEmits<{ close: [] }>()
@@ -19,6 +23,11 @@ const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const envs = useEnvironments()
 const host = computed(() => envs.host(props.hostId))
+const machine = computed(() => !!host.value?.machine)
+/** "Over the internet" through the server's port, or a machine's own address ("Over the network"). */
+const publicWord = computed(() => (machine.value ? t('envs.common.overNetwork') : t('envs.common.overInternet')))
+/** What the dialog calls it: a machine by its own name, an instance by its name. */
+const shownName = computed(() => (machine.value && host.value ? host.value.name : props.instance))
 const inst = computed(() => envs.instance(props.hostId, props.instance))
 const tailnetIp = computed(() => inst.value?.tailscaleIp ?? null)
 
@@ -71,20 +80,24 @@ watch(() => props.open, (o) => {
   copied.value = false
 })
 
-/** Where a share over the internet points: the server's public address, else its SSH host. */
+/**
+ * Where a share over the internet points: the server's public address, else its SSH host. A machine's
+ * with the port Mango connects to when it is not 22 (an alias's own Port is the backend's to find).
+ */
 const publicHost = computed(() => {
   const h = host.value
   if (!h) return t('envs.share.theServer')
-  return h.publicAddress?.trim() || sshHostName(h.ssh)
+  const a = h.publicAddress?.trim() || sshHostName(h.ssh)
+  return machine.value && h.port && h.port !== 22 ? `${a}:${h.port}` : a
 })
 
 const viaOptions = computed(() => [
-  { value: 'public' as const, label: t('envs.common.overInternet') },
+  { value: 'public' as const, label: publicWord.value },
   {
     value: 'tailscale' as const,
     label: 'Tailscale',
     disabled: !tailnetIp.value,
-    title: tailnetIp.value ? undefined : t('envs.share.notOnTailnet', { name: props.instance }),
+    title: tailnetIp.value ? undefined : t('envs.share.notOnTailnet', { name: shownName.value }),
   },
 ])
 const dayOptions = computed<Array<{ value: Days; label: string }>>(() => [
@@ -153,7 +166,7 @@ function close() {
   if (step.value !== 'creating') emit('close')
 }
 
-const title = computed(() => (step.value === 'done' && result.value ? t('envs.share.linkFor', { name: result.value.share.label }) : t('envs.share.title', { name: props.instance })))
+const title = computed(() => (step.value === 'done' && result.value ? t('envs.share.linkFor', { name: result.value.share.label }) : t('envs.share.title', { name: shownName.value })))
 const clock = computed(() => `${Math.floor(elapsed.value / 60)}:${String(elapsed.value % 60).padStart(2, '0')}`)
 </script>
 
@@ -162,7 +175,8 @@ const clock = computed(() => `${Math.floor(elapsed.value / 60)}:${String(elapsed
     <!-- 1. who, how, how long -->
     <form v-if="step !== 'done'" id="env-share-form" class="sh" novalidate @submit.prevent="submit">
       <p class="sh__lede">
-        {{ host ? t('envs.share.lede', { name: instance, host: host.name }) : t('envs.share.ledeServer', { name: instance }) }}
+        {{ machine && host ? t('envs.share.ledeMachine', { name: host.name })
+          : host ? t('envs.share.lede', { name: instance, host: host.name }) : t('envs.share.ledeServer', { name: instance }) }}
       </p>
 
       <UiField
@@ -189,17 +203,17 @@ const clock = computed(() => `${Math.floor(elapsed.value / 60)}:${String(elapsed
         <legend id="sh-via-label" class="sh__label">{{ t('envs.share.how') }}</legend>
         <SettingsSegmented v-model="via" :options="viaOptions" labelledby="sh-via-label" describedby="sh-via-hint" />
         <p id="sh-via-hint" class="sh__hint">
-          <i18n-t v-if="via === 'public'" keypath="envs.share.publicHint" scope="global">
+          <i18n-t v-if="via === 'public'" :keypath="machine ? 'envs.share.machineHint' : 'envs.share.publicHint'" scope="global">
             <template #host><span class="sh__mono selectable">{{ publicHost }}</span></template>
-            <template #name>{{ instance }}</template>
+            <template #name>{{ shownName }}</template>
           </i18n-t>
-          <i18n-t v-else keypath="envs.share.tailscaleHint" scope="global">
-            <template #name>{{ instance }}</template>
+          <i18n-t v-else :keypath="machine ? 'envs.share.machineTailscaleHint' : 'envs.share.tailscaleHint'" scope="global">
+            <template #name>{{ shownName }}</template>
             <template #ip><span class="sh__mono selectable">{{ tailnetIp }}</span></template>
           </i18n-t>
         </p>
         <p v-if="via === 'public' && !host?.publicAddress" class="sh__hint sh__hint--quiet">
-          {{ t('envs.share.publicQuiet') }}
+          {{ machine ? t('envs.share.machineQuiet') : t('envs.share.publicQuiet') }}
         </p>
       </fieldset>
 
@@ -215,9 +229,9 @@ const clock = computed(() => `${Math.floor(elapsed.value / 60)}:${String(elapsed
       <div v-if="step === 'creating'" class="sh__progress" role="status">
         <span class="ring" aria-hidden="true" />
         <span class="sh__progress-text">
-          <span class="sh__progress-title">{{ t('envs.share.settingUp', { name: instance }) }}</span>
+          <span class="sh__progress-title">{{ t('envs.share.settingUp', { name: shownName }) }}</span>
           <span class="sh__progress-note">
-            {{ t('envs.share.settingUpNote') }}
+            {{ machine ? t('envs.share.machineSettingUpNote', { name: shownName }) : t('envs.share.settingUpNote') }}
           </span>
         </span>
         <span class="sh__clock tabular" aria-hidden="true">{{ clock }}</span>
@@ -258,7 +272,7 @@ const clock = computed(() => `${Math.floor(elapsed.value / 60)}:${String(elapsed
             <div class="done__fact">
               <dt>{{ t('envs.share.reaches') }}</dt>
               <dd>
-                {{ result.share.via === 'public' ? t('envs.common.overInternet') : t('envs.share.overTailscale') }},
+                {{ result.share.via === 'public' ? publicWord : t('envs.share.overTailscale') }},
                 <span class="sh__mono selectable">{{ result.share.endpoint }}</span>
               </dd>
             </div>
@@ -290,7 +304,7 @@ const clock = computed(() => `${Math.floor(elapsed.value / 60)}:${String(elapsed
       <p id="sh-note" class="done__note">
         <KeyRound class="done__note-icon" aria-hidden="true" />
         <span>
-          {{ t('envs.share.note', { name: instance }) }}
+          {{ machine ? t('envs.share.noteMachine', { name: shownName }) : t('envs.share.note', { name: instance }) }}
         </span>
       </p>
     </div>

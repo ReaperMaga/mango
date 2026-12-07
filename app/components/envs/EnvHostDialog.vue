@@ -171,6 +171,8 @@ function build(): EnvHost {
       port: port.value.trim() ? Number(port.value) : null,
       identityFile: password.value ? null : identityFile.value.trim() || null,
       tailscale: tsOn.value ? { tags: tags.value, authKeyFile: null } : null,
+      // Where share links point, when not where Mango reaches it.
+      publicAddress: publicAddress.value.trim() || null,
       machine: { ...saved.machine, password: password.value },
     }
   }
@@ -342,10 +344,9 @@ function close() {
       </UiField>
 
       <UiField
-        v-if="!machine"
         :label="t('envs.common.publicAddress')"
         for="hf-public"
-        :hint="t('envs.host.publicHint')"
+        :hint="machine ? t('envs.machine.publicHint') : t('envs.host.publicHint')"
         :error="errorFor('publicAddress')"
       >
         <input
