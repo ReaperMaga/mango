@@ -21,6 +21,13 @@ export interface PhoneRelease {
 /** Newest first. Add the entry when `expo.version` goes up: a test fails until the current version has one. */
 export const RELEASES: readonly PhoneRelease[] = [
   {
+    version: '0.5.0',
+    items: [
+      { kind: 'new', text: 'Pictures a tool makes, such as a screenshot of a remote desktop, show on the tool’s row in the chat.' },
+      { kind: 'new', text: 'Join a single machine someone shared with you, with the same link or QR code as an environment.' },
+    ],
+  },
+  {
     version: '0.4.0',
     items: [
       { kind: 'new', text: 'Home sorts your chats by what is going on: Needs you, Working, Unsettled and Settled, and each group folds.' },
