@@ -2,6 +2,13 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.26.0
+
+### New
+
+- Share single machines with a link.
+- Show screenshots from remote desktops in the chat.
+
 ## 0.25.0
 
 ### New
