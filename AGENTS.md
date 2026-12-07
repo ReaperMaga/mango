@@ -235,8 +235,9 @@ mobile/              the iOS app (Expo SDK 58, React Native, expo-router): its o
   joined environment (`ssh::in_instance`, `EnvHost::single`). Only `env_machine_setup` (and `env_machine_lore` with `admin`, for a machine
   not set up yet) signs in to the user's own account, always in a terminal, where ssh asks for a password (password machines never try
   keys) and sudo for its own; it runs `recipes::install_plan_with` through `lore_machines::RUN_AS_ROOT` and authorizes the key right after
-  the base system. Saved entries keep `password: true`, never a password. Removing one takes the key off (`FORGET`) and deletes it here.
-  Owner-only Incus actions and sharing refuse machines. `env_machine_look` is captured and changes nothing (keys only, or as `agent`).
+  the base system. Saved entries keep `password: true`, never a password. Removing one takes the key off (`machine::forget`) and deletes it here.
+  Owner-only Incus actions refuse machines. Sharing one (`shares.rs`, `MACHINE_*`) changes nothing but `agent`'s own `authorized_keys`: the
+  share line forces a command that marks its sessions (`MANGO_SHARE`) so a revoke ends them; removing the machine revokes every share. `env_machine_look` is captured and changes nothing (keys only, or as `agent`).
 - A machine's Lore server (`lore_machines.rs`, `EnvMachineLore*.vue`, `utils/machineLore.ts`): set up with where it listens and its
   sign-in (`LoreSetup`, saved on the machine), never as the plain `lore-server` recipe (which `install_plan` refuses on a machine); its
   Settings > Version control > Lore entry points at the machine with `origin`. Values reach the root script as positional arguments only, after

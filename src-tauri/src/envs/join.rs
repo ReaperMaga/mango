@@ -89,7 +89,7 @@ fn pick_name(typed: Option<String>, before: Option<&str>, t: &ShareToken) -> Res
     Ok(name)
 }
 
-fn host_from_token(t: &ShareToken, id: &str, name: &str, key_file: &str) -> EnvHost {
+pub(super) fn host_from_token(t: &ShareToken, id: &str, name: &str, key_file: &str) -> EnvHost {
     EnvHost {
         id: id.to_string(),
         name: name.to_string(),
@@ -165,7 +165,7 @@ pub(crate) fn write_private(path: &Path, content: &str) -> Result<(), String> {
 }
 
 /// Write the link's private key and pinned host key for host `id` into `dir`; returns the key's path.
-fn write_key_files(dir: &Path, id: &str, t: &ShareToken) -> Result<PathBuf, String> {
+pub(super) fn write_key_files(dir: &Path, id: &str, t: &ShareToken) -> Result<PathBuf, String> {
     let seed = token::decode_seed(&t.k)?;
     let pem = token::openssh_private_key(&seed, &format!("mango-share:{}", t.id))?;
     private_dir(dir)?;
@@ -443,6 +443,65 @@ mod tests {
         let h = host_from_token(&t, "id1", "dev", "/k");
         assert_eq!(h.port, None);
         assert_eq!(h.direct.unwrap().expires_at, None);
+    }
+
+    /// A single machine's link, joined (here, or on a phone: `mobile/src/remote/shareLink.test.ts`),
+    /// signs in as the agent user at the machine and runs the same commands inside as the machine's
+    /// own entry does.
+    #[test]
+    fn a_machine_link_runs_what_the_machine_runs() {
+        use crate::envs::{ssh, EnvMachine};
+        let t = ShareToken { n: "build-box".into(), f: "Build box".into(), h: "192.168.1.20".into(), p: 22, ..token(0) };
+        let joined = host_from_token(&t, "j1", "Build box", "/data/env-keys/j1");
+        let machine = EnvHost {
+            id: "m1".into(),
+            name: "Build box".into(),
+            ssh: "me@192.168.1.20".into(),
+            port: None,
+            identity_file: None,
+            incus_remote: None,
+            tailscale: None,
+            public_address: None,
+            direct: None,
+            machine: Some(EnvMachine {
+                instance: "build-box".into(),
+                key_file: "/data/env-keys/m1".into(),
+                public_key: "ssh-ed25519 AAAA mango-machine:m1".into(),
+                password: false,
+                lore: None,
+            }),
+        };
+        assert_eq!(ssh::login(&joined), ssh::login(&machine));
+        assert_eq!(ssh::login(&joined), "agent@192.168.1.20");
+        assert_eq!((joined.single(), machine.single()), (Some("build-box"), Some("build-box")));
+        let env = [("MANGO_RUN".to_string(), "r1".to_string())];
+        for inner in [
+            ssh::as_agent(Some("/home/agent/app"), &env, &["claude".into(), "-p".into()]),
+            ssh::as_agent_plain(Some("/home/agent/app"), &[], &["git".into(), "status".into()]),
+            vec!["sh".into(), "-c".into(), "id -u".into()],
+        ] {
+            let a = ssh::in_instance(&joined, "build-box", ssh::Mode::Batch, &inner).unwrap();
+            assert_eq!(a, ssh::in_instance(&machine, "build-box", ssh::Mode::Batch, &inner).unwrap());
+        }
+        assert_eq!(
+            ssh::line(&ssh::in_instance(&joined, "build-box", ssh::Mode::Batch, &["sh".into(), "-c".into(), "id -u".into()]).unwrap()),
+            "sudo -n -- sh -c 'id -u'"
+        );
+        let run = ssh::as_agent(Some("/home/agent/app"), &env, &["claude".into(), "-p".into()]);
+        assert_eq!(
+            ssh::line(&ssh::in_instance(&machine, "build-box", ssh::Mode::Batch, &run).unwrap()),
+            "env HOME=/home/agent USER=agent LOGNAME=agent SHELL=/bin/bash MANGO_RUN=r1 bash -lc \
+             'cd -- \"$1\" || { echo \"Mango: the folder $1 does not exist in this environment.\" >&2; exit 1; }; shift; exec \"$@\"' \
+             mango /home/agent/app claude -p",
+            "the phone builds this very line (mobile/src/remote/machineShare.test.ts)"
+        );
+        let a = ssh::in_instance(&joined, "build-box", ssh::Mode::Batch, &ssh::as_agent(None, &[], &["claude".into()])).unwrap();
+        assert_eq!(a[0], "env", "already the agent user: no sudo, no runuser");
+        assert!(ssh::in_instance(&joined, "other", ssh::Mode::Batch, &["true".into()]).is_err());
+        // Joined, nothing from the user's SSH settings applies and the machine's host key is pinned.
+        let args = ssh::ssh_args(&joined, ssh::Mode::Batch);
+        assert!(args.windows(2).any(|w| w == ["-F", "none"]));
+        assert!(args.contains(&"StrictHostKeyChecking=yes".to_string()));
     }
 
     #[test]

@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
 use super::lore::{parse_host_addresses, EnvHostAddress};
-use super::{blocking, hosts, join, recipes, ssh, token, valid_instance, EnvHost, EnvMachine};
+use super::{blocking, hosts, join, recipes, shares, ssh, token, valid_instance, EnvHost, EnvMachine};
 use crate::lore_machines::{self, LoreSetup};
 use crate::lore_servers::LoreOrigin;
 
@@ -294,17 +294,6 @@ if [ -x "$sshd_bin" ]; then
 fi
 "##;
 
-/// Take Mango's key for a machine off the agent user's `authorized_keys` (POSIX sh, as the agent
-/// user; `$1` the key's comment). Best effort when the machine is removed from Mango.
-const FORGET: &str = r##"f="$HOME/.ssh/authorized_keys"
-[ -f "$f" ] || exit 0
-t=$(mktemp "$f.XXXXXX") || exit 1
-grep -vF -- " $1" "$f" > "$t"
-[ $? -le 1 ] || { rm -f "$t"; exit 1; }
-cat "$t" > "$f"
-rm -f "$t"
-"##;
-
 /// The remote argv (for the user's own account) setting machine `host` up with `ids` (the base system
 /// always first, then Mango's key for the agent user) and the `versions` picked.
 fn setup_remote(host: &EnvHost, ids: &[String], versions: &recipes::Versions) -> Result<Vec<String>, String> {
@@ -476,19 +465,26 @@ pub async fn env_machine_lore_save(app: AppHandle, host_id: String, lore: Option
 
 /* ---------- removing, and moving old entries ---------- */
 
-/// A machine leaves Mango's list: take Mango's key off it when it answers (best effort, quickly),
-/// then delete the key here. The agent user and what is installed stay on the machine.
+/// A machine leaves Mango's list: take Mango's key and every share link's key off it when it answers
+/// (best effort, quickly; the shares' sessions end too, as a revoke ends them), then delete the key
+/// here. Nobody keeps access Mango could no longer show or revoke. The agent user and what is
+/// installed stay on the machine.
 pub(crate) fn forget(app: &AppHandle, host: &EnvHost) {
     if host.machine.is_none() {
         return;
     }
-    let remote = ["sh".to_string(), "-c".into(), FORGET.into(), "mango-forget".into(), key_comment(&host.id)];
+    let remote = forget_remote(&host.id);
     if let Err(e) = ssh::run_alone(host, &remote, Duration::from_secs(15)) {
         eprintln!("mango: could not take Mango's key off {}: {e}", host.name);
     }
     if let Ok(dir) = join::keys_dir(app) {
         remove_key(&dir, host);
     }
+}
+
+/// The remote argv taking machine `host_id`'s key and every share off it (as the agent user).
+fn forget_remote(host_id: &str) -> Vec<String> {
+    shares::machine_revoke_remote("*", Some(&key_comment(host_id)))
 }
 
 /// The machine for an entry a build before machines were in Environments saved with a Lore server:
@@ -719,24 +715,43 @@ mod tests {
     fn scripts_parse() {
         let check = crate::bin::assert_parses;
         check("sh", LOOK);
-        check("sh", FORGET);
         check("bash", &format!("say() {{ :; }}\nfail() {{ :; }}\n{AUTHORIZE}"));
     }
 
-    /// FORGET takes only the machine's own line off, and keeps the file's owner and mode.
+    /// Forgetting takes the machine's own line and every share's line off, and nothing else.
     #[test]
     fn forgetting_keeps_other_keys() {
+        use std::io::Write;
+        let r = forget_remote("6f1c-22");
+        assert_eq!(&r[..2], ["sh", "-c"]);
+        assert_eq!(&r[4..], ["*", "mango-machine:6f1c-22"]);
         let Some(sh) = crate::bin::test_shell("sh") else { return eprintln!("no sh found; skipping") };
         let home = std::env::temp_dir().join(format!("mango-forget-test-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(home.join(".ssh")).unwrap();
         let f = home.join(".ssh/authorized_keys");
-        std::fs::write(&f, "ssh-ed25519 AAAA me@laptop\nssh-ed25519 BBBB mango-machine:6f1c-22\nssh-ed25519 CCCC mango-share:x\n").unwrap();
-        let out = std::process::Command::new(sh)
+        let share = "expiry-time=\"202612011200Z\",command=\"MANGO_SHARE=k3j9\" ssh-ed25519 DDDD mango-share id=k3j9 via=public created=1 expires=0 endpoint=10.0.0.4:22 label=U2Ft";
+        std::fs::write(
+            &f,
+            format!("ssh-ed25519 AAAA me@laptop\nssh-ed25519 BBBB mango-machine:6f1c-22\nssh-ed25519 CCCC mango-share:x\n{share}\n"),
+        )
+        .unwrap();
+        // Through stdin: MSYS shells re-parse a Windows command line with their own quoting rules.
+        let mut child = std::process::Command::new(sh)
             .env("HOME", &home)
-            .args(["-c", FORGET, "mango-forget", "mango-machine:6f1c-22"])
-            .output()
+            // MSYS and Cygwin expand a `*` from a Windows command line themselves (ssh sends it quoted).
+            .env("MSYS", "noglob")
+            .env("CYGWIN", "noglob")
+            .args(["-s", "--", "*", "mango-machine:6f1c-22"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
             .unwrap();
+        child.stdin.take().unwrap().write_all(r[2].as_bytes()).unwrap();
+        let out = child.wait_with_output().unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(String::from_utf8_lossy(&out.stdout).contains("mango-removed 2"));
+        // `mango-share:x` is a joined computer's key name, not a share line here.
         assert_eq!(std::fs::read_to_string(&f).unwrap(), "ssh-ed25519 AAAA me@laptop\nssh-ed25519 CCCC mango-share:x\n");
         std::fs::remove_dir_all(&home).unwrap();
     }
