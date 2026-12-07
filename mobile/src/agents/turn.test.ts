@@ -191,6 +191,43 @@ describe('applying agent events (desktop parity)', () => {
   })
 })
 
+describe('pictures a tool produced', () => {
+  it('keeps a preview of each on the tool row, and saves the chat', async () => {
+    const t = store().create({ projectPath: PROJECT, agent: 'claude' })
+    store()._appendUser(t.id, 'Take a screenshot', [])
+    const first = store()._pushAgentMessage(t.id)!
+    store()._setStatus(t.id, 'running')
+    const seen: string[] = []
+    const previews = vi.fn(async (images: { mime: string; data?: string }[]) => images.map((img, i) => {
+      seen.push(img.data!)
+      return { id: `p${i}`, name: `image-${i}.png`, path: '', mime: img.mime, size: 3, kind: 'image' as const, thumb: `data:image/jpeg;base64,${img.data}` }
+    }))
+    const turn = createTurn(store(), t.id, first, PROJECT, () => {}, previews)
+    const persist = vi.spyOn(store(), 'persist')
+    play(turn.emit, [
+      { type: 'tool-start', id: 'shot1', tool: 'other', label: 'Screenshot', target: 'Unity' },
+      // A path-only picture is on the environment's disk: nothing to preview here.
+      { type: 'tool-end', id: 'shot1', status: 'ok', summary: 'image', images: [{ mime: 'image/png', data: 'AAAA' }, { mime: 'image/png', path: '/tmp/x.png' }] },
+    ])
+    await vi.waitFor(() => expect((store().byId(t.id) as Thread).messages[1]!.parts[0]).toMatchObject({ images: [{ id: 'p0', thumb: 'data:image/jpeg;base64,AAAA' }] }))
+    expect(seen).toEqual(['AAAA'])
+    expect(persist).toHaveBeenCalledWith(t.id)
+  })
+
+  it('leaves the row as it is when no preview could be made', async () => {
+    const t = store().create({ projectPath: PROJECT, agent: 'claude' })
+    store()._appendUser(t.id, 'Take a screenshot', [])
+    const first = store()._pushAgentMessage(t.id)!
+    const turn = createTurn(store(), t.id, first, PROJECT, () => {}, async () => { throw new Error('no manipulator') })
+    play(turn.emit, [
+      { type: 'tool-start', id: 'shot1', tool: 'other', target: '' },
+      { type: 'tool-end', id: 'shot1', status: 'ok', images: [{ mime: 'image/png', data: 'AAAA' }] },
+    ])
+    await new Promise(r => setTimeout(r, 0))
+    expect((store().byId(t.id) as Thread).messages[1]!.parts[0]).not.toHaveProperty('images')
+  })
+})
+
 describe('what a turn used', () => {
   it('puts the last reading on the reply, beside how long it took', async () => {
     const { turn, thread } = start()

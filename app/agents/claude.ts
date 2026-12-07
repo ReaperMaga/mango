@@ -184,12 +184,18 @@ function resultText(content: unknown): string {
   return ''
 }
 
-/** Image blocks in a tool result: screenshots from MCP tools, image files Read, and the like. */
+/**
+ * Image blocks in a tool result: screenshots from MCP tools, image files Read, and the like. Most come
+ * as the API's blocks (`source.data`); a plugin's tool may hand back MCP's own (`data`, `mimeType`).
+ */
 function resultImages(content: unknown): ToolImage[] {
   if (!Array.isArray(content)) return []
-  return content
-    .filter(c => c?.type === 'image' && c.source?.type === 'base64' && typeof c.source.data === 'string')
-    .map(c => ({ mime: String(c.source.media_type ?? 'image/png'), data: c.source.data as string }))
+  return content.flatMap((c): ToolImage[] => {
+    if (c?.type !== 'image') return []
+    if (c.source?.type === 'base64' && typeof c.source.data === 'string') return [{ mime: String(c.source.media_type ?? 'image/png'), data: c.source.data }]
+    if (typeof c.data === 'string' && typeof c.mimeType === 'string' && c.mimeType.startsWith('image/')) return [{ mime: c.mimeType, data: c.data }]
+    return []
+  })
 }
 
 const clip = (s: string) => (s.length > MAX_OUTPUT ? `${s.slice(0, MAX_OUTPUT)}\n… output truncated` : s)

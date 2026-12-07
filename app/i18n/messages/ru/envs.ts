@@ -89,11 +89,11 @@ export const envs: Messages['envs'] = {
     },
     desktop: {
       name: 'Рабочий стол',
-      description: 'Рабочий стол XFCE, который можно открыть из Mango.',
+      description: 'Рабочий стол XFCE, который можно открыть из Mango. Claude Code получает для него инструмент Screenshot.',
     },
     'gpu-desktop': {
       name: 'Рабочий стол с GPU',
-      description: 'Собственный экран этой машины, который рисует её GPU NVIDIA, открывается из Mango (Ubuntu Desktop 22.04 или 24.04). Заменяет обычный рабочий стол.',
+      description: 'Собственный экран этой машины, который рисует её GPU NVIDIA, открывается из Mango (Ubuntu Desktop 22.04 или 24.04). Claude Code получает для него инструмент Screenshot. Заменяет обычный рабочий стол.',
     },
     unity: {
       name: 'Unity',

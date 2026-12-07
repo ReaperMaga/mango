@@ -1,0 +1,12 @@
+{
+  "name": "mango",
+  "owner": { "name": "Mango" },
+  "description": "Claude Code plugins Mango installs in remote environments.",
+  "plugins": [
+    {
+      "name": "screenshot",
+      "source": "./claude-plugins/screenshot",
+      "description": "A Screenshot tool for Linux machines with an X display, and pictures shown inline on their tool call's row."
+    }
+  ]
+}

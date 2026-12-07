@@ -79,7 +79,7 @@ export function ChatPicture({ base, path, name }: ChatPictureProps) {
 }
 
 /** The picture full screen on the App ground: pinch to zoom, the close button in the top corner. */
-function PictureViewer({ uri, name, onClose }: { uri: string; name: string; onClose: () => void }) {
+export function PictureViewer({ uri, name, onClose }: { uri: string; name: string; onClose: () => void }) {
   const s = useStyles()
   const insets = useSafeAreaInsets()
   const { width, height } = useWindowDimensions()

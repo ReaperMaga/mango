@@ -1,12 +1,13 @@
 import { Platform } from 'react-native'
-import { File } from 'expo-file-system'
+import { File, Paths } from 'expo-file-system'
 import * as DocumentPicker from 'expo-document-picker'
 import * as ImagePicker from 'expo-image-picker'
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator'
 import type { Attachment } from '~/types/chat'
+import type { ToolImage } from '~/agents/types'
 import { MAX_ATTACHMENT_BYTES, attachmentKind, formatSize, mimeFromName } from '~/utils/attachments'
 import { backend } from '@/remote'
-import { toBase64 } from '@/remote/bytes'
+import { fromBase64, toBase64 } from '@/remote/bytes'
 import type { EnvRemote } from '@/remote/types'
 import { inlineCopies, safeName } from './input'
 
@@ -89,6 +90,40 @@ async function shrink(uri: string, edge: number, compress: number) {
   const size = ref.width >= ref.height ? { width: Math.min(edge, ref.width) } : { height: Math.min(edge, ref.height) }
   const out = await (await ImageManipulator.manipulate(uri).resize(size).renderAsync()).saveAsync({ format: SaveFormat.JPEG, compress, base64: true })
   return { data: out.base64 ?? '', width: ref.width, height: ref.height }
+}
+
+/** The long edge of a tool picture's preview: sharp across the phone's chat column, small in the chat file. */
+const TOOL_PREVIEW_EDGE = 720
+
+/**
+ * Previews of the pictures a tool produced (a screenshot, an image file the agent read), for its row:
+ * a JPEG data URL each, kept in the chat (the phone has no attachment store, so `path` stays empty).
+ */
+export async function toolPreviews(images: ToolImage[]): Promise<Attachment[]> {
+  const out: Attachment[] = []
+  for (const img of images) {
+    if (!img.data) continue
+    const id = `tool-${stamp()}-${Math.random().toString(36).slice(2, 8)}`
+    const ext = img.mime === 'image/jpeg' ? 'jpg' : img.mime.split('/')[1] ?? 'png'
+    const name = `image-${stamp()}.${ext}`
+    let uri = `data:${img.mime};base64,${img.data}`
+    let file: File | null = null
+    try {
+      if (Platform.OS !== 'web') {
+        // The manipulator reads files: the bytes go to the cache for as long as it takes.
+        file = new File(Paths.cache, `${id}.${ext}`)
+        const bytes = fromBase64(img.data)
+        if (!bytes) continue
+        file.write(bytes)
+        uri = file.uri
+      }
+      const { data } = await shrink(uri, TOOL_PREVIEW_EDGE, 0.7)
+      if (data) out.push({ id, name, path: '', mime: img.mime, size: Math.floor(img.data.length * 0.75), kind: 'image', thumb: `data:image/jpeg;base64,${data}` })
+    } catch { /* this one has no preview */ } finally {
+      try { file?.delete() } catch { /* the cache is cleared by the system too */ }
+    }
+  }
+  return out
 }
 
 /** Claude takes images up to 5 MB and 8000 px; past that, send a smaller copy (as the desktop does). */

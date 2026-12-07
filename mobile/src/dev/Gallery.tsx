@@ -8,6 +8,7 @@ import { makeStyles, space, useAppearance, useTheme, type Appearance } from '@/t
 import { OFFLINE, reconnectingText } from '@/screens/names'
 import { Badge, Banner, Button, ButtonRow, EmptyState, IconButton, ListRow, ListSection, MangoMark, RipenessDot, Segmented, Sheet, Spinner, Text, TextField, type DotStatus } from '@/ui'
 import { ChangeRow, ChatComposer, ChatDiff, ChatMessage, ChatWorking, ThreadRow, useNow, type ChangeRowFile } from '@/chat'
+import { CALCULATOR_SHOT } from './screenshot'
 
 /**
  * Every component of the phone UI with realistic data, for the web preview and the simulator.
@@ -109,6 +110,17 @@ export function Gallery({ sheetOpen = false }: { sheetOpen?: boolean }) {
   const extra = useMemo<Message[]>(() => [
     { id: 'u1', role: 'user', createdAt: now - 60_000, parts: [{ type: 'text', text: 'Summarise what you changed, with the commands you ran.' }] },
     { id: 'a1', role: 'agent', createdAt: now - 50_000, elapsedMs: 74_000, outcome: 'done', parts: [{ type: 'text', text: markdown }] },
+    { id: 'u2', role: 'user', createdAt: now - 48_000, parts: [{ type: 'text', text: 'Take a screenshot of the calculator.' }] },
+    {
+      id: 'a3', role: 'agent', createdAt: now - 45_000, elapsedMs: 6_000, outcome: 'done', parts: [
+        {
+          type: 'tool', id: 'shot1', tool: 'other', label: 'Used screenshot · Screenshot', target: 'calc', status: 'ok', summary: 'calc',
+          output: '[image]\nScreenshot of the window "Calculator" (226x394), saved as /tmp/screenshots/screenshot-20261207-022046-calculator.png',
+          images: [{ id: 'shot1-0', name: 'image-shot.png', path: '', mime: 'image/png', size: 3214, kind: 'image', thumb: CALCULATOR_SHOT }],
+        },
+        { type: 'text', text: 'Here is the calculator.' },
+      ],
+    },
     {
       id: 'a2', role: 'agent', createdAt: now - 40_000, parts: [
         { type: 'question', questions, state: 'pending' },

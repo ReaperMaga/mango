@@ -5,8 +5,11 @@ import { claudeAdapter } from '~/agents/claude'
 import { codexAdapter } from '~/agents/codex'
 import { backend } from '@/remote'
 import { useThreads } from '@/state/threads'
-import { createTurn } from '@/agents/turn'
+import { createTurn, type ToolPreviews } from '@/agents/turn'
 import { agentInput, inlineFor } from '@/attachments/input'
+
+/** Previews of a tool's pictures, made with the image manipulator (loaded only when a tool has pictures). */
+const toolPreviews: ToolPreviews = images => import('@/attachments').then(m => m.toolPreviews(images))
 
 /**
  * Runs agent turns for chats on the phone: a port of the desktop's `app/agents/index.ts`. The
@@ -136,7 +139,7 @@ export async function runAgentTurn(threadId: string, text: string, attachments: 
   let current: AgentRun | null = null
   const turn = createTurn(store, threadId, first, workdir, () => {
     if (current && runs.get(threadId)?.run === current) runs.delete(threadId)
-  })
+  }, toolPreviews)
 
   try {
     const adapter = adapters[thread.agent]

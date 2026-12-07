@@ -183,7 +183,7 @@ pub(crate) const RECIPES: &[Recipe] = &[
     Recipe {
         id: "desktop",
         name: "Desktop",
-        description: "An XFCE desktop you can open from Mango (VNC and noVNC, reachable only through Mango).",
+        description: "An XFCE desktop you can open from Mango (VNC and noVNC, reachable only through Mango). Claude Code gets a Screenshot tool that shows the picture in the chat.",
         requires: &["base"],
         script: DESKTOP,
         version_var: None,
@@ -191,7 +191,7 @@ pub(crate) const RECIPES: &[Recipe] = &[
     Recipe {
         id: "gpu-desktop",
         name: "GPU desktop",
-        description: "The machine's own screen, drawn by its NVIDIA GPU, to open from Mango (x11vnc and noVNC, reachable only through Mango). Single machines with Ubuntu Desktop 22.04 or 24.04 and a working NVIDIA driver: GDM logs the agent user in on X11. Without a monitor it needs an HDMI or DisplayPort dummy plug. Takes the Desktop's place.",
+        description: "The machine's own screen, drawn by its NVIDIA GPU, to open from Mango (x11vnc and noVNC, reachable only through Mango). Single machines with Ubuntu Desktop 22.04 or 24.04 and a working NVIDIA driver: GDM logs the agent user in on X11. Without a monitor it needs an HDMI or DisplayPort dummy plug. Claude Code gets a Screenshot tool that shows the picture in the chat. Takes the Desktop's place.",
         requires: &["base"],
         script: GPU_DESKTOP,
         version_var: None,
@@ -296,6 +296,60 @@ register_chromium() {
   fi
 }
 "##;
+
+/// The screenshot plugin for Claude Code (`claude-plugins/screenshot` in this repository, also a
+/// marketplace of its own there): a Screenshot tool that captures the machine's X display, and the
+/// pictures drawn on their tool call's row. Installed with a desktop, as a marketplace folder
+/// Claude Code reads in place, so an install that brings a newer Mango's files updates it. Its
+/// capture script is on PATH too (`mango-screenshot`). Line endings are stripped of `\r`, as a
+/// Windows checkout hands `include_str!` CRLF.
+const SCREENSHOT: &str = concat!(
+    r##"# The capture tools and the plugin's files. Only with a desktop: there is no screen without one.
+SHOT_DIR=/usr/local/share/mango/claude-plugins
+install_screenshot() {
+  say "Screenshots for agents: xwd, Pillow and the screenshot plugin for Claude Code"
+  local gnome=
+  [ -x /usr/bin/gnome-shell ] && gnome=gnome-screenshot
+  apt_install x11-apps x11-utils python3 python3-pil $gnome
+  install -d -m 0755 /usr/local/share/mango "$SHOT_DIR" "$SHOT_DIR/.claude-plugin" "$SHOT_DIR/screenshot" \
+    "$SHOT_DIR/screenshot/.claude-plugin" "$SHOT_DIR/screenshot/hooks" "$SHOT_DIR/screenshot/bin"
+  tr -d '\r' <<'MANGO_PLUGIN_EOF' | put "$SHOT_DIR/.claude-plugin/marketplace.json" 0644 || true
+{
+  "name": "mango",
+  "owner": { "name": "Mango" },
+  "description": "Claude Code plugins Mango installs in remote environments.",
+  "plugins": [{ "name": "screenshot", "source": "./screenshot" }]
+}
+MANGO_PLUGIN_EOF
+  tr -d '\r' <<'MANGO_PLUGIN_EOF' | put "$SHOT_DIR/screenshot/.claude-plugin/plugin.json" 0644 || true
+"##,
+    include_str!("../../../claude-plugins/screenshot/.claude-plugin/plugin.json"),
+    r##"MANGO_PLUGIN_EOF
+  tr -d '\r' <<'MANGO_PLUGIN_EOF' | put "$SHOT_DIR/screenshot/hooks/hooks.json" 0644 || true
+"##,
+    include_str!("../../../claude-plugins/screenshot/hooks/hooks.json"),
+    r##"MANGO_PLUGIN_EOF
+  tr -d '\r' <<'MANGO_PLUGIN_EOF' | put "$SHOT_DIR/screenshot/hooks/register.tsx" 0644 || true
+"##,
+    include_str!("../../../claude-plugins/screenshot/hooks/register.tsx"),
+    r##"MANGO_PLUGIN_EOF
+  tr -d '\r' <<'MANGO_PLUGIN_EOF' | put "$SHOT_DIR/screenshot/bin/mango-screenshot" 0755 || true
+"##,
+    include_str!("../../../claude-plugins/screenshot/bin/mango-screenshot"),
+    r##"MANGO_PLUGIN_EOF
+  ln -sfn "$SHOT_DIR/screenshot/bin/mango-screenshot" /usr/local/bin/mango-screenshot
+  register_screenshot
+}
+# Add the plugin (when its files are here) to the agent user's Claude Code, on for every session.
+register_screenshot() {
+  [ -f "$SHOT_DIR/.claude-plugin/marketplace.json" ] || return 0
+  as_agent 'command -v claude' >/dev/null 2>&1 || return 0
+  as_agent 'claude plugin marketplace add /usr/local/share/mango/claude-plugins && claude plugin install screenshot@mango --scope user' \
+    || fail "could not add the screenshot plugin to Claude Code."
+  echo "Claude Code has the screenshot plugin: ask it for a screenshot, and the picture shows in the chat."
+}
+"##
+);
 
 const BASE: &str = r##"say "Base system: the agent user, git, curl and build tools"
 apt_install sudo git curl ca-certificates gnupg build-essential unzip xz-utils jq socat locales less procps openssh-client tar
@@ -627,6 +681,7 @@ const CLAUDE: &str = r##"say "Claude Code (install or update)"
 as_agent 'curl -fsSL https://claude.ai/install.sh | bash'
 as_agent 'claude --version'
 register_chromium
+register_screenshot
 "##;
 
 const CODEX: &str = r##"say "Codex (install or update)"
@@ -752,6 +807,7 @@ if [ -z "$up" ]; then
   systemctl --no-pager status mango-vnc.service mango-novnc.service || true
   fail "the desktop did not start (see the service status above)."
 fi
+install_screenshot
 echo "The desktop is running. Open it from Mango."
 "##;
 
@@ -919,6 +975,7 @@ if [ -z "$up" ]; then
   systemctl --no-pager status mango-x11vnc.service mango-novnc.service || true
   fail "the GPU desktop did not start (see the service status above)."
 fi
+install_screenshot
 echo "The GPU desktop is running, drawn by the $renderer. Open it from Mango."
 "##;
 
@@ -1243,6 +1300,7 @@ pub(crate) fn install_plan_with(
     }
     s.push_str(BASICS);
     s.push_str(HEADER);
+    s.push_str(SCREENSHOT);
     if recipes.iter().any(|r| r.id == "lore" || r.id == "lore-server") {
         s.push_str(LORE_COMMON);
     }
@@ -1690,6 +1748,36 @@ mod tests {
         let p = install_plan(&host(None), "dev", &ids(&["claude"]), &Versions::new()).unwrap();
         assert!(p.script.contains("claude --version'\nregister_chromium\n"));
         assert!(!p.script.contains("@playwright/mcp"));
+    }
+
+    #[test]
+    fn desktops_bring_the_screenshot_plugin() {
+        let files: [(&str, &str); 4] = [
+            ("plugin.json", include_str!("../../../claude-plugins/screenshot/.claude-plugin/plugin.json")),
+            ("hooks.json", include_str!("../../../claude-plugins/screenshot/hooks/hooks.json")),
+            ("register.tsx", include_str!("../../../claude-plugins/screenshot/hooks/register.tsx")),
+            ("mango-screenshot", include_str!("../../../claude-plugins/screenshot/bin/mango-screenshot")),
+        ];
+        for (name, text) in files {
+            // Each lands whole in its heredoc: it ends a line, and never holds the end marker.
+            assert!(text.ends_with('\n'), "{name} must end with a newline");
+            assert!(!text.lines().any(|l| l.trim_end_matches('\r') == "MANGO_PLUGIN_EOF"), "{name}");
+            assert!(SCREENSHOT.contains(text), "{name}");
+        }
+        for (target, ids_) in [(host(None), ids(&["desktop"])), (machine(), ids(&["gpu-desktop"]))] {
+            let p = install_plan(&target, "dev", &ids_, &Versions::new()).unwrap();
+            assert!(p.script.contains("apt_install x11-apps x11-utils python3 python3-pil $gnome"));
+            assert!(p.script.contains("install_screenshot\necho \"The"), "installed once the desktop runs");
+            assert!(p.script.find("install_screenshot() {").unwrap() < p.script.find("install_screenshot\necho").unwrap());
+        }
+        // Claude Code installed later still gets it, and adds it in place for every session.
+        let p = install_plan(&host(None), "dev", &ids(&["claude"]), &Versions::new()).unwrap();
+        assert!(p.script.contains("register_chromium\nregister_screenshot\n"));
+        assert!(p.script.contains(
+            "claude plugin marketplace add /usr/local/share/mango/claude-plugins && claude plugin install screenshot@mango --scope user"
+        ));
+        assert!(SCREENSHOT.contains("SHOT_DIR=/usr/local/share/mango/claude-plugins\n"));
+        assert!(!p.script.contains("install_screenshot\necho"));
     }
 
     #[test]
