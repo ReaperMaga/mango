@@ -11,7 +11,11 @@ import { t } from '../i18n/index.ts'
  */
 
 /** The agent CLIs, always offered (whether they are installed is shown beside them). */
-export const CLI_AGENT_IDS: readonly CliAgentId[] = ['claude', 'codex']
+export const CLI_AGENT_IDS: readonly CliAgentId[] = ['claude', 'codex', 'opencode']
+/** The CLIs that report a plan's limits: opencode is billed per provider and has none. */
+export const USAGE_AGENT_IDS: readonly CliAgentId[] = ['claude', 'codex']
+/** Agents that run only on this computer: providers (their key stays in this computer's keychain). */
+export const localOnly = (agent: AgentId): boolean => (PROVIDER_IDS as readonly string[]).includes(agent)
 
 /** A provider a chat can run: its key is saved, and a custom one has its endpoint and models. */
 export function providerReady(info: Pick<ProviderInfo, 'id' | 'keySet' | 'custom'> | null | undefined): boolean {
@@ -26,7 +30,7 @@ export function providerReady(info: Pick<ProviderInfo, 'id' | 'keySet' | 'custom
  * agent) stays listed even when it no longer would be, so the picker can show what the chat runs.
  */
 export function offeredAgents(ready: readonly ProviderId[], remote: boolean, current?: AgentId | null): AgentId[] {
-  const ids: AgentId[] = [...CLI_AGENT_IDS, ...(remote ? [] : PROVIDER_IDS.filter(id => ready.includes(id)))]
+  const ids: AgentId[] = [...CLI_AGENT_IDS.filter(id => !remote || !localOnly(id)), ...(remote ? [] : PROVIDER_IDS.filter(id => ready.includes(id)))]
   if (current && !ids.includes(current)) ids.push(current)
   return ids
 }

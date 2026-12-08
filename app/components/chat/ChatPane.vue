@@ -4,7 +4,8 @@ import { ArrowDown, ChevronDown, ChevronUp, CornerDownLeft, CornerLeftUp, Folder
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads, type Pane } from '~/stores/threads'
 import { useModels } from '~/stores/models'
-import { AGENTS, isProvider, type AgentId, type Attachment, type Message, type Thread } from '~/types/chat'
+import { AGENTS, type AgentId, type Attachment, type Message, type Thread } from '~/types/chat'
+import { localOnly } from '~/utils/providers'
 import { worktreeName } from '~/utils/worktrees'
 import { isEnvPath } from '~/utils/envPath'
 import { vcsTerms } from '~/utils/vcs'
@@ -37,7 +38,7 @@ const projectPref = computed(() => (ws.activeProjectPath ? ws.projectPrefs[ws.ac
 // A provider runs only on this computer: a remote project's draft starts with Claude Code instead.
 watch([() => threads.defaultAgent, () => projectPref.value?.agent, () => isEnvPath(ws.activeProjectPath)], ([a, own, remote]) => {
   const wanted = own ?? a
-  draft.agent = remote && isProvider(wanted) ? 'claude' : wanted
+  draft.agent = remote && localOnly(wanted) ? 'claude' : wanted
 }, { immediate: true })
 watch([() => ws.defaultMode, () => projectPref.value?.mode], ([m, own]) => { draft.mode = own ?? m }, { immediate: true })
 /** A model picked together with its agent in the composer: kept when the agent change resets the draft. */

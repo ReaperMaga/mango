@@ -14,6 +14,7 @@ describe('planUsageTarget', () => {
     expect(planUsageTarget('deepseek', 'env://h1/dev/home/agent/work/mango')).toBeNull()
     expect(planUsageTarget('claude', '/home/agent/work/mango')).toBeNull()
     expect(planUsageTarget('claude', '')).toBeNull()
+    expect(planUsageTarget('opencode', 'env://h1/dev/home/agent/work/mango')).toBeNull()
   })
 
   it('keys a reading by agent and place', () => {

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { AUTH_SCRIPT, parseAuthOutput, parseClaude, parseCodex } from './auth'
+import { AUTH_SCRIPT, parseAuthOutput, parseClaude, parseCodex, parseOpencode } from './auth'
+import type { AgentAuth } from './auth'
 
-const empty = (agent: 'claude' | 'codex') => ({ agent, installed: true, loggedIn: false, account: null, plan: null, organization: null, method: null, detail: null })
+const empty = (agent: 'claude' | 'codex' | 'opencode'): AgentAuth => ({ agent, installed: true, loggedIn: false, account: null, plan: null, organization: null, method: null, detail: null })
 
 describe('parseClaude', () => {
   it('reads the JSON the CLI prints', () => {
@@ -68,5 +69,51 @@ describe('parseAuthOutput', () => {
     expect(AUTH_SCRIPT).toContain('claude auth status')
     expect(AUTH_SCRIPT).toContain('codex login status')
     expect(AUTH_SCRIPT).not.toMatch(/auth\.json|credentials/)
+  })
+})
+
+describe('OpenCode', () => {
+  const v1Empty = '\u250c  Credentials \u001b[90m~/.local/share/opencode/auth.json\n\u2502\n\u2514  0 credentials\n'
+  const v1Some = '\u250c  Credentials ~/.local/share/opencode/auth.json\n\u2502\n\u25cf  \u001b[0mAnthropic \u001b[90moauth\n\u2502\n\u25cf  OpenAI \u001b[90mapi\n\u2514  2 credentials\n\n\u250c  Environment\n\u2502\n\u25cf  OpenAI \u001b[90mOPENAI_API_KEY\n\u2514  1 environment variable\n'
+
+  it('is usable with no sign-in at all (free models)', () => {
+    const a = empty('opencode')
+    parseOpencode(true, v1Empty, a)
+    expect(a).toMatchObject({ loggedIn: true, method: 'opencode', account: 'Free models only', opencodeGo: false })
+    const b = empty('opencode')
+    parseOpencode(true, '[]\n', b)
+    expect(b).toMatchObject({ loggedIn: true, account: 'Free models only', opencodeGo: false })
+  })
+
+  it('names the providers of a 1.x text list', () => {
+    const a = empty('opencode')
+    parseOpencode(true, v1Some, a)
+    expect(a).toMatchObject({ account: 'Anthropic, OpenAI', opencodeGo: false })
+    const b = empty('opencode')
+    parseOpencode(true, '\u25cf  OpenCode Go \u001b[90mapi\n', b)
+    expect(b).toMatchObject({ account: 'OpenCode Go', opencodeGo: true })
+  })
+
+  it('names the providers of a 2.x JSON list', () => {
+    const a = empty('opencode')
+    parseOpencode(true, '[{"id":"anthropic","name":"Anthropic","connections":[]},{"id":"opencode-go","name":"Go","connections":[]}]', a)
+    expect(a).toMatchObject({ account: 'Anthropic, OpenCode Go', opencodeGo: true })
+  })
+
+  it('stays usable when the list cannot be read, and claims nothing about providers', () => {
+    const a = empty('opencode')
+    parseOpencode(false, 'boom', a)
+    expect(a).toMatchObject({ loggedIn: true, method: 'opencode', account: null })
+    expect(a.opencodeGo).toBeUndefined()
+    const b = empty('opencode')
+    parseOpencode(true, '[not json', b)
+    expect(b).toMatchObject({ loggedIn: true, account: null })
+  })
+
+  it('is read from the script\'s block', () => {
+    const [, , oc] = parseAuthOutput('@@opencode\n[]\n@@exit 0\n')
+    expect(oc).toMatchObject({ agent: 'opencode', installed: true, loggedIn: true, account: 'Free models only' })
+    expect(parseAuthOutput('')[2]).toMatchObject({ agent: 'opencode', installed: false, loggedIn: false })
+    expect(AUTH_SCRIPT).toContain('opencode auth list --standalone --format json')
   })
 })

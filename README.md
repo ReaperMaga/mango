@@ -5,7 +5,7 @@
 # Mango
 
 **A desktop workbench for coding agents.**<br>
-Run several Claude Code and Codex chats side by side, review and commit what they change,<br>
+Run several Claude Code, Codex and OpenCode chats side by side, review and commit what they change,<br>
 and keep a real terminal docked at the bottom.
 
 [![Latest release](https://img.shields.io/github/v/release/ReaperMaga/mango?label=release)](https://github.com/ReaperMaga/mango/releases/latest)
@@ -64,13 +64,13 @@ Download the installer for your system from the
 | macOS 11+ (Apple Silicon, Intel) | `.dmg` |
 | Linux (x64) | `.AppImage`, `.deb` or `.rpm` |
 
-On first launch, **Get started** checks for Claude Code, Codex and Git, installs what is missing and signs you in.
+On first launch, **Get started** checks for Claude Code, Codex, OpenCode and Git, installs what is missing and signs you in.
 Platform notes (SmartScreen, FUSE, Gatekeeper) are in the [install guide](https://reapermaga.github.io/mango/guide/install).
 
 ## Quick start
 
 1. Open a folder, clone a repository or create a project from the titlebar's project menu.
-2. Press `Ctrl/⌘ N` for a new chat, pick Claude Code or Codex, and send a message.
+2. Press `Ctrl/⌘ N` for a new chat, pick Claude Code, Codex or OpenCode, and send a message.
 3. Review the result in **Changes** (`Ctrl/⌘ Shift G`) and commit.
 
 `Ctrl/⌘ K` opens the command palette, which reaches everything else. All shortcuts:

@@ -69,7 +69,7 @@ const server = computed<McpServerConfig | null>(() => {
   if (!path.value || !serverName.value) return null
   if (addingServer.value) {
     return {
-      id: '', name: '', project: path.value, enabled: true, agents: ['claude', 'codex'],
+      id: '', name: '', project: path.value, enabled: true, agents: ['claude', 'codex', 'opencode'],
       transport: 'stdio', command: '', args: [], env: [], url: '', headers: [],
     }
   }

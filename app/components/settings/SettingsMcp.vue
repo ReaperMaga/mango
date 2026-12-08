@@ -30,7 +30,7 @@ const server = computed<McpServerConfig | null>(() => {
   if (!page.value) return null
   if (adding.value) {
     return {
-      id: '', name: '', project: null, enabled: true, agents: ['claude', 'codex'],
+      id: '', name: '', project: null, enabled: true, agents: ['claude', 'codex', 'opencode'],
       transport: 'stdio', command: '', args: [], env: [], url: '', headers: [],
     }
   }

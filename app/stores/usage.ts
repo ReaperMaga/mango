@@ -9,7 +9,7 @@ import { useWorkspace } from '~/stores/workspace'
 import { parseEnvPath, placeKey } from '~/utils/envPath'
 import { shortAgo, useNow } from '~/utils/time'
 import { useProviders } from '~/stores/providers'
-import { CLI_AGENT_IDS, providerReady, providerUsage } from '~/utils/providers'
+import { USAGE_AGENT_IDS, providerReady, providerUsage } from '~/utils/providers'
 
 /**
  * The plan limits of each agent (5-hour, weekly, …), read from the CLI itself without
@@ -122,7 +122,7 @@ export const useUsage = defineStore('usage', {
     /** The agents the place on screen shows: the CLIs, and on this computer the providers that are set up. */
     ids(): AgentId[] {
       // The custom endpoint has nothing to read: whoever runs it keeps its usage.
-      return [...CLI_AGENT_IDS, ...(this.place === LOCAL ? useProviders().readyIds.filter(id => id !== 'custom') : [])]
+      return [...USAGE_AGENT_IDS, ...(this.place === LOCAL ? useProviders().readyIds.filter(id => id !== 'custom') : [])]
     },
     /**
      * The agents worth showing: those whose last read answered. One that is not installed, signed out or

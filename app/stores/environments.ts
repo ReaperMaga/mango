@@ -53,6 +53,7 @@ export const ENV_COMPONENTS: ReadonlyArray<{
   { id: 'lore-server', requires: ['base'] },
   { id: 'claude', requires: ['base'] },
   { id: 'codex', requires: ['base'] },
+  { id: 'opencode', requires: ['base'] },
   { id: 'chromium', requires: ['base', 'node'] },
   { id: 'desktop', requires: ['base'], excludes: 'gpu-desktop' },
   { id: 'gpu-desktop', requires: ['base'], machineOnly: true, excludes: 'desktop' },

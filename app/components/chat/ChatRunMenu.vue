@@ -200,9 +200,16 @@ const flyActive = ref<string | null>(null)
 const flyItems = computed<Item[]>(() => {
   const id = sub.value
   if (!id) return []
-  const list = models.list(id, where.value)
+  let list = models.list(id, where.value)
   // Claude Code lists its aliases first, then pinned versions: set those apart.
-  const firstPinned = id === 'claude' ? list.findIndex(m => m.id.startsWith('claude-')) : -1
+  let firstPinned = id === 'claude' ? list.findIndex(m => m.id.startsWith('claude-')) : -1
+  // OpenCode: the Go subscription's models come right after the default, the rest of the providers' below.
+  if (id === 'opencode') {
+    const go = list.filter(m => m.id.startsWith('opencode-go/'))
+    const rest = list.filter(m => m.id !== 'default' && !m.id.startsWith('opencode-go/'))
+    list = [...list.filter(m => m.id === 'default'), ...go, ...rest]
+    firstPinned = go.length && rest.length ? list.length - rest.length : -1
+  }
   const out: Item[] = []
   list.forEach((m, i) => {
     if (i > 0 && i === firstPinned) out.push({ key: 's:pinned', kind: 'sep' })

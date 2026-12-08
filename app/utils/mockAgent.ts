@@ -246,7 +246,7 @@ export async function runMockAgent(store: Store, threadId: string, prompt: strin
 /** A plausible context window after one more turn: Claude Code's breakdown, or Codex's plain total. */
 function mockContext(agent: AgentId, before = 0): ContextUsage {
   const used = Math.min(before ? before + 18_400 : 46_200, 186_000)
-  if (agent === 'codex') return { used, max: 258_400, at: Date.now() }
+  if (agent === 'codex' || agent === 'opencode') return { used, max: 258_400, at: Date.now() }
   // A provider's model, a 1M window: Claude Code reports the total only.
   if (isProvider(agent)) return { used, max: 1_000_000, at: Date.now() }
   const max = 200_000

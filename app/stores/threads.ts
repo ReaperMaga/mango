@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import type { AgentId, Attachment, BackgroundTask, LinkedItem, Message, Part, QuestionAnswers, Thread } from '~/types/chat'
-import { AGENTS, awaitsUser, cliOf, isProvider } from '~/types/chat'
+import { AGENTS, awaitsUser, cliOf } from '~/types/chat'
+import { localOnly } from '~/utils/providers'
 import { answerQuestion, interruptRun, isRunning, readAgentContext, releaseAgents, respondApproval, runAgentTurn, steerRun, stopTask } from '~/agents'
 import { useWorkspace } from '~/stores/workspace'
 import { useModels } from '~/stores/models'
@@ -398,7 +399,7 @@ export const useThreads = defineStore('threads', {
       const project = useWorkspace().projectPrefs[projectPath]
       const wanted = agentArg ?? project?.agent ?? this.defaultAgent
       // Providers run only on this computer: a remote project's chat starts with Claude Code instead.
-      const agent: AgentId = isProvider(wanted) && isEnvPath(projectPath) ? 'claude' : wanted
+      const agent: AgentId = localOnly(wanted) && isEnvPath(projectPath) ? 'claude' : wanted
       // Reuse an untouched empty chat (in the same folder, waiting for a worktree or not) instead of piling up "New chat" rows.
       const blank = this.threads.find(x => x.projectPath === projectPath && (x.worktree ?? null) === worktree && !!x.awaitingWorktree === awaitingWorktree
         && x.messages.length === 0 && x.title === 'New chat' && !x.archived && !x.parentId)

@@ -23,6 +23,8 @@ import EnvVersionPicker from './EnvVersionPicker.vue'
 import EnvUnityDialog from './EnvUnityDialog.vue'
 import EnvGitlabServer from './EnvGitlabServer.vue'
 import { GITLAB_COM } from '~/utils/gitHosts'
+import { OPENCODE_GO } from '~/utils/agentCli'
+import { openExternal } from '~/composables/useBackend'
 import SettingsSection from '~/components/settings/SettingsSection.vue'
 import SettingsGroup from '~/components/settings/SettingsGroup.vue'
 import SettingsRow from '~/components/settings/SettingsRow.vue'
@@ -308,13 +310,18 @@ function install(list: EnvComponent[], versions?: EnvVersions, unity?: EnvUnityE
   })
 }
 
-const LOGINS: Array<{ tool: EnvLoginTool; name: string; agent?: 'claude' | 'codex' }> = [
+/** `component`: what must be installed when it is not the tool's own name (OpenCode Go signs in to OpenCode). */
+const LOGINS: Array<{ tool: EnvLoginTool; name: string; agent?: 'claude' | 'codex'; component?: EnvComponentId }> = [
   { tool: 'claude', name: 'Claude Code', agent: 'claude' },
   { tool: 'codex', name: 'Codex', agent: 'codex' },
+  { tool: 'opencode-go', name: 'OpenCode Go', component: 'opencode' },
+  { tool: 'opencode', name: 'OpenCode', component: 'opencode' },
   { tool: 'gh', name: 'GitHub CLI' },
   { tool: 'glab', name: 'GitLab CLI' },
   { tool: 'tailscale', name: 'Tailscale' },
 ]
+
+const loginNote = (tool: EnvLoginTool) => (tool === 'opencode' ? t('envs.instance.opencodeNote') : undefined)
 
 function login(tool: EnvLoginTool, name: string) {
   run({
@@ -658,8 +665,8 @@ const title = computed(() => (single.value && host.value ? host.value.name : pro
         :title="t('common.actions.signIn')"
         :note="running ? t('envs.instance.signInHint', { name: title }) : single ? t('envs.instance.signInReach') : t('envs.instance.signInStart')"
       >
-        <SettingsItem v-for="l in LOGINS" :key="l.tool" :name="l.name">
-          <SettingsStatus v-if="installed(l.tool) === false">{{ t('envs.common.notInstalled') }}</SettingsStatus>
+        <SettingsItem v-for="l in LOGINS" :key="l.tool" :name="l.name" :meta="[loginNote(l.tool)]">
+          <SettingsStatus v-if="installed(l.component ?? (l.tool as EnvComponentId)) === false">{{ t('envs.common.notInstalled') }}</SettingsStatus>
           <UiMenu v-else-if="l.tool === 'glab'" :items="gitlabItems" placement="bottom-end" :width="240" :label="t('envs.instance.gitlabServer')">
             <template #default="{ toggle, open }">
               <UiButton
@@ -674,9 +681,14 @@ const title = computed(() => (single.value && host.value ? host.value.name : pro
               </UiButton>
             </template>
           </UiMenu>
-          <UiButton v-else size="sm" :disabled="!running || jobRunning" :title="busyTitle" @click="login(l.tool, l.name)">
-            {{ t('common.actions.signIn') }}
-          </UiButton>
+          <template v-else>
+            <UiButton v-if="l.tool === 'opencode-go'" variant="ghost" size="sm" :title="OPENCODE_GO.subscribeUrl" @click="openExternal(OPENCODE_GO.subscribeUrl)">
+              {{ t('agents.cli.goSubscribe') }}
+            </UiButton>
+            <UiButton size="sm" :disabled="!running || jobRunning" :title="busyTitle" @click="login(l.tool, l.name)">
+              {{ l.tool === 'opencode' ? t('envs.instance.connectProvider') : t('common.actions.signIn') }}
+            </UiButton>
+          </template>
           <template v-if="l.tool === 'glab' && otherServer && running && !jobRunning" #below>
             <EnvGitlabServer @pick="loginGitlab" @cancel="otherServer = false" />
           </template>

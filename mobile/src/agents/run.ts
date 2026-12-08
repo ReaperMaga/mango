@@ -3,6 +3,7 @@ import { AGENTS } from '~/types/chat'
 import type { AgentAdapter, AgentRun, SpawnFn } from '~/agents/types'
 import { claudeAdapter } from '~/agents/claude'
 import { codexAdapter } from '~/agents/codex'
+import { opencodeAdapter } from '~/agents/opencode'
 import { backend } from '@/remote'
 import { useThreads } from '@/state/threads'
 import { createTurn, type ToolPreviews } from '@/agents/turn'
@@ -13,7 +14,7 @@ const toolPreviews: ToolPreviews = images => import('@/attachments').then(m => m
 
 /**
  * Runs agent turns for chats on the phone: a port of the desktop's `app/agents/index.ts`. The
- * adapters are the desktop's own (`~/agents/claude`, `~/agents/codex`), unchanged; their CLI runs
+ * adapters are the desktop's own (`~/agents/claude`, `~/agents/codex`, `~/agents/opencode`), unchanged; their CLI runs
  * in the chat's environment through `backend.spawnFor` (SSH, or the simulation in the web
  * preview). What a turn does to its chat is in `turn.ts`.
  *
@@ -27,6 +28,7 @@ const toolPreviews: ToolPreviews = images => import('@/attachments').then(m => m
 const adapters: Partial<Record<AgentId, AgentAdapter>> = {
   claude: claudeAdapter,
   codex: codexAdapter,
+  opencode: opencodeAdapter,
 }
 
 /** A live run, and how to hand it a message mid-turn. */
@@ -62,7 +64,7 @@ export function steerRun(threadId: string, text: string, attachments: Attachment
 /** Stop one background task or sub-agent of the chat's run (the id of its task or of the call that started it). */
 /**
  * How full the conversation `sessionId` is, read in `workdir` without a turn (the desktop's
- * `readAgentContext`). Null for agents that cannot say without one (Codex).
+ * `readAgentContext`). Null for agents that cannot say without one (Codex, OpenCode).
  */
 export function readAgentContext(agent: AgentId, workdir: string, sessionId: string, model: string): Promise<ContextUsage | null> {
   const adapter = adapters[agent]

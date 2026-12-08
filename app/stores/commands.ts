@@ -52,6 +52,7 @@ const FALLBACK: Record<CliAgentId, AgentCommand[]> = {
     { name: 'compact', description: 'Summarize the conversation so far to free up context' },
     { name: 'init', description: 'Create an AGENTS.md with instructions for Codex' },
   ],
+  opencode: [],
 }
 
 /** A provider runs Claude Code, whose commands are the same: they share its list. */

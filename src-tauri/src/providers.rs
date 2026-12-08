@@ -350,6 +350,7 @@ pub fn auth_status(app: &AppHandle, id: &str) -> Result<crate::auth::AuthStatus,
         organization: None,
         method: Some("API key".into()),
         detail: None,
+        opencode_go: false,
     })
 }
 

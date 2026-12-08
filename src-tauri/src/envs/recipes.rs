@@ -27,9 +27,9 @@
 //! Chromium is for the agents, not for people: Playwright's headless Chromium in
 //! `/opt/mango/ms-playwright` (installed by the Playwright that `@playwright/mcp` brings, so the
 //! two always match) and `/usr/local/bin/mango-chromium-mcp`, which starts that MCP server. It is
-//! registered as `chromium` in the agent user's Claude Code and Codex configs, so every chat in
+//! registered as `chromium` in the agent user's Claude Code, Codex and OpenCode configs, so every chat in
 //! the environment can open pages, read them and take screenshots without anyone watching. The
-//! Claude Code and Codex recipes register it too, for when they come after it.
+//! Claude Code, Codex and OpenCode recipes register it too, for when they come after it.
 //!
 //! Node.js and Java take a version the user picks (`install_plan`'s `versions`, checked by
 //! `valid_node_version` / `valid_java_version` and handed over quoted as `MANGO_NODE_VERSION` /
@@ -71,7 +71,7 @@ use super::{
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvComponent {
-    /// "base" | "claude" | "codex" | "gh" | "glab" | "lore" | "lore-server" | "node" | "java" | "chromium" | "desktop"
+    /// "base" | "claude" | "codex" | "opencode" | "gh" | "glab" | "lore" | "lore-server" | "node" | "java" | "chromium" | "desktop"
     /// | "gpu-desktop" | "unity" | "docker" | "tailscale"
     pub id: String,
     pub name: String,
@@ -170,6 +170,14 @@ pub(crate) const RECIPES: &[Recipe] = &[
         description: "OpenAI's coding agent, installed for the agent user.",
         requires: &["base"],
         script: CODEX,
+        version_var: None,
+    },
+    Recipe {
+        id: "opencode",
+        name: "OpenCode",
+        description: "OpenCode's coding agent, installed for the agent user.",
+        requires: &["base"],
+        script: OPENCODE,
         version_var: None,
     },
     Recipe {
@@ -275,7 +283,7 @@ When the user asks to see a screenshot or picture, save it as a file outside the
 EOF
   chown agent:"$(id -gn agent)" "$1"
 }
-# Register the Chromium MCP server (when it is installed) with the agent user's Claude Code and Codex.
+# Register the Chromium MCP server (when it is installed) with the agent user's Claude Code, Codex and OpenCode.
 register_chromium() {
   [ -x /usr/local/bin/mango-chromium-mcp ] || return 0
   if as_agent 'command -v claude' >/dev/null 2>&1; then
@@ -294,6 +302,41 @@ register_chromium() {
     picture_note /home/agent/.codex/AGENTS.md
     echo "Codex has the chromium MCP server."
   fi
+  if as_agent 'command -v opencode' >/dev/null 2>&1; then
+    register_opencode_chromium
+    picture_note /home/agent/.config/opencode/AGENTS.md
+  fi
+}
+# OpenCode's global config: v1 lists servers under `mcp`, v2 under `mcp.servers`. A file that is not plain JSON
+# (opencode.jsonc, with comments) is left to OpenCode v2's own `mcp add`; nothing else is rewritten or replaced.
+register_opencode_chromium() {
+  local dir=/home/agent/.config/opencode v jpath
+  local cfg=$dir/opencode.json grp; grp=$(id -gn agent)
+  v=$(as_agent 'opencode --version' 2>/dev/null | head -n 1 | tr -d '\r')
+  case "$v" in 0.*|1.*) jpath='["mcp","chromium"]' ;; *) jpath='["mcp","servers","chromium"]' ;; esac
+  if [ -f "$dir/opencode.jsonc" ] && [ ! -f "$cfg" ]; then
+    case "$v" in
+      0.*|1.*) echo "OpenCode: $dir/opencode.jsonc has comments Mango does not rewrite; add the chromium MCP server (/usr/local/bin/mango-chromium-mcp) to it yourself."; return 0 ;;
+    esac
+    as_agent 'opencode mcp add --global chromium -- /usr/local/bin/mango-chromium-mcp; opencode service stop >/dev/null 2>&1; true' \
+      || fail "could not add the Chromium MCP server to OpenCode."
+    echo "OpenCode has the chromium MCP server."
+    return 0
+  fi
+  [ -d "$dir" ] || install -d -o agent -g "$grp" -m 0755 "$dir"
+  [ -s "$cfg" ] || { echo '{}' > "$cfg"; chown agent:"$grp" "$cfg"; }
+  if jq -e --argjson p "$jpath" 'getpath($p) != null' "$cfg" >/dev/null 2>&1; then
+    echo "OpenCode has the chromium MCP server."
+    return 0
+  fi
+  local tmp; tmp=$(mktemp) || fail "could not create a temporary file."
+  if jq --argjson p "$jpath" 'setpath($p; {type: "local", command: ["/usr/local/bin/mango-chromium-mcp"]})' "$cfg" > "$tmp" 2>/dev/null && [ -s "$tmp" ]; then
+    cat "$tmp" > "$cfg"
+    echo "OpenCode has the chromium MCP server."
+  else
+    echo "OpenCode: $cfg is not plain JSON, so Mango left it alone. Add the chromium MCP server (/usr/local/bin/mango-chromium-mcp) to it yourself."
+  fi
+  rm -f "$tmp"
 }
 "##;
 
@@ -372,7 +415,7 @@ install -d -o agent -g "$grp" -m 0755 /home/agent/.local /home/agent/.local/bin 
 echo 'agent ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/90-mango-agent
 chmod 0440 /etc/sudoers.d/90-mango-agent
 cat > /etc/profile.d/mango-path.sh <<'EOF'
-# Added by Mango: per-user tools (Claude Code, Codex) live in ~/.local/bin.
+# Added by Mango: per-user tools (Claude Code, Codex, OpenCode) live in ~/.local/bin.
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) PATH="$HOME/.local/bin:$PATH" ;; esac
 export PATH
 EOF
@@ -687,6 +730,16 @@ register_screenshot
 const CODEX: &str = r##"say "Codex (install or update)"
 as_agent 'curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh'
 as_agent 'codex --version'
+register_chromium
+"##;
+
+// The vendor's v2 installer puts the binary in ~/.opencode/bin and, left to itself, appends PATH lines to ~/.bashrc, which
+// Ubuntu's skips for non-interactive shells: `bash -lc` (agent runs, the probe) would not find it. So no rc edits
+// (--no-modify-path) and a link in ~/.local/bin, which the base component's /etc/profile.d/mango-path.sh puts on every login shell's PATH.
+const OPENCODE: &str = r##"say "OpenCode (install or update)"
+as_agent 'curl -fsSL https://opencode.ai/v2/install | bash -s -- --no-modify-path'
+as_agent 'mkdir -p ~/.local/bin && { [ -L ~/.local/bin/opencode ] || [ ! -e ~/.local/bin/opencode ]; } && ln -sfn ~/.opencode/bin/opencode ~/.local/bin/opencode; true'
+as_agent 'opencode --version'
 register_chromium
 "##;
 
@@ -1356,6 +1409,7 @@ if id -u agent >/dev/null 2>&1 && [ -d /home/agent/work ] && command -v git >/de
   row base "${PRETTY_NAME:-installed}"
   row claude "$(ag 'command -v claude >/dev/null && claude --version')"
   row codex "$(ag 'command -v codex >/dev/null && codex --version')"
+  row opencode "$(ag 'command -v opencode >/dev/null && opencode --version')"
 fi
 command -v node >/dev/null 2>&1 && row node "$(node --version 2>/dev/null | first)"
 if [ -d /home/agent/.sdkman/candidates/java/current ]; then
@@ -1732,7 +1786,7 @@ mod tests {
     fn chromium_installs_with_node_and_registers_the_mcp_server() {
         assert_eq!(order(&["chromium"]), ["base", "node", "chromium"]);
         // Asked together, the agents come first, so the Chromium step registers with both.
-        assert_eq!(order(&["chromium", "codex", "claude"]), ["base", "node", "claude", "codex", "chromium"]);
+        assert_eq!(order(&["chromium", "opencode", "codex", "claude"]), ["base", "node", "claude", "codex", "opencode", "chromium"]);
         let p = install_plan(&host(None), "dev", &ids(&["chromium"]), &Versions::new()).unwrap();
         assert!(p.script.contains("@playwright/mcp@latest"));
         assert!(p.script.contains("install --with-deps chromium"));
@@ -1741,12 +1795,18 @@ mod tests {
         assert!(p.script.contains("[mcp_servers.chromium]"));
         assert!(p.script.contains("picture_note /home/agent/.claude/CLAUDE.md"));
         assert!(p.script.contains("picture_note /home/agent/.codex/AGENTS.md"));
+        assert!(p.script.contains("picture_note /home/agent/.config/opencode/AGENTS.md"));
+        assert!(p.script.contains(r#"jpath='["mcp","servers","chromium"]'"#));
         // Node's script runs before Chromium's, and the register helper is defined before both.
         assert!(p.script.find("nodejs.org/dist/index.json").unwrap() < p.script.find("@playwright/mcp").unwrap());
         assert!(p.script.find("register_chromium() {").unwrap() < p.script.find("nodejs.org/dist/index.json").unwrap());
         // Claude Code and Codex installed later still pick it up.
         let p = install_plan(&host(None), "dev", &ids(&["claude"]), &Versions::new()).unwrap();
         assert!(p.script.contains("claude --version'\nregister_chromium\n"));
+        let o = install_plan(&host(None), "dev", &ids(&["opencode"]), &Versions::new()).unwrap();
+        assert!(o.script.contains("opencode.ai/v2/install | bash -s -- --no-modify-path"));
+        assert!(o.script.contains("ln -sfn ~/.opencode/bin/opencode ~/.local/bin/opencode"));
+        assert!(o.script.contains("opencode --version'\nregister_chromium\n"));
         assert!(!p.script.contains("@playwright/mcp"));
     }
 
@@ -2048,7 +2108,7 @@ mod tests {
     #[test]
     fn unity_installs_the_hub_and_the_editor_picked() {
         assert_eq!(order(&["unity"]), ["base", "unity"]);
-        assert_eq!(order(&["unity", "claude", "codex"]), ["base", "claude", "codex", "unity"]);
+        assert_eq!(order(&["unity", "claude", "codex", "opencode"]), ["base", "claude", "codex", "opencode", "unity"]);
         // A single machine's only: never in an Incus environment or a joined one.
         let e = install_plan(&host(None), "dev", &ids(&["unity"]), &Versions::new()).unwrap_err();
         assert!(e.starts_with("Unity installs on a single machine only"), "{e}");
@@ -2400,7 +2460,7 @@ Available Java Versions for Linux 64bit
 
     #[test]
     fn probe_output() {
-        let out = "base\tUbuntu 24.04.1 LTS\nclaude\t2.0.31 (Claude Code)\ncodex\tcodex-cli 0.46.0\nnode\tv22.11.0\n\
+        let out = "base\tUbuntu 24.04.1 LTS\nclaude\t2.0.31 (Claude Code)\ncodex\tcodex-cli 0.46.0\nopencode\topencode v2.4.6\nnode\tv22.11.0\n\
                    gh\tgh version 2.62.0 (2024-11-14)\nchromium\tChromium 143.0.7499.4 \ndesktop\t4.18.3-1ubuntu1\nnoise line\n";
         let c = parse_probe(out);
         let get = |id: &str| c.iter().find(|x| x.id == id).unwrap();
@@ -2408,6 +2468,8 @@ Available Java Versions for Linux 64bit
         assert_eq!(get("base").version.as_deref(), Some("Ubuntu 24.04.1 LTS"));
         assert_eq!(get("claude").version.as_deref(), Some("2.0.31"));
         assert_eq!(get("codex").version.as_deref(), Some("0.46.0"));
+        assert_eq!(get("opencode").version.as_deref(), Some("2.4.6"));
+        assert_eq!(parse_probe("opencode\t1.19.6\n").iter().find(|x| x.id == "opencode").unwrap().version.as_deref(), Some("1.19.6"));
         assert_eq!(get("node").version.as_deref(), Some("22.11.0"));
         assert_eq!(get("gh").version.as_deref(), Some("2.62.0"));
         assert!(!get("glab").installed);
@@ -2444,5 +2506,53 @@ Available Java Versions for Linux 64bit
         assert!(exec_error("dev", "Error: Instance is not running".into()).contains("Start it"));
         assert!(exec_error("vm1", "Error: VM agent isn't currently running".into()).contains("still starting"));
         assert_eq!(exec_error("dev", "boom".into()), "boom");
+    }
+
+    /// Runs the real base + OpenCode install in a throwaway ubuntu:24.04 container (needs Docker and the network):
+    /// `cargo test real_opencode_script -- --ignored --nocapture`. Checks that the agent's login shell finds
+    /// `opencode`, the probe row, the chromium MCP entry and instructions file, and that a second run changes nothing.
+    #[test]
+    #[ignore]
+    fn real_opencode_script() {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let name = format!("mango-opencode-{}", std::process::id());
+        let docker = |args: &[&str], stdin: Option<&str>| -> String {
+            let mut c = Command::new("docker");
+            c.args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
+            c.stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() });
+            let mut child = c.spawn().unwrap();
+            if let Some(i) = stdin {
+                child.stdin.take().unwrap().write_all(i.as_bytes()).unwrap();
+            }
+            let out = child.wait_with_output().unwrap();
+            let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+            println!("$ docker {}\n{text}", args.join(" "));
+            assert!(out.status.success(), "{text}");
+            text
+        };
+        struct Cleanup(String);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = Command::new("docker").args(["rm", "-f", &self.0]).output();
+            }
+        }
+        let _cleanup = Cleanup(name.clone());
+        docker(&["run", "-d", "--name", &name, "ubuntu:24.04", "sleep", "1800"], None);
+        // A stand-in for the Chromium recipe's launcher (register_chromium only looks for it).
+        docker(&["exec", &name, "sh", "-c", "printf '#!/bin/sh\\nexit 0\\n' > /usr/local/bin/mango-chromium-mcp; chmod 755 /usr/local/bin/mango-chromium-mcp"], None);
+        let p = install_plan(&host(None), "dev", &ids(&["opencode"]), &Versions::new()).unwrap();
+        let script = p.script.replace("trap 'rm -f /run/mango-tailscale-authkey' EXIT\n", "");
+        docker(&["exec", "-i", &name, "bash", "-s"], Some(&script));
+        let ver = docker(&["exec", &name, "runuser", "-u", "agent", "--", "bash", "-lc", "command -v opencode; opencode --version"], None);
+        assert!(ver.contains("/home/agent/.local/bin/opencode") && ver.contains("v2."), "{ver}");
+        let probe = docker(&["exec", "-i", &name, "sh", "-s"], Some(PROBE));
+        assert!(probe.lines().any(|l| l.starts_with("opencode\topencode v2.")), "{probe}");
+        let cfg = || docker(&["exec", &name, "cat", "/home/agent/.config/opencode/opencode.json", "/home/agent/.config/opencode/AGENTS.md"], None);
+        let first = cfg();
+        assert!(first.contains("\"servers\"") && first.contains("/usr/local/bin/mango-chromium-mcp") && first.contains("mango-pictures"), "{first}");
+        // Again: nothing doubles up.
+        docker(&["exec", "-i", &name, "bash", "-s"], Some(&script));
+        assert_eq!(cfg(), first);
     }
 }

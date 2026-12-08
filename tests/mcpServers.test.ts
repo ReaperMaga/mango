@@ -73,3 +73,9 @@ test('a joined command line reads back the same', () => {
   }
   assert.equal(joinCommandLine('npx', ['-y', 'x']), 'npx -y x')
 })
+
+test('a server given to opencode reaches only opencode', () => {
+  const list = [server({ name: 'only', agents: ['opencode'] })]
+  assert.deepEqual(mcpServersForRun(list, 'opencode', '/home/me/plain').map(s => s.name), ['only'])
+  assert.deepEqual(mcpServersForRun(list, 'claude', '/home/me/plain').map(s => s.name), [])
+})

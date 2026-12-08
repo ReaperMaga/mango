@@ -4,12 +4,13 @@ A chat is one conversation with one agent in one project. You can run as many as
 
 ## Agents
 
-Mango drives two agent CLIs:
+Mango drives three agent CLIs:
 
 | Agent | Command | How Mango runs it |
 | --- | --- | --- |
 | Claude Code | `claude` | One process per turn, streaming JSON over stdio; the conversation resumes with `--resume` |
 | Codex | `codex` | One `codex app-server` process per turn (JSON-RPC over stdio); the conversation resumes on the same Codex thread |
+| OpenCode | `opencode` | Free models work as installed; models are `provider/model`, listed by the CLI. Also runs in remote environments (install it there first) |
 
 Mango starts your installed CLI in the project folder for each turn and shows what it streams: text, thinking, tool calls (reads, edits, writes, commands, searches, web requests, sub-agents), diffs of the files it changes and the output of commands it runs. Each finished turn shows how long it took.
 

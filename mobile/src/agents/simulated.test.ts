@@ -3,6 +3,7 @@ import type { AgentAdapter, AgentEvent, PermissionMode } from '~/agents/types'
 import type { AgentId } from '~/types/chat'
 import { claudeAdapter } from '~/agents/claude'
 import { codexAdapter } from '~/agents/codex'
+import { opencodeAdapter } from '~/agents/opencode'
 import { simulatedSpawn } from '@/agents/simulated'
 
 const PROJECT = 'env://h1/dev/home/agent/shop'
@@ -170,5 +171,14 @@ describe('context window', () => {
     expect(usage.max).toBe(200_000)
     expect(usage.used).toBeGreaterThan(0)
     expect(codexAdapter.readContext).toBeUndefined()
+  })
+})
+
+describe('simulated OpenCode', () => {
+  it('runs a turn through the real adapter, with a session and a reply', async () => {
+    const events = await drive(opencodeAdapter, 'opencode', 'ask')
+    expect(events.map(e => e.type)).toContain('session')
+    expect(events.some(e => e.type === 'text-delta')).toBe(true)
+    expect(events.at(-1)).toMatchObject({ type: 'turn-end', status: 'done' })
   })
 })

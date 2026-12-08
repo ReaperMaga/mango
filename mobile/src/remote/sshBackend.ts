@@ -225,7 +225,7 @@ exit 0`
 
 /** The binary name for a known agent id. Anything else is refused. */
 export function binaryFor(agent: string): string {
-  if (agent === 'claude' || agent === 'codex') return agent
+  if (agent === 'claude' || agent === 'codex' || agent === 'opencode') return agent
   throw new Error(`Unknown agent "${agent}"`)
 }
 
@@ -570,7 +570,7 @@ export function parseProjects(out: string, env: Env, instance: string): RemotePr
 }
 
 /** Which agent CLIs the login shell finds. */
-const AGENTS_SCRIPT = 'for c in claude codex; do command -v "$c" >/dev/null 2>&1 && echo "$c"; done; exit 0'
+const AGENTS_SCRIPT = 'for c in claude codex opencode; do command -v "$c" >/dev/null 2>&1 && echo "$c"; done; exit 0'
 
 /* ---------- env:// paths ---------- */
 
@@ -980,7 +980,7 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
       const r = await exec({ env, instance, dir: AGENT_HOME }, true, [], ['sh', '-c', AGENTS_SCRIPT], { timeoutMs: 30_000 })
       if (r.code !== 0) throw new Error(explain(env, r.code, r.stderr, r.stdout, now()))
       const found = new Set(r.stdout.split('\n').map(l => l.trim()))
-      return (['claude', 'codex'] as AgentId[]).filter(a => found.has(a))
+      return (['claude', 'codex', 'opencode'] as AgentId[]).filter(a => found.has(a))
     },
 
     async agentAuth(env, instance) {

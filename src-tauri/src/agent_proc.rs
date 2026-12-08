@@ -1,4 +1,4 @@
-//! Process bridge for coding-agent CLIs (Claude Code, Codex).
+//! Process bridge for coding-agent CLIs (Claude Code, Codex, OpenCode).
 //!
 //! The frontend owns the protocols (stream-json, JSON-RPC); this module only
 //! starts the CLI, forwards its stdout/stderr line by line as events, and
@@ -106,6 +106,7 @@ pub fn binary_for(agent: &str) -> Result<&'static str, String> {
     match agent {
         "claude" => Ok("claude"),
         "codex" => Ok("codex"),
+        "opencode" => Ok("opencode"),
         p if crate::providers::is_provider(p) => Ok("claude"),
         other => Err(format!("Unknown agent \"{other}\"")),
     }
@@ -1314,6 +1315,26 @@ exit 0"#;
             use sha2::{Digest, Sha256};
             let hex: String = Sha256::digest(RUN_SCRIPT.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
             assert_eq!(hex, "a4fec8b7fecfdbe1e0b69ce6b08ccd071fdc684d2dcb27f36d26dc4a8a267760");
+        }
+
+        /// OpenCode's per-run permission rules travel as one JSON environment variable: through the ssh command
+        /// line's quoting and a shell's parsing it must reach `env` unchanged (quotes, braces, spaces, `$`, `'`).
+        #[cfg(unix)]
+        #[test]
+        fn json_env_value_survives_the_command_line() {
+            let json = r#"{"permission":{"edit":"ask","bash":"ask"},"agent":{"build":{"permission":{"edit":"ask"}}},"note":"it's $HOME `x` \"q\" a b"}"#;
+            let env = HashMap::from([("OPENCODE_CONFIG_CONTENT".to_string(), json.to_string())]);
+            let argv = start_line(&host(), "dev", "", Some(env), "run-1", "opencode", &["acp".to_string()]).unwrap();
+            assert!(ssh::line(&argv).ends_with("mango-run start run-1 opencode acp"));
+            // What the shell on the other side runs as the agent, up to the login shell: `env VARS…`.
+            let from = argv.iter().position(|a| a == "env").unwrap();
+            let to = argv.iter().position(|a| a == "bash").unwrap();
+            let mut probe: Vec<String> = argv[from..to].to_vec();
+            probe.extend(["printenv".to_string(), "OPENCODE_CONFIG_CONTENT".to_string()]);
+            let out = Command::new("sh").arg("-c").arg(ssh::line(&probe)).output().unwrap();
+            assert_eq!(String::from_utf8_lossy(&out.stdout).trim_end_matches('\n'), json);
+            // The value is JSON still.
+            assert!(serde_json::from_str::<serde_json::Value>(json).is_ok());
         }
 
         #[test]

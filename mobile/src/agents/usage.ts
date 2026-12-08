@@ -9,6 +9,9 @@ import { AGENT_HOME } from '@/remote/shell'
 /** The phone runs the agent CLIs only: a provider never runs in an environment. */
 const adapters: Partial<Record<AgentId, AgentAdapter>> = { claude: claudeAdapter, codex: codexAdapter }
 
+/** OpenCode has no plan windows to read (it bills per provider), so there is nothing to ask. */
+export const hasUsage = (agent: AgentId): boolean => !!adapters[agent]?.readUsage
+
 /** Plausible numbers for the web preview, which has no CLI to ask (labelled as simulated where shown). */
 function sampleUsage(agent: AgentId): AgentUsage {
   const now = Date.now()

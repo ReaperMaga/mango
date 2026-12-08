@@ -30,7 +30,7 @@ export interface ProjectInfo {
 }
 
 export interface AgentInfo {
-  id: 'claude' | 'codex'
+  id: 'claude' | 'codex' | 'opencode'
   name: string
   installed: boolean
   version: string | null
@@ -101,6 +101,8 @@ export interface AuthStatus {
   method: string | null
   /** raw first line of the CLI's status output */
   detail: string | null
+  /** OpenCode only: its Go subscription is connected (a key saved for `opencode-go`). */
+  opencodeGo?: boolean
 }
 
 /** A language server Mango knows how to run (`lsp_servers`). The backend owns each one's command line. */
@@ -156,7 +158,7 @@ export interface LspFilesEvent {
 export interface LspExitEvent { id: string; code: number | null; stderr: string }
 
 /** Something Mango needs (or, for Lore, can use), offered by the setup dialog (`setup_check`). */
-export type SetupToolId = 'git' | 'claude' | 'codex' | 'lore'
+export type SetupToolId = 'git' | 'claude' | 'codex' | 'opencode' | 'lore'
 
 export interface SetupTool {
   id: SetupToolId
@@ -1008,7 +1010,7 @@ export interface McpServerConfig {
   project: string | null
   enabled: boolean
   /** Which agents get it. */
-  agents: Array<'claude' | 'codex'>
+  agents: Array<'claude' | 'codex' | 'opencode'>
   /** `stdio`: a command the agent's CLI starts. `http`: a streamable HTTP endpoint. */
   transport: 'stdio' | 'http'
   command: string
@@ -1346,7 +1348,7 @@ export type EnvInstanceAction = 'start' | 'stop' | 'restart' | 'delete'
 
 /** What an instance can have installed with one click (and updated the same way). */
 export type EnvComponentId =
-  | 'base' | 'claude' | 'codex' | 'gh' | 'glab' | 'lore' | 'lore-server' | 'node' | 'java' | 'chromium' | 'desktop'
+  | 'base' | 'claude' | 'codex' | 'opencode' | 'gh' | 'glab' | 'lore' | 'lore-server' | 'node' | 'java' | 'chromium' | 'desktop'
   | 'gpu-desktop' | 'unity' | 'docker' | 'tailscale'
 
 export interface EnvComponent {
@@ -1496,7 +1498,7 @@ export interface EnvDesktop { url: string }
 export interface EnvRemote { hostId: string; instance: string }
 
 /** What `env_login` can sign in to inside an instance (each CLI's own flow, in a terminal). */
-export type EnvLoginTool = 'claude' | 'codex' | 'gh' | 'glab' | 'tailscale'
+export type EnvLoginTool = 'claude' | 'codex' | 'opencode' | 'opencode-go' | 'gh' | 'glab' | 'tailscale'
 
 /** One chat as saved in the chat history (`chats_save`): the chat itself is JSON. */
 export interface ChatRow { id: string; projectPath: string; updatedAt: number; data: string }

@@ -1,12 +1,12 @@
 /**
  * Drive an agent adapter against the real CLI, outside the app.
  *
- *   node scripts/try-agent.ts <claude|codex> <cwd> "<prompt>" [--mode ask|plan|edits|auto]
+ *   node scripts/try-agent.ts <claude|codex|opencode> <cwd> "<prompt>" [--mode ask|plan|edits|auto]
  *        [--model id] [--effort level] [--session id] [--image file.png] [--deny] [--dismiss] [--interrupt-after ms]
  *        [--steer "<text>" [--steer-after ms]] [--then "<text>" [--then-after ms] [--no-keep] [--between "<text>"] [--then-model id] [--then-effort level] [--then-file path]] [--task-output-after ms] [--stop-task-after ms] [--mcp servers.json] [--raw]
- *   node scripts/try-agent.ts <claude|codex> <cwd> --models [--raw]
- *   node scripts/try-agent.ts <claude|codex> <cwd> --usage [--raw]
- *   node scripts/try-agent.ts <claude|codex> <cwd> --commands [--raw]
+ *   node scripts/try-agent.ts <claude|codex|opencode> <cwd> --models [--raw]
+ *   node scripts/try-agent.ts <claude|codex|opencode> <cwd> --usage [--raw]
+ *   node scripts/try-agent.ts <claude|codex|opencode> <cwd> --commands [--raw]
  *   node scripts/try-agent.ts claude <cwd> --context <session id> [--model id] [--raw]
  *
  * Prints every AgentEvent as one JSON line (text deltas are coalesced).
@@ -26,6 +26,7 @@
  * --stop-task-after stops each background task that long after it starts.
  * --mcp hands the run MCP servers as Settings > MCP servers would: a JSON array of AgentMcpServer
  * (app/agents/types.ts), e.g. [{"name":"x","transport":"stdio","command":"node","args":["s.js"],"env":{}}].
+ * MANGO_TRY_BIN=<path> runs that binary instead of the one named on PATH (a scratch install; opencode: with HOME and XDG_* pointed at a scratch folder).
  * --raw also prints the CLI's own stdout lines (prefixed "<<") and stdin writes (">>").
  */
 import { execFileSync, spawn } from 'node:child_process'
@@ -37,7 +38,7 @@ import { attachmentNote } from '../app/utils/attachments.ts'
 
 const [agentId, cwd, prompt, ...rest] = process.argv.slice(2)
 if (!agentId || !cwd || (!prompt && !['--models', '--usage', '--commands', '--context'].some(f => process.argv.includes(f)))) {
-  console.error('usage: node scripts/try-agent.ts <claude|codex> <cwd> "<prompt>" [flags]')
+  console.error('usage: node scripts/try-agent.ts <claude|codex|opencode> <cwd> "<prompt>" [flags]')
   process.exit(2)
 }
 const flag = (name: string) => { const i = rest.indexOf(`--${name}`); return i >= 0 ? rest[i + 1] : undefined }
@@ -53,7 +54,8 @@ const flush = () => { if (pendingText) { console.log(JSON.stringify({ type: 'tex
 
 const spawnCli = async (args: string[], handlers: any, env?: Record<string, string>) => {
     if (raw) console.log('$$', agentId, args.join(' '))
-    const p = spawn(agentId, args, { cwd, env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'] })
+    // MANGO_TRY_BIN: the binary to run instead of the one on PATH (a scratch install of the CLI); read only here.
+    const p = spawn(process.env.MANGO_TRY_BIN || agentId, args, { cwd, env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'] })
     const lines = (stream: NodeJS.ReadableStream, cb?: (l: string) => void, tag = '<<') => {
       let buf = ''
       stream.on('data', (d) => {

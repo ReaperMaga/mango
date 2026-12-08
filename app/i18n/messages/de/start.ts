@@ -3,10 +3,11 @@ import type { Messages } from '../en/index.ts'
 export const start: Messages['start'] = {
   setup: {
     title: 'Erste Schritte',
-    lede: 'Mango nutzt die auf diesem Computer installierten Coding-Agenten. Installiere mindestens einen und melde dich an. Die Installer kommen vom jeweiligen Anbieter und laufen unten in einem Terminal, sodass du alles mitverfolgen kannst.',
+    lede: 'Mango nutzt die auf diesem Computer installierten Coding-Agenten. Installiere mindestens einen; die meisten brauchen eine Anmeldung, OpenCode läuft sofort mit seinen kostenlosen Modellen. Die Installer kommen vom jeweiligen Anbieter und laufen unten in einem Terminal, sodass du alles mitverfolgen kannst.',
     role: {
       claude: 'Der Coding-Agent von Anthropic',
       codex: 'Der Coding-Agent von OpenAI',
+      opencode: 'Open-Source-Agent: kostenlose Modelle, jeder Anbieter',
       git: 'Für Änderungen, Commits und das Klonen',
       lore: 'Für Lore-Repositorys: die Versionsverwaltung von Epic Games',
     },
@@ -27,7 +28,7 @@ export const start: Messages['start'] = {
     skip: 'Vorerst überspringen',
   },
   hub: {
-    lede: 'Nutze Claude Code und Codex nebeneinander in deinen Projekten.',
+    lede: 'Nutze Claude Code, Codex und OpenCode nebeneinander in deinen Projekten.',
     where: 'Speicherort für Projekte',
     actions: 'Start',
     open: 'Ordner öffnen',

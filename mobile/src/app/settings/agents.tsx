@@ -6,7 +6,7 @@ import { AGENTS, type AgentId } from '~/types/chat'
 import type { AgentUsage } from '~/agents/types'
 import { useTheme } from '@/theme'
 import { AgentIcon, Banner, Button, EmptyState, ListRow, ListSection, Sheet, Spinner, haptic } from '@/ui'
-import { readUsage } from '@/agents/usage'
+import { hasUsage, readUsage } from '@/agents/usage'
 import { backend } from '@/remote'
 import type { AgentAuth } from '@/remote/auth'
 import { useEnvs } from '@/state/envs'
@@ -71,7 +71,7 @@ export default function AgentsScreen() {
     if (run !== latest.current) return
     setAuth(found)
     // Each signed-in agent's plan limits, side by side; a failure belongs to that agent only.
-    for (const a of found.filter(x => x.installed && x.loggedIn)) {
+    for (const a of found.filter(x => x.installed && x.loggedIn && hasUsage(x.agent))) {
       setUsage(u => ({ ...u, [a.agent]: { loading: true, usage: null, error: null } }))
       readUsage(a.agent, p.hostId, p.instance).then(
         (value) => { if (run === latest.current) setUsage(u => ({ ...u, [a.agent]: { loading: false, usage: value, error: null } })) },
@@ -192,6 +192,18 @@ function AgentSection({ auth, usage, onRetry }: { auth: AgentAuth; usage: UsageS
     )
   }
   const windows = usage.usage?.windows ?? []
+  // OpenCode is usable signed out (free models) and has no plan: it says what it is connected to.
+  if (auth.agent === 'opencode') {
+    return (
+      <ListSection title={name} footer="Connect OpenCode Go or another provider from Mango on your computer (Settings > Agents). Mango never handles the sign-in itself.">
+        <ListRow
+          title={auth.opencodeGo ? 'OpenCode Go connected' : 'Ready to use'}
+          subtitle={auth.account ?? undefined}
+          leading={<CircleCheck size={20} strokeWidth={1.75} color={t.colors.ripeDoneFg} />}
+        />
+      </ListSection>
+    )
+  }
   return (
     <ListSection title={name} footer={usage.usage?.note}>
       <ListRow

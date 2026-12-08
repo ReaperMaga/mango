@@ -103,6 +103,21 @@ fn plan_for(tool: &str, os: Os, has: &dyn Fn(&str) -> bool) -> Option<Plan> {
             Plan::script(&["sh", "-c"], "curl -fsSL https://chatgpt.com/codex/install.sh | sh", "OpenAI's installer", CODEX_ENV)
         }),
 
+        // OpenCode. macOS and Linux: the vendor's script for the 2.x line (https://opencode.ai/v2/install, checked
+        // 2026-12-08; plain /install still serves the 1.x line from its v1 branch). It downloads the binary for this
+        // platform into ~/.opencode/bin and, unless told not to, appends that folder to the PATH in the shell's rc
+        // files (.zshrc/.bashrc/..., creating .zshrc on a Mac without one). Mango finds ~/.opencode/bin itself.
+        // Windows: the vendor has no PowerShell installer (its docs offer package managers and zips Mango cannot
+        // pick for the user), so the 2.x npm package, when npm exists.
+        ("opencode", Os::Windows) => {
+            // Through PowerShell: `npm` is npm.cmd, which a pty cannot start by name.
+            (has("npm") && has("powershell"))
+                .then(|| Plan::script(&POWERSHELL, "npm install -g @opencode/cli", "npm", &[]))
+        }
+        ("opencode", _) => (has("curl") && has("bash")).then(|| {
+            Plan::script(&["bash", "-c"], "curl -fsSL https://opencode.ai/v2/install | bash", "OpenCode's installer", &[])
+        }),
+
         // The forge CLIs (Settings > Version control). Linux has no one package source for them that Mango
         // can run without adding repositories, so there it is Homebrew or the vendor's page.
         ("gh", Os::Windows) => has("winget")
@@ -135,10 +150,11 @@ const LORE_PS1: &str = "irm https://raw.githubusercontent.com/EpicGames/lore/mai
 /// The tools the setup dialog offers: (id, name, binary, page to install by hand). Lore is optional
 /// there (only for Lore repositories); Settings > Version control > Lore installs it through this same entry, and
 /// `lore_cli` reports it with the same `install_plan`.
-const TOOLS: [(&str, &str, &str, &str); 4] = [
+const TOOLS: [(&str, &str, &str, &str); 5] = [
     ("git", "Git", "git", "https://git-scm.com/downloads"),
     ("claude", "Claude Code", "claude", "https://code.claude.com/docs/en/setup"),
     ("codex", "Codex", "codex", "https://github.com/openai/codex"),
+    ("opencode", "OpenCode", "opencode", "https://opencode.ai/docs/"),
     ("lore", "Lore", "lore", crate::lore_servers::HELP_URL),
 ];
 
@@ -298,6 +314,18 @@ mod tests {
         assert_eq!(p.argv, ["sh", "-c", "curl -fsSL https://chatgpt.com/codex/install.sh | sh"]);
         assert_eq!(p.env, CODEX_ENV);
         assert!(plan_for("codex", Os::Windows, &with(&["powershell"])).is_some());
+    }
+
+    #[test]
+    fn opencode_installers() {
+        let p = plan_for("opencode", Os::Linux, &with(&["curl", "bash"])).unwrap();
+        assert_eq!(p.argv, ["bash", "-c", "curl -fsSL https://opencode.ai/v2/install | bash"]);
+        assert_eq!(p.via, "OpenCode's installer");
+        assert!(plan_for("opencode", Os::Mac, &with(&["curl", "bash"])).is_some());
+        assert!(plan_for("opencode", Os::Linux, &with(&["bash"])).is_none(), "needs curl");
+        let p = plan_for("opencode", Os::Windows, &with(&["npm", "powershell"])).unwrap();
+        assert_eq!(p.argv.last().unwrap(), "npm install -g @opencode/cli");
+        assert!(plan_for("opencode", Os::Windows, &with(&["powershell"])).is_none(), "no npm: the docs page");
     }
 
     #[test]
