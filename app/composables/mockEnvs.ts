@@ -52,6 +52,7 @@ const CATALOG: Array<Omit<EnvComponent, 'installed' | 'version' | 'versioned'> &
   { id: 'java', name: 'Java', description: 'A JDK through SDKMAN, for the agent user: the current Temurin LTS, or any vendor and version you pick.', requires: ['base'], latest: '25.0.5.1+2-tem', versioned: true },
   { id: 'claude', name: 'Claude Code', description: "Anthropic's coding agent.", requires: ['base'], latest: '2.4.1' },
   { id: 'codex', name: 'Codex', description: "OpenAI's coding agent.", requires: ['base'], latest: '0.98.0' },
+  { id: 'opencode', name: 'OpenCode', description: 'OpenCode, the open-source coding agent. Gets the browser tools when Chromium is installed.', requires: ['base'], latest: '2.4.6' },
   { id: 'gh', name: 'GitHub CLI', description: 'Pull requests, issues and git sign-in.', requires: ['base'], latest: '2.83.1' },
   { id: 'glab', name: 'GitLab CLI', description: "glab, GitLab's own release package: merge requests, issues and git sign-in on gitlab.com and your own GitLab servers.", requires: ['base'], latest: '1.131.0' },
   { id: 'lore', name: 'Lore CLI', description: "lore, Epic Games' version control (a pinned release, checked against its SHA-256): for Lore projects in this environment.", requires: ['base'], latest: '0.14.0' },
@@ -148,7 +149,7 @@ const hosts: MockHost[] = [
       {
         name: 'dev', kind: 'container', status: 'running', image: 'Ubuntu noble amd64 (20261101_07:42)',
         addr: '10.88.0.12', tsIp: '100.101.7.33', cpus: 4, memory: '8GiB', disk: '40GiB', createdAt: now - 12 * DAY,
-        installed: { ...all(['base', 'node', 'claude', 'codex', 'gh', 'glab', 'tailscale']), claude: '2.3.9' },
+        installed: { ...all(['base', 'node', 'claude', 'codex', 'opencode', 'gh', 'glab', 'tailscale']), claude: '2.3.9' },
         sshd: true,
         shares: [
           { id: 'sh-sam', label: 'Sam', via: 'public', endpoint: 'forge.lan:22101', createdAt: now - 2 * DAY, expiresAt: now + 5 * DAY },
@@ -513,6 +514,7 @@ export function createMockEnvs(ctx: MockEnvContext) {
       else if (cid === 'java') steps.push([450, dim(had ? 'sdk selfupdate' : 'curl -fsSL "https://get.sdkman.io?ci=true" | bash')], [650, `Installing: java ${to}`], [500, 'Done installing!'], [300, `Setting java ${to} as default.`])
       else if (cid === 'claude') steps.push([450, dim('curl -fsSL https://claude.ai/install.sh | bash')], [600, `Installing Claude Code to ${AGENT_HOME}/.local/bin`])
       else if (cid === 'codex') steps.push([450, dim('curl -fsSL https://chatgpt.com/codex/install.sh | sh')], [600, `Installed codex to ${AGENT_HOME}/.local/bin/codex`])
+      else if (cid === 'opencode') steps.push([450, dim('curl -fsSL https://opencode.ai/v2/install | bash')], [600, `Installed opencode to ${AGENT_HOME}/.local/bin/opencode`])
       else if (cid === 'gh') steps.push([450, dim('apt-get install -y gh')], [500, 'Setting up gh (2.83.1) ...'])
       else if (cid === 'glab') steps.push([450, dim('curl -fsSL https://gitlab.com/gitlab-org/cli/-/releases/v1.131.0/downloads/glab_1.131.0_linux_amd64.deb')], [400, 'glab_1.131.0_linux_amd64.deb: OK'], [500, 'Setting up glab (1.131.0) ...'])
       else if (cid === 'lore') steps.push([450, dim('curl -fsSL https://github.com/EpicGames/lore/releases/download/v0.14.0/lore-v0.14.0-x86_64-unknown-linux-gnu.tar.gz')], [400, 'lore 0.14.0+2389'])
@@ -1090,8 +1092,9 @@ export function createMockEnvs(ctx: MockEnvContext) {
         const { h, i } = instanceOf(args.hostId, args.instance)
         mustRun(h, i)
         const tool = args.tool as EnvLoginTool
-        if (!i.installed[tool]) {
-          const c = CATALOG.find(x => x.id === tool)
+        const needs = (tool === 'opencode-go' ? 'opencode' : tool) as EnvComponentId
+        if (!i.installed[needs]) {
+          const c = CATALOG.find(x => x.id === needs)
           throw new Error(`${c?.name ?? tool} is not installed in ${i.name}. Install it first.`)
         }
         // Only glab takes a server, checked like the backend's `valid_gitlab_host`.
@@ -1112,6 +1115,16 @@ export function createMockEnvs(ctx: MockEnvContext) {
             [600, 'Open https://auth.openai.com/codex/device and enter this code:'],
             [200, `  \x1b[1m${code}\x1b[0m`],
             [2400, ok(`Signed in with ChatGPT ${dim('(simulated)')}`)],
+          ],
+          opencode: [
+            [0, dim('$ opencode auth login')],
+            [600, '? Select provider  OpenCode Go'],
+            [2400, ok(`Credentials saved ${dim('(simulated)')}`)],
+          ],
+          'opencode-go': [
+            [0, dim('$ opencode auth login --provider opencode-go')],
+            [600, '? Enter your API key  ****************'],
+            [2400, ok(`Credentials saved ${dim('(simulated)')}`)],
           ],
           gh: [
             [0, dim('$ gh auth login --web --git-protocol https')],

@@ -1348,7 +1348,7 @@ export type EnvInstanceAction = 'start' | 'stop' | 'restart' | 'delete'
 
 /** What an instance can have installed with one click (and updated the same way). */
 export type EnvComponentId =
-  | 'base' | 'claude' | 'codex' | 'gh' | 'glab' | 'lore' | 'lore-server' | 'node' | 'java' | 'chromium' | 'desktop'
+  | 'base' | 'claude' | 'codex' | 'opencode' | 'gh' | 'glab' | 'lore' | 'lore-server' | 'node' | 'java' | 'chromium' | 'desktop'
   | 'gpu-desktop' | 'unity' | 'docker' | 'tailscale'
 
 export interface EnvComponent {
@@ -1498,7 +1498,7 @@ export interface EnvDesktop { url: string }
 export interface EnvRemote { hostId: string; instance: string }
 
 /** What `env_login` can sign in to inside an instance (each CLI's own flow, in a terminal). */
-export type EnvLoginTool = 'claude' | 'codex' | 'gh' | 'glab' | 'tailscale'
+export type EnvLoginTool = 'claude' | 'codex' | 'opencode' | 'opencode-go' | 'gh' | 'glab' | 'tailscale'
 
 /** One chat as saved in the chat history (`chats_save`): the chat itself is JSON. */
 export interface ChatRow { id: string; projectPath: string; updatedAt: number; data: string }

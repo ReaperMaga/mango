@@ -7,7 +7,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { AGENTS, PROVIDER_IDS, cliOf, isProvider, setCustomProvider } from '../app/types/chat.ts'
-import { balanceText, customDraft, customFromDraft, money, offeredAgents, parseModels, providerReady, providerUsage, siteOf } from '../app/utils/providers.ts'
+import { balanceText, localOnly, customDraft, customFromDraft, money, offeredAgents, parseModels, providerReady, providerUsage, siteOf } from '../app/utils/providers.ts'
 import { friendlyError } from '../app/agents/claude.ts'
 
 test('providers are agents of their own that run Claude Code', () => {
@@ -53,10 +53,11 @@ test('a provider is ready with its key, and a custom one with its endpoint and a
 
 test('a project offers the CLIs, and the ready providers only on this computer', () => {
   assert.deepEqual(offeredAgents(['kimi', 'deepseek'], false), ['claude', 'codex', 'opencode', 'deepseek', 'kimi'])
-  // Remote environments do not run providers or OpenCode.
-  assert.deepEqual(offeredAgents(['deepseek'], true), ['claude', 'codex'])
+  // Remote environments do not run providers (their key stays here), but they run OpenCode.
+  assert.deepEqual(offeredAgents(['deepseek'], true), ['claude', 'codex', 'opencode'])
+  assert.ok(!localOnly('opencode') && localOnly('deepseek'))
   // The chat's own agent stays listed, so the picker shows what it runs.
-  assert.deepEqual(offeredAgents([], true, 'deepseek'), ['claude', 'codex', 'deepseek'])
+  assert.deepEqual(offeredAgents([], true, 'deepseek'), ['claude', 'codex', 'opencode', 'deepseek'])
   assert.deepEqual(offeredAgents(['deepseek'], false, 'deepseek'), ['claude', 'codex', 'opencode', 'deepseek'])
 })
 

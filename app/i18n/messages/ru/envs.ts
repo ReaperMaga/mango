@@ -83,6 +83,10 @@ export const envs: Messages['envs'] = {
       name: 'Codex',
       description: 'Агент для программирования от OpenAI.',
     },
+    opencode: {
+      name: 'OpenCode',
+      description: 'OpenCode, открытый coding-агент. Получает инструменты браузера, если установлен Chromium.',
+    },
     chromium: {
       name: 'Chromium для агентов',
       description: 'Chromium без интерфейса: агенты открывают в нём страницы и делают снимки экрана.',
@@ -427,6 +431,8 @@ export const envs: Messages['envs'] = {
     desktopFirst: 'Сначала установите компонент «Рабочий стол»',
     startHint: 'Запустите, чтобы открыть проект, оболочку или рабочий стол.',
     signInHint: 'Каждый инструмент выполняет собственный вход внутри {name}, в терминале здесь. Mango никогда не видит ваши учётные данные.',
+    connectProvider: 'Подключить провайдера',
+    opencodeNote: 'Любой провайдер, который поддерживает OpenCode. Бесплатные модели работают и без него.',
     signInReach: 'Когда Mango сможет подключиться, здесь можно будет войти в инструменты.',
     signInStart: 'Запустите окружение, чтобы войти в его инструменты.',
     gitlabServer: 'Сервер GitLab',

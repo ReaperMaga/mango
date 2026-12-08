@@ -87,6 +87,9 @@ sshh=$(saved ssh_host)
 echo "Signing in to $h. Choose Token and paste a personal access token with the api and write_repository scopes (glab shows where to make one); Device works too when $h has an OAuth application for glab."
 exec glab "$@" --api-host "${api:-$h}" --ssh-hostname "${sshh:-${h%%:*}}""#;
 
+const OPENCODE_LOGIN: &str = r#"v=$(opencode --version 2>/dev/null); case "$v" in 0.*|1.*) exec opencode auth login ;; *) exec opencode auth login --standalone ;; esac"#;
+const OPENCODE_GO_LOGIN: &str = r#"v=$(opencode --version 2>/dev/null); case "$v" in 0.*|1.*) exec opencode auth login -p opencode-go ;; *) exec opencode auth login opencode-go --standalone ;; esac"#;
+
 /// Master-side argv running `tool`'s own sign-in inside the instance. `gitlab_host` is the server
 /// a `glab` sign-in is for (gitlab.com when none); other tools ignore it.
 fn login_line(host: &EnvHost, instance: &str, tool: &str, gitlab_host: Option<&str>) -> Result<Vec<String>, String> {
@@ -96,6 +99,14 @@ fn login_line(host: &EnvHost, instance: &str, tool: &str, gitlab_host: Option<&s
         "claude" => as_agent(need("claude", "Claude Code") + "exec claude auth login"),
         // Device-code sign-in: nothing needs to reach a browser on the instance.
         "codex" => as_agent(need("codex", "Codex") + "exec codex login --device-auth"),
+        // OpenCode v1 (0.x, 1.x) and v2 (`opencode v2.x`, which needs --standalone: no background service for a sign-in).
+        // The Go plan's sign-in asks for an API key in this terminal; Mango never sees it.
+        "opencode" => as_agent(
+            need("opencode", "OpenCode") + OPENCODE_LOGIN,
+        ),
+        "opencode-go" => as_agent(
+            need("opencode", "OpenCode") + OPENCODE_GO_LOGIN,
+        ),
         // Browser (device) sign-in without prompts: there is no browser in the instance, so GH_BROWSER=echo
         // prints the device page and Mango opens it here. Then git uses gh's sign-in for https remotes.
         "gh" => as_agent(need("gh", "The GitHub CLI") + "GH_BROWSER=echo gh auth login --hostname github.com --git-protocol https --web && exec gh auth setup-git"),
@@ -958,6 +969,15 @@ mod tests {
         assert!(l.contains("exec claude auth login'"), "{l}");
         let l = ssh::line(&login_line(&h, "dev", "codex", None).unwrap());
         assert!(l.contains("exec codex login --device-auth'"), "{l}");
+        for (tool, v1, v2) in [
+            ("opencode", "exec opencode auth login ;;", "exec opencode auth login --standalone ;;"),
+            ("opencode-go", "exec opencode auth login -p opencode-go ;;", "exec opencode auth login opencode-go --standalone ;;"),
+        ] {
+            let l = ssh::line(&login_line(&h, "dev", tool, None).unwrap());
+            assert!(l.starts_with("incus exec dev -t -- runuser -u agent"), "{l}");
+            assert!(l.contains("command -v opencode >/dev/null 2>&1 || { echo \"OpenCode is not installed"), "{l}");
+            assert!(l.contains(&format!("case \"$v\" in 0.*|1.*) {v1} *) {v2} esac'")), "{l}");
+        }
         let l = ssh::line(&login_line(&h, "dev", "gh", None).unwrap());
         assert!(l.contains("GH_BROWSER=echo gh auth login --hostname github.com --git-protocol https --web && exec gh auth setup-git'"), "{l}");
 

@@ -73,11 +73,11 @@ Optional, per server. New environments join your tailnet with the tags you set (
 | Component | What you get |
 | --- | --- |
 | Agent user and build tools | The `agent` user that agents run as |
-| Claude Code, Codex | The agent CLIs |
+| Claude Code, Codex, OpenCode | The agent CLIs |
 | GitHub CLI | `gh`, for private clones, pushes and pull requests |
 | Node.js | Official builds from nodejs.org: the current LTS or any version |
 | Java | SDKMAN for the `agent` user, with the current Temurin LTS or any vendor and version SDKMAN offers |
-| Chromium for agents | A headless Chromium with Playwright's MCP server, registered with Claude Code and Codex, so agents can open pages, read them and take screenshots |
+| Chromium for agents | A headless Chromium with Playwright's MCP server, registered with Claude Code, Codex and OpenCode, so agents can open pages, read them and take screenshots |
 | Desktop | An XFCE desktop you can view in Mango. Claude Code gets a Screenshot tool for it: ask for a screenshot and the picture shows in the chat |
 | GPU desktop | Single machines only: the machine's own screen, drawn by its NVIDIA GPU, to view in Mango instead of the desktop. See [Unity on a GPU machine](#unity-on-a-gpu-machine) |
 | Unity | Single machines only: Unity Hub and Unity's command line, and the Editor and modules you pick. See [Unity on a GPU machine](#unity-on-a-gpu-machine) |
@@ -96,7 +96,7 @@ From the environment's page you can:
 - **Start, stop, restart** and **delete** it (you type the name to confirm).
 - **Rename** it. Incus renames only stopped environments, so a running one is stopped and started again. Its projects and chats in Mango move to the new name.
 - **Resize** it: CPUs, memory and disk, under its **⋯** menu. A disk only grows, and a VM's file system grows when it next starts.
-- **Sign in** to Claude Code, Codex, GitHub CLI or Tailscale, each with the tool's own flow in a terminal inside the environment.
+- **Sign in** to Claude Code, Codex, OpenCode Go (an API key; **Get an OpenCode Go key** opens opencode.ai/console), OpenCode (**Connect a provider** runs `opencode auth login`, which asks which), GitHub CLI or Tailscale, each with the tool's own flow in a terminal inside the environment.
 - **Open a shell**, or **view the desktop** in Mango (noVNC, tunnelled over SSH, never exposed to the network).
 - **Open a project folder** there, optionally cloning a repository into it.
 

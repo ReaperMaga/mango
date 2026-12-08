@@ -83,6 +83,10 @@ export const envs: Messages['envs'] = {
       name: 'Codex',
       description: 'Der Coding-Agent von OpenAI.',
     },
+    opencode: {
+      name: 'OpenCode',
+      description: 'OpenCode, der quelloffene Coding-Agent. Bekommt die Browser-Werkzeuge, wenn Chromium installiert ist.',
+    },
     chromium: {
       name: 'Chromium für Agenten',
       description: 'Ein Chromium ohne Oberfläche, mit dem Agenten Seiten öffnen und Screenshots machen.',
@@ -427,6 +431,8 @@ export const envs: Messages['envs'] = {
     desktopFirst: 'Installiere zuerst die Komponente „Desktop“',
     startHint: 'Starte sie, um ein Projekt, eine Shell oder ihren Desktop zu öffnen.',
     signInHint: 'Jedes Werkzeug führt seine eigene Anmeldung in {name} aus, hier in einem Terminal. Mango sieht deine Zugangsdaten nie.',
+    connectProvider: 'Anbieter verbinden',
+    opencodeNote: 'Jeder Anbieter, den OpenCode unterstützt. Die kostenlosen Modelle laufen auch ohne.',
     signInReach: 'Sobald Mango sie erreicht, kannst du dich hier bei ihren Werkzeugen anmelden.',
     signInStart: 'Starte die Umgebung, um dich bei ihren Werkzeugen anzumelden.',
     gitlabServer: 'GitLab-Server',

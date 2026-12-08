@@ -141,9 +141,11 @@ function install(list: EnvComponent[]) {
   })
 }
 
-const LOGINS: Array<{ tool: EnvLoginTool; name: string }> = [
+const LOGINS: Array<{ tool: EnvLoginTool; name: string; component?: string }> = [
   { tool: 'claude', name: 'Claude Code' },
   { tool: 'codex', name: 'Codex' },
+  { tool: 'opencode-go', name: 'OpenCode Go', component: 'opencode' },
+  { tool: 'opencode', name: 'OpenCode', component: 'opencode' },
   { tool: 'gh', name: 'GitHub CLI' },
   { tool: 'tailscale', name: 'Tailscale' },
 ]
@@ -183,8 +185,8 @@ const otherServer = ref(false)
 const loginItems = computed<MenuItem[]>(() => {
   const items: MenuItem[] = LOGINS.map(l => ({
     label: l.name,
-    hint: installed(l.tool) === false ? t('envs.common.notInstalled') : undefined,
-    disabled: installed(l.tool) === false,
+    hint: installed(l.component ?? l.tool) === false ? t('envs.common.notInstalled') : undefined,
+    disabled: installed(l.component ?? l.tool) === false,
     onSelect: () => login(l.tool, l.name),
   }))
   const noGlab = installed('glab') === false

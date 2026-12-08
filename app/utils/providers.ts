@@ -14,8 +14,8 @@ import { t } from '../i18n/index.ts'
 export const CLI_AGENT_IDS: readonly CliAgentId[] = ['claude', 'codex', 'opencode']
 /** The CLIs that report a plan's limits: opencode is billed per provider and has none. */
 export const USAGE_AGENT_IDS: readonly CliAgentId[] = ['claude', 'codex']
-/** Agents that run only on this computer: providers, and opencode (remote environments do not install it). */
-export const localOnly = (agent: AgentId): boolean => agent === 'opencode' || (PROVIDER_IDS as readonly string[]).includes(agent)
+/** Agents that run only on this computer: providers (their key stays in this computer's keychain). */
+export const localOnly = (agent: AgentId): boolean => (PROVIDER_IDS as readonly string[]).includes(agent)
 
 /** A provider a chat can run: its key is saved, and a custom one has its endpoint and models. */
 export function providerReady(info: Pick<ProviderInfo, 'id' | 'keySet' | 'custom'> | null | undefined): boolean {

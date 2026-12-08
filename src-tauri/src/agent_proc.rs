@@ -1317,6 +1317,26 @@ exit 0"#;
             assert_eq!(hex, "a4fec8b7fecfdbe1e0b69ce6b08ccd071fdc684d2dcb27f36d26dc4a8a267760");
         }
 
+        /// OpenCode's per-run permission rules travel as one JSON environment variable: through the ssh command
+        /// line's quoting and a shell's parsing it must reach `env` unchanged (quotes, braces, spaces, `$`, `'`).
+        #[cfg(unix)]
+        #[test]
+        fn json_env_value_survives_the_command_line() {
+            let json = r#"{"permission":{"edit":"ask","bash":"ask"},"agent":{"build":{"permission":{"edit":"ask"}}},"note":"it's $HOME `x` \"q\" a b"}"#;
+            let env = HashMap::from([("OPENCODE_CONFIG_CONTENT".to_string(), json.to_string())]);
+            let argv = start_line(&host(), "dev", "", Some(env), "run-1", "opencode", &["acp".to_string()]).unwrap();
+            assert!(ssh::line(&argv).ends_with("mango-run start run-1 opencode acp"));
+            // What the shell on the other side runs as the agent, up to the login shell: `env VARS…`.
+            let from = argv.iter().position(|a| a == "env").unwrap();
+            let to = argv.iter().position(|a| a == "bash").unwrap();
+            let mut probe: Vec<String> = argv[from..to].to_vec();
+            probe.extend(["printenv".to_string(), "OPENCODE_CONFIG_CONTENT".to_string()]);
+            let out = Command::new("sh").arg("-c").arg(ssh::line(&probe)).output().unwrap();
+            assert_eq!(String::from_utf8_lossy(&out.stdout).trim_end_matches('\n'), json);
+            // The value is JSON still.
+            assert!(serde_json::from_str::<serde_json::Value>(json).is_ok());
+        }
+
         #[test]
         fn start_line_runs_the_cli_as_agent_tagged() {
             let env = HashMap::from([("B".to_string(), "2".to_string()), ("A".to_string(), "x y".to_string())]);
