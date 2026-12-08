@@ -17,8 +17,8 @@ onMounted(() => { mod.value = modLabel() })
 /** The window with the highest percent across every readable entry. */
 const top = computed(() => {
   let best: { percent: number; id: string; label: string; resetsAt?: number | null } | null = null
-  for (const e of Object.values(usage.entries)) {
-    for (const w of e.usage?.windows ?? []) {
+  for (const id of usage.shown) {
+    for (const w of usage.entries[id].usage?.windows ?? []) {
       if (typeof w.percent === 'number' && (!best || w.percent > best.percent)) best = w
     }
   }

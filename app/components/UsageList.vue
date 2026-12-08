@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { CircleAlert, ExternalLink, RotateCcw } from 'lucide-vue-next'
-import { useWorkspace } from '~/stores/workspace'
+import { ExternalLink, RotateCcw } from 'lucide-vue-next'
 import { useUsage } from '~/stores/usage'
 import { useEnvironments } from '~/stores/environments'
 import { AGENTS, isProvider, type AgentId } from '~/types/chat'
@@ -20,18 +19,15 @@ import { limitLabel } from '~/utils/usageSummary'
 const emit = defineEmits<{ 'sign-in': [] }>()
 
 const { t } = useI18n()
-const ws = useWorkspace()
 const usage = useUsage()
 const now = useNow(15_000)
 
 const providers = useProviders()
-const ids = computed(() => usage.ids)
 /**
- * Unknown until detection ran: then try anyway, the CLI's own error says what is wrong. A remote
- * project's agents are the environment's: what is installed here does not apply. A provider's
- * balance is asked of the provider, Claude Code or not.
+ * Only agents whose plan could be read: one not installed, signed out or out of reach is left out
+ * (its sign-in lives in Settings > Agents). Before the first answer, one placeholder while reads run.
  */
-const installed = (id: AgentId) => isProvider(id) || usage.place !== 'local' || (ws.agents.find(a => a.id === id)?.installed ?? true)
+const ids = computed(() => usage.shown)
 
 /** Where a provider's plan is managed or its balance topped up. */
 function manage(id: AgentId) {
@@ -63,8 +59,6 @@ function whenText(at: number): string {
   return today ? t('shell.usage.today', { time: clock(at) }) : `${d.toLocaleDateString(formatLocale(), { weekday: 'short' })} ${clock(at)}`
 }
 
-const needsSignIn = (error: string | null) => !!error && /sign(ed)? in|log ?in|auth/i.test(error)
-
 /** An environment's agents sign in on its page in Settings > Environments; this computer's where the parent says. */
 const envs = useEnvironments()
 function signIn() {
@@ -76,6 +70,20 @@ function signIn() {
 </script>
 
 <template>
+    <section v-if="!ids.length && usage.loading" class="use__agent" aria-busy="true">
+      <ul class="use__rows" aria-hidden="true">
+        <li v-for="n in 2" :key="n" class="use__row is-skeleton">
+          <span class="use__label"><span class="use__ghost" /></span>
+          <span class="use__track" />
+          <span class="use__pct" />
+          <span class="use__reset"><span class="use__ghost use__ghost--short" /></span>
+        </li>
+      </ul>
+    </section>
+    <div v-else-if="!ids.length" class="use__msg use__empty">
+      <span>{{ t('shell.usage.none') }}</span>
+      <UiButton variant="ghost" size="sm" @click="signIn">{{ t('common.actions.signIn') }}</UiButton>
+    </div>
     <section v-for="id in ids" :key="id" class="use__agent" :aria-busy="usage.entries[id].loading || undefined">
       <header class="use__head">
         <h3 class="use__name">{{ AGENTS[id].name }}</h3>
@@ -100,27 +108,7 @@ function signIn() {
         <UiButton variant="ghost" size="sm" @click="usage.dismissResets(id)">{{ t('shell.usage.dismiss') }}</UiButton>
       </div>
 
-      <div v-if="!installed(id)" class="use__msg">
-        <span>{{ t('shell.usage.notInstalled') }}</span>
-        <UiButton variant="ghost" size="sm" @click="ws.openSetup()">{{ t('shell.usage.getStarted') }}</UiButton>
-      </div>
-
-      <div v-else-if="usage.entries[id].error && !usage.entries[id].loading" class="use__msg use__msg--error" role="alert">
-        <CircleAlert class="use__err-icon" aria-hidden="true" />
-        <span>{{ usage.entries[id].error }}</span>
-        <UiButton v-if="needsSignIn(usage.entries[id].error)" variant="ghost" size="sm" @click="signIn">{{ t('common.actions.signIn') }}</UiButton>
-      </div>
-
-      <ul v-else-if="!usage.entries[id].usage" class="use__rows" aria-hidden="true">
-        <li v-for="n in 2" :key="n" class="use__row is-skeleton">
-          <span class="use__label"><span class="use__ghost" /></span>
-          <span class="use__track" />
-          <span class="use__pct" />
-          <span class="use__reset"><span class="use__ghost use__ghost--short" /></span>
-        </li>
-      </ul>
-
-      <template v-else>
+      <template v-if="usage.entries[id].usage">
         <ul v-if="usage.entries[id].usage!.windows.length" class="use__rows">
           <li v-for="w in usage.entries[id].usage!.windows" :key="w.id" class="use__row" :class="`is-${level(w.percent)}`">
             <span class="use__label">{{ limitLabel(w) }}</span>
@@ -253,7 +241,7 @@ function signIn() {
   color: var(--fg-muted);
 }
 .use__msg :deep(.btn) { margin-left: auto; }
-.use__err-icon { width: 14px; height: 14px; flex: none; color: var(--ripe-error-fg); stroke-width: 1.85; }
+.use__empty { padding: var(--space-4) 0 0; }
 .use__note { margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); max-width: 62ch; }
 .use__balance { margin: 0; font-size: var(--text-md); font-weight: 560; color: var(--fg); }
 .use__balance.is-low { color: var(--ripe-error-fg); }

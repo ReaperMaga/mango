@@ -238,6 +238,7 @@ export const shell: Messages['shell'] = {
     dismiss: 'Ausblenden',
     notInstalled: 'Nicht installiert.',
     signedOut: 'Abgemeldet.',
+    none: 'Kein Tarif anzuzeigen: Hier ist kein Agent angemeldet, oder keiner war erreichbar.',
     getStarted: 'Erste Schritte',
     meter: '{agent}, Limit {window} verbraucht',
     resetting: 'Wird gerade zurückgesetzt',

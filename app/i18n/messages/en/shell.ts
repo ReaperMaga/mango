@@ -236,6 +236,7 @@ export const shell = {
     dismiss: 'Dismiss',
     notInstalled: 'Not installed.',
     signedOut: 'Signed out.',
+    none: 'No plan to show: no agent here is signed in, or none could be reached.',
     getStarted: 'Get started',
     meter: '{agent}, {window} limit used',
     resetting: 'Resetting now',

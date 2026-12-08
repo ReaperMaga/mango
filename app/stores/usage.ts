@@ -124,6 +124,19 @@ export const useUsage = defineStore('usage', {
       // The custom endpoint has nothing to read: whoever runs it keeps its usage.
       return [...CLI_AGENT_IDS, ...(this.place === LOCAL ? useProviders().readyIds.filter(id => id !== 'custom') : [])]
     },
+    /**
+     * The agents worth showing: those whose last read answered. One that is not installed, signed out or
+     * could not be reached has nothing to say about a plan, so it is left out rather than shown as an error.
+     */
+    shown(): AgentId[] {
+      const place = this.place
+      const ws = useWorkspace()
+      return this.ids.filter((id) => {
+        const e = this.entries[id]
+        if (!e.usage || e.error) return false
+        return isProvider(id) || place !== LOCAL || (ws.agents.find(a => a.id === id)?.installed ?? true)
+      })
+    },
     /** An early reset was noticed and not dismissed yet, for any agent of the place on screen. */
     hasReset(): boolean {
       return Object.values(this.entries).some(e => e.resets.length > 0)
