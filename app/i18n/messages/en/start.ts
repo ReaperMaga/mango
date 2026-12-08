@@ -1,10 +1,11 @@
 export const start = {
   setup: {
     title: 'Get started',
-    lede: 'Mango runs the coding agents installed on this computer. Install at least one and sign in to it. Installers come from each vendor and run in a terminal below, so you can follow along.',
+    lede: 'Mango runs the coding agents installed on this computer. Install at least one; most need a sign-in, OpenCode works at once with its free models. Installers come from each vendor and run in a terminal below, so you can follow along.',
     role: {
       claude: 'Anthropic\'s coding agent',
       codex: 'OpenAI\'s coding agent',
+      opencode: 'Open-source agent: free models, any provider',
       git: 'For the Changes view, commits and cloning',
       lore: 'For Lore repositories: Epic Games\' version control',
     },
@@ -25,7 +26,7 @@ export const start = {
     skip: 'Skip for now',
   },
   hub: {
-    lede: 'Run Claude Code and Codex side by side on your projects.',
+    lede: 'Run Claude Code, Codex and OpenCode side by side on your projects.',
     where: 'Projects go to',
     actions: 'Start',
     open: 'Open folder',

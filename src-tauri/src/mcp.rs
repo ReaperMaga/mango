@@ -50,7 +50,7 @@ pub struct McpServer {
     pub project: Option<String>,
     #[serde(default = "yes")]
     pub enabled: bool,
-    /// Which agents get it: "claude", "codex".
+    /// Which agents get it: "claude", "codex", "opencode".
     pub agents: Vec<String>,
     /// "stdio" (a command Mango's agent starts) or "http" (a streamable HTTP endpoint).
     pub transport: String,
@@ -172,7 +172,7 @@ pub(crate) fn clean(mut s: McpServer) -> Result<McpServer, String> {
     }
     let mut agents: Vec<String> = Vec::new();
     for a in s.agents.iter().map(|a| a.trim()) {
-        if a != "claude" && a != "codex" {
+        if !matches!(a, "claude" | "codex" | "opencode") {
             return Err(format!("{label}: \"{a}\" is not an agent Mango knows."));
         }
         if !agents.iter().any(|x| x == a) {

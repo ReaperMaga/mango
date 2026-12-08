@@ -30,7 +30,7 @@ export interface ProjectInfo {
 }
 
 export interface AgentInfo {
-  id: 'claude' | 'codex'
+  id: 'claude' | 'codex' | 'opencode'
   name: string
   installed: boolean
   version: string | null
@@ -101,6 +101,8 @@ export interface AuthStatus {
   method: string | null
   /** raw first line of the CLI's status output */
   detail: string | null
+  /** OpenCode only: its Go subscription is connected (a key saved for `opencode-go`). */
+  opencodeGo?: boolean
 }
 
 /** A language server Mango knows how to run (`lsp_servers`). The backend owns each one's command line. */
@@ -156,7 +158,7 @@ export interface LspFilesEvent {
 export interface LspExitEvent { id: string; code: number | null; stderr: string }
 
 /** Something Mango needs (or, for Lore, can use), offered by the setup dialog (`setup_check`). */
-export type SetupToolId = 'git' | 'claude' | 'codex' | 'lore'
+export type SetupToolId = 'git' | 'claude' | 'codex' | 'opencode' | 'lore'
 
 export interface SetupTool {
   id: SetupToolId
@@ -1008,7 +1010,7 @@ export interface McpServerConfig {
   project: string | null
   enabled: boolean
   /** Which agents get it. */
-  agents: Array<'claude' | 'codex'>
+  agents: Array<'claude' | 'codex' | 'opencode'>
   /** `stdio`: a command the agent's CLI starts. `http`: a streamable HTTP endpoint. */
   transport: 'stdio' | 'http'
   command: string

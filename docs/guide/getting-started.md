@@ -4,7 +4,7 @@ This page walks through the first launch: setting up an agent, opening a project
 
 ## Get started
 
-The first time Mango starts, it opens **Get started**. It lists Claude Code, Codex and Git, with what Mango found for each:
+The first time Mango starts, it opens **Get started**. It lists Claude Code, Codex, OpenCode and Git, with what Mango found for each:
 
 - **Ready**: installed and signed in. The row shows the account.
 - **Installed**: Git is there.
@@ -14,6 +14,7 @@ The first time Mango starts, it opens **Get started**. It lists Claude Code, Cod
 | Tool | Windows | Linux | macOS |
 | --- | --- | --- | --- |
 | Claude Code | `irm https://claude.ai/install.ps1 \| iex` (PowerShell) | `curl -fsSL https://claude.ai/install.sh \| bash` | same as Linux |
+| OpenCode | `npm install -g @opencode/cli` (PowerShell) | `curl -fsSL https://opencode.ai/v2/install \| bash` | same as Linux |
 | Codex | `irm https://chatgpt.com/codex/install.ps1 \| iex` (PowerShell) | `curl -fsSL https://chatgpt.com/codex/install.sh \| sh` | same as Linux |
 | Git | `winget install --id Git.Git -e --source winget` | `sudo apt-get install -y git` (or `dnf`, `pacman`, `zypper`) | `brew install git`, or Apple's Command Line Tools |
 
@@ -63,7 +64,7 @@ An empty chat pane asks "What should we work on in *project*?" with a large mess
 
 Before you send, check the three pickers under the message box:
 
-1. **Agent**: Claude Code or Codex. An agent that is not installed is marked so.
+1. **Agent**: Claude Code, Codex or OpenCode. An agent that is not installed is marked so.
 2. **Model**: **Default** lets the CLI use whatever it is configured with; the others pick a specific model.
 3. **Permissions**: how much the agent may do without asking. New chats start with the default from **Settings > Chats**. See [permission modes](./chats#permission-modes).
 

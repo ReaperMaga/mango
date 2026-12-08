@@ -220,7 +220,7 @@ const actions = computed<Item[]>(() => {
       items.push({ id: 'lore-init', group: 'Actions', label: t('shell.palette.loreInit'), detail: p.name, icon: FolderGit2, keywords: 'lore epic repository create init version control unity loreignore', run: () => { useLore().initFor = { path: p.path, name: p.name } } })
     }
   }
-  items.push({ id: 'settings-mcp', group: 'Actions', label: t('shell.palette.mcp'), icon: Plug, keywords: 'mcp model context protocol servers tools add server claude codex', run: () => ws.openSettings('mcp') })
+  items.push({ id: 'settings-mcp', group: 'Actions', label: t('shell.palette.mcp'), icon: Plug, keywords: 'mcp model context protocol servers tools add server claude codex opencode', run: () => ws.openSettings('mcp') })
   items.push({ id: 'plugins-browse', group: 'Actions', label: t('shell.palette.browsePlugins'), icon: Puzzle, keywords: 'plugins extensions addons catalog install marketplace', run: () => openPlugins({ tab: 'browse' }) })
   items.push({ id: 'plugins-add', group: 'Actions', label: t('shell.palette.addPlugin'), icon: Puzzle, keywords: 'plugins install git repository url extension', run: () => openPlugins({ add: true }) })
   items.push({ id: 'settings-editor', group: 'Actions', label: t('shell.palette.editorSettings'), icon: FilePen, keywords: 'editor autosave auto save files smooth caret cursor language servers lsp completion preview tab tabs single click', run: () => ws.openSettings('editor') })
@@ -232,9 +232,9 @@ const actions = computed<Item[]>(() => {
     ? { id: 'update', group: 'Actions', label: t('shell.palette.updateTo', { version: up.update.version }), icon: CircleArrowUp, keywords: 'update upgrade new version release install restart', run: () => up.install() }
     : { id: 'update', group: 'Actions', label: t('shell.update.check'), icon: CircleArrowUp, keywords: 'update upgrade new version release', run: () => { ws.openSettings('maintenance'); up.check(true) } })
   items.push({ id: 'usage', group: 'Actions', label: t('shell.usage.title'), detail: t('shell.palette.usageDetail'), icon: Gauge, keys: ws.keyParts('usage'), keywords: 'usage limits quota rate limit plan weekly 5-hour five hour session reset claude codex', run: () => ws.openUsage() })
-  items.push({ id: 'setup', group: 'Actions', label: t('shell.usage.getStarted'), detail: t('shell.palette.setupDetail'), icon: Download, keywords: 'setup install onboarding first run claude code codex git cli agents download sign in login', run: () => ws.openSetup() })
+  items.push({ id: 'setup', group: 'Actions', label: t('shell.usage.getStarted'), detail: t('shell.palette.setupDetail'), icon: Download, keywords: 'setup install onboarding first run claude code codex opencode git cli agents download sign in login', run: () => ws.openSetup() })
   items.push({ id: 'changelog', group: 'Actions', label: t('shell.palette.changelog'), icon: History, keywords: 'changelog release notes what is new whats new versions history', run: () => ws.openSettings('changelog') })
-  items.push({ id: 'settings', group: 'Actions', label: t('shell.palette.openSettings'), icon: Settings, keys: ws.keyParts('settings'), keywords: 'settings preferences agents sign in login account claude codex', run: () => ws.openSettings() })
+  items.push({ id: 'settings', group: 'Actions', label: t('shell.palette.openSettings'), icon: Settings, keys: ws.keyParts('settings'), keywords: 'settings preferences agents sign in login account claude codex opencode', run: () => ws.openSettings() })
   items.push({
     id: 'theme',
     group: 'Actions',

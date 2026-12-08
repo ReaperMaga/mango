@@ -52,11 +52,12 @@ test('a provider is ready with its key, and a custom one with its endpoint and a
 })
 
 test('a project offers the CLIs, and the ready providers only on this computer', () => {
-  assert.deepEqual(offeredAgents(['kimi', 'deepseek'], false), ['claude', 'codex', 'deepseek', 'kimi'])
+  assert.deepEqual(offeredAgents(['kimi', 'deepseek'], false), ['claude', 'codex', 'opencode', 'deepseek', 'kimi'])
+  // Remote environments do not run providers or OpenCode.
   assert.deepEqual(offeredAgents(['deepseek'], true), ['claude', 'codex'])
   // The chat's own agent stays listed, so the picker shows what it runs.
   assert.deepEqual(offeredAgents([], true, 'deepseek'), ['claude', 'codex', 'deepseek'])
-  assert.deepEqual(offeredAgents(['deepseek'], false, 'deepseek'), ['claude', 'codex', 'deepseek'])
+  assert.deepEqual(offeredAgents(['deepseek'], false, 'deepseek'), ['claude', 'codex', 'opencode', 'deepseek'])
 })
 
 test('models as typed: lines or commas, trimmed, each once', () => {

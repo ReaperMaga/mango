@@ -144,3 +144,32 @@ export function codexMcp(servers: AgentMcpServer[], browser?: BrowserMcpServer):
   }
   return { args, env }
 }
+
+/* ------------------------------------------------------------------ */
+/* OpenCode: the `mcpServers` of ACP's session/new                      */
+/* ------------------------------------------------------------------ */
+
+/** One server as ACP's `session/new` takes it (name/value lists, not maps). */
+export type AcpMcpServer =
+  | { name: string; command: string; args: string[]; env: Array<{ name: string; value: string }> }
+  | { type: 'http'; name: string; url: string; headers: Array<{ name: string; value: string }> }
+
+/**
+ * `mcpServers` for `session/new` / `session/resume` of `opencode acp`: the browser server and the
+ * user's. They are added to OpenCode's own for that session only; nothing is written to its config.
+ * Env values and headers are secrets, and here they travel in the JSON-RPC message on the process's
+ * stdin, which only that process reads: never on the command line, and the adapter logs none of it.
+ * (OpenCode's http transport is a plain HTTP server; the old SSE one is not used.)
+ */
+export function opencodeMcp(servers: AgentMcpServer[], browser?: BrowserMcpServer): AcpMcpServer[] {
+  const out: AcpMcpServer[] = []
+  const pairs = (values: Record<string, string>) => Object.entries(values).map(([name, value]) => ({ name, value }))
+  if (browser) out.push({ type: 'http', name: browser.name, url: browser.url, headers: [] })
+  for (const s of servers) {
+    if (browser && s.name === browser.name) continue
+    out.push(s.transport === 'stdio'
+      ? { name: s.name, command: s.command, args: s.args, env: pairs(s.env) }
+      : { type: 'http', name: s.name, url: s.url, headers: pairs(s.headers) })
+  }
+  return out
+}

@@ -16,6 +16,8 @@ fn extra_dirs() -> Vec<PathBuf> {
             ".claude/local",
             ".npm-global/bin",
             ".volta/bin",
+            // OpenCode's own installer (opencode.ai/install).
+            ".opencode/bin",
         ] {
             dirs.push(home.join(rel));
         }

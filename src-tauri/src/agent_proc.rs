@@ -1,4 +1,4 @@
-//! Process bridge for coding-agent CLIs (Claude Code, Codex).
+//! Process bridge for coding-agent CLIs (Claude Code, Codex, OpenCode).
 //!
 //! The frontend owns the protocols (stream-json, JSON-RPC); this module only
 //! starts the CLI, forwards its stdout/stderr line by line as events, and
@@ -106,6 +106,7 @@ pub fn binary_for(agent: &str) -> Result<&'static str, String> {
     match agent {
         "claude" => Ok("claude"),
         "codex" => Ok("codex"),
+        "opencode" => Ok("opencode"),
         p if crate::providers::is_provider(p) => Ok("claude"),
         other => Err(format!("Unknown agent \"{other}\"")),
     }

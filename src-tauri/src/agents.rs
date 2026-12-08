@@ -1,4 +1,4 @@
-//! Detection of installed coding agents (Claude Code, Codex).
+//! Detection of installed coding agents (Claude Code, Codex, OpenCode).
 
 use std::io::Read;
 use std::path::Path;
@@ -19,9 +19,10 @@ pub struct AgentInfo {
     pub path: Option<String>,
 }
 
-const AGENTS: [(&str, &str, &str); 2] = [
+const AGENTS: [(&str, &str, &str); 3] = [
     ("claude", "Claude Code", "claude"),
     ("codex", "Codex", "codex"),
+    ("opencode", "OpenCode", "opencode"),
 ];
 
 fn detect(id: &str, name: &str, binary: &str) -> AgentInfo {
@@ -119,6 +120,9 @@ mod tests {
             first_line("\n  codex-cli 0.46.0  \nextra\n").as_deref(),
             Some("codex-cli 0.46.0")
         );
+        // OpenCode prints "1.19.6" (v1) or "opencode v2.4.6" (v2).
+        assert_eq!(first_line("1.19.6\n").as_deref(), Some("1.19.6"));
+        assert_eq!(first_line("opencode v2.4.6\n").as_deref(), Some("opencode v2.4.6"));
         assert_eq!(first_line("  \n"), None);
     }
 }

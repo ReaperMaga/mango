@@ -23,6 +23,7 @@ type Store = ReturnType<typeof useThreads>
 const adapters: Record<CliAgentId, () => Promise<AgentAdapter>> = {
   claude: () => import('~/agents/claude').then(m => m.claudeAdapter),
   codex: () => import('~/agents/codex').then(m => m.codexAdapter),
+  opencode: () => import('~/agents/opencode').then(m => m.opencodeAdapter),
 }
 /** The adapter of the CLI an agent runs: a provider's is Claude Code's. */
 const adapterFor = (agent: AgentId) => adapters[cliOf(agent)]()

@@ -44,7 +44,7 @@ const WANTS = new Map([
 ])
 /** Who asks for what, over an approval or a question. */
 export function askTitle(title: string): string {
-  const [, agent, what] = /^(Claude Code|Codex) (.+)$/s.exec(title) ?? []
+  const [, agent, what] = /^(Claude Code|Codex|OpenCode) (.+)$/s.exec(title) ?? []
   if (agent && what) {
     const id = WANTS.get(what)
     if (id) return t(`chat.approval.wants.${id}`, { agent })

@@ -24,7 +24,7 @@ export function authView(installed: boolean | null, auth: AuthEntry): AuthView {
 <script setup lang="ts">
 import type { ComponentPublicInstance } from 'vue'
 import { Check, Copy, ExternalLink, RefreshCw } from 'lucide-vue-next'
-import { AGENT_CLI, copyToClipboard, shortVersion } from '~/utils/agentCli'
+import { AGENT_CLI, OPENCODE_GO, copyToClipboard, goConnected, opencodeLogin, shortVersion } from '~/utils/agentCli'
 import { releaseAgents } from '~/agents'
 import { useWorkspace } from '~/stores/workspace'
 import { useUsage } from '~/stores/usage'
@@ -60,7 +60,11 @@ const props = defineProps<{
 const { t } = useI18n()
 const ws = useWorkspace()
 const cli = computed(() => AGENT_CLI[props.agent] ?? null)
-const loginCommand = computed(() => cli.value?.login.join(' ') ?? '')
+/** No sign-in needed (opencode): signing in only connects a provider, and there is no sign-out. */
+const optionalSignIn = computed(() => !!cli.value?.optionalSignIn)
+/** What the terminal runs: the CLI's own sign-in, or for OpenCode the one asked for (Go, or any provider). */
+const loginArgv = ref<string[] | null>(null)
+const loginCommand = computed(() => (loginArgv.value ?? cli.value?.login ?? []).join(' '))
 
 /** true / false once known, null while we are still finding out. */
 const installed = computed<boolean | null>(() => props.info?.installed ?? props.auth.status?.installed ?? null)
@@ -139,8 +143,12 @@ async function focusState(selector = 'button') {
   ;(stateRow.value?.$el as HTMLElement | undefined)?.querySelector<HTMLElement>(selector)?.focus()
 }
 
-function startLogin() {
+/** `go`: OpenCode's own subscription; `any`: plain `auth login`, which asks for the provider. */
+function startLogin(which?: 'go' | 'any' | 'keep') {
   if (!cli.value) return
+  if (which !== 'keep') loginArgv.value = props.agent !== 'opencode' ? null
+    : which === 'go' ? opencodeLogin(props.info?.version ?? null, OPENCODE_GO.provider)
+    : opencodeLogin(null)
   actionError.value = null
   confirming.value = false
   loginLink.value = null
@@ -214,7 +222,7 @@ async function signOut() {
     void focusState()
   } catch (err) {
     const why = (err instanceof Error ? err.message : String(err)).replace(/\.$/, '')
-    actionError.value = cli.value
+    actionError.value = cli.value?.logout
       ? t('agents.cli.signOutFailed', { name: props.name, why, command: cli.value.logout })
       : t('agents.cli.signOutFailedPlain', { name: props.name, why })
     confirming.value = false
@@ -232,7 +240,7 @@ const entry = computed(() => usage.entries[props.agent])
 /** A remote project's agents are its environment's: their plans are read there. */
 const where = computed(() => remotePlace(ws.activeProjectPath)?.where ?? null)
 /** This computer's agent not installed: nothing to read, unless the project's agents are an environment's. */
-const usageShown = computed(() => usage.place !== 'local' || installed.value !== false)
+const usageShown = computed(() => !optionalSignIn.value && (usage.place !== 'local' || installed.value !== false))
 
 const updated = computed(() => {
   const e = entry.value
@@ -322,14 +330,24 @@ onBeforeUnmount(() => clearTimeout(copiedTimer))
         <UiButton size="sm" :loading="rechecking" @click="recheck">{{ t('common.actions.retry') }}</UiButton>
       </SettingsRow>
 
-      <SettingsRow v-else-if="view === 'in'" ref="stateRow" :label="t('agents.cli.signedIn')">
+      <SettingsRow v-else-if="view === 'in'" ref="stateRow" :label="optionalSignIn ? t('start.setup.ready') : t('agents.cli.signedIn')">
         <template v-if="account || actionError" #hint>
           <span v-if="account" class="selectable">{{ account }}</span>
           <span v-if="actionError" class="bad line selectable" role="alert">{{ actionError }}</span>
         </template>
         <template v-if="login === 'off'">
-          <UiButton v-if="cli" variant="ghost" size="sm" @click="startLogin">{{ t('agents.row.switchAccount') }}</UiButton>
-          <UiButton size="sm" data-signout @click="askSignOut">{{ t('common.actions.signOut') }}</UiButton>
+          <template v-if="optionalSignIn">
+            <UiButton v-if="!goConnected(status)" variant="ghost" size="sm" :title="OPENCODE_GO.subscribeUrl" @click="openExternal(OPENCODE_GO.subscribeUrl)">
+              {{ t('agents.cli.goSubscribe') }}<ExternalLink aria-hidden="true" />
+            </UiButton>
+            <UiButton :variant="goConnected(status) ? 'ghost' : 'secondary'" size="sm" @click="startLogin('any')">{{ t('agents.cli.connectAnother') }}</UiButton>
+            <UiButton v-if="!goConnected(status)" variant="primary" size="sm" @click="startLogin('go')">{{ t('agents.cli.goSignIn') }}</UiButton>
+            <span v-else class="go-on">{{ t('agents.cli.goConnected') }}</span>
+          </template>
+          <template v-else>
+            <UiButton v-if="cli" variant="ghost" size="sm" @click="startLogin()">{{ t('agents.row.switchAccount') }}</UiButton>
+            <UiButton size="sm" data-signout @click="askSignOut">{{ t('common.actions.signOut') }}</UiButton>
+          </template>
         </template>
       </SettingsRow>
 
@@ -339,7 +357,7 @@ onBeforeUnmount(() => clearTimeout(copiedTimer))
           <template v-else-if="!cli">{{ t('agents.row.ownCommand') }}</template>
           <span v-if="actionError" class="bad line selectable" role="alert">{{ actionError }}</span>
         </template>
-        <UiButton v-if="cli && login === 'off'" variant="primary" size="sm" @click="startLogin">{{ t('common.actions.signIn') }}</UiButton>
+        <UiButton v-if="cli && login === 'off'" variant="primary" size="sm" @click="startLogin()">{{ t('common.actions.signIn') }}</UiButton>
       </SettingsRow>
 
       <SettingsRow v-else ref="stateRow" :label="t('agents.cli.checkingSignIn')" />
@@ -368,7 +386,7 @@ onBeforeUnmount(() => clearTimeout(copiedTimer))
                 <Check v-if="copied" /><Copy v-else />{{ copied ? t('common.actions.copied') : t('agents.cli.copyLink') }}
               </UiButton>
             </template>
-            <UiButton v-if="login === 'failed'" size="sm" @click="startLogin">{{ t('common.actions.retry') }}</UiButton>
+            <UiButton v-if="login === 'failed'" size="sm" @click="startLogin('keep')">{{ t('common.actions.retry') }}</UiButton>
             <UiButton variant="ghost" size="sm" @click="closeLogin">{{ login === 'failed' ? t('common.actions.close') : t('common.actions.cancel') }}</UiButton>
           </span>
         </header>
@@ -380,7 +398,7 @@ onBeforeUnmount(() => clearTimeout(copiedTimer))
         <div class="login__term">
           <LoginTerminal
             :key="attempt"
-            :command="cli.login"
+            :command="loginArgv ?? cli.login"
             :label="t('agents.cli.signInTerminal', { name })"
             @exit="onLoginExit"
             @failed="onLoginFailed"
@@ -397,7 +415,7 @@ onBeforeUnmount(() => clearTimeout(copiedTimer))
       </section>
 
       <!-- the plan, as the CLI reports it -->
-      <template v-if="view === 'in' && status">
+      <template v-if="view === 'in' && status && !optionalSignIn">
         <SettingsRow
           :label="status.plan ? t('agents.subscription.plan', { plan: cap(status.plan) }) : t('agents.subscription.none')"
           :hint="status.plan ? t('agents.subscription.planNote', { name }) : status.method ? t('agents.subscription.noneMethod', { method: status.method }) : t('agents.subscription.noneNote')"
@@ -480,6 +498,7 @@ onBeforeUnmount(() => clearTimeout(copiedTimer))
 </template>
 
 <style scoped>
+.go-on { font-size: var(--text-sm); color: var(--ripe-done-fg, var(--fg-muted)); }
 .path { font-size: var(--text-xs); overflow-wrap: anywhere; }
 .bad { color: var(--ripe-error-fg); }
 .line { display: block; }

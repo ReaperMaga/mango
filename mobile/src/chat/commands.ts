@@ -29,6 +29,7 @@ export const FALLBACK_COMMANDS: Record<CliAgentId, readonly AgentCommand[]> = {
     { name: 'compact', description: 'Summarize the conversation so far to free up context' },
     { name: 'init', description: 'Create an AGENTS.md with instructions for Codex' },
   ],
+  opencode: [],
 }
 
 /**

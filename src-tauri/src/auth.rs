@@ -24,6 +24,8 @@ pub struct AuthStatus {
     pub method: Option<String>,
     /// Raw first line of the CLI's status output, for display when nothing else parses.
     pub detail: Option<String>,
+    /// OpenCode only: an OpenCode Go entry (`opencode-go`) is connected, so its subscription's models work.
+    pub opencode_go: bool,
 }
 
 /// Run a CLI to completion with a timeout. Returns (success, stdout, stderr).
@@ -133,12 +135,106 @@ fn read_codex_claims() -> (Option<String>, Option<String>) {
         .unwrap_or((None, None))
 }
 
+/// Strip ANSI colour sequences (`ESC [ ... letter`) from CLI output.
+fn strip_ansi(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                for n in chars.by_ref() {
+                    if n.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Names of the providers OpenCode 1.x's `auth list` shows: lines like `●  Anthropic oauth` (stored
+/// credentials) and `●  OpenAI OPENAI_API_KEY` (environment variables); the last word is the kind or
+/// variable, the rest the provider.
+fn opencode_providers_v1(stdout: &str) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for line in strip_ansi(stdout).lines() {
+        let Some(rest) = line.trim().strip_prefix('\u{25cf}') else { continue };
+        let words: Vec<&str> = rest.split_whitespace().collect();
+        let name = if words.len() > 1 { words[..words.len() - 1].join(" ") } else { words.join(" ") };
+        if !name.is_empty() && !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
+}
+
+/// Names from OpenCode 2.x's `auth list --format json`: `[{"id","name","connections":[...]}]`.
+fn opencode_providers_v2(stdout: &str) -> Option<Vec<String>> {
+    let v = serde_json::from_str::<serde_json::Value>(stdout).ok()?;
+    let mut names: Vec<String> = Vec::new();
+    for item in v.as_array()? {
+        let id = item.get("id").and_then(|n| n.as_str()).unwrap_or("").trim();
+        let name = item.get("name").and_then(|n| n.as_str()).map(str::trim).filter(|n| !n.is_empty());
+        let name = if id == "opencode-go" { "OpenCode Go" } else { name.unwrap_or(id) };
+        if !name.is_empty() && !names.iter().any(|n| n == name) {
+            names.push(name.to_string());
+        }
+    }
+    Some(names)
+}
+
+/// The OpenCode Go entry: "OpenCode Go" in both lines' lists, `opencode-go` as an id.
+fn is_opencode_go(name: &str) -> bool {
+    let n: String = name.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+    n == "opencodego"
+}
+
+/// OpenCode works without any sign-in (it ships free models), so an installed one is usable:
+/// `logged_in` only says the status could be read. The providers it is connected to go in `account`.
+fn opencode_status(providers: Vec<String>, status: &mut AuthStatus) {
+    status.logged_in = true;
+    status.method = Some("opencode".into());
+    status.opencode_go = providers.iter().any(|p| is_opencode_go(p));
+    status.account = Some(if providers.is_empty() { "Free models only".to_string() } else { providers.join(", ") });
+    status.detail = status.account.clone();
+}
+
+fn opencode_check(bin: &Path, status: &mut AuthStatus) {
+    let v2 = crate::agents::version_of(bin)
+        .and_then(|v| v.chars().skip_while(|c| !c.is_ascii_digit()).collect::<String>().split('.').next().and_then(|m| m.parse::<u32>().ok()))
+        .is_some_and(|major| major >= 2);
+    // 2.x talks to a background service unless told to run alone; a status read must not start one.
+    let args: &[&str] = if v2 { &["auth", "list", "--standalone", "--format", "json"] } else { &["auth", "list"] };
+    let providers = match run_capture(bin, args, Duration::from_secs(15)) {
+        Some((true, stdout, _)) => {
+            if v2 { opencode_providers_v2(&stdout) } else { Some(opencode_providers_v1(&stdout)) }
+        }
+        _ => None,
+    };
+    match providers {
+        Some(p) => opencode_status(p, status),
+        // Installed, so usable, though what it is connected to is unknown.
+        None => {
+            status.logged_in = true;
+            status.method = Some("opencode".into());
+        }
+    }
+}
+
 fn status_of(agent: &str) -> Result<AuthStatus, String> {
     let name = crate::agent_proc::binary_for(agent)?;
     let mut status = AuthStatus { agent: agent.to_string(), ..Default::default() };
     let Some(bin) = crate::bin::find(name) else { return Ok(status) };
     status.installed = true;
 
+    if agent == "opencode" {
+        opencode_check(&bin, &mut status);
+        return Ok(status);
+    }
     let args: &[&str] = if agent == "claude" { &["auth", "status"] } else { &["login", "status"] };
     match run_capture(&bin, args, Duration::from_secs(10)) {
         Some((ok, stdout, stderr)) => {
@@ -179,6 +275,10 @@ pub async fn agent_logout(app: tauri::AppHandle, agent: String) -> Result<(), St
     tauri::async_runtime::spawn_blocking(move || {
         if crate::providers::is_provider(&agent) {
             return crate::providers::forget_key(&app, &agent);
+        }
+        if agent == "opencode" {
+            // Its credentials are per provider and `auth logout` asks which: that is for a terminal.
+            return Err("OpenCode keeps one sign-in per provider: run `opencode auth logout` in a terminal".into());
         }
         let name = crate::agent_proc::binary_for(&agent)?;
         let bin = crate::bin::find(name).ok_or_else(|| format!("{name} is not installed"))?;
@@ -221,6 +321,40 @@ mod tests {
         let json = format!(r#"{{"tokens":{{"id_token":"{}.{}.sig"}}}}"#, enc("{}"), enc(payload));
         assert_eq!(codex_claims(&json), (Some("a@b.c".into()), Some("plus".into())));
         assert_eq!(codex_claims("{}"), (None, None));
+    }
+
+    #[test]
+    fn parses_opencode_lists() {
+        // 1.19.6, empty (captured, colour codes included).
+        let empty = "\u{250c}  Credentials \u{1b}[90m~/.local/share/opencode/auth.json\n\u{2502}\n\u{2514}  0 credentials\n";
+        assert!(opencode_providers_v1(empty).is_empty());
+        // 1.x with credentials and an environment variable (shape from its source; not captured with real keys).
+        let some = "\u{250c}  Credentials ~/.local/share/opencode/auth.json\n\u{2502}\n\u{25cf}  \u{1b}[0mAnthropic \u{1b}[90moauth\n\u{2502}\n\u{25cf}  OpenAI \u{1b}[90mapi\n\u{2514}  2 credentials\n\n\u{250c}  Environment\n\u{2502}\n\u{25cf}  OpenAI \u{1b}[90mOPENAI_API_KEY\n\u{2514}  1 environment variable\n";
+        assert_eq!(opencode_providers_v1(some), ["Anthropic", "OpenAI"]);
+        assert!(opencode_providers_v1("").is_empty());
+        // 2.4.6 `auth list --standalone --format json`, empty (captured).
+        assert_eq!(opencode_providers_v2("[]\n"), Some(vec![]));
+        let json = r#"[{"id":"anthropic","name":"Anthropic","connections":[{"type":"credential","label":"x"}]},{"id":"o","name":"OpenAI","connections":[]}]"#;
+        assert_eq!(opencode_providers_v2(json), Some(vec!["Anthropic".into(), "OpenAI".into()]));
+        assert_eq!(opencode_providers_v2("not json"), None);
+        assert_eq!(opencode_providers_v2("{}"), None);
+
+        let mut s = AuthStatus::default();
+        opencode_status(vec![], &mut s);
+        assert!(s.logged_in);
+        assert_eq!(s.account.as_deref(), Some("Free models only"));
+        let mut s = AuthStatus::default();
+        opencode_status(vec!["Anthropic".into(), "OpenAI".into()], &mut s);
+        assert_eq!(s.account.as_deref(), Some("Anthropic, OpenAI"));
+        assert_eq!(s.method.as_deref(), Some("opencode"));
+        assert!(!s.opencode_go);
+        let mut s = AuthStatus::default();
+        opencode_status(vec!["OpenCode".into(), "OpenCode Go".into()], &mut s);
+        assert!(s.opencode_go);
+        assert_eq!(s.account.as_deref(), Some("OpenCode, OpenCode Go"));
+        let v2 = r#"[{"id":"opencode-go","name":"Go","connections":[]}]"#;
+        assert_eq!(opencode_providers_v2(v2), Some(vec!["OpenCode Go".into()]));
+        assert!(is_opencode_go("opencode-go") && !is_opencode_go("OpenCode"));
     }
 
     #[test]

@@ -33,8 +33,8 @@ const commandLine = ref(joinCommandLine(props.server.command, props.server.args)
 const url = ref(props.server.url)
 const env = ref(props.server.env.map(p => ({ ...p })))
 const headers = ref(props.server.headers.map(p => ({ ...p })))
-type AgentsChoice = 'both' | 'claude' | 'codex'
-const agents = ref<AgentsChoice>(props.server.agents.length === 1 ? props.server.agents[0]! : 'both')
+type AgentsChoice = 'all' | 'claude' | 'codex' | 'opencode'
+const agents = ref<AgentsChoice>(props.server.agents.length === 1 ? props.server.agents[0]! : 'all')
 const badPairs = ref(0)
 /** Shown once Save was pressed (or a field left), not while the name is first typed. */
 const touched = reactive({ name: false, command: false, url: false })
@@ -67,9 +67,10 @@ const transports = computed(() => [
   { value: 'http' as const, label: 'HTTP' },
 ])
 const agentChoices = computed<Array<{ value: AgentsChoice; label: string }>>(() => [
-  { value: 'both', label: t('settings.mcpForm.both') },
+  { value: 'all', label: t('settings.mcpForm.all') },
   { value: 'claude', label: AGENTS.claude.name },
   { value: 'codex', label: AGENTS.codex.name },
+  { value: 'opencode', label: AGENTS.opencode.name },
 ])
 
 const form = ref<HTMLFormElement | null>(null)
@@ -108,7 +109,7 @@ async function submit() {
     ...props.server,
     name: name.value.trim(),
     transport: transport.value,
-    agents: agents.value === 'both' ? ['claude', 'codex'] : [agents.value],
+    agents: agents.value === 'all' ? ['claude', 'codex', 'opencode'] : [agents.value],
     command: stdio ? command : '',
     args: stdio ? args : [],
     env: stdio ? env.value.filter(p => p.name.trim()) : [],

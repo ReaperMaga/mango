@@ -17,7 +17,7 @@ import { call } from '~/composables/useBackend'
 import { useWorkspace } from '~/stores/workspace'
 import { useProviders } from '~/stores/providers'
 import { useUsage } from '~/stores/usage'
-import { shortVersion } from '~/utils/agentCli'
+import { AGENT_CLI, shortVersion } from '~/utils/agentCli'
 import { balanceText, CLI_AGENT_IDS, providerReady } from '~/utils/providers'
 import { summarize } from '~/utils/usageSummary'
 import { useNow } from '~/utils/time'
@@ -192,7 +192,7 @@ const providerRows = computed(() => providers.list.map((p) => {
         >
           <template #icon><UiAgentIcon :agent="row.id" /></template>
           <UiButton v-if="row.view === 'missing'" size="sm" @click="ws.openSetup()">{{ t('agents.cli.installMore') }}</UiButton>
-          <SettingsStatus v-else-if="row.view === 'in'" tone="good">{{ t('agents.cli.signedIn') }}</SettingsStatus>
+          <SettingsStatus v-else-if="row.view === 'in'" tone="good">{{ AGENT_CLI[row.id]?.optionalSignIn ? t('start.setup.ready') : t('agents.cli.signedIn') }}</SettingsStatus>
           <SettingsStatus v-else-if="row.view === 'out'" tone="warn">{{ t('agents.cli.notSignedIn') }}</SettingsStatus>
           <SettingsStatus v-else-if="row.view === 'error'" tone="bad">{{ t('agents.cli.checkFailed') }}</SettingsStatus>
           <SettingsStatus v-else tone="busy">{{ t('agents.page.checking') }}</SettingsStatus>

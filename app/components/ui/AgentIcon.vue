@@ -4,7 +4,9 @@ import { AGENTS, isProvider, type AgentId } from '~/types/chat'
 /**
  * The vendor's own mark for an agent: Anthropic's Claude spark (in Claude
  * orange) and OpenAI's Codex mark (monochrome, takes the text colour).
- * Paths from Simple Icons / LobeHub Icons. A provider (Claude Code against
+ * Paths from Simple Icons / LobeHub Icons. OpenCode has no brand asset in the
+ * repo: its mark is a plain drawn glyph, a frame around a block (its terminal
+ * cursor), in the text colour. A provider (Claude Code against
  * another endpoint) gets a plain monogram of its name in the text colour,
  * never a vendor's logo. Decorative: the agent's name is always written next
  * to it, so it is hidden from assistive tech. Sized by the parent (1em by default).
@@ -29,6 +31,10 @@ const letter = computed(() => (AGENTS[props.agent]?.name.trim().charAt(0) || '?'
       <rect x="2" y="2" width="20" height="20" rx="5" fill="none" stroke="currentColor" stroke-width="2" />
       <text x="12" y="16.4" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">{{ letter }}</text>
     </template>
+    <g v-else-if="agent === 'opencode'">
+      <path fill-rule="evenodd" clip-rule="evenodd" d="M4 2h16v20H4V2zm4 4v12h8V6H8z" />
+      <rect x="10" y="10" width="4" height="4" />
+    </g>
     <path
       v-else
       fill-rule="evenodd"

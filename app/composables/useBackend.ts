@@ -317,11 +317,12 @@ const mock = (() => {
     setTimeout(() => emit('pty://exit', { id, code }), 60)
   }
 
-  /* Setup: Codex starts out missing so the dialog has something to install. */
+  /* Setup: Codex and OpenCode start out missing so the dialog has something to install. */
   const setupTools: SetupTool[] = [
     { id: 'git', name: 'Git', installed: true, version: 'git version 2.47.1', path: '/usr/bin/git', install: { command: 'sudo apt-get install -y git', via: 'apt' }, helpUrl: 'https://git-scm.com/downloads' },
     { id: 'claude', name: 'Claude Code', installed: true, version: '2.4.1 (Claude Code)', path: `${home}/.local/bin/claude`, install: { command: 'curl -fsSL https://claude.ai/install.sh | bash', via: "Anthropic's installer" }, helpUrl: 'https://code.claude.com/docs/en/setup' },
     { id: 'codex', name: 'Codex', installed: false, version: null, path: null, install: { command: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh', via: "OpenAI's installer" }, helpUrl: 'https://github.com/openai/codex' },
+    { id: 'opencode', name: 'OpenCode', installed: false, version: null, path: null, install: { command: 'curl -fsSL https://opencode.ai/v2/install | bash', via: "OpenCode's installer" }, helpUrl: 'https://opencode.ai/docs/' },
   ]
   /** Play a fake installer into a fake terminal, then mark the tool installed. */
   function fakeInstall(id: string, tool: SetupToolId) {
@@ -335,7 +336,7 @@ const mock = (() => {
     ]
     lines.forEach((line, i) => setTimeout(() => emit('pty://data', { id, data: `${line}\r\n` }), 250 + i * 420))
     setTimeout(() => {
-      Object.assign(found, { installed: true, version: tool === 'codex' ? 'codex-cli 0.98.0' : '1.0.0', path: `${home}/.local/bin/${tool}` })
+      Object.assign(found, { installed: true, version: tool === 'codex' ? 'codex-cli 0.98.0' : tool === 'opencode' ? '1.14.0' : '1.0.0', path: `${home}/.local/bin/${tool}` })
       emit('pty://exit', { id, code: 0 })
     }, 250 + lines.length * 420)
   }
@@ -541,9 +542,9 @@ const mock = (() => {
       case 'pty_kill': ptys.delete(args.id); endRun(args.id, null); return
       case 'agent_auth_status': if (isProvider(args.agent)) return mockProviderAuth(args.agent, !!setupTools.find(t => t.id === 'claude')?.installed)
         return {
-        agent: args.agent, installed: !!setupTools.find(t => t.id === args.agent)?.installed, loggedIn: args.agent === 'claude',
-        account: args.agent === 'claude' ? 'you@example.com' : null, plan: args.agent === 'claude' ? 'pro' : null, organization: null,
-        method: args.agent === 'claude' ? 'claude.ai' : null, detail: args.agent === 'claude' ? null : 'Not logged in',
+        agent: args.agent, installed: !!setupTools.find(t => t.id === args.agent)?.installed, loggedIn: args.agent === 'claude' || args.agent === 'opencode',
+        account: args.agent === 'claude' ? 'you@example.com' : args.agent === 'opencode' ? 'Free models only' : null, plan: args.agent === 'claude' ? 'pro' : null, organization: null,
+        method: args.agent === 'claude' ? 'claude.ai' : args.agent === 'opencode' ? 'opencode' : null, opencodeGo: false, detail: args.agent === 'claude' || args.agent === 'opencode' ? null : 'Not logged in',
       }
       case 'agent_logout': if (isProvider(args.agent)) await mockProviderKeyClear(args.agent)
         return

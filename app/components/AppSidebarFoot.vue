@@ -13,6 +13,7 @@ import { AGENTS, cliOf, isProvider, type AgentId } from '~/types/chat'
 import { useProviders } from '~/stores/providers'
 import type { MenuItem } from '~/types/ui'
 import { isEnvPath } from '~/utils/envPath'
+import { AGENT_CLI } from '~/utils/agentCli'
 import { newIssueUrl } from '~/utils/releases'
 import { useNow } from '~/utils/time'
 import { summarize, type UsageTone } from '~/utils/usageSummary'
@@ -129,7 +130,8 @@ const accountItems = computed<MenuItem[]>(() => {
   // A provider has a key, not a sign-in.
   const provider = isProvider(id)
   if (signedOut(id)) items.push({ label: provider ? t('shell.foot.addKey', { name }) : t('shell.foot.signIn', { name }), icon: provider ? KeyRound : LogIn, onSelect: () => ws.openSettings('agents', id) })
-  else if (!missing(id)) items.push({ label: provider ? t('shell.foot.removeKey', { name }) : t('shell.foot.signOut', { name }), icon: LogOut, onSelect: askLogout })
+  // opencode has no sign-out of its own (its logout names a provider): its page in Settings connects one.
+  else if (!missing(id) && AGENT_CLI[id]?.logout !== null) items.push({ label: provider ? t('shell.foot.removeKey', { name }) : t('shell.foot.signOut', { name }), icon: LogOut, onSelect: askLogout })
   return items
 })
 

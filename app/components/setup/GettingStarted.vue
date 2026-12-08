@@ -3,7 +3,7 @@ import { Check, CircleAlert, CircleCheck, CircleDashed, Copy, ExternalLink, Tria
 import type { AuthStatus, SetupTool, SetupToolId } from '~/types/ipc'
 import type { CliAgentId as AgentId } from '~/types/chat'
 import { call, openExternal } from '~/composables/useBackend'
-import { AGENT_CLI, copyToClipboard, shortVersion } from '~/utils/agentCli'
+import { AGENT_CLI, OPENCODE_GO, copyToClipboard, goConnected, opencodeLogin, shortVersion } from '~/utils/agentCli'
 import { useWorkspace } from '~/stores/workspace'
 import { useLore } from '~/stores/lore'
 import LoginTerminal from '~/components/settings/LoginTerminal.vue'
@@ -19,8 +19,8 @@ const ws = useWorkspace()
 const lore = useLore()
 const open = computed(() => ws.dialog === 'setup')
 
-const ORDER: SetupToolId[] = ['claude', 'codex', 'git', 'lore']
-const isAgent = (id: SetupToolId): id is AgentId => id === 'claude' || id === 'codex'
+const ORDER: SetupToolId[] = ['claude', 'codex', 'opencode', 'git', 'lore']
+const isAgent = (id: SetupToolId): id is AgentId => id === 'claude' || id === 'codex' || id === 'opencode'
 /** Only for some projects: missing, it reads as a choice, not a gap. */
 const isOptional = (id: SetupToolId) => id === 'lore'
 const isWindows = /Win/.test(navigator.platform)
@@ -84,6 +84,8 @@ interface Job {
   /** bumped per attempt so "Try again" gets a fresh terminal */
   attempt: number
   link: string | null
+  /** A sign-in other than the CLI's plain one (OpenCode's providers). */
+  command?: string[]
 }
 const job = ref<Job | null>(null)
 const busy = computed(() => !!job.value && job.value.phase !== 'failed')
@@ -95,8 +97,8 @@ watch(open, (isOpen) => {
   else job.value = null
 }, { immediate: true })
 
-function run(tool: SetupTool, kind: Job['kind']) {
-  job.value = { tool, kind, phase: 'running', note: '', attempt: (job.value?.attempt ?? 0) + 1, link: null }
+function run(tool: SetupTool, kind: Job['kind'], command?: string[]) {
+  job.value = { tool, kind, phase: 'running', note: '', attempt: (job.value?.attempt ?? 0) + 1, link: null, command }
   nextTick(() => jobEl.value?.scrollIntoView({ block: 'nearest' }))
 }
 
@@ -220,6 +222,10 @@ function close() {
                 <template v-else>{{ t(`start.setup.role.${tool.id}`) }}</template>
               </span>
             </p>
+            <p v-if="stateOf(tool) === 'signed-in' && isAgent(tool.id) && AGENT_CLI[tool.id]?.optionalSignIn" class="tool__links">
+              <button v-if="!goConnected(auth[tool.id] as AuthStatus)" type="button" class="tool__link" @click="openExternal(OPENCODE_GO.subscribeUrl)">{{ t('agents.cli.goSubscribe') }}</button>
+              <button type="button" class="tool__link" :disabled="!!job" @click="run(tool, 'signin', opencodeLogin(null))">{{ t('agents.cli.connectAnother') }}</button>
+            </p>
             <p v-if="!tool.installed && tool.install" class="tool__cmd">
               <span class="tool__via">{{ tool.install.via }}:</span>
               <code class="selectable" :title="tool.install.command">{{ tool.install.command }}</code>
@@ -244,6 +250,15 @@ function close() {
             >
               {{ t('common.actions.signIn') }}
             </UiButton>
+            <UiButton
+              v-else-if="stateOf(tool) === 'signed-in' && isAgent(tool.id) && AGENT_CLI[tool.id]?.optionalSignIn && !goConnected(auth[tool.id] as AuthStatus)"
+              size="sm"
+              :disabled="!!job"
+              @click="run(tool, 'signin', opencodeLogin(tool.version, OPENCODE_GO.provider))"
+            >
+              {{ t('agents.cli.goSignIn') }}
+            </UiButton>
+            <span v-else-if="isAgent(tool.id) && AGENT_CLI[tool.id]?.optionalSignIn && goConnected(auth[tool.id] as AuthStatus)" class="tool__word tool__word--ok">{{ t('agents.cli.goConnected') }}</span>
           </span>
         </li>
         </template>
@@ -272,7 +287,7 @@ function close() {
                 <Check v-if="copied" /><Copy v-else />{{ copied ? t('common.actions.copied') : t('agents.cli.copyLink') }}
               </UiButton>
             </template>
-            <UiButton v-if="job.phase === 'failed'" size="sm" @click="run(job.tool, job.kind)">{{ t('common.actions.retry') }}</UiButton>
+            <UiButton v-if="job.phase === 'failed'" size="sm" @click="run(job.tool, job.kind, job.command)">{{ t('common.actions.retry') }}</UiButton>
             <UiButton v-if="job.phase !== 'verifying'" variant="ghost" size="sm" @click="finish">
               {{ job.phase === 'failed' ? t('common.actions.close') : job.kind === 'install' ? t('start.setup.stop') : t('common.actions.cancel') }}
             </UiButton>
@@ -296,7 +311,7 @@ function close() {
           <LoginTerminal
             v-else-if="isAgent(job.tool.id) && AGENT_CLI[job.tool.id]"
             :key="`signin-${job.attempt}`"
-            :command="AGENT_CLI[job.tool.id]!.login"
+            :command="job.command ?? AGENT_CLI[job.tool.id]!.login"
             :label="t('agents.cli.signInTerminal', { name: job.tool.name })"
             :rows="10"
             @exit="onExit"
@@ -420,6 +435,18 @@ function close() {
   color: var(--fg-subtle);
 }
 .tool__via { flex: none; }
+.tool__links { display: flex; flex-wrap: wrap; gap: var(--space-3); margin: var(--space-1) 0 0; font-size: var(--text-xs); }
+.tool__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--accent-ink);
+  cursor: pointer;
+}
+.tool__link:hover:not(:disabled) { text-decoration: underline; }
+.tool__link:disabled { color: var(--fg-muted); cursor: default; }
+.tool__link:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 2px; border-radius: var(--radius-xs); }
 .tool__cmd code {
   min-width: 0;
   overflow: hidden;

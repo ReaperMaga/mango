@@ -2,7 +2,7 @@ import type { AgentQuestion, ContextUsage, PermissionMode, PromptCache, Question
 
 export type { AgentQuestion, ContextUsage, PermissionMode, QuestionAnswers }
 /** The agent CLIs Mango runs. */
-export type CliAgentId = 'claude' | 'codex'
+export type CliAgentId = 'claude' | 'codex' | 'opencode'
 /**
  * Anthropic-compatible providers: each is Claude Code run against the provider's endpoint with its key
  * (the backend owns the endpoints and the env, `src-tauri/src/providers.rs`; the key lives in the OS keychain).
@@ -14,7 +14,7 @@ export type AgentId = CliAgentId | ProviderId
 export const PROVIDER_IDS: readonly ProviderId[] = ['deepseek', 'zai', 'kimi', 'minimax', 'custom']
 export const isProvider = (agent: string): agent is ProviderId => (PROVIDER_IDS as readonly string[]).includes(agent)
 /** The CLI that runs an agent: a provider runs Claude Code. */
-export const cliOf = (agent: AgentId): CliAgentId => agent === 'codex' ? 'codex' : 'claude'
+export const cliOf = (agent: AgentId): CliAgentId => agent === 'codex' || agent === 'opencode' ? agent : 'claude'
 
 /** Ripeness: how far along a thread is. Drives the signature status dot. */
 export type ThreadStatus =
@@ -302,6 +302,13 @@ export const AGENTS: Record<AgentId, { name: string; models: AgentModel[] }> = {
       { id: 'gpt-5.5', label: 'GPT-5.5', hint: 'Frontier model for complex coding', efforts: CODEX_EFFORTS, defaultEffort: 'medium' },
       { id: 'gpt-5.4', label: 'GPT-5.4', hint: 'Strong model for everyday coding', efforts: CODEX_EFFORTS, defaultEffort: 'medium' },
       { id: 'gpt-5.4-mini', label: 'GPT-5.4-Mini', hint: 'Small, fast and cost-efficient', efforts: CODEX_EFFORTS, defaultEffort: 'medium' },
+    ],
+  },
+  // OpenCode: real model ids are `provider/model` and come from the CLI (stores/models.ts); this is the fallback.
+  opencode: {
+    name: 'OpenCode',
+    models: [
+      { id: 'default', label: 'Default', hint: 'Whatever OpenCode is configured to use' },
     ],
   },
   // Providers: Claude Code against another endpoint. Their lists are fixed (the CLI would list Anthropic's),

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Plug, Plus } from 'lucide-vue-next'
 import type { McpServerConfig } from '~/types/ipc'
+import { AGENTS } from '~/types/chat'
 import { useMcp } from '~/stores/mcp'
 import { useWorkspace } from '~/stores/workspace'
 import { isEnvPath } from '~/utils/envPath'
@@ -41,7 +42,7 @@ async function toggle(s: McpServerConfig, on: boolean) {
 
 const transportLabel = (s: McpServerConfig) => (s.transport === 'stdio' ? t('settings.mcpForm.command') : 'HTTP')
 const agentsLabel = (s: McpServerConfig) =>
-  s.agents.length > 1 ? t('settings.mcp.bothAgents') : t('settings.mcp.onlyAgent', { agent: s.agents[0] === 'claude' ? 'Claude Code' : 'Codex' })
+  s.agents.length > 2 ? t('settings.mcp.allAgents') : s.agents.length > 1 ? s.agents.map(a => AGENTS[a].name).join(', ') : t('settings.mcp.onlyAgent', { agent: AGENTS[s.agents[0]!].name })
 const target = (s: McpServerConfig) => (s.transport === 'stdio' ? joinCommandLine(s.command, s.args) : s.url)
 /** How many secrets it holds; their values are never shown in the list. */
 function secrets(s: McpServerConfig) {
