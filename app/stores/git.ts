@@ -7,6 +7,7 @@ import { useWorkspace } from '~/stores/workspace'
 import { useFiles } from '~/stores/files'
 import { vcsTerms } from '~/utils/vcs'
 import { sameStatus } from '~/utils/rowWindow'
+import { expectMark, expectMarks, type Mark, type MarkKind, type StagedFrom } from '~/utils/gitMarks'
 
 /** The one action that can run at a time. */
 export type GitAction = 'stage' | 'unstage' | 'discard' | 'commit' | 'fetch' | 'pull' | 'push' | 'checkout' | 'init' | 'merge' | 'pr' | 'lock' | 'shelve' | 'abort' | 'continue' | 'skip' | 'take'
@@ -80,6 +81,30 @@ const lockMaps = new WeakMap<VcsLock[], Map<string, VcsLock>>()
 /* Refreshes are coalesced per project: one running, at most one queued behind it. */
 const running = new Map<string, Promise<void>>()
 const queued = new Map<string, Promise<void>>()
+
+/*
+ * Stage, unstage and discard clicks, per project, in the order they were made. Each shows at once (the
+ * status is read with them applied) and waits its turn for git; clicks of one kind waiting together go as
+ * one call. A mark stops being applied to reads that start after its call has finished: those see the truth.
+ */
+interface PendingMark extends Mark {
+  /** Whether its call has started. */
+  sent: boolean
+  /** The number of the last read started before its call finished; null while it hasn't. */
+  until: number | null
+  done: (ok: boolean) => void
+}
+const marks = new Map<string, PendingMark[]>()
+const draining = new Set<string>()
+const stagedFrom = new Map<string, StagedFrom>()
+/** Status reads, numbered as they start. */
+let readSeq = 0
+const fromOf = (path: string) => {
+  let from = stagedFrom.get(path)
+  if (!from) stagedFrom.set(path, from = new Map())
+  return from
+}
+const pause = () => new Promise(resolve => setTimeout(resolve, 30))
 
 /*
  * Branch list reads (`loadBranchList`), per project: the newest one started, and the number of the
@@ -184,8 +209,13 @@ export const useGit = defineStore('git', {
       const repo = this.ensure(path)
       if (!repo.status) repo.loading = true
       const started = Date.now()
+      const seq = ++readSeq
       try {
-        const status = await call('git_status', { path })
+        const read = await call('git_status', { path })
+        // Clicks git hasn't seen yet (when this read began) show as done.
+        const ahead = (marks.get(path) ?? []).filter(m => m.until === null || seq <= m.until)
+        const status = ahead.length ? expectMarks(read, ahead, fromOf(path)) : read
+        if (!ahead.length) this.forgetStagedFrom(path, status)
         const before = repo.status
         // Polling mostly returns the same thing; keep the old object so nothing re-renders. A status is
         // only ever replaced, never changed in place, so it stays raw: a Unity project lists tens of
@@ -222,6 +252,14 @@ export const useGit = defineStore('git', {
       } finally {
         repo.loading = false
       }
+    },
+
+    /** What unstaging a file gives back is only worth keeping while it is staged. */
+    forgetStagedFrom(path: string, status: GitStatus) {
+      const from = stagedFrom.get(path)
+      if (!from?.size) return
+      const staged = new Set(status.files.filter(f => f.index).map(f => f.path))
+      for (const file of from.keys()) if (!staged.has(file)) from.delete(file)
     },
 
     /** Keep the project's branch (titlebar, pane headers) in step with what git or Unity VCS says. */
@@ -399,7 +437,7 @@ export const useGit = defineStore('git', {
      * not. Failures land in `lastError`; resolves to whether it succeeded. Open files are saved
      * first (`files.aroundChange`); `also`: other working copies it changes.
      */
-    async run(path: string, action: GitAction, work: () => Promise<string | void>, also: string[] = []): Promise<boolean> {
+    async run(path: string, action: GitAction, work: () => Promise<string | void>, also: string[] = [], sent: PendingMark[] = []): Promise<boolean> {
       if (this.busy) return false
       this.busy = action
       this.busyPath = path
@@ -415,6 +453,7 @@ export const useGit = defineStore('git', {
         ok = false
         this.lastError = reason(e)
       }
+      for (const m of sent) m.until = readSeq
       if (LOCK_ACTIONS.includes(action)) locksAt.delete(path)
       await this.refresh(path)
       this.busy = null
@@ -422,17 +461,70 @@ export const useGit = defineStore('git', {
       return ok
     },
 
-    /** Stage these files (their paths); an empty list stages every change. */
+    /** Stage these files (their paths); an empty list stages every change. Shows at once, see `mark`. */
     stage(path: string, files: string[] = []) {
-      return this.run(path, 'stage', () => call('git_stage', { path, files }))
+      return this.mark(path, 'stage', files)
     },
     /** Unstage these files; an empty list unstages everything. */
     unstage(path: string, files: string[] = []) {
-      return this.run(path, 'unstage', () => call('git_unstage', { path, files }))
+      return this.mark(path, 'unstage', files)
     },
     /** Throw away working-tree changes for these files; an empty list means all of them. Destroys work. */
     discard(path: string, files: string[] = []) {
-      return this.run(path, 'discard', () => call('git_discard', { path, files }))
+      return this.mark(path, 'discard', files)
+    },
+
+    /**
+     * Stage, unstage or discard: the lists show the result at once, and the work queues behind whatever
+     * runs (never refused for it). Resolves to whether git did it; when it didn't, the next read puts the
+     * rows back and `lastError` says why.
+     */
+    mark(path: string, kind: MarkKind, files: string[]): Promise<boolean> {
+      return new Promise<boolean>(done => {
+        const mark: PendingMark = { kind, files: [...files], sent: false, until: null, done }
+        const list = marks.get(path) ?? []
+        list.push(mark)
+        marks.set(path, list)
+        const repo = this.ensure(path)
+        if (repo.status) {
+          const next = expectMark(repo.status, mark, fromOf(path))
+          if (next !== repo.status) {
+            repo.status = markRaw(next)
+            this.reconcileDiffs(path)
+          }
+        }
+        void this.drainMarks(path)
+      })
+    },
+
+    /** Send a project's waiting marks to git, one call per run of the same kind. */
+    async drainMarks(path: string) {
+      if (draining.has(path)) return
+      draining.add(path)
+      try {
+        for (;;) {
+          while (this.busy) await pause()
+          const list = marks.get(path) ?? []
+          const first = list.find(m => !m.sent)
+          if (!first) break
+          const batch: PendingMark[] = []
+          for (const m of list.slice(list.indexOf(first))) {
+            if (m.kind !== first.kind) break
+            batch.push(m)
+            m.sent = true
+          }
+          // One of them asked for every file: so does the call.
+          const files = batch.some(m => !m.files.length) ? [] : [...new Set(batch.flatMap(m => m.files))]
+          const command = first.kind === 'stage' ? 'git_stage' : first.kind === 'unstage' ? 'git_unstage' : 'git_discard'
+          const ok = await this.run(path, first.kind, () => call(command, { path, files }), [], batch)
+          const left = (marks.get(path) ?? []).filter(m => !batch.includes(m))
+          if (left.length) marks.set(path, left)
+          else marks.delete(path)
+          for (const m of batch) m.done(ok)
+        }
+      } finally {
+        draining.delete(path)
+      }
     },
 
     /**
