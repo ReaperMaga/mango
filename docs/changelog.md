@@ -2,6 +2,17 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.27.0
+
+### New
+
+- Add OpenCode as an agent.
+
+### Fixes
+
+- Changes: files move between groups as soon as they are staged or unstaged.
+- Usage leaves out agents that are signed out or could not be reached.
+
 ## 0.26.0
 
 ### New
