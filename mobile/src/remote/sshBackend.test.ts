@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { ExecHandlers, RunOptions, RunResult, SshApi, SshEndpoint } from '@/ssh/types'
 import { toBase64, utf8Encode } from './bytes'
-import { line } from './shell'
+import { opencodeConfig } from '~/agents/opencode'
+import { line, quote } from './shell'
 import {
   attachLine, closeLine, createSshBackend, explain, hint, isConnectionLoss, parseInstances, parseProjectPath, spawnLine, stopLine,
   RUN_SCRIPT, STOP_SCRIPT, RUN_TAG,
@@ -62,6 +63,18 @@ describe('errors', () => {
 })
 
 describe('agent runs', () => {
+  it('hands OpenCode its per-run rules in the environment, JSON intact', () => {
+    const json = opencodeConfig('ask', ['/home/agent/it\'s here'])
+    expect(() => JSON.parse(json)).not.toThrow()
+    const argv = spawnLine(server(), 'dev', '/home/agent/work/app', { OPENCODE_CONFIG_CONTENT: json }, 'run-1', 'opencode', ['acp'])
+    // One argv word, byte for byte, and quoted as a whole on the command line.
+    expect(argv).toContain(`OPENCODE_CONFIG_CONTENT=${json}`)
+    const l = line(argv)
+    expect(l).toContain(` ${quote(`OPENCODE_CONFIG_CONTENT=${json}`)} `)
+    expect(l.endsWith("' mango-run start run-1 opencode acp")).toBe(true)
+    expect(() => spawnLine(server(), 'dev', '', { OPENCODE_CONFIG_CONTENT: 'a\0b' }, 'r', 'opencode', ['acp'])).toThrow()
+  })
+
   it('runs the CLI as the agent, tagged', () => {
     const argv = spawnLine(server(), 'dev', '/home/agent/work/my app', { B: '2', A: 'x y' }, 'run-1', 'claude', ['-p', '--output-format', 'stream-json'])
     const l = line(argv)

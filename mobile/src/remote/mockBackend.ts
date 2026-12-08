@@ -338,7 +338,7 @@ export function createMockBackend(): RemoteBackend {
     async agentsInstalled(env, instance): Promise<AgentId[]> {
       await wait(60, 160)
       running(env, instance)
-      return ['claude', 'codex']
+      return ['claude', 'codex', 'opencode']
     },
 
     async agentAuth(env, instance): Promise<AgentAuth[]> {
@@ -348,6 +348,7 @@ export function createMockBackend(): RemoteBackend {
       return [
         { ...blank, agent: 'claude', loggedIn: true, account: 'you@example.com', plan: 'max', method: 'claude.ai' },
         { ...blank, agent: 'codex', detail: 'Not logged in' },
+        { ...blank, agent: 'opencode', loggedIn: true, account: 'OpenCode Go', method: 'opencode', opencodeGo: true, detail: 'OpenCode Go' },
       ]
     },
 

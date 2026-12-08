@@ -3,6 +3,7 @@ import type { AgentCommand, AgentId } from '~/types/chat'
 import type { AgentAdapter } from '~/agents/types'
 import { claudeAdapter } from '~/agents/claude'
 import { codexAdapter } from '~/agents/codex'
+import { opencodeAdapter } from '~/agents/opencode'
 import { backend } from '@/remote'
 import { placeOf } from '@/agents/turn'
 
@@ -17,7 +18,7 @@ import { placeOf } from '@/agents/turn'
 const FRESH_MS = 10 * 60 * 1000
 
 /** The phone runs the agent CLIs only: a provider never runs in an environment. */
-const adapters: Partial<Record<AgentId, AgentAdapter>> = { claude: claudeAdapter, codex: codexAdapter }
+const adapters: Partial<Record<AgentId, AgentAdapter>> = { claude: claudeAdapter, codex: codexAdapter, opencode: opencodeAdapter }
 
 const lists = new Map<string, readonly AgentCommand[]>()
 const fetchedAt = new Map<string, number>()

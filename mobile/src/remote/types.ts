@@ -136,7 +136,7 @@ export interface RemoteBackend {
   projects(env: Env, instance: string): Promise<RemoteProject[]>
   /** Which agent CLIs are installed in the instance. */
   agentsInstalled(env: Env, instance: string): Promise<AgentId[]>
-  /** Whether the installed agent CLIs are signed in (their own status commands; Claude Code and Codex, always both). */
+  /** Whether the installed agent CLIs are signed in (their own status commands; Claude Code, Codex and OpenCode, always all three). */
   agentAuth(env: Env, instance: string): Promise<AgentAuth[]>
 
   /* Chats kept in the environment: exactly the desktop's `chats_remote_*` scripts and files. */

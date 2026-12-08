@@ -133,9 +133,11 @@ function processOf(handlers: SpawnHandlers, pace: number) {
 export function simulatedSpawn(agent: AgentId, projectPath: string, options: SimulatedOptions = {}): SpawnFn {
   const dir = (parseEnvPath(projectPath)?.dir ?? projectPath).replace(/\/+$/, '') || '/'
   const pace = options.pace ?? 35
-  return async (args, handlers) => (agent === 'codex' || args.includes('app-server')
-    ? codexProcess(dir, handlers, pace)
-    : claudeProcess(dir, args, handlers, pace))
+  return async (args, handlers) => (agent === 'opencode'
+    ? opencodeProcess(handlers, pace)
+    : agent === 'codex' || args.includes('app-server')
+      ? codexProcess(dir, handlers, pace)
+      : claudeProcess(dir, args, handlers, pace))
 }
 
 /* ------------------------------------------------------------------ */
@@ -318,6 +320,59 @@ function claudeProcess(dir: string, args: string[], handlers: SpawnHandlers, pac
       let m: Json
       try { m = JSON.parse(line) } catch { return }
       setTimeout(() => { if (p.alive()) onMessage(m) }, 0)
+    },
+    async closeStdin() { setTimeout(() => p.exit(0), 0) },
+    async kill() { p.exit(null) },
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* OpenCode: `acp` (Agent Client Protocol)                             */
+/* ------------------------------------------------------------------ */
+
+/** Just a reply: no tools, so no approvals. `models` ends at once with no lines; the adapter then offers its own default. */
+function opencodeProcess(handlers: SpawnHandlers, pace: number): AgentTransport {
+  const p = processOf(handlers, pace)
+  const sessionId = `sim-ses-${Math.random().toString(36).slice(2, 10)}`
+  let cancelled = false
+
+  async function prompt(id: Json, text: string) {
+    const say = script(text)
+    const update = (u: Json) => p.out({ jsonrpc: '2.0', method: 'session/update', params: { sessionId, update: u } })
+    await p.wait()
+    for (const t of chunks(say.thinking)) { if (cancelled) break; update({ sessionUpdate: 'agent_thought_chunk', messageId: 'th1', content: { type: 'text', text: t } }); await p.wait() }
+    for (const t of chunks(say.intro + 'OpenCode would answer here (simulated); nothing was changed.')) { if (cancelled) break; update({ sessionUpdate: 'agent_message_chunk', messageId: 'm1', content: { type: 'text', text: t } }); await p.wait() }
+    p.out({ jsonrpc: '2.0', id, result: { stopReason: cancelled ? 'cancelled' : 'end_turn' } })
+  }
+
+  function answer(id: Json, method: string, params: Json) {
+    const ok = (result: Json) => p.out({ jsonrpc: '2.0', id, result })
+    switch (method) {
+      case 'initialize': return ok({ protocolVersion: 1, agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {} } } })
+      case 'session/new': return ok({ sessionId })
+      case 'session/resume':
+      case 'session/load': return ok({})
+      case 'session/set_mode':
+      case 'session/close': return ok({})
+      case 'session/set_config_option': return ok({ configOptions: [{ id: 'model', currentValue: params.value }] })
+      case 'session/prompt': {
+        const text = (Array.isArray(params.prompt) ? params.prompt : []).map((x: Json) => (x?.type === 'text' ? String(x.text ?? '') : '')).join('')
+        void prompt(id, text)
+        return
+      }
+      default: p.out({ jsonrpc: '2.0', id, error: { code: -32601, message: `The simulated OpenCode does not do ${method}.` } })
+    }
+  }
+
+  return {
+    async write(line) {
+      let m: Json
+      try { m = JSON.parse(line) } catch { return }
+      setTimeout(() => {
+        if (!p.alive()) return
+        if (m.method === 'session/cancel') cancelled = true
+        else if (typeof m.method === 'string' && m.id !== undefined && m.id !== null) answer(m.id, m.method, m.params ?? {})
+      }, 0)
     },
     async closeStdin() { setTimeout(() => p.exit(0), 0) },
     async kill() { p.exit(null) },

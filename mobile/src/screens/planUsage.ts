@@ -1,5 +1,5 @@
 import type { AgentUsage } from '~/agents/types'
-import { isProvider, type AgentId } from '~/types/chat'
+import { cliOf, isProvider, type AgentId } from '~/types/chat'
 import { parseEnvPath } from '~/utils/envPath'
 
 /** How long a plan-limits reading is reused: opening the sheet again soon does not ask the environment again. */
@@ -7,11 +7,13 @@ export const PLAN_USAGE_TTL_MS = 60_000
 
 /**
  * Where an agent's plan limits are read for a chat: the environment and instance its project is in.
- * Null when there is nothing to ask: a provider has no plan limits to read here, and a path that is
+ * Null when there is nothing to ask: a provider and OpenCode have no plan limits to read here, and a path that is
  * not in an environment has no CLI of the phone's to start.
  */
 export function planUsageTarget(agent: AgentId, projectPath: string): { hostId: string; instance: string } | null {
   if (isProvider(agent)) return null
+  // OpenCode has no plan windows.
+  if (cliOf(agent) === 'opencode') return null
   const loc = parseEnvPath(projectPath)
   return loc ? { hostId: loc.hostId, instance: loc.instance } : null
 }
