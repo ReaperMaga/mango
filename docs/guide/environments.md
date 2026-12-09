@@ -62,6 +62,8 @@ All it needs is SSH access with your own keys and agent, and `sudo`.
 
 The setup runs in a terminal you watch, where `sudo` can ask for your password. The server's page also updates Incus later.
 
+**Terminal** on the server's page opens a login shell on the server itself, as your SSH user: the machine where Incus runs, not an environment in it.
+
 ### Tailscale
 
 Optional, per server. New environments join your tailnet with the tags you set (for example `tag:mango`, so your ACLs keep them on their own network) and with Tailscale SSH. They sign in through a link in the terminal, or with an auth key read from a file on the server. Mango never reads the key itself.

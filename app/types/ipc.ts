@@ -2311,6 +2311,8 @@ export interface Commands {
   run_unforward: [{ project: string; port: number }, void]
   /** A login shell as the agent user inside the instance; returns the pty id. */
   env_shell: [{ hostId: string; instance: string; cwd: string | null; cols: number; rows: number }, string]
+  /** A login shell as the SSH user on the server itself, where Incus runs; returns the pty id. */
+  env_server_shell: [{ hostId: string; cols: number; rows: number }, string]
   /** Run a CLI's own sign-in inside the instance, in a terminal; returns the pty id. */
   /** `host`: the GitLab server a `glab` sign-in is for (gitlab.com when none; a new one joins `gitlab_hosts`). Other tools ignore it. */
   env_login: [{ hostId: string; instance: string; tool: EnvLoginTool; host?: string | null; cols: number; rows: number }, string]
