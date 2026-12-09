@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.27.1
+
+### Fixes
+
+- Show the terminal when signing in to OpenCode in an environment.
+
 ## 0.27.0
 
 ### New
