@@ -2,11 +2,13 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
-## Unreleased
+## 0.30.0
 
 ### New
 
 - The Pull requests window leads with a merge verdict: whether it can merge, its checks and review, and the merge button; the checks list sits under the description, and Open on GitHub, Refresh and Unlink stay pinned at the foot.
+- Give the composer more room in an ongoing chat.
+- Remove worktrees from the branch popup.
 
 ## 0.29.0
 
