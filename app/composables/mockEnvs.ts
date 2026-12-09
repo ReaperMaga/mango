@@ -849,6 +849,20 @@ export function createMockEnvs(ctx: MockEnvContext) {
         } satisfies EnvProbe
       }
 
+      case 'env_server_shell': {
+        const h = hostOf(args.hostId)
+        if (h.host.direct) throw new Error('A shared environment has no server of yours to open a shell on.')
+        if (h.host.machine) throw new Error(`${h.host.name} is a single machine without Incus, so Mango can't open a shell on its server.`)
+        if (unreachable(h.host)) throw new Error(`Could not reach ${h.host.name} over SSH: connection timed out (simulated).`)
+        await latency(200)
+        const user = h.host.ssh.includes('@') ? h.host.ssh.replace(/@.*/, '') : 'ubuntu'
+        return ctx.openShell({
+          cwd: `/home/${user}`,
+          label: h.host.ssh,
+          banner: dim(`Simulated shell on ${h.host.name} (${h.host.ssh}), where Incus runs. Inside the Mango app this is a real login shell on the server.`),
+        })
+      }
+
       case 'env_server_setup': {
         const h = hostOf(args.hostId)
         if (h.host.direct) throw new Error('A shared environment has no server of yours to set up.')

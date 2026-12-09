@@ -345,6 +345,11 @@ export const envs = {
     removeMore: 'Remove from Mango…',
     publicHint: 'For share links over the internet.',
     publicSsh: 'The SSH host',
+    shell: 'Terminal',
+    shellTitle: 'Terminal on {name}',
+    shellClosed: 'Terminal closed',
+    shellFailed: 'The terminal didn\'t start',
+    shellHint: 'A shell on the server itself, as your SSH user, where Incus runs.',
   },
   host: {
     titleEdit: 'Edit server',

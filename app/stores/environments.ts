@@ -511,6 +511,10 @@ export const useEnvironments = defineStore('environments', {
     setupServer(hostId: string, cols: number, rows: number) {
       return call('env_server_setup', { hostId, cols, rows })
     },
+    /** A login shell on the server itself, as the SSH user, where Incus runs; returns the pty id. */
+    serverShell(hostId: string, cols: number, rows: number) {
+      return call('env_server_shell', { hostId, cols, rows })
+    },
     create(input: EnvCreateInput, cols: number, rows: number) {
       return call('env_create', { input, cols, rows })
     },

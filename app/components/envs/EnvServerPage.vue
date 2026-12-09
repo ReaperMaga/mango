@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Ellipsis, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-vue-next'
+import { Ellipsis, Pencil, Plus, RefreshCw, SquareTerminal, Trash2 } from 'lucide-vue-next'
 import { hostState, instanceKey, sshUser, useEnvironments, type HostTone } from '~/stores/environments'
 import type { EnvInstance } from '~/types/ipc'
 import type { MenuItem } from '~/types/ui'
@@ -81,7 +81,7 @@ const jobEl = ref<HTMLElement | null>(null)
 let jobSeq = 0
 
 async function setup() {
-  if (!mode.value || jobRunning.value) return
+  if (!mode.value || jobRunning.value || shellRunning.value) return
   job.value = { id: ++jobSeq, mode: mode.value }
   jobRunning.value = true
   await nextTick()
@@ -97,6 +97,29 @@ function closeJob() {
   job.value = null
   jobRunning.value = false
 }
+
+/* ---------- a shell on the server itself (where Incus runs) ---------- */
+
+const shellJob = ref<{ id: number } | null>(null)
+const shellRunning = ref(false)
+const shellEl = ref<HTMLElement | null>(null)
+let shellSeq = 0
+
+async function shell() {
+  if (jobRunning.value || shellRunning.value) return
+  shellJob.value = { id: ++shellSeq }
+  shellRunning.value = true
+  await nextTick()
+  shellEl.value?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+}
+function onShellExit() {
+  shellRunning.value = false
+}
+function closeShell() {
+  shellJob.value = null
+  shellRunning.value = false
+}
+const startShell = (cols: number, rows: number) => envs.serverShell(props.hostId, cols, rows)
 
 /* ---------- led here after adding a server that needs Incus ---------- */
 
@@ -180,6 +203,7 @@ const kindLabel = (i: EnvInstance) => (i.kind === 'vm' ? t('envs.common.vmShort'
       <UiIconButton :label="t('envs.common.checkAgain')" :disabled="probing || loading" @click="refresh">
         <RefreshCw :class="{ 'is-turning': probing || loading }" />
       </UiIconButton>
+      <UiButton size="sm" :disabled="jobRunning || shellRunning" @click="shell"><SquareTerminal />{{ t('envs.server.shell') }}</UiButton>
       <UiButton size="sm" @click="envs.dialog = { kind: 'host', id: host.id }"><Pencil />{{ t('common.actions.edit') }}</UiButton>
       <UiMenu :items="moreItems" placement="bottom-end" :width="220" :label="t('envs.instance.moreActions')">
         <template #default="{ toggle, open }">
@@ -242,7 +266,7 @@ const kindLabel = (i: EnvInstance) => (i.kind === 'vm' ? t('envs.common.vmShort'
         </ul>
         <div class="setup__actions">
           <span ref="setupButton">
-            <UiButton variant="primary" size="sm" :disabled="jobRunning" @click="setup">{{ copy(mode!, 'action') }}</UiButton>
+            <UiButton variant="primary" size="sm" :disabled="jobRunning || shellRunning" @click="setup">{{ copy(mode!, 'action') }}</UiButton>
           </span>
           <span v-if="jobRunning" class="setup__note">{{ t('envs.server.runningBelowNote') }}</span>
           <i18n-t v-else keypath="envs.server.sudoNote" tag="span" class="setup__note" scope="global">
@@ -286,6 +310,26 @@ const kindLabel = (i: EnvInstance) => (i.kind === 'vm' ? t('envs.common.vmShort'
               <template #enter><kbd>Enter</kbd></template>
             </i18n-t>
           </template>
+        </EnvTerminal>
+      </div>
+    </SettingsGroup>
+
+    <!-- a shell on the server itself -->
+    <SettingsGroup v-if="shellJob" bare>
+      <div ref="shellEl" class="sp__job">
+        <EnvTerminal
+          :key="shellJob.id"
+          :start="startShell"
+          :title="t('envs.server.shellTitle', { name: host.name })"
+          :done-title="t('envs.server.shellClosed')"
+          :failed-title="t('envs.server.shellFailed')"
+          :label="t('envs.server.shellTitle', { name: host.name })"
+          :rows="18"
+          shell
+          @exit="onShellExit"
+          @close="closeShell"
+        >
+          <template #hint>{{ t('envs.server.shellHint') }}</template>
         </EnvTerminal>
       </div>
     </SettingsGroup>
@@ -358,7 +402,7 @@ const kindLabel = (i: EnvInstance) => (i.kind === 'vm' ? t('envs.common.vmShort'
           v-if="mode === 'update' && probe?.canSetup"
           variant="ghost"
           size="sm"
-          :disabled="jobRunning"
+          :disabled="jobRunning || shellRunning"
           :title="jobRunning ? t('envs.server.runningBelow') : t('envs.server.updateTitle')"
           @click="setup"
         >

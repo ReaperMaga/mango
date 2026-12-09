@@ -273,6 +273,21 @@ pub(crate) fn setup_argv(host: &EnvHost) -> Result<Vec<String>, String> {
     ssh::argv(host, ssh::Mode::Tty, &setup_remote())
 }
 
+/// The server's own shell: a login shell as the SSH user, where Incus runs (not inside an instance).
+#[tauri::command]
+pub async fn env_server_shell(
+    app: AppHandle,
+    state: State<'_, crate::pty::PtyState>,
+    host_id: String,
+    cols: u16,
+    rows: u16,
+) -> Result<String, String> {
+    let host = hosts::get(&app, &host_id)?;
+    super::owner_only(&host, "open a shell on the server of this environment")?;
+    let argv = ssh::argv(&host, ssh::Mode::Tty, &["bash".into(), "-l".into()])?;
+    crate::pty::start(app, &state, None, cols, rows, Some(argv), &[])
+}
+
 #[tauri::command]
 pub async fn env_server_setup(
     app: AppHandle,
