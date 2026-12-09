@@ -225,6 +225,68 @@ fn opencode_check(bin: &Path, status: &mut AuthStatus) {
     }
 }
 
+/// The agents' sign-in state inside an environment: for each CLI installed there, its status command between
+/// markers (`sh -c`, as the agent user). The phone runs the same script (`mobile/src/remote/auth.ts` `AUTH_SCRIPT`):
+/// keep them in step. Only what the CLIs print is read; no credential file is opened.
+pub(crate) const ENV_AUTH_SCRIPT: &str = r#"if command -v timeout >/dev/null 2>&1; then T="timeout 10"; else T=""; fi
+if command -v claude >/dev/null 2>&1; then echo "@@claude"; $T claude auth status 2>/dev/null </dev/null; echo "@@exit $?"; fi
+if command -v codex >/dev/null 2>&1; then echo "@@codex"; $T codex login status 2>&1 </dev/null; echo "@@exit $?"; fi
+if command -v opencode >/dev/null 2>&1; then echo "@@opencode"; v=$(opencode --version 2>/dev/null </dev/null); case "$v" in 0.*|1.*) $T opencode auth list 2>&1 </dev/null ;; *) $T opencode auth list --standalone --format json 2>/dev/null </dev/null ;; esac; echo "@@exit $?"; fi
+exit 0"#;
+
+const ENV_AGENTS: [&str; 3] = ["claude", "codex", "opencode"];
+
+/// [`ENV_AUTH_SCRIPT`]'s output: one status per agent, in order; one that printed nothing is not installed.
+/// OpenCode's list that can't be read claims nothing beyond "usable", as here.
+pub(crate) fn parse_env_auth(stdout: &str) -> Vec<AuthStatus> {
+    let mut found: Vec<AuthStatus> = Vec::new();
+    let mut current: Option<AuthStatus> = None;
+    let mut body: Vec<&str> = Vec::new();
+    for line in stdout.lines() {
+        let line = line.trim_end_matches('\r');
+        let mark = line.strip_prefix("@@").map(str::trim_end);
+        if let Some(agent) = mark.filter(|m| ENV_AGENTS.contains(m)) {
+            current = Some(AuthStatus { agent: agent.to_string(), installed: true, ..Default::default() });
+            body.clear();
+        } else if let Some(code) = mark.and_then(|m| m.strip_prefix("exit ")).filter(|_| current.is_some()) {
+            let Some(mut s) = current.take() else { continue };
+            let ok = code.trim() == "0";
+            let output = body.join("\n");
+            match s.agent.as_str() {
+                "claude" => parse_claude(&output, &mut s),
+                "codex" => parse_codex(ok, &output, "", &mut s),
+                _ => {
+                    let trimmed = output.trim();
+                    let providers = if !ok {
+                        None
+                    } else if trimmed.starts_with('[') {
+                        opencode_providers_v2(trimmed)
+                    } else {
+                        Some(opencode_providers_v1(&output))
+                    };
+                    match providers {
+                        Some(p) => opencode_status(p, &mut s),
+                        None => {
+                            s.logged_in = true;
+                            s.method = Some("opencode".into());
+                        }
+                    }
+                }
+            }
+            if !s.logged_in && s.detail.is_none() {
+                s.detail = first_line(&output);
+            }
+            found.push(s);
+        } else if current.is_some() {
+            body.push(line);
+        }
+    }
+    ENV_AGENTS
+        .iter()
+        .map(|a| found.iter().find(|s| s.agent == *a).cloned().unwrap_or_else(|| AuthStatus { agent: a.to_string(), ..Default::default() }))
+        .collect()
+}
+
 fn status_of(agent: &str) -> Result<AuthStatus, String> {
     let name = crate::agent_proc::binary_for(agent)?;
     let mut status = AuthStatus { agent: agent.to_string(), ..Default::default() };
@@ -321,6 +383,29 @@ mod tests {
         let json = format!(r#"{{"tokens":{{"id_token":"{}.{}.sig"}}}}"#, enc("{}"), enc(payload));
         assert_eq!(codex_claims(&json), (Some("a@b.c".into()), Some("plus".into())));
         assert_eq!(codex_claims("{}"), (None, None));
+    }
+
+    #[test]
+    fn parses_env_auth_output() {
+        let out = "@@claude\n{\"loggedIn\":true,\"email\":\"a@b.c\",\"subscriptionType\":\"max\"}\n@@exit 0\n\
+                   @@opencode\n[{\"id\":\"opencode-go\",\"name\":\"OpenCode Go\",\"connections\":[{\"type\":\"credential\",\"method\":\"key\"}]}]\n@@exit 0\n";
+        let s = parse_env_auth(out);
+        assert_eq!(s.iter().map(|a| a.agent.as_str()).collect::<Vec<_>>(), ["claude", "codex", "opencode"]);
+        assert!(s[0].installed && s[0].logged_in);
+        assert_eq!(s[0].account.as_deref(), Some("a@b.c"));
+        assert!(!s[1].installed && !s[1].logged_in, "codex printed nothing: not installed");
+        assert!(s[2].installed && s[2].logged_in && s[2].opencode_go);
+        assert_eq!(s[2].account.as_deref(), Some("OpenCode Go"));
+
+        let s = parse_env_auth("@@codex\nNot logged in\n@@exit 1\n@@opencode\n[]\n@@exit 0\n");
+        assert!(s[1].installed && !s[1].logged_in);
+        assert_eq!(s[1].detail.as_deref(), Some("Not logged in"));
+        assert!(s[2].logged_in && !s[2].opencode_go);
+        assert_eq!(s[2].account.as_deref(), Some("Free models only"));
+        // An OpenCode list that failed claims nothing about Go.
+        let s = parse_env_auth("@@opencode\n@@exit 124\n");
+        assert!(s[2].installed && s[2].logged_in && !s[2].opencode_go && s[2].account.is_none());
+        assert!(parse_env_auth("").iter().all(|a| !a.installed));
     }
 
     #[test]

@@ -288,6 +288,7 @@ pub fn run() {
             run::run_unforward,
             envs::remote::env_shell,
             envs::remote::env_login,
+            envs::remote::env_agent_auth,
             envs::remote::env_prepare_dir,
             envs::remote::env_list_dir,
             envs::remote::env_desktop_open,

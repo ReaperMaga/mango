@@ -44,7 +44,10 @@ async function catchUp(p: string | null, force = false) {
   if (force) await refreshEnv(pl.hostId, true)
   await refreshPlace(p)
   const k = instanceKey(pl.hostId, pl.instance)
-  if (force && envState(pl.hostId, pl.instance).tone === 'ready') await envs.refreshComponents(pl.hostId, pl.instance)
+  if (force && envState(pl.hostId, pl.instance).tone === 'ready') {
+    void envs.refreshAgentAuth(pl.hostId, pl.instance)
+    await envs.refreshComponents(pl.hostId, pl.instance)
+  }
   const h = envs.host(pl.hostId)
   if (!h?.direct && !h?.machine && envState(pl.hostId, pl.instance).tone === 'ready' && (force || !envs.shares[k])) {
     await envs.refreshShares(pl.hostId, pl.instance)
@@ -149,6 +152,12 @@ const LOGINS: Array<{ tool: EnvLoginTool; name: string; component?: string }> = 
   { tool: 'gh', name: 'GitHub CLI' },
   { tool: 'tailscale', name: 'Tailscale' },
 ]
+/** Whether the environment last said this agent sign-in is done (OpenCode: only Go is one; any provider is optional). */
+function signedIn(tool: EnvLoginTool): boolean {
+  const auth = envs.agentAuth[key.value]
+  if (tool === 'claude' || tool === 'codex') return !!auth?.find(a => a.agent === tool)?.loggedIn
+  return tool === 'opencode-go' && !!auth?.find(a => a.agent === 'opencode')?.opencodeGo
+}
 function login(tool: EnvLoginTool, name: string) {
   const p = place.value
   if (!p) return
@@ -161,7 +170,11 @@ function login(tool: EnvLoginTool, name: string) {
     // OpenCode asks in the terminal (an API key, a provider to pick) and prints no sign-in page: show it the terminal.
     signIn: !typedSignIn(tool),
     hint: typedSignIn(tool) ? t(`envs.job.signIn.${tool === 'opencode-go' ? 'opencodeGo' : 'opencode'}`) : undefined,
-    after: (code) => { if (code === 0 && tool === 'tailscale') envs.refreshInstances(p.hostId) },
+    after: (code) => {
+      if (code === 0 && tool === 'tailscale') envs.refreshInstances(p.hostId)
+      // Whatever the exit code: a sign-in can finish and still be closed with Cancel.
+      if (tool !== 'gh' && tool !== 'glab' && tool !== 'tailscale') void envs.refreshAgentAuth(p.hostId, p.instance)
+    },
   })
 }
 /** glab signs in to one GitLab server at a time: gitlab.com, one Mango knows, or one typed in place. */
@@ -187,7 +200,7 @@ const otherServer = ref(false)
 const loginItems = computed<MenuItem[]>(() => {
   const items: MenuItem[] = LOGINS.map(l => ({
     label: l.name,
-    hint: installed(l.component ?? l.tool) === false ? t('envs.common.notInstalled') : undefined,
+    hint: installed(l.component ?? l.tool) === false ? t('envs.common.notInstalled') : signedIn(l.tool) ? t('agents.cli.signedIn') : undefined,
     disabled: installed(l.component ?? l.tool) === false,
     onSelect: () => login(l.tool, l.name),
   }))

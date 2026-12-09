@@ -165,6 +165,21 @@ pub async fn env_login(
     crate::pty::start(app, &state, None, cols, rows, Some(argv), &[])
 }
 
+/// Whether the agent CLIs in the environment are signed in (and OpenCode's providers), as the agent user:
+/// read-only, each CLI's own status command ([`crate::auth::ENV_AUTH_SCRIPT`]).
+#[tauri::command]
+pub async fn env_agent_auth(app: AppHandle, host_id: String, instance: String) -> Result<Vec<crate::auth::AuthStatus>, String> {
+    blocking(move || {
+        valid_instance(&instance)?;
+        let host = hosts::get(&app, &host_id)?;
+        let inner = ssh::as_agent(None, &[], &["sh".into(), "-c".into(), crate::auth::ENV_AUTH_SCRIPT.into()]);
+        let remote = ssh::in_instance(&host, &instance, Mode::Batch, &inner)?;
+        let out = ssh::run(&host, &remote, Duration::from_secs(40))?;
+        Ok(crate::auth::parse_env_auth(&out))
+    })
+    .await
+}
+
 /* ---------- project folders ---------- */
 
 /// A repository URL Mango will hand to `git clone`: https://, ssh://, or scp-like `user@host:path`; or

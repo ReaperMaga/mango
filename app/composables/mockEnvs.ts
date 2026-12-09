@@ -275,6 +275,9 @@ const hosts: MockHost[] = [
 
 /** Share ids a joined environment's key was revoked under (by its owner, here in the preview). */
 const revoked = new Set<string>()
+/** The simulated sign-ins in each instance (`env_login` adds, `env_agent_auth` reports); Claude Code starts signed in on forge's dev. */
+const mockSignIns = new Map<string, Set<string>>([['h-forge/dev', new Set(['claude'])]])
+const instanceKeyOf = (hostId: unknown, instance: unknown) => `${String(hostId)}/${String(instance)}`
 
 function hostOf(hostId: string): MockHost {
   const h = hosts.find(x => x.host.id === hostId)
@@ -1167,7 +1170,32 @@ export function createMockEnvs(ctx: MockEnvContext) {
           ],
         }
         play(id, lines[tool])
+        // What `env_agent_auth` reports from now on (the simulated sign-in always succeeds).
+        const signed = mockSignIns.get(instanceKeyOf(args.hostId, args.instance)) ?? new Set<string>()
+        signed.add(tool === 'opencode' ? 'opencode:Anthropic' : tool)
+        mockSignIns.set(instanceKeyOf(args.hostId, args.instance), signed)
         return id
+      }
+
+      case 'env_agent_auth': {
+        const { h, i } = instanceOf(args.hostId, args.instance)
+        await latency(500)
+        mustRun(h, i)
+        const signed = mockSignIns.get(instanceKeyOf(args.hostId, args.instance)) ?? new Set<string>()
+        const blank = { account: null, plan: null, organization: null, method: null, detail: null, opencodeGo: false }
+        return (['claude', 'codex', 'opencode'] as const).map((agent) => {
+          const installed = !!i.installed[agent]
+          if (!installed) return { ...blank, agent, installed, loggedIn: false }
+          if (agent === 'opencode') {
+            const providers = [...(signed.has('opencode-go') ? ['OpenCode Go'] : []), ...(signed.has('opencode:Anthropic') ? ['Anthropic'] : [])]
+            const account = providers.length ? providers.join(', ') : 'Free models only'
+            return { ...blank, agent, installed, loggedIn: true, method: 'opencode', account, detail: account, opencodeGo: signed.has('opencode-go') }
+          }
+          const on = signed.has(agent)
+          return on
+            ? { ...blank, agent, installed, loggedIn: true, account: agent === 'claude' ? 'you@example.com' : null, method: agent === 'claude' ? 'claude.ai' : 'ChatGPT' }
+            : { ...blank, agent, installed, loggedIn: false, detail: 'Not logged in' }
+        })
       }
 
       case 'env_prepare_dir': {

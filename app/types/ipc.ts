@@ -2314,6 +2314,8 @@ export interface Commands {
   /** Run a CLI's own sign-in inside the instance, in a terminal; returns the pty id. */
   /** `host`: the GitLab server a `glab` sign-in is for (gitlab.com when none; a new one joins `gitlab_hosts`). Other tools ignore it. */
   env_login: [{ hostId: string; instance: string; tool: EnvLoginTool; host?: string | null; cols: number; rows: number }, string]
+  /** Whether Claude Code, Codex and OpenCode are signed in inside the instance (as the agent user; read-only). */
+  env_agent_auth: [{ hostId: string; instance: string }, AuthStatus[]]
   /**
    * Make sure a project folder exists in the instance (cloning `cloneUrl` into it when given, or running
    * `git init` in a new or empty folder when `gitInit`); returns its absolute path.

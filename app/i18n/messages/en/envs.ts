@@ -433,6 +433,7 @@ export const envs = {
     signInHint: 'Each tool runs its own sign-in inside {name}, in a terminal here. Mango never sees your credentials.',
     connectProvider: 'Connect a provider',
     opencodeNote: 'Any provider OpenCode supports. Its free models work without one.',
+    opencodeProviders: 'Connected: {list}',
     signInReach: 'Once Mango can reach it, sign in to its tools here.',
     signInStart: 'Start the environment to sign in to its tools.',
     gitlabServer: 'GitLab server',

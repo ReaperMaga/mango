@@ -435,6 +435,7 @@ export const envs: Messages['envs'] = {
     signInHint: 'Jedes Werkzeug führt seine eigene Anmeldung in {name} aus, hier in einem Terminal. Mango sieht deine Zugangsdaten nie.',
     connectProvider: 'Anbieter verbinden',
     opencodeNote: 'Jeder Anbieter, den OpenCode unterstützt. Die kostenlosen Modelle laufen auch ohne.',
+    opencodeProviders: 'Verbunden: {list}',
     signInReach: 'Sobald Mango sie erreicht, kannst du dich hier bei ihren Werkzeugen anmelden.',
     signInStart: 'Starte die Umgebung, um dich bei ihren Werkzeugen anzumelden.',
     gitlabServer: 'GitLab-Server',

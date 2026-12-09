@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import type {
-  EnvComponent, EnvComponentId, EnvCreateInput, EnvDesktop, EnvHost, EnvHostAddresses, EnvInstance, EnvInstanceAction, EnvJoinPreview,
+  AuthStatus, EnvComponent, EnvComponentId, EnvCreateInput, EnvDesktop, EnvHost, EnvHostAddresses, EnvInstance, EnvInstanceAction, EnvJoinPreview,
   EnvLoginTool, EnvLoreServer,
   EnvDirListing, EnvMachineAccess, EnvMachineInput, EnvMachineLook, EnvProbe, EnvResizeInput, EnvShare, EnvShareVia, EnvUnityEditor, EnvVersion, EnvVersions,
   LoreMachineAction, LoreNew, LoreServer, LoreSetup,
@@ -246,6 +246,8 @@ export const useEnvironments = defineStore('environments', {
     versionErrors: {} as Partial<Record<EnvComponentId, string | null>>,
     loadingComponents: {} as Record<string, boolean>,
     componentErrors: {} as Record<string, string | null>,
+    /** The agents' sign-ins inside each instance (see `instanceKey`), as last read; absent until read. */
+    agentAuth: {} as Record<string, AuthStatus[]>,
     /** Instances with an action in flight, and which. */
     busy: {} as Record<string, EnvBusy | null>,
     desktops: {} as Record<string, EnvDesktop>,
@@ -440,7 +442,7 @@ export const useEnvironments = defineStore('environments', {
         throw e
       }
       const to = instanceKey(hostId, name)
-      for (const map of [this.components, this.componentErrors, this.shares, this.shareErrors, this.intents, this.notes, this.lore, this.loreErrors] as Array<Record<string, unknown>>) {
+      for (const map of [this.components, this.componentErrors, this.agentAuth, this.shares, this.shareErrors, this.intents, this.notes, this.lore, this.loreErrors] as Array<Record<string, unknown>>) {
         if (key in map) { map[to] = map[key]; delete map[key] }
       }
       this.busy[key] = null
@@ -478,6 +480,15 @@ export const useEnvironments = defineStore('environments', {
         this.componentErrors[key] = message(e)
       } finally {
         this.loadingComponents[key] = false
+      }
+    },
+
+    /** Read the agents' sign-ins inside an instance. A failure keeps what was read before: it only says less. */
+    async refreshAgentAuth(hostId: string, instance: string) {
+      try {
+        this.agentAuth[instanceKey(hostId, instance)] = await call('env_agent_auth', { hostId, instance })
+      } catch (e) {
+        console.warn('[envs] could not read the sign-ins in', instance, e)
       }
     },
 

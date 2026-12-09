@@ -6,6 +6,7 @@ import {
 import { directProblem, directState, envComponentName, instanceKey, machineProblem, machineState, shareDay, useEnvironments } from '~/stores/environments'
 import type { EnvComponent, EnvComponentId, EnvInstanceAction, EnvLoginTool, EnvUnityEditor, EnvVersions } from '~/types/ipc'
 import type { MenuItem } from '~/types/ui'
+import type { AgentId } from '~/types/chat'
 import { formatLocale } from '~/i18n'
 import { useNow } from '~/utils/time'
 import EnvStatus from './EnvStatus.vue'
@@ -231,7 +232,10 @@ const hasLoreServer = computed(() => installed('lore-server') === true)
 
 function loadComponents(force = false) {
   if (!running.value) return
-  if (force || (!components.value && !loadingComponents.value)) envs.refreshComponents(props.hostId, props.name)
+  if (force || (!components.value && !loadingComponents.value)) {
+    envs.refreshComponents(props.hostId, props.name)
+    void envs.refreshAgentAuth(props.hostId, props.name)
+  }
 }
 watch(running, (r) => { if (r) loadComponents() })
 
@@ -323,6 +327,23 @@ const LOGINS: Array<{ tool: EnvLoginTool; name: string; agent?: 'claude' | 'code
 
 const loginNote = (tool: EnvLoginTool) => (tool === 'opencode' ? t('envs.instance.opencodeNote') : undefined)
 
+/** The agents' sign-ins as the environment last said (read with its components, and after each sign-in). */
+const agentAuth = computed(() => envs.agentAuth[key.value] ?? null)
+/** One sign-in row's state, once read: whether it is signed in (null: nothing to say) and a detail under its name. */
+function loginState(tool: EnvLoginTool): { on: boolean | null; detail: string | null } {
+  const of = (agent: AgentId) => agentAuth.value?.find(a => a.agent === agent && a.installed)
+  if (tool === 'claude' || tool === 'codex') {
+    const s = of(tool)
+    return s ? { on: s.loggedIn, detail: s.loggedIn ? s.account ?? s.method : null } : { on: null, detail: null }
+  }
+  const s = of('opencode')
+  if (tool === 'opencode-go') return { on: s?.opencodeGo ? true : null, detail: null }
+  // OpenCode: the providers it is connected to (the backend's "Free models only" when none: the note says that).
+  const providers = tool === 'opencode' && s?.account && s.account !== 'Free models only' ? s.account : null
+  return { on: null, detail: providers ? t('envs.instance.opencodeProviders', { list: providers }) : null }
+}
+const isAgentSignIn = (tool: EnvLoginTool) => tool === 'claude' || tool === 'codex' || tool === 'opencode' || tool === 'opencode-go'
+
 function login(tool: EnvLoginTool, name: string) {
   run({
     title: t('envs.job.signIn.title', { name }),
@@ -334,7 +355,11 @@ function login(tool: EnvLoginTool, name: string) {
     signIn: !typedSignIn(tool),
     hint: typedSignIn(tool) ? t(`envs.job.signIn.${tool === 'opencode-go' ? 'opencodeGo' : 'opencode'}`) : undefined,
     rows: 12,
-    after: code => { if (code === 0 && tool === 'tailscale') envs.refreshInstances(props.hostId) },
+    after: (code) => {
+      if (code === 0 && tool === 'tailscale') envs.refreshInstances(props.hostId)
+      // Whatever the exit code: a sign-in can finish and still be closed with Cancel.
+      if (isAgentSignIn(tool)) void envs.refreshAgentAuth(props.hostId, props.name)
+    },
   })
 }
 
@@ -667,7 +692,7 @@ const title = computed(() => (single.value && host.value ? host.value.name : pro
         :title="t('common.actions.signIn')"
         :note="running ? t('envs.instance.signInHint', { name: title }) : single ? t('envs.instance.signInReach') : t('envs.instance.signInStart')"
       >
-        <SettingsItem v-for="l in LOGINS" :key="l.tool" :name="l.name" :meta="[loginNote(l.tool)]">
+        <SettingsItem v-for="l in LOGINS" :key="l.tool" :name="l.name" :meta="[loginState(l.tool).detail, loginNote(l.tool)]">
           <SettingsStatus v-if="installed(l.component ?? (l.tool as EnvComponentId)) === false">{{ t('envs.common.notInstalled') }}</SettingsStatus>
           <UiMenu v-else-if="l.tool === 'glab'" :items="gitlabItems" placement="bottom-end" :width="240" :label="t('envs.instance.gitlabServer')">
             <template #default="{ toggle, open }">
@@ -684,7 +709,10 @@ const title = computed(() => (single.value && host.value ? host.value.name : pro
             </template>
           </UiMenu>
           <template v-else>
-            <UiButton v-if="l.tool === 'opencode-go'" variant="ghost" size="sm" :title="OPENCODE_GO.subscribeUrl" @click="openExternal(OPENCODE_GO.subscribeUrl)">
+            <SettingsStatus v-if="loginState(l.tool).on !== null" :tone="loginState(l.tool).on ? 'good' : 'idle'">
+              {{ loginState(l.tool).on ? t('agents.cli.signedIn') : t('agents.cli.notSignedIn') }}
+            </SettingsStatus>
+            <UiButton v-if="l.tool === 'opencode-go' && !loginState(l.tool).on" variant="ghost" size="sm" :title="OPENCODE_GO.subscribeUrl" @click="openExternal(OPENCODE_GO.subscribeUrl)">
               {{ t('agents.cli.goSubscribe') }}
             </UiButton>
             <UiButton size="sm" :disabled="!running || jobRunning" :title="busyTitle" @click="login(l.tool, l.name)">
