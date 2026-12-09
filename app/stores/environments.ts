@@ -298,8 +298,21 @@ export const useEnvironments = defineStore('environments', {
     },
     select(hostId: string, instance: string | null = null) {
       // A joined environment or a machine has no server page: it is its one instance.
-      const only = singleOf(this.hosts.find(h => h.id === hostId))
+      const host = this.hosts.find(h => h.id === hostId)
+      this.ensureSingle(host)
+      const only = singleOf(host)
       this.selected = { hostId, instance: only ?? instance }
+    },
+
+    /**
+     * A joined environment or a machine is one environment by itself: its page shows even before the
+     * backend lists it (a machine just added, its setup not finished or failed). Without this, its page
+     * has nothing to stand on, so it shows as empty and offers nothing to do about it.
+     */
+    ensureSingle(host: EnvHost | null | undefined) {
+      const only = singleOf(host)
+      if (!host || !only || this.instances[host.id]?.some(i => i.name === only)) return
+      this.instances[host.id] = [singleInstance(host, this.probes[host.id]?.reachable === true)]
     },
     /** The join dialog over Settings > Environments, filled in with `link` (from a deep link) or empty. */
     openJoin(link = '') {
@@ -314,6 +327,7 @@ export const useEnvironments = defineStore('environments', {
     async load() {
       try {
         this.hosts = await call('env_hosts')
+        for (const h of this.hosts) this.ensureSingle(h)
       } finally {
         this.loaded = true
       }
@@ -690,6 +704,7 @@ export const useEnvironments = defineStore('environments', {
     async addMachine(input: EnvMachineInput) {
       const host = await call('env_machine_add', { input })
       this.hosts.push(host)
+      this.ensureSingle(host)
       return host
     },
 

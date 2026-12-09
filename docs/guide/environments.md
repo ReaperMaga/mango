@@ -96,6 +96,7 @@ Node.js and Java have a **Version** picker, in the create dialog and on the envi
 From the environment's page you can:
 
 - **Start, stop, restart** and **delete** it (you type the name to confirm).
+- **Get rid of a stale one.** An environment its server no longer lists, or that Mango can't read, still offers **Check again** and **Delete** on its page; a machine there offers **Remove**, and one shared with you **Leave**. A setup that failed or was stopped therefore never leaves something you can't remove.
 - **Rename** it. Incus renames only stopped environments, so a running one is stopped and started again. Its projects and chats in Mango move to the new name.
 - **Resize** it: CPUs, memory and disk, under its **⋯** menu. A disk only grows, and a VM's file system grows when it next starts.
 - **Sign in** to Claude Code, Codex, OpenCode Go (an API key; **Get an OpenCode Go key** opens opencode.ai/console), OpenCode (**Connect a provider** runs `opencode auth login`, which asks which), GitHub CLI or Tailscale, each with the tool's own flow in a terminal inside the environment (OpenCode's asks right in that terminal: paste the key there, or pick a provider with the arrow keys). Claude Code, Codex and OpenCode Go show whether they are signed in there, and OpenCode which providers it is connected to; the page reads it when it opens and after each sign-in.
