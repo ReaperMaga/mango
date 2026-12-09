@@ -21,6 +21,13 @@ export interface PhoneRelease {
 /** Newest first. Add the entry when `expo.version` goes up: a test fails until the current version has one. */
 export const RELEASES: readonly PhoneRelease[] = [
   {
+    version: '0.6.0',
+    items: [
+      { kind: 'new', text: 'Continue chats that run OpenCode in an environment, and see in Settings > Agents what it is connected to.' },
+      { kind: 'new', text: 'Pick an OpenCode model’s effort, and see the OpenCode Go allowance and Console budgets in Usage once an OpenCode account is connected.' },
+    ],
+  },
+  {
     version: '0.5.0',
     items: [
       { kind: 'new', text: 'Pictures a tool makes, such as a screenshot of a remote desktop, show on the tool’s row in the chat.' },
@@ -57,9 +64,7 @@ export const RELEASES: readonly PhoneRelease[] = [
  * Written ahead of the next release: when `expo.version` goes up, move these into `RELEASES` under
  * the new version (and empty this). Never shown to anyone from here.
  */
-export const UNRELEASED: readonly WhatsNewItem[] = [
-  { kind: 'new', text: 'Continue chats that run OpenCode in an environment, and see in Settings > Agents what it is connected to.' },
-]
+export const UNRELEASED: readonly WhatsNewItem[] = []
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/
 
