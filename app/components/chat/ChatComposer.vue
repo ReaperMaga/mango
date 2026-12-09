@@ -809,7 +809,8 @@ const sendTitle = computed(() => (props.busy
 
 .cp__input {
   width: 100%;
-  min-height: 22px;
+  /* In a chat with history: room for a line or two before it has to grow (the new-chat composer is larger). */
+  min-height: 40px;
   max-height: 280px;
   padding: 0 var(--space-1);
   resize: none;
