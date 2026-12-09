@@ -2,6 +2,16 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.28.0
+
+### New
+
+- Pick OpenCode's reasoning effort per chat (the levels its model accepts), and see the OpenCode Go allowance and Console budgets in Usage limits once an OpenCode account is connected.
+
+### Fixes
+
+- Thoughts stay collapsed while they stream; a click opens them.
+
 ## 0.27.2
 
 ### Fixes
