@@ -12,8 +12,8 @@ import { t } from '../i18n/index.ts'
 
 /** The agent CLIs, always offered (whether they are installed is shown beside them). */
 export const CLI_AGENT_IDS: readonly CliAgentId[] = ['claude', 'codex', 'opencode']
-/** The CLIs that report a plan's limits: opencode is billed per provider and has none. */
-export const USAGE_AGENT_IDS: readonly CliAgentId[] = ['claude', 'codex']
+/** The CLIs that report a plan's limits: OpenCode only with an OpenCode account (Go's allowance). */
+export const USAGE_AGENT_IDS: readonly CliAgentId[] = ['claude', 'codex', 'opencode']
 /** Agents that run only on this computer: providers (their key stays in this computer's keychain). */
 export const localOnly = (agent: AgentId): boolean => (PROVIDER_IDS as readonly string[]).includes(agent)
 

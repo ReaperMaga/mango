@@ -41,9 +41,17 @@ export function shortIn(ms: number): string {
 export function limitLabel(w: Pick<UsageWindow, 'id' | 'label'>, inline = false): string {
   if (w.id === 'five-hour') return t('shell.usage.fiveHour')
   if (w.id === 'weekly') return inline ? t('shell.usage.weeklyInline') : t('shell.usage.weekly')
+  if (w.id === 'rolling') return inline ? t('shell.usage.rollingInline') : t('shell.usage.rolling')
+  if (w.id === 'monthly') return inline ? t('shell.usage.monthlyInline') : t('shell.usage.monthly')
   if (w.id.startsWith('weekly:')) {
     const model = w.label.split(' · ')[1] ?? w.id.slice('weekly:'.length)
     return inline ? t('shell.usage.weeklyModelInline', { model: model.toLowerCase() }) : t('shell.usage.weeklyModel', { model })
+  }
+  if (w.id.startsWith('budget:')) {
+    const model = w.label.split(' · ')[1]
+    return model
+      ? (inline ? t('shell.usage.budgetModelInline', { model }) : t('shell.usage.budgetModel', { model }))
+      : (inline ? t('shell.usage.budgetInline') : t('shell.usage.budget'))
   }
   const mins = Number(/^window:(\d+)$/.exec(w.id)?.[1])
   if (mins) return mins % 1440 === 0 ? t('shell.usage.days', mins / 1440) : mins % 60 === 0 ? t('shell.usage.hours', mins / 60) : t('shell.usage.minutes', mins)

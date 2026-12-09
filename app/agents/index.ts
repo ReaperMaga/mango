@@ -171,7 +171,7 @@ export async function listAgentModels(agent: AgentId, cwd: string): Promise<Agen
   // A provider's models are its own (`AGENTS`): Claude Code would list Anthropic's.
   if (!isTauri() || isProvider(agent)) return null
   const adapter = await adapterFor(agent)
-  return adapter.listModels ? adapter.listModels(spawnFor(agent, cwd)) : null
+  return adapter.listModels ? adapter.listModels(spawnFor(agent, cwd), placeOf(cwd).cwd) : null
 }
 
 /**

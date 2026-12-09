@@ -6,8 +6,8 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import type { AgentEvent, AgentRunOptions, SpawnHandlers } from '../app/agents/types.ts'
-import { lineDiff, opencodeAdapter, opencodeConfig, opencodePermission, parseModels } from '../app/agents/opencode.ts'
+import type { AgentEvent, AgentRunOptions, SpawnFn, SpawnHandlers } from '../app/agents/types.ts'
+import { effortLevels, lineDiff, opencodeAdapter, opencodeConfig, opencodePermission, parseModels, usageFromLimits } from '../app/agents/opencode.ts'
 import { opencodeMcp } from '../app/agents/mcp.ts'
 
 const wait = (ms = 0) => new Promise(resolve => setTimeout(resolve, ms))
@@ -201,6 +201,194 @@ test('the default model is not chosen; another one is set as a config option and
   const ignored = turn(agent(INIT_V2, hi, (m) => m.method === 'session/set_config_option' ? [result(m.id!, { configOptions: [{ id: 'model', currentValue: 'opencode/big-pickle' }] })] : []), { model: 'opencode/other' })
   await ignored.finished
   assert.equal((ended(ignored.events)[0] as any).status, 'error')
+})
+
+test('effort is a per-model session option: set when chosen, and put back to "default" when not', async () => {
+  const levels = ['low', 'high', 'max', 'default']
+  /** A session whose model offers `levels`: `current` is the level it is at. */
+  const withEffort = (current: string, given: string[] = levels): Script => (m) => {
+    const option = (now: string) => ({ id: 'effort', name: 'Effort', category: 'thought_level', type: 'select', currentValue: now, options: given.map(v => ({ value: v, name: v })) })
+    const model = (v: string) => ({ id: 'model', currentValue: v })
+    switch (m.method) {
+      case 'initialize': return [result(m.id!, INIT_V2)]
+      case 'session/new': return [result(m.id!, { sessionId: SID, configOptions: [model('opencode/x'), option(current)] })]
+      case 'session/resume': return [result(m.id!, { configOptions: [model('opencode/x'), option(current)] })]
+      case 'session/set_mode': return [result(m.id!, {})]
+      case 'session/set_config_option': return [result(m.id!, { configOptions: [
+        model(m.params.configId === 'model' ? m.params.value : 'opencode/x'),
+        option(m.params.configId === 'effort' ? m.params.value : current),
+      ] })]
+      case 'session/prompt': return hi(m)
+      default: return []
+    }
+  }
+  const setEffort = (fake: Fake) => fake.sent.filter(m => m.method === 'session/set_config_option' && m.params.configId === 'effort')
+
+  // A chosen level is set after the model, before the prompt.
+  const chosen = turn(withEffort('default'), { model: 'opencode/x', effort: 'max' })
+  await chosen.finished
+  assert.deepEqual(setEffort(chosen.fake).map(m => m.params.value), ['max'])
+  const sent = methods(chosen.fake)
+  assert.ok(sent.indexOf('session/set_config_option') < sent.indexOf('session/prompt'))
+  assert.deepEqual(ended(chosen.events), [{ type: 'turn-end', status: 'done' }])
+
+  // A resumed session keeps the last level: no level in the chat puts the model's own back.
+  const reset = turn(withEffort('high'), { sessionId: 'ses_old', effort: null })
+  await reset.finished
+  assert.deepEqual(setEffort(reset.fake).map(m => m.params.value), ['default'])
+  assert.deepEqual(ended(reset.events), [{ type: 'turn-end', status: 'done' }])
+
+  // Already at the model's own level: nothing is sent.
+  const idle = turn(withEffort('default'), { sessionId: 'ses_old', effort: null })
+  await idle.finished
+  assert.deepEqual(setEffort(idle.fake), [])
+
+  // A level this model does not take is left alone (the composer drops it when the list says so).
+  const stale = turn(withEffort('default'), { model: 'opencode/x', effort: 'xhigh' })
+  await stale.finished
+  assert.deepEqual(setEffort(stale.fake), [])
+  assert.deepEqual(ended(stale.events), [{ type: 'turn-end', status: 'done' }])
+
+  // Asking for a level the agent then refuses is worth an error; a reset that fails is not.
+  const refused = turn((m, fake) => {
+    if (m.method === 'session/set_config_option' && m.params.configId === 'effort') return [error(m.id!, -32602, 'Invalid params: effort not found: max')]
+    return withEffort('default')(m, fake) ?? []
+  }, { model: 'opencode/x', effort: 'max' })
+  await refused.finished
+  assert.equal((ended(refused.events)[0] as any).status, 'error')
+  assert.match((ended(refused.events)[0] as any).error, /effort level "max"/)
+})
+
+test('effortLevels reads the thought_level option and drops "default"', () => {
+  const options = [
+    { id: 'model', category: 'model', currentValue: 'opencode/x' },
+    { id: 'effort', category: 'thought_level', currentValue: 'default', options: [{ value: 'low' }, { value: 'high' }, { value: 'default' }] },
+  ]
+  assert.deepEqual(effortLevels(options), ['low', 'high'])
+  assert.deepEqual(effortLevels([{ id: 'model' }]), [])
+  assert.deepEqual(effortLevels(undefined), [])
+})
+
+test('listModels adds each model\'s effort levels from one session, and stands without them when it cannot ask', async () => {
+  const script = (efforts: Record<string, string[]>) => {
+    const calls: { args: string[]; sent: Msg[] }[] = []
+    const spawn: SpawnFn = async (args, handlers) => {
+      const call: { args: string[]; sent: Msg[] } = { args, sent: [] }
+      calls.push(call)
+      const later = (fn: () => void) => setTimeout(fn, 0)
+      if (args[0] === 'models') {
+        later(() => { for (const id of ['opencode/a', 'opencode/b', 'opencode/c']) handlers.onLine(id); handlers.onExit?.(0) })
+        return { async write() {}, async closeStdin() {}, async kill() {} }
+      }
+      const send = (obj: object) => later(() => handlers.onLine(JSON.stringify(obj)))
+      return {
+        async write(line: string) {
+          const m: Msg = JSON.parse(line)
+          call.sent.push(m)
+          if (m.method === 'initialize') send(result(m.id!, { protocolVersion: 1, agentCapabilities: {} }))
+          else if (m.method === 'session/new') send(result(m.id!, { sessionId: SID, configOptions: [{ id: 'model', currentValue: 'opencode/a' }] }))
+          else if (m.method === 'session/set_config_option') {
+            const levels = efforts[m.params.value] ?? []
+            send(result(m.id!, { configOptions: [
+              { id: 'model', currentValue: m.params.value },
+              ...(levels.length ? [{ id: 'effort', category: 'thought_level', currentValue: 'default', options: [...levels, 'default'].map(v => ({ value: v })) }] : []),
+            ] }))
+          }
+          else if (m.method === 'session/close') send(result(m.id!, {}))
+        },
+        async closeStdin() {},
+        async kill() {},
+      }
+    }
+    return { spawn, calls }
+  }
+
+  const ok = script({ 'opencode/a': ['low', 'max'], 'opencode/b': ['none', 'high'] })
+  const models = await opencodeAdapter.listModels!(ok.spawn, '/p')
+  assert.deepEqual(models.map(m => [m.id, m.efforts]), [
+    ['default', undefined],
+    ['opencode/a', ['low', 'max']],
+    ['opencode/b', ['none', 'high']],
+    ['opencode/c', undefined],
+  ])
+  const acp = ok.calls.find(c => c.args[0] === 'acp')!
+  assert.deepEqual(acp.sent.find(m => m.method === 'session/new')!.params, { cwd: '/p', mcpServers: [] })
+  assert.ok(acp.sent.some(m => m.method === 'session/close'), 'the lookup session is closed')
+
+  // A session that cannot answer leaves the ids as the CLI listed them.
+  const broken: SpawnFn = async (args, handlers) => {
+    if (args[0] === 'models') {
+      setTimeout(() => { handlers.onLine('opencode/a'); handlers.onExit?.(0) }, 0)
+      return { async write() {}, async closeStdin() {}, async kill() {} }
+    }
+    return {
+      async write(line: string) {
+        const m: Msg = JSON.parse(line)
+        if (m.method === 'initialize') setTimeout(() => handlers.onLine(JSON.stringify(result(m.id!, { protocolVersion: 1, agentCapabilities: {} }))), 0)
+        if (m.method === 'session/new') setTimeout(() => handlers.onLine(JSON.stringify(error(m.id!, -32000, 'nope'))), 0)
+      },
+      async closeStdin() {},
+      async kill() {},
+    }
+  }
+  const plain = await opencodeAdapter.listModels!(broken, '/p')
+  assert.deepEqual(plain.map(m => m.id), ['default', 'opencode/a'])
+  assert.equal(plain[1]!.efforts, undefined)
+})
+
+test('usageFromLimits: OpenCode Go meters and Console budgets as windows', () => {
+  const usage = usageFromLimits({
+    workspace: { id: 'ws', name: 'Studio', usageURL: 'https://opencode.ai/console' },
+    go: {
+      rolling: { percent: 41, limited: false, resetsAt: 1000 },
+      weekly: { percent: 85.4, limited: true, resetsAt: 2000 },
+      monthly: { percent: 150, limited: false, resetsAt: 3000 },
+    },
+    budgets: [
+      { id: 'b1', limit: 10, spent: 2.5, scope: 'combined', per: 'set', coverage: 'all', models: [], vendors: [], picked: false, shared: true, resetsAt: 4000 },
+      { id: 'b2', limit: 0, spent: 0, scope: 'each', per: 'model', coverage: 'models', models: [], vendors: [], picked: false, shared: false, resetsAt: 5000 },
+    ],
+  })
+  assert.equal(usage.plan, null)
+  assert.deepEqual(usage.windows.map(w => [w.id, w.label, Math.round(w.percent), w.resetsAt]), [
+    ['rolling', 'Rolling', 41, 1000],
+    ['weekly', 'Weekly', 85, 2000],
+    ['monthly', 'Monthly', 100, 3000], // a percentage is shown between 0 and 100
+    ['budget:b1', 'Budget', 25, 4000], // a $0 budget has nothing to use up
+  ])
+  assert.equal(usage.note, 'Console budgets: $2.50 of $10.00.')
+  // A model's own budget is named after it.
+  const one = usageFromLimits({ budgets: [{ id: 'b3', limit: 20, spent: 5, models: [{ name: 'GPT-6 Luna' }], resetsAt: null }] })
+  assert.deepEqual(one.windows.map(w => [w.id, w.label, w.percent]), [['budget:b3', 'Budget · GPT-6 Luna', 25]])
+})
+
+test('readUsage asks OpenCode\'s API; with no account connected it says where the Go allowance comes from', async () => {
+  const answer = (body: object) => {
+    const sent: string[][] = []
+    const spawn: SpawnFn = async (args, handlers) => {
+      sent.push(args)
+      setTimeout(() => { handlers.onLine(JSON.stringify(body)); handlers.onExit?.(0) }, 0)
+      return { async write() {}, async closeStdin() {}, async kill() {} }
+    }
+    return { spawn, sent }
+  }
+
+  const signedIn = answer({ location: { directory: '/p' }, data: { workspace: { id: 'ws' }, go: { rolling: { percent: 10, limited: false, resetsAt: 1 }, weekly: { percent: 20, limited: false, resetsAt: 2 }, monthly: { percent: 30, limited: false, resetsAt: 3 } }, budgets: [] } })
+  const usage = await opencodeAdapter.readUsage!(signedIn.spawn)
+  assert.deepEqual(signedIn.sent, [['api', 'experimental.usage.limits', '--standalone']])
+  assert.deepEqual(usage.windows.map(w => w.id), ['rolling', 'weekly', 'monthly'])
+
+  const signedOut = answer({ location: { directory: '/p' }, data: null })
+  const none = await opencodeAdapter.readUsage!(signedOut.spawn)
+  assert.deepEqual(none.windows, [])
+  assert.match(none.note!, /Settings > Agents/)
+
+  // An answer that is not JSON (an older CLI treats `api` as a folder) is an error, so the usage window hides it.
+  const broken: SpawnFn = async (_args, handlers) => {
+    setTimeout(() => handlers.onExit?.(0), 0)
+    return { async write() {}, async closeStdin() {}, async kill() {} }
+  }
+  await assert.rejects(opencodeAdapter.readUsage!(broken), /usage limits/)
 })
 
 test('modes: plan selects the plan agent, the others the build agent', async () => {
