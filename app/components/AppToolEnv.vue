@@ -6,7 +6,7 @@ import type { EnvComponent, EnvLoginTool } from '~/types/ipc'
 import type { MenuItem } from '~/types/ui'
 import { envComponentName, instanceKey, shareDay, shareExpired, useEnvironments } from '~/stores/environments'
 import { useWorkspace } from '~/stores/workspace'
-import { copyToClipboard } from '~/utils/agentCli'
+import { copyToClipboard, typedSignIn } from '~/utils/agentCli'
 import EnvTerminal from '~/components/envs/EnvTerminal.vue'
 import EnvGitlabServer from '~/components/envs/EnvGitlabServer.vue'
 import { GITLAB_COM } from '~/utils/gitHosts'
@@ -158,7 +158,9 @@ function login(tool: EnvLoginTool, name: string) {
     failedTitle: t('envs.job.signIn.failed'),
     label: t('envs.job.signIn.label', { name, place: p.label }),
     start: (cols, rows) => envs.login(p.hostId, p.instance, tool, cols, rows),
-    signIn: true,
+    // OpenCode asks in the terminal (an API key, a provider to pick) and prints no sign-in page: show it the terminal.
+    signIn: !typedSignIn(tool),
+    hint: typedSignIn(tool) ? t(`envs.job.signIn.${tool === 'opencode-go' ? 'opencodeGo' : 'opencode'}`) : undefined,
     after: (code) => { if (code === 0 && tool === 'tailscale') envs.refreshInstances(p.hostId) },
   })
 }

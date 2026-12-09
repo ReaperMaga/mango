@@ -96,7 +96,7 @@ From the environment's page you can:
 - **Start, stop, restart** and **delete** it (you type the name to confirm).
 - **Rename** it. Incus renames only stopped environments, so a running one is stopped and started again. Its projects and chats in Mango move to the new name.
 - **Resize** it: CPUs, memory and disk, under its **⋯** menu. A disk only grows, and a VM's file system grows when it next starts.
-- **Sign in** to Claude Code, Codex, OpenCode Go (an API key; **Get an OpenCode Go key** opens opencode.ai/console), OpenCode (**Connect a provider** runs `opencode auth login`, which asks which), GitHub CLI or Tailscale, each with the tool's own flow in a terminal inside the environment.
+- **Sign in** to Claude Code, Codex, OpenCode Go (an API key; **Get an OpenCode Go key** opens opencode.ai/console), OpenCode (**Connect a provider** runs `opencode auth login`, which asks which), GitHub CLI or Tailscale, each with the tool's own flow in a terminal inside the environment (OpenCode's asks right in that terminal: paste the key there, or pick a provider with the arrow keys).
 - **Open a shell**, or **view the desktop** in Mango (noVNC, tunnelled over SSH, never exposed to the network).
 - **Open a project folder** there, optionally cloning a repository into it.
 

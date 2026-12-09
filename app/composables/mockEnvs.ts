@@ -1117,13 +1117,13 @@ export function createMockEnvs(ctx: MockEnvContext) {
             [2400, ok(`Signed in with ChatGPT ${dim('(simulated)')}`)],
           ],
           opencode: [
-            [0, dim('$ opencode auth login')],
-            [600, '? Select provider  OpenCode Go'],
+            [0, dim('$ opencode auth login --standalone')],
+            [600, '◆  Select integration  ● OpenCode Go  ○ OpenCode  ○ Anthropic  …'],
             [2400, ok(`Credentials saved ${dim('(simulated)')}`)],
           ],
           'opencode-go': [
-            [0, dim('$ opencode auth login --provider opencode-go')],
-            [600, '? Enter your API key  ****************'],
+            [0, dim('$ opencode auth login opencode-go --standalone')],
+            [600, '◇  Enter your OpenCode Go API key  ****************'],
             [2400, ok(`Credentials saved ${dim('(simulated)')}`)],
           ],
           gh: [

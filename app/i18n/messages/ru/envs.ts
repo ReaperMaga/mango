@@ -228,6 +228,8 @@ export const envs: Messages['envs'] = {
       gitlabLabel: 'Вход GitLab CLI на {server} в {place}',
       token: 'Выберите Token, затем вставьте персональный токен доступа с {server} с правами api и write_repository.',
       tokenMore: 'Выберите Token, затем вставьте персональный токен доступа с {server} с правами api и write_repository. glab подскажет, где его создать.',
+      opencodeGo: 'Вставьте API-ключ OpenCode Go (opencode.ai/console) и нажмите Enter. Он остаётся в окружении.',
+      opencode: 'Выберите провайдера стрелками и Enter, затем вставьте его API-ключ или откройте ссылку, которую покажет OpenCode.',
     },
   },
   tool: {

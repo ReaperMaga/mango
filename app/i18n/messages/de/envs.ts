@@ -228,6 +228,8 @@ export const envs: Messages['envs'] = {
       gitlabLabel: 'GitLab-CLI-Anmeldung bei {server} in {place}',
       token: 'Wähle Token und füge dann ein persönliches Zugriffstoken von {server} mit den Scopes api und write_repository ein.',
       tokenMore: 'Wähle Token und füge dann ein persönliches Zugriffstoken von {server} mit den Scopes api und write_repository ein. glab zeigt an, wo du eines erstellst.',
+      opencodeGo: 'Füge deinen API-Schlüssel für OpenCode Go (opencode.ai/console) ein und drücke Enter. Er bleibt in der Umgebung.',
+      opencode: 'Wähle einen Anbieter mit den Pfeiltasten und Enter, füge dann seinen API-Schlüssel ein oder öffne den Link, den OpenCode zeigt.',
     },
   },
   tool: {

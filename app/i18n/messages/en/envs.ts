@@ -226,6 +226,8 @@ export const envs = {
       gitlabLabel: 'GitLab CLI sign-in to {server} in {place}',
       token: 'Choose Token, then paste a personal access token from {server} with the api and write_repository scopes.',
       tokenMore: 'Choose Token, then paste a personal access token from {server} with the api and write_repository scopes. glab prints where to make one.',
+      opencodeGo: 'Paste your OpenCode Go API key (opencode.ai/console) and press Enter. It stays in the environment.',
+      opencode: 'Pick a provider with the arrow keys and Enter, then paste its API key, or open the link OpenCode prints.',
     },
   },
   tool: {

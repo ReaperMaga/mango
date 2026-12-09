@@ -34,6 +34,12 @@ export function opencodeLogin(version: string | null, provider?: string): string
   return v2 ? [...base, provider, '--standalone'] : [...base, '-p', provider]
 }
 
+/**
+ * An environment's sign-in that is typed in its terminal rather than finished on a page: OpenCode asks for an API key,
+ * or for a provider to pick, and prints no sign-in link. Those show the terminal from the start.
+ */
+export const typedSignIn = (tool: string): boolean => tool === 'opencode' || tool === 'opencode-go'
+
 /** Whether OpenCode's Go subscription is connected, as the backend's status says. */
 export const goConnected = (status: { opencodeGo?: boolean } | null | undefined): boolean => status?.opencodeGo === true
 
