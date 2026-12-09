@@ -2,6 +2,17 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.29.0
+
+### New
+
+- Default agent, model and reasoning effort per environment, set on its page: new chats there start with them, and a project can still set its own.
+- Open a terminal on an Incus server itself, as your SSH user, from the server's page.
+
+### Fixes
+
+- An environment Mango cannot read, such as a single machine whose setup failed or was stopped, no longer leaves an empty page; it still offers Check again and Remove.
+
 ## 0.28.0
 
 ### New
