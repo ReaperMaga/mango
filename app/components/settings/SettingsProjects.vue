@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Trash2 } from 'lucide-vue-next'
-import { AGENTS, type AgentId, type PermissionMode } from '~/types/chat'
+import { AGENTS, EFFORT_LABELS, type AgentId, type PermissionMode } from '~/types/chat'
 import type { McpServerConfig, ProjectInfo } from '~/types/ipc'
 import { useWorkspace, type ProjectPrefs } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
@@ -153,9 +153,20 @@ const modelOptions = computed(() => [
   { value: '', label: t('settings.projects.default') },
   ...models.list(agent.value, path.value).filter(m => m.id !== 'default').map(m => ({ value: m.id, label: m.label })),
 ])
+/** The model the effort levels come from: the project's, else the agent's first. */
+const model = computed(() => prefs.value.model || models.list(agent.value, path.value)[0]?.id || AGENTS[agent.value].models[0]!.id)
+const effortLabel = (level: string) => (EFFORT_LABELS[level] ? t(`chat.effort.levels.${level}`) : level)
+const effortOptions = computed(() => [
+  { value: '', label: t('settings.projects.default') },
+  ...models.efforts(agent.value, model.value, path.value).map(level => ({ value: level, label: effortLabel(level) })),
+])
 function setAgent(v: string) {
   // The model belongs to an agent: a different agent starts from its own default.
-  set({ agent: v === 'default' ? null : v as AgentId, model: null })
+  set({ agent: v === 'default' ? null : v as AgentId, model: null, effort: null })
+}
+function setModel(v: string) {
+  // An effort belongs to a model: another model starts from the agent's own level.
+  set({ model: v || null, effort: null })
 }
 
 /* ---------- long breaks ---------- */
@@ -188,7 +199,7 @@ function askRemove() {
       for (const thread of threads.threads.filter(x => x.projectPath === p.path && !x.parentId)) threads.remove(thread.id)
       ws.closeProject(p.path)
       await ws.forgetProject(p.path)
-      ws.setProjectPref(p.path, { name: null, pinned: null, agent: null, mode: null, model: null, idleTokens: null, color: null, archived: null, excluded: null, languageServers: null })
+      ws.setProjectPref(p.path, { name: null, pinned: null, agent: null, mode: null, model: null, effort: null, idleTokens: null, color: null, archived: null, excluded: null, languageServers: null })
       ws.forgetEnvExtraFiles(p.path)
       await useMcp().forgetProject(p.path).catch(() => {})
       if (ws.settingsPage === p.path || ws.settingsPage?.startsWith(p.path + MCP_MARK)) ws.settingsPage = null
@@ -279,7 +290,12 @@ function askRemove() {
       </SettingsRow>
       <SettingsRow :label="t('settings.projects.model')">
         <template #default="{ labelId }">
-          <SettingsSelect :model-value="prefs.model ?? ''" :options="modelOptions" :labelledby="labelId" :label="t('settings.projects.model')" @update:model-value="v => set({ model: v || null })" />
+          <SettingsSelect :model-value="prefs.model ?? ''" :options="modelOptions" :labelledby="labelId" :label="t('settings.projects.model')" @update:model-value="setModel" />
+        </template>
+      </SettingsRow>
+      <SettingsRow v-if="effortOptions.length > 1" :label="t('settings.projects.effort')">
+        <template #default="{ labelId }">
+          <SettingsSelect :model-value="prefs.effort ?? ''" :options="effortOptions" :labelledby="labelId" :label="t('settings.projects.effort')" @update:model-value="v => set({ effort: v || null })" />
         </template>
       </SettingsRow>
       <SettingsRow :label="t('settings.projects.permissions')">

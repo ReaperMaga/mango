@@ -26,7 +26,7 @@ import { useForge } from '~/stores/forge'
 import { branchFromMessage, untakenName, workdirOf, worktreeName } from '~/utils/worktrees'
 import { vcsTerms } from '~/utils/vcs'
 import { call } from '~/composables/useBackend'
-import { isEnvPath, movedEnvPath } from '~/utils/envPath'
+import { isEnvPath, movedEnvPath, placeKey } from '~/utils/envPath'
 import { attachHistory, flushHistory, forgetHistory, loadHistory, loadMoreHistory, markChanged, type Keep } from '~/utils/chatHistory'
 import { adoptRemote, attachRemoteChats, forgetRemote } from '~/utils/remoteChats'
 import { useWindows } from '~/stores/windows'
@@ -37,6 +37,7 @@ import { normalizeCache, normalizeContext } from '~/agents/context'
 import { attachmentDrafts, drafts } from '~/utils/drafts'
 import { savedWorktree } from '~/agents/workdir'
 import { transcript } from '~/utils/transcript'
+import { resolveChatDefaults } from '~/utils/chatDefaults'
 import { isPanelEditorTab, isPluginTab, normalizePluginTabs, parsePanelEditorTab, savedPluginTabs } from '~/plugin-host/ids'
 import { emitThreadCreated, emitTurnEnd, hooks as pluginHooks, pluginBeforeSend, pluginTabs, reg as pluginReg, restorePluginTabs, runPluginSlash } from '~/plugin-host/registry'
 
@@ -391,20 +392,40 @@ export const useThreads = defineStore('threads', {
     },
 
     /**
+     * What a new chat in `projectPath` starts with: the project's own choice, else its
+     * environment's (Settings > Environments), else Mango's local default. `pick` is an agent the
+     * caller already chose; a provider never runs in an environment, so the chat falls back to
+     * Claude Code there.
+     */
+    defaultsFor(projectPath: string, pick?: AgentId | null) {
+      const ws = useWorkspace()
+      const layers = {
+        project: ws.projectPrefs[projectPath],
+        environment: ws.envPrefs[placeKey(projectPath)],
+        defaultAgent: this.defaultAgent,
+        models: (agent: AgentId) => useModels().list(agent, projectPath),
+      }
+      const defaults = resolveChatDefaults({ ...layers, pick })
+      // Providers run only on this computer.
+      return isEnvPath(projectPath) && localOnly(defaults.agent)
+        ? resolveChatDefaults({ ...layers, only: 'claude' })
+        : defaults
+    },
+
+    /**
      * A new chat; with `worktree`, one that works in that linked worktree (see `createInWorktree`);
      * with `awaitingWorktree`, one whose worktree is made when its first message is sent
      * (see `createAwaitingWorktree`).
      */
     create(projectPath: string, agentArg?: AgentId, branch: string | null = null, worktree: string | null = null, awaitingWorktree = false): Thread {
       const project = useWorkspace().projectPrefs[projectPath]
-      const wanted = agentArg ?? project?.agent ?? this.defaultAgent
-      // Providers run only on this computer: a remote project's chat starts with Claude Code instead.
-      const agent: AgentId = localOnly(wanted) && isEnvPath(projectPath) ? 'claude' : wanted
+      const defaults = this.defaultsFor(projectPath, agentArg)
+      const agent = defaults.agent
       // Reuse an untouched empty chat (in the same folder, waiting for a worktree or not) instead of piling up "New chat" rows.
       const blank = this.threads.find(x => x.projectPath === projectPath && (x.worktree ?? null) === worktree && !!x.awaitingWorktree === awaitingWorktree
         && x.messages.length === 0 && x.title === 'New chat' && !x.archived && !x.parentId)
       if (blank) {
-        if (agentArg) { blank.agent = agent; blank.model = AGENTS[agent].models[0]!.id; blank.effort = null }
+        if (agentArg) { blank.agent = agent; blank.model = defaults.model; blank.effort = defaults.effort }
         // A new chat opens where it was asked for (the active pane), even when its blank tab sits in the other one.
         this.show(blank.id, this.activePaneId)
         return blank
@@ -414,9 +435,9 @@ export const useThreads = defineStore('threads', {
         projectPath,
         title: 'New chat',
         agent,
-        model: !agentArg && project?.model && useModels().find(agent, project.model, projectPath) ? project.model : AGENTS[agent].models[0]!.id,
+        model: defaults.model,
         mode: project?.mode ?? useWorkspace().defaultMode,
-        effort: null,
+        effort: defaults.effort,
         status: 'working',
         messages: [],
         createdAt: Date.now(),
