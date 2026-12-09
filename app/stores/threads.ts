@@ -579,15 +579,23 @@ export const useThreads = defineStore('threads', {
      */
     async removeWorktree(id: string, force = false) {
       const chat = this.byId(id)
-      const folder = chat?.worktree
-      if (!chat || !folder) return
+      if (!chat?.worktree) return
+      return this.removeWorktreeAt(chat.projectPath, chat.worktree, force)
+    },
+
+    /**
+     * Remove the worktree folder `folder` of `projectPath` (its branch stays), with its folder.
+     * Refuses while a chat works there; every chat that worked there goes back to the project.
+     * Rejects with the reason (uncommitted changes, unless `force`).
+     */
+    async removeWorktreeAt(projectPath: string, folder: string, force = false) {
       const users = this.threads.filter(x => x.worktree === folder)
-      const { pathBranches } = vcsTerms(useWorkspace().openProjects.find(p => p.path === chat.projectPath)?.vcs)
-      if (users.some(isBusy)) throw new Error(t('chat.errors.worktreeBusy', { term: t(pathBranches ? 'chat.terms.workspace' : 'chat.terms.worktree') }))
+      const { pathBranches } = vcsTerms(useWorkspace().openProjects.find(p => p.path === projectPath)?.vcs)
+      if (users.some(x => this.isBusyChat(x.id))) throw new Error(t('chat.errors.worktreeBusy', { term: t(pathBranches ? 'chat.terms.workspace' : 'chat.terms.worktree') }))
       // A process in the folder would keep Windows from removing it.
       await releaseAgents(p => p.folder === folder)
-      await useFiles().aroundChange([folder], () => call('git_worktree_remove', { path: chat.projectPath, worktree: folder, force }))
-      this.forgetWorktree(chat.projectPath, folder)
+      await useFiles().aroundChange([folder], () => call('git_worktree_remove', { path: projectPath, worktree: folder, force }))
+      this.forgetWorktree(projectPath, folder)
     },
 
     /**

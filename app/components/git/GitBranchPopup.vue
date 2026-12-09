@@ -62,7 +62,7 @@ const messageLines = computed(() => resultLines(message.value?.text ?? ''))
 type Row = { key: string; kind: 'local'; b: GitLocalBranch } | { key: string; kind: 'remote'; b: GitRemoteBranch }
 
 /** The list, or a small form in its place. `target` is the branch the form acts on. */
-const view = ref<'list' | 'new' | 'rename' | 'delete' | 'clear' | 'merge'>('list')
+const view = ref<'list' | 'new' | 'rename' | 'delete' | 'clear' | 'merge' | 'removeTree' | 'clearTrees'>('list')
 const target = ref<Row | null>(null)
 const nameInput = ref('')
 const nameField = ref<HTMLInputElement | null>(null)
@@ -103,6 +103,11 @@ const treeTitle = (row: Row) => {
   const w = treeOf(row)
   return [row.b.subject, w && t('git.branches.checkedOutIn', { name: w.path })].filter(Boolean).join('\n') || undefined
 }
+/** A working tree whose folder can be removed here: the main one and the one the project is are not. */
+const canRemoveTree = (w: GitWorktree) => !w.isMain && !w.isCurrent
+/** The project's other working trees: what the Worktrees section can clear in one go. */
+const removableTrees = computed(() => treeList.value.filter(canRemoveTree))
+const treeBusy = (w: GitWorktree) => threads.threads.some(x => x.worktree === w.path && threads.isBusyChat(x.id))
 
 /** Show the latest chat working in `w` (or start one there); `fresh` always starts a new one. */
 async function goToTree(w: GitWorktree, fresh = false) {
@@ -621,6 +626,92 @@ async function clearLocal(force: boolean) {
   }
 }
 
+/* ---------- removing worktrees ---------- */
+
+/** What git (or Unity VCS) says when a folder holds work that removing it would throw away. */
+const HAS_CHANGES = /uncommitted|untracked|modified|changes/i
+/** The working tree the form asks about, and the project folder its chats go back to. */
+const treeTarget = ref<GitWorktree | null>(null)
+/** It has uncommitted changes: the next press removes it anyway. */
+const treeUncommitted = ref(false)
+/** The working trees the clear form lists, and the ones it skipped for uncommitted changes. */
+const clearTreeList = ref<GitWorktree[]>([])
+const clearTreeChanges = ref<string[]>([])
+const projectPath = () => ws.activeProjectPath ?? p()
+
+function startRemoveTree(w: GitWorktree) {
+  closeSub()
+  if (!canRemoveTree(w) || busy.value) return
+  treeTarget.value = w
+  treeUncommitted.value = false
+  message.value = null
+  view.value = 'removeTree'
+  // Focus lands on Cancel, so Enter alone never deletes a folder.
+  void nextTick().then(() => pop.value?.querySelector<HTMLElement>('[data-cancel]')?.focus())
+}
+
+async function removeTree(force: boolean) {
+  const w = treeTarget.value
+  if (!w || busy.value) return
+  const name = treeName(w)
+  const ok = await run('removeTree', () => threads.removeWorktreeAt(projectPath(), w.path, force), () => t('git.branches.treeRemoved', { name }))
+  if (ok) await backToList()
+  else if (!force && HAS_CHANGES.test(message.value?.text ?? '')) {
+    treeUncommitted.value = true
+    message.value = { error: true, text: t('git.branches.treeChanges', { name }) }
+  }
+}
+
+function startClearTrees() {
+  closeSub()
+  if (busy.value) return
+  clearTreeList.value = removableTrees.value
+  clearTreeChanges.value = []
+  message.value = null
+  view.value = 'clearTrees'
+  void nextTick().then(() => pop.value?.querySelector<HTMLElement>('[data-cancel]')?.focus())
+}
+
+/** Remove every listed worktree whose chats are not working; a folder with changes is skipped, then offered again. */
+async function clearTrees(force: boolean) {
+  const wanted = force ? clearTreeList.value.filter(w => clearTreeChanges.value.includes(w.path)) : clearTreeList.value
+  if (busy.value || !wanted.length) return
+  const project = projectPath()
+  const gone: string[] = []
+  const changes: string[] = []
+  const busyTrees: string[] = []
+  const failed: string[] = []
+  await run('clearTrees', async () => {
+    for (const w of wanted) {
+      if (treeBusy(w)) {
+        busyTrees.push(w.path)
+        continue
+      }
+      try {
+        await threads.removeWorktreeAt(project, w.path, force)
+        gone.push(w.path)
+      } catch (e) {
+        if (!force && HAS_CHANGES.test(reason(e))) changes.push(w.path)
+        else failed.push(`${treeName(w)}: ${reason(e)}`)
+      }
+    }
+  })
+  clearTreeChanges.value = changes
+  const skip = new Set([...gone, ...busyTrees])
+  clearTreeList.value = clearTreeList.value.filter(w => !skip.has(w.path))
+  const removed = gone.length ? `${t('git.branches.clearTreesRemoved', { n: gone.length })} ` : ''
+  if (busyTrees.length) {
+    message.value = { error: true, text: `${removed}${t('git.branches.clearTreesBusy', { n: busyTrees.length })}\n${busyTrees.join('\n')}` }
+  } else if (changes.length) {
+    message.value = { error: true, text: `${removed}${t('git.branches.clearTreesChanges', { n: changes.length })}\n${changes.join('\n')}` }
+  } else if (failed.length) {
+    message.value = { error: true, text: `${removed}${t('git.branches.clearTreesNotRemoved', { n: failed.length })}\n${failed.join('\n')}` }
+  } else {
+    await backToList()
+    message.value = { error: false, text: t('git.branches.clearTreesRemoved', { n: gone.length }) }
+  }
+}
+
 /* ---------- keyboard ---------- */
 
 function activate(key: string) {
@@ -652,6 +743,7 @@ function onKey(e: KeyboardEvent) {
   if (e.key === 'ArrowDown') { e.preventDefault(); closeSub(); active.value = keys[Math.min(keys.length - 1, at + 1)] ?? active.value }
   else if (e.key === 'ArrowUp') { e.preventDefault(); closeSub(); active.value = keys[Math.max(0, at - 1)] ?? active.value }
   else if (e.key === 'Enter' && active.value) { e.preventDefault(); activate(active.value) }
+  else if (e.key === 'Delete' && node?.kind === 'tree' && canRemoveTree(node.w)) { e.preventDefault(); startRemoveTree(node.w) }
   else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !query.value.length && tiles.value.some(a => `a:${a.id}` === active.value)) {
     // The tiles sit side by side: left and right move along them.
     e.preventDefault()
@@ -779,6 +871,17 @@ defineExpose({ show, close })
                   >
                     <Trash2 />
                   </UiIconButton>
+                  <UiIconButton
+                    v-else-if="n.key === 'trees' && removableTrees.length"
+                    size="sm"
+                    class="bp__row-btn"
+                    :label="terms.remotes ? t('git.branches.clearTreesItem') : t('git.branches.clearWorkspacesItem')"
+                    :disabled="!!busy"
+                    @mousemove="active = n.key"
+                    @click="startClearTrees"
+                  >
+                    <Trash2 />
+                  </UiIconButton>
                 </div>
                 <button
                   v-else-if="n.kind === 'folder'"
@@ -795,29 +898,46 @@ defineExpose({ show, close })
                   <span class="pop-ic"><Folder /></span>
                   <span class="pop-label bp__mono">{{ n.name }}</span>
                 </button>
-                <button
+                <div
                   v-else-if="n.kind === 'tree'"
-                  type="button"
-                  class="pop-row bp__node bp__tree"
-                  :class="{ 'is-active': active === n.key, 'is-checked': n.here, 'is-gone': n.w.prunable }"
-                  :style="{ '--depth': 1 }"
-                  role="option"
-                  :aria-selected="active === n.key"
-                  :aria-current="n.here || undefined"
-                  :aria-disabled="n.w.prunable || undefined"
-                  :data-key="n.key"
-                  :title="n.here ? `${n.w.path}\n${t('git.branches.treeHere')}` : n.w.path"
-                  @mousemove="active = n.key"
-                  @click="closeSub(); n.here || goToTree(n.w)"
+                  class="bp__tree-row"
+                  :class="{ 'is-active': active === n.key }"
                 >
-                  <span class="pop-ic bp__slot"><FolderGit2 /></span>
-                  <span class="pop-label" :class="{ bp__mono: !n.w.isCurrent }">{{ treeName(n.w) }}</span>
-                  <span v-if="n.chats" class="bp__track tabular" :title="t('git.branches.treeChats', n.chats)"><span><MessageSquare aria-hidden="true" />{{ n.chats }}</span></span>
-                  <span v-if="n.w.prunable" class="bp__badge">{{ t('git.branches.treeGone') }}</span>
-                  <span v-else class="pop-aside bp__mono">{{ n.w.branch ?? (n.w.head ? t('chat.worktrees.detachedAt', { head: n.w.head }) : t('chat.worktrees.detached')) }}</span>
-                  <!-- The one in view: its check at the row's end, like every menu's chosen row. -->
-                  <Check v-if="n.here" class="bp__check" aria-hidden="true" />
-                </button>
+                  <button
+                    type="button"
+                    class="pop-row bp__node bp__tree"
+                    :class="{ 'is-active': active === n.key, 'is-checked': n.here, 'is-gone': n.w.prunable, 'has-remove': canRemoveTree(n.w) }"
+                    :style="{ '--depth': 1 }"
+                    role="option"
+                    :aria-selected="active === n.key"
+                    :aria-current="n.here || undefined"
+                    :aria-disabled="n.w.prunable || undefined"
+                    :data-key="n.key"
+                    :title="n.here ? `${n.w.path}\n${t('git.branches.treeHere')}` : n.w.path"
+                    @mousemove="active = n.key"
+                    @click="closeSub(); n.here || goToTree(n.w)"
+                  >
+                    <span class="pop-ic bp__slot"><FolderGit2 /></span>
+                    <span class="pop-label" :class="{ bp__mono: !n.w.isCurrent }">{{ treeName(n.w) }}</span>
+                    <span v-if="n.chats" class="bp__track tabular" :title="t('git.branches.treeChats', n.chats)"><span><MessageSquare aria-hidden="true" />{{ n.chats }}</span></span>
+                    <span v-if="n.w.prunable" class="bp__badge">{{ t('git.branches.treeGone') }}</span>
+                    <span v-else class="pop-aside bp__mono">{{ n.w.branch ?? (n.w.head ? t('chat.worktrees.detachedAt', { head: n.w.head }) : t('chat.worktrees.detached')) }}</span>
+                    <!-- The one in view: its check at the row's end, like every menu's chosen row. -->
+                    <Check v-if="n.here" class="bp__check" aria-hidden="true" />
+                  </button>
+                  <UiIconButton
+                    v-if="canRemoveTree(n.w)"
+                    size="sm"
+                    class="bp__row-btn"
+                    :label="t('git.branches.removeTreeLabel', { name: treeName(n.w) })"
+                    :title="treeBusy(n.w) ? t('git.branches.chatWorking', { folder: n.w.path }) : t('git.branches.removeTreeLabel', { name: treeName(n.w) })"
+                    :disabled="!!busy || treeBusy(n.w)"
+                    @mousemove="active = n.key"
+                    @click="startRemoveTree(n.w)"
+                  >
+                    <Trash2 />
+                  </UiIconButton>
+                </div>
                 <button
                   v-else
                   type="button"
@@ -956,6 +1076,51 @@ defineExpose({ show, close })
                 {{ clearUnmerged.length ? t('git.branches.clearAnyway', { n: clearUnmerged.length }) : t('git.branches.clear', { n: clearable.length }) }}
               </UiButton>
               <UiButton size="sm" variant="ghost" data-cancel @click="backToList">{{ clearUnmerged.length ? t('git.branches.keepThem') : t('common.actions.cancel') }}</UiButton>
+            </div>
+          </div>
+
+          <div v-else-if="view === 'removeTree' && treeTarget" class="bp__form">
+            <p class="bp__form-title">
+              <i18n-t keypath="git.branches.treeAsk" scope="global"><template #name><span class="bp__mono">{{ treeName(treeTarget) }}</span></template></i18n-t>
+            </p>
+            <p class="bp__hint">
+              <i18n-t keypath="git.branches.treeFolder" scope="global"><template #folder><span class="bp__mono">{{ treeTarget.path }}</span></template></i18n-t>
+            </p>
+            <p class="bp__hint">{{ treeUncommitted ? t('git.branches.treeLost') : t('git.branches.treeHint') }}</p>
+            <div class="bp__form-actions">
+              <UiButton size="sm" variant="danger" :loading="busy === 'removeTree'" @click="removeTree(treeUncommitted)">
+                {{ treeUncommitted ? t('git.branches.treeRemoveAnyway') : t('git.branches.treeRemove') }}
+              </UiButton>
+              <UiButton size="sm" variant="ghost" data-cancel @click="backToList">{{ t('common.actions.cancel') }}</UiButton>
+            </div>
+          </div>
+
+          <div v-else-if="view === 'clearTrees'" class="bp__form">
+            <template v-if="clearTreeChanges.length">
+              <p class="bp__form-title">{{ t('git.branches.clearTreesAnywayAsk', { n: clearTreeChanges.length }) }}</p>
+              <ul class="bp__names">
+                <li v-for="path in clearTreeChanges" :key="path" class="bp__mono" :title="path">{{ path }}</li>
+              </ul>
+              <p class="bp__hint">{{ t('git.branches.clearTreesLost') }}</p>
+            </template>
+            <template v-else>
+              <p class="bp__form-title">{{ t('git.branches.clearTreesAsk', { n: clearTreeList.length }) }}</p>
+              <ul class="bp__names">
+                <li v-for="w in clearTreeList" :key="w.path" class="bp__mono" :title="w.path">{{ w.path }}</li>
+              </ul>
+              <p class="bp__hint">{{ t('git.branches.clearTreesHint') }}</p>
+            </template>
+            <div class="bp__form-actions">
+              <UiButton
+                size="sm"
+                variant="danger"
+                :loading="busy === 'clearTrees'"
+                :disabled="!(clearTreeChanges.length || clearTreeList.length)"
+                @click="clearTrees(clearTreeChanges.length > 0)"
+              >
+                {{ clearTreeChanges.length ? t('git.branches.clearTreesAnyway', { n: clearTreeChanges.length }) : t('git.branches.clearTreesRemove', { n: clearTreeList.length }) }}
+              </UiButton>
+              <UiButton size="sm" variant="ghost" data-cancel @click="backToList">{{ clearTreeChanges.length ? t('git.branches.keepThem') : t('common.actions.cancel') }}</UiButton>
             </div>
           </div>
 
@@ -1113,6 +1278,14 @@ defineExpose({ show, close })
 .bp__fold-row:has(.bp__row-btn) .pop-head--fold { padding-right: 32px; }
 .bp__fold-row .bp__row-btn:hover:not(:disabled) { color: var(--ripe-error-fg); }
 .bp__head-name { overflow: hidden; text-overflow: ellipsis; }
+
+/* A worktree row carries its remove button at the end, quiet until the row is under the pointer or the keys. */
+.bp__tree-row { position: relative; display: flex; align-items: center; }
+.bp__tree-row > .pop-row { flex: 1; min-width: 0; }
+.bp__tree-row .bp__row-btn { position: absolute; right: 3px; opacity: 0; }
+.bp__tree-row:hover .bp__row-btn, .bp__tree-row.is-active .bp__row-btn, .bp__tree-row .bp__row-btn:focus-visible { opacity: 1; }
+.bp__tree-row .bp__row-btn:hover:not(:disabled) { color: var(--ripe-error-fg); }
+.bp__tree.has-remove { padding-right: 32px; }
 
 /* Tree rows: a 16px slot (caret, worktree icon, or empty on a branch), indented a slot and a gap per level, so a folder's branches line up under its icon and name. */
 .bp__node { --depth: 1; padding-left: calc(var(--space-2) + (var(--depth) - 1) * 25px); }
