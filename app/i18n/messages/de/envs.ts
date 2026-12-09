@@ -465,6 +465,12 @@ export const envs: Messages['envs'] = {
     defaultCpus: 'Standard-CPUs',
     defaultMemory: 'Standard-Arbeitsspeicher',
     defaultDisk: 'Standard-Festplatte',
+    defaults: {
+      title: 'Neue Chats',
+      note: 'Was auf Standard bleibt, folgt den {chats} dieses Computers; ein Projekt hier kann weiterhin eigene Einstellungen haben.',
+      effortHint: 'Dieses Modell kennt keine Aufwandsstufe.',
+      readStart: 'Starte die Umgebung, um die Modelle und Aufwandsstufen ihres Agenten zu lesen.',
+    },
   },
   create: {
     titleOn: 'Neue Umgebung auf {host}',

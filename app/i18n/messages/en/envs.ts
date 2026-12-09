@@ -463,6 +463,12 @@ export const envs = {
     defaultCpus: 'default CPUs',
     defaultMemory: 'default memory',
     defaultDisk: 'default disk',
+    defaults: {
+      title: 'New chats',
+      note: 'Anything left as Default follows this computer\'s {chats}; a project here can still set its own.',
+      effortHint: 'This model takes no effort level.',
+      readStart: 'Start the environment to read the models and effort levels its agent offers.',
+    },
   },
   create: {
     titleOn: 'New environment on {host}',

@@ -23,6 +23,7 @@ import EnvResizeDialog from './EnvResizeDialog.vue'
 import EnvVersionPicker from './EnvVersionPicker.vue'
 import EnvUnityDialog from './EnvUnityDialog.vue'
 import EnvGitlabServer from './EnvGitlabServer.vue'
+import EnvChatDefaults from './EnvChatDefaults.vue'
 import { GITLAB_COM } from '~/utils/gitHosts'
 import { OPENCODE_GO, typedSignIn } from '~/utils/agentCli'
 import { openExternal } from '~/composables/useBackend'
@@ -724,6 +725,9 @@ const title = computed(() => (single.value && host.value ? host.value.name : pro
           </template>
         </SettingsItem>
       </SettingsGroup>
+
+      <!-- what new chats here start with (its models come from the agents inside) -->
+      <EnvChatDefaults :host-id="hostId" :instance="name" :running="running" />
 
       <!-- a Lore server in it: where to reach it, inside and outside the server -->
       <template v-if="machine">

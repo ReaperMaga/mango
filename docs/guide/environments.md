@@ -120,6 +120,8 @@ Once a project lives in an environment:
 - **Attachments** go along: pictures inline, and other files (PDFs, documents, logs, archives) are copied to `~/.local/share/mango/attachments` of the `agent` user, where the agent reads them.
 - **The browser:** `localhost` addresses are the environment's own, tunnelled over SSH. See [Browser](./browser#remote-projects).
 
+**New chats** in an environment start with its own **Agent**, **Model** and reasoning **Effort**, set under New chats on the environment's page in Settings > Environments. The models and the effort levels each takes are read from the agent's CLI inside the environment, so they can differ from this computer's. Anything left as Default follows Settings > Chats, and a project can still set its own.
+
 The titlebar shows the project's branch next to a server mark that opens the **Environment** tool window.
 
 ### The Environment tool window

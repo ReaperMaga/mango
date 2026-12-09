@@ -7,7 +7,8 @@ import { useModels } from '~/stores/models'
 import { AGENTS, type AgentId, type Attachment, type Message, type Thread } from '~/types/chat'
 import { localOnly } from '~/utils/providers'
 import { worktreeName } from '~/utils/worktrees'
-import { isEnvPath } from '~/utils/envPath'
+import { isEnvPath, placeKey } from '~/utils/envPath'
+import { resolveChatDefaults } from '~/utils/chatDefaults'
 import { vcsTerms } from '~/utils/vcs'
 import { attachmentDrafts, drafts } from '~/utils/drafts'
 import { DUR, EASE_OUT, motionMs } from '~/utils/motion'
@@ -32,25 +33,44 @@ const parent = computed(() => (thread.value?.parentId ? threads.byId(thread.valu
 
 /* ---------- empty pane: draft settings live here until the first send ---------- */
 const draft = reactive({ agent: threads.defaultAgent as AgentId, model: AGENTS[threads.defaultAgent].models[0]!.id, mode: ws.defaultMode as Thread['mode'], effort: null as string | null })
-/* The agent is chosen in the sidebar (Code settings); an empty pane follows the default. */
-/* ...and a project can set its own agent and permission mode (Settings > Projects). */
+/*
+ * The agent, model and effort an empty pane starts with: the project's own choices, else its
+ * environment's, else Mango's default. A provider runs only on this computer, so a remote project's
+ * draft starts with Claude Code instead.
+ */
 const projectPref = computed(() => (ws.activeProjectPath ? ws.projectPrefs[ws.activeProjectPath] : undefined))
-// A provider runs only on this computer: a remote project's draft starts with Claude Code instead.
-watch([() => threads.defaultAgent, () => projectPref.value?.agent, () => isEnvPath(ws.activeProjectPath)], ([a, own, remote]) => {
-  const wanted = own ?? a
-  draft.agent = remote && localOnly(wanted) ? 'claude' : wanted
+const envPref = computed(() => (ws.activeProjectPath ? ws.envPrefs[placeKey(ws.activeProjectPath)] : undefined))
+function draftDefaults() {
+  const layers = {
+    project: projectPref.value,
+    environment: envPref.value,
+    defaultAgent: threads.defaultAgent,
+    models: (agent: AgentId) => useModels().list(agent, ws.activeProjectPath),
+  }
+  const defaults = resolveChatDefaults(layers)
+  return isEnvPath(ws.activeProjectPath) && localOnly(defaults.agent)
+    ? resolveChatDefaults({ ...layers, only: 'claude' })
+    : defaults
+}
+/** A change of the defaults (not a pick in the composer) starts the draft at them again. */
+const defaultSignature = computed(() => JSON.stringify([
+  threads.defaultAgent,
+  ws.activeProjectPath,
+  projectPref.value?.agent, projectPref.value?.model, projectPref.value?.effort,
+  envPref.value?.agent, envPref.value?.model, envPref.value?.effort,
+]))
+watch(defaultSignature, () => {
+  const defaults = draftDefaults()
+  draft.agent = defaults.agent
+  draft.model = defaults.model
+  draft.effort = defaults.effort
 }, { immediate: true })
 watch([() => ws.defaultMode, () => projectPref.value?.mode], ([m, own]) => { draft.mode = own ?? m }, { immediate: true })
-/** A model picked together with its agent in the composer: kept when the agent change resets the draft. */
-let pickedModel: string | null = null
-watch([() => draft.agent, () => projectPref.value?.model], ([a, own]) => {
-  draft.model = pickedModel ?? (own && useModels().find(a, own, ws.activeProjectPath) ? own : AGENTS[a].models[0]!.id)
-  pickedModel = null
-  draft.effort = null
-}, { immediate: true })
+/** A model picked together with its agent in the composer. */
 function draftAgent(agent: AgentId, model: string) {
-  pickedModel = model
   draft.agent = agent
+  draft.model = model
+  draft.effort = null
 }
 const draftText = ref('')
 const draftFiles = ref<Attachment[]>([])

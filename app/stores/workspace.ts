@@ -4,7 +4,7 @@ import { defineStore } from 'pinia'
 import { toRaw } from 'vue'
 import type { AgentInfo, EnvRemote, ProjectInfo, RunEnvVar, TerminalProfile } from '~/types/ipc'
 import type { PermissionMode } from '~/agents/types'
-import type { AgentId } from '~/types/chat'
+import { AGENTS, type AgentId } from '~/types/chat'
 import { call } from '~/composables/useBackend'
 import { baseName, withTrailingSep } from '~/utils/paths'
 import { shortVersion } from '~/utils/agentCli'
@@ -136,6 +136,8 @@ export interface ProjectPrefs {
   mode?: PermissionMode
   /** The model new chats start with (for the agent they start with). */
   model?: string
+  /** The reasoning effort new chats start with, when that model takes one. */
+  effort?: string
   /** From how many tokens its chats are compacted after a break, or asked about. */
   idleTokens?: number
   /** A hue (0 to 360) for the project's badge; automatic when missing. */
@@ -159,6 +161,33 @@ export interface ProjectPrefs {
   languageServersWorktree?: string
 }
 const projectPrefsOf = (): Record<string, ProjectPrefs> => loadPrefs().projectPrefs ?? {}
+
+/**
+ * What one environment's new chats start with, by place (`env://<hostId>/<instance>`, see
+ * `placeKey`). Its page sets it; anything left out follows Mango's local defaults, and a project
+ * in it can still set its own. Kept here like project prefs: values, never credentials.
+ */
+export interface EnvPrefs {
+  agent?: AgentId
+  model?: string
+  effort?: string
+}
+
+/** Anything an older or newer build wrote that is not one of these fields is dropped. */
+function envPrefsOf(v: unknown): Record<string, EnvPrefs> {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return {}
+  const out: Record<string, EnvPrefs> = {}
+  for (const [place, raw] of Object.entries(v as Record<string, unknown>)) {
+    if (!place.startsWith('env://') || !raw || typeof raw !== 'object' || Array.isArray(raw)) continue
+    const p = raw as Record<string, unknown>
+    const prefs: EnvPrefs = {}
+    if (typeof p.agent === 'string' && p.agent in AGENTS) prefs.agent = p.agent as AgentId
+    if (typeof p.model === 'string' && p.model.trim()) prefs.model = p.model.trim()
+    if (typeof p.effort === 'string' && p.effort.trim()) prefs.effort = p.effort.trim()
+    if (Object.keys(prefs).length) out[place] = prefs
+  }
+  return out
+}
 
 /** A yes/no question before something is archived or deleted. */
 export interface ConfirmAsk { title: string; body: string; label: string; danger?: boolean; run: () => void
@@ -291,7 +320,7 @@ let tabSeq = 0
  */
 const WINDOW_KEYS = ['openProjects', 'activeProjectPath', 'sidebarOpen', 'sidebarWidth', 'terminalOpen', 'terminalHeight', 'panelPluginTab', 'panelOrder', 'panelTabPlaces', 'toolPanel', 'toolWidth', 'lastToolPanel', 'lastForgeTool', 'focusMode'] as const
 const SHARED_KEYS = ['locale', 'theme', 'scheme', 'textSize', 'corners', 'motion', 'layout', 'islandGap', 'fontUi', 'fontMono', 'diffView', 'filesView', 'terminalProfileId', 'terminalFontSize', 'terminalCursorStyle',
-  'terminalCursorBlink', 'defaultMode', 'envEditMode', 'envExtraFiles', 'projectPrefs', 'sendKey', 'followUp', 'toolCalls', 'idleCompaction', 'idleTokens', 'confirmArchive', 'confirmDelete', 'setupSeen', 'where',
+  'terminalCursorBlink', 'defaultMode', 'envEditMode', 'envExtraFiles', 'projectPrefs', 'envPrefs', 'sendKey', 'followUp', 'toolCalls', 'idleCompaction', 'idleTokens', 'confirmArchive', 'confirmDelete', 'setupSeen', 'where',
   'openProjectIn', 'gitLogWidth', 'editorAutoSave', 'editorSmoothCaret', 'editorLanguageServers', 'editorMinimap', 'editorPreviewTabs'] as const
 /** Saved beside `panelTabPlaces` and, like it, per window: the built-in panel tabs those places know of. */
 const KNOWN_TABS_KEY = 'builtInTabs'
@@ -415,6 +444,8 @@ const initialState = () => {
       recordingShortcut: false,
       /** Per-project overrides, by project path (Settings > Projects). */
       projectPrefs: projectPrefsOf(),
+      /** Per-environment new-chat defaults, by place (the environment's page). */
+      envPrefs: envPrefsOf(prefs.envPrefs),
       /** Ask before archiving / deleting a chat (Settings > General). */
       confirmArchive: (prefs.confirmArchive ?? false) as boolean,
       confirmDelete: (prefs.confirmDelete ?? true) as boolean,
@@ -547,6 +578,7 @@ export const useWorkspace = defineStore('workspace', {
           envEditMode: this.envEditMode,
           envExtraFiles: this.envExtraFiles,
           projectPrefs: this.projectPrefs,
+          envPrefs: this.envPrefs,
           sendKey: this.sendKey,
           followUp: this.followUp,
           toolCalls: this.toolCalls,
@@ -895,6 +927,7 @@ export const useWorkspace = defineStore('workspace', {
       this.openProjects = this.openProjects.map(moveInfo)
       if (this.activeProjectPath) this.activeProjectPath = move(this.activeProjectPath)
       this.projectPrefs = moveKeys(this.projectPrefs)
+      this.envPrefs = moveKeys(this.envPrefs)
       this.envExtraFiles = moveKeys(this.envExtraFiles)
       if (this.where?.hostId === hostId && this.where.instance === from) this.where = { hostId, instance: to }
       for (const t of this.terminalTabs) {
@@ -1135,6 +1168,19 @@ export const useWorkspace = defineStore('workspace', {
       this.openProjects = this.openProjects.map(rename)
       this.recent = this.recent.map(rename).sort(byPinned(this.projectPrefs))
     },
+    /** Change what one environment's new chats start with; an empty value goes back to the local default. */
+    setEnvPref(place: string, patch: Partial<Record<keyof EnvPrefs, EnvPrefs[keyof EnvPrefs] | null>>) {
+      if (!place.startsWith('env://')) return
+      const next: Record<string, unknown> = { ...this.envPrefs[place], ...patch }
+      for (const k of Object.keys(next)) {
+        const v = next[k]
+        if (v === null || v === undefined || v === '') delete next[k]
+      }
+      if (Object.keys(next).length) this.envPrefs[place] = next as EnvPrefs
+      else delete this.envPrefs[place]
+      this.persist()
+    },
+
     /** Run `run` now, or after the user agrees when that kind of action is set to ask first. */
     confirmThen(kind: 'archive' | 'delete', ask: Omit<ConfirmAsk, 'run' | 'kind'>, run: () => void) {
       if (!(kind === 'archive' ? this.confirmArchive : this.confirmDelete)) return run()
