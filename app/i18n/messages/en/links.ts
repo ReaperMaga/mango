@@ -57,6 +57,7 @@ export const links = {
     },
     checkList: 'Checks',
     required: 'Required',
+    viewFailingCheck: 'View failing check',
     showLog: 'Show the log',
     openDetails: 'Open the details on {forge}',
     allPassed: 'Passed | All {n} passed',
@@ -99,6 +100,7 @@ export const links = {
     conflictsDetail: 'Resolve them before merging.',
     checking: 'Checking whether it can merge',
     checkingDetail: '{forge} is still working it out.',
+    notReady: 'Can’t merge yet',
     blocked: 'Blocked',
     blockedRunning: 'Required checks have not passed yet.',
     blockedDetail: {

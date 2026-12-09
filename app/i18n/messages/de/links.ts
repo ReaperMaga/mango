@@ -59,6 +59,7 @@ export const links: Messages['links'] = {
     },
     checkList: 'Checks',
     required: 'Erforderlich',
+    viewFailingCheck: 'Fehlgeschlagenen Check ansehen',
     showLog: 'Log anzeigen',
     openDetails: 'Details auf {forge} öffnen',
     allPassed: 'Bestanden | Alle {n} bestanden',
@@ -101,6 +102,7 @@ export const links: Messages['links'] = {
     conflictsDetail: 'Löse sie vor dem Mergen.',
     checking: 'Prüfe, ob Mergen möglich ist',
     checkingDetail: '{forge} prüft das noch.',
+    notReady: 'Noch nicht mergebar',
     blocked: 'Blockiert',
     blockedRunning: 'Erforderliche Checks sind noch nicht bestanden.',
     blockedDetail: {

@@ -71,11 +71,6 @@ watch(list, (items) => {
 function open(l: LinkedItem) { links.focused = l.key }
 const currentDetail = computed(() => (current.value ? links.details[current.value.key] : undefined))
 const refreshing = computed(() => !!(currentDetail.value?.loading && currentDetail.value.item && !currentDetail.value.quiet))
-/** An open pull request (or draft) can be merged from here. */
-const mergeable = computed(() => {
-  const it = currentDetail.value?.item
-  return it?.kind === 'pr' && (it.state === 'open' || it.state === 'draft') ? it : null
-})
 
 /* ---------- keeping an open pull request current ---------- */
 /** While checks run or the forge works out mergeability, look often; otherwise now and then. */
@@ -234,17 +229,13 @@ const foreign = (l: LinkedItem) => !!homeRepo.value && `${l.owner}/${l.repo}`.to
           <ArrowLeft aria-hidden="true" />
           <span class="lp__back-num tabular">{{ itemNumber(current) }}</span>
         </button>
+        <span v-else-if="current" class="lp__num tabular">{{ itemNumber(current) }}</span>
         <span v-else-if="chat && !current" class="lp__where">{{ t('links.panel.linkedTo', { title: chat.title }) }}</span>
       </template>
       <div class="lp__tools">
         <template v-if="check && current">
           <UiIconButton :label="t('links.openOn', { site: site(current) })" @click="openExternal(job?.job?.url || check.url)"><ExternalLink /></UiIconButton>
           <UiIconButton :label="t('common.actions.refresh')" :class="{ 'lp__spinning': jobRefreshing }" :disabled="jobRefreshing || undefined" @click="refreshJob"><RefreshCw /></UiIconButton>
-        </template>
-        <template v-else-if="current">
-          <UiIconButton :label="t('links.openOn', { site: site(current) })" @click="openExternal(currentDetail?.item?.url ?? current.url)"><ExternalLink /></UiIconButton>
-          <UiIconButton :label="t('common.actions.refresh')" :class="{ 'lp__spinning': refreshing }" :disabled="refreshing || undefined" @click="refresh"><RefreshCw /></UiIconButton>
-          <UiIconButton v-if="chat" :label="`${t('links.panel.unlink')}: ${t('links.panel.unlinkHint', { site: site(current) })}`" @click="unlink(current)"><Unlink /></UiIconButton>
         </template>
         <UiIconButton
           v-if="chat && list.length && !check"
@@ -302,10 +293,18 @@ const foreign = (l: LinkedItem) => !!homeRepo.value && `${l.owner}/${l.repo}`.to
 
     <template v-else-if="current">
       <div class="lp__scroll">
-        <LinksItem :key="current.key" :link="current" :detail="currentDetail" :show-repo="foreign(current)" @open-check="openCheck" />
+        <LinksItem :key="current.key" :link="current" :detail="currentDetail" :project-path="projectPath" :show-repo="foreign(current)" @open-check="openCheck" />
       </div>
-      <!-- The shown pull request's merge controls: a slim bar at the island's foot; the content above scrolls. -->
-      <LinksMerge v-if="mergeable && projectPath" :key="current.key" :link="current" :item="mergeable" :project-path="projectPath" />
+      <!-- The item's own actions, at the island's foot: the content above scrolls; these stay. -->
+      <footer class="lp__foot">
+        <UiButton class="lp__foot-open" size="sm" variant="secondary" @click="openExternal(currentDetail?.item?.url ?? current.url)">
+          <ExternalLink aria-hidden="true" />{{ t('links.openOn', { site: site(current) }) }}
+        </UiButton>
+        <div class="lp__foot-tools">
+          <UiIconButton :label="t('common.actions.refresh')" :class="{ 'lp__spinning': refreshing }" :disabled="refreshing || undefined" @click="refresh"><RefreshCw /></UiIconButton>
+          <UiIconButton v-if="chat" :label="`${t('links.panel.unlink')}: ${t('links.panel.unlinkHint', { site: site(current) })}`" @click="unlink(current)"><Unlink /></UiIconButton>
+        </div>
+      </footer>
     </template>
 
     <!-- The chat's linked items: a row each, its state, number and title over a faint line, its checks and review as chips. -->
@@ -378,6 +377,7 @@ const foreign = (l: LinkedItem) => !!homeRepo.value && `${l.owner}/${l.repo}`.to
 .lp__back { align-items: flex-start; }
 .lp__back-num { flex: none; font-weight: 600; color: var(--fg); }
 .lp__back-title { min-width: 0; overflow-wrap: anywhere; }
+.lp__num { flex: none; padding: 0 var(--space-1); font-size: var(--text-sm); font-weight: 600; line-height: 1.4; color: var(--fg); }
 .lp__tools { flex: none; display: flex; align-items: center; gap: 2px; margin-left: auto; }
 
 /* The floating link picker: the shared menu surface (base.css), placed under its button. */
@@ -398,6 +398,19 @@ const foreign = (l: LinkedItem) => !!homeRepo.value && `${l.owner}/${l.repo}`.to
 @media (prefers-reduced-motion: reduce) { .lp__spinning :deep(svg) { animation: none; } }
 
 .lp__scroll { flex: 1; min-height: 0; overflow: auto; }
+/* The item's own actions, pinned under the scrolling content. */
+.lp__foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 47px;
+  padding: 9px 14px;
+  border-top: 1px solid var(--line-soft);
+}
+.lp__foot-open { margin-left: auto; }
+.lp__foot-tools { display: flex; align-items: center; gap: 2px; }
+
 /* Several linked items: compact blocks parted by hairlines. */
 .lp__list { margin: 0; padding: 0 var(--space-2) var(--space-3); list-style: none; display: grid; align-content: start; }
 .lp__row + .lp__row::before { content: ''; position: absolute; top: 0; left: var(--space-2); right: var(--space-2); height: 1px; background: var(--line-soft); }

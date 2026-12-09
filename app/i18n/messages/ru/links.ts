@@ -59,6 +59,7 @@ export const links: Messages['links'] = {
     },
     checkList: 'Проверки',
     required: 'Обязательно',
+    viewFailingCheck: 'Открыть проверку со сбоем',
     showLog: 'Показать лог',
     openDetails: 'Открыть подробности на {forge}',
     allPassed: 'Пройдено: {n} | Все {n} пройдены | Все {n} пройдены',
@@ -101,6 +102,7 @@ export const links: Messages['links'] = {
     conflictsDetail: 'Разрешите их перед слиянием.',
     checking: 'Проверка возможности слияния',
     checkingDetail: '{forge} ещё проверяет.',
+    notReady: 'Пока нельзя слить',
     blocked: 'Заблокировано',
     blockedRunning: 'Обязательные проверки ещё не пройдены.',
     blockedDetail: {
