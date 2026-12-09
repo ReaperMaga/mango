@@ -221,6 +221,8 @@ async function onSetupExit(code: number | null) {
   if (code !== 0) {
     phase.value = 'failed'
     failedStep.value = retryStep.value = 'setup'
+    // Its page shows what the machine still needs (the setup, or why it can't be reached).
+    void envs.refreshHost(machine.value!.id)
     return
   }
   void envs.refreshHost(machine.value!.id)
@@ -260,6 +262,7 @@ function stop() {
   failedStep.value = null
   phase.value = 'failed'
   notice.value = t('envs.machine.stopped')
+  if (machine.value) void envs.refreshHost(machine.value.id)
 }
 
 function close() {

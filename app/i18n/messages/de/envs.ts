@@ -454,6 +454,8 @@ export const envs: Messages['envs'] = {
     looking: 'Wird auf dem Server gesucht …',
     gone: 'Sie ist nicht mehr auf {host}, oder der Server ist nicht erreichbar.',
     goneServer: 'Sie ist nicht mehr auf dem Server, oder er ist nicht erreichbar.',
+    unlisted: 'Mango kann diese Umgebung gerade nicht lesen',
+    unlistedHint: 'Prüfe es noch einmal. Wenn sie endgültig weg ist, lösche sie hier; eine Maschine oder eine mit dir geteilte Umgebung wird nur aus Mango entfernt.',
     backTo: 'Zurück zu {host}',
     backToServer: 'Zurück zum Server',
     leaveMore: 'Verlassen …',

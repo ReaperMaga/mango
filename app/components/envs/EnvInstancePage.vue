@@ -101,8 +101,10 @@ const moreItems = computed<MenuItem[]>(() => [
   desktopItem.value,
   { label: t('envs.instance.restart'), icon: RotateCw, divider: true, disabled: !running.value, onSelect: () => act('restart') },
   { label: t('envs.common.share'), icon: Share2, disabled: !running.value, onSelect: () => { sharing.value = true } },
-  { label: t('envs.instance.rename'), icon: Pencil, divider: true, disabled: !!busy.value, onSelect: () => { renaming.value = true } },
-  { label: t('envs.instance.resize'), icon: Gauge, disabled: !!busy.value, onSelect: () => { resizing.value = true } },
+  // Without its instance details (a stale name, or the server didn't list it) there is nothing to rename or resize,
+  // but it can still be deleted.
+  { label: t('envs.instance.rename'), icon: Pencil, divider: true, disabled: !inst.value || !!busy.value, onSelect: () => { renaming.value = true } },
+  { label: t('envs.instance.resize'), icon: Gauge, disabled: !inst.value || !!busy.value, onSelect: () => { resizing.value = true } },
   { label: t('envs.instance.delete'), icon: Trash2, danger: true, divider: true, disabled: !!busy.value, onSelect: () => { deleting.value = true } },
 ])
 
@@ -526,24 +528,30 @@ const title = computed(() => (single.value && host.value ? host.value.name : pro
     </template>
 
     <template #actions>
-      <template v-if="inst">
-        <UiButton
-          :variant="stopped || (single && !running) ? 'secondary' : 'primary'"
-          size="sm"
-          :disabled="!running"
-          @click="projectOpen = true"
-        >
-          <FolderGit2 />{{ t('envs.instance.openProject') }}
-        </UiButton>
-        <UiButton size="sm" :disabled="!running || jobRunning" :title="busyTitle" @click="shell"><SquareTerminal />{{ t('envs.instance.shell') }}</UiButton>
-        <template v-if="!single">
-          <UiButton v-if="stopped" variant="primary" size="sm" :loading="busy === 'start'" :disabled="!!busy" @click="act('start')">
-            <Play />{{ t('envs.instance.start') }}
+      <template v-if="host">
+        <template v-if="inst">
+          <UiButton
+            :variant="stopped || (single && !running) ? 'secondary' : 'primary'"
+            size="sm"
+            :disabled="!running"
+            @click="projectOpen = true"
+          >
+            <FolderGit2 />{{ t('envs.instance.openProject') }}
           </UiButton>
-          <UiButton v-else size="sm" :loading="busy === 'stop'" :disabled="!!busy || inst.status !== 'running'" @click="act('stop')">
-            <Square />{{ t('envs.common.stop') }}
-          </UiButton>
+          <UiButton size="sm" :disabled="!running || jobRunning" :title="busyTitle" @click="shell"><SquareTerminal />{{ t('envs.instance.shell') }}</UiButton>
+          <template v-if="!single">
+            <UiButton v-if="stopped" variant="primary" size="sm" :loading="busy === 'start'" :disabled="!!busy" @click="act('start')">
+              <Play />{{ t('envs.instance.start') }}
+            </UiButton>
+            <UiButton v-else size="sm" :loading="busy === 'stop'" :disabled="!!busy || inst.status !== 'running'" @click="act('stop')">
+              <Square />{{ t('envs.common.stop') }}
+            </UiButton>
+          </template>
+          <UiIconButton v-if="single" :label="t('envs.common.checkAgain')" :disabled="probing" @click="reconnect">
+            <RefreshCw :class="{ 'is-turning': probing }" />
+          </UiIconButton>
         </template>
+        <!-- Its details couldn't be read: checking again is still possible, and so is deleting it. -->
         <UiIconButton v-else :label="t('envs.common.checkAgain')" :disabled="probing" @click="reconnect">
           <RefreshCw :class="{ 'is-turning': probing }" />
         </UiIconButton>
@@ -555,8 +563,37 @@ const title = computed(() => (single.value && host.value ? host.value.name : pro
           </template>
         </UiMenu>
       </template>
-      <UiButton v-else size="sm" @click="envs.select(hostId)">{{ host ? t('envs.instance.backTo', { host: host.name }) : t('envs.instance.backToServer') }}</UiButton>
+      <UiButton v-else size="sm" @click="envs.home()">{{ t('envs.common.title') }}</UiButton>
     </template>
+
+    <!-- what happened to it, what Mango was asked to do -->
+    <SettingsGroup v-if="actionError || note || leaving || leaveError || removingMachine || removeError">
+      <p v-if="actionError" class="ip__block ip__error selectable" role="alert">{{ actionError }}</p>
+      <SettingsRow v-if="note" :label="note" role="status">
+        <UiIconButton :label="t('envs.instance.dismiss')" size="sm" @click="dismissNote"><X /></UiIconButton>
+      </SettingsRow>
+      <SettingsRow v-if="leaving && host" :label="t('envs.instance.leaveConfirm', { name: host.name })" role="group" :aria-label="t('envs.instance.leaveLabel')">
+        <UiButton variant="ghost" size="sm" :disabled="leaveBusy" @click="leaving = false">{{ t('common.actions.cancel') }}</UiButton>
+        <UiButton variant="danger" size="sm" :loading="leaveBusy" @click="leave">{{ t('envs.instance.leave') }}</UiButton>
+      </SettingsRow>
+      <p v-if="leaveError" class="ip__block ip__error selectable" role="alert">{{ t('envs.instance.leaveFailed', { error: leaveError }) }}</p>
+      <SettingsRow v-if="removingMachine && host" :label="t('envs.machine.removeConfirm', { name: host.name })" role="group" :aria-label="t('envs.machine.remove')">
+        <UiButton variant="ghost" size="sm" :disabled="removeBusy" @click="removingMachine = false">{{ t('common.actions.cancel') }}</UiButton>
+        <UiButton variant="danger" size="sm" :loading="removeBusy" @click="removeMachine">{{ t('envs.machine.removeAction') }}</UiButton>
+      </SettingsRow>
+      <p v-if="removeError" class="ip__block ip__error selectable" role="alert">{{ t('envs.machine.removeFailed', { error: removeError }) }}</p>
+    </SettingsGroup>
+
+    <!-- nothing to read it from: it can still be checked again, or deleted -->
+    <SettingsGroup v-if="host && !inst && !envs.loadingInstances[hostId]">
+      <SettingsRow :label="t('envs.instance.unlisted')" role="status">
+        <template #hint>{{ t('envs.instance.unlistedHint') }}</template>
+        <UiButton size="sm" :loading="probing" @click="reconnect">{{ t('envs.common.checkAgain') }}</UiButton>
+        <UiButton v-if="!single" variant="danger" size="sm" @click="deleting = true">{{ t('envs.instance.delete') }}</UiButton>
+        <UiButton v-else-if="machine" variant="danger" size="sm" @click="removingMachine = true">{{ t('envs.machine.removeAction') }}</UiButton>
+        <UiButton v-else variant="danger" size="sm" @click="leaving = true">{{ t('envs.instance.leave') }}</UiButton>
+      </SettingsRow>
+    </SettingsGroup>
 
     <template v-if="inst">
       <div class="ip__status" role="status">
@@ -564,24 +601,6 @@ const title = computed(() => (single.value && host.value ? host.value.name : pro
         <EnvStatus v-else :status="inst.status" :busy="busy" />
         <span v-if="stopped" class="ip__status-hint">{{ t('envs.instance.startHint') }}</span>
       </div>
-
-      <!-- what happened to it, what Mango was asked to do -->
-      <SettingsGroup v-if="actionError || note || leaving || leaveError || removingMachine || removeError">
-        <p v-if="actionError" class="ip__block ip__error selectable" role="alert">{{ actionError }}</p>
-        <SettingsRow v-if="note" :label="note" role="status">
-          <UiIconButton :label="t('envs.instance.dismiss')" size="sm" @click="dismissNote"><X /></UiIconButton>
-        </SettingsRow>
-        <SettingsRow v-if="leaving && host" :label="t('envs.instance.leaveConfirm', { name: host.name })" role="group" :aria-label="t('envs.instance.leaveLabel')">
-          <UiButton variant="ghost" size="sm" :disabled="leaveBusy" @click="leaving = false">{{ t('common.actions.cancel') }}</UiButton>
-          <UiButton variant="danger" size="sm" :loading="leaveBusy" @click="leave">{{ t('envs.instance.leave') }}</UiButton>
-        </SettingsRow>
-        <p v-if="leaveError" class="ip__block ip__error selectable" role="alert">{{ t('envs.instance.leaveFailed', { error: leaveError }) }}</p>
-        <SettingsRow v-if="removingMachine && host" :label="t('envs.machine.removeConfirm', { name: host.name })" role="group" :aria-label="t('envs.machine.remove')">
-          <UiButton variant="ghost" size="sm" :disabled="removeBusy" @click="removingMachine = false">{{ t('common.actions.cancel') }}</UiButton>
-          <UiButton variant="danger" size="sm" :loading="removeBusy" @click="removeMachine">{{ t('envs.machine.removeAction') }}</UiButton>
-        </SettingsRow>
-        <p v-if="removeError" class="ip__block ip__error selectable" role="alert">{{ t('envs.machine.removeFailed', { error: removeError }) }}</p>
-      </SettingsGroup>
 
       <!-- a joined environment it can't use: why, and what to do, calmly -->
       <SettingsGroup v-if="direct && problem">

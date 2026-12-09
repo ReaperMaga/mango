@@ -452,6 +452,8 @@ export const envs = {
     looking: 'Looking for it on the server…',
     gone: 'It isn\'t on {host} any more, or the server can\'t be reached.',
     goneServer: 'It isn\'t on the server any more, or the server can\'t be reached.',
+    unlisted: 'Mango can\'t read this environment right now',
+    unlistedHint: 'Check again. If it is gone for good, delete it here; a machine or an environment shared with you is only removed from Mango.',
     backTo: 'Back to {host}',
     backToServer: 'Back to the server',
     leaveMore: 'Leave…',
