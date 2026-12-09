@@ -30,19 +30,21 @@ When the agent opens one in a chat (`gh pr create`, `gh issue create`, `glab mr 
 
 ### What it shows
 
-State, title, author, branches, changes, checks and review, labels, and the description as GitHub renders it, pictures included. Descriptions are sanitised before they are shown.
+The item opens with its title and byline (avatar, who opened it, when, and the comment count). A pull request then gets a full-width verdict band: whether it can merge (or how it merged or closed), the checks and review summary, the branches and size, and the merge control itself. Labels follow, then the description as GitHub renders it, pictures included. Descriptions are sanitised before they are shown.
+
+Open on GitHub, Refresh and Unlink stay pinned at the foot, so a long description never hides them.
 
 While a pull request is open, Mango keeps reading it: every 10 seconds while checks run, every minute otherwise.
 
 ### Checks and logs
 
-Checks are listed failed ones first; when all of them pass Mango just says so.
+The checks sit in a section under the description: a folding header with the one-line summary, then one row per check, failed ones first. The whole list opens by default; the header folds it away.
 
 A GitHub Actions check opens its log right there, laid out like GitHub's job page: the job's steps with their state and time, each opening to its numbered log, with `##[group]` sections folded, errors and warnings marked and colours kept. A failed step opens by itself and its first error scrolls into view. While the job still runs, its steps update every few seconds and the log follows once it finishes. The `#42` button at the top (or <kbd>Esc</kbd>) goes back to the pull request. Other checks open their details on their own site.
 
 ### Merge
 
-Merge with any method the repository allows: merge commit, squash or rebase. Mango asks once more first, and GitHub refuses if the branch got new commits since you looked.
+The verdict band carries the merge button while the pull request is open. Merge with any method the repository allows: merge commit, squash or rebase. Mango asks once more first, and GitHub refuses if the branch got new commits since you looked.
 
 ### Link one by hand
 
