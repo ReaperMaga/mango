@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.27.2
+
+### Fixes
+
+- Show whether the agents are signed in inside an environment.
+
 ## 0.27.1
 
 ### Fixes
