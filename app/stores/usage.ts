@@ -80,6 +80,15 @@ function sampleUsage(agent: AgentId): AgentUsage {
           { id: 'weekly:opus', label: 'Weekly · Opus', percent: 41, resetsAt: now + 52 * h },
         ],
       }
+    : agent === 'opencode'
+    ? {
+        plan: null,
+        windows: [
+          { id: 'rolling', label: 'Rolling', percent: 24, resetsAt: now + 3.2 * h },
+          { id: 'weekly', label: 'Weekly', percent: 61, resetsAt: now + 54 * h },
+          { id: 'monthly', label: 'Monthly', percent: 18, resetsAt: now + 22 * 24 * h },
+        ],
+      }
     : {
         plan: 'Plus',
         windows: [

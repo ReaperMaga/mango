@@ -1,4 +1,4 @@
-import type { AgentAdapter, AgentEvent, AgentRun, AgentRunOptions, AgentTransport, PermissionMode, SpawnFn } from '~/agents/types'
+import type { AgentAdapter, AgentEvent, AgentRun, AgentRunOptions, AgentTransport, AgentUsage, PermissionMode, SpawnFn, UsageWindow } from '~/agents/types'
 import type { AgentCommand, AgentModel, DiffLine, ToolKind } from '~/types/chat'
 import { opencodeMcp } from './mcp.ts'
 
@@ -40,8 +40,12 @@ import { opencodeMcp } from './mcp.ts'
  * The model is set with `session/set_config_option` (`provider/model` as `opencode models` lists
  * it, OpenCode Go's `opencode-go/<model>` included); both versions answer an unknown one with an error.
  * OpenCode has no per-run system prompt, so `appendSystemPrompt` is sent as a first block of the prompt.
- * No effort is offered: the session's config options carry none. Mango offers no fs or terminal
- * methods to it. Cost is not reported: `usage_update` carries the session's total, not the run's.
+ * Reasoning effort is a config option too (`effort`, ACP's `thought_level`), and the levels are per
+ * model, absent on models that take none: `listModels` asks a session about each, and a run sets the
+ * chat's level, or `default` when none is chosen (v2 keeps the last level on a session; v1 starts
+ * every resume at the model's own).
+ * Mango offers no fs or terminal methods to it. Cost is not reported: `usage_update` carries the
+ * session's total, not the run's.
  *
  * Runs in plain Node with type stripping: type-only imports, erasable syntax.
  */
@@ -270,6 +274,8 @@ function run(options: AgentRunOptions): AgentRun {
   let exited = false
   let stopRequested = false
   let sessionId: string | null = null
+  /** The session's config options as the last answer listed them (model, and effort where the model has one). */
+  let sessionOptions: Json[] = []
   let promptSent = false
   let replaying = false
   let lastStderr = ''
@@ -526,7 +532,7 @@ function run(options: AgentRunOptions): AgentRun {
       if (!method) throw { message: 'This OpenCode cannot resume a conversation. Update OpenCode.' }
       // session/load replays the history as updates before it answers: those are not new.
       replaying = method === 'session/load'
-      try { await request(method, { sessionId, ...params }, 60_000) }
+      try { sessionOptions = (await request(method, { sessionId, ...params }, 60_000))?.configOptions ?? [] }
       // v1 answers an unknown session with "Internal error: OpenCode service failure", v2 with "not found".
       catch (e: any) { throw { message: `session not found (${str(e?.message)})` } }
       finally { replaying = false }
@@ -534,6 +540,7 @@ function run(options: AgentRunOptions): AgentRun {
     else {
       const res = await request('session/new', params, 60_000)
       sessionId = str(res?.sessionId)
+      sessionOptions = res?.configOptions ?? []
       if (!sessionId) throw { message: 'OpenCode did not start a session.' }
     }
     emit({ type: 'session', sessionId })
@@ -543,8 +550,24 @@ function run(options: AgentRunOptions): AgentRun {
     await request('session/set_mode', { sessionId, modeId: mode === 'plan' ? 'plan' : 'build' }, 15_000)
     if (model !== 'default') {
       const res = await request('session/set_config_option', { sessionId, configId: 'model', value: model }, 15_000)
-      const current = (res?.configOptions ?? []).find((o: Json) => o?.id === 'model')?.currentValue
+      sessionOptions = res?.configOptions ?? sessionOptions
+      const current = sessionOptions.find((o: Json) => o?.id === 'model')?.currentValue
       if (current !== undefined && current !== model) throw { message: `model not found: ${model}` }
+    }
+    // The levels are the model's, and a resumed session keeps the last one set: no level in the chat
+    // means the model's own again, which is what OpenCode calls `default`. A new session starts there
+    // by itself, so it is only asked when the chat has a level.
+    const effort = effortOption(sessionOptions)
+    if (effort) {
+      const levels = (effort.options ?? []).map((o: Json) => str(o?.value)).filter(Boolean)
+      const chosen = options.effort && levels.includes(options.effort) ? options.effort : null
+      const wanted = chosen ?? (options.sessionId ? 'default' : null)
+      if (wanted && levels.includes(wanted) && effort.currentValue !== wanted) {
+        try { await request('session/set_config_option', { sessionId, configId: str(effort.id) || 'effort', value: wanted }, 15_000) }
+        // Putting the model's own level back is never worth ending a turn over; a level the chat asked
+        // for and this OpenCode would not take is.
+        catch (e: any) { if (chosen) throw { message: `OpenCode did not take the effort level "${chosen}": ${str(e?.message)}` } }
+      }
     }
     if (stopRequested) return finish('stopped')
 
@@ -686,6 +709,20 @@ function askAcp<T>(spawn: SpawnFn, what: string, work: (request: (method: string
   })
 }
 
+/** The session config option that holds reasoning effort (OpenCode's `effort`, ACP's `thought_level`). */
+function effortOption(configOptions: Json[] | undefined): Json | undefined {
+  return (configOptions ?? []).find((o: Json) => o?.category === 'thought_level' || o?.id === 'effort')
+}
+
+/**
+ * The effort levels a session's config options offer, lowest first. `default` is left out: it means
+ * the model's own level, which the chat picks by choosing none.
+ */
+export function effortLevels(configOptions: Json[] | undefined): string[] {
+  const options = (effortOption(configOptions)?.options ?? []) as Json[]
+  return options.map((o: Json) => str(o?.value)).filter((v: string) => v && v !== 'default')
+}
+
 /** `provider/model` lines of `opencode models`, the CLI's own ids (OpenCode Go's `opencode-go/…` too once connected). */
 export function parseModels(lines: string[]): AgentModel[] {
   const models: AgentModel[] = [{ id: 'default', label: 'Default', hint: 'Whatever OpenCode is configured to use' }]
@@ -697,8 +734,20 @@ export function parseModels(lines: string[]): AgentModel[] {
   return models
 }
 
-/** The models of the providers OpenCode is connected to (`opencode models`): no session, no quota. */
-function listModels(spawn: SpawnFn): Promise<AgentModel[]> {
+/**
+ * The models of the providers OpenCode is connected to (`opencode models`), each with the effort
+ * levels it accepts. No turn runs, so no quota is spent. The list stands without efforts when the
+ * session cannot answer: the composer then offers none for these models.
+ */
+function listModels(spawn: SpawnFn, cwd: string): Promise<AgentModel[]> {
+  return modelsFromCli(spawn).then(async (models) => {
+    if (!cwd) return models
+    try { return await withEfforts(spawn, cwd, models) } catch { return models }
+  })
+}
+
+/** The ids `opencode models` lists, default first. */
+function modelsFromCli(spawn: SpawnFn): Promise<AgentModel[]> {
   return new Promise<AgentModel[]>((resolve, reject) => {
     const lines: string[] = []
     let err = ''
@@ -722,6 +771,98 @@ function listModels(spawn: SpawnFn): Promise<AgentModel[]> {
   })
 }
 
+/**
+ * Fills each model's effort levels by asking one session to switch to it: they are the model's, not
+ * the provider's (and absent on models that take none). The session is closed afterwards, so it is
+ * not left in the user's session list.
+ */
+function withEfforts(spawn: SpawnFn, cwd: string, models: AgentModel[]): Promise<AgentModel[]> {
+  return askAcp(spawn, 'read its effort levels', async (request) => {
+    const res = await request('session/new', { cwd, mcpServers: [] })
+    const sessionId = str(res?.sessionId)
+    if (!sessionId) throw new Error('OpenCode did not start a session.')
+    const found = new Map<string, string[]>()
+    try {
+      for (const m of models) {
+        if (m.id === 'default') continue
+        try {
+          const answer = await request('session/set_config_option', { sessionId, configId: 'model', value: m.id })
+          const levels = effortLevels(answer?.configOptions)
+          if (levels.length) found.set(m.id, levels)
+        } catch { /* a model that does not take its own id has nothing to say */ }
+      }
+    } finally {
+      await request('session/close', { sessionId }).catch(() => {})
+    }
+    return models.map(m => (found.has(m.id) ? { ...m, efforts: found.get(m.id)! } : m))
+  })
+}
+
+/** OpenCode Go's allowance and Console budgets come from the OpenCode account, not a Go API key. */
+const USAGE_SIGN_IN = 'OpenCode Go usage and Console budgets come from your OpenCode account. Connect it in Settings > Agents (OpenCode) to see them here.'
+
+/**
+ * OpenCode's own usage limits (`experimental.usage.limits`): the OpenCode Go allowance (rolling, weekly,
+ * monthly) and the Console workspace's budgets. Read through a private server (`--standalone`), so nothing
+ * is left running and no project is touched.
+ */
+function readUsage(spawn: SpawnFn): Promise<AgentUsage> {
+  return new Promise<AgentUsage>((resolve, reject) => {
+    const lines: string[] = []
+    let err = ''
+    let done = false
+    const finish = (error?: string) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      if (error) return reject(new Error(error))
+      let answer: Json
+      try { answer = JSON.parse(lines.join('\n')) } catch { return reject(new Error('OpenCode did not answer with its usage limits.')) }
+      // null: no OpenCode account is connected, so there is no workspace to read Go's allowance for.
+      resolve(answer?.data ? usageFromLimits(answer.data) : { plan: null, windows: [], note: USAGE_SIGN_IN })
+    }
+    const timer = setTimeout(() => { finish('OpenCode took too long to read its usage limits.'); transport?.kill().catch(() => {}) }, 20_000)
+    let transport: AgentTransport | null = null
+    spawn(['api', 'experimental.usage.limits', '--standalone'], {
+      onLine: l => lines.push(l),
+      onStderr: (l) => { const c = cleanStderr(l); if (c) err = c },
+      onExit: code => finish(code ? `OpenCode could not read its usage limits${err ? `: ${err}` : '.'}` : undefined),
+    }).then((t) => { transport = t; if (done) t.kill().catch(() => {}); else t.closeStdin().catch(() => {}) })
+      .catch((e) => { finish(e instanceof Error ? e.message : String(e)) })
+  })
+}
+
+/**
+ * OpenCode's `UsageLimits.Info` as Mango's windows: Go's three meters, then any Console budgets (as a
+ * percentage of the money allowed). Exported for the tests; unknown values are left out, never guessed.
+ */
+export function usageFromLimits(data: Json): AgentUsage {
+  const windows: UsageWindow[] = []
+  const meter = (id: string, label: string, m: Json) => {
+    if (typeof m?.percent !== 'number' || !Number.isFinite(m.percent)) return
+    windows.push({ id, label, percent: Math.max(0, Math.min(100, m.percent)), resetsAt: typeof m.resetsAt === 'number' ? m.resetsAt : null })
+  }
+  meter('rolling', 'Rolling', data?.go?.rolling)
+  meter('weekly', 'Weekly', data?.go?.weekly)
+  meter('monthly', 'Monthly', data?.go?.monthly)
+  const budgets: Json[] = (Array.isArray(data?.budgets) ? data.budgets : []).filter((b: Json) => Number.isFinite(Number(b?.limit)) && Number(b.limit) > 0)
+  for (const b of budgets) {
+    const spent = Number.isFinite(Number(b.spent)) ? Number(b.spent) : 0
+    const model = Array.isArray(b.models) && b.models.length === 1 ? str(b.models[0]?.name) : ''
+    windows.push({
+      id: `budget:${str(b.id) || windows.length}`,
+      label: model ? `Budget · ${model}` : 'Budget',
+      percent: Math.max(0, Math.min(100, (spent / Number(b.limit)) * 100)),
+      resetsAt: typeof b.resetsAt === 'number' ? b.resetsAt : null,
+    })
+  }
+  return {
+    plan: null,
+    windows,
+    ...(budgets.length ? { note: `Console budgets: ${budgets.map((b: Json) => `$${(Number.isFinite(Number(b.spent)) ? Number(b.spent) : 0).toFixed(2)} of $${Number(b.limit).toFixed(2)}`).join(', ')}.` } : {}),
+  }
+}
+
 /** OpenCode's commands and skills for `cwd`: a session is opened, read from and closed again. */
 function listCommands(spawn: SpawnFn, cwd: string): Promise<AgentCommand[]> {
   return askAcp(spawn, 'list its commands', async (request, updates) => {
@@ -734,6 +875,6 @@ function listCommands(spawn: SpawnFn, cwd: string): Promise<AgentCommand[]> {
   })
 }
 
-export const opencodeAdapter: AgentAdapter = { id: 'opencode', run, listModels, listCommands }
+export const opencodeAdapter: AgentAdapter = { id: 'opencode', run, listModels, readUsage, listCommands }
 
 export default opencodeAdapter

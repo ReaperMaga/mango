@@ -19,8 +19,8 @@ import { t } from '~/i18n'
  * null for this computer).
  */
 
-/** Versioned: v2 kept one list per agent (this computer's); it is read as `local`. */
-const KEY = 'mango.models.v3'
+/** Versioned: v2 kept one list per agent (this computer's) and is read as `local`; v3 lists predate OpenCode's effort levels. */
+const KEY = 'mango.models.v4'
 const OLD_KEY = 'mango.models.v2'
 /** How long a list is trusted before the next look (opening the picker refreshes a stale one). */
 const FRESH_MS = 30 * 60 * 1000
@@ -44,6 +44,8 @@ function readLists(raw: any): Lists {
 function load(): Cached {
   try {
     localStorage.removeItem('mango.models')
+    // A v3 list has no effort levels: ask again rather than keep it for half an hour.
+    localStorage.removeItem('mango.models.v3')
     const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null')
     if (raw && typeof raw === 'object') {
       const lists: Cached['lists'] = {}

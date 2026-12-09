@@ -1,15 +1,16 @@
 import type { AgentAdapter, AgentUsage } from '~/agents/types'
 import { claudeAdapter } from '~/agents/claude'
 import { codexAdapter } from '~/agents/codex'
+import { opencodeAdapter } from '~/agents/opencode'
 import type { AgentId } from '~/types/chat'
 import { envPath } from '~/utils/envPath'
 import { backend } from '@/remote'
 import { AGENT_HOME } from '@/remote/shell'
 
 /** The phone runs the agent CLIs only: a provider never runs in an environment. */
-const adapters: Partial<Record<AgentId, AgentAdapter>> = { claude: claudeAdapter, codex: codexAdapter }
+const adapters: Partial<Record<AgentId, AgentAdapter>> = { claude: claudeAdapter, codex: codexAdapter, opencode: opencodeAdapter }
 
-/** OpenCode has no plan windows to read (it bills per provider), so there is nothing to ask. */
+/** OpenCode reports the OpenCode Go allowance and Console budgets once its account is connected. */
 export const hasUsage = (agent: AgentId): boolean => !!adapters[agent]?.readUsage
 
 /** Plausible numbers for the web preview, which has no CLI to ask (labelled as simulated where shown). */
@@ -23,6 +24,15 @@ function sampleUsage(agent: AgentId): AgentUsage {
           { id: 'five-hour', label: '5-hour', percent: 38, resetsAt: now + 2.6 * h },
           { id: 'weekly', label: 'Weekly', percent: 84, resetsAt: now + 52 * h },
           { id: 'weekly:opus', label: 'Weekly · Opus', percent: 41, resetsAt: now + 52 * h },
+        ],
+      }
+    : agent === 'opencode'
+    ? {
+        plan: null,
+        windows: [
+          { id: 'rolling', label: 'Rolling', percent: 24, resetsAt: now + 3.2 * h },
+          { id: 'weekly', label: 'Weekly', percent: 61, resetsAt: now + 54 * h },
+          { id: 'monthly', label: 'Monthly', percent: 18, resetsAt: now + 22 * 24 * h },
         ],
       }
     : {

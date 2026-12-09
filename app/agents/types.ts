@@ -374,10 +374,11 @@ export interface AgentAdapter {
   id: AgentId
   run(options: AgentRunOptions): AgentRun
   /**
-   * The models this CLI offers the signed-in account, 'default' first, read from the CLI
-   * without running a turn (no quota is spent). Rejects when the CLI can't answer.
+   * The models this CLI offers the signed-in account, 'default' first, with the effort levels
+   * each accepts when the CLI says so, read without running a turn (no quota is spent).
+   * `spawn` runs in `cwd`, like the project's runs. Rejects when the CLI can't answer.
    */
-  listModels?(spawn: SpawnFn): Promise<AgentModel[]>
+  listModels?(spawn: SpawnFn, cwd: string): Promise<AgentModel[]>
   /**
    * The plan's usage limits (5-hour, weekly, …) as the CLI reports them, without running a
    * turn (no quota is spent). Rejects when the CLI can't answer (missing, signed out, too old).

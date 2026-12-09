@@ -80,7 +80,7 @@ const spawnCli = async (args: string[], handlers: any, env?: Record<string, stri
 }
 
 if (prompt === '--models' || has('models')) {
-  const models = await adapter.listModels(spawnCli)
+  const models = await adapter.listModels(spawnCli, resolve(cwd))
   for (const m of models) console.log(JSON.stringify(m))
   process.exit(0)
 }
