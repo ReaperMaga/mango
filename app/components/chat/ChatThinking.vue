@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { ChevronRight } from 'lucide-vue-next'
 
+/**
+ * A thought, collapsed: the text is only ever shown once the person opens it. While it streams,
+ * the head says so ("Thinking…") instead of opening itself.
+ */
 const props = defineProps<{ text: string; seconds: number; live?: boolean }>()
 const { t } = useI18n()
 const open = ref(false)
@@ -14,7 +18,7 @@ const open = ref(false)
       <span v-else>{{ t('chat.thinking.done', { n: props.seconds }) }}</span>
     </button>
     <UiReveal>
-      <p v-if="props.text && (open || props.live)" class="th__body selectable">{{ props.text }}</p>
+      <p v-if="props.text && open" class="th__body selectable">{{ props.text }}</p>
     </UiReveal>
   </div>
 </template>
