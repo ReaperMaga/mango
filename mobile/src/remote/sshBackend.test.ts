@@ -4,7 +4,7 @@ import { toBase64, utf8Encode } from './bytes'
 import { opencodeConfig } from '~/agents/opencode'
 import { line, quote } from './shell'
 import {
-  attachLine, closeLine, createSshBackend, explain, hint, isConnectionLoss, parseInstances, parseProjectPath, spawnLine, stopLine,
+  attachLine, closeLine, createSshBackend, explain, FETCH_CAP, hint, isConnectionLoss, parseInstances, parseProjectPath, spawnLine, stopLine,
   RUN_SCRIPT, STOP_SCRIPT, RUN_TAG,
 } from './sshBackend'
 import type { Env } from './types'
@@ -227,6 +227,28 @@ describe('ssh backend', () => {
     await expect(b.chatsPut({ hostId: 'j', instance: 'dev' }, 'c', 0, 1, '{bad')).rejects.toThrow(/not valid JSON/)
     await expect(b.chatsList({ hostId: 'j', instance: 'other' })).rejects.toThrow(/dev only/)
     expect(calls).toHaveLength(1)
+  })
+
+  it('reads a chunk of chats too large for one answer one by one, leaving out only the huge one', async () => {
+    const tooLarge = 'The command printed more than 512 MiB, so it was stopped.'
+    const { b, calls } = backendWith((_command, n) => {
+      if (n === 1 || n === 3) throw new Error(tooLarge)
+      return { code: 0, stdout: `{"id":"chat-${n}"}\0`, stderr: '' }
+    })
+    // A whole chunk refused for its size: each chat is read alone, and the one that is too large
+    // still is left out rather than stopping the chats after it.
+    expect(await b.chatsFetch({ hostId: 'j', instance: 'dev' }, ['a', 'b', 'c'])).toEqual(['{"id":"chat-2"}', '{"id":"chat-4"}'])
+    expect(calls).toHaveLength(4)
+    // Both the chunk and the single reads may take a large answer, as on the desktop.
+    expect(calls.map(c => c.options?.maxBytes)).toEqual([FETCH_CAP, FETCH_CAP, FETCH_CAP, FETCH_CAP])
+    expect(calls[0]!.command.endsWith(' sh a b c')).toBe(true)
+    expect(calls[1]!.command.endsWith(' sh a')).toBe(true)
+    expect(calls[2]!.command.endsWith(' sh b')).toBe(true)
+    expect(calls[3]!.command.endsWith(' sh c')).toBe(true)
+    // Anything else is an error, not a size problem to work around.
+    const { b: broken, calls: brokenCalls } = backendWith(() => new Error('Connection refused'))
+    await expect(broken.chatsFetch({ hostId: 'j', instance: 'dev' }, ['a', 'b'])).rejects.toThrow()
+    expect(brokenCalls).toHaveLength(1)
   })
 
   it('reads git state in one round trip, and falls back to the login shell for good', async () => {

@@ -390,6 +390,12 @@ export function hint(env: Env, instance: string, program: string, code: number |
 
 /* ---------- chats kept in the environment (`chats_remote.rs`) ---------- */
 
+/**
+ * A larger answer than this is refused rather than half read (the desktop's `chats_remote::FETCH_CAP`).
+ * Chats are fetched many at a time: several large ones together easily pass the native 64 MiB default.
+ */
+export const FETCH_CAP = 512 * 1024 * 1024
+
 /** A file name as an attachment keeps it: one path segment, no hidden-file or option tricks. */
 export function validAttachmentName(name: string): void {
   // eslint-disable-next-line no-control-regex
@@ -677,10 +683,14 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
   }
 
   /** Run a remote argv over the env's shared connection; a transport failure is explained. */
-  async function runRemote(env: Env, argv: string[], opts: { stdin?: string; timeoutMs?: number } = {}): Promise<RunResult> {
+  async function runRemote(env: Env, argv: string[], opts: { stdin?: string; timeoutMs?: number; maxBytes?: number } = {}): Promise<RunResult> {
     let r: RunResult
     try {
-      r = await ssh.run(env.endpoint, line(argv), { timeoutMs: opts.timeoutMs ?? LOCAL_TIMEOUT, ...(opts.stdin !== undefined ? { stdin: opts.stdin } : {}) })
+      r = await ssh.run(env.endpoint, line(argv), {
+        timeoutMs: opts.timeoutMs ?? LOCAL_TIMEOUT,
+        ...(opts.stdin !== undefined ? { stdin: opts.stdin } : {}),
+        ...(opts.maxBytes !== undefined ? { maxBytes: opts.maxBytes } : {}),
+      })
     } catch (e) {
       if (isConnectionLoss(e)) down(env.id)
       throw transportError(env, e, now())
@@ -702,7 +712,7 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
    * Run `argv` as the agent user in the place's folder. A connection or environment problem is
    * an error; anything else is the command's own result (the desktop's `EnvAt::exec_raw`).
    */
-  async function execRaw(p: Place, login: boolean, vars: [string, string][], argv: string[], opts: { stdin?: string; timeoutMs?: number } = {}): Promise<RunResult> {
+  async function execRaw(p: Place, login: boolean, vars: [string, string][], argv: string[], opts: { stdin?: string; timeoutMs?: number; maxBytes?: number } = {}): Promise<RunResult> {
     const inner = login ? asAgent(p.dir, vars, argv) : asAgentPlain(p.dir, vars, argv)
     const r = await runRemote(p.env, inInstance(p.env, p.instance, 'batch', inner), opts)
     if (r.code === 0) return r
@@ -715,7 +725,7 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
     return r
   }
 
-  async function exec(p: Place, login: boolean, vars: [string, string][], argv: string[], opts: { stdin?: string; timeoutMs?: number } = {}): Promise<RunResult> {
+  async function exec(p: Place, login: boolean, vars: [string, string][], argv: string[], opts: { stdin?: string; timeoutMs?: number; maxBytes?: number } = {}): Promise<RunResult> {
     const r = await execRaw(p, login, vars, argv, opts)
     const missing = gitMissing(p.instance, r.code, r.stderr)
     if (missing) throw new Error(missing)
@@ -723,7 +733,7 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
   }
 
   /** `exec` without the login shell, falling back to it (for good) when a tool is missing on the plain PATH. */
-  async function runPlain(p: Place, vars: [string, string][], argv: string[], opts: { stdin?: string; timeoutMs?: number } = {}): Promise<RunResult> {
+  async function runPlain(p: Place, vars: [string, string][], argv: string[], opts: { stdin?: string; timeoutMs?: number; maxBytes?: number } = {}): Promise<RunResult> {
     if (loginOnly.has(placeKey(p))) return exec(p, true, vars, argv, opts)
     const r = await execRaw(p, false, vars, argv, opts)
     if (!profileNeeded(r.code, r.stderr)) return r
@@ -903,11 +913,32 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
   }
 
   /** What a chat script printed; a failure is an error (the desktop's `chats_remote::sh`). */
-  async function chatScript(at: EnvRemote, script: string, args: string[], stdin?: string): Promise<string> {
+  async function chatScript(at: EnvRemote, script: string, args: string[], stdin?: string, opts: { timeoutMs?: number; maxBytes?: number } = {}): Promise<string> {
     const p = homeOf(at)
-    const r = await runPlain(p, [], ['sh', '-c', script, 'sh', ...args], { ...(stdin !== undefined ? { stdin } : {}) })
+    const r = await runPlain(p, [], ['sh', '-c', script, 'sh', ...args], { ...(stdin !== undefined ? { stdin } : {}), ...opts })
     if (r.code !== 0) throw new Error(`Could not reach the chats saved in ${at.instance}: ${failure(r, 'The command')}`)
     return r.stdout
+  }
+
+  /** The native module's "the answer is too large" refusal, word for word (SshErrors.swift / SshErrors.kt). */
+  const tooLarge = (e: unknown) => /printed more than .* so it was stopped/i.test(messageOf(e))
+
+  /**
+   * Read these chats in one answer. A chunk of large chats can pass the answer limit: then each is
+   * read alone, so one huge chat never keeps every chat after it from syncing.
+   */
+  async function fetchChats(at: EnvRemote, ids: string[]): Promise<string[]> {
+    const read = async (group: string[]) => parseFetch(await chatScript(at, FETCH, group, undefined, { maxBytes: FETCH_CAP }))
+    try {
+      return await read(ids)
+    } catch (e) {
+      if (!tooLarge(e)) throw e
+      const out: string[] = []
+      for (const id of ids) {
+        try { out.push(...await read([id])) } catch (e2) { if (!tooLarge(e2)) throw e2 }
+      }
+      return out
+    }
   }
 
   const statusCmd = (untracked: boolean): BatchCmd => ({
@@ -998,7 +1029,7 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
     async chatsFetch(at, ids) {
       idsChecked(ids)
       if (!ids.length) return []
-      return parseFetch(await chatScript(at, FETCH, [...ids]))
+      return fetchChats(at, [...ids])
     },
 
     async chatsPut(at, id, base, rev, data) {
