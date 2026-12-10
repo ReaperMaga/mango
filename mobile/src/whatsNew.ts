@@ -64,7 +64,9 @@ export const RELEASES: readonly PhoneRelease[] = [
  * Written ahead of the next release: when `expo.version` goes up, move these into `RELEASES` under
  * the new version (and empty this). Never shown to anyone from here.
  */
-export const UNRELEASED: readonly WhatsNewItem[] = []
+export const UNRELEASED: readonly WhatsNewItem[] = [
+  { kind: 'fix', text: 'A large chat with many sub-agents stays in step with your computer instead of stopping partway through syncing.' },
+]
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/
 

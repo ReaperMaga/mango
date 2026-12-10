@@ -31,7 +31,8 @@ const DEBOUNCE_MS = 3000
 const MAX_WAIT_MS = 15000
 /** After a failed send (offline, environment stopped), wait this long before trying again. */
 const RETRY_MS = 30000
-const FETCH_CHUNK = 40
+/** Chats per fetch. A phone has less memory than a desktop, and one huge answer must not block the rest. */
+const FETCH_CHUNK = 10
 /** What must outlive a restart: revisions seen, and sends and deletes not done yet. */
 const STORAGE_KEY = 'mango.envChats'
 const SHARED = 'env://@'
