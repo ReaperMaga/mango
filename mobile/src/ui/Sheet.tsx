@@ -6,7 +6,7 @@ import { easeOut, makeStyles, motion, space, useReducedMotion, useTheme } from '
 import { Text } from './Text'
 import { IconButton } from './IconButton'
 import { ListGround } from './List'
-import { useAndroidKeyboard } from './useAndroidKeyboard'
+import { useSheetKeyboard } from './useSheetKeyboard'
 
 export interface SheetProps {
   visible: boolean
@@ -45,7 +45,7 @@ function PageSheet({ visible, onClose, title, action, scroll = true, children }:
         <View style={s.page}>
           <Head title={title} action={action} onClose={onClose} />
           {scroll
-            ? <ScrollView contentContainerStyle={[s.body, { paddingBottom: insets.bottom + space[4] }]} keyboardShouldPersistTaps="handled">{children}</ScrollView>
+            ? <ScrollView contentContainerStyle={[s.body, { paddingBottom: insets.bottom + space[4] }]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>{children}</ScrollView>
             : <View style={[s.fill, { paddingBottom: insets.bottom }]}>{children}</View>}
         </View>
       </Modal>
@@ -59,7 +59,7 @@ function BottomSheet({ visible, onClose, title, action, size = 'auto', scroll = 
   const insets = useSafeAreaInsets()
   const { height } = useWindowDimensions()
   const reduced = useReducedMotion()
-  const keyboard = useAndroidKeyboard()
+  const keyboard = useSheetKeyboard()
   const [shown, setShown] = useState(visible)
   const y = useRef(new Animated.Value(height)).current
   const fade = useRef(new Animated.Value(0)).current
@@ -95,7 +95,7 @@ function BottomSheet({ visible, onClose, title, action, size = 'auto', scroll = 
   })).current
 
   if (!shown) return null
-  // Android only: the keyboard covers the sheet unless it rises above it.
+  // A Modal does not move for the keyboard: the sheet rises above it and gives up that much height.
   const maxHeight = (size === 'large' ? height - insets.top - space[2] : height * 0.9) - keyboard
 
   return (
@@ -117,7 +117,8 @@ function BottomSheet({ visible, onClose, title, action, size = 'auto', scroll = 
               ? (
                   <ScrollView
                     style={s.scroll}
-                    contentContainerStyle={[s.body, { paddingBottom: insets.bottom + space[4] }]}
+                    // Over the keyboard the home indicator is out of the way.
+                    contentContainerStyle={[s.body, { paddingBottom: (keyboard > 0 ? 0 : insets.bottom) + space[4] }]}
                     keyboardShouldPersistTaps="handled"
                     bounces={false}
                   >
