@@ -395,6 +395,12 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
       grew = false
       for (const t of all) if (t.parentId && doomed.has(t.parentId) && !doomed.has(t.id)) { doomed.add(t.id); grew = true }
     }
+    // Where each was, before it is gone: the environment has to hear about the deletion even
+    // when this phone never saved the chat itself (it came from the environment a moment ago).
+    const gone = [...doomed].flatMap((x) => {
+      const t = get().byId(x)
+      return t ? [{ id: x, projectPath: t.projectPath }] : []
+    })
     for (const x of doomed) held.delete(x)
     const without = <T>(rec: Record<string, T>) => Object.fromEntries(Object.entries(rec).filter(([k]) => !doomed.has(k)))
     set(s => ({
@@ -404,7 +410,8 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
       elsewhere: without(s.elsewhere),
       viewing: s.viewing && doomed.has(s.viewing) ? null : s.viewing,
     }))
-    get().persist()
+    // At once, not at the next sweep: a poll must not adopt the copy the environment still holds.
+    history?.remove(gone)
   },
 
   setStatus(id, status) {

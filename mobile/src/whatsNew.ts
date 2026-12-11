@@ -67,6 +67,7 @@ export const RELEASES: readonly PhoneRelease[] = [
 export const UNRELEASED: readonly WhatsNewItem[] = [
   { kind: 'fix', text: 'A large chat with many sub-agents stays in step with your computer instead of stopping partway through syncing.' },
   { kind: 'fix', text: 'Sheets with a text field, such as Another folder, rise above the keyboard so you can see what you type.' },
+  { kind: 'fix', text: 'A chat deleted on the phone is deleted in its environment too, even right after it arrived, so it doesn’t come back.' },
 ]
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/
