@@ -99,6 +99,23 @@ describe('the chat store', () => {
     expect(removed.every(r => r.projectPath === PROJECT)).toBe(true)
   })
 
+  it('tells the environment about a deleted chat it never saved here', async () => {
+    const files = memoryChatFiles()
+    await store().load(files)
+    const source = vi.mocked(chatSync.attachRemoteChats).mock.calls[0]![0] as ReturnType<ReturnType<typeof store>['remoteSource']>
+    // A chat pulled from the environment a moment ago: its own save has not run yet.
+    source.adopt([oldChat({ id: 't-fresh' })])
+    expect(store().byId('t-fresh')).not.toBeNull()
+    vi.mocked(chatSync.noteSaved).mockClear()
+
+    store().remove('t-fresh')
+    const removed = vi.mocked(chatSync.noteSaved).mock.calls.flatMap(([, gone]) => gone)
+    expect(removed).toEqual([{ id: 't-fresh', projectPath: PROJECT }])
+    // Once, not again from the save the adoption left pending.
+    await store().flush()
+    expect(vi.mocked(chatSync.noteSaved).mock.calls.flatMap(([, gone]) => gone)).toHaveLength(1)
+  })
+
   it('tolerates chats written by older builds', async () => {
     const files = memoryChatFiles({ 't-old1': JSON.stringify(oldChat()), broken: '{nope', 'x': JSON.stringify({ id: '../escape', messages: [] }) })
     await store().load(files)

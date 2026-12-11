@@ -5,7 +5,9 @@ import { isSafeId } from '@/state/threadModel'
  * The phone's working copy of its chats: one JSON file per chat (see `chatFiles.native.ts`),
  * a port of the desktop's `app/utils/chatHistory.ts`. Saves are debounced and incremental: only
  * chats marked changed are serialised, and only the ones whose JSON differs from the last save
- * are written. A sweep (no id given) compares every chat, and is the only thing that deletes.
+ * are written. A sweep (no id given) compares every chat. A deleted chat is reported by `remove`
+ * at once, even one this phone never saved, so a chat adopted from an environment and deleted
+ * again still leaves a tombstone there (and a save in flight cannot bring it back).
  * Every save is reported (`onSaved`), so remote projects' chats go on to their environment.
  */
 
@@ -45,6 +47,8 @@ export class ChatHistory {
   /** Each saved chat's project: where a deleted one was. */
   private savedProject = new Map<string, string>()
   private dirty = new Set<string>()
+  /** Chats deleted by the store (`remove`): reported even when they were never saved here. */
+  private gone = new Map<string, string>()
   private sweep = false
   private source: HistorySource | null = null
   private timer: ReturnType<typeof setTimeout> | null = null
@@ -87,6 +91,24 @@ export class ChatHistory {
     this.timer = setTimeout(() => { void this.flush() }, wait)
   }
 
+  /**
+   * These chats are deleted: report them now, and delete their files. Named here rather than
+   * found by a sweep because a chat taken from an environment (or changed since its last save)
+   * is not one this history has saved yet, and the environment must still get the tombstone.
+   * `projectPath` is where the chat was, so a remote project's chat is deleted there.
+   */
+  remove(entries: { id: string; projectPath: string }[]) {
+    const named = entries.filter(e => isSafeId(e.id))
+    if (!named.length) return
+    for (const { id, projectPath } of named) {
+      this.gone.set(id, projectPath)
+      this.dirty.delete(id)
+    }
+    // A save still waiting must not write them back; reporting now also keeps a poll from
+    // adopting the copy an environment still holds between the delete and its round trip.
+    this.flush()
+  }
+
   /** Save what is pending now. Resolves true when everything up to now is written. */
   flush(): Promise<boolean> {
     if (this.timer) { clearTimeout(this.timer); this.timer = null }
@@ -120,8 +142,12 @@ export class ChatHistory {
 
   private collect(s: HistorySource): { upsert: { id: string; json: string }[]; remove: string[] } | null {
     const upsert: { id: string; json: string }[] = []
-    const remove: string[] = []
+    const removed: { id: string; projectPath: string }[] = []
     const changed: Thread[] = []
+    const drop = (id: string, projectPath?: string) => {
+      if (!removed.some(r => r.id === id)) removed.push({ id, projectPath: projectPath ?? this.savedProject.get(id) ?? '' })
+      this.dirty.delete(id)
+    }
     const consider = (t: Thread) => {
       if (!isSafeId(t.id)) return
       const json = JSON.stringify(t)
@@ -134,21 +160,23 @@ export class ChatHistory {
     if (this.sweep) {
       const present = new Set<string>()
       for (const t of s.threads()) { present.add(t.id); consider(t) }
-      for (const id of this.saved.keys()) if (!present.has(id)) remove.push(id)
+      for (const id of this.saved.keys()) if (!present.has(id)) drop(id)
     } else {
       for (const id of this.dirty) {
         const t = s.byId(id)
         if (t) consider(t)
-        else if (this.saved.has(id)) remove.push(id)
+        else if (this.saved.has(id)) drop(id)
       }
     }
-    const removed = remove.map(id => ({ id, projectPath: this.savedProject.get(id) ?? '' }))
-    for (const id of remove) { this.saved.delete(id); this.savedProject.delete(id) }
+    // Deletions named by the store, saved here before or not.
+    for (const [id, projectPath] of this.gone) drop(id, projectPath)
+    this.gone.clear()
+    for (const { id } of removed) { this.saved.delete(id); this.savedProject.delete(id) }
     if (changed.length || removed.length) {
       try { this.onSaved(changed, removed) } catch (e) { console.warn('Mango could not pass saved chats on:', e) }
     }
     this.sweep = false
     this.dirty.clear()
-    return upsert.length || remove.length ? { upsert, remove } : null
+    return upsert.length || removed.length ? { upsert, remove: removed.map(r => r.id) } : null
   }
 }

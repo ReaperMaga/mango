@@ -146,6 +146,30 @@ describe('mirroring', () => {
     expect(phone.threads.has('a')).toBe(false)
   })
 
+  it('deletes a chat from the phone, and the desktop drops it', async () => {
+    const { files, backend } = environment()
+    const phone = device('phone-1', backend)
+    const desk = device('6f1c-22', backend)
+    await phone.sync.attachRemoteChats(phone.source)
+    await desk.sync.attachRemoteChats(desk.source)
+
+    const a = chat('a', desk.path('/home/agent/shop'))
+    desk.threads.set('a', a)
+    desk.sync.noteSaved([a], [])
+    await vi.advanceTimersByTimeAsync(3000)
+    await phone.sync.syncEnv(phone.at)
+    expect(phone.threads.has('a')).toBe(true)
+
+    // The phone deletes it: a tombstone the desktop takes on its next look.
+    const atPhone = phone.threads.get('a')!
+    phone.threads.delete('a')
+    phone.sync.noteSaved([], [{ id: 'a', projectPath: atPhone.projectPath }])
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(files.get('a')).toEqual({ rev: null })
+    await desk.sync.syncEnv(desk.at)
+    expect(desk.threads.has('a')).toBe(false)
+  })
+
   it('keeps sending a running chat after another device saved it, and keeps its messages when the run ends', async () => {
     const { files, backend } = environment()
     const phone = device('phone-1', backend)

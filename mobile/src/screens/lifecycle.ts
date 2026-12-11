@@ -128,9 +128,9 @@ export function useAppLifecycle() {
         away = true
         // iOS takes the microphone away in the background: end a dictation, keeping its words (never sending).
         stopDictation()
-        // iOS may end the app any time from here: write what is pending, here and in the environments.
-        void useThreads.getState().flush()
-        void flushRemoteChats()
+        // iOS may end the app any time from here: write what is pending, here and in the environments
+        // (the history first: a deletion it reports queues the environment's tombstone).
+        void useThreads.getState().flush().then(() => flushRemoteChats()).catch(() => {})
       } else if (next === 'active' && away) {
         away = false
         void (async () => {
