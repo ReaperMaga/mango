@@ -21,6 +21,14 @@ export interface PhoneRelease {
 /** Newest first. Add the entry when `expo.version` goes up: a test fails until the current version has one. */
 export const RELEASES: readonly PhoneRelease[] = [
   {
+    version: '0.6.1',
+    items: [
+      { kind: 'fix', text: 'A large chat with many sub-agents stays in step with your computer instead of stopping partway through syncing.' },
+      { kind: 'fix', text: 'Sheets with a text field, such as Another folder, rise above the keyboard so you can see what you type.' },
+      { kind: 'fix', text: 'A chat deleted on the phone is deleted in its environment too, even right after it arrived, so it doesn’t come back.' },
+    ],
+  },
+  {
     version: '0.6.0',
     items: [
       { kind: 'new', text: 'Continue chats that run OpenCode in an environment, and see in Settings > Agents what it is connected to.' },
@@ -64,11 +72,7 @@ export const RELEASES: readonly PhoneRelease[] = [
  * Written ahead of the next release: when `expo.version` goes up, move these into `RELEASES` under
  * the new version (and empty this). Never shown to anyone from here.
  */
-export const UNRELEASED: readonly WhatsNewItem[] = [
-  { kind: 'fix', text: 'A large chat with many sub-agents stays in step with your computer instead of stopping partway through syncing.' },
-  { kind: 'fix', text: 'Sheets with a text field, such as Another folder, rise above the keyboard so you can see what you type.' },
-  { kind: 'fix', text: 'A chat deleted on the phone is deleted in its environment too, even right after it arrived, so it doesn’t come back.' },
-]
+export const UNRELEASED: readonly WhatsNewItem[] = []
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/
 
