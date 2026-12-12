@@ -1020,40 +1020,48 @@ function askAppServer<T>(spawn: SpawnFn, what: string, work: (request: Request) 
   })
 }
 
+/** `model/list` entries → the picker's list, 'default' first. */
+export function codexModels(all: Json[]): AgentModel[] {
+  const efforts = (m: Json): string[] => (m?.supportedReasoningEfforts ?? []).map((e: Json) => String(e?.reasoningEffort ?? e)).filter(Boolean)
+  const fallback = all.find(m => m.isDefault)
+  const models: AgentModel[] = [{
+    id: 'default',
+    label: 'Default',
+    hint: fallback ? `Codex's choice: ${fallback.displayName ?? fallback.model}` : 'Whatever Codex is configured to use',
+    efforts: fallback ? efforts(fallback) : [],
+    defaultEffort: fallback?.defaultReasoningEffort ?? undefined,
+  }]
+  for (const m of all) {
+    // Hidden models are the ones Codex keeps out of its own picker (a new frontier model, say), not
+    // ones this account cannot use: `includeHidden` asked for them, so offer them.
+    if (typeof m.model !== 'string') continue
+    models.push({
+      id: m.model,
+      label: String(m.displayName ?? m.model),
+      hint: m.description || undefined,
+      efforts: efforts(m),
+      defaultEffort: m.defaultReasoningEffort ?? undefined,
+    })
+  }
+  return models
+}
+
 /**
- * Codex's own model list (`model/list` on a short-lived app-server): the models the
- * signed-in account can use and the reasoning efforts each accepts. No turn is started.
+ * Codex's own model list (`model/list` on a short-lived app-server): every model the
+ * signed-in account can use, including the ones Codex hides from its own picker, and the
+ * reasoning efforts each accepts. No turn is started.
  */
 function listModels(spawn: SpawnFn): Promise<AgentModel[]> {
   return askAppServer(spawn, 'list its models', async (request) => {
     const all: Json[] = []
     let cursor: string | null = null
     for (let page = 0; page < 10; page++) {
-      const res: Json = await request('model/list', cursor ? { cursor } : {})
+      const res: Json = await request('model/list', { includeHidden: true, ...(cursor ? { cursor } : {}) })
       all.push(...(res?.data ?? []))
       cursor = res?.nextCursor ?? null
       if (!cursor) break
     }
-    const efforts = (m: Json): string[] => (m?.supportedReasoningEfforts ?? []).map((e: Json) => String(e?.reasoningEffort ?? e)).filter(Boolean)
-    const fallback = all.find(m => m.isDefault)
-    const models: AgentModel[] = [{
-      id: 'default',
-      label: 'Default',
-      hint: fallback ? `Codex's choice: ${fallback.displayName ?? fallback.model}` : 'Whatever Codex is configured to use',
-      efforts: fallback ? efforts(fallback) : [],
-      defaultEffort: fallback?.defaultReasoningEffort ?? undefined,
-    }]
-    for (const m of all) {
-      if (m.hidden || typeof m.model !== 'string') continue
-      models.push({
-        id: m.model,
-        label: String(m.displayName ?? m.model),
-        hint: m.description || undefined,
-        efforts: efforts(m),
-        defaultEffort: m.defaultReasoningEffort ?? undefined,
-      })
-    }
-    return models
+    return codexModels(all)
   })
 }
 
