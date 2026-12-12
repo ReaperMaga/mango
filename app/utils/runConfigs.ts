@@ -260,7 +260,19 @@ export function parsePorts(input: string): number[] | null {
   return out
 }
 
-export const formatPorts = (ports: number[]) => ports.join(', ')
+/**
+ * The ports a command's fields name: each field a port, or several typed at once (commas or spaces),
+ * once each. Empty fields are none; `null` when one says something else.
+ */
+export function portsFromFields(fields: string[]): number[] | null {
+  const out: number[] = []
+  for (const field of fields) {
+    const parsed = parsePorts(field)
+    if (parsed === null) return null
+    for (const p of parsed) if (!out.includes(p)) out.push(p)
+  }
+  return out
+}
 
 /** An environment variable's name as shells take it. */
 export const validEnvName = (name: string) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name)

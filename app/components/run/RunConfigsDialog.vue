@@ -7,7 +7,7 @@ import { useRunConfigs } from '~/stores/run'
 import { isEnvPath } from '~/utils/envPath'
 import { baseName } from '~/utils/paths'
 import { RUN_KIND_NAMES, runConfigIcon, runGroupIcon } from '~/utils/runKinds'
-import { commandsOf, configTree, copyOf, formatPorts, newConfigId, parsePorts, validEnvName, withCommands, type RunGroupKind } from '~/utils/runConfigs'
+import { commandsOf, configTree, copyOf, newConfigId, parsePorts, portsFromFields, validEnvName, withCommands, type RunGroupKind } from '~/utils/runConfigs'
 
 /**
  * Run configurations of one project, like an IDE's "Edit configurations": the list on the left as a tree
@@ -24,8 +24,8 @@ const path = computed(() => runs.dialog?.projectPath ?? null)
 const remote = computed(() => isEnvPath(path.value))
 const projectName = computed(() => ws.openProjects.find(p => p.path === path.value)?.name ?? (path.value ? baseName(path.value) : ''))
 
-/** One command as the dialog shows it, with the ports field as typed. */
-interface CmdDraft { command: string; dir: string; portsText: string }
+/** One command as the dialog shows it, each port field as typed (at least one). */
+interface CmdDraft { command: string; dir: string; ports: string[] }
 /** A configuration as the dialog shows it: its commands as typed. */
 interface Draft extends Omit<RunConfig, 'command' | 'dir' | 'ports' | 'also'> { cmds: CmdDraft[] }
 
@@ -41,7 +41,7 @@ function toDraft(c: RunConfig): Draft {
     env: c.env.map(e => ({ ...e })),
     autoPorts: c.autoPorts,
     ...(c.detected ? { detected: true } : {}),
-    cmds: commandsOf(c).map(x => ({ command: x.command, dir: x.dir, portsText: formatPorts(x.ports) })),
+    cmds: commandsOf(c).map(x => ({ command: x.command, dir: x.dir, ports: x.ports.length ? x.ports.map(String) : [''] })),
   }
 }
 
@@ -58,11 +58,42 @@ function finished(d: Draft): RunConfig {
     dir: '',
     ports: [],
   }
-  return withCommands(base, cmds.map(c => ({ command: c.command.trim(), dir: cleanDir(c.dir), ports: parsePorts(c.portsText) ?? [] })))
+  return withCommands(base, cmds.map(c => ({ command: c.command.trim(), dir: cleanDir(c.dir), ports: portsFromFields(c.ports) ?? [] })))
 }
 
 function blank(dir = ''): Draft {
   return toDraft({ id: newConfigId(), name: t('run.dialog.unnamed'), kind: 'shell', command: '', dir, env: [], ports: [], autoPorts: true })
+}
+
+/** The ports a command's fields show an Add port button for: none to begin with, one per port once it names any. */
+const wantsMorePorts = (cmd: CmdDraft) => cmd.ports.length > 1 || cmd.ports.some(p => p.trim())
+
+function addPort(i: number) {
+  const cmd = current.value?.cmds[i]
+  if (!cmd) return
+  cmd.ports.push('')
+  nextTick(() => (document.getElementById(`run-ports-${i}-${cmd.ports.length - 1}`) as HTMLInputElement | null)?.focus())
+}
+function removePort(i: number, j: number) {
+  const cmd = current.value?.cmds[i]
+  if (!cmd) return
+  if (cmd.ports.length > 1) cmd.ports.splice(j, 1)
+  else cmd.ports[j] = ''
+}
+/** Several ports typed into one field (`3000, 5173`) become a field each, once each. */
+function splitPorts(i: number, j: number) {
+  const cmd = current.value?.cmds[i]
+  const parsed = cmd ? parsePorts(cmd.ports[j] ?? '') : null
+  if (!cmd || !parsed || parsed.length < 2) return
+  cmd.ports.splice(j, 1, ...parsed.map(String))
+  const seen = new Set<number>()
+  cmd.ports = cmd.ports.filter((field) => {
+    const one = parsePorts(field)
+    if (!one || one.length !== 1) return true
+    if (seen.has(one[0]!)) return false
+    seen.add(one[0]!)
+    return true
+  })
 }
 
 const current = computed(() => drafts.value.find(c => c.id === chosen.value) ?? null)
@@ -232,7 +263,7 @@ function addCommand(from?: CmdDraft) {
     c = drafts.value.find(d => d.id === own.id) ?? own
   }
   const target = c
-  target.cmds.push(from ? { ...from } : { command: '', dir: target.cmds[0]?.dir ?? '', portsText: '' })
+  target.cmds.push(from ? { ...from, ports: [...from.ports] } : { command: '', dir: target.cmds[0]?.dir ?? '', ports: [''] })
   nextTick(() => {
     reveal(target.id)
     ;(document.getElementById(`run-command-${target.cmds.length - 1}`) as HTMLInputElement | null)?.focus()
@@ -278,7 +309,7 @@ function problemsOf(c: Draft) {
     if (!x.command.trim()) q.command = t('run.dialog.needCommand')
     const dir = x.dir.trim()
     if (/^([\\/]|[A-Za-z]:)/.test(dir) || dir.split(/[\\/]/).includes('..')) q.dir = t('run.dialog.badDir')
-    if (parsePorts(x.portsText) === null) q.ports = t('run.dialog.badPorts')
+    if (portsFromFields(x.ports) === null) q.ports = t('run.dialog.badPorts')
     return q
   })
   const bad = c.env.find(e => !validEnvName(e.name.trim()))
@@ -442,8 +473,27 @@ function addVar() {
                   <UiField :label="t('run.dialog.dir')" :for="`run-dir-${i}`" :hint="i === 0 ? t('run.dialog.dirHint') : undefined" :error="touched ? problems.cmds[i]?.dir : null">
                     <input :id="`run-dir-${i}`" v-model="cmd.dir" class="input input--mono" type="text" list="run-dirs" autocomplete="off" autocapitalize="off" spellcheck="false" :placeholder="t('run.dialog.dirPlaceholder')">
                   </UiField>
-                  <UiField :label="t('run.dialog.ports')" :for="`run-ports-${i}`" :error="touched ? problems.cmds[i]?.ports : null">
-                    <input :id="`run-ports-${i}`" v-model="cmd.portsText" class="input input--mono" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="3000">
+                  <UiField :label="t('run.dialog.ports')" :for="`run-ports-${i}-0`" :error="touched ? problems.cmds[i]?.ports : null">
+                    <div class="rcd__ports">
+                      <div v-for="(p, j) in cmd.ports" :key="j" class="rcd__port">
+                        <input
+                          :id="`run-ports-${i}-${j}`"
+                          v-model="cmd.ports[j]"
+                          class="input input--mono"
+                          type="text"
+                          inputmode="numeric"
+                          autocomplete="off"
+                          spellcheck="false"
+                          :placeholder="j === 0 ? '3000' : '5173'"
+                          :aria-label="cmd.ports.length > 1 ? t('run.dialog.portN', { n: j + 1 }) : undefined"
+                          @blur="splitPorts(i, j)"
+                        >
+                        <UiIconButton v-if="cmd.ports.length > 1" size="sm" :label="t('run.dialog.removePort', { n: j + 1 })" @click="removePort(i, j)"><X /></UiIconButton>
+                      </div>
+                      <UiButton v-if="wantsMorePorts(cmd)" size="sm" variant="ghost" class="rcd__port-add" @click="addPort(i)">
+                        <Plus class="rcd__btn-icon" aria-hidden="true" />{{ t('run.dialog.addPort') }}
+                      </UiButton>
+                    </div>
                   </UiField>
                 </div>
               </div>
@@ -633,6 +683,12 @@ function addVar() {
 .rcd__cmd-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: calc(var(--space-2) * -1); }
 .rcd__cmd-num { font-size: var(--text-xs); font-weight: 600; color: var(--fg-subtle); font-variant-numeric: tabular-nums; }
 .rcd__cmd-row { display: grid; grid-template-columns: minmax(0, 1fr) 148px; gap: var(--space-3); align-items: start; }
+
+/* Ports: one field each, so a command can forward several. */
+.rcd__ports { display: flex; flex-direction: column; gap: 6px; }
+.rcd__port { display: flex; align-items: center; gap: 4px; }
+.rcd__port .input { flex: 1; min-width: 0; }
+.rcd__port-add { align-self: flex-start; margin-left: -6px; }
 
 /* Environment variables: a quiet table of name = value rows. */
 .rcd__vars {

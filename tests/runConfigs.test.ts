@@ -8,8 +8,8 @@ import assert from 'node:assert/strict'
 import type { RunManifest } from '../app/types/ipc.ts'
 import type { RunConfig } from '../app/types/run.ts'
 import {
-  commandsOf, configTree, copyOf, detectRunConfigs, formatPorts, groupDir, guessPorts, isCompound, newConfigId, parsePorts, partTitle,
-  pickerSections, portsInOutput, portVars, remember, sameConfig, subprojectLabel, validEnvName, withCommands,
+  commandsOf, configTree, copyOf, detectRunConfigs, groupDir, guessPorts, isCompound, newConfigId, parsePorts, partTitle,
+  pickerSections, portsFromFields, portsInOutput, portVars, remember, sameConfig, subprojectLabel, validEnvName, withCommands,
 } from '../app/utils/runConfigs.ts'
 
 const files = (map: Record<string, string | null>): RunManifest[] => Object.entries(map).map(([path, content]) => ({ path, content }))
@@ -344,7 +344,7 @@ test('portsInOutput: what dev servers print', () => {
   assert.deepEqual(portsInOutput(''), [])
 })
 
-test('parsePorts and formatPorts', () => {
+test('parsePorts', () => {
   assert.deepEqual(parsePorts(''), [])
   assert.deepEqual(parsePorts('   '), [])
   assert.deepEqual(parsePorts('3000'), [3000])
@@ -353,9 +353,17 @@ test('parsePorts and formatPorts', () => {
   for (const bad of ['0', '65536', 'abc', '3000;4000', '-1', '30.5', '3000-4000', '1e3', '123456']) {
     assert.equal(parsePorts(bad), null, bad)
   }
-  assert.equal(formatPorts([3000, 5173]), '3000, 5173')
-  assert.equal(formatPorts([]), '')
-  assert.deepEqual(parsePorts(formatPorts([80, 443])), [80, 443])
+})
+
+test('portsFromFields: the port fields of a command, once each', () => {
+  assert.deepEqual(portsFromFields(['']), [])
+  assert.deepEqual(portsFromFields(['3000']), [3000])
+  assert.deepEqual(portsFromFields(['3000', '5173']), [3000, 5173])
+  assert.deepEqual(portsFromFields(['3000, 5173', '']), [3000, 5173], 'a field may hold several')
+  assert.deepEqual(portsFromFields(['3000', '3000']), [3000], 'once each')
+  assert.deepEqual(portsFromFields(['1', '65535']), [1, 65535])
+  assert.equal(portsFromFields(['3000', 'nope']), null)
+  assert.equal(portsFromFields(['65536']), null)
 })
 
 test('env names, ids and copies', () => {
