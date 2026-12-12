@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import PluginStatusItems from '~/plugin-host/ui/PluginStatusItems.vue'
 import { pluginMenuItems } from '~/plugin-host/menus'
-import { AppWindow, ChevronDown, Copy, Undo2, FolderCog, FolderGit2, FolderOpen, FolderPlus, GitBranch, GitFork, Github, Gitlab, MapPin, Minus, PanelLeftOpen, Search, Server, Square, X } from 'lucide-vue-next'
+import { AppWindow, ArrowDown, ArrowUp, ChevronDown, Copy, Undo2, FolderCog, FolderGit2, FolderOpen, FolderPlus, GitBranch, GitFork, Github, Gitlab, MapPin, Minus, PanelLeftOpen, PencilLine, Search, Server, Square, X } from 'lucide-vue-next'
 import { useWorkspace } from '~/stores/workspace'
 import { useEnvironments } from '~/stores/environments'
 import { useThreads } from '~/stores/threads'
@@ -262,6 +262,7 @@ const branchTitle = computed(() => {
             :class="{ 'is-open': open }"
             aria-haspopup="dialog"
             :aria-expanded="open"
+            :aria-label="branchTitle"
             :title="open ? undefined : branchTitle"
             @click="toggle"
           >
@@ -269,9 +270,15 @@ const branchTitle = computed(() => {
             <!-- Unity VCS branches are paths: when space runs out, keep the end (…/feature/x) in view. -->
             <span class="tb__branch-name" :class="{ 'tb__branch-path': branch?.startsWith('/') }"><bdi>{{ branch ?? t('shell.titlebar.detached') }}</bdi></span>
             <span v-if="ahead || behind || changed" class="tb__sync tabular">
-              <span v-if="ahead">↑{{ ahead }}</span>
-              <span v-if="behind">↓{{ behind }}</span>
-              <span v-if="changed">• {{ changed }}</span>
+              <span v-if="ahead" class="tb__sync-pill" :title="t('shell.titlebar.toPush', ahead)">
+                <ArrowUp aria-hidden="true" />{{ ahead }}
+              </span>
+              <span v-if="behind" class="tb__sync-pill tb__sync-pill--behind" :title="t('shell.titlebar.toPull', behind)">
+                <ArrowDown aria-hidden="true" />{{ behind }}
+              </span>
+              <span v-if="changed" class="tb__sync-pill" :title="t('shell.titlebar.changed', changed)">
+                <PencilLine aria-hidden="true" />{{ changed }}
+              </span>
             </span>
             <ChevronDown class="tb__chev" />
           </button>
@@ -397,7 +404,29 @@ const branchTitle = computed(() => {
 .tb__repo { width: 28px; padding: 0; justify-content: center; flex: none; color: var(--fg-subtle); }
 .tb__repo:hover { color: var(--fg); }
 .tb__repo svg { width: 14px; height: 14px; stroke-width: 1.85; }
-.tb__sync { display: flex; gap: 6px; flex: none; color: var(--fg-muted); white-space: nowrap; }
+.tb__sync { display: flex; align-items: center; gap: 3px; flex: none; white-space: nowrap; }
+/* Each count is a small tag: its mark and number on one pill. Push and changed files stay quiet; a branch
+   that is behind takes the accent's wash, because that is the one with something waiting to be fetched. */
+.tb__sync-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 18px;
+  padding: 0 6px 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-island);
+  box-shadow: inset 0 0 0 1px var(--line-soft);
+  color: var(--fg-subtle);
+  font-size: var(--text-2xs);
+  font-weight: 560;
+  line-height: 1;
+}
+.tb__sync-pill svg { width: 10px; height: 10px; flex: none; stroke-width: 2.1; }
+.tb__sync-pill--behind {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+  color: var(--accent-ink);
+}
 
 /* The search: a small chip of island on the ground (light: with the island's hairline edge). */
 .tb__search {
