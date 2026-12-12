@@ -4,6 +4,7 @@ import { listAgentModels } from '~/agents'
 // Makes the custom provider's entry in AGENTS reactive before any list here reads it.
 import '~/stores/providers'
 import { modelTitle } from '~/utils/modelNames'
+import { withKnownModels } from '~/utils/modelLists'
 import { placeKey } from '~/utils/envPath'
 import { t } from '~/i18n'
 
@@ -68,7 +69,9 @@ const tidy = (m: AgentModel): AgentModel => ({ ...m, label: modelTitle(m.label.r
 
 /** Hints of the built-in models (AGENTS); a list from the CLI carries its own. */
 const HINTS: Record<string, string> = {
-  'fable': 'fable', 'opus': 'opus', 'sonnet': 'sonnet', 'haiku': 'haiku', 'gpt-5.5': 'gpt55', 'gpt-5.4': 'gpt54', 'gpt-5.4-mini': 'gpt54mini',
+  'fable': 'fable', 'opus': 'opus', 'sonnet': 'sonnet', 'haiku': 'haiku',
+  'gpt-6.3-astra': 'gpt63astra', 'gpt-6.2-sol': 'gpt62sol', 'gpt-6.2-astra': 'gpt62astra',
+  'gpt-5.5': 'gpt55', 'gpt-5.4': 'gpt54', 'gpt-5.4-mini': 'gpt54mini',
   'deepseek-flash[1m]': 'deepseekFlash', 'deepseek-v4-pro[1m]': 'deepseekPro',
   'glm-5.4[1m]': 'mostCapable', 'glm-5.3[1m]': 'previous', 'glm-5.3-flash[1m]': 'fastest',
   'k3.1-pro': 'mostCapable', 'k3': 'previous', 'kimi-for-coding': 'kimiCoding',
@@ -99,8 +102,13 @@ export const useModels = defineStore('models', {
     /** Models to offer for `agent` in the project at `where`, 'default' first. */
     list: s => (agent: AgentId, where: string | null): AgentModel[] => {
       const live = s.lists[placeKey(where)]?.[agent]
-      const builtIn = !live?.length
-      return (builtIn ? AGENTS[agent].models : live).map(m => shown(agent, m, builtIn))
+      if (!live?.length) return AGENTS[agent].models.map(m => shown(agent, m, true))
+      // A model Mango knows may be missing from an older CLI's catalog (or one it cached before
+      // that model existed): offer it beside the CLI's own list (utils/modelLists.ts).
+      return withKnownModels(
+        live.map(m => shown(agent, m, false)),
+        AGENTS[agent].models.map(m => shown(agent, m, true)),
+      )
     },
     find(): (agent: AgentId, id: string, where: string | null) => AgentModel | null {
       return (agent, id, where) => {
