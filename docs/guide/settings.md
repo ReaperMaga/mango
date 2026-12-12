@@ -55,11 +55,12 @@ Mango can tell you about a chat while you are in another window, so you can leav
 Mango runs the agent CLIs installed on your computer, and you sign in with each tool's own sign-in, so your credentials stay with it. Each agent has a row with its state, its plan and how much of its weekly limit is used; the row opens the agent's page, with its version and path, its account and plan, and its usage limits and when they reset.
 
 - **Not installed**: Mango could not find the command. **Install…** opens [Get started](./getting-started#get-started), which runs the vendor's installer for you. If you installed it yourself, press **Check again**.
+- **Update**: next to the CLI's version, runs the vendor's installer again in a terminal on the page, which fetches the latest release. Running chats keep going; the next turn starts the new CLI, and the model picker asks it for its models again.
 - **Not signed in**: **Sign in** runs the CLI's own login (`claude auth login` or `codex login`) in a terminal right inside the row. Finish in your browser; **Open sign-in page** and **Copy link** help when the CLI prints a link. If the page gives you a code, paste it into the terminal and press <kbd>Enter</kbd> (the code may stay hidden as you paste). Mango checks the sign-in again when the command ends.
 - **Signed in**: shows the account when the CLI reports one. **Switch account** runs the login again; **Sign out** asks first, then runs the CLI's own sign-out. Chats that use that agent stop working until you sign in again.
 - **OpenCode** works as soon as it is installed, with its free models, so it is never "not signed in", and it is billed per provider. Its page lists the connected providers. **Sign in to OpenCode Go** runs the CLI's own login for the OpenCode Go subscription (**Subscribe to OpenCode Go** opens the page to get one; its models are listed as `opencode-go/…` and come first in the model picker), and **Connect another provider** runs `opencode auth login`, which asks which; choose **OpenCode account** to sign in with the account that reports the Go allowance and Console budgets in Usage limits (a Go API key alone reports none). There is no sign-out button: `opencode auth logout` asks per provider, so run it in a terminal. In a remote environment OpenCode is its own component, signed in from the environment's page.
 
-The refresh button on a row checks the agent again, for example after you installed or signed in from your own terminal.
+The refresh button next to the CLI checks the agent again, for example after you installed or updated it from your own terminal.
 
 The agent new chats start with is set in **Chats**.
 

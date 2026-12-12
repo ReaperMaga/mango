@@ -127,6 +127,13 @@ export const useModels = defineStore('models', {
       } catch { /* not persisted */ }
     },
 
+    /** A CLI was updated: its catalog may have changed, so the picker asks again (in every place). */
+    forget(agent: AgentId) {
+      for (const lists of Object.values(this.lists)) delete lists[agent]
+      for (const times of Object.values(this.fetchedAt)) delete times[agent]
+      this.persist()
+    },
+
     /**
      * Ask the CLI for its models, where the project at `cwd` runs it (the open project; a remote
      * one asks inside its environment). Quietly keeps the last list when the CLI is missing,
