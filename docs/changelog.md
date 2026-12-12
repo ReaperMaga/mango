@@ -2,6 +2,16 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.31.0
+
+### New
+
+- Give a command several ports to forward.
+
+### Fixes
+
+- Show every model Codex offers, including the ones it hides from its own picker.
+
 ## 0.30.0
 
 ### New
