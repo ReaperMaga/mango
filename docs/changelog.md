@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.33.0
+
+### New
+
+- Show a branch's commits to push and pull, and its changed files, as icon pills in the titlebar.
+
 ## 0.32.0
 
 ### New
