@@ -2,6 +2,18 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.34.0
+
+### New
+
+- Simplify the chat with one run menu, named steps and a quieter layout.
+- Update installed language servers.
+
+### Fixes
+
+- Offer models the CLI's list lacks.
+- Run configurations in the chat's worktree.
+
 ## 0.33.1
 
 ### Fixes
