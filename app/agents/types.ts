@@ -132,11 +132,14 @@ export type AgentEvent =
   | ({ type: 'text'; id: string; text: string } & Scoped)
   | ({ type: 'thinking-delta'; id: string; text: string } & Scoped)
   | ({ type: 'thinking-end'; id: string; seconds?: number } & Scoped)
-  /** `label` overrides the row's verb ("Delegated", "Listed"); needed for tool 'other'. */
-  | ({ type: 'tool-start'; id: string; tool: ToolKind; target: string; label?: string } & Scoped)
+  /**
+   * `label` overrides the row's verb ("Delegated", "Listed"); needed for tool 'other'. `description` is what
+   * the call says it does (a command's own description), when the CLI gives one.
+   */
+  | ({ type: 'tool-start'; id: string; tool: ToolKind; target: string; label?: string; description?: string } & Scoped)
   /** Any subset of fields; e.g. the target once the tool input finished streaming, or live output. */
   /** `images` are added to the row's images (never replace them). */
-  | ({ type: 'tool-update'; id: string; target?: string; summary?: string; output?: string; diff?: DiffLine[]; images?: ToolImage[] } & Scoped)
+  | ({ type: 'tool-update'; id: string; target?: string; description?: string; summary?: string; output?: string; diff?: DiffLine[]; images?: ToolImage[] } & Scoped)
   | ({ type: 'tool-end'; id: string; status: 'ok' | 'error'; summary?: string; output?: string; diff?: DiffLine[]; images?: ToolImage[] } & Scoped)
   /**
    * A sub-agent started: the tool call `id` (already a tool row) handed `prompt` to another agent.

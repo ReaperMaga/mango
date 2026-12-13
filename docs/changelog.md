@@ -2,6 +2,24 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.33.1
+
+### Fixes
+
+- Keep reasoning effort level names from overlapping in the run menu.
+
+## 0.33.0
+
+### New
+
+- Show a branch's commits to push and pull, and its changed files, as icon pills in the titlebar.
+
+## 0.32.0
+
+### New
+
+- Update an installed CLI from its settings page.
+
 ## 0.31.0
 
 ### New

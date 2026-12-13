@@ -11,8 +11,10 @@ import { HANDOFF_LEAD } from '~/utils/handoff'
  * thinking, tool calls, a sub-agent with a chat of its own, an approval request
  * (in "ask" mode) and a reply, so the UI's states can be exercised without a CLI.
  * A prompt that mentions tests, a build or the background also starts a background
- * command, which the agent answers once it finishes; one that asks for a pull request or an
- * issue opens one with `gh`, which links it to the chat.
+ * command and a background sub-agent, which the agent answers once they finish; one that asks for a
+ * pull request or an issue (or a "yes" to the question the last reply ends in) opens one with `gh`,
+ * which links it to the chat. Commands carry a description and a `cd` into the chat's folder, as
+ * Claude Code's do, and a reply that opened nothing ends in a yes/no question.
  */
 type Store = ReturnType<typeof useThreads>
 type ToolPart = Extract<Part, { type: 'tool' }>
@@ -23,6 +25,9 @@ export async function runMockAgent(store: Store, threadId: string, prompt: strin
   stopFlags.delete(threadId)
   const stopped = () => stopFlags.has(threadId)
   const thread = () => store.byId(threadId)
+  /** Where the commands run, as an agent writes it in front of them. */
+  const cd = `cd ${store.workdirFor(threadId) ?? thread()?.projectPath ?? '.'} && `
+  const yes = /^\s*(yes|ja|да)\b/i.test(prompt)
 
   await sleep(450)
   if (stopped() || !thread()) return
@@ -124,25 +129,37 @@ export async function runMockAgent(store: Store, threadId: string, prompt: strin
   let background: Promise<'done' | 'stopped'> | null = null
   if (/test|build|background/i.test(prompt)) {
     const taskId = `mock-task-${Date.now().toString(36)}`
+    const reviewId = `mock-review-${Date.now().toString(36)}`
     const row = store._pushPart(threadId, msg, {
-      type: 'tool', id: `mock-bg-${taskId}`, tool: 'bash', target: 'pnpm build', status: 'ok', summary: 'in background',
+      type: 'tool', id: `mock-bg-${taskId}`, tool: 'bash', target: `${cd}pnpm build`, description: 'Build the app in the background', status: 'ok', summary: 'in background',
       output: `Command running in background with ID: ${taskId}.`,
     }) as ToolPart
     store._taskStart(threadId, { id: taskId, kind: 'command', title: 'Build the app', toolId: row.id })
+    // A sub-agent nobody waits for: it reviews the change beside the build (its chat is the delegate's).
+    store._taskStart(threadId, { id: reviewId, kind: 'agent', title: 'Review the change', toolId: delegate.id })
     const lines: string[] = []
-    let halted = false
-    simulatedTasks.set(threadId, { stop: (id) => { if (id === taskId) halted = true }, output: async () => lines.join('\n') })
+    const halted = new Set<string>()
+    simulatedTasks.set(threadId, { stop: (id) => { halted.add(id) }, output: async id => (id === taskId ? lines.join('\n') : null) })
+    const review = (async () => {
+      for (const step of ['Reading app/stores/threads.ts', 'Checking closeTab', 'Writing the review']) {
+        if (halted.has(reviewId) || stopped()) break
+        store._taskUpdate(threadId, reviewId, { activity: step })
+        await sleep(6000)
+      }
+      store._taskEnd(threadId, reviewId, halted.has(reviewId) || stopped() ? 'stopped' : 'done')
+    })()
     background = (async () => {
       const steps = ['> mango@0.1.5 build', '> nuxt build', 'ℹ Building client…', '✓ 1834 modules transformed.', 'ℹ Building server…', '✓ Server built in 2.1s', '✓ Preview it with node .output/server/index.mjs']
       for (const [i, l] of steps.entries()) {
-        if (halted || stopped()) break
+        if (halted.has(taskId) || stopped()) break
         lines.push(l)
         store._taskUpdate(threadId, taskId, { activity: l.replace(/^[>ℹ✓]\s*/, '') })
-        await sleep(i === 0 ? 400 : 1300)
+        await sleep(i === 0 ? 400 : 3200)
       }
-      const how = halted || stopped() ? 'stopped' : 'done'
+      const how = halted.has(taskId) || stopped() ? 'stopped' : 'done'
       store._taskEnd(threadId, taskId, how)
       row.summary = how === 'done' ? 'finished' : 'stopped'
+      await review
       return how
     })()
   }
@@ -161,7 +178,7 @@ export async function runMockAgent(store: Store, threadId: string, prompt: strin
     if (stopped()) return
     store._setStatus(threadId, 'running')
     if (allowed) {
-      const run = store._pushPart(threadId, msg, { type: 'tool', tool: 'bash', target: 'pnpm vitest run app/stores', status: 'running' }) as Extract<Part, { type: 'tool' }>
+      const run = store._pushPart(threadId, msg, { type: 'tool', tool: 'bash', target: `${cd}pnpm vitest run app/stores`, description: 'Run the store tests', status: 'running' }) as Extract<Part, { type: 'tool' }>
       await sleep(1100)
       run.status = 'ok'
       run.summary = '12 passed'
@@ -185,16 +202,26 @@ export async function runMockAgent(store: Store, threadId: string, prompt: strin
     { kind: 'ctx', text: '      this.persist()' },
   ]
 
-  // Asked for a pull request (or an issue): open one the way an agent does, with `gh`. The chat links it.
-  const wants = /\b(pr|pull request)\b/i.test(prompt) ? 'pr' : /\bissue\b/i.test(prompt) ? 'issue' : null
+  // A check that takes a moment: the status line over the composer names it while it runs.
+  if (stopped()) return
+  const check = store._pushPart(threadId, msg, { type: 'tool', tool: 'bash', target: `${cd}pnpm vue-tsc --noEmit -p .nuxt/tsconfig.app.json`, description: 'Type-check the change', status: 'running' }) as ToolPart
+  await sleep(4500)
+  check.status = 'ok'
+  check.output = 'No errors.'
+
+  // Asked for a pull request (or an issue, or said yes to opening one): open it the way an agent does, with `gh`. The chat links it.
+  const wants = yes || /\b(pr|pull request)\b/i.test(prompt) ? 'pr' : /\bissue\b/i.test(prompt) ? 'issue' : null
   if (wants) {
     if (stopped()) return
     const repo = `you/${baseName(thread()?.projectPath ?? 'project')}`
     const command = wants === 'pr'
       ? 'gh pr create --title "fix(chat): keep the pane when its tab closes" --body-file .git/PR_BODY.md'
       : 'gh issue create --title "Closing the last tab leaves a blank pane" --body-file .git/ISSUE_BODY.md'
-    const gh = store._pushPart(threadId, msg, { type: 'tool', id: `mock-gh-${Date.now().toString(36)}`, tool: 'bash', target: command, status: 'running' }) as ToolPart
-    await sleep(900)
+    const gh = store._pushPart(threadId, msg, {
+      type: 'tool', id: `mock-gh-${Date.now().toString(36)}`, tool: 'bash', target: `${cd}git push -u origin HEAD && ${command}`,
+      description: wants === 'pr' ? 'Push the branch and open a pull request' : 'Open an issue', status: 'running',
+    }) as ToolPart
+    await sleep(1800)
     gh.status = 'ok'
     gh.output = wants === 'pr'
       ? `Creating pull request for fix/pane-fallback into main in ${repo}\n\nhttps://github.com/${repo}/pull/42`
@@ -210,6 +237,8 @@ export async function runMockAgent(store: Store, threadId: string, prompt: strin
     '- panes that showed the closed thread fall back to the next tab, or the previous one at the end of the strip',
     '',
     'This is a **mock reply** from Mango’s preview agent: nothing ran.',
+    // Nothing opened yet: the reply ends in a question the answer row can take.
+    ...(wants ? [] : ['', 'Should I push the branch and open a pull request for it?']),
   ].join('\n')
   for (const chunk of answer.match(/\S+\s*/g) ?? []) {
     if (stopped()) return

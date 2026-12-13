@@ -2,7 +2,7 @@
 import { FilePen, Map as MapIcon, ShieldCheck, Zap } from 'lucide-vue-next'
 import type { PermissionMode } from '~/types/chat'
 
-/** The permission modes the composer offers; their names are `general.modes`. The composer's picker shows the icon too. */
+/** The permission modes the composer offers; their names are `general.modes`. */
 export const PERMISSION_MODES = {
   plan: { icon: MapIcon },
   ask: { icon: ShieldCheck },
@@ -10,31 +10,36 @@ export const PERMISSION_MODES = {
   auto: { icon: Zap },
 } as const satisfies Record<PermissionMode, unknown>
 
-/** The three menus over the composer's pickers. */
-export type RunMenuKind = 'model' | 'effort' | 'mode'
+/** Which button opened the menu: the run settings button (left edge on it) or the context ring (right edge on it). */
+export type RunMenuFrom = 'run' | 'context'
 </script>
 
 <script setup lang="ts">
-import { ArrowDown, ArrowRight, ArrowUp, Check, ChevronRight, Search, Settings2 } from 'lucide-vue-next'
+import { ArrowLeft, Check, ChevronRight, Cpu, Gauge, Minimize2, Search, Settings2 } from 'lucide-vue-next'
 import type { Component } from 'vue'
 import { useWorkspace } from '~/stores/workspace'
 import { useModels } from '~/stores/models'
+import { useProviders } from '~/stores/providers'
 import { useOverlay } from '~/composables/useOverlay'
 import { isEnvPath } from '~/utils/envPath'
-import { AGENTS, cliOf, isProvider, type AgentId, type AgentModel } from '~/types/chat'
-import { useProviders } from '~/stores/providers'
+import { contextPart } from '~/utils/chatTexts'
+import { contextLevel, contextPercent, formatTokens } from '~/agents/context'
+import { AGENTS, EFFORT_LABELS, cliOf, isProvider, type AgentId, type AgentModel, type ContextUsage } from '~/types/chat'
 import AgentIcon from '~/components/ui/AgentIcon.vue'
-import ChatEffort from '~/components/chat/ChatEffort.vue'
+import ChatContextRing from '~/components/chat/ChatContextRing.vue'
 
 /**
- * The composer's run settings as three small menus, one per picker:
- * - the model: the agents and providers, each opening its models in a flyout beside it; a search
- *   turns the list into the matching models of every agent;
- * - the reasoning effort: a slider (ChatEffort);
- * - the permission mode: four rows, each with its description.
- * Lines that explain the highlighted row keep a fixed height, and upward menus are anchored by their
- * bottom edge, so moving over the rows never moves the menu. Teleported to <body> with fixed
- * coordinates, like UiMenu.
+ * How the chat runs, behind one button (and the context ring): a menu whose first step lists the
+ * settings with their current values (Agent, Model, Effort, Permissions, Context). A row goes one step
+ * deeper, to that setting's options (a tick on the current one) or, for Context, to the reading with its
+ * breakdown and Compact; picking an option returns to the first step with the menu still open.
+ *
+ * Typing searches: from the first step every setting's options (a setting's name matches too), inside a
+ * step only its own. The search line shows only once something is typed; Backspace edits it. Escape clears
+ * the search, then goes back, then closes. Arrows move, Right or Enter steps in, Left steps back.
+ *
+ * The menu is teleported to <body> with fixed coordinates and opens over whichever button asked for it:
+ * its left edge on the run button, its right edge on the context ring.
  */
 const props = defineProps<{
   agent: AgentId
@@ -49,6 +54,13 @@ const props = defineProps<{
   busy?: boolean
   /** The chat already has messages: another agent would start without them. */
   started?: boolean
+  /** The context window at its last reading (null: none yet); left out: no chat yet, so no Context. */
+  context?: ContextUsage | null
+  /** The context window is being read from the CLI. */
+  contextPending?: boolean
+  /** The buttons the menu opens from. */
+  runEl: HTMLElement | null
+  contextEl: HTMLElement | null
 }>()
 
 const emit = defineEmits<{
@@ -56,6 +68,10 @@ const emit = defineEmits<{
   pick: [agent: AgentId, model: string]
   'update:effort': [effort: string | null]
   'update:mode': [mode: PermissionMode]
+  /** Compact the conversation (`/compact`). */
+  compact: []
+  /** The menu opened (from which button) or closed. */
+  open: [from: RunMenuFrom | null]
 }>()
 
 const { t } = useI18n()
@@ -64,7 +80,6 @@ const models = useModels()
 const providers = useProviders()
 onMounted(() => void providers.load())
 
-const uid = useId()
 const where = computed(() => ws.activeProjectPath)
 /** The CLIs, and the providers that are set up (only for a project on this computer); the chat's own stays listed. */
 const agentIds = computed(() => providers.offered(where.value, props.agent))
@@ -73,427 +88,408 @@ function missing(id: AgentId) {
   const info = ws.agents.find(a => a.id === cliOf(id))
   return !!info && !info.installed && !isEnvPath(where.value)
 }
-
-/* ---------- what the menus list ---------- */
-
-interface Item {
-  key: string
-  kind: 'row' | 'sep' | 'empty'
-  label?: string
-  aside?: string
-  icon?: Component
-  /** An agent's row (opens its models), or the agent a model belongs to. */
-  agent?: AgentId
-  /** The row opens a flyout. */
-  sub?: boolean
-  tag?: string
-  tagTitle?: string
-  checked?: boolean
-  disabled?: boolean
-  detail?: { title?: string; text?: string }
-  onSelect?: () => void
-}
-
-const kind = ref<RunMenuKind>('model')
-const query = ref('')
-
-/** What picking a model of `id` would mean for this chat, when that needs saying. */
+/** Another agent can't be picked while this chat's agent runs. */
+const locked = (id: AgentId) => id !== props.agent && !!props.busy
+/** What switching to `id` would mean for this chat, when that needs saying. */
 function switchNote(id: AgentId) {
   if (id === props.agent) return undefined
   const other = AGENTS[id].name
   if (props.busy) return t('chat.run.stopToSwitch', { agent: AGENTS[props.agent].name, other })
-  if (props.started) return t('chat.run.newConversation', { other })
+  if (props.started) return t('chat.run.newConversation')
   return undefined
 }
-/** Another agent's models can't be picked while this chat's agent runs. */
-const locked = (id: AgentId) => id !== props.agent && !!props.busy
 
-function modelRow(id: AgentId, m: AgentModel, withAgent: boolean): Item {
-  const note = switchNote(id)
+/* ---------- the settings and their options ---------- */
+
+type StepId = 'agent' | 'model' | 'effort' | 'mode' | 'context'
+
+interface Option {
+  key: string
+  label: string
+  hint?: string
+  icon?: Component
+  /** The option is an agent: its mark. */
+  agent?: AgentId
+  /** A quiet word at the right ("Not installed"), or in a search the setting it belongs to. */
+  aside?: string
+  /** A provider runs through Claude Code: said in a small tag. */
+  tag?: string
+  checked?: boolean
+  disabled?: boolean
+  /** Full auto reads in the warning grade. */
+  warn?: boolean
+  /** A divider goes above this option (Claude Code's pinned versions, OpenCode's other providers). */
+  sepBefore?: boolean
+  /** More text a search matches (a model's id). */
+  also?: string
+  pick: () => void
+}
+
+interface Setting {
+  id: StepId
+  name: string
+  /** The current value, at the right of its row. */
+  value: string
+  options: Option[]
+}
+
+const levelName = (level: string) => (EFFORT_LABELS[level] ? t(`chat.effort.levels.${level}`) : level)
+/** The level the chat runs at: the chosen one, else the CLI's default; "Default" until the CLI says. */
+const effortText = computed(() => {
+  const level = props.effort ?? props.fallbackEffort
+  return level ? levelName(level) : t('chat.effort.default')
+})
+
+function modelOption(id: AgentId, m: AgentModel, sepBefore = false): Option {
   return {
     key: `m:${id}:${m.id}`,
-    kind: 'row',
-    agent: id,
     label: m.label,
-    // In a search the agent is named; in a flyout "Default" says whose choice it is.
-    aside: withAgent ? AGENTS[id].name : m.id === 'default' ? t('chat.run.agentsChoice', { agent: AGENTS[id].name }) : undefined,
+    hint: m.hint ?? (m.id === 'default' ? t('chat.run.agentsChoice', { agent: AGENTS[id].name }) : undefined),
     checked: id === props.agent && props.model === m.id,
     disabled: locked(id),
-    // A flyout states the switch once above its models; a search result says it itself.
-    detail: { title: m.label, text: withAgent && note ? note : m.hint },
-    onSelect: () => { emit('pick', id, m.id); close(true) },
+    sepBefore,
+    also: m.id,
+    pick: () => { if (id !== props.agent || m.id !== props.model) emit('pick', id, m.id) },
   }
 }
 
-const settingsRow = computed<Item>(() => ({
-  key: 'settings',
-  kind: 'row',
-  icon: Settings2,
-  label: t('chat.run.settings'),
-  detail: { text: t('chat.run.settingsHint') },
-  onSelect: () => { close(); ws.openSettings('agents') },
-}))
-
-/** The model menu: an agent per row, or while searching the matching models of them all. */
-const levelOne = computed<Item[]>(() => {
-  const q = query.value.trim().toLowerCase()
-  const out: Item[] = []
-  if (q) {
-    for (const id of agentIds.value) {
-      const groupHit = AGENTS[id].name.toLowerCase().includes(q)
-      for (const m of models.list(id, where.value)) {
-        if (groupHit || m.label.toLowerCase().includes(q) || m.id.toLowerCase().includes(q)) out.push(modelRow(id, m, true))
-      }
-    }
-    if (!out.length) out.push({ key: 'empty', kind: 'empty', label: t('chat.run.noMatch') })
-  } else {
-    for (const id of agentIds.value) {
-      const name = AGENTS[id].name
-      out.push({
-        key: `a:${id}`,
-        kind: 'row',
-        agent: id,
-        sub: true,
-        label: name,
-        tag: isProvider(id) ? AGENTS.claude.name : undefined,
-        tagTitle: isProvider(id) ? t('chat.run.via', { agent: AGENTS.claude.name }) : undefined,
-        aside: id === props.agent ? models.label(id, props.model, where.value) : missing(id) ? t('chat.run.notInstalled') : undefined,
-        // Each of these lines names the agent itself.
-        detail: {
-          title: missing(id) ? t('chat.run.notInstalled') : undefined,
-          text: id === props.agent ? t('chat.run.own', { agent: name }) : switchNote(id) ?? t('chat.run.switchTo', { other: name }),
-        },
-        onSelect: () => void openFly(id, true),
-      })
-    }
-  }
-  out.push({ key: 's:end', kind: 'sep' }, settingsRow.value)
-  return out
-})
-
-const modeItems = computed<Item[]>(() => (Object.keys(PERMISSION_MODES) as PermissionMode[]).map(k => ({
-  key: `p:${k}`,
-  kind: 'row',
-  label: t(`general.modes.${k}.label`),
-  aside: t(`chat.run.modes.${k}`),
-  icon: PERMISSION_MODES[k].icon,
-  checked: props.mode === k,
-  // The mode is read when a run starts (agents/index.ts), so a change takes effect with the next message.
-  onSelect: () => { if (k !== props.mode) emit('update:mode', k); close(true) },
-})))
-
-const items = computed(() => (kind.value === 'model' ? levelOne.value : kind.value === 'mode' ? modeItems.value : []))
-const nav = computed(() => items.value.filter(i => i.kind === 'row'))
-const active = ref<string | null>(null)
-const activeItem = computed(() => nav.value.find(i => i.key === active.value) ?? null)
-const itemId = (key: string) => `${uid}-${key.replace(/[^\w-]/g, '_')}`
-const activeId = computed(() => (activeItem.value ? itemId(activeItem.value.key) : undefined))
-const menuLabel = computed(() => (kind.value === 'model' ? t('chat.run.model') : kind.value === 'effort' ? t('chat.effort.reasoning') : t('chat.run.permissions')))
-
-/* ---------- the model flyout ---------- */
-
-/** The agent whose models are out beside the menu, and whether they have the keyboard. */
-const sub = ref<AgentId | null>(null)
-const inFly = ref(false)
-const flyActive = ref<string | null>(null)
-
-const flyItems = computed<Item[]>(() => {
-  const id = sub.value
-  if (!id) return []
+/** An agent's models in the order the old flyout had them: Claude Code's pinned versions and OpenCode's other providers set apart. */
+function modelOptions(id: AgentId): Option[] {
   let list = models.list(id, where.value)
-  // Claude Code lists its aliases first, then pinned versions: set those apart.
-  let firstPinned = id === 'claude' ? list.findIndex(m => m.id.startsWith('claude-')) : -1
-  // OpenCode: the Go subscription's models come right after the default, the rest of the providers' below.
+  let firstApart = id === 'claude' ? list.findIndex(m => m.id.startsWith('claude-')) : -1
   if (id === 'opencode') {
     const go = list.filter(m => m.id.startsWith('opencode-go/'))
     const rest = list.filter(m => m.id !== 'default' && !m.id.startsWith('opencode-go/'))
     list = [...list.filter(m => m.id === 'default'), ...go, ...rest]
-    firstPinned = go.length && rest.length ? list.length - rest.length : -1
+    firstApart = go.length && rest.length ? list.length - rest.length : -1
   }
-  const out: Item[] = []
-  list.forEach((m, i) => {
-    if (i > 0 && i === firstPinned) out.push({ key: 's:pinned', kind: 'sep' })
-    out.push(modelRow(id, m, false))
+  return list.map((m, i) => modelOption(id, m, i > 0 && i === firstApart))
+}
+
+const settings = computed<Setting[]>(() => {
+  const out: Setting[] = [
+    {
+      id: 'agent',
+      name: t('chat.run.agent'),
+      value: AGENTS[props.agent].name,
+      options: agentIds.value.map(id => ({
+        key: `a:${id}`,
+        label: AGENTS[id].name,
+        agent: id,
+        tag: isProvider(id) ? AGENTS.claude.name : undefined,
+        // One line under the name: that it is missing matters more than what switching means.
+        hint: missing(id) ? t('chat.run.notInstalled') : switchNote(id),
+        checked: id === props.agent,
+        disabled: locked(id),
+        // Another agent starts on its default model; the Model step picks another.
+        pick: () => { if (id !== props.agent) emit('pick', id, models.list(id, where.value)[0]?.id ?? AGENTS[id].models[0]!.id) },
+      })),
+    },
+    {
+      id: 'model',
+      name: t('chat.run.model'),
+      value: models.label(props.agent, props.model, where.value),
+      options: modelOptions(props.agent),
+    },
+  ]
+  if (props.efforts.length) {
+    out.push({
+      id: 'effort',
+      name: t('chat.effort.title'),
+      value: effortText.value,
+      options: [
+        {
+          key: 'e:default',
+          label: t('chat.effort.default'),
+          hint: props.fallbackEffort
+            ? t('chat.run.effortDefault', { agent: AGENTS[props.agent].name, level: levelName(props.fallbackEffort).toLowerCase() })
+            : t('chat.effort.configured', { agent: AGENTS[props.agent].name }),
+          checked: !props.effort,
+          pick: () => { if (props.effort) emit('update:effort', null) },
+        },
+        ...props.efforts.map(level => ({
+          key: `e:${level}`,
+          label: levelName(level),
+          hint: EFFORT_LABELS[level] ? t(`chat.effort.hints.${level}`) : undefined,
+          checked: props.effort === level,
+          pick: () => { if (props.effort !== level) emit('update:effort', level) },
+        })),
+      ],
+    })
+  }
+  out.push({
+    id: 'mode',
+    name: t('chat.run.permissions'),
+    value: t(`general.modes.${props.mode}.label`),
+    options: (Object.keys(PERMISSION_MODES) as PermissionMode[]).map(k => ({
+      key: `p:${k}`,
+      label: t(`general.modes.${k}.label`),
+      hint: t(`chat.run.modes.${k}`),
+      icon: PERMISSION_MODES[k].icon,
+      checked: props.mode === k,
+      warn: k === 'auto',
+      // The mode is read when a run starts (agents/index.ts), so a change takes effect with the next message.
+      pick: () => { if (k !== props.mode) emit('update:mode', k) },
+    })),
   })
+  if (props.context !== undefined) out.push({ id: 'context', name: t('chat.context.name'), value: contextValue.value, options: [] })
   return out
 })
-const flyNav = computed(() => flyItems.value.filter(i => i.kind === 'row'))
-/** The line under the flyout: the highlighted model, else the chosen one, else the first. */
-const flyShown = computed(() => flyNav.value.find(i => i.key === flyActive.value) ?? flyNav.value.find(i => i.checked) ?? flyNav.value[0] ?? null)
-const flyNote = computed(() => (sub.value ? switchNote(sub.value) : undefined))
-const flyActiveId = computed(() => (flyActive.value ? itemId(flyActive.value) : undefined))
 
-/* ---------- open / close ---------- */
+const SETTING_ICONS: Partial<Record<StepId, Component>> = { model: Cpu, effort: Gauge, mode: ShieldCheck }
+
+/* ---------- the context reading ---------- */
+
+const usage = computed<ContextUsage>(() => props.context ?? { used: 0, max: 0, at: 0 })
+const pct = computed(() => contextPercent(props.context))
+const level = computed(() => (props.context ? contextLevel(props.context) : 'ok'))
+const contextValue = computed(() => (!props.context ? '–' : pct.value !== null ? `${pct.value}%` : formatTokens(props.context.used)))
+const contextTotal = computed(() => (usage.value.max
+  ? t('chat.context.ofTokens', { used: formatTokens(usage.value.used), max: formatTokens(usage.value.max) })
+  : t('chat.context.tokens', { used: formatTokens(usage.value.used) })))
+/** What takes the room, when the CLI says: what is in use, then the room kept for compacting. */
+const contextRows = computed(() => (props.context?.parts ?? [])
+  .filter(p => p.kind !== 'free' && p.tokens > 0)
+  .map(p => ({ id: p.id, label: contextPart(p.label), tokens: formatTokens(p.tokens), buffer: p.kind === 'buffer' })))
+const contextNote = computed(() => {
+  const name = AGENTS[props.agent].name
+  if (!props.context) return props.contextPending ? t('chat.context.reading', { agent: name }) : t('chat.context.noReading', { agent: name })
+  if (props.busy && !props.context.parts?.length && props.context.max) return t('chat.context.partial')
+  return props.context.compactAt
+    ? t('chat.context.compactsAt', { agent: name, tokens: formatTokens(props.context.compactAt) })
+    : t('chat.context.compactsFull', { agent: name })
+})
+
+/* ---------- where the menu is ---------- */
 
 const open = ref(false)
 useOverlay(() => open.value)
-const root = ref<HTMLElement | null>(null)
-const pop = ref<HTMLElement | null>(null)
-const list = ref<HTMLElement | null>(null)
-const fly = ref<HTMLElement | null>(null)
-const search = ref<HTMLInputElement | null>(null)
-const effortPanel = ref<InstanceType<typeof ChatEffort> | null>(null)
+const from = ref<RunMenuFrom>('run')
+const step = ref<StepId | null>(null)
+const query = ref('')
+/** Bumped on every step change, so the new step slides in (and a search does not). */
+const stepKey = ref(0)
+const back = ref(false)
 
-/** Effort and permissions have set widths; the model menus fit their content, so nothing in them is cut off. */
-const WIDTHS: Record<RunMenuKind, number> = { model: 280, effort: 320, mode: 320 }
-const FLY_CAP = 440
+const current = computed(() => (step.value ? settings.value.find(s => s.id === step.value) ?? null : null))
+
+interface Row {
+  key: string
+  /** 'setting': a row of the first step (opens its step); 'option': picks; 'compact': the context step's action. */
+  kind: 'setting' | 'option' | 'settings' | 'compact'
+  setting: Setting
+  option?: Option
+  /** In a search from the first step: which setting the option belongs to, at the right. */
+  withSetting?: boolean
+}
+
+const q = computed(() => query.value.trim().toLowerCase())
+const matches = (text: string | undefined) => !!text && text.toLowerCase().includes(q.value)
+
+/** Other agents' models, offered by a search from the first step (as the old model search did). */
+const otherModels = computed(() => (step.value || !q.value
+  ? []
+  : agentIds.value.filter(id => id !== props.agent).flatMap(id => models.list(id, where.value).map(m => ({ id, option: modelOption(id, m) })))))
+watch(q, (now, before) => {
+  // The first search of an opening asks each other agent for its models, once.
+  if (now && !before && !step.value) for (const id of agentIds.value) if (id !== props.agent) void models.refresh(id, where.value)
+})
+
+const rows = computed<Row[]>(() => {
+  const list = settings.value
+  if (q.value) {
+    if (current.value) {
+      const s = current.value
+      return s.options.filter(o => matches(o.label) || matches(o.also)).map(o => ({ key: o.key, kind: 'option' as const, setting: s, option: o }))
+    }
+    const out: Row[] = []
+    for (const s of list) {
+      if (s.id === 'context') {
+        if (matches(s.name)) out.push({ key: `s:${s.id}`, kind: 'setting', setting: s })
+        continue
+      }
+      const byName = matches(s.name)
+      for (const o of s.options) if (byName || matches(o.label) || matches(o.also)) out.push({ key: o.key, kind: 'option', setting: s, option: o, withSetting: true })
+      if (s.id === 'model') {
+        for (const m of otherModels.value) {
+          if (byName || matches(m.option.label) || matches(m.option.also) || matches(AGENTS[m.id].name)) {
+            out.push({ key: m.option.key, kind: 'option', setting: s, option: { ...m.option, aside: t('chat.run.modelOf', { agent: AGENTS[m.id].name }) }, withSetting: true })
+          }
+        }
+      }
+    }
+    return out
+  }
+  if (current.value?.id === 'context') return props.context ? [{ key: 'compact', kind: 'compact', setting: current.value }] : []
+  if (current.value) {
+    const s = current.value
+    const out: Row[] = s.options.map(o => ({ key: o.key, kind: 'option' as const, setting: s, option: o }))
+    if (s.id === 'agent') out.push({ key: 'settings', kind: 'settings', setting: s })
+    return out
+  }
+  return list.map(s => ({ key: `s:${s.id}`, kind: 'setting', setting: s }))
+})
+
+/** Model, effort and permissions are read when a run starts: while one runs, a change waits for the next message. */
+const nextMessageNote = computed(() => !!props.busy && !q.value && !!current.value && current.value.id !== 'agent' && current.value.id !== 'context')
+
+const menu = ref<HTMLElement | null>(null)
 const GAP = 6
 const MARGIN = 8
-const pos = ref<{ left: number; top?: number; bottom?: number; up: boolean; maxHeight: number }>({ left: 0, bottom: 0, up: true, maxHeight: 480 })
-const flyPos = ref<{ left: number; top: number; maxHeight: number }>({ left: 0, top: 0, maxHeight: FLY_CAP })
+const WIDTH = 280
+const pos = ref<{ left?: number; right?: number; top?: number; bottom?: number; maxHeight: number; up: boolean }>({ left: 0, bottom: 0, maxHeight: 480, up: true })
 
-const opener = () => root.value?.querySelector<HTMLElement>(`[data-picker="${kind.value}"]`) ?? root.value
+const anchor = () => (from.value === 'context' ? props.contextEl : props.runEl)
 
-/**
- * Above its picker (the composer sits low), below only where there is clearly more room. Decided once
- * per opening and held by the edge next to the picker, so a change of size grows away from it.
- */
+/** Over its button (the composer sits low), held by the edge next to it so a step of another size grows away from it. */
 function place() {
-  const r = opener()?.getBoundingClientRect()
+  const r = anchor()?.getBoundingClientRect()
   if (!r) return
   const vw = window.innerWidth
   const vh = window.innerHeight
-  const width = pop.value?.offsetWidth || WIDTHS[kind.value]
-  const height = pop.value?.offsetHeight ?? 320
   const above = r.top - GAP - MARGIN
   const below = vh - r.bottom - GAP - MARGIN
-  const left = Math.max(MARGIN, Math.min(r.left, vw - width - MARGIN))
-  const up = above >= Math.min(height, 360) || above >= below
-  pos.value = up
-    ? { left, bottom: vh - r.top + GAP, up, maxHeight: Math.min(560, above) }
-    : { left, top: r.bottom + GAP, up, maxHeight: Math.min(560, below) }
+  const up = above >= 240 || above >= below
+  const vertical = up ? { bottom: vh - r.top + GAP, maxHeight: Math.min(560, above) } : { top: r.bottom + GAP, maxHeight: Math.min(560, below) }
+  const horizontal = from.value === 'context'
+    ? { right: Math.max(MARGIN, Math.min(vw - r.right, vw - WIDTH - MARGIN)) }
+    : { left: Math.max(MARGIN, Math.min(r.left, vw - WIDTH - MARGIN)) }
+  pos.value = { ...vertical, ...horizontal, up }
 }
 
-/**
- * Beside the menu, on the side with room, its first model level with the agent's row like a native
- * submenu. Where the window is too short below, it slides up only as far as it must. Its height does
- * not change while it is out (its explaining line is fixed), so it stays where it was put.
- */
-function placeFly() {
-  const row = sub.value ? document.getElementById(itemId(`a:${sub.value}`)) : null
-  const box = pop.value?.getBoundingClientRect()
-  const el = fly.value
-  if (!row || !box || !el) return
-  const rr = row.getBoundingClientRect()
-  const vw = window.innerWidth
-  const vh = window.innerHeight
-  const width = el.offsetWidth
-  let left = box.right + 4
-  if (left + width > vw - MARGIN) left = box.left - width - 4
-  left = Math.max(MARGIN, Math.min(left, vw - width - MARGIN))
-  const maxHeight = Math.min(FLY_CAP, vh - 2 * MARGIN)
-  const need = Math.min(el.offsetHeight, maxHeight)
-  // The flyout's padding: its first row lines up with the agent's.
-  const top = Math.max(MARGIN, Math.min(rr.top - 4, vh - MARGIN - need))
-  flyPos.value = { left, top, maxHeight }
-}
+/* ---------- focus: the rows are buttons, and the one with the keyboard has real focus ---------- */
 
-/** A list that scrolls keeps its scrollbar clear of the rows' text. */
-const listScrolls = ref(false)
-const flyScrolls = ref(false)
-const flyList = ref<HTMLElement | null>(null)
-const scrolls = (el: HTMLElement | null) => !!el && el.scrollHeight > el.clientHeight + 1
-function checkScroll() {
-  listScrolls.value = scrolls(list.value)
-  flyScrolls.value = scrolls(flyList.value)
+function items(): HTMLElement[] {
+  return [...(menu.value?.querySelectorAll<HTMLElement>('[data-row]') ?? [])]
 }
-
-function scrollActive() {
-  if (activeId.value) document.getElementById(activeId.value)?.scrollIntoView({ block: 'nearest' })
-  if (flyActiveId.value) document.getElementById(flyActiveId.value)?.scrollIntoView({ block: 'nearest' })
+/** A step change is under way: it says where focus goes, so the search's own "first result" stays out of it. */
+let moving = false
+async function focusRow(at: number | string = 0) {
+  await nextTick()
+  moving = false
+  const all = items()
+  const el = typeof at === 'string' ? all.find(x => x.dataset.row === at) : all[at]
+  ;(el ?? all[0] ?? menu.value)?.focus()
 }
+/** In a step, start on the current option. */
+const checkedKey = () => rows.value.find(r => r.option?.checked)?.key
 
-async function show(at: RunMenuKind) {
-  clearTimeout(hoverTimer)
-  kind.value = at
+function show(at: RunMenuFrom) {
+  from.value = at
+  step.value = at === 'context' ? 'context' : null
+  moving = true
   query.value = ''
-  sub.value = null
-  inFly.value = false
-  // Start on the current choice: the chat's own agent, the chosen mode.
-  active.value = at === 'model' ? `a:${props.agent}` : nav.value.find(i => i.checked)?.key ?? nav.value[0]?.key ?? null
+  back.value = false
+  stepKey.value++
   place()
   open.value = true
-  await nextTick()
-  place()
-  checkScroll()
-  if (at === 'model') search.value?.focus({ preventScroll: true })
-  else if (at === 'effort') effortPanel.value?.focus()
-  else pop.value?.focus({ preventScroll: true })
-  scrollActive()
+  emit('open', at)
+  void focusRow(at === 'context' ? 0 : `s:agent`)
+  // Placed again once it has its size (a step below the room above opens downward).
+  void nextTick(place)
 }
 function close(refocus = false) {
   if (!open.value) return
-  clearTimeout(hoverTimer)
-  const from = opener()
   open.value = false
-  sub.value = null
-  inFly.value = false
-  if (refocus) from?.focus()
+  emit('open', null)
+  if (refocus) anchor()?.focus()
 }
-/** The same picker again closes its menu; another picker opens its own. */
-const toggle = (at: RunMenuKind) => (open.value && at === kind.value ? close() : show(at))
+/**
+ * The button that opened the menu closes it; the other one moves it over itself (the ring opens it on
+ * Context, the run button on the first step).
+ */
+function toggle(at: RunMenuFrom) {
+  if (open.value && from.value === at) close()
+  else show(at)
+}
 
-async function openFly(id: AgentId, focus = false) {
-  clearTimeout(hoverTimer)
-  active.value = `a:${id}`
-  if (sub.value !== id) {
-    sub.value = id
-    flyActive.value = null
-    void models.refresh(id, where.value)
+function enter(id: StepId) {
+  moving = true
+  query.value = ''
+  step.value = id
+  back.value = false
+  stepKey.value++
+  void focusRow(checkedKey() ?? 0)
+}
+function goBack() {
+  const was = step.value
+  moving = true
+  query.value = ''
+  step.value = null
+  back.value = true
+  stepKey.value++
+  void focusRow(was ? `s:${was}` : 0)
+}
+
+function activate(row: Row) {
+  if (row.kind === 'setting') return enter(row.setting.id)
+  if (row.kind === 'settings') { close(); ws.openSettings('agents'); return }
+  if (row.kind === 'compact') {
+    if (props.busy) return
+    emit('compact')
+    close(true)
+    return
   }
-  inFly.value = focus
-  if (focus) flyActive.value = (flyNav.value.find(i => i.checked && !i.disabled) ?? flyNav.value.find(i => !i.disabled) ?? flyNav.value[0])?.key ?? null
-  await nextTick()
-  placeFly()
-  checkScroll()
-  await nextTick()
-  placeFly()
-  if (focus) fly.value?.focus({ preventScroll: true })
-  const shown = flyShown.value
-  if (shown) document.getElementById(itemId(shown.key))?.scrollIntoView({ block: 'nearest' })
-}
-function closeFly(refocus = true) {
-  clearTimeout(hoverTimer)
-  sub.value = null
-  inFly.value = false
-  if (refocus) search.value?.focus({ preventScroll: true })
+  const o = row.option!
+  if (o.disabled) return
+  o.pick()
+  // Back to the first step, on the setting just changed, with the menu still open.
+  moving = true
+  query.value = ''
+  step.value = null
+  back.value = true
+  stepKey.value++
+  void focusRow(`s:${row.setting.id}`)
 }
 
-// Typing a search puts the flyout away and highlights the first model found.
-watch(query, () => {
-  closeFly(false)
-  active.value = nav.value[0]?.key ?? null
-  nextTick(() => { checkScroll(); scrollActive() })
-})
-// The model list may arrive while its flyout is out: keep it lined up with its row.
-watch(() => flyItems.value.length, () => { if (sub.value) nextTick(() => { checkScroll(); placeFly() }) })
-
-/* A flyout follows the pointer after a short pause, so a diagonal move towards it does not swap or close it. */
-let hoverTimer: ReturnType<typeof setTimeout> | undefined
-function onRowEnter(it: Item) {
-  active.value = it.key
-  if (kind.value !== 'model') return
-  clearTimeout(hoverTimer)
-  if (it.sub && it.agent) {
-    if (sub.value === it.agent) return
-    const id = it.agent
-    if (sub.value === null) void openFly(id)
-    else hoverTimer = setTimeout(() => void openFly(id), 160)
-  } else if (sub.value) {
-    hoverTimer = setTimeout(() => closeFly(false), 160)
-  }
-}
-/** The pointer reached the flyout: keep it, whatever row it crossed on the way. */
-function holdFly() {
-  clearTimeout(hoverTimer)
-  if (sub.value) active.value = `a:${sub.value}`
-}
-
-/* ---------- keyboard ---------- */
-
-function step(keys: Item[], current: string | null, delta: number) {
-  if (!keys.length) return current
-  const i = keys.findIndex(x => x.key === current)
-  return keys[i < 0 ? (delta > 0 ? 0 : keys.length - 1) : (i + delta + keys.length) % keys.length]!.key
-}
-const choose = (it: Item | null | undefined) => { if (it && !it.disabled) it.onSelect?.() }
+// A search starts on its first result.
+watch(query, () => { if (open.value && !moving) void focusRow(0) })
 
 function onKey(e: KeyboardEvent) {
   if (e.isComposing) return
-  if (e.key === 'Escape') {
-    // Escape here closes the menu (a search is cleared first); it must not reach the pane, which would stop the agent.
-    e.preventDefault()
+  const all = items()
+  const i = all.indexOf(document.activeElement as HTMLElement)
+  const move = (to: number) => all[(to + all.length) % all.length]?.focus()
+  if (e.key === 'ArrowDown') move(i + 1)
+  else if (e.key === 'ArrowUp') move(i < 0 ? -1 : i - 1)
+  else if (e.key === 'Home') move(0)
+  else if (e.key === 'End') move(-1)
+  else if (e.key === 'ArrowRight' && !step.value && !query.value) { if (i >= 0) all[i]!.click() }
+  else if (e.key === 'ArrowLeft' && step.value && !query.value) goBack()
+  else if (e.key === 'Escape') {
+    // Escape here is the menu's; it must not reach the pane, which would stop the agent.
     e.stopPropagation()
-    if (kind.value === 'model' && query.value) query.value = ''
+    if (query.value) query.value = ''
+    else if (step.value) goBack()
     else close(true)
-    return
   }
-  if (kind.value === 'effort') {
-    // The slider takes the arrows; Enter on it is done, Tab goes between it and Default.
-    if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') {
-      e.preventDefault()
-      close(true)
-    } else if (e.key === 'Tab') {
-      e.preventDefault()
-      const parts = [...(pop.value?.querySelectorAll<HTMLElement>('input, .ef__default') ?? [])]
-      const at = parts.indexOf(document.activeElement as HTMLElement)
-      parts[(at + (e.shiftKey ? -1 : 1) + parts.length) % parts.length]?.focus()
-    }
-    return
-  }
-  // In the search field Home/End and the side arrows move the caret while there is text.
-  const typing = kind.value === 'model' && !!query.value
-  const it = activeItem.value
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-    e.preventDefault()
-    active.value = step(nav.value, active.value, e.key === 'ArrowDown' ? 1 : -1)
-    if (sub.value && active.value !== `a:${sub.value}`) closeFly(false)
-  } else if ((e.key === 'Home' || e.key === 'End') && !typing) {
-    e.preventDefault()
-    const n = nav.value
-    active.value = (e.key === 'Home' ? n[0] : n[n.length - 1])?.key ?? null
-    if (sub.value) closeFly(false)
-  } else if (e.key === 'ArrowRight' && !typing && it?.sub) {
-    e.preventDefault()
-    choose(it)
-  } else if (e.key === 'Enter' || (e.key === ' ' && kind.value !== 'model')) {
-    e.preventDefault()
-    choose(it)
-  } else if (e.key === 'Tab') {
-    e.preventDefault()
-    close(true)
-    return
-  } else return
-  nextTick(scrollActive)
-}
-
-function onFlyKey(e: KeyboardEvent) {
-  const n = flyNav.value
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-    e.preventDefault()
-    flyActive.value = step(n, flyActive.value, e.key === 'ArrowDown' ? 1 : -1)
-  } else if (e.key === 'Home' || e.key === 'End') {
-    e.preventDefault()
-    flyActive.value = (e.key === 'Home' ? n[0] : n[n.length - 1])?.key ?? null
-  } else if (e.key === 'Enter' || e.key === ' ') {
-    e.preventDefault()
-    choose(n.find(i => i.key === flyActive.value))
-    return
-  } else if (e.key === 'ArrowLeft' || e.key === 'Escape') {
-    e.preventDefault()
-    e.stopPropagation()
-    closeFly()
-    return
-  } else if (e.key === 'Tab') {
-    e.preventDefault()
-    close(true)
-    return
-  } else return
-  nextTick(scrollActive)
+  else if (e.key === 'Backspace' && query.value) query.value = query.value.slice(0, -1)
+  else if (e.key === 'Tab') close(true)
+  else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key !== ' ' || query.value)) query.value += e.key
+  else return
+  e.preventDefault()
 }
 
 /* ---------- outside the menu ---------- */
 
-function inside(el: Node) {
-  return !!(root.value?.contains(el) || pop.value?.contains(el) || fly.value?.contains(el))
+function onDocDown(e: PointerEvent) {
+  const at = e.target as Node
+  if (!open.value || menu.value?.contains(at) || props.runEl?.contains(at) || props.contextEl?.contains(at)) return
+  close()
 }
-function onDocDown(e: MouseEvent) {
-  if (open.value && !inside(e.target as Node)) close()
-}
-/** Scrolling or resizing moves the picker: keep it simple and close. */
+/** Scrolling or resizing moves the button: keep it simple and close. */
 function onViewportChange(e: Event) {
-  if (!open.value || (e.type === 'scroll' && inside(e.target as Node))) return
+  if (!open.value || (e.type === 'scroll' && menu.value?.contains(e.target as Node))) return
   close()
 }
 onMounted(() => {
-  document.addEventListener('mousedown', onDocDown, true)
+  document.addEventListener('pointerdown', onDocDown, true)
   window.addEventListener('scroll', onViewportChange, true)
   window.addEventListener('resize', onViewportChange)
   window.addEventListener('blur', onViewportChange)
 })
 onBeforeUnmount(() => {
-  clearTimeout(hoverTimer)
-  document.removeEventListener('mousedown', onDocDown, true)
+  document.removeEventListener('pointerdown', onDocDown, true)
   window.removeEventListener('scroll', onViewportChange, true)
   window.removeEventListener('resize', onViewportChange)
   window.removeEventListener('blur', onViewportChange)
@@ -503,207 +499,209 @@ defineExpose({ toggle, close })
 </script>
 
 <template>
-  <div ref="root" class="run-anchor">
-    <slot :open="open" :at="open ? kind : null" :toggle="toggle" />
-    <Teleport to="body">
-      <div
-        v-if="open"
-        ref="pop"
-        :key="kind"
-        class="pop rm"
-        :class="[`rm--${kind}`, { 'is-up': pos.up }]"
-        :tabindex="kind === 'mode' ? -1 : undefined"
-        :role="kind === 'mode' ? undefined : 'dialog'"
-        :aria-label="kind === 'mode' ? undefined : menuLabel"
-        :aria-activedescendant="kind === 'mode' ? activeId : undefined"
-        :style="{
-          width: kind === 'model' ? undefined : `${WIDTHS[kind]}px`,
-          left: `${pos.left}px`,
-          top: pos.top != null ? `${pos.top}px` : undefined,
-          bottom: pos.bottom != null ? `${pos.bottom}px` : undefined,
-          maxHeight: `${pos.maxHeight}px`,
-        }"
-        @keydown="onKey"
-      >
-        <!-- Effort: the slider, with its own heading and explaining line. -->
-        <ChatEffort
-          v-if="kind === 'effort'"
-          ref="effortPanel"
-          :efforts="efforts"
-          :model-value="effort"
-          :fallback="fallbackEffort"
-          :agent-name="AGENTS[agent].name"
-          @update:model-value="e => emit('update:effort', e)"
-        />
+  <Teleport to="body">
+    <div
+      v-if="open"
+      ref="menu"
+      class="pop rm"
+      :class="{ 'is-up': pos.up, 'is-right': from === 'context' }"
+      role="menu"
+      :aria-label="current ? current.name : t('chat.run.label')"
+      tabindex="-1"
+      :style="{
+        width: `${WIDTH}px`,
+        left: pos.left != null ? `${pos.left}px` : undefined,
+        right: pos.right != null ? `${pos.right}px` : undefined,
+        top: pos.top != null ? `${pos.top}px` : undefined,
+        bottom: pos.bottom != null ? `${pos.bottom}px` : undefined,
+        maxHeight: `${pos.maxHeight}px`,
+      }"
+      @keydown="onKey"
+    >
+      <div :key="stepKey" class="rm__step" :class="{ 'rm__step--back': back }">
+        <!-- What was typed: shown only once something is. -->
+        <div v-if="query" class="rm__find" aria-live="polite">
+          <Search aria-hidden="true" /><span class="rm__typed">{{ query }}</span>
+        </div>
+        <div v-else-if="current" class="rm__head">
+          <UiIconButton size="sm" :label="t('chat.run.back')" tabindex="-1" @click="goBack"><ArrowLeft /></UiIconButton>
+          <span class="rm__title">{{ current.name }}</span>
+        </div>
 
-        <template v-else>
-          <label v-if="kind === 'model'" class="pop-search">
-            <Search aria-hidden="true" />
-            <input
-              ref="search"
-              v-model="query"
-              type="text"
-              role="combobox"
-              aria-autocomplete="list"
-              aria-expanded="true"
-              :aria-controls="`${uid}-list`"
-              :aria-activedescendant="activeId"
-              :placeholder="t('chat.run.search')"
-              :aria-label="t('chat.run.search')"
-              spellcheck="false"
-              autocomplete="off"
+        <div class="rm__body">
+          <!-- Context: the reading, what takes the room, and Compact. -->
+          <div v-if="current?.id === 'context' && !query" class="cx">
+            <div v-if="context" class="cx__top tabular">
+              <b :class="level !== 'ok' && `is-${level}`">{{ pct !== null ? `${pct}%` : formatTokens(context.used) }}</b>
+              <span>{{ contextTotal }}</span>
+            </div>
+            <div v-if="context && usage.max" class="cx__bar" :class="level !== 'ok' && `is-${level}`" aria-hidden="true">
+              <i :style="{ width: `${Math.max(pct ?? 0, 1)}%` }" />
+            </div>
+            <dl v-if="contextRows.length" class="cx__rows tabular">
+              <template v-for="r in contextRows" :key="r.id">
+                <dt :class="{ 'is-buffer': r.buffer }">{{ r.label }}</dt>
+                <dd>{{ r.tokens }}</dd>
+              </template>
+            </dl>
+            <p class="cx__note" :class="{ 'is-pending': contextPending && !context }">{{ contextNote }}</p>
+          </div>
+          <div v-if="current?.id === 'context' && !query && context" class="rm__sep" role="separator" />
+
+          <template v-for="row in rows" :key="row.key">
+            <div v-if="row.option?.sepBefore && !query" class="rm__sep" role="separator" />
+            <div v-if="row.kind === 'settings'" class="rm__sep" role="separator" />
+            <!-- A row of the first step: the setting, its value, a way in. -->
+            <button
+              v-if="row.kind === 'setting'"
+              type="button"
+              class="rm__item"
+              role="menuitem"
+              aria-haspopup="menu"
+              tabindex="-1"
+              :data-row="row.key"
+              @pointermove="($event.currentTarget as HTMLElement).focus({ preventScroll: true })"
+              @click="activate(row)"
             >
-            <span class="kbd-chip" aria-hidden="true">Esc</span>
-          </label>
-          <div v-else class="pop-head" role="presentation">{{ t('chat.run.permissions') }}</div>
-
-          <div :id="`${uid}-list`" ref="list" class="rm__list" :class="{ 'is-scrolling': listScrolls }" role="menu" :aria-label="menuLabel">
-            <template v-for="it in items" :key="it.key">
-              <div v-if="it.kind === 'sep'" class="pop-sep" role="separator" />
-              <div v-else-if="it.kind === 'empty'" class="rm__empty" role="presentation">{{ it.label }}</div>
-              <!-- A permission mode: its name, and under it what it does. -->
-              <button
-                v-else-if="kind === 'mode'"
-                :id="itemId(it.key)"
-                type="button"
-                tabindex="-1"
-                class="pop-row rm__mode"
-                :class="{ 'is-active': it.key === active, 'is-checked': it.checked, 'is-warn': it.key === 'p:auto' }"
-                role="menuitemradio"
-                :aria-checked="!!it.checked"
-                @mousedown.prevent
-                @pointermove="active = it.key"
-                @click="choose(it)"
-              >
-                <span class="pop-ic"><component :is="it.icon" aria-hidden="true" /></span>
-                <span class="rm__mode-text">
-                  <span class="pop-label">{{ it.label }}</span>
-                  <span class="rm__desc">{{ it.aside }}</span>
-                </span>
-                <span v-if="it.checked" class="pop-check"><Check aria-hidden="true" /></span>
-              </button>
-              <button
-                v-else
-                :id="itemId(it.key)"
-                type="button"
-                tabindex="-1"
-                class="pop-row"
-                :class="{ 'is-active': it.key === active, 'is-checked': it.checked, 'is-disabled': it.disabled }"
-                :role="it.sub || it.key === 'settings' ? 'menuitem' : 'menuitemradio'"
-                :aria-checked="it.sub || it.key === 'settings' ? undefined : !!it.checked"
-                :aria-disabled="it.disabled || undefined"
-                :aria-haspopup="it.sub ? 'menu' : undefined"
-                :aria-expanded="it.sub ? sub === it.agent : undefined"
-                @mousedown.prevent
-                @mouseenter="onRowEnter(it)"
-                @pointermove="active = it.key"
-                @click="it.sub && it.agent ? openFly(it.agent) : choose(it)"
-              >
-                <span v-if="it.sub" class="pop-ic"><AgentIcon :agent="it.agent!" class="rm__agent" /></span>
-                <span v-else-if="it.icon" class="pop-ic"><component :is="it.icon" aria-hidden="true" /></span>
-                <span class="pop-label rm__label">{{ it.label }}<span v-if="it.tag" class="rm__tag" :title="it.tagTitle">{{ it.tag }}</span></span>
-                <span v-if="it.aside" class="pop-aside">{{ it.aside }}</span>
-                <span v-if="it.checked" class="pop-check"><Check aria-hidden="true" /></span>
-                <ChevronRight v-if="it.sub" class="rm__chev" aria-hidden="true" />
-              </button>
-            </template>
-          </div>
-
-          <div class="pop-detail rm__detail">
-            <template v-if="kind === 'model'">
-              <p class="rm__explain">
-                <template v-if="activeItem?.detail">
-                  <b v-if="activeItem.detail.title">{{ activeItem.detail.title }}</b><template v-if="activeItem.detail.text">{{ activeItem.detail.title ? ' · ' : '' }}{{ activeItem.detail.text }}</template>
-                </template>
-              </p>
-              <div class="rm__keys" aria-hidden="true">
-                <span><span class="kbd-chip"><ArrowUp /></span><span class="kbd-chip"><ArrowDown /></span>{{ t('chat.run.keys.move') }}</span>
-                <span><span class="kbd-chip"><ArrowRight /></span>{{ t('chat.run.keys.open') }}</span>
-                <span><span class="kbd-chip">Enter</span>{{ t('chat.run.keys.use') }}</span>
-              </div>
-            </template>
-            <template v-else>{{ t('chat.run.nextMessage') }}</template>
-          </div>
-        </template>
-      </div>
-
-      <!-- An agent's models, beside its row. -->
-      <div
-        v-if="open && kind === 'model' && sub"
-        ref="fly"
-        :key="sub"
-        class="pop rm rm__fly"
-        role="menu"
-        :aria-label="t('chat.run.models', { agent: AGENTS[sub].name })"
-        :aria-activedescendant="inFly ? flyActiveId : undefined"
-        tabindex="-1"
-        :style="{ left: `${flyPos.left}px`, top: `${flyPos.top}px`, maxHeight: `${flyPos.maxHeight}px` }"
-        @mouseenter="holdFly"
-        @keydown="onFlyKey"
-      >
-        <p v-if="flyNote" class="rm__fly-note">{{ flyNote }}</p>
-        <div ref="flyList" class="rm__list" :class="{ 'is-scrolling': flyScrolls }">
-          <template v-for="it in flyItems" :key="it.key">
-            <div v-if="it.kind === 'sep'" class="pop-sep" role="separator" />
+              <AgentIcon v-if="row.setting.id === 'agent'" :agent="agent" class="rm__icon" />
+              <ChatContextRing v-else-if="row.setting.id === 'context'" :pct="pct" :level="level" :pending="contextPending && !context" />
+              <component :is="SETTING_ICONS[row.setting.id]" v-else class="rm__icon" aria-hidden="true" />
+              <span class="rm__name">{{ row.setting.name }}</span>
+              <span class="rm__val">{{ row.setting.value }}</span>
+              <ChevronRight class="rm__go" aria-hidden="true" />
+            </button>
+            <!-- Compact, the context step's one action. -->
+            <button
+              v-else-if="row.kind === 'compact'"
+              type="button"
+              class="rm__item"
+              role="menuitem"
+              tabindex="-1"
+              :aria-disabled="busy || undefined"
+              :class="{ 'is-disabled': busy }"
+              :data-row="row.key"
+              @pointermove="($event.currentTarget as HTMLElement).focus({ preventScroll: true })"
+              @click="activate(row)"
+            >
+              <Minimize2 class="rm__icon" aria-hidden="true" />
+              <span class="rm__text">
+                <span class="rm__name">{{ t('chat.context.compactName') }}</span>
+                <span class="rm__hint">{{ busy ? t('chat.context.compactWait') : t('chat.context.compactHint') }}</span>
+              </span>
+            </button>
+            <!-- Install agents, sign in, add a provider's key. -->
+            <button
+              v-else-if="row.kind === 'settings'"
+              type="button"
+              class="rm__item"
+              role="menuitem"
+              tabindex="-1"
+              :data-row="row.key"
+              @pointermove="($event.currentTarget as HTMLElement).focus({ preventScroll: true })"
+              @click="activate(row)"
+            >
+              <Settings2 class="rm__icon" aria-hidden="true" />
+              <span class="rm__text">
+                <span class="rm__name">{{ t('chat.run.settings') }}</span>
+                <span class="rm__hint">{{ t('chat.run.settingsHint') }}</span>
+              </span>
+            </button>
+            <!-- An option: a tick on the current one. -->
             <button
               v-else
-              :id="itemId(it.key)"
               type="button"
-              tabindex="-1"
-              class="pop-row"
-              :class="{ 'is-active': it.key === flyActive, 'is-checked': it.checked, 'is-disabled': it.disabled }"
+              class="rm__item"
+              :class="{ 'is-checked': row.option!.checked, 'is-disabled': row.option!.disabled, 'is-warn': row.option!.warn }"
               role="menuitemradio"
-              :aria-checked="!!it.checked"
-              :aria-disabled="it.disabled || undefined"
-              @mousedown.prevent
-              @pointermove="flyActive = it.key"
-              @click="choose(it)"
+              :aria-checked="!!row.option!.checked"
+              :aria-disabled="row.option!.disabled || undefined"
+              tabindex="-1"
+              :data-row="row.key"
+              @pointermove="($event.currentTarget as HTMLElement).focus({ preventScroll: true })"
+              @click="activate(row)"
             >
-              <span class="pop-label">{{ it.label }}</span>
-              <span v-if="it.aside" class="pop-aside">{{ it.aside }}</span>
-              <span v-if="it.checked" class="pop-check"><Check aria-hidden="true" /></span>
+              <AgentIcon v-if="row.option!.agent" :agent="row.option!.agent" class="rm__icon" />
+              <component :is="row.option!.icon" v-else-if="row.option!.icon" class="rm__icon" aria-hidden="true" />
+              <span class="rm__text">
+                <span class="rm__name">{{ row.option!.label }}<span v-if="row.option!.tag" class="rm__tag" :title="t('chat.run.via', { agent: row.option!.tag })">{{ row.option!.tag }}</span></span>
+                <span v-if="row.option!.hint" class="rm__hint">{{ row.option!.hint }}</span>
+              </span>
+              <span v-if="row.withSetting || row.option!.aside" class="rm__val">{{ row.option!.aside ?? row.setting.name }}</span>
+              <Check v-if="row.option!.checked" class="rm__on" :class="{ 'is-after': row.withSetting || row.option!.aside }" aria-hidden="true" />
             </button>
           </template>
-        </div>
-        <div class="pop-detail rm__detail">
-          <p class="rm__explain">
-            <template v-if="flyShown?.detail">
-              <b>{{ flyShown.detail.title }}</b><template v-if="flyShown.detail.text"> · {{ flyShown.detail.text }}</template>
-            </template>
-          </p>
+
+          <p v-if="query && !rows.length" class="rm__none">{{ t('chat.run.noMatch') }}</p>
+          <p v-if="nextMessageNote" class="rm__none">{{ t('chat.run.nextMessage') }}</p>
         </div>
       </div>
-    </Teleport>
-  </div>
+    </div>
+  </Teleport>
 </template>
 
 <style scoped>
-.run-anchor { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
-
+/* A floating layer (.pop): raised ground, the one shadow, the composer's corner. */
 .rm {
   position: fixed;
   z-index: 80;
   display: flex;
   flex-direction: column;
   max-width: calc(100vw - 16px);
-  overscroll-behavior: contain;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  cursor: default;
 }
-.rm__fly { z-index: 81; }
-.rm__list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.rm__list.is-scrolling { padding-right: 4px; scrollbar-gutter: stable; }
+.rm.is-up.is-right { --pop-origin: bottom right; }
+.rm__step { display: flex; flex-direction: column; min-height: 0; animation: rm-in var(--dur-fast) var(--ease-out); }
+.rm__step--back { animation-name: rm-back; }
+@keyframes rm-in { from { opacity: 0; transform: translateX(8px); } }
+@keyframes rm-back { from { opacity: 0; transform: translateX(-8px); } }
+@media (prefers-reduced-motion: reduce) { .rm__step { animation: none; } }
+.rm__body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
 
-/*
- * The model menus are as wide as their content (a model's name, "Claude Code's choice"), never cut off;
- * only a window too narrow for them wraps a row. The explaining lines take no part in the width.
- */
-.rm--model, .rm__fly { width: max-content; min-width: 240px; max-width: calc(100vw - 16px); }
-.rm--model .pop-row, .rm__fly .pop-row { white-space: normal; }
-.rm--model .pop-label, .rm__fly .pop-label { overflow: visible; text-overflow: clip; }
-.rm--model .pop-aside, .rm__fly .pop-aside { flex: 0 1 auto; max-width: none; margin-left: var(--space-3); overflow: visible; text-overflow: clip; text-align: right; }
-.rm__detail, .rm__fly-note { contain: inline-size; }
+.rm__head, .rm__find {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 30px;
+  margin-bottom: var(--space-1);
+  padding-bottom: var(--space-1);
+  box-sizing: content-box;
+  border-bottom: 1px solid var(--line-soft);
+  color: var(--fg);
+}
+.rm__title { font-weight: 600; }
+.rm__find { gap: var(--space-2); padding-left: var(--space-2); padding-right: var(--space-2); }
+.rm__find svg { width: 14px; height: 14px; flex: none; color: var(--fg-subtle); }
+.rm__typed { min-width: 0; overflow: hidden; white-space: pre; text-overflow: ellipsis; }
+/* The caret after what was typed. */
+.rm__typed::after { content: ''; display: inline-block; width: 1px; height: 1.1em; margin-left: 1px; vertical-align: -0.2em; background: var(--accent); }
 
-.rm__agent { width: 13px; height: 13px; }
-.rm__label { display: flex; align-items: center; gap: var(--space-2); }
+.rm__item {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 30px;
+  padding: 5px var(--space-2);
+  border-radius: var(--radius-sm);
+  text-align: left;
+  color: var(--fg-muted);
+}
+.rm__item:hover, .rm__item:focus-visible { background: var(--bg-active); color: var(--fg); outline: none; }
+.rm__item.is-disabled { color: var(--fg-faint); }
+.rm__item.is-disabled .rm__name, .rm__item.is-disabled .rm__icon { color: var(--fg-faint); }
+.rm__icon { width: 14px; height: 14px; flex: none; color: var(--fg-subtle); stroke-width: 1.75; }
+.rm__text { flex: 0 1 auto; display: flex; flex-direction: column; min-width: 0; line-height: var(--leading-tight); }
+.rm__name { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-weight: 500; color: var(--fg); }
+.rm__hint { margin-top: 2px; font-size: var(--text-xs); color: var(--fg-subtle); }
+.rm__val { flex: 0 0 auto; max-width: 50%; margin-left: auto; padding-left: var(--space-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-subtle); }
+.rm__go { width: 13px; height: 13px; flex: none; color: var(--fg-faint); }
+.rm__on { width: 14px; height: 14px; flex: none; margin-left: auto; stroke-width: 2; color: var(--accent-ink); }
+.rm__on.is-after { margin-left: 0; }
+.rm__item.is-warn .rm__name, .rm__item.is-warn .rm__icon { color: var(--ripe-waiting-fg); }
 .rm__tag {
   flex: none;
   padding: 1px 6px;
@@ -713,40 +711,23 @@ defineExpose({ toggle, close })
   font-weight: 500;
   color: var(--fg-faint);
 }
-.rm__chev { width: 13px; height: 13px; flex: none; margin-right: -2px; stroke-width: 2; color: var(--fg-faint); }
-.rm__empty { padding: var(--space-2); font-size: var(--text-xs); color: var(--fg-faint); }
+.rm__sep { flex: none; height: 1px; margin: var(--space-1) 0; background: var(--line-soft); }
+.rm__none { margin: 0; padding: 6px var(--space-2); font-size: var(--text-sm); color: var(--fg-subtle); }
 
-/* A permission mode: the name, then what it does; the icon and check level with the name. */
-.rm__mode { align-items: flex-start; padding-top: 6px; padding-bottom: 7px; white-space: normal; }
-.rm__mode .pop-ic, .rm__mode .pop-check { height: 18px; }
-.rm__mode-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.rm__mode .pop-label { line-height: 18px; }
-.rm__desc { font-size: var(--text-xs); line-height: 1.4; color: var(--fg-faint); }
-.rm__mode.is-active .rm__desc { color: var(--fg-subtle); }
-/* The chosen mode reads in the accent; Full auto always in the warning colour. */
-.rm__mode.is-checked .pop-label, .rm__mode.is-checked .pop-ic { color: var(--accent-ink); font-weight: 600; }
-.rm__mode.is-warn .pop-label, .rm__mode.is-warn .pop-ic { color: var(--ripe-waiting-fg); }
-
-/* The explaining line keeps two lines' room whatever it says, so the menu never changes size under the pointer. */
-.rm__detail { flex: none; }
-.rm__explain {
-  margin: 0;
-  height: 3em;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-}
-.rm__fly-note {
-  flex: none;
-  margin: 0;
-  padding: 6px var(--space-2) var(--space-2);
-  font-size: var(--text-xs);
-  line-height: var(--leading-normal);
-  color: var(--fg-muted);
-}
-.rm__keys { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px; color: var(--fg-faint); }
-.rm__keys > span { display: inline-flex; align-items: center; gap: 4px; }
-.rm__keys .kbd-chip svg { width: 10px; height: 10px; stroke-width: 2.25; }
+/* Context: the reading, a bar that fills, what takes the room. */
+.cx { padding: var(--space-1) var(--space-2) var(--space-2); }
+.cx__top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); color: var(--fg-subtle); }
+.cx__top b { font-size: var(--text-lg); font-weight: 620; color: var(--fg); }
+.cx__top b.is-high { color: var(--ripe-running-fg); }
+.cx__top b.is-full { color: var(--ripe-error-fg); }
+.cx__bar { height: 4px; margin: var(--space-2) 0 var(--space-3); border-radius: var(--radius-pill); background: var(--line); overflow: hidden; }
+.cx__bar i { display: block; height: 100%; border-radius: inherit; background: var(--fg-muted); }
+.cx__bar.is-high i { background: var(--ripe-running); }
+.cx__bar.is-full i { background: var(--ripe-error); }
+.cx__rows { display: grid; grid-template-columns: 1fr auto; gap: 5px var(--space-3); margin: 0; }
+.cx__rows dt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); }
+.cx__rows dt.is-buffer { color: var(--fg-subtle); }
+.cx__rows dd { margin: 0; color: var(--fg-subtle); text-align: right; }
+.cx__note { margin: var(--space-3) 0 0; font-size: var(--text-xs); line-height: var(--leading-tight); color: var(--fg-subtle); }
+.cx__top + .cx__note, .cx__note:first-child { margin-top: var(--space-1); }
 </style>

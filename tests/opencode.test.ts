@@ -528,6 +528,23 @@ test('a shell command starts once it has its command; the plan becomes a row', a
   assert.equal(plan.target, 'two')
 })
 
+test('a shell command\'s own description travels with its row, when it comes, and only then', async () => {
+  const t = turn(agent(INIT_V2, m => [
+    update({ sessionUpdate: 'tool_call', toolCallId: 'c1', name: 'bash', title: 'bash', kind: 'execute', status: 'pending', locations: [], rawInput: {} }),
+    update({ sessionUpdate: 'tool_call_update', toolCallId: 'c1', status: 'in_progress', kind: 'execute', title: 'git status', rawInput: { command: 'git status' } }),
+    update({ sessionUpdate: 'tool_call_update', toolCallId: 'c1', status: 'in_progress', kind: 'execute', rawInput: { command: 'git status', description: '  Show  the working tree  ' } }),
+    update({ sessionUpdate: 'tool_call_update', toolCallId: 'c1', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: 'clean' } }] }),
+    update({ sessionUpdate: 'tool_call', toolCallId: 'c2', name: 'bash', title: 'ls', kind: 'execute', status: 'in_progress', locations: [], rawInput: { command: 'ls', description: 'List the files' } }),
+    update({ sessionUpdate: 'tool_call_update', toolCallId: 'c2', status: 'completed', content: [] }),
+    result(m.id!, { stopReason: 'end_turn' }),
+  ]))
+  await t.finished
+  const starts = t.events.filter(e => e.type === 'tool-start') as any[]
+  assert.equal(starts[0].description, undefined)
+  assert.deepEqual(t.events.find(e => e.type === 'tool-update' && (e as any).id === 'c1' && (e as any).description), { type: 'tool-update', id: 'c1', description: 'Show the working tree' })
+  assert.equal(starts[1].description, 'List the files')
+})
+
 test('stop reasons: refusal and max_tokens are errors, an exit without an answer too, never two turn-ends', async () => {
   const refusal = turn(agent(INIT_V1, m => [result(m.id!, { stopReason: 'refusal' })]))
   await refusal.finished

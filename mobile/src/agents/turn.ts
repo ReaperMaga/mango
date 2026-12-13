@@ -216,7 +216,7 @@ export function createTurn(store: Store, threadId: string, first: Message, workd
         const to = targetFor(e.agent)
         if (!to) break
         editIn(to, (d) => {
-          if (!findIn(d, to, 'tool', e.id)) push(d, to, { type: 'tool', id: e.id, tool: e.tool, label: e.label, target: e.target, status: 'running' })
+          if (!findIn(d, to, 'tool', e.id)) push(d, to, { type: 'tool', id: e.id, tool: e.tool, label: e.label, target: e.target, ...(e.description ? { description: e.description } : {}), status: 'running' })
         })
         break
       }
@@ -227,6 +227,7 @@ export function createTurn(store: Store, threadId: string, first: Message, workd
           const part = findIn(d, to, 'tool', e.id)
           if (!part) return
           if (e.target !== undefined) part.target = e.target
+          if (e.description) part.description = e.description
           if (e.summary !== undefined) part.summary = e.summary
           if (e.output !== undefined) part.output = e.output
           if (e.diff !== undefined) part.diff = e.diff

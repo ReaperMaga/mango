@@ -485,7 +485,7 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
       }
       case 'tool-start': {
         const to = targetFor(e.agent)
-        if (to && !findIn(to, 'tool', e.id)) push(to, { type: 'tool', id: e.id, tool: e.tool, label: e.label, target: e.target, status: 'running' })
+        if (to && !findIn(to, 'tool', e.id)) push(to, { type: 'tool', id: e.id, tool: e.tool, label: e.label, target: e.target, ...(e.description ? { description: e.description } : {}), status: 'running' })
         break
       }
       case 'tool-update': {
@@ -493,6 +493,7 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
         const part = to && findIn(to, 'tool', e.id)
         if (!part) break
         if (e.target !== undefined) part.target = e.target
+        if (e.description) part.description = e.description
         if (e.summary !== undefined) part.summary = e.summary
         if (e.output !== undefined) part.output = e.output
         if (e.diff !== undefined) part.diff = e.diff

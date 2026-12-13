@@ -23,14 +23,15 @@ export function authView(installed: boolean | null, auth: AuthEntry): AuthView {
 
 <script setup lang="ts">
 import type { ComponentPublicInstance } from 'vue'
-import { Check, Copy, ExternalLink, RefreshCw } from 'lucide-vue-next'
+import { Check, Copy, Download, ExternalLink, RefreshCw } from 'lucide-vue-next'
 import { AGENT_CLI, OPENCODE_GO, copyToClipboard, goConnected, opencodeLogin, shortVersion } from '~/utils/agentCli'
 import { releaseAgents } from '~/agents'
 import { useWorkspace } from '~/stores/workspace'
 import { useUsage } from '~/stores/usage'
+import { useModels } from '~/stores/models'
 import { useEnvironments } from '~/stores/environments'
 import type { AgentInfo } from '~/types/ipc'
-import type { AgentId } from '~/types/chat'
+import type { AgentId, CliAgentId } from '~/types/chat'
 import { call, openExternal } from '~/composables/useBackend'
 import { remotePlace } from '~/composables/envProjects'
 import { formatLocale } from '~/i18n'
@@ -38,9 +39,11 @@ import { parseEnvPath } from '~/utils/envPath'
 import { shortAgo, useNow } from '~/utils/time'
 import { limitLabel } from '~/utils/usageSummary'
 import LoginTerminal from './LoginTerminal.vue'
+import SettingsCliJob from './SettingsCliJob.vue'
 import SettingsSection from './SettingsSection.vue'
 import SettingsGroup from './SettingsGroup.vue'
 import SettingsRow from './SettingsRow.vue'
+import SettingsStatus from './SettingsStatus.vue'
 
 /**
  * One agent's page in Settings > Agents: is its CLI installed, is it signed in (and the actions that change
@@ -59,7 +62,12 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const ws = useWorkspace()
+const models = useModels()
 const cli = computed(() => AGENT_CLI[props.agent] ?? null)
+/** The installer's id: only the CLI agents have one (a provider runs Claude Code, whose CLI is updated on its own page). */
+const tool = computed<CliAgentId | null>(() =>
+  props.agent === 'claude' || props.agent === 'codex' || props.agent === 'opencode' ? props.agent : null,
+)
 /** No sign-in needed (opencode): signing in only connects a provider, and there is no sign-out. */
 const optionalSignIn = computed(() => !!cli.value?.optionalSignIn)
 /** What the terminal runs: the CLI's own sign-in, or for OpenCode the one asked for (Go, or any provider). */
@@ -125,6 +133,85 @@ async function recheck() {
   }
 }
 
+/* ---------- update the CLI ---------- */
+
+type CliPhase = 'running' | 'checking' | 'failed'
+interface CliJob { phase: CliPhase; note: string; attempt: number }
+const cliJob = ref<CliJob | null>(null)
+const cliAttempt = ref(0)
+const updateBtn = ref<ComponentPublicInstance | null>(null)
+const cliBusy = computed(() => !!cliJob.value && cliJob.value.phase !== 'failed')
+/** "Updated to 2.1.0." under the version for a moment after an update. */
+const updatedNote = ref<string | null>(null)
+let updatedTimer: ReturnType<typeof setTimeout> | undefined
+
+const cliJobTitle = computed(() => {
+  const j = cliJob.value
+  if (!j) return ''
+  if (j.phase === 'checking') return t('agents.page.checking')
+  if (j.phase === 'failed') return t('agents.cli.updateFailed', { name: props.name })
+  return t('agents.cli.updating', { name: props.name })
+})
+
+/** The vendor's installer again: it fetches the newest release, which is also how it updates. */
+function startUpdate() {
+  if (!tool.value || cliBusy.value || login.value !== 'off') return
+  updatedNote.value = null
+  clearTimeout(updatedTimer)
+  cliJob.value = { phase: 'running', note: '', attempt: ++cliAttempt.value }
+}
+
+const startCli = (cols: number, rows: number) => call('setup_install', { tool: tool.value!, cols, rows })
+
+async function onCliExit(code: number | null) {
+  const j = cliJob.value
+  if (!j || j.phase !== 'running') return
+  j.phase = 'checking'
+  await props.refresh({ detect: true })
+  if (cliJob.value !== j) return
+  const now = ws.agents.find(a => a.id === props.agent) ?? props.info
+  if (now?.installed) {
+    // The kept process runs the old binary: the next turn must start the new one. The CLI's own
+    // model catalog may have changed too, so the picker asks again instead of showing a stale list.
+    releaseAgents(p => p.agent === props.agent)
+    if (tool.value) models.forget(tool.value)
+    const version = shortVersion(now.version)
+    updatedNote.value = version ? t('agents.cli.updatedTo', { version }) : t('agents.cli.updated')
+    clearTimeout(updatedTimer)
+    updatedTimer = setTimeout(() => { updatedNote.value = null }, 8000)
+    cliJob.value = null
+    await focusUpdate()
+    return
+  }
+  j.note = code === 0
+    ? t('agents.cli.installedNotFound', { name: props.name })
+    : code == null
+      ? t('agents.cli.installerStopped')
+      : code === 130
+        ? t('agents.cli.installerInterrupted')
+        : t('agents.cli.installerExited', { code })
+  j.phase = 'failed'
+}
+
+function onCliFailed(message: string) {
+  if (!cliJob.value) return
+  cliJob.value.note = t('agents.cli.cantStart', { message: message.replace(/\.$/, '') })
+  cliJob.value.phase = 'failed'
+}
+
+async function closeCliJob() {
+  const wasRunning = cliJob.value?.phase === 'running'
+  cliJob.value = null
+  if (wasRunning) await props.refresh({ detect: true })
+  await focusUpdate()
+}
+
+/** Back to the Update button after the job's terminal goes. */
+async function focusUpdate() {
+  await nextTick()
+  ;(updateBtn.value?.$el as HTMLElement | undefined)?.focus()
+}
+
 /* ---------- sign in ---------- */
 
 type Login = 'off' | 'running' | 'verifying' | 'failed'
@@ -145,7 +232,7 @@ async function focusState(selector = 'button') {
 
 /** `go`: OpenCode's own subscription; `any`: plain `auth login`, which asks for the provider. */
 function startLogin(which?: 'go' | 'any' | 'keep') {
-  if (!cli.value) return
+  if (!cli.value || cliBusy.value) return
   if (which !== 'keep') loginArgv.value = props.agent !== 'opencode' ? null
     : which === 'go' ? opencodeLogin(props.info?.version ?? null, OPENCODE_GO.provider)
     : opencodeLogin(null)
@@ -212,7 +299,7 @@ function cancelSignOut() {
 }
 
 async function signOut() {
-  if (signingOut.value) return
+  if (signingOut.value || cliBusy.value) return
   signingOut.value = true
   try {
     await releaseAgents(p => p.agent === props.agent)
@@ -285,36 +372,61 @@ function usageSignIn() {
 
 const usageNote = computed(() => [t('agents.usage.free'), entry.value.resets.length ? '' : t('agents.usage.noReset')].filter(Boolean).join(' '))
 
-onBeforeUnmount(() => clearTimeout(copiedTimer))
+onBeforeUnmount(() => { clearTimeout(copiedTimer); clearTimeout(updatedTimer) })
 </script>
 
 <template>
   <SettingsSection :title="name" :crumbs="crumbs">
-    <template v-if="installed && version" #description>
-      {{ t('agents.page.version', { version }) }}<template v-if="info?.path"> · <code class="path selectable">{{ info.path }}</code></template>
-    </template>
-    <template #actions>
-      <UiIconButton :label="t('agents.row.recheck', { name })" :disabled="rechecking || auth.loading" @click="recheck">
-        <RefreshCw :class="{ 'is-turning': rechecking || auth.loading }" />
-      </UiIconButton>
-    </template>
-
-    <SettingsGroup :title="t('agents.page.account')">
-      <!-- CLI not found -->
-      <SettingsRow v-if="view === 'missing'" ref="stateRow" :label="t('agents.cli.notInstalled')">
-        <template #hint>
-          <i18n-t v-if="cli" keypath="agents.cli.notFound" scope="global">
-            <template #command><code>{{ cli.bin }}</code></template>
+    <!-- the CLI: its version and path, Update / Install, and the installer running below -->
+    <SettingsGroup v-if="tool" :title="t('agents.page.cli')">
+      <SettingsRow :label="name">
+        <template #label>{{ name }}<span v-if="installed && version" class="ver tabular">{{ version }}</span></template>
+        <template v-if="installed === false || info?.path || updatedNote" #hint>
+          <i18n-t v-if="installed === false" keypath="agents.cli.notFound" scope="global">
+            <template #command><code>{{ cli?.bin ?? name }}</code></template>
           </i18n-t>
-          <template v-else>{{ t('agents.row.notFound') }}</template>
-          {{ ' ' }}{{ t('agents.row.canInstall') }}
+          <template v-else-if="info?.path"><code class="path selectable">{{ info.path }}</code></template>
+          <span v-if="updatedNote" class="good">{{ updatedNote }}</span>
         </template>
-        <UiButton variant="primary" size="sm" @click="ws.openSetup()">{{ t('agents.cli.installMore') }}</UiButton>
+
+        <template v-if="installed === false">
+          <SettingsStatus>{{ t('agents.cli.notInstalled') }}</SettingsStatus>
+          <UiButton size="sm" @click="ws.openSetup()">{{ t('agents.cli.installMore') }}</UiButton>
+        </template>
+        <template v-else-if="installed">
+          <UiButton ref="updateBtn" size="sm" variant="ghost" :disabled="cliBusy || login !== 'off'" :aria-label="t('agents.cli.updateNamed', { name })" @click="startUpdate">
+            <Download aria-hidden="true" />{{ t('agents.row.update') }}
+          </UiButton>
+        </template>
+        <UiIconButton :label="t('agents.row.recheck', { name })" :disabled="rechecking || auth.loading || cliBusy" @click="recheck">
+          <RefreshCw :class="{ 'is-turning': rechecking || auth.loading }" />
+        </UiIconButton>
       </SettingsRow>
 
+      <div v-if="cliJob" class="cli-job">
+        <SettingsCliJob
+          :phase="cliJob.phase"
+          :title="cliJobTitle"
+          :note="cliJob.note"
+          :label="t('agents.cli.updateNamed', { name })"
+          :term-label="t('agents.cli.installer', { name })"
+          :start="startCli"
+          :attempt="cliJob.attempt"
+          :rows="10"
+          @exit="onCliExit"
+          @failed="onCliFailed"
+          @retry="startUpdate"
+          @close="closeCliJob"
+        >
+          <template #hint>{{ t('agents.cli.answerInstaller') }}</template>
+        </SettingsCliJob>
+      </div>
+    </SettingsGroup>
+
+    <SettingsGroup v-if="installed !== false" :title="t('agents.page.account')">
       <!-- sign-out confirmation replaces the sign-in row -->
       <SettingsRow
-        v-else-if="confirming"
+        v-if="confirming"
         ref="stateRow"
         :label="t('agents.row.confirmSignOut', { name })"
         role="group"
@@ -500,6 +612,10 @@ onBeforeUnmount(() => clearTimeout(copiedTimer))
 <style scoped>
 .go-on { font-size: var(--text-sm); color: var(--ripe-done-fg, var(--fg-muted)); }
 .path { font-size: var(--text-xs); overflow-wrap: anywhere; }
+.ver { margin-left: var(--space-2); font-family: var(--font-mono); font-size: 11px; color: var(--fg-faint); }
+.good { display: block; margin-top: 2px; color: var(--ripe-done-fg); }
+.cli-job { padding: 0 var(--space-4) var(--space-3); }
+:global(.sgroup__card > .cli-job) { box-shadow: none; }
 .bad { color: var(--ripe-error-fg); }
 .line { display: block; }
 .value { font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; text-align: right; }

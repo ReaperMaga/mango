@@ -50,7 +50,7 @@ const MODES: Record<PermissionMode, string> = {
 
 const MAX_OUTPUT = 20_000
 
-interface ToolShape { tool: ToolKind; label?: string; target: string; summary?: string; diff?: DiffLine[] }
+interface ToolShape { tool: ToolKind; label?: string; target: string; description?: string; summary?: string; diff?: DiffLine[] }
 
 const rel = (path: unknown, cwd: string): string => {
   const p = typeof path === 'string' ? path : ''
@@ -120,8 +120,11 @@ function describeTool(name: string, input: any, cwd: string): ToolShape {
     }
     case 'NotebookEdit':
       return { tool: 'edit', target: rel(i.notebook_path, cwd) }
-    case 'Bash':
-      return { tool: 'bash', target: String(i.command ?? '') }
+    case 'Bash': {
+      // The call's own words for what the command does ("Run the store tests"), the row's label when given.
+      const description = typeof i.description === 'string' ? i.description.trim().replace(/\s+/g, ' ') : ''
+      return { tool: 'bash', target: String(i.command ?? ''), ...(description ? { description } : {}) }
+    }
     case 'BashOutput':
       return { tool: 'bash', label: 'Checked', target: `output of ${i.bash_id ?? 'background command'}` }
     case 'KillShell':
@@ -582,9 +585,9 @@ function run(options: AgentRunOptions): AgentRun {
     // The full `assistant` message repeats what the stream already delivered.
     if (before && JSON.stringify(before.shape) === JSON.stringify(shape)) return
     tools.set(id, { name, shape, scope })
-    if (!known) emit({ type: 'tool-start', id, tool: shape.tool, label: shape.label, target: shape.target, ...scoped(scope) })
+    if (!known) emit({ type: 'tool-start', id, tool: shape.tool, label: shape.label, target: shape.target, ...(shape.description ? { description: shape.description } : {}), ...scoped(scope) })
     if (known || shape.summary || shape.diff?.length) {
-      emit({ type: 'tool-update', id, target: shape.target, summary: shape.summary, diff: shape.diff?.length ? shape.diff : undefined, ...scoped(scope) })
+      emit({ type: 'tool-update', id, target: shape.target, ...(shape.description ? { description: shape.description } : {}), summary: shape.summary, diff: shape.diff?.length ? shape.diff : undefined, ...scoped(scope) })
     }
     if (isAgentTool(name) && input) startSubagent(id, input, scope)
   }
