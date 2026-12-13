@@ -175,19 +175,20 @@ const actions = computed<Item[]>(() => {
     if (paneTerm) items.push({ id: 'terminal-to-panel', group: 'Actions', label: t('shell.palette.terminalToPanel'), icon: PanelBottom, keywords: 'terminal shell dock bottom panel editor tab', run: () => ws.moveTerminalToPanel(paneTerm) })
     const panelTerm = ws.terminalOpen ? ws.activeTerminalId : null
     if (panelTerm) items.push({ id: 'terminal-to-editor', group: 'Actions', label: t('shell.palette.terminalToEditor'), icon: PanelTop, keywords: 'terminal shell tab main pane editor area undock', run: () => ws.moveTerminalToEditor(panelTerm) })
-    // Every run configuration of the project, searchable by name, folder and command; and their dialog.
-    const project = ws.activeProjectPath
-    if (project) {
+    // Every run configuration of the working copy in view (a chat's worktree, or the project), searchable
+    // by name, folder and command; and their dialog.
+    const folder = threads.workdir ?? ws.activeProjectPath
+    if (folder) {
       const runs = useRunConfigs()
-      const remote = isEnvPath(project)
-      for (const c of runs.configsFor(project)) {
+      const remote = isEnvPath(folder)
+      for (const c of runs.configsFor(folder)) {
         const cmds = commandsOf(c)
         const detail = cmds.map(x => (x.dir ? `${x.dir}: ${x.command}` : x.command)).join('  +  ')
         const words = cmds.map(x => `${x.dir} ${x.command}`).join(' ')
-        items.push({ id: `run:${c.id}`, group: 'Actions', label: t('run.paletteRun', { name: c.name }), detail, icon: Play, keywords: `run start launch configuration ${c.kind} ${words}`, run: () => runs.run(project, c.id) })
-        if (remote) items.push({ id: `run-proxied:${c.id}`, group: 'Actions', label: t('run.paletteRunProxied', { name: c.name }), detail, icon: Cable, keywords: `run proxied forward ports localhost tunnel ${words}`, run: () => runs.run(project, c.id, true) })
+        items.push({ id: `run:${c.id}`, group: 'Actions', label: t('run.paletteRun', { name: c.name }), detail, icon: Play, keywords: `run start launch configuration ${c.kind} ${words}`, run: () => runs.run(folder, c.id) })
+        if (remote) items.push({ id: `run-proxied:${c.id}`, group: 'Actions', label: t('run.paletteRunProxied', { name: c.name }), detail, icon: Cable, keywords: `run proxied forward ports localhost tunnel ${words}`, run: () => runs.run(folder, c.id, true) })
       }
-      items.push({ id: 'run-configs', group: 'Actions', label: t('run.edit'), icon: Settings2, keywords: 'run configurations edit add launch scripts', run: () => runs.openDialog(project) })
+      items.push({ id: 'run-configs', group: 'Actions', label: t('run.edit'), icon: Settings2, keywords: 'run configurations edit add launch scripts', run: () => runs.openDialog(folder) })
     }
     items.push(
       { id: 'toggle-terminal', group: 'Actions', label: ws.terminalOpen ? t('shell.palette.hideTerminal') : t('shell.palette.showTerminal'), icon: PanelBottom, keys: ws.keyParts('terminal'), keywords: 'toggle terminal shell panel console', run: () => ws.toggleTerminal() },

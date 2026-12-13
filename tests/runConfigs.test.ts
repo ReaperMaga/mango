@@ -9,7 +9,7 @@ import type { RunManifest } from '../app/types/ipc.ts'
 import type { RunConfig } from '../app/types/run.ts'
 import {
   commandsOf, configTree, copyOf, detectRunConfigs, groupDir, guessPorts, isCompound, newConfigId, parsePorts, partTitle,
-  pickerSections, portsFromFields, portsInOutput, portVars, remember, sameConfig, subprojectLabel, validEnvName, withCommands,
+  pickerSections, portsFromFields, portsInOutput, portVars, remember, sameConfig, subprojectLabel, validEnvName, visibleConfigs, withCommands,
 } from '../app/utils/runConfigs.ts'
 
 const files = (map: Record<string, string | null>): RunManifest[] => Object.entries(map).map(([path, content]) => ({ path, content }))
@@ -479,4 +479,13 @@ test('the dialog tree: several commands first, then kinds by name, folders insid
   assert.deepEqual(tree[1]!.folders.map(f => [f.dir, f.items.map(c => c.id)]), [['backend/a', ['g2', 'g3']], ['backend/b', ['g1']]])
   assert.deepEqual(tree[2]!.folders.map(f => f.dir), ['', 'frontend'], 'the project folder first')
   assert.deepEqual(tree[0]!.folders.map(f => f.dir), [''])
+})
+
+test('a worktree shows the project’s saved configurations and what it detects itself', () => {
+  const own = cfg({ id: 'mine', name: 'mine', kind: 'shell', command: 'make dev', detected: undefined })
+  const changed = cfg({ id: 'dev', command: 'pnpm run dev --host', detected: undefined })
+  const found = [cfg({ id: 'dev' }), cfg({ id: 'lint' }), cfg({ id: 'build' })]
+  assert.deepEqual(visibleConfigs([own, changed], found, ['lint']).map(c => c.id), ['mine', 'dev', 'build'])
+  assert.deepEqual(visibleConfigs([], found).map(c => c.id), ['dev', 'lint', 'build'])
+  assert.deepEqual(visibleConfigs([own], [], []).map(c => c.id), ['mine'], 'detection still running: the saved ones show')
 })

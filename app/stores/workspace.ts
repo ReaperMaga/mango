@@ -67,8 +67,8 @@ export interface TerminalTab {
 
 /** What a run configuration's tab runs: a copy taken when it started, so editing the configuration meanwhile changes nothing. */
 export interface TerminalRun {
-  /** The project it belongs to (the tab's `cwd` is the configuration's folder in it). */
-  projectPath: string
+  /** The working copy it was started in: the project, or the worktree of the chat in front. (The tab's `cwd` is the configuration's folder in it.) */
+  folder: string
   configId: string
   /** Which of the configuration's commands this tab runs (0: the first; absent in tabs of older builds). */
   part?: number

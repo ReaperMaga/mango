@@ -316,6 +316,16 @@ export function sameConfig(a: RunConfig, b: RunConfig): boolean {
   return view(a) === view(b)
 }
 
+/**
+ * The configurations a working copy offers: the project's saved ones first (in their order), then the ones
+ * detected in that folder, leaving out those a saved one shadows and those hidden.
+ */
+export function visibleConfigs(saved: RunConfig[], detected: RunConfig[], hidden: Iterable<string> = []): RunConfig[] {
+  const savedIds = new Set(saved.map(c => c.id))
+  const hiddenIds = new Set(hidden)
+  return [...saved, ...detected.filter(c => !savedIds.has(c.id) && !hiddenIds.has(c.id))]
+}
+
 /** The folder a configuration is listed under: its command's, or the project's for one with several. */
 export const groupDir = (c: RunConfig) => (isCompound(c) ? '' : c.dir)
 

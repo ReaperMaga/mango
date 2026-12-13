@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, Copy, Play, Plus, RefreshCw, Search, Trash2,
 import type { RunConfig } from '~/types/run'
 import type { MenuItem } from '~/types/ui'
 import { useWorkspace } from '~/stores/workspace'
+import { useThreads } from '~/stores/threads'
 import { useRunConfigs } from '~/stores/run'
 import { isEnvPath } from '~/utils/envPath'
 import { baseName } from '~/utils/paths'
@@ -17,12 +18,15 @@ import { commandsOf, configTree, copyOf, newConfigId, parsePorts, portsFromField
  */
 const { t } = useI18n()
 const ws = useWorkspace()
+const threads = useThreads()
 const runs = useRunConfigs()
 
 const open = computed(() => !!runs.dialog)
-const path = computed(() => runs.dialog?.projectPath ?? null)
+const path = computed(() => runs.dialog?.folder ?? null)
 const remote = computed(() => isEnvPath(path.value))
-const projectName = computed(() => ws.openProjects.find(p => p.path === path.value)?.name ?? (path.value ? baseName(path.value) : ''))
+/** The project whose configurations these are: a worktree in view edits its project's. */
+const projectPath = computed(() => (path.value ? threads.ownerOf(path.value) : null))
+const projectName = computed(() => ws.openProjects.find(p => p.path === projectPath.value)?.name ?? (projectPath.value ? baseName(projectPath.value) : ''))
 
 /** One command as the dialog shows it, each port field as typed (at least one). */
 interface CmdDraft { command: string; dir: string; ports: string[] }
@@ -192,7 +196,7 @@ watch(() => runs.dialog, (d) => {
   query.value = ''
   opened.value = new Set()
   closed.value = new Set()
-  drafts.value = runs.configsFor(d.projectPath).map(toDraft)
+  drafts.value = runs.configsFor(d.folder).map(toDraft)
   if (d.select === 'new') add()
   else chosen.value = drafts.value.find(c => c.id === d.select)?.id ?? drafts.value[0]?.id ?? null
   if (chosen.value) reveal(chosen.value)
@@ -202,7 +206,7 @@ watch(() => runs.dialog, (d) => {
 watch(() => (path.value ? runs.detected[path.value] : undefined), (found) => {
   if (!open.value || !found) return
   const have = new Set(drafts.value.map(c => c.id))
-  const hidden = new Set(runs.hidden[path.value!] ?? [])
+  const hidden = new Set(runs.hiddenFor(path.value))
   const fresh = found.filter(c => !have.has(c.id) && !hidden.has(c.id)).map(toDraft)
   if (fresh.length) drafts.value.push(...fresh)
   if (!chosen.value) chosen.value = drafts.value[0]?.id ?? null

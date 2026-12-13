@@ -84,19 +84,24 @@ export function useShortcuts() {
       ws.activeProjectPath ? threads.create(ws.activeProjectPath) : (ws.dialog = 'new')
     },
     'open-folder': () => { void openFolderFlow() },
-    // The configuration chosen in the titlebar's picker; Stop ends the run in view, else that configuration's.
+    // The configuration chosen in the titlebar's picker, in the working copy in view (a chat's worktree, or
+    // the project); Stop ends the run in view, else that configuration's.
     run: () => {
-      if (inChatWindow() || ws.settings || !ws.activeProjectPath) return
-      const config = useRunConfigs().selectedFor(ws.activeProjectPath)
-      if (config) useRunConfigs().run(ws.activeProjectPath, config.id)
-      else useRunConfigs().openDialog(ws.activeProjectPath)
+      if (inChatWindow() || ws.settings) return
+      const folder = threads.workdir
+      if (!folder) return
+      const runs = useRunConfigs()
+      const config = runs.selectedFor(folder)
+      if (config) runs.run(folder, config.id)
+      else runs.openDialog(folder)
     },
     'run-stop': () => {
       const runs = useRunConfigs()
       const shown = ws.terminalOpen && !ws.activePanelTab ? ws.panelTerminals.find(x => x.id === ws.activeTerminalId && x.run && !x.exited) : null
-      const config = runs.selectedFor(ws.activeProjectPath)
+      const folder = threads.workdir
+      const config = folder ? runs.selectedFor(folder) : null
       if (shown) runs.stop(shown.id)
-      else if (config && ws.activeProjectPath) runs.stopConfig(ws.activeProjectPath, config.id)
+      else if (config && folder) runs.stopConfig(folder, config.id)
     },
     'new-browser': () => { void useBrowser().openNew() },
     sidebar: () => ws.toggleSidebar(),
