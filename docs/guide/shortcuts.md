@@ -58,6 +58,16 @@ The palette (<kbd>Ctrl</kbd> <kbd>K</kbd>, or the search field in the titlebar) 
 | <kbd>Esc</kbd> | Stop the running turn |
 | Middle click on a tab | Close the tab |
 
+In the menu of the run button under the message box (agent, model, effort, permissions, context):
+
+| Keys | Action |
+| --- | --- |
+| <kbd>↑</kbd> <kbd>↓</kbd> | Move |
+| <kbd>→</kbd> / <kbd>Enter</kbd> | Step into a setting, or pick an option |
+| <kbd>←</kbd> | Back to the first step |
+| Typing | Search (<kbd>Backspace</kbd> edits) |
+| <kbd>Esc</kbd> | Clear the search, then go back, then close |
+
 ## Sidebar
 
 | Keys | Action |

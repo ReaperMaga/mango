@@ -1,28 +1,31 @@
 <script setup lang="ts">
-import { AGENTS, cliOf, waitingFor, type Thread } from '~/types/chat'
+import { AGENTS, cliOf, waitingFor, type Part, type Thread } from '~/types/chat'
 import { formatDuration } from '~/utils/time'
 import { useThreads } from '~/stores/threads'
 import { useWorkspace } from '~/stores/workspace'
 import { vcsTerms } from '~/utils/vcs'
 import { parseEnvPath } from '~/utils/envPath'
 import { toolLabel } from '~/utils/chatTexts'
+import { stripCd } from '~/utils/toolRows'
+import { useChatFolders } from '~/composables/chatRows'
 
 /**
- * The live "the agent is at work" row under the conversation: what it is
- * doing right now and for how long. Present from the moment a message is sent
- * until the turn ends, so the chat never looks idle while something runs.
+ * The status line over the composer: what the agent is doing right now (the step under way, in its own
+ * words when the call gave some, its command dimmed after it), for how long, and the way to stop it. Present
+ * from the moment a message is sent until the turn ends, so the chat never looks idle while something runs.
+ * The chat's background tasks sit at its end as one button (ChatTasks); once only they are left, the
+ * button is the line.
  */
-const props = defineProps<{ thread: Thread }>()
+const props = defineProps<{ thread: Thread; busy: boolean }>()
 
 const { t } = useI18n()
 const agent = computed(() => AGENTS[props.thread.agent].name)
 const threads = useThreads()
 const ws = useWorkspace()
-/** Answered already, and only background tasks keep the run open (they are listed above the composer). */
-const waitingOn = computed(() => {
-  const live = threads.live[props.thread.id]
-  return live?.idle ? live.tasks.filter(x => x.status === 'running').length : 0
-})
+/** Answered already, and only background tasks keep the run open: the button says the rest. */
+const idle = computed(() => !!threads.live[props.thread.id]?.idle)
+const tasks = computed(() => threads.live[props.thread.id]?.tasks.length ?? 0)
+const turn = computed(() => props.busy && !idle.value)
 
 /** The run's environment lost its connection: the agent goes on there while Mango reconnects. */
 const reconnecting = computed(() => {
@@ -40,36 +43,50 @@ const compacting = computed(() => {
   return cliOf(props.thread.agent) === 'claude' && asked?.role === 'user' && asked.parts.some(p => p.type === 'text' && /^\/compact(\s|$)/.test(p.text))
 })
 
-const activity = computed(() => {
+/** The folders the agent works in: a command's leading `cd` into one is not worth repeating. */
+const folders = useChatFolders(() => props.thread)
+
+type ToolPart = Extract<Part, { type: 'tool' }>
+/** Machine text that follows the words: a command, a path, an address. Never a sub-task's description. */
+const MACHINE = new Set(['bash', 'read', 'edit', 'write', 'search', 'web'])
+
+const activity = computed<{ label: string; detail?: string }>(() => {
   const chat = props.thread
-  if (reconnecting.value) return reconnecting.value.name ? t('chat.working.reconnecting', { name: reconnecting.value.name }) : t('chat.working.reconnectingEnv')
+  if (reconnecting.value) return { label: reconnecting.value.name ? t('chat.working.reconnecting', { name: reconnecting.value.name }) : t('chat.working.reconnectingEnv') }
   if (chat.status === 'queued' && chat.awaitingWorktree) {
     // Unity VCS downloads the branch's files into the new workspace first: minutes on a big project.
     const terms = vcsTerms(ws.openProjects.find(p => p.path === chat.projectPath)?.vcs)
-    return terms.pathBranches ? t('chat.working.makingFiles', { term: t('chat.terms.workspace') }) : t('chat.working.making', { term: t('chat.terms.worktree') })
+    return { label: terms.pathBranches ? t('chat.working.makingFiles', { term: t('chat.terms.workspace') }) : t('chat.working.making', { term: t('chat.terms.worktree') }) }
   }
-  if (chat.status === 'queued') return t('chat.working.starting', { agent: agent.value })
-  if (chat.status === 'waiting') return t(`chat.working.waitingFor.${waitingFor(chat)}`)
-  if (waitingOn.value) return t('chat.working.waitingTasks', waitingOn.value)
+  if (chat.status === 'queued') return { label: t('chat.working.starting', { agent: agent.value }) }
+  if (chat.status === 'waiting') return { label: t(`chat.working.waitingFor.${waitingFor(chat)}`) }
   const last = chat.messages[chat.messages.length - 1]
-  if (compacting.value) return t('chat.working.compacting')
+  if (compacting.value) return { label: t('chat.working.compacting') }
   const part = last?.role === 'agent' ? last.parts[last.parts.length - 1] : undefined
-  if (!part) return t('chat.working.startingUp', { agent: agent.value })
-  if (part.type === 'thinking' && part.seconds === 0) return t('chat.working.thinking')
-  if (part.type === 'text') return t('chat.working.writing')
-  if (part.type === 'tool' && part.status === 'running') {
-    switch (part.tool) {
-      case 'read': return t('chat.working.read')
-      case 'edit': return t('chat.working.edit')
-      case 'write': return t('chat.working.write')
-      case 'bash': return t('chat.working.bash')
-      case 'search': return t('chat.working.search')
-      case 'web': return t('chat.working.web')
-      default: return part.label ? `${toolLabel(part.label)} ${part.target}`.trim() : t('chat.working.other')
-    }
-  }
-  return t('chat.working.working')
+  if (!part) return { label: t('chat.working.startingUp', { agent: agent.value }) }
+  if (part.type === 'thinking' && part.seconds === 0) return { label: t('chat.working.thinking') }
+  if (part.type === 'text') return { label: t('chat.working.writing') }
+  if (part.type === 'tool' && part.status === 'running') return step(part)
+  return { label: t('chat.working.working') }
 })
+
+/** Other steps running beside the one named (parallel tool calls): only counted, they join the list when they end. */
+const alsoRunning = computed(() => {
+  if (props.thread.status !== 'running') return 0
+  const last = props.thread.messages.at(-1)
+  if (last?.role !== 'agent') return 0
+  return Math.max(0, last.parts.filter(p => p.type === 'tool' && p.status === 'running' && !p.childId).length - 1)
+})
+
+/** The step under way: its own description, else what kind of thing it does; the command or path after it. */
+function step(part: ToolPart): { label: string; detail?: string } {
+  const detail = part.tool === 'bash' ? stripCd(part.target, folders.value) : part.target
+  if (part.description) return { label: part.description, detail }
+  if (part.tool === 'other' || !MACHINE.has(part.tool)) {
+    return { label: part.label ? `${toolLabel(part.label)} ${part.target}`.trim() : t('chat.working.other') }
+  }
+  return { label: t(`chat.working.${part.tool}`), detail }
+}
 
 /** The turn started when the user's message was sent. */
 const startedAt = computed(() => {
@@ -87,12 +104,19 @@ const elapsed = computed(() => formatDuration(Math.max(0, now.value - startedAt.
 </script>
 
 <template>
-  <div class="wk" :class="[`wk--${thread.status}`, { 'wk--reconnecting': reconnecting }]" role="status" aria-live="polite">
-    <UiRipenessDot :status="thread.status" :size="13" />
-    <span class="wk__label">{{ activity }}</span>
-    <span v-if="reconnecting" class="wk__note">{{ t('chat.working.goesOn') }}</span>
-    <span class="wk__time tabular">{{ elapsed }}</span>
-    <i18n-t v-if="thread.status !== 'waiting'" keypath="chat.working.toStop" tag="span" scope="global" class="wk__hint"><template #key><kbd>Esc</kbd></template></i18n-t>
+  <div v-if="turn || tasks" class="wk" :class="[`wk--${thread.status}`, { 'wk--reconnecting': reconnecting, 'wk--alone': !turn }]">
+    <div v-if="turn" class="wk__now">
+      <UiRipenessDot v-if="thread.status === 'waiting'" :status="thread.status" :size="13" />
+      <span v-else class="wk__spin" aria-hidden="true" />
+      <span class="wk__label" role="status" aria-live="polite" :title="activity.label">{{ activity.label }}</span>
+      <span v-if="reconnecting" class="wk__note">{{ t('chat.working.goesOn') }}</span>
+      <span class="wk__time tabular">{{ elapsed }}</span>
+      <span v-if="alsoRunning" class="wk__more tabular">{{ t('chat.working.more', { n: alsoRunning }) }}</span>
+      <code v-if="activity.detail" class="wk__cmd" :title="activity.detail">{{ activity.detail }}</code>
+    </div>
+    <ChatTasks :thread="thread" />
+    <!-- The one place a run is stopped with the mouse: the composer keeps its send button for the next message. -->
+    <i18n-t v-if="turn && thread.status !== 'waiting'" keypath="chat.working.toStop" tag="button" type="button" scope="global" class="wk__hint" :title="t('chat.composer.stopTitle')" @click="threads.stop(thread.id)"><template #key><kbd>Esc</kbd></template></i18n-t>
   </div>
 </template>
 
@@ -102,10 +126,33 @@ const elapsed = computed(() => formatDuration(Math.max(0, now.value - startedAt.
   align-items: center;
   gap: var(--space-2);
   min-height: 28px;
+  margin-bottom: var(--space-2);
   font-size: var(--text-sm);
   color: var(--fg-muted);
 }
-.wk__label { display: inline-block; font-weight: 500; color: var(--fg); }
+.wk__now { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); }
+/* Only background tasks are left: their button sits alone, where it always is. */
+.wk--alone { justify-content: flex-end; }
+.wk__spin {
+  width: 11px;
+  height: 11px;
+  flex: none;
+  margin: 0 1px;
+  border-radius: 50%;
+  border: 1.75px solid var(--ripe-running);
+  border-right-color: transparent;
+  animation: wk-spin 0.75s linear infinite;
+}
+@keyframes wk-spin { to { transform: rotate(360deg); } }
+.wk__label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--fg);
+}
 /*
  * At work, the words shimmer: a lighter band passes along them (a moving mask, the colour stays the text's).
  * Waiting on you stands still, in blush. Reduced motion (Settings > Appearance or the system's) stills it too.
@@ -123,6 +170,7 @@ const elapsed = computed(() => formatDuration(Math.max(0, now.value - startedAt.
 }
 @media (prefers-reduced-motion: reduce) {
   .wk:not(.wk--waiting) .wk__label { animation: none; -webkit-mask-image: none; mask-image: none; }
+  .wk__spin { animation-duration: 2.4s; }
 }
 :root[data-motion='reduced'] .wk:not(.wk--waiting) .wk__label { animation: none; -webkit-mask-image: none; mask-image: none; }
 .wk--waiting .wk__label { color: var(--ripe-waiting-fg); }
@@ -135,6 +183,20 @@ const elapsed = computed(() => formatDuration(Math.max(0, now.value - startedAt.
   white-space: nowrap;
   color: var(--fg-subtle);
 }
-.wk__time { color: var(--fg-subtle); }
-.wk__hint { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-xs); color: var(--fg-faint); }
+.wk__time, .wk__more { flex: none; color: var(--fg-subtle); }
+.wk__more { font-size: var(--text-xs); }
+.wk__cmd {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xs);
+  color: var(--fg-faint);
+}
+.wk__hint { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-xs); color: var(--fg-faint); }
+.wk__now + .wk__hint { margin-left: 0; }
+.wk__hint { height: 24px; padding: 0 6px; border-radius: var(--radius-xs); transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.wk__hint:hover { background: var(--bg-hover); color: var(--fg-muted); }
+.wk__hint:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 </style>

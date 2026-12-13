@@ -262,7 +262,7 @@ function cleanStderr(line: string): string {
 /* ---------- the adapter ---------- */
 
 interface OpenApproval { rpcId: string | number; options: Json[] }
-interface Tool { id: string; kind: string; started: boolean; target: string; diffSeen: string; call: Json }
+interface Tool { id: string; kind: string; started: boolean; target: string; description?: string; diffSeen: string; call: Json }
 
 function run(options: AgentRunOptions): AgentRun {
   const { cwd, model } = options
@@ -358,8 +358,13 @@ function run(options: AgentRunOptions): AgentRun {
     segment++
     const kind = toolKind(tool.kind, tool.call)
     const label = kind === 'other' ? (str(tool.call.name) || str(tool.call.title) || undefined) : undefined
-    emit({ type: 'tool-start', id: tool.id, tool: kind, target: tool.target, ...(label ? { label } : {}) })
+    tool.description = commandDescription(tool.kind, tool.call)
+    emit({ type: 'tool-start', id: tool.id, tool: kind, target: tool.target, ...(label ? { label } : {}), ...(tool.description ? { description: tool.description } : {}) })
   }
+
+  /** A command's own words for what it does (OpenCode's bash tool takes a `description`). */
+  const commandDescription = (kind: string, call: Json) =>
+    kind === 'execute' ? str(call.rawInput?.description).trim().replace(/\s+/g, ' ') || undefined : undefined
 
   /** Whether a call has said enough to be shown: where it works, or that it is running. */
   const informative = (call: Json, kind: string) =>
@@ -399,6 +404,11 @@ function run(options: AgentRunOptions): AgentRun {
     else if (tool.started && target && target !== tool.target) {
       tool.target = target
       emit({ type: 'tool-update', id, target })
+    }
+    const description = tool.started ? commandDescription(tool.kind, call) : undefined
+    if (description && description !== tool.description) {
+      tool.description = description
+      emit({ type: 'tool-update', id, description })
     }
     applyDiffs(tool, u.content)
     if (u.status === 'completed' || u.status === 'failed') {
