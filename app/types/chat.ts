@@ -286,8 +286,9 @@ const CODEX_EFFORTS = ['low', 'medium', 'high', 'xhigh']
 /**
  * Known agents. `models[0]` is the default. Model ids are what the adapter in
  * app/agents/ passes to the CLI; 'default' means "let the CLI decide".
- * These lists are the fallback: the models store asks each installed CLI for
- * its own list (stores/models.ts) and prefers that.
+ * The models store asks each installed CLI for its own list (stores/models.ts);
+ * an entry here is a fallback until a CLI answers, and is offered beside the
+ * CLI's list when that list lacks it (a newer model than the installed CLI).
  */
 export const AGENTS: Record<AgentId, { name: string; models: AgentModel[] }> = {
   claude: {
@@ -304,6 +305,9 @@ export const AGENTS: Record<AgentId, { name: string; models: AgentModel[] }> = {
     name: 'Codex',
     models: [
       { id: 'default', label: 'Default', hint: 'Whatever Codex is configured to use', efforts: CODEX_EFFORTS },
+      { id: 'gpt-6.3-astra', label: 'GPT-6.3-Astra', hint: 'Most capable and intuitive', efforts: CODEX_EFFORTS, defaultEffort: 'low' },
+      { id: 'gpt-6.2-sol', label: 'GPT-6.2-Sol', hint: 'Fast, for coding and everyday work', efforts: CODEX_EFFORTS, defaultEffort: 'low' },
+      { id: 'gpt-6.2-astra', label: 'GPT-6.2-Astra', hint: 'Previous generation, for complex coding', efforts: CODEX_EFFORTS, defaultEffort: 'low' },
       { id: 'gpt-5.5', label: 'GPT-5.5', hint: 'Frontier model for complex coding', efforts: CODEX_EFFORTS, defaultEffort: 'medium' },
       { id: 'gpt-5.4', label: 'GPT-5.4', hint: 'Strong model for everyday coding', efforts: CODEX_EFFORTS, defaultEffort: 'medium' },
       { id: 'gpt-5.4-mini', label: 'GPT-5.4-Mini', hint: 'Small, fast and cost-efficient', efforts: CODEX_EFFORTS, defaultEffort: 'medium' },
