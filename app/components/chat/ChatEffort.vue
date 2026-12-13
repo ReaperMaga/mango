@@ -17,13 +17,20 @@ const props = defineProps<{
   fallback?: string
   agentName: string
 }>()
-const emit = defineEmits<{ 'update:modelValue': [effort: string | null] }>()
+const emit = defineEmits<{
+  'update:modelValue': [effort: string | null]
+  /** The narrowest the menu can be with every level's name on one line, padding included. */
+  measured: [width: number]
+}>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const root = ref<HTMLElement | null>(null)
 const range = ref<HTMLInputElement | null>(null)
 const track = ref<HTMLElement | null>(null)
 
 const THUMB = 14
+/** The least space between two neighbouring level names under the stops. */
+const TICK_GAP = 6
 const last = computed(() => Math.max(1, props.efforts.length - 1))
 const isDefault = computed(() => !props.modelValue)
 /** Default with no level from the CLI: the thumb is only a placeholder. */
@@ -65,11 +72,57 @@ function set(i: number) {
 }
 const onInput = (e: Event) => set(Number((e.target as HTMLInputElement).value))
 
+/**
+ * The width the menu needs for every level's name to sit on its stop without touching its
+ * neighbour. Measured from the rendered names (they depend on the language), then handed to
+ * the menu, which sizes itself to it.
+ */
+function measuredWidth(): number {
+  const pop = root.value?.parentElement
+  const el = track.value
+  if (!pop || !el) return 0
+  // The names are positioned inside the tick row: its width is the distance the stops span.
+  const row = el.querySelector<HTMLElement>('.ef__ticks')
+  if (!row) return 0
+  const ticks = Array.from(row.querySelectorAll<HTMLElement>('.ef__tick'))
+  if (ticks.length < 2) return 0
+  const width = (i: number) => ticks[i]?.offsetWidth ?? 0
+  let spacing = 0
+  for (let i = 0; i < ticks.length - 1; i++) {
+    const a = width(i)
+    const b = width(i + 1)
+    // The first and last names hang from the row's ends, not from a stop's centre.
+    const edge = i === 0 ? a : i === ticks.length - 2 ? b : 0
+    spacing = Math.max(spacing, (a + b) / 2 + TICK_GAP + Math.max(0, (edge - THUMB) / 2))
+  }
+  return Math.ceil(pop.offsetWidth - row.offsetWidth + THUMB + (ticks.length - 1) * spacing)
+}
+
+let measured = -1
+function reportWidth() {
+  const width = measuredWidth()
+  if (!width || width === measured) return
+  measured = width
+  emit('measured', width)
+}
+
+onMounted(() => {
+  reportWidth()
+  // The names are measured in the interface face: look again once it has loaded.
+  document.fonts?.ready.then(reportWidth).catch(() => {})
+})
+watch([() => props.efforts.join('\u0000'), locale], async () => {
+  await nextTick()
+  measured = -1
+  reportWidth()
+})
+
 defineExpose({ focus: () => range.value?.focus({ preventScroll: true }) })
 </script>
 
 <template>
   <div
+    ref="root"
     class="ef"
     :class="{ 'is-unknown': isUnknown }"
     role="group"

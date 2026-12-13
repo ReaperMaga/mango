@@ -236,6 +236,12 @@ const effortPanel = ref<InstanceType<typeof ChatEffort> | null>(null)
 
 /** Effort and permissions have set widths; the model menus fit their content, so nothing in them is cut off. */
 const WIDTHS: Record<RunMenuKind, number> = { model: 280, effort: 320, mode: 320 }
+/** The effort menu widens for a model with many levels, up to this; ChatEffort measures what it needs. */
+const EFFORT_MAX = 560
+const effortWidth = ref(WIDTHS.effort)
+const popWidth = computed(() => kind.value === 'effort'
+  ? Math.max(WIDTHS.effort, Math.min(EFFORT_MAX, effortWidth.value || WIDTHS.effort))
+  : WIDTHS[kind.value])
 const FLY_CAP = 440
 const GAP = 6
 const MARGIN = 8
@@ -262,6 +268,14 @@ function place() {
   pos.value = up
     ? { left, bottom: vh - r.top + GAP, up, maxHeight: Math.min(560, above) }
     : { left, top: r.bottom + GAP, up, maxHeight: Math.min(560, below) }
+}
+
+/** ChatEffort measured its names: size the menu to them and place it again where it now fits. */
+async function onEffortMeasured(width: number) {
+  effortWidth.value = width
+  if (!open.value || kind.value !== 'effort') return
+  await nextTick()
+  place()
 }
 
 /**
@@ -306,6 +320,7 @@ function scrollActive() {
 async function show(at: RunMenuKind) {
   clearTimeout(hoverTimer)
   kind.value = at
+  if (at === 'effort') effortWidth.value = WIDTHS.effort
   query.value = ''
   sub.value = null
   inFly.value = false
@@ -517,7 +532,7 @@ defineExpose({ toggle, close })
         :aria-label="kind === 'mode' ? undefined : menuLabel"
         :aria-activedescendant="kind === 'mode' ? activeId : undefined"
         :style="{
-          width: kind === 'model' ? undefined : `${WIDTHS[kind]}px`,
+          width: kind === 'model' ? undefined : `${popWidth}px`,
           left: `${pos.left}px`,
           top: pos.top != null ? `${pos.top}px` : undefined,
           bottom: pos.bottom != null ? `${pos.bottom}px` : undefined,
@@ -534,6 +549,7 @@ defineExpose({ toggle, close })
           :fallback="fallbackEffort"
           :agent-name="AGENTS[agent].name"
           @update:model-value="e => emit('update:effort', e)"
+          @measured="onEffortMeasured"
         />
 
         <template v-else>
