@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.35.0
+
+### New
+
+- Widen the chat column by half.
+
 ## 0.34.0
 
 ### New
