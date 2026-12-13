@@ -47,7 +47,7 @@ const configs = computed(() => runs.configsFor(props.path))
 const selected = computed(() => runs.selectedFor(props.path))
 const forwards = computed(() => runs.forwardsFor(props.path))
 const detecting = computed(() => !!runs.detecting[props.path])
-const sections = computed(() => pickerSections(configs.value, runs.recent[props.path] ?? [], selected.value?.id ?? null))
+const sections = computed(() => pickerSections(configs.value, runs.recentFor(props.path), selected.value?.id ?? null))
 
 /** The project's name heads its own folder's group; a sub-project's folder heads its. */
 const groupName = (dir: string) => dir || ws.activeProject?.name || t('run.project')
@@ -144,7 +144,7 @@ const footRows = computed<FootRow[]>(() => {
     { key: 'add', label: t('run.add'), icon: Plus, onSelect: () => runs.openDialog(p, 'new') },
     { key: 'look', label: detecting.value ? t('run.looking') : t('run.lookAgain'), icon: RefreshCw, disabled: detecting.value, onSelect: () => void runs.detect(p, true) },
   ]
-  const hidden = runs.hidden[p]?.length ?? 0
+  const hidden = runs.hiddenFor(p).length
   if (hidden) out.push({ key: 'restore', label: t('run.restore', hidden), icon: Undo2, onSelect: () => runs.restoreHidden(p) })
   return out
 })

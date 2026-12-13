@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Cable, ChevronDown, RotateCw, Square, Play } from 'lucide-vue-next'
 import { useWorkspace } from '~/stores/workspace'
+import { useThreads } from '~/stores/threads'
 import { useRunConfigs } from '~/stores/run'
 import { isEnvPath, parseEnvPath } from '~/utils/envPath'
 import type { RunConfig } from '~/types/run'
@@ -8,15 +9,17 @@ import { commandsOf, groupDir, isCompound } from '~/utils/runConfigs'
 import { runConfigIcon } from '~/utils/runKinds'
 
 /**
- * The run configurations of the project in view, top right in the titlebar like an IDE's: the configuration
- * picker (RunMenu), Run (Rerun while it runs), Run proxied in a remote project (its ports forwarded to the same
- * ports here), and Stop while it runs.
+ * The run configurations of the working copy in view, top right in the titlebar like an IDE's: the
+ * configuration picker (RunMenu), Run (Rerun while it runs), Run proxied in a remote project (its ports
+ * forwarded to the same ports here), and Stop while it runs. The active chat's worktree is that folder,
+ * so its commands run there and its files are the ones looked at.
  */
 const { t } = useI18n()
 const ws = useWorkspace()
+const threads = useThreads()
 const runs = useRunConfigs()
 
-const path = computed(() => ws.activeProjectPath)
+const path = computed(() => threads.workdir ?? ws.activeProjectPath)
 const remote = computed(() => isEnvPath(path.value))
 const selected = computed(() => runs.selectedFor(path.value))
 const live = computed(() => (path.value && selected.value ? runs.liveRun(path.value, selected.value.id) : null))
