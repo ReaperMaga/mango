@@ -18,7 +18,7 @@ Because the CLI keeps its own session, a conversation picks up where it left off
 
 ### Changing agent or model
 
-The **Agent** and **Model** pickers under the message box work at any time between turns. Switching a chat to the other agent starts a fresh conversation with that agent (each CLI only knows its own history) and resets the model to **Default**.
+The button under the message box (the agent's mark, then the model, effort and permissions) opens a menu with **Agent**, **Model**, **Effort**, **Permissions** and **Context**, one step deeper each; it works at any time, and a switch of agent waits until the turn is done. Switching a chat to the other agent starts a fresh conversation with that agent (each CLI only knows its own history) and resets the model to **Default**.
 
 | Agent | Models |
 | --- | --- |
@@ -29,7 +29,7 @@ The **Agent** and **Model** pickers under the message box work at any time betwe
 
 ## Permission modes
 
-The **Permissions** picker sets how much the agent may do before it checks with you. It applies from the next turn, so you can tighten or loosen it in the middle of a chat. The default for new chats is in **Settings > Chats**.
+**Permissions** in that menu sets how much the agent may do before it checks with you. It applies from the next turn, so you can tighten or loosen it in the middle of a chat. The default for new chats is in **Settings > Chats**.
 
 | Mode | What it means |
 | --- | --- |

@@ -7,10 +7,11 @@ type Step = Extract<Part, { type: 'thinking' } | { type: 'tool' }>
 
 /**
  * A run of consecutive thinking and tool rows, folded under one summary line
- * ("Ran 3 commands, read 2 files, thought for 7s"). While the run is the live
- * end of a turn, the newest step stays visible under the summary.
+ * ("Thought for 7s, ran 3 commands, read 2 files"), opening to an indented list. Only finished
+ * steps are here: the one under way is named in the status line over the composer (ChatWorking)
+ * and joins the list when it ends.
  */
-const props = defineProps<{ steps: Step[]; live?: boolean }>()
+const props = defineProps<{ steps: Step[] }>()
 const { t } = useI18n()
 const open = ref(false)
 
@@ -33,8 +34,6 @@ const summary = computed(() => {
 })
 
 const failed = computed(() => props.steps.filter(s => s.type === 'tool' && s.status === 'error').length)
-const latest = computed(() => props.steps[props.steps.length - 1]!)
-const visible = computed<Step[]>(() => (open.value ? props.steps : props.live ? [latest.value] : []))
 </script>
 
 <template>
@@ -45,14 +44,9 @@ const visible = computed<Step[]>(() => (open.value ? props.steps : props.live ? 
       <span v-if="failed" class="steps__failed">· {{ t('chat.steps.failed', { n: failed }) }}</span>
     </button>
     <UiReveal>
-      <div v-if="visible.length" class="steps__body">
-        <template v-for="(s, i) in visible" :key="s.id ?? i">
-          <ChatThinking
-            v-if="s.type === 'thinking'"
-            :text="s.text"
-            :seconds="s.seconds"
-            :live="live && s === latest && s.seconds === 0"
-          />
+      <div v-if="open" class="steps__body">
+        <template v-for="(s, i) in steps" :key="s.id ?? i">
+          <ChatThinking v-if="s.type === 'thinking'" :text="s.text" :seconds="s.seconds" />
           <ChatTool v-else :part="s" />
         </template>
       </div>
@@ -61,10 +55,11 @@ const visible = computed<Step[]>(() => (open.value ? props.steps : props.live ? 
 </template>
 
 <style scoped>
-.steps { font-size: var(--text-sm); }
+.steps { display: flex; flex-direction: column; font-size: var(--text-sm); }
 .steps__head {
   display: inline-flex;
   align-items: center;
+  align-self: flex-start;
   gap: 4px;
   max-width: 100%;
   min-height: 28px;
@@ -73,13 +68,17 @@ const visible = computed<Step[]>(() => (open.value ? props.steps : props.live ? 
   text-align: left;
 }
 .steps__head:hover { color: var(--fg-muted); }
+.steps__head:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .steps__caret { width: 13px; height: 13px; flex: none; transition: transform var(--dur-fast) var(--ease-out); }
 .steps.is-open .steps__caret { transform: rotate(90deg); }
 .steps__sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .steps__failed { flex: none; color: var(--ripe-error-fg); }
+/* Opened: the steps as an indented list on a hairline. */
 .steps__body {
+  display: flex;
+  flex-direction: column;
   margin: 2px 0 4px 6px;
-  padding-left: var(--space-3);
+  padding-left: var(--space-4);
   border-left: 1px solid var(--line);
 }
 </style>

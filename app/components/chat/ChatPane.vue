@@ -4,7 +4,8 @@ import { ArrowDown, ChevronDown, ChevronUp, CornerDownLeft, CornerLeftUp, Folder
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads, type Pane } from '~/stores/threads'
 import { useModels } from '~/stores/models'
-import { AGENTS, type AgentId, type Attachment, type Message, type Thread } from '~/types/chat'
+import { AGENTS, awaitsUser, type AgentId, type Attachment, type Message, type Thread } from '~/types/chat'
+import { yesNoQuestion } from '~/utils/yesNo'
 import { localOnly } from '~/utils/providers'
 import { worktreeName } from '~/utils/worktrees'
 import { isEnvPath, placeKey } from '~/utils/envPath'
@@ -85,6 +86,25 @@ const files = computed({
   get: () => (thread.value ? attachmentDrafts.get(thread.value.id) ?? [] : []),
   set: (v: Attachment[]) => { if (thread.value) v.length ? attachmentDrafts.set(thread.value.id, v) : attachmentDrafts.delete(thread.value.id) },
 })
+
+/**
+ * The agent's last reply ends in a yes/no question and nothing else waits on the user (no run, no approval,
+ * no question of its own): the answer row offers No / Yes over the composer. Only a reply that finished
+ * normally and ends in its text counts; `utils/yesNo.ts` decides, conservatively.
+ */
+const yesNo = computed(() => {
+  const chat = thread.value
+  if (!chat || chat.parentId || busy.value || chat.status === 'error') return null
+  const last = chat.messages.at(-1)
+  if (!last || last.role !== 'agent' || last.idle || (last.outcome && last.outcome !== 'done')) return null
+  if (chat.messages.some(m => m.parts.some(awaitsUser))) return null
+  const end = last.parts.at(-1)
+  return end?.type === 'text' ? yesNoQuestion(end.text) : null
+})
+/** A button of the answer row: the word goes out as your message. What is written in the composer stays there. */
+function answer(word: string) {
+  if (thread.value) void threads.send(thread.value.id, word)
+}
 
 /** After a break: the conversation is compacted, then what is written here goes out. */
 function compactFirst() {
@@ -221,6 +241,8 @@ watch(contentSig, async (sig, old) => {
   if (switched) {
     pinned.value = true
     el.scrollTop = el.scrollHeight
+    // The last position belonged to the chat shown before: measured against it, this one would read as scrolled up.
+    lastTop = el.scrollTop
   } else if (count !== oldCount) {
     // A new message (yours, or the reply starting): glide down to it.
     el.scrollTo({ top: el.scrollHeight, behavior: glide() })
@@ -469,9 +491,6 @@ onBeforeUnmount(unpaint)
               :last="i === thread.messages.length - 1"
             />
           </template>
-          <Transition name="msg">
-            <ChatWorking v-if="busy" :thread="thread" />
-          </Transition>
         </div>
       </div>
       <Transition name="latest">
@@ -482,6 +501,9 @@ onBeforeUnmount(unpaint)
       </div>
 
       <div v-if="thread.parentId" class="pane__composer">
+        <Transition name="msg">
+          <ChatWorking v-if="busy" :thread="thread" :busy="busy" />
+        </Transition>
         <div class="pane__sub" role="note">
           <i18n-t keypath="chat.pane.subNote" tag="p" scope="global" class="pane__sub-text">
             <template #who>{{ thread.agentType ? t('chat.pane.subTyped', { type: thread.agentType }) : t('chat.pane.sub') }}</template>
@@ -494,8 +516,11 @@ onBeforeUnmount(unpaint)
 
       <div v-else class="pane__composer">
         <ChatQueue :thread="thread" />
-        <ChatTasks :thread="thread" />
+        <Transition name="msg">
+          <ChatWorking v-if="busy" :thread="thread" :busy="busy" />
+        </Transition>
         <ChatBreak :thread="thread" :written="!!text.trim() || files.length > 0" @compact="compactFirst" />
+        <ChatAnswer v-if="yesNo" :question="yesNo" @answer="answer" />
         <ChatComposer
           ref="composer"
           v-model:text="text"
@@ -510,6 +535,7 @@ onBeforeUnmount(unpaint)
           :context-pending="!!threads.contextReading[thread.id]"
           :started="thread.messages.length > 0"
           :history="history"
+          :placeholder="yesNo ? t('chat.composer.answerPlaceholder') : undefined"
           @send="(text, attachments, opposite) => threads.send(thread!.id, text, attachments, opposite)"
           @compact="threads.send(thread!.id, '/compact')"
           @stop="threads.stop(thread!.id)"
@@ -603,6 +629,11 @@ onBeforeUnmount(unpaint)
 
 <style scoped>
 .pane {
+  /*
+   * The chat's one column: replies, code, your messages, steps, the status line, the answer row and the
+   * composer share both edges (the content width; the column's own padding comes on top).
+   */
+  --chat-w: 680px;
   flex: 1 1 0;
   min-width: 0;
   min-height: 0;
@@ -614,7 +645,7 @@ onBeforeUnmount(unpaint)
 }
 
 .pane__stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.pane__scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+.pane__scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; }
 
 /* Find: a floating bar at the top right of the conversation while it is open (its button sits in the tab strip). */
 .find {
@@ -708,7 +739,7 @@ onBeforeUnmount(unpaint)
 .mlist__meta { font-size: var(--text-2xs); color: var(--fg-faint); }
 .mlist__empty { margin: 0; padding: var(--space-3); font-size: var(--text-xs); color: var(--fg-subtle); text-wrap: pretty; }
 .pane__col {
-  max-width: 780px;
+  max-width: calc(var(--chat-w) + 2 * var(--space-6));
   margin: 0 auto;
   padding: var(--space-5) var(--space-6) var(--space-6);
   display: flex;
@@ -719,7 +750,7 @@ onBeforeUnmount(unpaint)
 .pane__composer {
   flex: none;
   width: 100%;
-  max-width: 780px;
+  max-width: calc(var(--chat-w) + 2 * var(--space-6));
   margin: 0 auto;
   padding: 0 var(--space-6) var(--space-4);
 }

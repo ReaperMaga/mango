@@ -8,7 +8,7 @@ import { makeStyles, space, useTheme, type Colors } from '@/theme'
 import { Button, Sheet, Spinner, Text, haptic, type TextTone } from '@/ui'
 
 /**
- * How full a chat's context window is (the desktop's `ChatContext.vue`): a ring in the composer,
+ * How full a chat's context window is (the desktop's `ChatContextRing.vue` and the Context step of `ChatRunMenu.vue`): a ring in the composer,
  * and a sheet with what takes the room (when the CLI says) and a way to compact the conversation.
  * Before the first reading the ring is empty and says so.
  */

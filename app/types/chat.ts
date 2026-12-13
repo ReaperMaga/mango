@@ -42,6 +42,11 @@ export type Part =
       label?: string
       /** e.g. file path or command */
       target: string
+      /**
+       * What the call says it does, in the agent's words, when its CLI gives one (Claude Code's Bash
+       * `description`, OpenCode's): the row's label, with the target shown after it. Absent in older chats.
+       */
+      description?: string
       status: 'running' | 'ok' | 'error'
       summary?: string
       output?: string

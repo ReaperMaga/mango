@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowUp, ChevronDown, FileText, Gauge, Mic, Paperclip, Square, X } from 'lucide-vue-next'
+import { ArrowUp, ChevronDown, FileText, Mic, Paperclip, Square, X } from 'lucide-vue-next'
 import type { UnlistenFn } from '@tauri-apps/api/event'
 import { useWorkspace } from '~/stores/workspace'
 import { useVoice } from '~/stores/voice'
@@ -13,7 +13,9 @@ import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, blobToBase64, formatSize, makeTh
 import { baseName } from '~/utils/paths'
 import { openImage } from '~/utils/imageViewer'
 import ChatCommandMenu, { type CommandMatch } from '~/components/chat/ChatCommandMenu.vue'
-import ChatRunMenu, { PERMISSION_MODES } from '~/components/chat/ChatRunMenu.vue'
+import ChatRunMenu, { type RunMenuFrom } from '~/components/chat/ChatRunMenu.vue'
+import ChatContextRing from '~/components/chat/ChatContextRing.vue'
+import { contextLevel, contextPercent, formatTokens } from '~/agents/context'
 import AgentIcon from '~/components/ui/AgentIcon.vue'
 
 /**
@@ -523,11 +525,31 @@ const effortTitle = computed(() => {
   const agent = AGENTS[props.agent].name
   return fallbackEffort.value ? t('chat.effort.isDefaultLevel', { level: effortText.value, agent }) : t('chat.effort.isDefault', { agent })
 })
+/** The run button: the model, then the effort and the permission mode. */
+const runSub = computed(() => [...(efforts.value.length ? [effortText.value] : []), t(`general.modes.${props.mode}.label`)])
 const runTitle = computed(() => [
   `${AGENTS[props.agent].name}: ${models.label(props.agent, props.model, where.value)}`,
   ...(efforts.value.length ? [effortTitle.value] : []),
   t('chat.composer.permissions', { mode: t(`general.modes.${props.mode}.label`) }),
 ].join('\n'))
+
+/* ---------- the run menu and the context ring ---------- */
+
+const runMenu = ref<InstanceType<typeof ChatRunMenu> | null>(null)
+const runEl = ref<HTMLElement | null>(null)
+const contextEl = ref<HTMLElement | null>(null)
+/** Which button the menu is open over, for their pressed look and `aria-expanded`. */
+const menuFrom = ref<RunMenuFrom | null>(null)
+
+const contextPct = computed(() => contextPercent(props.context))
+const contextTone = computed(() => (props.context ? contextLevel(props.context) : 'ok'))
+const contextLabel = computed(() => {
+  const name = AGENTS[props.agent].name
+  const c = props.context
+  if (!c) return t('chat.context.labelEmpty', { text: props.contextPending ? t('chat.context.reading', { agent: name }) : t('chat.context.noReading', { agent: name }) })
+  if (contextPct.value === null) return t('chat.context.labelUsed', { used: formatTokens(c.used) })
+  return t('chat.context.labelFull', { pct: contextPct.value, total: c.max ? t('chat.context.of', { used: formatTokens(c.used), max: formatTokens(c.max) }) : formatTokens(c.used) })
+})
 
 const ph = computed(() => props.placeholder ?? (props.busy
   ? ws.followUp === 'steer'
@@ -614,7 +636,23 @@ const sendTitle = computed(() => (props.busy
       @pick="i => pickCommand(i, true)"
     />
     <div class="cp__bar">
+      <!-- How the chat runs, behind one button: its menu goes a step deeper per setting (ChatRunMenu). -->
+      <button
+        ref="runEl"
+        type="button"
+        class="cp__run"
+        :class="{ 'is-open': menuFrom === 'run' }"
+        :title="runTitle"
+        aria-haspopup="menu"
+        :aria-expanded="menuFrom === 'run'"
+        @click="runMenu?.toggle('run')"
+      >
+        <AgentIcon :agent="agent" class="cp__agent" />
+        <span class="cp__run-text">{{ models.label(agent, model, where) }}<span v-for="(part, i) in runSub" :key="i" class="cp__run-sub"> · {{ part }}</span></span>
+        <ChevronDown class="cp__chev" aria-hidden="true" />
+      </button>
       <ChatRunMenu
+        ref="runMenu"
         :agent="agent"
         :model="model"
         :mode="mode"
@@ -623,29 +661,16 @@ const sendTitle = computed(() => (props.busy
         :fallback-effort="fallbackEffort"
         :busy="busy"
         :started="started"
+        :context="context"
+        :context-pending="contextPending"
+        :run-el="runEl"
+        :context-el="contextEl"
         @pick="pickModel"
         @update:effort="e => emit('update:effort', e)"
         @update:mode="m => emit('update:mode', m)"
-      >
-        <!-- Three small pickers, each opening its own menu: model, effort, permissions. -->
-        <template #default="{ toggle, at }">
-          <button type="button" class="cp__chip cp__run" data-picker="model" :class="{ 'is-open': at === 'model' }" :title="runTitle" aria-haspopup="menu" :aria-expanded="at === 'model'" @click="toggle('model')">
-            <AgentIcon :agent="agent" class="cp__agent" />
-            <span class="cp__chip-text">{{ models.label(agent, model, where) }}</span>
-            <ChevronDown class="cp__chev" />
-          </button>
-          <button v-if="efforts.length" type="button" class="cp__chip cp__effort" data-picker="effort" :class="{ 'is-open': at === 'effort' }" :title="effortTitle" :aria-label="effortTitle" aria-haspopup="menu" :aria-expanded="at === 'effort'" @click="toggle('effort')">
-            <Gauge class="cp__effort-icon" aria-hidden="true" />
-            <span class="cp__chip-text cp__effort-text">{{ effortText }}</span>
-            <ChevronDown class="cp__chev" />
-          </button>
-          <button type="button" class="cp__chip cp__mode" data-picker="mode" :class="{ 'is-open': at === 'mode' }" :title="t('chat.composer.permissions', { mode: t(`general.modes.${mode}.label`) })" aria-haspopup="menu" :aria-expanded="at === 'mode'" @click="toggle('mode')">
-            <component :is="PERMISSION_MODES[mode].icon" class="cp__mode-icon" aria-hidden="true" />
-            <span class="cp__chip-text cp__mode-text">{{ t(`general.modes.${mode}.label`) }}</span>
-            <ChevronDown class="cp__chev" />
-          </button>
-        </template>
-      </ChatRunMenu>
+        @compact="emit('compact')"
+        @open="f => (menuFrom = f)"
+      />
 
       <span class="cp__spacer" />
       <div class="cp__voice" role="status" aria-live="polite">
@@ -666,14 +691,22 @@ const sendTitle = computed(() => (props.busy
           {{ attachError }}
         </span>
       </div>
-      <ChatContext
+      <!-- Context: a bare ring; its numbers and Compact are a step of the run menu. The level shows once it is high. -->
+      <button
         v-if="context !== undefined && !listening"
-        :usage="context"
-        :pending="contextPending"
-        :agent-name="AGENTS[agent].name"
-        :busy="busy"
-        @compact="emit('compact')"
-      />
+        ref="contextEl"
+        type="button"
+        class="cp__cx"
+        :class="[contextTone !== 'ok' && `is-${contextTone}`, { 'is-open': menuFrom === 'context' }]"
+        :title="contextLabel"
+        :aria-label="contextLabel"
+        aria-haspopup="menu"
+        :aria-expanded="menuFrom === 'context'"
+        @click="runMenu?.toggle('context')"
+      >
+        <ChatContextRing :pct="contextPct" :level="contextTone" :pending="contextPending && !context" />
+        <span v-if="contextTone !== 'ok' && contextPct !== null" class="cp__cx-pct tabular">{{ contextPct }}%</span>
+      </button>
       <UiIconButton
         v-if="listening"
         class="cp__keep"
@@ -699,17 +732,6 @@ const sendTitle = computed(() => (props.busy
         <Mic v-else />
       </button>
       <button
-        v-if="busy"
-        type="button"
-        class="cp__send cp__send--stop"
-        :aria-label="t('chat.stop')"
-        :title="t('chat.composer.stopTitle')"
-        @click="emit('stop')"
-      >
-        <Square />
-      </button>
-      <button
-        v-if="!busy || canSend"
         type="submit"
         class="cp__send"
         :disabled="!canSend"
@@ -826,13 +848,15 @@ const sendTitle = computed(() => (props.busy
 .cp__bar { display: flex; align-items: center; gap: 2px; cursor: default; }
 .cp__spacer { flex: 1; }
 
-/* The pickers: small ghost buttons (model, effort, permissions); the permission mode reads in the accent. */
-.cp__chip {
+/* The run button: the agent's mark, the model, then effort and permissions quieter; a picker-sized ghost button. */
+.cp__run {
+  flex: 0 1 auto;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  min-width: 0;
   height: 26px;
-  padding: 0 6px 0 8px;
+  padding: 0 7px;
   border-radius: var(--radius-sm);
   font-size: var(--text-xs);
   font-weight: 500;
@@ -840,29 +864,42 @@ const sendTitle = computed(() => (props.busy
   white-space: nowrap;
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
-.cp__chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
-.cp__chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.cp__bar :deep(.run-anchor) { flex: 0 1 auto; }
-.cp__chip { min-width: 0; max-width: 100%; }
-.cp__chip svg { flex: none; }
-/* Narrow panes (split view at small window sizes): keep the model, drop the rest to icons. */
-.cp__effort-icon { display: none; }
+.cp__run:hover { background: var(--bg-hover); color: var(--fg); }
+/* Open, it stays marked, as every opener is (base.css). */
+.cp__run.is-open { background: var(--bg-active); color: var(--fg); }
+.cp__run:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.cp__run-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cp__run-sub { font-weight: 450; color: var(--fg-subtle); }
+.cp__run .cp__agent { width: 14px; height: 14px; flex: none; }
+.cp__run .cp__chev { width: 12px; height: 12px; flex: none; margin-left: -2px; stroke-width: 2; color: var(--fg-faint); }
+
+/* The context ring: bare, an icon button's size; its percentage beside it once the level is high. */
+.cp__cx {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  color: var(--fg-subtle);
+  font-size: var(--text-xs);
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.cp__cx:hover { background: var(--bg-hover); color: var(--fg); }
+.cp__cx.is-open { background: var(--bg-active); color: var(--fg); }
+.cp__cx:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.cp__cx.is-high .cp__cx-pct { color: var(--ripe-running-fg); }
+.cp__cx.is-full .cp__cx-pct { color: var(--ripe-error-fg); }
+
+/* Narrow panes (split view at small window sizes): the model stays, effort and permissions go, and the attach button. */
 @container (max-width: 400px) {
-  /* The effort stays reachable as its gauge. */
-  .cp__mode-text, .cp__effort-text { display: none; }
-  .cp__effort-icon { display: block; }
+  .cp__run-sub { display: none; }
   .cp__bar :deep(.icon-btn:not(.cp__keep)) { display: none; }
   .cp__voice-text--error { display: none; }
 }
-.cp__chip:hover { background: var(--bg-hover); color: var(--fg); }
-/* The picker whose menu is open stays marked, as every opener is (base.css). */
-.cp__chip.is-open { background: var(--bg-active); color: var(--fg); }
-.cp__chip svg { width: 12px; height: 12px; stroke-width: 2; }
-.cp__chip .cp__chev { margin-left: -2px; color: var(--fg-faint); }
-.cp__chip .cp__agent { width: 13px; height: 13px; }
-.cp__mode { color: var(--accent-ink); }
-.cp__mode:hover, .cp__mode.is-open { color: var(--accent-ink); }
-.cp__mode .cp__chev { color: currentColor; opacity: 0.7; }
 
 .cp__voice {
   display: flex;
@@ -956,7 +993,4 @@ const sendTitle = computed(() => (props.busy
 .cp__send:hover:not(:disabled) { background: var(--accent-strong); }
 .cp__send:active:not(:disabled) { transform: scale(0.94); }
 .cp__send:disabled { background: var(--bg-hover); color: var(--fg-faint); }
-.cp__send--stop { background: var(--fg); color: var(--bg-canvas); }
-.cp__send--stop svg { width: 11px; height: 11px; fill: currentColor; }
-.cp__send--stop:hover { background: var(--fg-muted); }
 </style>
