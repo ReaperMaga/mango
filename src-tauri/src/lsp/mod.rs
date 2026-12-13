@@ -258,6 +258,8 @@ pub struct LspServer {
     installed: bool,
     path: Option<String>,
     install: Option<String>,
+    /// The command that updates the installed one; null when there is none here.
+    update: Option<String>,
     help_url: &'static str,
 }
 
@@ -323,13 +325,18 @@ fn list_servers(search: &Search) -> Vec<LspServer> {
         .iter()
         .map(|server| {
             let found = search.find(server);
+            let os = this_os();
             LspServer {
                 id: server.id,
                 name: server.name_of(found.as_ref().map(|(program, _)| *program)),
                 languages: server.languages,
                 installed: found.is_some(),
-                path: found.map(|(_, path)| path.to_string_lossy().into_owned()),
-                install: servers::plan_for(server, this_os(), &find).map(|plan| plan.display),
+                path: found.as_ref().map(|(_, path)| path.to_string_lossy().into_owned()),
+                install: servers::plan_for(server, os, None, &find).map(|plan| plan.display),
+                update: found
+                    .as_ref()
+                    .and_then(|(program, _)| servers::plan_for(server, os, Some(program), &find))
+                    .map(|plan| plan.display),
                 help_url: server.help_url,
             }
         })
@@ -514,15 +521,20 @@ fn installer(search: &Search, plan: &crate::setup::Plan) -> Option<Installer> {
     Some(Installer { argv, env })
 }
 
-/// Run a server's installer in a terminal. Returns the pty id, as `setup_install` does.
+/// Run a server's installer in a terminal, or its updater where it is already installed. Returns the
+/// pty id, as `setup_install` does.
 #[tauri::command]
 pub async fn lsp_install(app: AppHandle, server: String, cols: u16, rows: u16, roots: Option<Vec<String>>) -> Result<String, String> {
     let server = servers::by_id(&server)?;
     blocking(move || {
         let search = Search::system_outside(&roots.unwrap_or_default());
         let find = |bin: &str| search.first(bin);
-        let cannot = || format!("Mango can't install {} on this computer. Follow its install page instead.", server.name);
-        let plan = servers::plan_for(server, this_os(), &find).ok_or_else(cannot)?;
+        let installed = search.find(server).map(|(program, _)| program);
+        let cannot = || {
+            let what = if installed.is_some() { "update" } else { "install" };
+            format!("Mango can't {what} {} on this computer. Follow its install page instead.", server.name)
+        };
+        let plan = servers::plan_for(server, this_os(), installed, &find).ok_or_else(cannot)?;
         let Installer { argv, env } = installer(&search, &plan).ok_or_else(cannot)?;
         let env: Vec<(&str, &str)> = env.iter().map(|(key, value)| (*key, value.as_str())).collect();
         let state = app.state::<crate::pty::PtyState>();

@@ -119,6 +119,8 @@ export interface LspServer {
   path: string | null
   /** The installer Mango would run (`lsp_install`), as the user would type it; null when it has none here. */
   install: string | null
+  /** The updater Mango would run for the installed one (`lsp_install`), as the user would type it; null when it has none here. */
+  update: string | null
   helpUrl: string
 }
 

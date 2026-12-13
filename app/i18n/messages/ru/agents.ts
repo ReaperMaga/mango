@@ -254,6 +254,8 @@ export const agents: Messages['agents'] = {
     looking: 'Поиск языковых серверов…',
     checking: 'Проверка {name}…',
     missing: '{name} не установлен',
+    installedName: '{name} установлен',
+    updatedName: '{name} обновлён',
     cantStart: 'Mango не удалось запустить установщик: {message}.',
     noInstaller: 'Нет установщика, см. сайт',
   },
