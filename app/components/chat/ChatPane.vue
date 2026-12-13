@@ -633,7 +633,7 @@ onBeforeUnmount(unpaint)
    * The chat's one column: replies, code, your messages, steps, the status line, the answer row and the
    * composer share both edges (the content width; the column's own padding comes on top).
    */
-  --chat-w: 680px;
+  --chat-w: 1020px;
   flex: 1 1 0;
   min-width: 0;
   min-height: 0;
@@ -791,7 +791,7 @@ onBeforeUnmount(unpaint)
 }
 /* Centred while it fits; a short pane scrolls from the top instead of cutting the question off. */
 .pane__start {
-  width: min(700px, 100%);
+  width: min(var(--chat-w), 100%);
   margin-block: auto;
   display: flex;
   flex-direction: column;

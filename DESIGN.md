@@ -385,7 +385,7 @@ Every scheme keeps `accent-fg` on `accent` at 4.5:1 or better and `accent-ink` a
 - **Headline** (620, 19px, -0.015em): the question in an empty chat pane.
 - **Title** (620, 15px, -0.01em): dialog titles; headings inside agent prose (640); the command palette input (regular weight at this size).
 - **Body** (400, 13.5px, 1.5): the base size. Welcome action titles, palette results, pane titles (600).
-- **Body, chat** (400, 13.5px, 1.62): agent prose and user messages. Thinking text is capped at 68ch; the chat column at 780px.
+- **Body, chat** (400, 13.5px, 1.62): agent prose and user messages. Thinking text is capped at 68ch; the chat column at 1020px.
 - **Body, small** (400, 12.5px): the workhorse of the chrome: menu items, inputs, thread titles, tabs, tool lines.
 - **Label** (560, 12.5px): button labels and emphasised control text; 600 for names (project switcher, group headers at 11.5px).
 - **Caption** (400, 11.5px): meta lines, hints, field labels (560), status words (560).
@@ -408,7 +408,7 @@ A fixed application frame, not a page. The window is a two-row grid: a 40px titl
 - **Main column:** the chat area and the tool window side by side, with the bottom panel under both of them. The chat area is transparent: each chat pane is an island of its own with its 38px tab strip on top, and two panes (a split, 25 to 75%) are two islands with the gap between them. The tool window (Files, Changes, Pull requests, Releases, Actions; 340px by default, 260 to 640px, capped so the chats keep about 400px) is one island. The bottom panel (terminal and panel tabs) is one island across the chat area and the tool window, 34% of the column by default (14 to 80%).
 - **Tool stripe:** 40px, on the ground, at the far right edge.
 
-A chat pane is its tab strip, a scrolling message column capped at 780px and centred, and a composer docked at the bottom on the same 780px measure; the pane's own tools sit at the end of its tab strip rather than in a header of their own. Settings is framed the same way: a section rail island where the sidebar is and the section on a second island. With no project open, the welcome hub is one island inside the window margin, its content a single centred column of 560px a little above the optical middle.
+A chat pane is its tab strip, a scrolling message column capped at 1020px and centred, and a composer docked at the bottom on the same 1020px measure; the pane's own tools sit at the end of its tab strip rather than in a header of their own. Settings is framed the same way: a section rail island where the sidebar is and the section on a second island. With no project open, the welcome hub is one island inside the window margin, its content a single centred column of 560px a little above the optical middle.
 
 Islands open and close by sliding their own size plus the gap they leave (sidebar from the left, tool window from the right, bottom panel up from the column's foot) over 220ms, so neighbours never jump at the end.
 
