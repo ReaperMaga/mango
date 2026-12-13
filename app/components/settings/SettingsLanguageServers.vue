@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ExternalLink, RefreshCw, TriangleAlert } from 'lucide-vue-next'
+import { CircleCheck, ExternalLink, RefreshCw, TriangleAlert } from 'lucide-vue-next'
 import type { LspServer, LspServerId } from '~/types/ipc'
 import { useLanguageServers } from '~/lsp/store'
 import { useWorkspace } from '~/stores/workspace'
@@ -57,18 +57,45 @@ function allow(on: boolean) {
   if (folder.value) store.setConsent(folder.value, on)
 }
 
+type JobKind = 'install' | 'update'
+type JobPhase = 'running' | 'checking' | 'done' | 'failed'
 interface Job {
   server: LspServer
-  phase: 'running' | 'checking' | 'failed'
+  kind: JobKind
+  phase: JobPhase
   note: string
   attempt: number
 }
 const job = ref<Job | null>(null)
+/** A job still doing something: the other servers' buttons wait for it. */
+const busy = computed(() => !!job.value && (job.value.phase === 'running' || job.value.phase === 'checking'))
 
-function install(server: LspServer) {
-  job.value = { server, phase: 'running', note: '', attempt: (job.value?.attempt ?? 0) + 1 }
+/** The same installer installs and updates: it fetches the newest release either way. */
+function begin(server: LspServer, kind: JobKind) {
+  job.value = { server, kind, phase: 'running', note: '', attempt: (job.value?.attempt ?? 0) + 1 }
 }
-const startInstall = (server: LspServerId) => (cols: number, rows: number) => call('lsp_install', { server, cols, rows, roots: store.openRoots() })
+const install = (server: LspServer) => begin(server, 'install')
+const update = (server: LspServer) => begin(server, 'update')
+const startJob = (server: LspServerId) => (cols: number, rows: number) => call('lsp_install', { server, cols, rows, roots: store.openRoots() })
+
+const jobTitle = computed(() => {
+  const j = job.value
+  if (!j) return ''
+  if (j.phase === 'checking') return t('agents.languageServers.checking', { name: j.server.name })
+  if (j.phase === 'done') {
+    return j.kind === 'update'
+      ? t('agents.languageServers.updatedName', { name: j.server.name })
+      : t('agents.languageServers.installedName', { name: j.server.name })
+  }
+  if (j.phase === 'failed') {
+    return j.kind === 'update'
+      ? t('agents.cli.updateFailed', { name: j.server.name })
+      : t('agents.languageServers.missing', { name: j.server.name })
+  }
+  return j.kind === 'update'
+    ? t('agents.cli.updating', { name: j.server.name })
+    : t('agents.cli.installing', { name: j.server.name })
+})
 
 async function onExit(code: number | null) {
   const j = job.value
@@ -76,8 +103,10 @@ async function onExit(code: number | null) {
   j.phase = 'checking'
   await store.load(true)
   if (job.value !== j) return
-  if (store.servers?.find(s => s.id === j.server.id)?.installed) {
-    job.value = null
+  const installed = !!store.servers?.find(s => s.id === j.server.id)?.installed
+  // An install that leaves the program findable worked, whatever an installer's exit code said.
+  if (installed && (j.kind === 'install' || code === 0)) {
+    j.phase = 'done'
     return
   }
   j.phase = 'failed'
@@ -85,13 +114,15 @@ async function onExit(code: number | null) {
     ? t('agents.cli.installedNotFound', { name: j.server.name })
     : code === null
       ? t('agents.cli.installerStopped')
-      : t('agents.cli.installerExited', { code })
+      : code === 130
+        ? t('agents.cli.installerInterrupted')
+        : t('agents.cli.installerExited', { code })
 }
 async function closeJob() {
   const id = job.value?.server.id
   job.value = null
   await nextTick()
-  // The button that had the keyboard is gone, and Install is back.
+  // The button that had the keyboard is gone, and Update or Install is back.
   document.querySelector<HTMLElement>(`[data-install="${id}"]`)?.focus()
 }
 function onFailed(message: string) {
@@ -146,33 +177,47 @@ onMounted(() => void store.load(true))
           <span v-else-if="!s.installed">{{ t('agents.languageServers.noInstaller') }}</span>
         </template>
 
-        <SettingsStatus v-if="s.installed" tone="good">{{ t('agents.cli.installed') }}</SettingsStatus>
-        <template v-else-if="s.install">
+        <template v-if="job?.server.id !== s.id">
+          <SettingsStatus v-if="s.installed" tone="good">{{ t('agents.cli.installed') }}</SettingsStatus>
           <UiButton
-            v-if="job?.server.id !== s.id"
+            v-if="s.installed && s.update"
+            size="sm"
+            variant="ghost"
+            :data-install="s.id"
+            :disabled="busy"
+            :aria-label="t('agents.cli.updateNamed', { name: s.name })"
+            @click="update(s)"
+          >{{ t('agents.row.update') }}</UiButton>
+          <UiButton
+            v-else-if="!s.installed && s.install"
             size="sm"
             :data-install="s.id"
-            :disabled="!!job && job.phase !== 'failed'"
+            :disabled="busy"
             :aria-label="t('agents.cli.installNamed', { name: s.name })"
             @click="install(s)"
           >{{ t('common.actions.install') }}</UiButton>
+          <UiButton
+            v-else-if="!s.installed"
+            size="sm"
+            variant="ghost"
+            :aria-label="t('agents.cli.howToInstallNamed', { name: s.name })"
+            @click="help(s)"
+          ><ExternalLink />{{ t('agents.cli.howToInstall') }}</UiButton>
         </template>
-        <UiButton v-else size="sm" variant="ghost" :aria-label="t('agents.cli.howToInstallNamed', { name: s.name })" @click="help(s)"><ExternalLink />{{ t('agents.cli.howToInstall') }}</UiButton>
 
         <template v-if="job?.server.id === s.id" #below>
-          <!-- The installer, running in place -->
-          <section class="job" :aria-label="t('agents.cli.installNamed', { name: s.name })">
+          <!-- The installer (or updater), running in place -->
+          <section class="job" :aria-label="job.kind === 'update' ? t('agents.cli.updateNamed', { name: s.name }) : t('agents.cli.installNamed', { name: s.name })">
             <header class="job__head">
               <span class="job__status" role="status">
                 <TriangleAlert v-if="job.phase === 'failed'" class="job__warn" aria-hidden="true" />
+                <CircleCheck v-else-if="job.phase === 'done'" class="job__ok" aria-hidden="true" />
                 <span v-else class="ring" :class="{ 'ring--work': job.phase === 'running' }" aria-hidden="true" />
-                <span class="job__title">
-                  {{ job.phase === 'running' ? t('agents.cli.installing', { name: s.name }) : job.phase === 'checking' ? t('agents.languageServers.checking', { name: s.name }) : t('agents.languageServers.missing', { name: s.name }) }}
-                </span>
+                <span class="job__title">{{ jobTitle }}</span>
               </span>
               <span v-if="job.phase !== 'checking'" class="job__actions">
                 <template v-if="job.phase === 'failed'">
-                  <UiButton size="sm" @click="install(s)">{{ t('common.actions.retry') }}</UiButton>
+                  <UiButton size="sm" @click="job.kind === 'update' ? update(s) : install(s)">{{ t('common.actions.retry') }}</UiButton>
                   <UiButton size="sm" variant="ghost" @click="help(s)"><ExternalLink />{{ t('agents.cli.howToInstall') }}</UiButton>
                 </template>
                 <UiButton size="sm" variant="ghost" @click="closeJob">{{ job.phase === 'running' ? t('common.actions.cancel') : t('common.actions.close') }}</UiButton>
@@ -184,7 +229,7 @@ onMounted(() => void store.load(true))
             <div class="job__term">
               <LoginTerminal
                 :key="job.attempt"
-                :start="startInstall(s.id)"
+                :start="startJob(s.id)"
                 :label="t('agents.cli.installer', { name: s.name })"
                 :rows="10"
                 @exit="onExit"
@@ -229,6 +274,7 @@ onMounted(() => void store.load(true))
 .job__title { min-width: 0; font-size: var(--text-sm); font-weight: 560; overflow-wrap: anywhere; }
 .job__actions { flex: none; display: inline-flex; align-items: center; gap: var(--space-1); }
 .job__warn { flex: none; width: 14px; height: 14px; stroke-width: 1.85; color: var(--ripe-error); }
+.job__ok { flex: none; width: 14px; height: 14px; stroke-width: 1.85; color: var(--ripe-done); }
 .job__note {
   margin: 0;
   padding: 0 var(--space-3) var(--space-2);

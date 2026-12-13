@@ -75,4 +75,4 @@ Language servers can run a project's own code (build scripts, plugins), so Mango
 
 A server starts with the first file that needs it and keeps running while its project is open in the window. It hears about files created, changed, renamed or deleted on disk (by an agent, a terminal, Unity, a checkout) as they happen.
 
-**Settings > Editor** shows which servers are installed, runs their installers in a terminal you watch, and turns them off altogether. It also turns off the gliding caret (reduced motion does too).
+**Settings > Editor** shows which servers are installed, installs the missing ones and updates the installed ones with their own installer in a terminal you watch, and turns them off altogether. It also turns off the gliding caret (reduced motion does too).

@@ -254,6 +254,8 @@ export const agents: Messages['agents'] = {
     looking: 'Language-Server werden gesucht …',
     checking: '{name} wird geprüft …',
     missing: '{name} ist nicht installiert',
+    installedName: '{name} installiert',
+    updatedName: '{name} aktualisiert',
     cantStart: 'Mango konnte den Installer nicht starten: {message}.',
     noInstaller: 'Kein Installationsprogramm, siehe die Website',
   },

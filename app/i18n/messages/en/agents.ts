@@ -253,6 +253,8 @@ export const agents = {
     looking: 'Looking for language servers…',
     checking: 'Checking {name}…',
     missing: '{name} isn\'t installed',
+    installedName: 'Installed {name}',
+    updatedName: 'Updated {name}',
     cantStart: 'Mango couldn\'t start the installer: {message}.',
     noInstaller: 'No installer, see its site',
   },

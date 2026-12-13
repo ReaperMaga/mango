@@ -119,29 +119,59 @@ impl Server {
     }
 }
 
-/// How to install `server` on `os`, given which programs are here (`find`). `None` when what the
-/// installer needs is missing.
-pub fn plan_for(server: &Server, os: Os, find: &dyn Fn(&str) -> Option<PathBuf>) -> Option<Plan> {
+/// How to install `server` on `os`, or update it when `installed` is the program found here (`None`:
+/// none is), given which programs are here (`find`). `None` when what the command needs is missing,
+/// or when what is installed has no updater Mango knows.
+pub fn plan_for(server: &Server, os: Os, installed: Option<&Program>, find: &dyn Fn(&str) -> Option<PathBuf>) -> Option<Plan> {
     let has = |bin: &str| find(bin).is_some();
+    let updating = installed.is_some();
     match server.id {
         // TypeScript 7 has no tsserver, which the server drives; 6 is what its README installs.
         "typescript" => npm(os, &find("npm")?, &["typescript-language-server", "typescript@6"]),
-        "python" => npm(os, &find("npm")?, &["pyright"]),
+        // pyright's npm package, or whichever of its programs is installed (never another one: that
+        // would replace it). pylsp comes from pip or pipx, which Mango can't update for certain.
+        "python" => {
+            let package = match installed.map(|p| p.bin) {
+                Some("basedpyright-langserver") => "basedpyright",
+                Some("pylsp") => return None,
+                _ => "pyright",
+            };
+            npm(os, &find("npm")?, &[package])
+        }
         // The TypeScript server answers for the script in a .vue file: installed with it.
         "vue" => npm(os, &find("npm")?, &["@vue/language-server", "typescript-language-server", "typescript@6"]),
+        // rust-analyzer is a component of the toolchain: a newer one comes with `rustup update`.
+        "rust" if updating => has("rustup").then(|| Plan::direct(&["rustup", "update"], "rustup")),
         "rust" => has("rustup").then(|| Plan::direct(&["rustup", "component", "add", "rust-analyzer"], "rustup")),
         "go" => has("go").then(|| Plan::direct(&["go", "install", "golang.org/x/tools/gopls@latest"], "Go")),
         // It has no releases: Cargo builds it from the repository, with its own lock file.
-        "java" => has("cargo").then(|| Plan::direct(&["cargo", "install", "--locked", "--git", JAVA_LSP_GIT, "java_lsp"], "Cargo")),
-        "csharp" => csharp_ls(dotnet_sdk(&find("dotnet")?)?),
+        "java" => has("cargo").then(|| {
+            let mut argv = vec!["cargo", "install", "--locked", "--git", JAVA_LSP_GIT, "java_lsp"];
+            // Cargo refuses to replace what it already installed without `--force`.
+            if updating {
+                argv.push("--force");
+            }
+            Plan::direct(&argv, "Cargo")
+        }),
+        "csharp" => csharp_ls(dotnet_sdk(&find("dotnet")?)?, updating),
         "clangd" => match os {
-            Os::Windows => has("winget")
-                .then(|| Plan::direct(&["winget", "install", "--id", "LLVM.clangd", "-e", "--source", "winget"], "WinGet")),
-            Os::Mac => has("brew").then(|| Plan::direct(&["brew", "install", "llvm"], "Homebrew")),
+            Os::Windows => has("winget").then(|| {
+                let argv: &[&str] = if updating {
+                    &["winget", "upgrade", "--id", "LLVM.clangd", "-e", "--source", "winget"]
+                } else {
+                    &["winget", "install", "--id", "LLVM.clangd", "-e", "--source", "winget"]
+                };
+                Plan::direct(argv, "WinGet")
+            }),
+            Os::Mac => has("brew").then(|| {
+                let argv: &[&str] = if updating { &["brew", "upgrade", "llvm"] } else { &["brew", "install", "llvm"] };
+                Plan::direct(argv, "Homebrew")
+            }),
             Os::Linux => {
                 if !has("sudo") {
                     return None;
                 }
+                // Their install commands bring what is installed up to the newest in the repository too.
                 const MANAGERS: [(&str, &[&str], &str); 4] = [
                     ("apt-get", &["sudo", "apt-get", "install", "-y", "clangd"], "apt"),
                     ("dnf", &["sudo", "dnf", "install", "-y", "clang-tools-extra"], "dnf"),
@@ -194,7 +224,7 @@ fn dotnet_sdk(dotnet: &Path) -> Option<Sdk> {
 
 /// Each csharp-ls release runs on one .NET, and `dotnet tool install` always takes the newest
 /// release, which an older SDK can't install: those get the last one made for them.
-fn csharp_ls(sdk: Sdk) -> Option<Plan> {
+fn csharp_ls(sdk: Sdk, updating: bool) -> Option<Plan> {
     let version = match sdk {
         Sdk::Major(0..=7) => return None,
         Sdk::Major(8) => Some("0.16.0"),
@@ -202,7 +232,7 @@ fn csharp_ls(sdk: Sdk) -> Option<Plan> {
         Sdk::Major(10) => Some("0.28.0"),
         Sdk::Major(_) | Sdk::Unknown => None,
     };
-    let mut argv = vec!["dotnet", "tool", "install", "--global", "csharp-ls"];
+    let mut argv = vec!["dotnet", "tool", if updating { "update" } else { "install" }, "--global", "csharp-ls"];
     if let Some(version) = version {
         argv.extend(["--version", version]);
     }
@@ -219,7 +249,14 @@ mod tests {
     }
 
     fn shown(id: &str, os: Os, bins: &'static [&'static str]) -> Option<String> {
-        plan_for(by_id(id).unwrap(), os, &with(bins)).map(|p| p.display)
+        plan_for(by_id(id).unwrap(), os, None, &with(bins)).map(|p| p.display)
+    }
+
+    /// The plan for a server already installed as `program`.
+    fn shown_update(id: &str, program: &str, os: Os, bins: &'static [&'static str]) -> Option<String> {
+        let server = by_id(id).unwrap();
+        let installed = server.programs.iter().find(|p| p.bin == program).unwrap();
+        plan_for(server, os, Some(installed), &with(bins)).map(|p| p.display)
     }
 
     #[test]
@@ -269,9 +306,61 @@ mod tests {
                 Some("cargo install --locked --git https://github.com/emilycares/java_lsp java_lsp")
             );
             for server in &SERVERS {
-                assert!(plan_for(server, os, &with(&[])).is_none(), "{}: nothing to install it with", server.id);
+                assert!(plan_for(server, os, None, &with(&[])).is_none(), "{}: nothing to install it with", server.id);
             }
         }
+    }
+
+    #[test]
+    fn updates() {
+        for os in [Os::Windows, Os::Mac, Os::Linux] {
+            assert_eq!(
+                shown_update("typescript", "typescript-language-server", os, &["npm"]).as_deref(),
+                Some("npm install -g typescript-language-server typescript@6")
+            );
+            assert_eq!(
+                shown_update("python", "pyright-langserver", os, &["npm"]).as_deref(),
+                Some("npm install -g pyright")
+            );
+            assert_eq!(
+                shown_update("python", "basedpyright-langserver", os, &["npm"]).as_deref(),
+                Some("npm install -g basedpyright")
+            );
+            assert_eq!(shown_update("python", "pylsp", os, &["npm"]), None, "no updater Mango knows");
+            assert_eq!(
+                shown_update("vue", "vue-language-server", os, &["npm"]).as_deref(),
+                Some("npm install -g @vue/language-server typescript-language-server typescript@6")
+            );
+            assert_eq!(shown_update("rust", "rust-analyzer", os, &["rustup"]).as_deref(), Some("rustup update"));
+            assert_eq!(
+                shown_update("go", "gopls", os, &["go"]).as_deref(),
+                Some("go install golang.org/x/tools/gopls@latest")
+            );
+            assert_eq!(
+                shown_update("csharp", "csharp-ls", os, &["dotnet"]).as_deref(),
+                Some("dotnet tool update --global csharp-ls")
+            );
+            assert_eq!(
+                shown_update("java", "java_lsp", os, &["cargo"]).as_deref(),
+                Some("cargo install --locked --git https://github.com/emilycares/java_lsp java_lsp --force")
+            );
+            for server in &SERVERS {
+                for program in server.programs {
+                    let plan = plan_for(server, os, Some(program), &with(&[]));
+                    assert!(plan.is_none(), "{}: nothing to update it with", server.id);
+                }
+            }
+        }
+        assert_eq!(
+            shown_update("clangd", "clangd", Os::Windows, &["winget"]).as_deref(),
+            Some("winget upgrade --id LLVM.clangd -e --source winget")
+        );
+        assert_eq!(shown_update("clangd", "clangd", Os::Mac, &["brew"]).as_deref(), Some("brew upgrade llvm"));
+        assert_eq!(
+            shown_update("clangd", "clangd", Os::Linux, &["sudo", "apt-get"]).as_deref(),
+            Some("sudo apt-get install -y clangd")
+        );
+        assert_eq!(shown_update("clangd", "clangd", Os::Windows, &[]), None);
     }
 
     #[test]
@@ -289,10 +378,10 @@ mod tests {
     #[test]
     fn system_npm_installs_for_the_user() {
         let find = |bin: &str| (bin == "npm").then(|| PathBuf::from("/usr/bin/npm"));
-        let plan = plan_for(by_id("python").unwrap(), Os::Linux, &find).unwrap();
+        let plan = plan_for(by_id("python").unwrap(), Os::Linux, None, &find).unwrap();
         assert_eq!(plan.display, "npm install -g --prefix ~/.local pyright");
         assert!(Path::new(&plan.argv[4]).is_absolute() && plan.argv[4].ends_with(".local"));
-        assert_eq!(plan_for(by_id("python").unwrap(), Os::Mac, &find).unwrap().display, "npm install -g pyright");
+        assert_eq!(plan_for(by_id("python").unwrap(), Os::Mac, None, &find).unwrap().display, "npm install -g pyright");
     }
 
     #[test]
@@ -312,11 +401,16 @@ mod tests {
         scratch.dir("brew/libexec/sdk/9.0.100");
         assert_eq!(dotnet_sdk(&brew), Some(Sdk::Major(9)));
 
-        let shown = |major| csharp_ls(Sdk::Major(major)).map(|p| p.display);
+        let shown = |major| csharp_ls(Sdk::Major(major), false).map(|p| p.display);
         let base = "dotnet tool install --global csharp-ls";
         assert_eq!(shown(7), None);
         assert_eq!(shown(8), Some(format!("{base} --version 0.16.0")));
         assert_eq!(shown(10), Some(format!("{base} --version 0.28.0")));
         assert_eq!(shown(11).as_deref(), Some(base));
+
+        let updated = |major| csharp_ls(Sdk::Major(major), true).map(|p| p.display);
+        let update = "dotnet tool update --global csharp-ls";
+        assert_eq!(updated(8), Some(format!("{update} --version 0.16.0")));
+        assert_eq!(updated(11).as_deref(), Some(update));
     }
 }

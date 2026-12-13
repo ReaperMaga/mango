@@ -430,6 +430,7 @@ fn the_contract_uses_camel_case() {
     assert_eq!(first["id"], "typescript");
     assert_eq!(first["installed"], false);
     assert!(first["path"].is_null() && first["install"].is_null(), "nothing to install it with");
+    assert!(first["update"].is_null(), "nothing installed, so nothing to update");
     assert!(first["helpUrl"].as_str().unwrap().starts_with("https://"));
 }
 
