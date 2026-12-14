@@ -42,6 +42,8 @@ import { codexContext, codexTurnUsage } from './context.ts'
  *   auto   approvalPolicy 'never'       sandbox 'workspace-write'
  *          Nothing asks. Still sandboxed to the project: a command that needs
  *          more fails instead of escalating. Never danger-full-access.
+ *          MCP tools run without asking too (`autoApproveMcp`): under 'never'
+ *          Codex would otherwise refuse every tool not marked read-only.
  *
  * 'workspace-write' takes its details (network access, extra writable roots)
  * from the user's ~/.codex/config.toml; by default the network is off.
@@ -80,6 +82,20 @@ const POLICIES: Record<PermissionMode, Policy> = {
   ask: { approvalPolicy: 'untrusted', sandbox: 'workspace-write' },
   edits: { approvalPolicy: 'on-request', sandbox: 'workspace-write' },
   auto: { approvalPolicy: 'never', sandbox: 'workspace-write' },
+}
+
+/**
+ * Full auto's MCP tools: with approval policy 'never' Codex refuses every MCP tool call it would
+ * ask about (any tool not marked read-only, "MCP tool call requires approval, but approval policy
+ * is never"), so in Full auto each server the run has (config.toml's and Mango's) approves its tools
+ * itself. Thread config overrides, as dotted keys like `-c`; names Codex would not accept are left out.
+ */
+export function autoApproveMcp(names: Iterable<string>): Record<string, string> {
+  const config: Record<string, string> = {}
+  for (const name of names) {
+    if (/^[\w-]+$/.test(name)) config[`mcp_servers.${name}.default_tools_approval_mode`] = 'approve'
+  }
+  return config
 }
 
 /**
@@ -883,6 +899,23 @@ function run(options: AgentRunOptions): AgentRun {
         .then((r) => { if (r && r.account == null && r.requiresOpenaiAuth) finish('error', SIGN_IN_HINT) })
         .catch(() => {})
 
+      // Full auto approves MCP tools itself: the servers in config.toml (read locally) and Mango's own.
+      let mcpConfig: Record<string, string> = {}
+      if (options.mode === 'auto') {
+        const read = await request('config/read', { includeLayers: false, cwd }, 10_000).catch(() => null)
+        const configured = read?.config?.mcp_servers
+        mcpConfig = autoApproveMcp([
+          ...(configured && typeof configured === 'object' ? Object.keys(configured) : []),
+          ...(options.mcpServers ?? []).map(s => s.name),
+          ...(options.browserMcp ? [options.browserMcp.name] : []),
+        ])
+      }
+      if (ended) return
+      const config = {
+        ...mcpConfig,
+        // Codex reviews with its own review model unless told otherwise: use the chat's.
+        ...(builtin === 'review' && model && model !== 'default' ? { review_model: model } : {}),
+      }
       const settings = {
         cwd,
         approvalPolicy: policy.approvalPolicy,
@@ -890,8 +923,7 @@ function run(options: AgentRunOptions): AgentRun {
         sandbox: policy.sandbox,
         ...(model && model !== 'default' ? { model } : {}),
         ...(options.appendSystemPrompt ? { developerInstructions: options.appendSystemPrompt } : {}),
-        // Codex reviews with its own review model unless told otherwise: use the chat's.
-        ...(builtin === 'review' && model && model !== 'default' ? { config: { review_model: model } } : {}),
+        ...(Object.keys(config).length ? { config } : {}),
       }
       let opened: Json
       let turnModel = model && model !== 'default' ? model : null
