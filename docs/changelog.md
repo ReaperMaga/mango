@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.35.3
+
+### Fixes
+
+- Pass the chat's approval policy and sandbox as flags.
+
 ## 0.35.2
 
 ### Fixes
