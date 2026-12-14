@@ -758,7 +758,6 @@ const sendTitle = computed(() => (props.busy
   cursor: text;
   transition: box-shadow var(--dur-fast) var(--ease-out);
 }
-.cp:focus-within { box-shadow: inset 0 0 0 1px var(--accent-line); }
 .cp.is-dropping { box-shadow: inset 0 0 0 1px var(--accent-line), 0 0 0 3px var(--accent-soft); }
 /* The new-chat screen's composer: more room to write, and a larger hand. */
 .cp--large { padding: 14px var(--space-3) 10px var(--space-4); }
