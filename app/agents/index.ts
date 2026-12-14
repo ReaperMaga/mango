@@ -602,6 +602,8 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
         if (runUsage && lastReply?.role === 'agent') lastReply.usage = { ...runUsage }
         runs.delete(threadId)
         store._clearLive(threadId)
+        // A stopped or failed turn never got to ask for the window: ask now, while the chat is open.
+        if (e.status !== 'done' && t.sessionId && t.context && !(t.context.max > 0)) void store.readContext(threadId)
         // Answering never settles a chat: it stays Working until the user marks it settled.
         store._setStatus(threadId, e.status === 'error' ? 'error' : 'working', e.status)
         finish()
@@ -656,6 +658,7 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
       mode: thread.mode,
       effort: thread.effort ?? null,
       sessionId: thread.sessionId ?? null,
+      needContext: !(thread.context && thread.context.max > 0),
       ...(browserMcp ? { browserMcp } : {}),
       ...(mcpServers.length ? { mcpServers } : {}),
       ...(appendSystemPrompt ? { appendSystemPrompt } : {}),

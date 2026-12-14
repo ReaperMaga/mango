@@ -443,18 +443,23 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
 
   async readContext(id) {
     const t = get().byId(id)
-    if (!t || t.parentId || t.context || !t.sessionId || isRunning(id) || contextTried.has(id)) return
+    // A reading without the window (a live one from a turn that stopped) still needs one.
+    if (!t || t.parentId || (t.context?.max ?? 0) > 0 || !t.sessionId || isRunning(id) || contextTried.has(id)) return
     contextTried.add(id)
     const session = t.sessionId
     set(s => ({ contextReading: { ...s.contextReading, [id]: true } }))
+    let stored = false
     try {
       const usage = await readAgentContext(t.agent, get().workdirFor(id) ?? t.projectPath, session, t.model)
       const now = get().byId(id)
       // A run that started meanwhile reports its own, newer reading.
-      if (!usage || !now || now.context || now.sessionId !== session || isRunning(id)) return
+      if (!usage || !now || now.sessionId !== session || isRunning(id) || (now.context?.max ?? 0) > 0) return
       get().edit(id, (d) => { d.context = usage })
       get().persist(id)
+      stored = true
     } catch { /* no reading: the ring stays empty until the next reply */ } finally {
+      // A failed look is tried again on the next open, rather than leaving the chat empty for good.
+      if (!stored) contextTried.delete(id)
       set(s => ({ contextReading: Object.fromEntries(Object.entries(s.contextReading).filter(([k]) => k !== id)) }))
     }
   },

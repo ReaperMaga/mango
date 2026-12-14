@@ -1096,6 +1096,9 @@ function run(options: AgentRunOptions): AgentRun {
       // the option ignores it (and the answer is not waited for).
       send({ type: 'control_request', request_id: 'mango-init', request: { subtype: 'initialize', forwardSubagentText: true } })
       if (options.sessionId && !options.provider) askSpent()
+      // Asked before the prompt: an idle CLI answers at once, so the window is known from the
+      // first request of a turn that may run for a long time (mid-turn, it waits for the answer).
+      if (options.needContext) void readContext()
       sendPrompt()
     }).catch((err) => {
       end('error', err instanceof Error ? err.message : String(err))
@@ -1118,6 +1121,7 @@ function run(options: AgentRunOptions): AgentRun {
       transport = kept.transport
       spentBefore = kept.costUsd
       grantedDirs = new Set(kept.readDirs)
+      if (options.needContext) void readContext()
       sendPrompt()
     })
   }

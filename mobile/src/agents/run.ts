@@ -159,6 +159,7 @@ export async function runAgentTurn(threadId: string, text: string, attachments: 
       mode: thread.mode,
       effort: thread.effort ?? null,
       sessionId: thread.sessionId ?? null,
+      needContext: !(thread.context && thread.context.max > 0),
       spawn: watched(backend.spawnFor(thread.agent, workdir), on => useThreads.getState()._setReconnecting(threadId, on)),
       emit: turn.emit,
     })

@@ -226,6 +226,12 @@ export interface AgentRunOptions {
   /** From an earlier `session` event of the same thread, null for a new conversation. */
   sessionId: string | null
   /**
+   * The chat has no reading of its context window yet (a new conversation, one from an older
+   * build, or one whose last turn stopped before it could be read). Claude Code asks for one
+   * before the prompt, so a long turn shows a percentage from its first request.
+   */
+  needContext?: boolean
+  /**
    * Mango's browser tools for this chat (an MCP server over HTTP on 127.0.0.1, see `browser_mcp`):
    * register it with the CLI for this turn. `readOnlyTools` only read the page and may run
    * without asking. Absent in remote environments and the browser preview.
