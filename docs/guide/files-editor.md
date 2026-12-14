@@ -37,6 +37,8 @@ A click opens a file in a tab of its own. If you'd rather have single clicks reu
 - **SVG** files open as a picture with a Preview / Code switch; the preview follows unsaved edits.
 - Other binary files, and text files over 5 MB, are not opened.
 
+Files are highlighted by their language. `.env` files (`.env`, `.env.*` and `*.env`) read as dotenv: keys and `export` stand apart, `#` comments fade back, quoted values show their escapes, and `${VAR}` references are coloured inside the value.
+
 ## Saving
 
 Files save themselves as you work: when you pause typing, switch tabs or windows, close a tab or window, and before agents and git use them. Turn it off in **Settings > Editor**; <kbd>Ctrl</kbd> <kbd>S</kbd> always saves.
