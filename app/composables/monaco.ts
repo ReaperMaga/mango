@@ -8,6 +8,8 @@ import { registerBasicCompletion } from '~/composables/editorCompletion'
 import { gateBuiltIns } from '~/lsp/providers'
 import { languageService, startLanguageService } from '~/lsp/service'
 import { registerVue } from '~/composables/vueLanguage'
+import { registerEnv } from '~/composables/envLanguage'
+import { ENV_LANGUAGE, isEnvFile } from '~/utils/envFiles'
 
 /**
  * Monaco, loaded the first time a file is opened (it is a few megabytes and
@@ -35,6 +37,7 @@ export function loadMonaco(): Promise<MonacoApi> {
     }
     const monaco = await import('monaco-editor')
     registerVue(monaco)
+    registerEnv(monaco)
     const ts = monaco.typescript
     // Before the first model: the worker registers its providers when its language first shows up.
     gateBuiltIns(monaco, (model, feature) => !!languageService()?.served(model, feature).length)
@@ -173,6 +176,8 @@ function applyTheme(monaco: MonacoApi) {
       { token: 'string.value.json', foreground: bare(string) },
       { token: 'delimiter', foreground: bare(c('--fg-subtle', faint)) },
       { token: 'variable', foreground: bare(fg) },
+      // `${VAR}` in a `.env` value: apart from the string it sits in.
+      { token: 'variable.name', foreground: bare(type) },
       { token: 'markup.heading', foreground: bare(fn), fontStyle: 'bold' },
       // What a language server says names are (`lsp/semanticTokens.ts`); `type`, `constant` and `variable` are above.
       { token: 'function', foreground: bare(fn) },
@@ -317,6 +322,7 @@ export const MONACO_THEME = THEME
 /** Monaco's language id for a file name; plaintext when it has none. */
 export function languageFor(monaco: MonacoApi, file: string): string {
   const name = file.slice(file.lastIndexOf('/') + 1).toLowerCase()
+  if (isEnvFile(name)) return ENV_LANGUAGE
   if (name.endsWith('.svelte')) return 'html'
   if (name === 'dockerfile' || name.startsWith('dockerfile.')) return 'dockerfile'
   if (name.endsWith('.jsonc') || name === 'tsconfig.json' || name.endsWith('.json5')) return 'json'
