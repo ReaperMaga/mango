@@ -2,6 +2,16 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.35.5
+
+### New
+
+- Highlight .env files.
+
+### Fixes
+
+- Keep .env files visible when excluded files are hidden.
+
 ## 0.35.4
 
 ### Fixes
