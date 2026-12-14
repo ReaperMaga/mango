@@ -23,8 +23,9 @@ import { codexContext, codexTurnUsage } from './context.ts'
  * inside it can run on until it finishes by itself; only the process owner
  * (the spawn bridge) could reap it.
  *
- * Permission modes → Codex approval policy + sandbox (set on the thread for
- * every turn, so changing the mode between turns takes effect):
+ * Permission modes → Codex approval policy + sandbox (passed as `-c` flags to the
+ * process and set on the thread for every turn, so changing the mode between turns
+ * takes effect and config.toml cannot override it):
  *
  *   plan   approvalPolicy 'never'       sandbox 'read-only'
  *          Nothing can be written and nothing asks; a write attempt simply
@@ -79,6 +80,18 @@ const POLICIES: Record<PermissionMode, Policy> = {
   ask: { approvalPolicy: 'untrusted', sandbox: 'workspace-write' },
   edits: { approvalPolicy: 'on-request', sandbox: 'workspace-write' },
   auto: { approvalPolicy: 'never', sandbox: 'workspace-write' },
+}
+
+/**
+ * The mode's policy as `-c` flags for the process too, not only on the thread and the turn: the
+ * process-wide config is what Codex tells the model it runs under, so without these a model in
+ * a mode that asks could still read `approval_policy = never` from config.toml and claim it can't.
+ */
+export function policyArgs(policy: Policy): string[] {
+  return [
+    '-c', `approval_policy="${policy.approvalPolicy}"`,
+    '-c', `sandbox_mode="${policy.sandbox}"`,
+  ]
 }
 
 /** Notifications this adapter has no use for; the server skips sending them. */
@@ -844,7 +857,7 @@ function run(options: AgentRunOptions): AgentRun {
       // Mango's browser for this chat and the user's MCP servers, for this run only (`-c` comes
       // before the subcommand). Their secrets travel in the environment, not in the arguments.
       const mcp = codexMcp(options.mcpServers ?? [], options.browserMcp)
-      transport = await options.spawn([...mcp.args, 'app-server'], {
+      transport = await options.spawn([...policyArgs(policy), ...mcp.args, 'app-server'], {
         onLine,
         onStderr: (line) => { const text = cleanStderr(line); if (text) lastStderr = text },
         onExit,
