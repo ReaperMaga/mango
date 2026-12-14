@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.35.4
+
+### Fixes
+
+- Let mcp tools run in full auto.
+
 ## 0.35.3
 
 ### Fixes
