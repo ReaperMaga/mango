@@ -4,6 +4,7 @@
  */
 import type { FsEntry } from '~/types/ipc'
 import { t } from '../i18n/index.ts'
+import { isEnvFile } from './envFiles.ts'
 
 /** The Files view's options, kept with the prefs. */
 export interface FilesView {
@@ -163,9 +164,11 @@ export function layoutTree({ dirs, expanded, view, marks, keep, hidden }: TreeIn
   const isExcluded = (e: FsEntry, above: boolean) => above || e.ignored || marked.has(e.path)
   const siblings = siblingLookup(dirs)
   const none = () => false
+  // Hiding excluded files still keeps the project's dotenv files in view (unless you excluded one yourself).
+  const keptEnv = (e: FsEntry, above: boolean) => !e.isDir && !above && !marked.has(e.path) && isEnvFile(e.name)
   const isShown = (e: FsEntry, above: boolean) =>
     keep === e.path || !!keep?.startsWith(`${e.path}/`)
-    || ((view.excluded || !isExcluded(e, above)) && (view.dotfiles || !e.name.startsWith('.'))
+    || ((view.excluded || !isExcluded(e, above) || keptEnv(e, above)) && (view.dotfiles || !e.name.startsWith('.'))
       && !hidden?.(e, siblings(e.path.slice(0, Math.max(0, e.path.lastIndexOf('/')))) ?? none))
 
   const walk = (dir: string, depth: number, above: boolean, parent: string) => {

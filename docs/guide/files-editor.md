@@ -8,7 +8,7 @@ Files carry their git status. Excluded files (ignored by git, or excluded by you
 
 **View options** in the header:
 
-- show or hide excluded files and dotfiles,
+- show or hide excluded files and dotfiles (`.env` files stay visible when excluded files are hidden),
 - put folders that hold only one folder on a single row (`src/main/java`),
 - sort by name or file type, and keep folders on top or not,
 - keep the open file selected. The target button selects it once.

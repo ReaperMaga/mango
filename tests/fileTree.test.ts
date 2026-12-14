@@ -42,9 +42,9 @@ test('stored options from any build are tolerated', () => {
   assert.deepEqual(excludedPathsOf('dist'), [])
 })
 
-test('hiding excluded files hides what git ignores and what the user excluded', () => {
+test('hiding excluded files hides what git ignores and what the user excluded, but keeps .env files', () => {
   const out = layout(PROJECT, { excluded: false }, { marks: ['src/gen'], expanded: ['src'] })
-  assert.deepEqual(shown(out), ['.github', 'src', 'main.ts', '.gitignore', 'README.md'])
+  assert.deepEqual(shown(out), ['.github', 'src', 'main.ts', '.env', '.gitignore', 'README.md'])
 })
 
 const ASSETS = {
@@ -96,10 +96,21 @@ test('dotfiles hide on their own', () => {
   assert.deepEqual(shown(layout(PROJECT, { dotfiles: false })), ['node_modules', 'src', 'README.md'])
 })
 
+test('only dotenv files stay visible among ignored ones, unless the user excluded them', () => {
+  const dirs = {
+    '': listing('', '!.env', '!.env.local', '!prod.env', '!env.local', '!LICENSE.env/', 'src/'),
+    'src': listing('src', '!secret.env', 'main.ts'),
+  }
+  assert.deepEqual(shown(layout(dirs, { excluded: false }, { expanded: ['src'] })), ['.env', '.env.local', 'prod.env', 'src', 'secret.env', 'main.ts'])
+  assert.deepEqual(shown(layout(dirs, { excluded: false }, { marks: ['.env.local'] })), ['.env', 'prod.env', 'src'])
+
+  const excludedFolder = { '': listing('', '!config/'), 'config': listing('config', '.env') }
+  assert.deepEqual(shown(layout(excludedFolder, { excluded: false }, { expanded: ['config'] })), ['(All files here are hidden)'])
+})
+
 test('a file asked for shows with the folders to it, and nothing else of what is hidden', () => {
   const out = layout(PROJECT, { excluded: false }, { keep: 'node_modules/vue/index.js', expanded: ['node_modules', 'node_modules/vue'] })
-  assert.deepEqual(shown(out).slice(0, 4), ['.github', 'node_modules', 'vue', 'index.js'])
-  assert.ok(!shown(out).includes('package.json') && !shown(out).includes('.env'))
+  assert.deepEqual(shown(out), ['.github', 'node_modules', 'vue', 'index.js', 'src', '.env', '.gitignore', 'README.md'])
 })
 
 test('a folder with everything hidden says so, an empty one says that', () => {
