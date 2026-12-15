@@ -1,6 +1,6 @@
 [package]
 name = "mango"
-version = "0.35.5"
+version = "0.36.0"
 description = "Mango, a desktop agent workbench"
 license = "MIT"
 edition = "2021"
