@@ -123,6 +123,7 @@ src-tauri/src/
   plugins/           plugins (`plugins_*`): install from a git repository (or a folder in one) or a local folder, updates, confined file reads, the official catalog
   plugin_data.rs     plugins' saved documents (`mango.data`, `plugin_data_*`): a SQLite file, a rev per document, a seq per plugin, tombstones; kept when a plugin is removed unless asked
   browser_remote.rs  a remote project's browser: SSH tunnels to the environment's localhost, and the reverse forward for its agents
+  local_site.rs      local HTML files in the built-in browser: a read-only loopback server for the project (or file's folder), token-protected, alive while its tab is
   chats.rs           chat history: `chats_load` / `chats_save` on a SQLite file (rusqlite, bundled)
   chats_remote.rs    remote projects' chats kept inside their environment (`chats_remote_*`), so other computers see them
   images.rs          `chat_image`: a picture an agent's reply shows; any path, but only real raster images (by their bytes)
@@ -246,7 +247,9 @@ mobile/              the iOS app (Expo SDK 58, React Native, expo-router): its o
   port before the server is up, so readiness waits for the server's own answer (`answers`). Older builds kept the machine in the Lore
   entry (`machine`); `envs::machine::migrate` moves those at start-up (idempotent; an entry it can't move stays and is tried again).
 - The browser (`browser.rs`, `browser_mcp.rs`, `stores/browser.ts`): pages in it are untrusted. Its webviews load only http(s)
-  (and about:blank) and never get Mango's IPC. The MCP server that hands agents the browser tools binds 127.0.0.1 only, and
+  (and about:blank) and never get Mango's IPC. A local HTML file the user opens is served only by `local_site.rs`, read-only
+  on 127.0.0.1 under a secret token, confined to the project (or the file's folder outside it), and stopped with its tab;
+  never load `file://`. The MCP server that hands agents the browser tools binds 127.0.0.1 only, and
   each chat's URL carries its own secret token. Each webview is a native view drawn over all HTML: every floating layer
   (menu, dialog, popup, a resize drag) registers with `useOverlay`/`holdOverlay` so the browsers hide while it is up.
 - Language servers (`src-tauri/src/lsp/`, `app/lsp/`): they can run a project's code, so they start only through `lsp/service.ts`, in

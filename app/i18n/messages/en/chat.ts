@@ -38,6 +38,7 @@ export const chat = {
     review: 'Review',
     open: 'Open {path}',
     outside: '{path} (outside the chat\'s folder)',
+    actions: '{name} actions',
   },
   commands: {
     list: '{agent} commands',

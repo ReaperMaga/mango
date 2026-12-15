@@ -6,6 +6,7 @@ import { overlayOpen } from '~/composables/useOverlay'
 import { useThreads } from '~/stores/threads'
 import { useWorkspace } from '~/stores/workspace'
 import { browserTabId, hostOf, isBlank, isLocalDevUrl, parseBrowserTab } from '~/utils/browserTabs'
+import { baseName } from '~/utils/paths'
 
 /**
  * Browsers: real pages in tabs beside the chats. Inside the app each one is a native
@@ -141,6 +142,23 @@ export const useBrowser = defineStore('browser', {
       const ws = useWorkspace()
       if (!ws.activeProjectPath) return null
       return this.open(ws.activeProjectPath)
+    },
+
+    /**
+     * Open a local HTML file in a browser tab. The backend serves its folder read-only over a
+     * loopback HTTP server while the tab is open, so its styles, scripts and pictures load.
+     * `path` is relative to `projectPath`, or an absolute path for a file outside it.
+     */
+    async openLocalFile(projectPath: string, path: string, opts: { show?: 'here' | 'beside' | false; beside?: string | null } = {}): Promise<boolean> {
+      const id = newId()
+      try {
+        const url = await call('browser_local_file', { id, projectPath, path })
+        this.open(projectPath, url, { id, ...opts })
+        return true
+      } catch (e) {
+        useWorkspace().notice(t('terminal.browser.openFileFailed', { name: baseName(path) }), errorText(e))
+        return false
+      }
     },
 
     /**

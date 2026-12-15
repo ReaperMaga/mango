@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {
   Archive, ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert, CloudDownload, CloudUpload,
-  Bot, Copy, EyeOff, FileText, FolderGit2, FolderMinus, FolderOpen, FolderSearch, GitBranch, GitCompareArrows, GitMerge, GitPullRequestArrow, Lock, LockOpen, Minus,
+  Bot, Copy, EyeOff, FileText, FolderGit2, FolderMinus, FolderOpen, FolderSearch, GitBranch, GitCompareArrows, GitMerge, GitPullRequestArrow, Globe, Lock, LockOpen, Minus,
   MoreHorizontal, Plus, RefreshCw, SquareTerminal, Trash2, Undo2, X,
 } from 'lucide-vue-next'
 import type { GitFile, VcsLock } from '~/types/ipc'
@@ -11,6 +11,7 @@ import { useWorkspace } from '~/stores/workspace'
 import { gitFileKey, useGit, type GitAction } from '~/stores/git'
 import { useThreads } from '~/stores/threads'
 import { useFiles } from '~/stores/files'
+import { useBrowser } from '~/stores/browser'
 import { useLinks } from '~/stores/links'
 import { call } from '~/composables/useBackend'
 import { linkFromItem } from '~/utils/githubLinks'
@@ -23,6 +24,7 @@ import { lockHolder, lockSummary, resultLines, vcsTerms } from '~/utils/vcs'
 import { rowWindow, scrollToRow, type RowRange } from '~/utils/rowWindow'
 import { keepPicked, pickPlan, pickRange } from '~/utils/gitSelection'
 import { isEnvPath, parseEnvPath } from '~/utils/envPath'
+import { isHtmlFile } from '~/utils/fileIcons'
 import { worktreeName } from '~/utils/worktrees'
 import { baseName, sepOf, withTrailingSep } from '~/utils/paths'
 import { copyText } from '~/utils/clipboard'
@@ -800,6 +802,9 @@ function fileMenu(file: GitFile, isStaged: boolean): MenuItem[] | null {
   const untracked = !isStaged && code === '?'
   const items: MenuItem[] = [{ label: t('git.panel.openDiff'), icon: GitCompareArrows, onSelect: () => toggle(file, isStaged) }]
   if (there && !isDir) items.push({ label: t('git.diff.openFile'), icon: FileText, onSelect: () => openWorkingFile(rel) })
+  if (there && !isDir && !isEnvPath(at) && isHtmlFile(rel)) {
+    items.push({ label: t('files.menu.openInBrowser'), icon: Globe, onSelect: () => void useBrowser().openLocalFile(at, rel) })
+  }
   items.push(isStaged
     ? { label: t('git.unstage'), icon: Minus, divider: true, disabled: waiting.value, onSelect: () => unstage(file) }
     : { label: t('git.stage'), icon: Plus, divider: true, disabled: waiting.value, onSelect: () => stage(file) })

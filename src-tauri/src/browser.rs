@@ -6,6 +6,8 @@
 //! underneath it. Pages are untrusted:
 //! - only `http(s)` pages and `about:blank` load, never Mango's own UI (`tauri://`, the dev
 //!   server) or local files, checked on every navigation and again when a page has loaded;
+//!   a local HTML file the user asks to open is served read-only by `local_site.rs` on a
+//!   token-protected loopback port while its tab is open;
 //! - Tauri refuses Mango's commands to remote origins (no capability names one), so a page
 //!   cannot reach the backend;
 //! - new windows open in the same browser, downloads are refused, and permission requests
@@ -64,6 +66,8 @@ pub struct BrowserState {
 struct Inner {
     /// Every open browser's page, by id.
     pages: HashMap<String, Page>,
+    /// Loopback file servers for tabs showing a local HTML file, by browser id.
+    local_sites: HashMap<String, crate::local_site::Site>,
     /// The browser an agent opened for a chat (root thread id → browser id).
     agent_tabs: HashMap<String, String>,
     pub(crate) mcp: Option<crate::browser_mcp::Server>,
@@ -468,10 +472,13 @@ pub async fn browser_devtools(app: AppHandle, id: String) -> Result<(), String> 
 #[tauri::command]
 pub async fn browser_close(app: AppHandle, id: String) -> Result<(), String> {
     check_id(&id)?;
-    app.state::<BrowserState>().with(|i| {
+    let site = app.state::<BrowserState>().with(|i| {
+        let site = i.local_sites.remove(&id);
         i.pages.remove(&id);
         i.agent_tabs.retain(|_, b| *b != id);
+        site
     });
+    drop(site);
     if let Some(w) = app.get_webview(&label(&id)) {
         w.close().map_err(|e| e.to_string())?;
     }
@@ -490,13 +497,31 @@ pub async fn browser_reset(app: AppHandle, window: tauri::Window) -> Result<(), 
             let _ = w.close();
         }
     }
-    app.state::<BrowserState>().with(|i| {
+    let sites: Vec<_> = app.state::<BrowserState>().with(|i| {
+        let mut sites = Vec::new();
         for id in &gone {
             i.pages.remove(id);
+            sites.extend(i.local_sites.remove(id));
         }
         i.agent_tabs.retain(|_, b| !gone.contains(b));
+        sites
     });
+    drop(sites);
     Ok(())
+}
+
+/// Serve a local HTML file for this browser tab over a loopback HTTP server and return its URL.
+/// `path` is relative to `project_path` or an absolute local path outside it.
+#[tauri::command]
+pub async fn browser_local_file(app: AppHandle, id: String, project_path: String, path: String) -> Result<String, String> {
+    check_id(&id)?;
+    blocking(move || {
+        let (site, url) = crate::local_site::open(&project_path, &path)?;
+        let old = app.state::<BrowserState>().with(|i| i.local_sites.insert(id, site));
+        drop(old);
+        Ok(url)
+    })
+    .await
 }
 
 #[tauri::command]

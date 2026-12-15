@@ -40,6 +40,7 @@ export const chat: Messages['chat'] = {
     review: 'Prüfen',
     open: '{path} öffnen',
     outside: '{path} (außerhalb des Chat-Ordners)',
+    actions: 'Aktionen für {name}',
   },
   commands: {
     list: 'Befehle von {agent}',

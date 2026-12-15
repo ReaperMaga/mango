@@ -1,22 +1,33 @@
 <script setup lang="ts">
-import { ChevronRight, ChevronsDownUp, ChevronsUpDown, FileText, Folder, FolderOpen, GitCompareArrows } from 'lucide-vue-next'
+import { ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, FileText, Folder, FolderOpen, FolderSearch, GitCompareArrows, Globe } from 'lucide-vue-next'
+import type { GitFile } from '~/types/ipc'
 import type { Message, Thread } from '~/types/chat'
+import type { MenuItem } from '~/types/ui'
 import { useThreads } from '~/stores/threads'
 import { useGit, gitFileKey } from '~/stores/git'
 import { useFiles } from '~/stores/files'
+import { useBrowser } from '~/stores/browser'
 import { useWorkspace } from '~/stores/workspace'
+import { call } from '~/composables/useBackend'
+import { fileManager } from '~/composables/useFileActions'
+import { copyText } from '~/utils/clipboard'
+import { isEnvPath, parseEnvPath } from '~/utils/envPath'
+import { isHtmlFile } from '~/utils/fileIcons'
+import { sepOf } from '~/utils/paths'
 import { diffTabId } from '~/utils/diffTabs'
 import { changeTree, folderPaths, turnChanges, type ChangeNode, type ChangedFile } from '~/utils/turnChanges'
 
 /**
  * The files an agent reply changed, as a small tree under the reply: counts per file and folder,
  * a click opens the file's diff (or the file, once it is committed), "Review" opens Changes.
+ * Right-clicking a row (or the context-menu key) opens its file actions.
  */
 const props = defineProps<{ message: Message; thread: Thread }>()
 const { t } = useI18n()
 const threads = useThreads()
 const git = useGit()
 const files = useFiles()
+const browsers = useBrowser()
 const ws = useWorkspace()
 
 const changed = computed(() => turnChanges(props.message.parts, id => threads.byId(id)?.messages ?? []))
@@ -58,24 +69,129 @@ const rows = computed<Row[]>(() => {
 
 const workdir = computed(() => threads.workdirFor(props.thread.id))
 
+// Status paths are relative to the repository root, which may sit above the chat's folder.
+const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '')
+function gitChangeOf(dir: string, rel: string): GitFile | undefined {
+  const status = git.repos[dir]?.status
+  const root = status?.root ? norm(status.root) : null
+  const prefix = root && norm(dir).startsWith(`${root}/`) ? `${norm(dir).slice(root.length + 1)}/` : ''
+  return status?.isRepo ? status.files.find(s => s.path === prefix + rel) : undefined
+}
+function showDiff(dir: string, change: GitFile) {
+  const key = gitFileKey(change.path, !change.worktree && !!change.index)
+  git.openDiff(dir, key)
+  threads.show(diffTabId(dir, key))
+}
+
 /** Show the file's diff beside the chat when it still has one, else the file itself. */
 async function openFile(f: ChangedFile) {
   const dir = workdir.value
   if (!dir || !f.inside) return
   if (!git.repos[dir]?.status) await git.refresh(dir)
-  const status = git.repos[dir]?.status
-  // Status paths are relative to the repository root, which may sit above the chat's folder.
-  const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '')
-  const root = status?.root ? norm(status.root) : null
-  const prefix = root && norm(dir).startsWith(`${root}/`) ? `${norm(dir).slice(root.length + 1)}/` : ''
-  const gitFile = status?.isRepo ? status.files.find(s => s.path === prefix + f.path) : undefined
-  if (gitFile) {
-    const key = gitFileKey(gitFile.path, !gitFile.worktree && !!gitFile.index)
-    git.openDiff(dir, key)
-    threads.show(diffTabId(dir, key))
-  } else {
-    await files.openFile(dir, f.path)
+  const change = gitChangeOf(dir, f.path)
+  if (change) showDiff(dir, change)
+  else await files.openFile(dir, f.path)
+}
+function openWorkingFile(dir: string, f: ChangedFile) {
+  if (f.inside) void files.openFile(dir, f.path, true)
+}
+function revealInFiles(dir: string, rel: string) {
+  void files.reveal(dir, rel)
+  ws.openTool('files')
+}
+
+const isAbsolutePath = (p: string) => p.startsWith('/') || /^[a-z]:[\\/]/i.test(p) || p.startsWith('\\\\')
+const isOutsidePath = (p: string) => isAbsolutePath(p) || /^[a-z]:$/i.test(p) || p === '..' || p.startsWith('../')
+/** `base` and `rel` joined and collapsed, with forward slashes (a remote project's path stays inside its instance). */
+function joinPath(base: string, input: string) {
+  const rel = /^[a-z]:$/i.test(input) ? `${input}/` : input
+  const root = parseEnvPath(base)?.dir ?? base
+  const combined = isAbsolutePath(rel) ? rel.replace(/\\/g, '/') : `${root.replace(/\\/g, '/').replace(/\/+$/, '')}/${rel}`
+  const drive = /^[a-z]:/i.exec(combined)?.[0] ?? ''
+  const rest = drive ? combined.slice(drive.length) : combined
+  const unc = !drive && rest.startsWith('//')
+  const out: string[] = []
+  for (const seg of rest.split('/')) {
+    if (!seg || seg === '.') continue
+    if (seg === '..') out.pop()
+    else out.push(seg)
   }
+  return (drive ? `${drive}/` : unc ? '//' : '/') + out.join('/')
+}
+function fullPath(dir: string, rel: string) {
+  const path = joinPath(dir, rel)
+  return sepOf(dir) === '\\' && !isEnvPath(dir) ? path.replace(/\//g, '\\') : path
+}
+function revealTarget(dir: string, rel: string): { root: string; path: string } | null {
+  if (isEnvPath(dir)) return null
+  const abs = joinPath(dir, rel)
+  if (abs === '/' || /^[a-z]:\/$/i.test(abs)) return { root: abs, path: '' }
+  const cut = abs.lastIndexOf('/')
+  if (cut < 0) return null
+  const parent = abs.slice(0, cut)
+  return { root: !parent || /^[a-z]:$/i.test(parent) ? `${parent}/` : parent, path: abs.slice(cut + 1) }
+}
+const reason = (e: unknown) => (typeof e === 'string' ? e : e instanceof Error ? e.message : String(e)).trim()
+async function copyPath(text: string) {
+  if (!(await copyText(text))) ws.notice(t('files.menu.copyFailed'), text)
+}
+async function showInExplorer(dir: string, rel: string) {
+  const target = revealTarget(dir, rel)
+  if (!target) return
+  try {
+    await call('fs_reveal', { root: target.root, path: target.path })
+  } catch (err) {
+    ws.notice(t(`files.showInFailed.${fileManager()}`), reason(err))
+  }
+}
+
+/* ---------- a row's context menu ---------- */
+
+const menuRef = ref<{ showAt: (x: number, y: number) => void } | null>(null)
+const menuNode = ref<ChangeNode | null>(null)
+const menuLabel = computed(() => (menuNode.value ? t('chat.changes.actions', { name: menuNode.value.name }) : ''))
+const menu = computed<MenuItem[]>(() => {
+  const node = menuNode.value
+  const dir = workdir.value
+  if (!node || !dir) return []
+  const rel = node.path
+  const file = node.file
+  const inside = file ? file.inside : !isOutsidePath(rel)
+  const items: MenuItem[] = []
+  if (file && inside) {
+    const change = gitChangeOf(dir, file.path)
+    if (change) items.push({ label: t('git.panel.openDiff'), icon: GitCompareArrows, onSelect: () => showDiff(dir, change) })
+    items.push({ label: t('git.diff.openFile'), icon: FileText, onSelect: () => openWorkingFile(dir, file) })
+  }
+  if (file && !isEnvPath(dir) && isHtmlFile(file.path)) {
+    const target = file.inside ? file.path : fullPath(dir, file.path)
+    items.push({ label: t('files.menu.openInBrowser'), icon: Globe, onSelect: () => void browsers.openLocalFile(dir, target) })
+  }
+  if (inside) items.push({ label: t('git.panel.revealInFiles'), icon: FolderOpen, divider: items.length > 0, onSelect: () => revealInFiles(dir, rel) })
+  const elsewhere: MenuItem[] = []
+  if (!isEnvPath(dir)) {
+    elsewhere.push({ label: t(`files.showIn.${fileManager()}`), icon: FolderSearch, onSelect: () => void showInExplorer(dir, rel) })
+  }
+  elsewhere.push({ label: t('files.menu.copyPath'), icon: Copy, onSelect: () => void copyPath(fullPath(dir, rel)) })
+  if (inside) elsewhere.push({ label: t('files.menu.copyRelative'), icon: Copy, onSelect: () => void copyPath(rel) })
+  if (items.length) elsewhere[0] = { ...elsewhere[0]!, divider: true }
+  items.push(...elsewhere)
+  return items
+})
+async function openMenu(e: MouseEvent, node: ChangeNode) {
+  e.preventDefault()
+  menuNode.value = node
+  await nextTick()
+  menuRef.value?.showAt(e.clientX, e.clientY)
+}
+/** The context-menu key or Shift+F10 on the focused row opens the menu under it. */
+async function onRowKey(e: KeyboardEvent, node: ChangeNode) {
+  if (!(e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) return
+  e.preventDefault()
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  menuNode.value = node
+  await nextTick()
+  menuRef.value?.showAt(r.left + 24, r.bottom)
 }
 
 const plural = (n: number) => t('chat.changes.count', n)
@@ -118,8 +234,10 @@ const plural = (n: number) => t('chat.changes.count', n)
           :class="{ 'is-file': r.node.file, 'is-outside': r.node.file && !r.node.file.inside }"
           :style="{ '--depth': r.depth }"
           :title="r.node.file ? (r.node.file.inside ? t('chat.changes.open', { path: r.node.path }) : t('chat.changes.outside', { path: r.node.path })) : r.node.path"
-          :disabled="r.node.file ? !r.node.file.inside : undefined"
+          :aria-disabled="r.node.file && !r.node.file.inside ? 'true' : undefined"
           @click="r.node.file ? openFile(r.node.file) : toggle(r.node.path)"
+          @contextmenu.prevent="openMenu($event, r.node)"
+          @keydown="onRowKey($event, r.node)"
         >
           <span class="changes__caret" aria-hidden="true">
             <ChevronRight v-if="!r.node.file" :class="{ 'is-open': r.open }" />
@@ -135,6 +253,7 @@ const plural = (n: number) => t('chat.changes.count', n)
         </button>
       </li>
     </ul>
+    <UiMenu ref="menuRef" :items="menu" :width="232" :max-width="336" :label="menuLabel" />
   </section>
 </template>
 
@@ -198,7 +317,7 @@ const plural = (n: number) => t('chat.changes.count', n)
 }
 .changes__row:hover { background: var(--bg-hover); color: var(--fg); }
 .changes__row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.changes__row:disabled { background: none; color: var(--fg-subtle); }
+.changes__row.is-outside { color: var(--fg-subtle); }
 .changes__caret { display: grid; place-items: center; width: 14px; height: 14px; flex: none; color: var(--fg-faint); }
 .changes__caret svg { width: 13px; height: 13px; transition: transform var(--dur-fast) var(--ease-out); }
 .changes__caret svg.is-open { transform: rotate(90deg); }

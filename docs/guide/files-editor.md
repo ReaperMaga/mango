@@ -22,6 +22,7 @@ Right-click a file or folder (or the empty space and the header, for the project
 - create a file or folder,
 - rename (<kbd>F2</kbd>). Renaming never replaces anything, and open tabs follow it with their unsaved edits,
 - duplicate a file,
+- open an HTML file in Mango's browser (also the globe button above an open HTML file),
 - show it in Explorer, Finder or the file manager, or open a terminal there,
 - copy its path, or its path relative to the project,
 - exclude it from the tree. Exclusions are kept per project, shared by its worktrees, and only change this tree: agents and git still see the files,

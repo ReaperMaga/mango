@@ -55,6 +55,7 @@ export const terminal: Messages['terminal'] = {
     openPage: 'Seite öffnen',
     start: 'Gib oben eine Adresse ein, zum Beispiel {address}. Links zu lokalen Entwicklungsservern in Chats und im Terminal werden hier geöffnet, und Agenten können diesen Browser nutzen, um ihre Arbeit zu prüfen.',
     previewNote: 'Browser-Vorschau: Ein Sandbox-Frame ersetzt den Browser der App; viele Websites lassen sich darin nicht anzeigen.',
+    openFileFailed: '{name} konnte nicht im Browser geöffnet werden',
     crashed: 'Der Browser wurde unerwartet beendet.',
   },
 }

@@ -168,6 +168,7 @@ export const files: Messages['files'] = {
     label: 'Dateiaktionen',
     newFile: 'Neue Datei',
     newFolder: 'Neuer Ordner',
+    openInBrowser: 'Im Browser öffnen',
     terminal: 'Terminal hier öffnen',
     copyPath: 'Pfad kopieren',
     copyRelative: 'Relativen Pfad kopieren',

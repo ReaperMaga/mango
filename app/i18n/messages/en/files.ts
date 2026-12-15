@@ -166,6 +166,7 @@ export const files = {
     label: 'File actions',
     newFile: 'New file',
     newFolder: 'New folder',
+    openInBrowser: 'Open in browser',
     terminal: 'Open terminal here',
     copyPath: 'Copy path',
     copyRelative: 'Copy relative path',

@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import {
   ChevronRight, ChevronsDownUp, Copy, CopyPlus, EllipsisVertical, FilePlus, FileX, Folder, FolderOpen, FolderPlus, FolderSearch, FolderX,
-  LocateFixed, Pencil, RefreshCw, SquareTerminal, Trash2, Undo2,
+  Globe, LocateFixed, Pencil, RefreshCw, SquareTerminal, Trash2, Undo2,
 } from 'lucide-vue-next'
 import { companionSuffixes, fileFilters, fileLook, hiddenRule, type FileLook } from '~/plugin-host/fileHooks'
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 import { useFiles } from '~/stores/files'
 import { useGit } from '~/stores/git'
+import { useBrowser } from '~/stores/browser'
+import { isHtmlFile } from '~/utils/fileIcons'
 import { parseFileTab } from '~/utils/fileTabs'
 import { parseEnvPath } from '~/utils/envPath'
 import { sepOf, withTrailingSep } from '~/utils/paths'
@@ -521,26 +523,31 @@ const rowMenuItems = computed<MenuItem[]>(() => {
     { label: t('files.menu.newFolder'), icon: FolderPlus, onSelect: () => actions.startNew('folder', dir) },
   ]
   const elsewhere: MenuItem[] = []
-  if (!parseEnvPath(project)) {
+  const env = parseEnvPath(project)
+  if (!env) {
     elsewhere.push({ label: t(`files.showIn.${fileManager()}`), icon: FolderSearch, onSelect: () => void actions.showInFileManager(r?.entry.path ?? '') })
   }
   elsewhere.push({ label: t('files.menu.terminal'), icon: SquareTerminal, onSelect: () => actions.openTerminal(dir) })
   elsewhere[0] = { ...elsewhere[0]!, divider: true }
   if (!r) {
-    const env = parseEnvPath(project)
     return [...here, ...elsewhere, { divider: true, label: t('files.menu.copyPath'), icon: Copy, onSelect: () => void copyPath(env?.dir ?? project) }]
   }
   const { path: rel, isDir } = r.entry
   if (files.isDeleting(project, rel)) return [{ label: t('files.menu.deleting'), disabled: true }]
+  const open: MenuItem[] = []
+  if (!isDir && !env && isHtmlFile(rel)) {
+    open.push({ label: t('files.menu.openInBrowser'), icon: Globe, onSelect: () => keepFocus(r.key, () => void useBrowser().openLocalFile(project, rel)) })
+  }
+  if (open.length) here[0] = { ...here[0]!, divider: true }
   const change: MenuItem[] = [{ divider: true, label: t('common.actions.rename'), icon: Pencil, kbd: 'F2', onSelect: () => startRename(r) }]
   if (!isDir) change.push({ label: t('files.menu.duplicate'), icon: CopyPlus, onSelect: () => void actions.duplicate(r.entry) })
   const sep = sepOf(project)
   const local = sep === '\\' ? rel.replace(/\//g, '\\') : rel
   const abs = withTrailingSep(project) + local
   // A remote project's path is the one inside its environment.
-  const env = parseEnvPath(project)
   const copied = env ? withTrailingSep(env.dir) + rel : abs
   const items: MenuItem[] = [
+    ...open,
     ...here,
     ...change,
     ...elsewhere,

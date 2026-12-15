@@ -53,6 +53,7 @@ export const terminal = {
     openPage: 'Open a page',
     start: 'Type an address above, such as {address}. Links to local dev servers in chats and the terminal open here, and agents can use this browser to check their work.',
     previewNote: 'Browser preview: a sandboxed frame stands in for the app\'s browser; many sites refuse to show in one.',
+    openFileFailed: 'Could not open {name} in the browser',
     crashed: 'The browser stopped unexpectedly.',
   },
 }

@@ -40,6 +40,7 @@ export const chat: Messages['chat'] = {
     review: 'Просмотреть',
     open: 'Открыть {path}',
     outside: '{path} (вне папки чата)',
+    actions: 'Действия с {name}',
   },
   commands: {
     list: 'Команды {agent}',

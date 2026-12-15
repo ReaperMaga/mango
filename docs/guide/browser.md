@@ -14,6 +14,8 @@ Addresses:
 
 Links to local dev servers (`localhost`, `127.0.0.1`, `0.0.0.0`, `[::1]`, `*.localhost`) in chats and in the terminal open in a browser tab beside the chat. Other links still open in your system browser.
 
+An HTML file on your computer (`.html`, `.htm` or `.xhtml`) opens in Mango's browser from **Open in browser** in its right-click menu in Files or Changes, in the changed-files list under a chat reply, or with the globe button above an open HTML file. Mango serves the project folder (or the file's folder for a file outside the project) read-only over a loopback HTTP server with a secret path while the tab is open, so styles, scripts, pictures and links between its files work as they do on a web server. The server stops when the tab closes. HTML files in remote projects are not supported yet.
+
 ## Agents in the browser
 
 Claude Code and Codex get browser tools for each chat: they open a page, read it (a snapshot of the page), click, type, press keys, scroll, run JavaScript, read the console and take screenshots.
@@ -23,6 +25,7 @@ The first time an agent uses them in a chat, a browser tab opens beside that cha
 ## Safety
 
 - Pages load only over http(s), and never get access to Mango itself.
+- A local HTML file's project (or its own folder outside a project) is served read-only on `127.0.0.1` only, under a secret token in the address, confined to that folder, and only while its browser tab is open.
 - The tools reach agents through a server that listens on `127.0.0.1` only, with a secret address per chat.
 - Pages close with their tab and are not restored after a restart.
 

@@ -2112,8 +2112,9 @@ export interface Commands {
   /*
    * The browser. Each browser is a native webview, its own label `browser-<id>` (`id`: letters,
    * digits, `-`, `_`, up to 64), laid over the main window at `bounds` and kept until `browser_close`,
-   * hidden while its tab is not in a pane. Only http(s) pages and about:blank load in it; it has no
-   * access to Mango's commands. Page changes arrive as `browser://state`.
+   * hidden while its tab is not in a pane. Only http(s) pages and about:blank load in it (local HTML
+   * files are served read-only over a token-protected loopback server by `browser_local_file`); it
+   * has no access to Mango's commands. Page changes arrive as `browser://state`.
    */
   /**
    * Create the webview over the calling window (or, for an id that exists, move it and load `url`). `projectPath` is the
@@ -2133,6 +2134,12 @@ export interface Commands {
   browser_reset: [Record<string, never>, void]
   /** The page as a PNG, base64. Linux only for now; elsewhere it rejects with a message saying so. */
   browser_screenshot: [{ id: string }, string]
+  /**
+   * Serve a local HTML file for this browser tab over a loopback HTTP server and return its URL.
+   * `path` is relative to `projectPath` or an absolute local path outside it. The server stops
+   * when the tab closes; remote projects (`env://…`) are refused.
+   */
+  browser_local_file: [{ id: string; projectPath: string; path: string }, string]
   /**
    * The browser tools for an agent run in `threadId` (the root chat) of the project at `projectPath`.
    * Starts the local MCP server on first use; the URL stays the same for the chat while Mango runs.

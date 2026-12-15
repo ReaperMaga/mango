@@ -19,6 +19,9 @@ const DATA = /^(json|jsonc|json5|yaml|yml|toml|lock|xml)$/
 const IMAGE = /^(png|jpe?g|gif|webp|svg|ico|bmp|avif)$/
 const TEXT = /^(md|mdx|txt|rst|log)$/
 
+/** A file the built-in browser can show: `.html`, `.htm` or `.xhtml`. */
+export const isHtmlFile = (file: string) => /\.(html?|xhtml)$/i.test(file)
+
 export function fileIcon(name: string): FileIcon {
   const dot = name.lastIndexOf('.')
   const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : ''

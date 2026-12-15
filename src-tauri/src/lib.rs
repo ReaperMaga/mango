@@ -24,6 +24,7 @@ mod lore;
 mod lore_auth;
 mod lore_machines;
 mod lore_servers;
+mod local_site;
 mod lsp;
 mod mcp;
 mod notify;
@@ -307,6 +308,7 @@ pub fn run() {
             browser::browser_close,
             browser::browser_reset,
             browser::browser_screenshot,
+            browser::browser_local_file,
             browser_mcp::browser_mcp,
             mcp::mcp_servers,
             mcp::mcp_servers_save,
