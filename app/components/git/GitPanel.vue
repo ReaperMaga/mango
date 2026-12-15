@@ -21,11 +21,12 @@ import { diffTabId, isDiffTab } from '~/utils/diffTabs'
 import { isMod, modLabel } from '~/composables/useShortcuts'
 import { lockHolder, lockSummary, resultLines, vcsTerms } from '~/utils/vcs'
 import { rowWindow, scrollToRow, type RowRange } from '~/utils/rowWindow'
+import { keepPicked, pickPlan, pickRange } from '~/utils/gitSelection'
 import { isEnvPath, parseEnvPath } from '~/utils/envPath'
 import { worktreeName } from '~/utils/worktrees'
 import { baseName, sepOf, withTrailingSep } from '~/utils/paths'
 import { copyText } from '~/utils/clipboard'
-import { fileManager, useFileActions } from '~/composables/useFileActions'
+import { fileManager, useFileActions, type DeleteTarget } from '~/composables/useFileActions'
 import { useLore } from '~/stores/lore'
 import { mergeTabFor, openMergeEditor } from '~/composables/mergeEditor'
 import { chatForConflicts, solveConflicts } from '~/composables/solveConflicts'
@@ -114,6 +115,10 @@ onBeforeUnmount(() => {
 
 /** The row (by key) or 'all' that is asking before it discards. */
 const confirming = ref<string | null>(null)
+/** The rows picked for a menu of actions (`gitFileKey`s): Ctrl/⌘-click adds one, Shift-click takes a run. */
+const picked = ref(new Set<string>())
+/** The row a Shift-click or Shift-arrow reaches back to. */
+const anchor = ref<string | null>(null)
 
 const spun = ref(false)
 async function manualRefresh() {
@@ -188,6 +193,8 @@ function onBranchBlur(e: FocusEvent) {
 watch(path, () => {
   confirming.value = null
   creating.value = false
+  picked.value = new Set()
+  anchor.value = null
   void refresh()
 }, { immediate: true })
 
@@ -505,6 +512,190 @@ function discardAll() {
   if (path.value) animated(git.discard(path.value))
 }
 
+/* ---------- picked rows ---------- */
+
+/**
+ * Every row on screen, in the order the lists draw them: a Shift-click or Shift-arrow takes the run
+ * between it and the last row picked, across the groups.
+ */
+const rowsInView = computed<Array<{ key: string; file: GitFile; staged: boolean }>>(() => {
+  const out: Array<{ key: string; file: GitFile; staged: boolean }> = []
+  const push = (files: GitFile[], staged: boolean) => {
+    for (const file of files) out.push({ key: gitFileKey(file.path, staged), file, staged })
+  }
+  if (open.staged) push(staged.value, true)
+  if (open.changes) push(tracked.value, false)
+  if (open.untracked) push(untracked.value, false)
+  return out
+})
+const pickedRows = computed(() => rowsInView.value.filter(r => picked.value.has(r.key)))
+/** What the pick can do, per kind (the four picked logs of a folder: stage, discard, ignore and delete all four). */
+const plan = computed(() => pickPlan(pickedRows.value.map(r => ({
+  key: r.key,
+  path: r.file.path,
+  staged: r.staged,
+  index: r.file.index,
+  worktree: r.file.worktree,
+  conflicted: r.file.conflicted,
+}))))
+/** The files the pick names, once each (a file can be picked on both its sides). */
+const pickedFiles = computed(() => [...new Set(pickedRows.value.map(r => r.file.path))])
+
+/* A staged, discarded or committed file leaves its list: what is left of the pick is what a menu can act on.
+   The rows are read only while something is picked: walking a large working tree for nothing costs. */
+watch([() => repo.value?.status, () => open.staged, () => open.changes, () => open.untracked], () => {
+  if (!picked.value.size) return
+  const live = rowsInView.value.map(r => r.key)
+  const kept = keepPicked(picked.value, live)
+  if (kept.length !== picked.value.size) picked.value = new Set(kept)
+  if (anchor.value && !live.includes(anchor.value)) anchor.value = null
+}, { flush: 'sync' })
+
+function clearPick() {
+  picked.value = new Set()
+  anchor.value = null
+}
+function pickOnly(key: string) {
+  picked.value = new Set([key])
+  anchor.value = key
+}
+function pickAll() {
+  picked.value = new Set(rowsInView.value.map(r => r.key))
+  anchor.value = rowsInView.value[0]?.key ?? null
+}
+function togglePick(key: string) {
+  const next = new Set(picked.value)
+  if (next.delete(key)) {
+    if (anchor.value === key) anchor.value = null
+  } else {
+    next.add(key)
+    anchor.value = key
+  }
+  picked.value = next
+}
+/** Shift-click: the run of rows from the anchor (or this row, the first time) to here. */
+function pickTo(key: string) {
+  if (!anchor.value) return pickOnly(key)
+  const run = pickRange(rowsInView.value.map(r => r.key), anchor.value, key)
+  picked.value = new Set(run.length ? run : [key])
+}
+
+/** A click on a row: its diff, or (with Ctrl/⌘ or Shift) its place in the pick. */
+function onRowClick(e: MouseEvent, file: GitFile, isStaged: boolean) {
+  const key = gitFileKey(file.path, isStaged)
+  if (isMod(e)) return togglePick(key)
+  if (e.shiftKey) return pickTo(key)
+  pickOnly(key)
+  toggle(file, isStaged)
+}
+/** A right-click outside the pick takes that row; inside it, the menu keeps the pick. */
+function onRowContext(file: GitFile, isStaged: boolean) {
+  const key = gitFileKey(file.path, isStaged)
+  if (!picked.value.has(key)) return pickOnly(key)
+  if (!anchor.value) anchor.value = key
+}
+/** Whether this row's menu acts on the whole pick: several rows are picked, and this one is among them. */
+function actsOnPick(file: GitFile, isStaged: boolean): boolean {
+  return picked.value.size > 1 && picked.value.has(gitFileKey(file.path, isStaged))
+}
+/** A picked row's menu acts on the whole pick; one row picked keeps its own menu (diff, ignore, lock, …). */
+function menuFor(file: GitFile, isStaged: boolean): MenuItem[] | null {
+  return actsOnPick(file, isStaged) ? pickedMenu() : fileMenu(file, isStaged)
+}
+
+function stagePicked() {
+  const at = path.value
+  if (at && plan.value.stage.length) animated(git.stage(at, plan.value.stage))
+}
+function unstagePicked() {
+  const at = path.value
+  if (at && plan.value.unstage.length) animated(git.unstage(at, plan.value.unstage))
+}
+/** Discarding destroys work: one question for the whole pick, like the row's own second step. */
+function askDiscardPicked() {
+  const at = path.value
+  const paths = plan.value.discard
+  const newFiles = plan.value.untracked.length
+  if (!at || !paths.length) return
+  const n = paths.length
+  ws.confirm = {
+    title: t('git.panel.discardPickedTitle', n),
+    body: `${t('git.panel.discardPickedAsk', n)}${newFiles ? ` ${t('git.panel.newFilesDeleted', newFiles)}` : ''} ${t('git.panel.cantUndo')}`,
+    label: t('git.panel.discardPickedLabel', n),
+    danger: true,
+    run: () => {
+      clearPick()
+      animated(git.discard(at, paths))
+    },
+  }
+}
+/** Copy the pick's paths, one per line: as the project shows them, or relative to it. */
+function copyPicked(full: boolean) {
+  const at = path.value
+  if (!at) return
+  const paths = pickedFiles.value.map(p => p.replace(/\/+$/, ''))
+  void copyPath(paths.map(p => (full ? fullPath(at, p) : p)).join('\n'))
+}
+/** Delete the pick's files from the disk: one question, through the trash where there is one. */
+function deletePicked() {
+  const at = path.value
+  if (!at) return
+  const targets = new Map<string, DeleteTarget>()
+  for (const rel of plan.value.onDisk) targets.set(rel, { path: rel.replace(/\/+$/, ''), isDir: rel.endsWith('/') })
+  if (!targets.size) return
+  void fileActions.askDeleteMany([...targets.values()], () => void git.refresh(at), () => {})
+}
+/** Unity VCS: lock the pick's files (checking them out), or release the locks on them. */
+function lockPicked(release: boolean) {
+  const at = path.value
+  if (!at) return
+  const files = plan.value.lockable.filter(p => (release ? lockOf(p)?.mine : !lockOf(p)))
+  if (!files.length) return
+  void (release ? git.unlock(at, files) : git.lock(at, files))
+}
+
+/** The menu of a pick of several rows: one action over all of them. */
+function pickedMenu(): MenuItem[] {
+  const at = path.value
+  if (!at) return []
+  const { stage, unstage, discard, untracked, sharedExt, onDisk } = plan.value
+  const items: MenuItem[] = []
+  let sep = false
+  const add = (item: MenuItem) => {
+    items.push(sep && items.length ? { ...item, divider: true } : item)
+    sep = false
+  }
+  const fileCount = pickedFiles.value.length
+  if (stage.length) add({ label: t('git.panel.stagePicked', stage.length), icon: Plus, disabled: waiting.value, onSelect: stagePicked })
+  if (unstage.length) add({ label: t('git.panel.unstagePicked', unstage.length), icon: Minus, disabled: waiting.value, onSelect: unstagePicked })
+  if (discard.length) {
+    sep = true
+    add({ label: t('git.panel.discardPicked', discard.length), icon: Undo2, disabled: waiting.value, onSelect: askDiscardPicked })
+  }
+  if (untracked.length && status.value?.vcs === 'git') {
+    sep = true
+    add({ label: t('git.panel.ignorePicked', untracked.length), icon: EyeOff, disabled: !!git.busy, onSelect: () => void ignore(...untracked) })
+    if (sharedExt) add({ label: t('git.panel.ignoreExt', { ext: `.${sharedExt}` }), icon: EyeOff, disabled: !!git.busy, onSelect: () => void ignore(`*.${sharedExt}`) })
+  }
+  sep = true
+  add({ label: t('git.panel.copyPaths', fileCount), icon: Copy, onSelect: () => copyPicked(true) })
+  add({ label: t('git.panel.copyRelativePaths', fileCount), icon: Copy, onSelect: () => copyPicked(false) })
+  if (terms.value.locks) {
+    sep = true
+    const free = plan.value.lockable.filter(p => !lockOf(p)).length
+    const mine = plan.value.lockable.filter(p => lockOf(p)?.mine).length
+    if (free) add({ label: t('git.panel.lockPicked', free), icon: Lock, disabled: !!git.busy, onSelect: () => lockPicked(false) })
+    if (mine) add({ label: t('git.panel.unlockPicked', mine), icon: LockOpen, disabled: !!git.busy, onSelect: () => lockPicked(true) })
+  }
+  if (onDisk.length) {
+    sep = true
+    add({ label: t('git.panel.deletePicked', onDisk.length), icon: Trash2, danger: true, disabled: !!git.busy, onSelect: deletePicked })
+  }
+  // The heading names what every row acts on.
+  if (items.length) items[0] = { ...items[0]!, group: t('git.panel.picked', fileCount) }
+  return items
+}
+
 /* ---------- locks (Unity VCS) ---------- */
 
 /** The repository's locks: other people's first (they are what stops you), then yours. */
@@ -577,11 +768,11 @@ function fullPath(at: string, rel: string) {
   return withTrailingSep(at) + (sepOf(at) === '\\' ? rel.replace(/\//g, '\\') : rel)
 }
 
-async function ignore(name: string) {
+async function ignore(...names: string[]) {
   const at = path.value
   if (!at) return
   try {
-    await call('env_gitignore_add', { root: at, name })
+    for (const name of names) await call('env_gitignore_add', { root: at, name })
   } catch (e) {
     ws.notice(t('git.panel.ignoreFailed'), reason(e))
   }
@@ -726,8 +917,30 @@ const padding = (r: RowRange, count: number) => (windowed(count)
   ? { paddingTop: `${r.start * STRIDE}px`, paddingBottom: `${Math.max(0, count - r.end) * STRIDE}px` }
   : undefined)
 
-/** Up and Down walk the file rows, across both lists, scrolling the next one into the DOM when it isn't. */
+/** The row a `data-row` index names, in the list's order. */
+function rowAt(list: ListName, index: number): { key: string; file: GitFile; staged: boolean } | null {
+  const file = (list === 'staged' ? staged.value : list === 'changes' ? tracked.value : untracked.value)[index]
+  if (!file) return null
+  return { key: gitFileKey(file.path, list === 'staged'), file, staged: list === 'staged' }
+}
+
+/**
+ * Up and Down walk the file rows, across both lists, scrolling the next one into the DOM when it isn't;
+ * Shift takes the run from the row picked last with them, Ctrl/⌘ A picks every row in view and Escape
+ * lets the pick go.
+ */
 function onListKey(e: KeyboardEvent) {
+  if (isMod(e) && (e.key === 'a' || e.key === 'A')) {
+    e.preventDefault()
+    pickAll()
+    return
+  }
+  if (e.key === 'Escape') {
+    if (!picked.value.size) return
+    e.preventDefault()
+    clearPick()
+    return
+  }
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
   const from = e.target as HTMLElement
   const at = from.classList?.contains('gf__main') ? from.closest<HTMLElement>('[data-row]')?.dataset.row : undefined
@@ -748,7 +961,16 @@ function onListKey(e: KeyboardEvent) {
     target = other
     index = down ? 0 : other[1] - 1
   }
+  const there = rowAt(target[0], index)
+  if (!there) return
   e.preventDefault()
+  if (e.shiftKey) {
+    const here = rowAt(list, Number(n))
+    if (!anchor.value || !here || !picked.value.has(here.key)) anchor.value = here?.key ?? there.key
+    pickTo(there.key)
+  } else {
+    pickOnly(there.key)
+  }
   void focusRow(target[0], index)
 }
 async function focusRow(list: ListName, index: number) {
@@ -952,9 +1174,12 @@ const initMenu = computed<MenuItem[]>(() => {
               :diff="repo?.diffs[gitFileKey(f.path, true)] ?? null"
               :confirming="false"
               :disabled="waiting"
+              :picked="picked.has(gitFileKey(f.path, true))"
               :lock="lockOf(f.path)"
-              :menu="fileMenu(f, true)"
-              @toggle="toggle(f, true)"
+              :menu="menuFor(f, true)"
+              :wide="actsOnPick(f, true)"
+              @open="onRowClick($event, f, true)"
+              @context="onRowContext(f, true)"
               @unstage="unstage(f)"
             />
           </TransitionGroup>
@@ -1027,9 +1252,12 @@ const initMenu = computed<MenuItem[]>(() => {
                 :diff="repo?.diffs[gitFileKey(f.path, false)] ?? null"
                 :confirming="confirming === gitFileKey(f.path, false)"
                 :disabled="waiting"
+                :picked="picked.has(gitFileKey(f.path, false))"
                 :lock="lockOf(f.path)"
-                :menu="fileMenu(f, false)"
-                @toggle="toggle(f, false)"
+                :menu="menuFor(f, false)"
+                :wide="actsOnPick(f, false)"
+                @open="onRowClick($event, f, false)"
+                @context="onRowContext(f, false)"
                 @stage="stage(f)"
                 @ask="confirming = gitFileKey(f.path, false)"
                 @cancel="confirming === gitFileKey(f.path, false) && (confirming = null)"

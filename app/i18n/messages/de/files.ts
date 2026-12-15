@@ -212,6 +212,8 @@ export const files: Messages['files'] = {
   delete: {
     title: '{name} löschen?',
     titleForGood: '{name} endgültig löschen?',
+    titleMany: '{n} Datei löschen? | {n} Dateien löschen?',
+    titleManyForGood: '{n} Datei endgültig löschen? | {n} Dateien endgültig löschen?',
     forGood: 'Endgültig löschen',
     toTrash: 'In den Papierkorb legen',
     toRecycleBin: 'In den Papierkorb verschieben',
@@ -221,6 +223,8 @@ export const files: Messages['files'] = {
     folder: '{path} und den gesamten Inhalt',
     folderAlong: '{path} und den gesamten Inhalt sowie {names}',
     fileAlong: '{path} und {names}',
+    many: 'die {n} Datei | die {n} Dateien',
+    manyAlong: 'die {n} Datei samt Begleitdateien | die {n} Dateien samt ihren Begleitdateien',
     unsavedFile: 'Deine nicht gespeicherten Änderungen an {file} gehen verloren.',
     unsavedFiles: 'Deine nicht gespeicherten Änderungen an {n} Datei gehen verloren. | Deine nicht gespeicherten Änderungen an {n} Dateien gehen verloren.',
     noTrash: 'Entfernte Umgebungen haben keinen Papierkorb.',

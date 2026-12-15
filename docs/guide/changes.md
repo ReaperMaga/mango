@@ -19,6 +19,21 @@ Changed files are listed in two groups:
 
 Each row shows the file name, its folder and a letter for its state (modified, added, deleted, renamed, untracked, or **U** for a merge conflict). For a conflicted file, the plus marks it as resolved and stages it. <kbd>↑</kbd> and <kbd>↓</kbd> move between rows.
 
+### Picking several files
+
+One action can take several files: <kbd>Ctrl</kbd>-click (<kbd>⌘</kbd>-click) adds a row to the pick or takes it out, <kbd>Shift</kbd>-click picks every row between it and the last row picked, <kbd>Shift</kbd> <kbd>↑</kbd> / <kbd>↓</kbd> does the same from the keyboard, <kbd>Ctrl</kbd> <kbd>A</kbd> picks every row in view, and <kbd>Esc</kbd> lets the pick go. Picked rows are tinted, and a plain click replaces the pick with the row it opens.
+
+Right-click one of the picked rows (or press the menu key or <kbd>Shift</kbd> <kbd>F10</kbd> on it) for the same actions over the whole pick, with the number of files they take:
+
+- **Stage** and **Unstage** the ones on that side of the file (a conflicted file is left for a deliberate click, which marks it resolved).
+- **Discard changes…**, which asks once for all of them, says how many new files it deletes with them, and warns that it cannot be undone.
+- **Add to .gitignore** for the new files, and every file with the same extension when they all share one (`*.log`).
+- **Copy path** / **Copy relative path**, one per line.
+- **Lock** / **Release the lock** in a Unity VCS workspace.
+- **Delete** from the disk, through the Recycle Bin or Trash, after one question naming what goes.
+
+A right-click on a row that is not picked picks just that row first, so its own menu (open the diff or the file, show it in the file manager, ignore it, …) is one click away. A single file picked keeps that menu.
+
 ### Discarding changes
 
 Discarding destroys work, so it always takes two steps. The undo arrow on a row asks before it discards that file's changes (for an untracked file, the action is **Delete**). **Discard all changes…** at the head of the Changes group asks once more, says how many new files will be deleted, and warns that it cannot be undone. Choose **Keep** to back out.

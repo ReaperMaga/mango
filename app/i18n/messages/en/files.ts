@@ -210,6 +210,8 @@ export const files = {
   delete: {
     title: 'Delete {name}?',
     titleForGood: 'Delete {name} permanently?',
+    titleMany: 'Delete {n} file? | Delete {n} files?',
+    titleManyForGood: 'Delete {n} file permanently? | Delete {n} files permanently?',
     forGood: 'Delete permanently',
     toTrash: 'Move to Trash',
     toRecycleBin: 'Move to Recycle Bin',
@@ -219,6 +221,8 @@ export const files = {
     folder: '{path} and everything in it',
     folderAlong: '{path} and everything in it, and {names}',
     fileAlong: '{path} and {names}',
+    many: 'the {n} file | the {n} files',
+    manyAlong: 'the {n} file and its companion files | the {n} files and their companion files',
     unsavedFile: 'Your unsaved changes to {file} will be lost.',
     unsavedFiles: 'Your unsaved changes to {n} file will be lost. | Your unsaved changes to {n} files will be lost.',
     noTrash: 'Remote environments have no trash.',

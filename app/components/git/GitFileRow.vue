@@ -20,12 +20,19 @@ const props = defineProps<{
   lock?: VcsLock | null
   /** Items of the row's context menu (right-click, or the context-menu key); none: no menu. */
   menu?: MenuItem[] | null
+  /** A menu about several picked files: its rows name how many each takes, so it gets more room. */
+  wide?: boolean
+  /** The row is one of several picked for an action (its menu then acts on all of them). */
+  picked?: boolean
   /** The working copy the path is relative to: what the file's icon is asked of (plugins' icons too). */
   root?: string | null
 }>()
 
 const emit = defineEmits<{
-  toggle: []
+  /** The row was clicked: the panel opens its diff, or picks it with Ctrl/Shift held. */
+  open: [event: MouseEvent]
+  /** Right-click (or the context-menu key): the panel fixes the pick before the menu opens. */
+  context: []
   stage: []
   unstage: []
   /** First step of discarding: ask. */
@@ -83,16 +90,26 @@ const blocked = computed(() => !!props.lock && !props.lock.mine)
 const lockText = computed(() => (props.lock ? lockSummary(props.lock) : ''))
 
 const menuRef = ref<{ showAt: (x: number, y: number) => void } | null>(null)
-function openMenu(e: MouseEvent) {
-  if (!props.menu?.length) return
+/**
+ * The menu's items come from the panel and depend on the pick this press makes: tell it first, let it
+ * re-render this row, then open the menu it now offers.
+ */
+async function openMenu(e: MouseEvent) {
   e.preventDefault()
+  emit('context')
+  await nextTick()
+  if (!props.menu?.length) return
   menuRef.value?.showAt(e.clientX, e.clientY)
 }
 /** The context-menu key or Shift+F10 on the focused row opens the menu under it. */
-function onMainKey(e: KeyboardEvent) {
-  if (!props.menu?.length || !(e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) return
+async function onMainKey(e: KeyboardEvent) {
+  if (!(e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) return
   e.preventDefault()
+  // Read now: the event's current target is let go once the handler returns.
   const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  emit('context')
+  await nextTick()
+  if (!props.menu?.length) return
   menuRef.value?.showAt(r.left + 24, r.bottom)
 }
 
@@ -119,7 +136,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onOutsidePress, 
 </script>
 
 <template>
-  <li class="gf" :class="[`gf--${state.kind}`, { 'is-open': expanded, 'is-confirming': confirming }]">
+  <li class="gf" :class="[`gf--${state.kind}`, { 'is-open': expanded, 'is-picked': picked, 'is-confirming': confirming }]">
     <div class="gf__row" @contextmenu="openMenu">
       <button
         type="button"
@@ -140,7 +157,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onOutsidePress, 
         :aria-current="expanded ? 'true' : undefined"
         :aria-haspopup="menu?.length ? 'menu' : undefined"
         :title="`${file.path} · ${state.word}${lock ? `\n${lockText}` : ''}\n${t('git.row.opensDiff')}`"
-        @click="emit('toggle')"
+        @click="emit('open', $event)"
         @keydown="onMainKey"
       >
         <component :is="look.icon" v-if="look.icon" class="gf__icon" :style="look.tint" aria-hidden="true" />
@@ -173,7 +190,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onOutsidePress, 
         <span class="gf__state" aria-hidden="true">{{ state.letter }}</span>
       </template>
     </div>
-    <UiMenu v-if="menu?.length" ref="menuRef" :items="menu" :width="232" :label="t('git.row.actions', { name: parts.name })" />
+    <UiMenu v-if="menu?.length" ref="menuRef" :items="menu" :width="wide ? 272 : 232" :max-width="wide ? 360 : undefined" :label="t('git.row.actions', { name: parts.name })" />
   </li>
 </template>
 
@@ -195,6 +212,9 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onOutsidePress, 
 /* Keyboard focus counts as hover; a mouse click leaving focus behind does not. */
 .gf__row:hover, .gf__row:has(:focus-visible) { background: var(--bg-hover); }
 .gf.is-open > .gf__row, .gf.is-confirming > .gf__row { background: var(--bg-active); }
+/* Picked with Ctrl- or Shift-click, for an action over all of them: the accent says which rows it takes. */
+.gf.is-picked > .gf__row { background: var(--selection); }
+.gf.is-picked > .gf__row:hover, .gf.is-picked > .gf__row:has(:focus-visible) { background: color-mix(in oklch, var(--accent) 36%, transparent); }
 
 /* The checkbox: a hairline square, filled with the accent when the file is staged. */
 .gf__check {

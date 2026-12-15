@@ -82,9 +82,13 @@ In the menu of the run button under the message box (agent, model, effort, permi
 | --- | --- |
 | <kbd>Ctrl</kbd> <kbd>Enter</kbd> in the message box | Commit (or check in) |
 | <kbd>↑</kbd> <kbd>↓</kbd> | Move between file rows |
+| <kbd>Ctrl</kbd>-click / <kbd>Shift</kbd>-click a file | Pick several files, or take a run of rows, for one action |
+| <kbd>Shift</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Extend the pick a row at a time |
+| <kbd>Ctrl</kbd> <kbd>A</kbd> | Pick every file row in view |
+| <kbd>Shift</kbd> <kbd>F10</kbd> on a file | Its menu |
 | <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> in the branch popup | Pick a branch or action |
 | <kbd>→</kbd> / <kbd>←</kbd> in the branch popup | Open / close a branch's actions, or a folder of branches |
-| <kbd>Esc</kbd> | Close the branch popup |
+| <kbd>Esc</kbd> | Let the pick go; close the branch popup |
 
 ## Git log
 

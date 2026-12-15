@@ -24,6 +24,9 @@ export interface NameEdit {
   busy: boolean
 }
 
+/** A file or folder on its way to the trash: what the question needs to know about it. */
+export interface DeleteTarget { path: string; isDir: boolean }
+
 const onPlatform = (pattern: RegExp) => pattern.test(navigator.platform)
 /** Windows calls its trash by another name. */
 const recycles = () => onPlatform(/Win/)
@@ -150,60 +153,87 @@ export function useFileActions(path: Ref<string | null>, focus: (key: string) =>
   }
 
   /** Ask, then delete. What the trash cannot take is asked about again, as a delete for good. `asked` runs with each question. */
-  async function askDelete(entry: FsEntry, then: () => void, asked: () => void) {
+  function askDelete(entry: FsEntry, then: () => void, asked: () => void) {
+    return askDeleteMany([{ path: entry.path, isDir: entry.isDir }], then, asked)
+  }
+
+  /**
+   * Ask once, then delete the whole lot (through the trash where there is one), each with its companions.
+   * What the trash cannot take is asked about again, for good. `asked` runs with each question.
+   */
+  async function askDeleteMany(targets: DeleteTarget[], then: () => void, asked: () => void) {
     const project = path.value
-    if (!project) return
-    const name = nameOf(entry.path)
+    if (!project || !targets.length) return
+    const many = targets.length > 1
+    const name = nameOf(targets[0]!.path)
     // Read from the disk before asking: the question names everything that goes, and only that goes.
-    let along: string[]
-    try {
-      along = await files.companionPaths(project, entry.path, entry.isDir)
-    } catch (err) {
-      ws.notice(t('files.op.deleteFailed', { name }), reason(err))
-      return
+    const plans: Array<{ target: DeleteTarget; along: string[] }> = []
+    for (const target of targets) {
+      try {
+        plans.push({ target, along: await files.companionPaths(project, target.path, target.isDir) })
+      } catch (err) {
+        ws.notice(t('files.op.deleteFailed', { name: nameOf(target.path) }), reason(err))
+        return
+      }
     }
     // What is being edited goes to the trash as edited, so there is mostly nothing to lose.
     await files.saveAll(3000, f => f.projectPath === project)
     if (path.value !== project) return
-    const unsaved = [entry.path, ...along].flatMap(p => files.unsavedWithin(project, p))
+    const unsaved = plans.flatMap(({ target, along }) => [target.path, ...along].flatMap(p => files.unsavedWithin(project, p)))
     const losses = unsaved.length === 1
       ? ` ${t('files.delete.unsavedFile', { file: unsaved[0] })}`
       : unsaved.length ? ` ${t('files.delete.unsavedFiles', unsaved.length)}` : ''
-    const all = { path: entry.path, names: along.map(nameOf).join(', ') }
-    const what = entry.isDir
-      ? along.length ? t('files.delete.folderAlong', all) : t('files.delete.folder', all)
-      : along.length ? t('files.delete.fileAlong', all) : entry.path
+    const companions = plans.flatMap(p => p.along.map(nameOf)).join(', ')
+    const first = targets[0]!
+    const what = many
+      ? t(companions ? 'files.delete.manyAlong' : 'files.delete.many', targets.length)
+      : first.isDir
+        ? companions ? t('files.delete.folderAlong', { path: first.path, names: companions }) : t('files.delete.folder', { path: first.path })
+        : companions ? t('files.delete.fileAlong', { path: first.path, names: companions }) : first.path
+    const title = (good: boolean) => (many
+      ? t(good ? 'files.delete.titleManyForGood' : 'files.delete.titleMany', targets.length)
+      : t(good ? 'files.delete.titleForGood' : 'files.delete.title', { name }))
 
-    const run = async (permanent: boolean) => {
-      try {
-        const got = await files.deleteEntry(project, entry.path, entry.isDir, permanent, along)
-        if (got.deleted) {
+    const run = async (permanent: boolean, todo = plans) => {
+      const refused: Array<{ plan: (typeof plans)[number]; why?: string }> = []
+      let gone = 0
+      for (const plan of todo) {
+        const entry = plan.target.path
+        try {
+          const got = await files.deleteEntry(project, entry, plan.target.isDir, permanent, plan.along)
+          if (!got.deleted) {
+            refused.push({ plan, why: got.reason ?? undefined })
+            continue
+          }
+          gone++
           if (got.left.length) {
             const why = got.left[0]!.why.trim().replace(/[.!]+$/, '')
-            ws.notice(t('files.delete.partly', { name, names: got.left.map(l => nameOf(l.path)).join(', ') }), `${why ? `${why}. ` : ''}${t('files.delete.partlyHint')}`)
+            ws.notice(t('files.delete.partly', { name: nameOf(entry), names: got.left.map(l => nameOf(l.path)).join(', ') }), `${why ? `${why}. ` : ''}${t('files.delete.partlyHint')}`)
           }
-          if (path.value === project) await nextTick(then)
-        } else {
-          forGood(`${got.reason ?? ''} `)
+        } catch (err) {
+          ws.notice(t('files.op.deleteFailed', { name: nameOf(entry) }), reason(err))
         }
-      } catch (err) {
-        ws.notice(t('files.op.deleteFailed', { name }), reason(err))
       }
+      if (gone && path.value === project) await nextTick(then)
+      if (!refused.length) return
+      // The trash would not take those: ask once more, for good, about what is left.
+      if (!permanent) return forGood(`${refused[0]!.why ?? ''} `, refused.map(r => r.plan))
+      ws.notice(t('files.op.deleteFailed', { name: nameOf(refused[0]!.plan.target.path) }), refused[0]!.why ?? '')
     }
-    const forGood = (why: string) => {
+    const forGood = (why: string, todo: typeof plans) => {
       ws.confirm = {
-        title: t('files.delete.titleForGood', { name }),
+        title: title(true),
         body: `${why}${t('files.delete.bodyForGood', { what })}${losses}`,
         label: t('files.delete.forGood'),
         danger: true,
-        run: () => void run(true),
+        run: () => void run(true, todo),
       }
       asked()
     }
 
-    if (isEnvPath(project)) return forGood(`${t('files.delete.noTrash')} `)
+    if (isEnvPath(project)) return forGood(`${t('files.delete.noTrash')} `, plans)
     ws.confirm = {
-      title: t('files.delete.title', { name }),
+      title: title(false),
       body: (recycles() ? t('files.delete.bodyRecycleBin', { what }) : t('files.delete.bodyTrash', { what })) + losses,
       label: recycles() ? t('files.delete.toRecycleBin') : t('files.delete.toTrash'),
       danger: true,
@@ -230,5 +260,5 @@ export function useFileActions(path: Ref<string | null>, focus: (key: string) =>
     else ws.newTerminal(withTrailingSep(project) + dir.split('/').join(sepOf(project)))
   }
 
-  return { edit, startNew, startRename, cancel, clearError, commit, duplicate, askDelete, showInFileManager, openTerminal }
+  return { edit, startNew, startRename, cancel, clearError, commit, duplicate, askDelete, askDeleteMany, showInFileManager, openTerminal }
 }
