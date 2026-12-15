@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.38.0
+
+### New
+
+- Add file context menus and open local HTML in the browser.
+
 ## 0.37.0
 
 ### New
