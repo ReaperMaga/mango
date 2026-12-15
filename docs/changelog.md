@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.37.0
+
+### New
+
+- Show background tasks and sub-agents in OpenCode and Codex.
+
 ## 0.36.0
 
 ### New
