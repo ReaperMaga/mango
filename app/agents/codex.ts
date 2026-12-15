@@ -10,18 +10,24 @@ import { codexContext, codexTurnUsage } from './context.ts'
  *
  * One process per turn: spawn, `initialize`, `thread/start` (or `thread/resume`
  * with the thread id we emitted as the session id), `turn/start`, translate the
- * `item/*` notifications until `turn/completed`, then close stdin so the server
- * exits. Startup costs ~0.3 s before the prompt is on its way, and no server is
- * left running between turns.
+ * `item/*` notifications until the turn and any background work are done, then
+ * clean up and close stdin so the server exits. Startup costs ~0.3 s before the
+ * prompt is on its way, and no server is left running between turns.
  *
- * Codex keeps a command running when its turn ends or is interrupted (a
- * "background terminal" the model can come back to). With a server per turn
- * nothing could come back to it, so before the turn is reported as ended the
- * adapter asks Codex to stop those commands (`thread/backgroundTerminals/clean`,
- * which is why `experimentalApi` is switched on in `initialize`). Seen with
- * codex-cli 0.167 on Linux: that stop ends the sandbox wrapper, but the command
- * inside it can run on until it finishes by itself; only the process owner
- * (the spawn bridge) could reap it.
+ * Background work. Codex keeps a command running past `turn/completed` (a
+ * "background terminal") and runs sub-agent threads on the same connection,
+ * whose notifications carry the child `threadId`. When the main turn answers
+ * but such work is still running, the run stays open and reports `answered`;
+ * the terminal list (`thread/backgroundTerminals/list`, `experimentalApi` in
+ * `initialize`) becomes `task-start`/`task-end` and its final output the tool
+ * row; a child thread's notifications are buffered until its spawn call (or
+ * `subAgentActivity`) maps it, then emitted scoped to that tool call with a
+ * read-only sub-agent chat (`subagent-start`/`subagent-end`) and task. Codex
+ * is started with `features.wake_on_agent_messages` so a finished sub-agent
+ * wakes the main thread; the new main `turn/started` is reported as `resume`.
+ * Stopping a task uses `thread/backgroundTerminals/terminate` or the child's
+ * `turn/interrupt`; stopping the run stops terminals and child turns first
+ * (`thread/backgroundTerminals/clean` too) before the server closes.
  *
  * Permission modes → Codex approval policy + sandbox (passed as `-c` flags to the
  * process and set on the thread for every turn, so changing the mode between turns
@@ -295,6 +301,47 @@ interface FileTool { id: string; diff: string; kind: string }
 /** A server request waiting for the user: an approval (true/false) or questions (answers; null when dismissed). */
 interface OpenApproval { rpcId: string | number; respond(value: boolean | QuestionAnswers | null): Json }
 
+/** One thread's tool rows and streaming state (the main thread, or a sub-agent's). */
+interface ThreadState {
+  id: string
+  scope?: string
+  knownTools: Set<string>
+  openTools: Set<string>
+  textStreamed: Set<string>
+  thinking: Map<string, { startedAt: number | null; streamed: boolean }>
+  commandOutput: Map<string, string>
+  fileTools: Map<string, Map<string, FileTool>>
+  reviewRow: string | null
+  turnId: string | null
+  active: boolean
+}
+
+/** A sub-agent thread Codex runs beside the main one on the same connection. */
+interface ChildThread {
+  id: string
+  ctx: ThreadState
+  scopeId?: string
+  parentScope?: string
+  title: string
+  prompt?: string
+  announced: boolean
+  buffer: Array<{ method: string; params: Json }>
+  taskId?: string
+  taskStarted: boolean
+  taskEnded: boolean
+}
+
+/** A command Codex keeps in the background (`thread/backgroundTerminals/list`). */
+interface TerminalTask {
+  id: string
+  processId: string
+  toolId?: string
+  title: string
+  ended: boolean
+  stopRequested: boolean
+  missing: number
+}
+
 
 /**
  * The prompt as turn input: the text, then each attached image by path (`localImage`; Codex
@@ -313,6 +360,8 @@ function run(options: AgentRunOptions): AgentRun {
   const { cwd, model } = options
   const remote = !!options.remote
   const policy = POLICIES[options.mode] ?? POLICIES.ask
+  /** How long the run waits for Codex to pick up a finished task in a new reply. */
+  const RESUME_GRACE_MS = 2500
 
   let transport: AgentTransport | null = null
   let ended = false
@@ -320,29 +369,60 @@ function run(options: AgentRunOptions): AgentRun {
   let stopRequested = false
   let interruptSent = false
   let turnRequested = false
-  /** Set once Codex reported the turn over and we are only waiting for its cleanup. */
+  /** Set while background tasks finish before the turn-end is reported. */
   let closing: { status: 'done' | 'error' | 'stopped'; error?: string } | null = null
   let threadId: string | null = null
-  let turnId: string | null = null
   let lastStderr = ''
   let lastError: Json = null
   /** The conversation's token totals just before this turn's first request. */
   let usageBase: { input: number; output: number } | null = null
   let stopTimer: ReturnType<typeof setTimeout> | null = null
+  let settleTimer: ReturnType<typeof setTimeout> | null = null
+  let pollTimer: ReturnType<typeof setInterval> | null = null
+  /** Waiting after the main turn answered, on background work (or a turn it wakes). */
+  let idle = false
+  let finishedWhileIdle: string[] = []
+  /** A task ended while the main turn was still being written: Codex may take it up in a reply. */
+  let taskEndedDuringTurn = false
+  /** A main turn ended and its terminal list is being read before answering or finishing. */
+  let awaitingAnswer = false
+  /** Invalidates a pending answer decision when a new main turn starts first. */
+  let answerGeneration = 0
+  /** The model and effort the next turn on this thread should use. */
+  let activeModel: string | null = null
+  let activeEffort: string | null = null
 
   let nextRpcId = 1
   const waiting = new Map<number, { resolve(result: Json): void; reject(error: Json): void; timer: ReturnType<typeof setTimeout> }>()
 
-  /** Tool rows: every id ever started, and the ones still running. Then text/thinking blocks and live command output. */
-  const knownTools = new Set<string>()
-  const openTools = new Set<string>()
-  const textStreamed = new Set<string>()
-  const thinking = new Map<string, { startedAt: number | null; streamed: boolean }>()
-  const commandOutput = new Map<string, string>()
-  const fileTools = new Map<string, Map<string, FileTool>>()
+  const newThreadState = (id: string, scope?: string): ThreadState => ({
+    id,
+    ...(scope ? { scope } : {}),
+    knownTools: new Set<string>(),
+    openTools: new Set<string>(),
+    textStreamed: new Set<string>(),
+    thinking: new Map<string, { startedAt: number | null; streamed: boolean }>(),
+    commandOutput: new Map<string, string>(),
+    fileTools: new Map<string, Map<string, FileTool>>(),
+    reviewRow: null,
+    turnId: null,
+    active: false,
+  })
+  const main = newThreadState('')
+  const childThreads = new Map<string, ChildThread>()
+  const childByScope = new Map<string, ChildThread>()
+  const taskChildByTask = new Map<string, ChildThread>()
+  const spawnedCalls = new Map<string, { prompt?: string; title?: string }>()
+  const terminalTasks = new Map<string, TerminalTask>()
+  const terminalByTool = new Map<string, TerminalTask>()
+  const terminalOutputs = new Map<string, string>()
   const approvals = new Map<string, OpenApproval>()
-  /** The "Reviewed …" row of a `/review`, open until Codex hands over its findings. */
-  let reviewRow: string | null = null
+  let refreshBusy = false
+
+  const scoped = (scope: string | undefined) => (scope ? { agent: scope } : {})
+  const liveTasks = () =>
+    [...terminalTasks.values()].filter(t => !t.ended).length
+    + [...childThreads.values()].filter(c => !!c.scopeId && !c.taskEnded).length
 
   const emit = (event: AgentEvent) => { if (!ended) options.emit(event) }
 
@@ -369,6 +449,8 @@ function run(options: AgentRunOptions): AgentRun {
     for (const w of waiting.values()) { clearTimeout(w.timer); w.reject({ message: 'Codex closed.' }) }
     waiting.clear()
     if (stopTimer) clearTimeout(stopTimer)
+    if (settleTimer) clearTimeout(settleTimer)
+    if (pollTimer) clearInterval(pollTimer)
     const t = transport
     if (!t || exited) return
     // Closing stdin lets the server flush the session file and exit by itself.
@@ -376,62 +458,176 @@ function run(options: AgentRunOptions): AgentRun {
     setTimeout(() => { if (!exited) t.kill().catch(() => {}) }, 2000)
   }
 
-  const finish = (status: 'done' | 'error' | 'stopped', error?: string) => {
+  const allThreads = (): ThreadState[] => [main, ...[...childThreads.values()].map(c => c.ctx)]
+
+  const finishNow = (status: 'done' | 'error' | 'stopped', error?: string) => {
     if (ended) return
-    for (const id of approvals.keys()) emit({ type: 'approval-cancelled', id })
-    approvals.clear()
-    for (const id of thinking.keys()) endThinking(id, null)
-    for (const id of openTools) emit({ type: 'tool-end', id, status: 'error', summary: status === 'error' ? 'did not finish' : 'stopped' })
-    openTools.clear()
+    for (const ctx of allThreads()) {
+      for (const id of ctx.thinking.keys()) endThinking(ctx, id, null)
+      for (const id of ctx.openTools) emit({ type: 'tool-end', id, status: 'error', summary: status === 'error' ? 'did not finish' : 'stopped', ...scoped(ctx.scope) })
+      ctx.openTools.clear()
+    }
     emit(status === 'error' ? { type: 'turn-end', status, error: error ?? 'Codex failed.' } : { type: 'turn-end', status })
     ended = true
+    closing = null
     shutdown()
+  }
+
+  const waitAtMost = (promises: Promise<unknown>[], ms: number) => new Promise<void>((resolve) => {
+    let done = false
+    const settle = () => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      resolve()
+    }
+    const timer = setTimeout(settle, ms)
+    ;(timer as { unref?: () => void }).unref?.()
+    Promise.allSettled(promises).then(settle)
+  })
+
+  const endLiveTasks = () => {
+    for (const task of terminalTasks.values()) if (!task.ended) endTerminalTask(task, 'stopped')
+    for (const child of childThreads.values()) if (!child.taskEnded) endChildTask(child, 'stopped')
+  }
+
+  const finish = (status: 'done' | 'error' | 'stopped', error?: string) => {
+    if (ended || closing) return
+    awaitingAnswer = false
+    for (const id of approvals.keys()) emit({ type: 'approval-cancelled', id })
+    approvals.clear()
+    if (settleTimer) { clearTimeout(settleTimer); settleTimer = null }
+    if (stopTimer) { clearTimeout(stopTimer); stopTimer = null }
+    const reqs: Promise<unknown>[] = []
+    if (threadId && !exited) {
+      if (status === 'done') {
+        // Even with nothing listed (an older Codex without background terminals/list), leave no
+        // background terminal behind when the server exits.
+        reqs.push(request('thread/backgroundTerminals/clean', { threadId }, 2000).catch(() => {}))
+      }
+      else reqs.push(...stopAllTasks())
+    }
+    closing = { status, ...(error ? { error } : {}) }
+    if (status !== 'done') endLiveTasks()
+    if (!reqs.length) return finishNow(status, error)
+    void waitAtMost(reqs, 2000).then(() => {
+      const c = closing
+      closing = null
+      if (c) finishNow(c.status, c.error)
+    })
   }
 
   const fail = (error: Json) => finish(stopRequested ? 'stopped' : 'error', describeError(error, model))
 
-  /**
-   * The turn is over on Codex's side. Commands it left running would be orphaned when this server exits,
-   * so Codex stops them first; their final `item/completed` still lands before `turn-end`.
-   */
-  const closeTurn = (status: 'done' | 'error' | 'stopped', error?: string) => {
-    if (ended || closing) return
-    closing = { status, error }
-    if (stopTimer) clearTimeout(stopTimer)
-    const done = () => finish(status, error)
-    request('thread/backgroundTerminals/clean', { threadId }, 2000)
-      .then(() => { if (openTools.size) setTimeout(done, 150); else done() }, done)
+  const scheduleSettle = () => {
+    if (closing) return
+    if (settleTimer) clearTimeout(settleTimer)
+    settleTimer = setTimeout(() => {
+      settleTimer = null
+      if (!ended && !closing && idle && !liveTasks()) finish('done')
+    }, RESUME_GRACE_MS)
+  }
+
+  function stopAllTasks(): Promise<unknown>[] {
+    const reqs: Promise<unknown>[] = []
+    if (!threadId || exited) return reqs
+    for (const task of terminalTasks.values()) {
+      if (task.ended) continue
+      task.stopRequested = true
+      reqs.push(request('thread/backgroundTerminals/terminate', { threadId, processId: task.processId }, 3000).catch(() => {}))
+    }
+    reqs.push(request('thread/backgroundTerminals/clean', { threadId }, 2000).catch(() => {}))
+    for (const child of childThreads.values()) {
+      if (child.ctx.turnId) reqs.push(request('turn/interrupt', { threadId: child.id, turnId: child.ctx.turnId }, 3000).catch(() => {}))
+    }
+    return reqs
+  }
+
+  /* ----- background terminals ----- */
+
+  function endTerminalTask(task: TerminalTask, status: 'done' | 'error' | 'stopped', summary?: string) {
+    if (task.ended) return
+    task.ended = true
+    emit({ type: 'task-end', id: task.id, status, ...(summary ? { summary } : {}) })
+    if (main.active) taskEndedDuringTurn = true
+    if (idle || awaitingAnswer) {
+      const how = status === 'done' ? 'finished' : status === 'error' ? 'failed' : 'was stopped'
+      finishedWhileIdle.push(`Background command ${how}: ${task.title}`)
+      if (idle && !liveTasks()) scheduleSettle()
+    }
+  }
+
+  async function refreshTerminals() {
+    if (ended || closing || !threadId || refreshBusy) return
+    refreshBusy = true
+    let data: Json[] = []
+    try {
+      let cursor: string | null = null
+      for (let page = 0; page < 5; page++) {
+        const res: Json = await request('thread/backgroundTerminals/list', { threadId, limit: 100, ...(cursor ? { cursor } : {}) }, 1500)
+        data.push(...(Array.isArray(res?.data) ? res.data : []))
+        cursor = typeof res?.nextCursor === 'string' && res.nextCursor ? res.nextCursor : null
+        if (!cursor) break
+      }
+    } catch {
+      refreshBusy = false
+      return
+    }
+    refreshBusy = false
+    if (ended || !threadId) return
+    const seen = new Set<string>()
+    for (const t of data) {
+      const processId = String(t?.processId ?? '')
+      if (!processId) continue
+      seen.add(processId)
+      let task = terminalTasks.get(processId)
+      if (!task) {
+        const toolId = String(t.itemId ?? '') || undefined
+        const title = unwrapCommand(String(t.command ?? '')) || 'Background command'
+        task = { id: processId, processId, ...(toolId ? { toolId } : {}), title, ended: false, stopRequested: false, missing: 0 }
+        terminalTasks.set(processId, task)
+        if (toolId && !terminalByTool.has(toolId)) terminalByTool.set(toolId, task)
+        emit({ type: 'task-start', id: task.id, kind: 'command', title: task.title, ...(toolId ? { toolId } : {}) })
+      }
+      task.missing = 0
+    }
+    for (const task of terminalTasks.values()) {
+      if (task.ended) continue
+      if (seen.has(task.processId)) continue
+      task.missing++
+      if (task.missing >= 2) endTerminalTask(task, task.stopRequested ? 'stopped' : 'done')
+    }
   }
 
   /* ----- tools ----- */
 
-  const startTool = (id: string, tool: ToolKind, target: string, label?: string) => {
-    if (knownTools.has(id)) return
-    knownTools.add(id)
-    openTools.add(id)
-    emit({ type: 'tool-start', id, tool, target, ...(label ? { label } : {}) })
+  const startTool = (ctx: ThreadState, id: string, tool: ToolKind, target: string, label?: string) => {
+    if (ctx.knownTools.has(id)) return
+    ctx.knownTools.add(id)
+    ctx.openTools.add(id)
+    emit({ type: 'tool-start', id, tool, target, ...(label ? { label } : {}), ...scoped(ctx.scope) })
   }
 
-  const endTool = (id: string, status: 'ok' | 'error', rest: { summary?: string; output?: string; diff?: DiffLine[]; images?: ToolImage[] } = {}) => {
-    if (!openTools.delete(id)) return
-    emit({ type: 'tool-end', id, status, ...rest })
+  const endTool = (ctx: ThreadState, id: string, status: 'ok' | 'error', rest: { summary?: string; output?: string; diff?: DiffLine[]; images?: ToolImage[] } = {}) => {
+    if (!ctx.openTools.delete(id)) return
+    emit({ type: 'tool-end', id, status, ...rest, ...scoped(ctx.scope) })
   }
 
-  const endThinking = (id: string, completedAt: number | null) => {
-    const block = thinking.get(id)
+  const endThinking = (ctx: ThreadState, id: string, completedAt: number | null) => {
+    const block = ctx.thinking.get(id)
     if (!block) return
-    thinking.delete(id)
+    ctx.thinking.delete(id)
     if (!block.streamed) return
     const seconds = block.startedAt && completedAt ? Math.max(1, Math.round((completedAt - block.startedAt) / 1000)) : undefined
-    emit(seconds === undefined ? { type: 'thinking-end', id } : { type: 'thinking-end', id, seconds })
+    emit(seconds === undefined ? { type: 'thinking-end', id, ...scoped(ctx.scope) } : { type: 'thinking-end', id, seconds, ...scoped(ctx.scope) })
   }
 
-  const thinkingDelta = (id: string, text: string) => {
+  const thinkingDelta = (ctx: ThreadState, id: string, text: string) => {
     if (!text) return
-    let block = thinking.get(id)
-    if (!block) { block = { startedAt: null, streamed: false }; thinking.set(id, block) }
+    let block = ctx.thinking.get(id)
+    if (!block) { block = { startedAt: null, streamed: false }; ctx.thinking.set(id, block) }
     block.streamed = true
-    emit({ type: 'thinking-delta', id, text })
+    emit({ type: 'thinking-delta', id, text, ...scoped(ctx.scope) })
   }
 
   /** How a command shows up: Codex tells us when a shell command is really just a file read or a search. */
@@ -453,9 +649,9 @@ function run(options: AgentRunOptions): AgentRun {
   }
 
   /** One tool row per file of a patch, keyed by path so streamed patch updates find their row again. */
-  const syncFileChanges = (itemId: string, changes: Json[]) => {
-    let tools = fileTools.get(itemId)
-    if (!tools) { tools = new Map(); fileTools.set(itemId, tools) }
+  const syncFileChanges = (ctx: ThreadState, itemId: string, changes: Json[]) => {
+    let tools = ctx.fileTools.get(itemId)
+    if (!tools) { tools = new Map(); ctx.fileTools.set(itemId, tools) }
     for (const change of changes ?? []) {
       const path = String(change.path ?? '')
       const kind = String(change.kind?.type ?? 'update')
@@ -465,12 +661,12 @@ function run(options: AgentRunOptions): AgentRun {
         tool = { id: tools.size === 0 ? itemId : `${itemId}#${tools.size}`, diff: '', kind }
         tools.set(path, tool)
         const movedTo = kind === 'update' && change.kind?.move_path ? ` → ${relPath(String(change.kind.move_path), cwd)}` : ''
-        startTool(tool.id, kind === 'add' ? 'write' : 'edit', `${relPath(path, cwd)}${movedTo}`)
+        startTool(ctx, tool.id, kind === 'add' ? 'write' : 'edit', `${relPath(path, cwd)}${movedTo}`)
       }
-      if (diff !== tool.diff && openTools.has(tool.id)) {
+      if (diff !== tool.diff && ctx.openTools.has(tool.id)) {
         tool.diff = diff
         tool.kind = kind
-        emit({ type: 'tool-update', id: tool.id, summary: diffSummary(diff, kind), diff: toDiffLines(diff, kind) })
+        emit({ type: 'tool-update', id: tool.id, summary: diffSummary(diff, kind), diff: toDiffLines(diff, kind), ...scoped(ctx.scope) })
       }
     }
     return tools
@@ -502,122 +698,316 @@ function run(options: AgentRunOptions): AgentRun {
     return String(item.query || a?.query || a?.queries?.[0] || 'web search')
   }
 
-  const onItemStarted = (item: Json, startedAt: number | null) => {
+  /* ----- sub-agents ----- */
+
+  const summaryLine = (text: unknown, max = 80): string => {
+    const line = String(text ?? '').split(/\r?\n/).map(s => s.trim()).find(Boolean) ?? ''
+    return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line
+  }
+
+  const pathTitle = (path: unknown): string => {
+    const parts = String(path ?? '').split('/').filter(Boolean)
+    const last = parts.at(-1) ?? ''
+    return last && last !== 'root' ? last : ''
+  }
+
+  const ensureChildThread = (id: string): ChildThread => {
+    let child = childThreads.get(id)
+    if (!child) {
+      child = {
+        id,
+        ctx: newThreadState(id),
+        title: 'Sub-agent',
+        announced: false,
+        buffer: [],
+        taskStarted: false,
+        taskEnded: false,
+      }
+      childThreads.set(id, child)
+    }
+    return child
+  }
+
+  const bufferedPrompt = (buffer: Array<{ method: string; params: Json }>): string => {
+    for (const { method, params } of buffer) {
+      if (method !== 'item/started' && method !== 'item/completed') continue
+      const item = params?.item ?? {}
+      if (item.type !== 'userMessage') continue
+      const content: Json[] = Array.isArray(item.content) ? item.content : []
+      const text = content.map((c: Json) => (typeof c?.text === 'string' ? c.text : '')).join('\n').trim()
+      if (text) return text
+    }
+    return ''
+  }
+
+  function mapChildThread(threadId: string, scopeId: string, parentCtx: ThreadState, titleHint?: string, promptHint?: string) {
+    const child = ensureChildThread(threadId)
+    if (child.scopeId) {
+      if (titleHint && child.title === 'Sub-agent') child.title = titleHint
+      if (promptHint && !child.prompt) child.prompt = promptHint
+      return
+    }
+    const spawn = spawnedCalls.get(scopeId)
+    const prompt = spawn?.prompt ?? promptHint ?? child.prompt ?? bufferedPrompt(child.buffer) ?? undefined
+    const title = titleHint || spawn?.title || summaryLine(prompt, 60) || child.title || 'Sub-agent'
+    child.scopeId = scopeId
+    child.parentScope = parentCtx.scope
+    child.title = title
+    if (prompt) child.prompt = prompt
+    child.ctx.scope = scopeId
+    if (!child.announced) {
+      child.announced = true
+      childByScope.set(scopeId, child)
+      emit({
+        type: 'subagent-start',
+        id: scopeId,
+        ...(parentCtx.scope ? { parent: parentCtx.scope } : {}),
+        title,
+        ...(prompt ? { prompt } : {}),
+        background: true,
+      })
+    }
+    const buffered = child.buffer
+    child.buffer = []
+    for (const { method, params } of buffered) onThreadNotification(child.ctx, method, params)
+  }
+
+  function startChildTask(child: ChildThread, turnId: string) {
+    const taskId = `${child.id}:${turnId}`
+    if (child.taskStarted && !child.taskEnded && child.taskId === taskId) return
+    child.taskId = taskId
+    child.taskStarted = true
+    child.taskEnded = false
+    taskChildByTask.set(taskId, child)
+    emit({ type: 'task-start', id: taskId, kind: 'agent', title: child.title || 'Sub-agent', ...(child.scopeId ? { toolId: child.scopeId } : {}) })
+  }
+
+  function endChildTask(child: ChildThread, status: 'done' | 'error' | 'stopped', summary?: string) {
+    if (child.taskEnded) return
+    const hadTask = child.taskStarted && !!child.taskId
+    const taskId = child.taskId
+    child.taskStarted = false
+    child.taskEnded = true
+    if (taskId) taskChildByTask.delete(taskId)
+    if (hadTask && taskId) {
+      emit({ type: 'task-end', id: taskId, status, ...(summary ? { summary } : {}) })
+      if (main.active) taskEndedDuringTurn = true
+      if (idle || awaitingAnswer) {
+        const how = status === 'done' ? 'finished' : status === 'error' ? 'failed' : 'was stopped'
+        finishedWhileIdle.push(`Sub-agent ${how}: ${child.title}`)
+      }
+    }
+    if (child.scopeId) emit({ type: 'subagent-end', id: child.scopeId, status })
+    if (idle && !liveTasks()) scheduleSettle()
+  }
+
+  const collabShape = (item: Json): { label: string; target: string } => {
+    const tool = String(item.tool ?? '')
+    const prompt = summaryLine(item.prompt)
+    const receivers = (Array.isArray(item.receiverThreadIds) ? item.receiverThreadIds : [])
+      .map((id: string) => childThreads.get(id)?.title || pathTitle(id) || id)
+      .filter(Boolean)
+      .join(', ')
+    switch (tool) {
+      case 'spawnAgent': return { label: 'Delegated', target: prompt || 'a sub-agent' }
+      case 'sendInput':
+      case 'sendMessage':
+      case 'followupTask': return { label: 'Messaged', target: prompt || receivers || 'a sub-agent' }
+      case 'wait': return { label: 'Waited for', target: receivers || 'agents' }
+      case 'closeAgent': return { label: 'Stopped', target: receivers || 'a sub-agent' }
+      case 'resumeAgent': return { label: 'Resumed', target: receivers || 'a sub-agent' }
+      case 'interruptAgent': return { label: 'Interrupted', target: receivers || 'a sub-agent' }
+      case 'listAgents': return { label: 'Listed', target: 'agents' }
+      default: return { label: 'Used', target: prompt || receivers || tool || 'a sub-agent' }
+    }
+  }
+
+  const onCollabStarted = (ctx: ThreadState, item: Json) => {
+    const shape = collabShape(item)
+    if (item.tool === 'spawnAgent') {
+      const prompt = typeof item.prompt === 'string' ? item.prompt : undefined
+      spawnedCalls.set(item.id, { ...(prompt ? { prompt } : {}), title: summaryLine(prompt, 60) || undefined })
+    }
+    startTool(ctx, item.id, 'other', shape.target, shape.label)
+  }
+
+  const onCollabCompleted = (ctx: ThreadState, item: Json) => {
+    onCollabStarted(ctx, item)
+    if (item.tool === 'spawnAgent') {
+      const prompt = typeof item.prompt === 'string' ? item.prompt : undefined
+      const receivers: string[] = Array.isArray(item.receiverThreadIds) ? item.receiverThreadIds.filter((id: unknown): id is string => typeof id === 'string') : []
+      for (const rid of receivers) mapChildThread(rid, item.id, ctx, undefined, prompt)
+      const failed = item.status === 'failed'
+      const stopped = item.status === 'interrupted'
+      endTool(ctx, item.id, failed ? 'error' : 'ok', {
+        ...(failed ? { summary: 'failed' } : stopped ? { summary: 'stopped' } : receivers.length ? { summary: 'in background' } : {}),
+      })
+      return
+    }
+    if (item.tool === 'closeAgent') {
+      for (const rid of Array.isArray(item.receiverThreadIds) ? item.receiverThreadIds : []) {
+        const child = childThreads.get(rid)
+        if (child?.taskStarted && !child.taskEnded) endChildTask(child, 'stopped')
+      }
+    }
+    const failed = item.status === 'failed'
+    const stopped = item.status === 'interrupted'
+    endTool(ctx, item.id, failed || stopped ? 'error' : 'ok', failed ? { summary: 'failed' } : stopped ? { summary: 'stopped' } : {})
+  }
+
+  /* ----- items ----- */
+
+  const onItemStarted = (ctx: ThreadState, item: Json, startedAt: number | null) => {
     switch (item.type) {
       case 'reasoning':
-        thinking.set(item.id, { startedAt, streamed: false })
+        ctx.thinking.set(item.id, { startedAt, streamed: false })
         break
       case 'commandExecution': {
         const { tool, target } = classifyCommand(item)
-        startTool(item.id, tool, target)
+        startTool(ctx, item.id, tool, target)
         break
       }
       case 'fileChange':
-        syncFileChanges(item.id, item.changes)
+        syncFileChanges(ctx, item.id, item.changes)
         break
       case 'webSearch':
-        startTool(item.id, 'web', webTarget(item))
+        startTool(ctx, item.id, 'web', webTarget(item))
         break
       case 'mcpToolCall':
-        if (item.server === BROWSER_SERVER) startTool(item.id, 'web', browserTarget(String(item.tool ?? ''), item.arguments), 'Browser')
+        if (item.server === BROWSER_SERVER) startTool(ctx, item.id, 'web', browserTarget(String(item.tool ?? ''), item.arguments), 'Browser')
         // Shown as Claude Code's are: "Used github · create_issue".
-        else startTool(item.id, 'other', `${item.server} · ${item.tool}`, 'Used')
+        else startTool(ctx, item.id, 'other', `${item.server} · ${item.tool}`, 'Used')
         break
       case 'dynamicToolCall':
-        startTool(item.id, 'search', item.namespace ? `${item.namespace}.${item.tool}` : String(item.tool))
+        startTool(ctx, item.id, 'search', item.namespace ? `${item.namespace}.${item.tool}` : String(item.tool))
+        break
+      case 'collabAgentToolCall':
+        onCollabStarted(ctx, item)
         break
       case 'imageView':
-        startTool(item.id, 'read', relPath(String(item.path ?? ''), cwd))
+        startTool(ctx, item.id, 'read', relPath(String(item.path ?? ''), cwd))
         break
       case 'imageGeneration':
-        startTool(item.id, 'other', 'an image', 'Generated')
+        startTool(ctx, item.id, 'other', 'an image', 'Generated')
         break
       case 'enteredReviewMode':
-        reviewRow = item.id
-        startTool(item.id, 'other', String(item.review || 'the changes'), 'Reviewed')
+        ctx.reviewRow = item.id
+        startTool(ctx, item.id, 'other', String(item.review || 'the changes'), 'Reviewed')
         break
       case 'contextCompaction':
-        startTool(item.id, 'other', 'the conversation', 'Compacted')
+        startTool(ctx, item.id, 'other', 'the conversation', 'Compacted')
         break
     }
   }
 
-  const onItemCompleted = (item: Json, completedAt: number | null) => {
+  const onItemCompleted = (ctx: ThreadState, item: Json, completedAt: number | null) => {
     switch (item.type) {
       case 'agentMessage':
       case 'plan':
-        if (item.text || textStreamed.has(item.id)) emit({ type: 'text', id: item.id, text: String(item.text ?? '') })
+        if (item.text || ctx.textStreamed.has(item.id)) emit({ type: 'text', id: item.id, text: String(item.text ?? ''), ...scoped(ctx.scope) })
         break
       case 'reasoning': {
-        const block = thinking.get(item.id)
+        const block = ctx.thinking.get(item.id)
         if (!block?.streamed) {
           const summary: string[] = item.summary?.length ? item.summary : item.content ?? []
-          thinkingDelta(item.id, summary.join('\n\n'))
+          thinkingDelta(ctx, item.id, summary.join('\n\n'))
         }
-        endThinking(item.id, completedAt)
+        endThinking(ctx, item.id, completedAt)
         break
       }
       case 'commandExecution': {
-        onItemStarted(item, null)
+        onItemStarted(ctx, item, null)
         const { tool } = classifyCommand(item)
-        const output = capTail(String(item.aggregatedOutput ?? commandOutput.get(item.id) ?? ''))
-        commandOutput.delete(item.id)
+        const output = capTail(String(item.aggregatedOutput ?? ctx.commandOutput.get(item.id) ?? ''))
         const ok = item.status === 'completed' && (item.exitCode === 0 || item.exitCode == null)
         let summary: string | undefined
+        const term = ctx === main ? terminalByTool.get(item.id) : undefined
         if (item.status === 'declined') summary = 'declined'
-        else if (!ok && (closing || stopRequested)) summary = 'stopped'
+        else if (!ok && (term?.stopRequested || stopRequested)) summary = 'stopped'
         else if (!ok) summary = item.exitCode == null ? 'failed' : `exit ${item.exitCode}`
         else if (tool === 'read' && output) summary = `${output.replace(/\n$/, '').split('\n').length} lines`
         else if (typeof item.durationMs === 'number' && item.durationMs >= 1000) summary = `finished in ${(item.durationMs / 1000).toFixed(1)}s`
-        endTool(item.id, ok ? 'ok' : 'error', { ...(summary ? { summary } : {}), ...(output ? { output } : {}) })
+        if (term) {
+          if (output) terminalOutputs.set(item.id, output)
+          if (!term.ended) endTerminalTask(term, term.stopRequested ? 'stopped' : ok ? 'done' : 'error', summary)
+        }
+        ctx.commandOutput.delete(item.id)
+        endTool(ctx, item.id, ok ? 'ok' : 'error', { ...(summary ? { summary } : {}), ...(output ? { output } : {}) })
         break
       }
       case 'fileChange': {
-        const tools = syncFileChanges(item.id, item.changes)
+        const tools = syncFileChanges(ctx, item.id, item.changes)
         const ok = item.status === 'completed'
         for (const tool of tools.values()) {
-          endTool(tool.id, ok ? 'ok' : 'error', {
+          endTool(ctx, tool.id, ok ? 'ok' : 'error', {
             summary: ok ? diffSummary(tool.diff, tool.kind) : item.status === 'declined' ? 'declined' : 'failed',
             diff: toDiffLines(tool.diff, tool.kind),
           })
         }
-        fileTools.delete(item.id)
+        ctx.fileTools.delete(item.id)
         break
       }
       case 'webSearch':
-        onItemStarted(item, null)
-        if (openTools.has(item.id)) emit({ type: 'tool-update', id: item.id, target: webTarget(item) })
-        endTool(item.id, 'ok')
+        onItemStarted(ctx, item, null)
+        if (ctx.openTools.has(item.id)) emit({ type: 'tool-update', id: item.id, target: webTarget(item), ...scoped(ctx.scope) })
+        endTool(ctx, item.id, 'ok')
         break
       case 'mcpToolCall':
       case 'dynamicToolCall': {
-        onItemStarted(item, null)
+        onItemStarted(ctx, item, null)
         const ok = item.status === 'completed' && !item.error && item.success !== false
         const output = capTail(mcpOutput(item))
         const images = toolImages(item)
-        endTool(item.id, ok ? 'ok' : 'error', { ...(ok ? {} : { summary: 'failed' }), ...(output ? { output } : {}), ...(images.length ? { images } : {}) })
+        endTool(ctx, item.id, ok ? 'ok' : 'error', { ...(ok ? {} : { summary: 'failed' }), ...(output ? { output } : {}), ...(images.length ? { images } : {}) })
+        break
+      }
+      case 'collabAgentToolCall':
+        onCollabCompleted(ctx, item)
+        break
+      case 'subAgentActivity': {
+        const agentThreadId = typeof item.agentThreadId === 'string' ? item.agentThreadId : ''
+        if (!agentThreadId) break
+        if (item.kind === 'started') {
+          const callId = typeof item.id === 'string' ? item.id : agentThreadId
+          const path = pathTitle(item.agentPath)
+          const spawn = spawnedCalls.get(callId)
+          const pending = childThreads.get(agentThreadId)
+          const buffered = pending ? bufferedPrompt(pending.buffer) : ''
+          const prompt = spawn?.prompt || buffered || undefined
+          // Multi-agent v2 reports a spawn only as sub-agent activity: give it a parent row too.
+          if (!ctx.knownTools.has(callId)) {
+            startTool(ctx, callId, 'other', summaryLine(prompt) || path || 'a sub-agent', 'Delegated')
+            mapChildThread(agentThreadId, callId, ctx, path || spawn?.title, prompt)
+            endTool(ctx, callId, 'ok', { summary: 'in background' })
+          }
+          else mapChildThread(agentThreadId, callId, ctx, path || spawn?.title, prompt)
+        }
+        else if (item.kind === 'completed' || item.kind === 'interrupted') {
+          const child = childThreads.get(agentThreadId)
+          if (child) endChildTask(child, item.kind === 'completed' ? 'done' : 'stopped')
+        }
         break
       }
       case 'imageView':
-        onItemStarted(item, null)
-        endTool(item.id, 'ok', item.path ? { images: [{ mime: '', path: String(item.path) }] } : {})
+        onItemStarted(ctx, item, null)
+        endTool(ctx, item.id, 'ok', item.path ? { images: [{ mime: '', path: String(item.path) }] } : {})
         break
       case 'exitedReviewMode':
         // The review row closes, and the findings are the answer.
-        if (reviewRow) endTool(reviewRow, 'ok')
-        if (item.review) emit({ type: 'text', id: item.id, text: String(item.review) })
+        if (ctx.reviewRow) endTool(ctx, ctx.reviewRow, 'ok')
+        if (item.review) emit({ type: 'text', id: item.id, text: String(item.review), ...scoped(ctx.scope) })
         break
       case 'contextCompaction':
-        onItemStarted(item, null)
-        endTool(item.id, 'ok')
+        onItemStarted(ctx, item, null)
+        endTool(ctx, item.id, 'ok')
         break
       case 'imageGeneration': {
-        onItemStarted(item, null)
+        onItemStarted(ctx, item, null)
         const ok = item.status !== 'failed'
         const image: ToolImage | null = item.savedPath
           ? { mime: '', path: String(item.savedPath) }
           : typeof item.result === 'string' && item.result ? { mime: 'image/png', data: item.result } : null
-        endTool(item.id, ok ? 'ok' : 'error', {
+        endTool(ctx, item.id, ok ? 'ok' : 'error', {
           ...(item.revisedPrompt ? { output: String(item.revisedPrompt) } : {}),
           ...(image ? { images: [image] } : {}),
           ...(ok ? {} : { summary: 'failed' }),
@@ -629,50 +1019,81 @@ function run(options: AgentRunOptions): AgentRun {
 
   /* ----- server → client ----- */
 
-  const onNotification = (method: string, p: Json) => {
-    // Sub-agent threads report on the same connection; only our thread drives this turn.
-    if (p?.threadId && threadId && p.threadId !== threadId) return
-    // After turn/completed only the commands being stopped still report.
-    if (closing && method !== 'item/completed') return
-
+  const onThreadNotification = (ctx: ThreadState, method: string, p: Json) => {
+    const isMain = ctx === main
+    const child = isMain ? null : childThreads.get(ctx.id) ?? null
     switch (method) {
       case 'thread/tokenUsage/updated': {
+        if (!isMain) break
         const usage = codexContext(p.tokenUsage)
         if (usage) emit({ type: 'context', usage })
         const spent = codexTurnUsage(p.tokenUsage, usageBase)
         if (spent) { usageBase = spent.base; emit({ type: 'usage', usage: spent.usage }) }
         break
       }
-      case 'turn/started':
-        if (p.turn?.id && !turnId) { turnId = p.turn.id; if (stopRequested) sendInterrupt() }
+      case 'thread/status/changed': {
+        if (!isMain && child) {
+          const type = p.status?.type
+          if ((type === 'notLoaded' || type === 'systemError') && !child.taskEnded) {
+            endChildTask(child, type === 'systemError' ? 'error' : 'stopped')
+          }
+        }
         break
+      }
+      case 'thread/closed': {
+        if (!isMain && child && !child.taskEnded) endChildTask(child, 'stopped')
+        break
+      }
+      case 'turn/started': {
+        const turnId = p.turn?.id ? String(p.turn.id) : ''
+        ctx.turnId = turnId || ctx.turnId
+        ctx.active = true
+        if (isMain) {
+          answerGeneration++
+          if (idle || awaitingAnswer) {
+            const reason = finishedWhileIdle.join('\n') || 'A background task finished.'
+            finishedWhileIdle = []
+            idle = false
+            awaitingAnswer = false
+            if (settleTimer) { clearTimeout(settleTimer); settleTimer = null }
+            emit({ type: 'resume', reason })
+          }
+          taskEndedDuringTurn = false
+          turnRequested = true
+          if (stopRequested && !interruptSent) sendInterrupt()
+        }
+        else if (child && turnId) {
+          startChildTask(child, turnId)
+        }
+        break
+      }
       case 'item/started':
-        onItemStarted(p.item, p.startedAtMs ?? null)
+        onItemStarted(ctx, p.item, p.startedAtMs ?? null)
         break
       case 'item/completed':
-        onItemCompleted(p.item, p.completedAtMs ?? null)
+        onItemCompleted(ctx, p.item, p.completedAtMs ?? null)
         break
       case 'item/agentMessage/delta':
       case 'item/plan/delta':
-        if (p.delta) { textStreamed.add(p.itemId); emit({ type: 'text-delta', id: p.itemId, text: p.delta }) }
+        if (p.delta) { ctx.textStreamed.add(p.itemId); emit({ type: 'text-delta', id: p.itemId, text: p.delta, ...scoped(ctx.scope) }) }
         break
       case 'item/reasoning/summaryPartAdded':
-        if (thinking.get(p.itemId)?.streamed) thinkingDelta(p.itemId, '\n\n')
+        if (ctx.thinking.get(p.itemId)?.streamed) thinkingDelta(ctx, p.itemId, '\n\n')
         break
       case 'item/reasoning/summaryTextDelta':
       case 'item/reasoning/textDelta':
-        thinkingDelta(p.itemId, p.delta)
+        thinkingDelta(ctx, p.itemId, p.delta)
         break
       case 'item/commandExecution/outputDelta': {
-        if (!openTools.has(p.itemId) || !p.delta) break
-        let output = (commandOutput.get(p.itemId) ?? '') + p.delta
+        if (!ctx.openTools.has(p.itemId) || !p.delta) break
+        let output = (ctx.commandOutput.get(p.itemId) ?? '') + p.delta
         if (output.length > OUTPUT_CAP * 2) output = output.slice(-OUTPUT_CAP)
-        commandOutput.set(p.itemId, output)
-        emit({ type: 'tool-update', id: p.itemId, output: capTail(output) })
+        ctx.commandOutput.set(p.itemId, output)
+        emit({ type: 'tool-update', id: p.itemId, output: capTail(output), ...scoped(ctx.scope) })
         break
       }
       case 'item/fileChange/patchUpdated':
-        syncFileChanges(p.itemId, p.changes)
+        syncFileChanges(ctx, p.itemId, p.changes)
         break
       case 'serverRequest/resolved': {
         // Settled without us (turn interrupted, or answered by another client).
@@ -682,17 +1103,86 @@ function run(options: AgentRunOptions): AgentRun {
         break
       }
       case 'error':
-        if (!p.willRetry) lastError = p.error
+        if (isMain && !p.willRetry) lastError = p.error
         break
       case 'turn/completed': {
         const turn = p.turn ?? {}
-        if (turnId && turn.id && turn.id !== turnId) break
-        if (turn.status === 'failed' && !stopRequested) closeTurn('error', describeError(turn.error ?? lastError ?? 'The turn failed.', model))
-        else if (turn.status === 'completed' && !interruptSent) closeTurn('done')
-        else closeTurn('stopped')
+        if (ctx.turnId && turn.id && turn.id !== ctx.turnId) break
+        ctx.turnId = null
+        ctx.active = false
+        if (isMain) {
+          turnRequested = false
+          if (turn.status === 'failed' && !stopRequested) {
+            finish('error', describeError(turn.error ?? lastError ?? 'The turn failed.', model))
+            return
+          }
+          if (stopRequested || interruptSent || turn.status === 'interrupted') {
+            finish('stopped')
+            return
+          }
+          awaitingAnswer = true
+          void decideAfterAnswer(++answerGeneration)
+          return
+        }
+        if (child) {
+          const status: 'done' | 'error' | 'stopped' =
+            turn.status === 'completed' ? 'done'
+            : turn.status === 'failed' ? 'error'
+            : 'stopped'
+          const summary = status === 'error' ? describeError(turn.error ?? 'The sub-agent failed.', model) : undefined
+          endChildTask(child, status, summary)
+        }
         break
       }
     }
+  }
+
+  async function decideAfterAnswer(generation: number) {
+    if (ended || closing) return
+    await refreshTerminals()
+    if (ended || closing || generation !== answerGeneration) return
+    awaitingAnswer = false
+    if (main.active || main.turnId) return
+    if (liveTasks()) {
+      idle = true
+      emit({ type: 'answered' })
+      return
+    }
+    if (taskEndedDuringTurn || finishedWhileIdle.length) {
+      // A task ended as this answer was being written: Codex may take it up next.
+      taskEndedDuringTurn = false
+      idle = true
+      finishedWhileIdle = []
+      scheduleSettle()
+      return
+    }
+    finish('done')
+  }
+
+  const onNotification = (method: string, p: Json) => {
+    // Once finishing, only the commands being stopped still report their final item.
+    if (closing && method !== 'item/completed') return
+    if (method === 'thread/started') {
+      const t = p?.thread ?? {}
+      if (t.id && main.id && t.id !== main.id && !childThreads.has(String(t.id))) {
+        // A fork/subagent thread may be announced; only threads we started a task for are shown.
+        return
+      }
+      return
+    }
+    const incoming = typeof p?.threadId === 'string' && p.threadId
+      ? p.threadId
+      : typeof p?.thread?.id === 'string' ? p.thread.id : ''
+    if (incoming && main.id && incoming !== main.id) {
+      const child = ensureChildThread(incoming)
+      if (!child.scopeId) {
+        if (child.buffer.length < 2000) child.buffer.push({ method, params: p })
+        return
+      }
+      onThreadNotification(child.ctx, method, p)
+      return
+    }
+    onThreadNotification(main, method, p)
   }
 
   const askUser = (rpcId: string | number, title: string, command: string, reason: string, respond: (allow: boolean) => Json) => {
@@ -707,6 +1197,12 @@ function run(options: AgentRunOptions): AgentRun {
     emit({ type: 'question', id, questions, ...(from.title ? { title: from.title } : {}), ...(from.message ? { message: from.message } : {}) })
   }
 
+  const ctxForThread = (id: unknown): ThreadState => {
+    const key = typeof id === 'string' && id ? id : ''
+    if (key && main.id && key !== main.id) return childThreads.get(key)?.ctx ?? main
+    return main
+  }
+
   const onServerRequest = (rpcId: string | number, method: string, p: Json) => {
     switch (method) {
       case 'item/commandExecution/requestApproval': {
@@ -719,7 +1215,8 @@ function run(options: AgentRunOptions): AgentRun {
         break
       }
       case 'item/fileChange/requestApproval': {
-        const tools = fileTools.get(p.itemId)
+        const ctx = ctxForThread(p.threadId)
+        const tools = ctx.fileTools.get(p.itemId)
         const files = tools ? [...tools.keys()].map(path => relPath(path, cwd)).join('\n') : ''
         const outside = p.grantRoot ? `Needs write access to ${p.grantRoot}. ` : ''
         askUser(rpcId, 'Codex wants to edit files', files || 'files in this project', `${outside}${p.reason ?? ''}`.trim(), allow => ({ decision: allow ? 'accept' : 'decline' }))
@@ -809,7 +1306,11 @@ function run(options: AgentRunOptions): AgentRun {
   const onExit = (code: number | null) => {
     exited = true
     if (ended) return
-    if (closing) return finish(closing.status, closing.error)
+    if (closing) {
+      const c = closing
+      closing = null
+      return finishNow(c.status, c.error)
+    }
     if (stopRequested) return finish('stopped')
     const detail = lastStderr || (lastError ? describeError(lastError, model) : '')
     const how = code === null ? 'was killed' : `exited with code ${code}`
@@ -821,15 +1322,25 @@ function run(options: AgentRunOptions): AgentRun {
   /* ----- the turn ----- */
 
   function sendInterrupt() {
-    if (interruptSent || ended || !threadId || !turnId) return
+    if (interruptSent || ended || !threadId || !main.turnId) return
     interruptSent = true
-    request('turn/interrupt', { threadId, turnId }, 10_000).catch(() => {})
+    request('turn/interrupt', { threadId, turnId: main.turnId }, 10_000).catch(() => {})
     // The server answers with turn/completed (interrupted). If it does not, stop anyway.
     stopTimer = setTimeout(() => finish('stopped'), 5000)
   }
 
   const slash = parseSlash(options.prompt)
   const builtin = slash && BUILTIN_COMMANDS.some(c => c.name === slash.name) ? slash.name : null
+
+  const turnParams = (turnModel: string | null, turnEffort: string | null) => ({
+    threadId,
+    approvalPolicy: policy.approvalPolicy,
+    approvalsReviewer: 'user',
+    // Reasoning summaries are what the thinking block shows; without this Codex sends none.
+    summary: 'auto',
+    ...(turnModel ? { model: turnModel } : {}),
+    ...(turnEffort ? { effort: turnEffort } : {}),
+  })
 
   /** The turn's work on the open thread: a command's request, else `turn/start` with the prompt. */
   const startWork = async (turnModel: string | null, turnEffort: string | null): Promise<Json> => {
@@ -853,16 +1364,7 @@ function run(options: AgentRunOptions): AgentRun {
         input = [...turnInput({ ...options, prompt: text }, remote), { type: 'skill', name: skill.name, path: skill.path }]
       }
     }
-    return request('turn/start', {
-      threadId,
-      input,
-      approvalPolicy: policy.approvalPolicy,
-      approvalsReviewer: 'user',
-      // Reasoning summaries are what the thinking block shows; without this Codex sends none.
-      summary: 'auto',
-      ...(turnModel ? { model: turnModel } : {}),
-      ...(turnEffort ? { effort: turnEffort } : {}),
-    }, 60_000)
+    return request('turn/start', { ...turnParams(turnModel, turnEffort), input }, 60_000)
   }
 
   const start = async () => {
@@ -911,8 +1413,10 @@ function run(options: AgentRunOptions): AgentRun {
         ])
       }
       if (ended) return
-      const config = {
+      const config: Record<string, Json> = {
         ...mcpConfig,
+        // A finished sub-agent wakes the parent chat with its result in a new reply.
+        'features.wake_on_agent_messages': true,
         // Codex reviews with its own review model unless told otherwise: use the chat's.
         ...(builtin === 'review' && model && model !== 'default' ? { review_model: model } : {}),
       }
@@ -963,12 +1467,18 @@ function run(options: AgentRunOptions): AgentRun {
       }
       if (ended) return
       threadId = String(opened.thread.id)
+      main.id = threadId
+      activeModel = turnModel
+      activeEffort = turnEffort
       emit({ type: 'session', sessionId: threadId })
+      if (pollTimer) clearInterval(pollTimer)
+      pollTimer = setInterval(() => { void refreshTerminals() }, 1000)
+      ;(pollTimer as { unref?: () => void }).unref?.()
       if (stopRequested) return finish('stopped')
 
       const started = await startWork(turnModel, turnEffort)
       if (ended) return
-      if (!turnId && started?.turn?.id) turnId = started.turn.id
+      if (!main.turnId && started?.turn?.id) main.turnId = started.turn.id
       if (stopRequested) sendInterrupt()
     }
     catch (e: Json) {
@@ -980,12 +1490,35 @@ function run(options: AgentRunOptions): AgentRun {
 
   return {
     async steer(input) {
-      // Before Codex named the turn, or once it is over, there is nothing to add to.
-      if (ended || closing || stopRequested || !threadId || !turnId) return false
+      if (ended || stopRequested || !threadId) return false
       // A command runs as a turn of its own; a review or a compaction takes no messages.
       if (parseSlash(input.prompt) || builtin === 'review' || builtin === 'compact') return false
+      if (!main.turnId) {
+        // The main turn answered and only background work remains: start a new turn on the same thread.
+        if (!idle) return false
+        idle = false
+        const reasons = finishedWhileIdle
+        finishedWhileIdle = []
+        if (settleTimer) { clearTimeout(settleTimer); settleTimer = null }
+        taskEndedDuringTurn = false
+        turnRequested = true
+        try {
+          const res = await request('turn/start', { ...turnParams(activeModel, activeEffort), input: turnInput(input, remote) }, 15_000)
+          if (ended) return false
+          if (res?.turn?.id) main.turnId = String(res.turn.id)
+          return !stopRequested
+        }
+        catch {
+          if (!ended && !main.turnId) {
+            idle = true
+            finishedWhileIdle = reasons
+            if (!liveTasks()) scheduleSettle()
+          }
+          return false
+        }
+      }
       try {
-        await request('turn/steer', { threadId, input: turnInput(input, remote), expectedTurnId: turnId }, 15_000)
+        await request('turn/steer', { threadId, input: turnInput(input, remote), expectedTurnId: main.turnId }, 15_000)
         return !stopRequested
       }
       catch {
@@ -1005,11 +1538,41 @@ function run(options: AgentRunOptions): AgentRun {
       send({ id: open.rpcId, result: open.respond(answers) })
     },
     interrupt() {
-      if (ended || stopRequested || closing) return
+      if (ended || stopRequested) return
       stopRequested = true
-      if (turnId) sendInterrupt()
+      if (threadId) {
+        if (main.turnId) return sendInterrupt()
+        if (idle || !turnRequested) return finish('stopped')
+        return
+      }
       // Nothing is running on Codex's side yet: just stop. (With turn/start on its way, the interrupt follows its answer.)
-      else if (!turnRequested) finish('stopped')
+      if (!turnRequested) finish('stopped')
+    },
+    stopTask(id) {
+      if (ended) return
+      const term = terminalTasks.get(id) ?? [...terminalTasks.values()].find(t => t.toolId === id)
+      if (term) {
+        if (!threadId || term.ended) return
+        term.stopRequested = true
+        void request('thread/backgroundTerminals/terminate', { threadId, processId: term.processId }, 5000).catch(() => {})
+        endTerminalTask(term, 'stopped')
+        return
+      }
+      const child = taskChildByTask.get(id) ?? childByScope.get(id) ?? childThreads.get(id)
+      if (!child) return
+      const turnId = child.ctx.turnId
+      if (!turnId) {
+        if (child.taskStarted && !child.taskEnded) endChildTask(child, 'stopped')
+        return
+      }
+      void request('turn/interrupt', { threadId: child.id, turnId }, 5000).catch(() => {})
+    },
+    async taskOutput(id) {
+      const term = terminalTasks.get(id) ?? [...terminalTasks.values()].find(t => t.toolId === id)
+      const toolId = term?.toolId ?? (terminalByTool.has(id) ? id : undefined)
+      if (!toolId) return null
+      const text = terminalOutputs.get(toolId) ?? (term ? main.commandOutput.get(toolId) : undefined) ?? main.commandOutput.get(toolId) ?? ''
+      return text || null
     },
   }
 }

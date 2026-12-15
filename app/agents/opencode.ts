@@ -47,6 +47,19 @@ import { opencodeMcp } from './mcp.ts'
  * Mango offers no fs or terminal methods to it. Cost is not reported: `usage_update` carries the
  * session's total, not the run's.
  *
+ * Background work. OpenCode may answer `session/prompt` while a sub-agent or a command started with
+ * `background: true` still runs; it later wakes the same session with a reply of its own, and the
+ * process stays open for it. The adapter asks for child-session updates (`subagents` and
+ * `_meta["opencode/child-session-updates"]` in `initialize`): `opencode/session/child_update`
+ * notifications become read-only sub-agent chats (`subagent-start`/`subagent-end`, their content
+ * tagged `agent`) and background tasks (`task-start`/`task-end`). A background shell is recognized
+ * from the completed `execute` call's `rawOutput.metadata` (`status: "running"`, `shellID`), and its
+ * end is the next root reply (the shell itself has no completion notification). While background work
+ * is left the run reports `answered`; root activity after that reports `resume`. OpenCode sends no
+ * terminal event for a resumed reply, so the run finishes after a quiet period (`SETTLE_MS`) with no
+ * running tasks. OpenCode's ACP server has no method to kill a background shell or child by id:
+ * stopping one cancels the session, and at process exit the listener ends what is left.
+ *
  * Runs in plain Node with type stripping: type-only imports, erasable syntax.
  */
 
@@ -262,7 +275,48 @@ function cleanStderr(line: string): string {
 /* ---------- the adapter ---------- */
 
 interface OpenApproval { rpcId: string | number; options: Json[] }
-interface Tool { id: string; kind: string; started: boolean; target: string; description?: string; diffSeen: string; call: Json }
+interface Tool { id: string; kind: string; started: boolean; target: string; description?: string; diffSeen: string; call: Json; scope?: string }
+
+/** A sub-agent call in the parent session (`subagent`/`task`), matched to the child session it starts. */
+interface SubagentCall {
+  toolId: string
+  parentScope?: string
+  title: string
+  agentType?: string
+  prompt?: string
+  sessionId?: string
+  boundChildId?: string
+}
+
+/** A child session OpenCode streams through `opencode/session/child_update`. */
+interface ChildSession {
+  id: string
+  parentId: string
+  depth: number
+  title: string
+  scopeId?: string
+  parentScope?: string
+  status: 'created' | 'running' | 'completed' | 'interrupted' | 'failed'
+  error?: string
+  announced: boolean
+  taskStarted: boolean
+  taskEnded: boolean
+  ended: boolean
+  taskSeq: number
+  taskId?: string
+  pending: Json[]
+}
+
+/** A command OpenCode moved to the background (`shell` with `background: true`). */
+interface CommandTask { id: string; toolId: string; title: string; ended: boolean }
+
+/**
+ * How long the run waits after its last event once only background work (or a resumed reply) is
+ * left. OpenCode sends no terminal event for a reply it wakes itself for, and takes a moment to
+ * start one (a finished child wakes the parent, then the model answers); this matches Claude Code's
+ * wake grace.
+ */
+const SETTLE_MS = 5000
 
 function run(options: AgentRunOptions): AgentRun {
   const { cwd, model } = options
@@ -281,17 +335,37 @@ function run(options: AgentRunOptions): AgentRun {
   let lastStderr = ''
   let refused = false
   let stopTimer: ReturnType<typeof setTimeout> | null = null
+  let settleTimer: ReturnType<typeof setTimeout> | null = null
+  /** The foreground `session/prompt` has answered. Background work may keep the run open after it. */
+  let promptDone = false
+  /** Waiting on background work (or a turn it woke): `resume` starts the next reply when it wakes OpenCode. */
+  let idle = false
+  let finishedWhileIdle: string[] = []
+  let lastTaskEndedAt = 0
+  let childEndedWhileIdle = false
+  let requestStartedAt = 0
 
   let nextRpcId = 1
   const waiting = new Map<number, { resolve(result: Json): void; reject(error: Json): void; timer: ReturnType<typeof setTimeout> }>()
   const approvals = new Map<string, OpenApproval>()
   const tools = new Map<string, Tool>()
+  const subagentCalls = new Map<string, SubagentCall>()
+  const childSessions = new Map<string, ChildSession>()
+  const subagentByScope = new Map<string, ChildSession>()
+  const commandTasks = new Map<string, CommandTask>()
+  const childByTask = new Map<string, ChildSession>()
+
   const openTools = new Set<string>()
   const thinking = new Map<string, number>()
   const started = new Set<string>()
   let segment = 0
   let planCount = 0
   let lastContext: { used: number; max: number } | null = null
+
+  const scoped = (scope: string | undefined) => (scope ? { agent: scope } : {})
+  const runningTasks = () =>
+    [...childSessions.values()].filter(c => c.taskStarted && !c.taskEnded).length
+    + [...commandTasks.values()].filter(t => !t.ended).length
 
   const emit = (event: AgentEvent) => { if (!ended) options.emit(event) }
 
@@ -319,17 +393,53 @@ function run(options: AgentRunOptions): AgentRun {
     for (const w of waiting.values()) { clearTimeout(w.timer); w.reject({ message: 'OpenCode closed.' }) }
     waiting.clear()
     if (stopTimer) clearTimeout(stopTimer)
+    if (settleTimer) clearTimeout(settleTimer)
     const t = transport
     if (!t || exited) return
     t.closeStdin().catch(() => {})
     setTimeout(() => { if (!exited) t.kill().catch(() => {}) }, 2000)
   }
 
-  const endThinking = (id: string) => {
+  const endThinking = (id: string, scope?: string) => {
     const startedAt = thinking.get(id)
     if (startedAt === undefined) return
     thinking.delete(id)
-    emit({ type: 'thinking-end', id, seconds: Math.max(1, Math.round((Date.now() - startedAt) / 1000)) })
+    emit({ type: 'thinking-end', id, seconds: Math.max(1, Math.round((Date.now() - startedAt) / 1000)), ...scoped(scope) })
+  }
+
+  /** End the run soon once no background work is left; a new root event or task pushes it back. */
+  const scheduleSettle = () => {
+    if (settleTimer) clearTimeout(settleTimer)
+    settleTimer = setTimeout(() => {
+      settleTimer = null
+      if (ended || !promptDone) return
+      if (runningTasks()) {
+        // The resumed reply is over, but another task is still running: wait for its wake.
+        if (!idle) {
+          idle = true
+          emit({ type: 'answered' })
+        }
+        return
+      }
+      finish('done')
+    }, SETTLE_MS)
+  }
+
+  /** OpenCode started working in the root session again after its answer: it picked up background work. */
+  function onRootActivity() {
+    if (idle) {
+      // A shell command has no completion update of its own: the turn it wakes is where it ended.
+      if (!childEndedWhileIdle) {
+        const shell = [...commandTasks.values()].find(t => !t.ended)
+        if (shell) endCommandTask(shell, 'done')
+      }
+      childEndedWhileIdle = false
+      const reason = finishedWhileIdle.join('\n') || 'A background task finished.'
+      finishedWhileIdle = []
+      idle = false
+      emit({ type: 'resume', reason })
+    }
+    if (promptDone) scheduleSettle()
   }
 
   const finish = (status: 'done' | 'error' | 'stopped', error?: string) => {
@@ -339,8 +449,18 @@ function run(options: AgentRunOptions): AgentRun {
       emit({ type: 'approval-cancelled', id })
     }
     approvals.clear()
+    const how = status === 'error' ? 'error' : 'stopped'
+    for (const child of childSessions.values()) {
+      if (!child.taskStarted || child.taskEnded) continue
+      child.status = how === 'error' ? 'failed' : 'interrupted'
+      syncChildTask(child)
+    }
+    for (const task of commandTasks.values()) if (!task.ended) endCommandTask(task, how)
     for (const id of [...thinking.keys()]) endThinking(id)
-    for (const id of openTools) emit({ type: 'tool-end', id, status: 'error', summary: status === 'error' ? 'did not finish' : 'stopped' })
+    for (const id of openTools) {
+      const tool = tools.get(id)
+      emit({ type: 'tool-end', id, status: 'error', summary: status === 'error' ? 'did not finish' : 'stopped', ...scoped(tool?.scope) })
+    }
     openTools.clear()
     emit(status === 'error' ? { type: 'turn-end', status, error: error ?? 'OpenCode failed.' } : { type: 'turn-end', status })
     ended = true
@@ -351,15 +471,24 @@ function run(options: AgentRunOptions): AgentRun {
 
   /* ----- tools ----- */
 
+  const isSubagentTool = (tool: Tool): boolean => {
+    const name = str(tool.call.name).toLowerCase()
+    if (name === 'subagent' || name === 'task') return true
+    const input = tool.call.rawInput
+    if (!input || typeof input !== 'object') return false
+    return !!(str(input.agent) || str(input.subagent_type)) && !!(str(input.prompt) || str(input.message))
+  }
+
   const ensureStarted = (tool: Tool) => {
     if (tool.started) return
     tool.started = true
     openTools.add(tool.id)
     segment++
     const kind = toolKind(tool.kind, tool.call)
-    const label = kind === 'other' ? (str(tool.call.name) || str(tool.call.title) || undefined) : undefined
+    const subagent = isSubagentTool(tool)
+    const label = subagent ? 'Delegated' : kind === 'other' ? (str(tool.call.name) || str(tool.call.title) || undefined) : undefined
     tool.description = commandDescription(tool.kind, tool.call)
-    emit({ type: 'tool-start', id: tool.id, tool: kind, target: tool.target, ...(label ? { label } : {}), ...(tool.description ? { description: tool.description } : {}) })
+    emit({ type: 'tool-start', id: tool.id, tool: kind, target: tool.target, ...(label ? { label } : {}), ...(tool.description ? { description: tool.description } : {}), ...scoped(tool.scope) })
   }
 
   /** A command's own words for what it does (OpenCode's bash tool takes a `description`). */
@@ -381,21 +510,234 @@ function run(options: AgentRunOptions): AgentRun {
     tool.diffSeen = key
     const lines = lineDiff(d.oldText, d.newText)
     ensureStarted(tool)
-    emit({ type: 'tool-update', id: tool.id, summary: diffSummary(lines), diff: lines })
+    emit({ type: 'tool-update', id: tool.id, summary: diffSummary(lines), diff: lines, ...scoped(tool.scope) })
   }
 
-  const onToolCall = (u: Json) => {
+  /* ----- background tasks and sub-agents ----- */
+
+  function trackSubagentCall(tool: Tool) {
+    if (!isSubagentTool(tool)) return
+    const input = tool.call.rawInput ?? {}
+    if (!Object.keys(input).length) return
+    const agentType = str(input.agent) || str(input.subagent_type) || undefined
+    const prompt = str(input.prompt) || str(input.message) || undefined
+    const rawTitle = str(input.description) || str(tool.call.title) || agentType || 'Sub-agent'
+    const title = rawTitle.length > 120 ? `${rawTitle.slice(0, 119)}…` : rawTitle
+    const sessionId = str(input.sessionID) || str(input.task_id) || undefined
+    const existing = subagentCalls.get(tool.id)
+    if (existing) {
+      existing.title = title
+      if (agentType) existing.agentType = agentType
+      if (prompt) existing.prompt = prompt
+      if (sessionId) existing.sessionId = sessionId
+    } else {
+      subagentCalls.set(tool.id, { toolId: tool.id, parentScope: tool.scope, title, agentType, prompt, sessionId })
+    }
+    // A follow-up call names the child session it continues; bind it only if it is still unbound.
+    if (sessionId) {
+      const child = childSessions.get(sessionId)
+      if (child && !child.scopeId) {
+        const call = subagentCalls.get(tool.id)!
+        bindChildToCall(child, call, tool.scope)
+      }
+    }
+    for (const child of childSessions.values()) if (!child.scopeId) tryBindChild(child)
+  }
+
+  function newChild(id: string, parentId: string, title: string, depth: number): ChildSession {
+    const child: ChildSession = {
+      id, parentId, depth, title: title || 'Sub-agent', status: 'created',
+      announced: false, taskStarted: false, taskEnded: false, ended: false, taskSeq: 0, pending: [],
+    }
+    childSessions.set(id, child)
+    return child
+  }
+
+  function bindChildToCall(child: ChildSession, call: SubagentCall, parentScope?: string) {
+    if (child.scopeId) return
+    call.boundChildId = child.id
+    child.scopeId = call.toolId
+    child.parentScope = parentScope
+    if (!child.title) child.title = call.title
+    if (!child.announced) {
+      child.announced = true
+      subagentByScope.set(call.toolId, child)
+      emit({
+        type: 'subagent-start',
+        id: call.toolId,
+        ...(parentScope ? { parent: parentScope } : {}),
+        title: child.title || call.title || 'Sub-agent',
+        ...(call.agentType ? { agentType: call.agentType } : {}),
+        ...(call.prompt ? { prompt: call.prompt } : {}),
+        background: true,
+      })
+    }
+    const pending = child.pending
+    child.pending = []
+    for (const u of pending) processChildUpdate(child, u)
+    for (const other of childSessions.values()) {
+      if (!other.scopeId && other.parentId === child.id && tryBindChild(other) && other.scopeId) syncChildTask(other)
+    }
+    syncChildTask(child)
+  }
+
+  function bindChildFallback(child: ChildSession, parentScope?: string) {
+    if (child.scopeId) return
+    child.scopeId = child.id
+    child.parentScope = parentScope
+    if (!child.announced) {
+      child.announced = true
+      subagentByScope.set(child.id, child)
+      emit({ type: 'subagent-start', id: child.id, ...(parentScope ? { parent: parentScope } : {}), title: child.title || 'Sub-agent', background: true })
+    }
+    const pending = child.pending
+    child.pending = []
+    for (const u of pending) processChildUpdate(child, u)
+    for (const other of childSessions.values()) {
+      if (!other.scopeId && other.parentId === child.id && tryBindChild(other) && other.scopeId) syncChildTask(other)
+    }
+    syncChildTask(child)
+  }
+
+  function tryBindChild(child: ChildSession): boolean {
+    if (child.scopeId) return false
+    let parentScope: string | undefined
+    if (child.parentId && child.parentId !== sessionId) {
+      const parent = childSessions.get(child.parentId)
+      if (!parent?.scopeId) return false
+      parentScope = parent.scopeId
+    }
+    const candidates = [...subagentCalls.values()]
+      .filter(c => !c.boundChildId && !c.sessionId && (c.parentScope ?? undefined) === (parentScope ?? undefined))
+    const norm = (s: string) => s.trim().toLowerCase()
+    const call = candidates.find(c => norm(c.title) === norm(child.title)) ?? candidates[0]
+    if (call) {
+      bindChildToCall(child, call, parentScope)
+      return true
+    }
+    if (child.status !== 'created') {
+      bindChildFallback(child, parentScope)
+      return true
+    }
+    return false
+  }
+
+  function processChildUpdate(child: ChildSession, u: Json) {
+    if (child.scopeId) onUpdate(u, child.scopeId, true)
+  }
+
+  function syncChildTask(child: ChildSession) {
+    if (!child.scopeId) return
+    if (child.status === 'running') {
+      if (child.taskEnded) { child.taskStarted = false; child.taskEnded = false; child.ended = false }
+      if (!child.taskStarted) {
+        child.taskSeq++
+        child.taskId = child.taskSeq === 1 ? child.id : `${child.id}:${child.taskSeq}`
+        child.taskStarted = true
+        child.taskEnded = false
+        childByTask.set(child.taskId, child)
+        emit({ type: 'task-start', id: child.taskId, kind: 'agent', title: child.title || 'Sub-agent', toolId: child.scopeId })
+      }
+      return
+    }
+    if (child.status !== 'completed' && child.status !== 'interrupted' && child.status !== 'failed') return
+    if (child.taskEnded) return
+    const outcome: 'done' | 'error' | 'stopped' = child.status === 'completed' ? 'done' : child.status === 'failed' ? 'error' : 'stopped'
+    child.taskEnded = true
+    child.ended = true
+    if (child.taskStarted && child.taskId) {
+      child.taskStarted = false
+      emit({ type: 'task-end', id: child.taskId, status: outcome, ...(outcome === 'error' && child.error ? { summary: child.error } : {}) })
+      lastTaskEndedAt = Date.now()
+      if (idle) {
+        childEndedWhileIdle = true
+        const how = outcome === 'done' ? 'finished' : outcome === 'error' ? 'failed' : 'was stopped'
+        finishedWhileIdle.push(`Sub-agent ${how}: ${child.title}`)
+      }
+    }
+    if (child.announced) emit({ type: 'subagent-end', id: child.scopeId, status: outcome })
+    if (promptDone && !runningTasks()) scheduleSettle()
+  }
+
+  function startCommandTask(shellId: string, tool: Tool) {
+    if (commandTasks.has(shellId)) return
+    const title = tool.description || tool.target || 'Background command'
+    const task: CommandTask = { id: shellId, toolId: tool.id, title, ended: false }
+    commandTasks.set(shellId, task)
+    emit({ type: 'task-start', id: shellId, kind: 'command', title, toolId: tool.id })
+  }
+
+  function endCommandTask(task: CommandTask, status: 'done' | 'error' | 'stopped', summary?: string) {
+    if (task.ended) return
+    task.ended = true
+    emit({ type: 'task-end', id: task.id, status, ...(summary ? { summary } : {}) })
+    lastTaskEndedAt = Date.now()
+    if (idle) {
+      const how = status === 'done' ? 'finished' : status === 'error' ? 'failed' : 'was stopped'
+      finishedWhileIdle.push(`Background command ${how}: ${task.title}`)
+    }
+    if (promptDone && !runningTasks()) scheduleSettle()
+  }
+
+  function linkChildFromTool(tool: Tool, text: string) {
+    if (!isSubagentTool(tool)) return
+    const meta = tool.call.rawOutput?.metadata
+    const rawId = str(meta?.sessionID) || str(meta?.sessionId) || str(meta?.task_id)
+    const fromText = /sessionID\s*[:=]\s*(ses_[A-Za-z0-9]+)/i.exec(text)?.[1] ?? ''
+    const id = rawId || fromText
+    if (!id) return
+    const call = subagentCalls.get(tool.id)
+    let child = childSessions.get(id)
+    if (!child) child = newChild(id, sessionId ?? '', call?.title || tool.target || 'Sub-agent', tool.scope ? 2 : 1)
+    if (call && !call.boundChildId && !child.scopeId) bindChildToCall(child, call, tool.scope)
+    if (child.status !== 'created') syncChildTask(child)
+  }
+
+  function onChildUpdate(p: Json) {
+    if (ended || !p) return
+    const id = str(p.childSessionId)
+    if (!id) return
+    const root = str(p.rootSessionId)
+    if (root && sessionId && root !== sessionId) return
+    const parentId = str(p.parentSessionId)
+    const title = str(p.title)
+    let child = childSessions.get(id)
+    if (!child) child = newChild(id, parentId, title || 'Sub-agent', Number(p.depth) || 1)
+    if (title) child.title = title
+    if (p.type === 'status') {
+      const status = str(p.status)
+      if (status !== 'created' && status !== 'running' && status !== 'completed' && status !== 'interrupted' && status !== 'failed') return
+      child.status = status
+      if (p.error !== undefined) child.error = typeof p.error === 'string' ? p.error : str(p.error?.message) || str(p.error?.type) || undefined
+      if (!child.scopeId) tryBindChild(child)
+      if (child.scopeId) syncChildTask(child)
+      return
+    }
+    if (p.type === 'update') {
+      const u = p.update
+      if (!u) return
+      if (child.scopeId) processChildUpdate(child, u)
+      else {
+        child.pending.push(u)
+        if (child.pending.length > 1000) child.pending.shift()
+        if (tryBindChild(child)) syncChildTask(child)
+      }
+    }
+  }
+
+  const onToolCall = (u: Json, scope?: string) => {
     const id = str(u.toolCallId)
     if (!id) return
     let tool = tools.get(id)
     if (!tool) {
-      tool = { id, kind: str(u.kind) || 'other', started: false, target: '', diffSeen: '', call: {} }
+      tool = { id, kind: str(u.kind) || 'other', started: false, target: '', diffSeen: '', call: {}, ...(scope ? { scope } : {}) }
       tools.set(id, tool)
     }
     // Updates carry only what changed: merge onto what is known.
     const call = tool.call
     for (const k of ['name', 'title', 'kind', 'status', 'locations', 'rawInput', 'rawOutput']) if (u[k] !== undefined) call[k] = u[k]
     if (u.kind) tool.kind = str(u.kind)
+    trackSubagentCall(tool)
     const target = toolTarget(tool.kind, call, cwd)
     if (!tool.started && informative(call, tool.kind)) {
       tool.target = target
@@ -403,70 +745,92 @@ function run(options: AgentRunOptions): AgentRun {
     }
     else if (tool.started && target && target !== tool.target) {
       tool.target = target
-      emit({ type: 'tool-update', id, target })
+      emit({ type: 'tool-update', id, target, ...scoped(tool.scope) })
     }
     const description = tool.started ? commandDescription(tool.kind, call) : undefined
     if (description && description !== tool.description) {
       tool.description = description
-      emit({ type: 'tool-update', id, description })
+      emit({ type: 'tool-update', id, description, ...scoped(tool.scope) })
     }
     applyDiffs(tool, u.content)
     if (u.status === 'completed' || u.status === 'failed') {
       ensureStarted(tool)
       if (!openTools.has(id)) return
       openTools.delete(id)
-      const output = capTail(contentText(u.content) || str(call.rawOutput?.output))
+      const text = contentText(u.content)
+      const output = capTail(text || str(call.rawOutput?.output))
       const failed = u.status === 'failed'
-      emit({ type: 'tool-end', id, status: failed ? 'error' : 'ok', ...(output ? { output } : {}), ...(failed && output ? { summary: output.split('\n')[0]!.slice(0, 160) } : {}) })
+      const meta = call.rawOutput?.metadata
+      if (meta?.status === 'running' && typeof meta.shellID === 'string' && tool.kind === 'execute') startCommandTask(meta.shellID, tool)
+      if (isSubagentTool(tool)) linkChildFromTool(tool, text)
+      const background = meta?.status === 'running' && (tool.kind === 'execute' || isSubagentTool(tool))
+      const summary = failed && output ? output.split('\n')[0]!.slice(0, 160) : background ? 'in background' : undefined
+      emit({ type: 'tool-end', id, status: failed ? 'error' : 'ok', ...(output ? { output } : {}), ...(summary ? { summary } : {}), ...scoped(tool.scope) })
     }
     else if (u.status === 'in_progress' && tool.started) {
       const live = contentText(u.content)
-      if (live) emit({ type: 'tool-update', id, output: capTail(live) })
+      if (live) emit({ type: 'tool-update', id, output: capTail(live), ...scoped(tool.scope) })
     }
   }
 
-  const onPlan = (entries: Json[]) => {
+  const onPlan = (entries: Json[], scope?: string) => {
     const list = entries.filter(e => e && typeof e.content === 'string')
     if (!list.length) return
     const current = list.find(e => e.status === 'in_progress') ?? list.find(e => e.status === 'pending')
     const done = list.filter(e => e.status === 'completed').length
     const id = `plan-${++planCount}`
     segment++
-    emit({ type: 'tool-start', id, tool: 'other', target: current?.content ?? `${list.length} steps`, label: 'Updated plan' })
-    emit({ type: 'tool-end', id, status: 'ok', summary: `${done}/${list.length}`, output: list.map(e => `${e.status === 'completed' ? '[x]' : '[ ]'} ${e.content}`).join('\n') })
+    emit({ type: 'tool-start', id, tool: 'other', target: current?.content ?? `${list.length} steps`, label: 'Updated plan', ...scoped(scope) })
+    emit({ type: 'tool-end', id, status: 'ok', summary: `${done}/${list.length}`, output: list.map(e => `${e.status === 'completed' ? '[x]' : '[ ]'} ${e.content}`).join('\n'), ...scoped(scope) })
   }
 
   /* ----- session updates ----- */
 
-  const onUpdate = (u: Json) => {
+  const isRootActivity = (u: Json) => {
+    switch (u.sessionUpdate) {
+      case 'agent_message_chunk':
+      case 'agent_thought_chunk':
+      case 'tool_call':
+      case 'tool_call_update':
+      case 'plan':
+        return true
+      default:
+        return false
+    }
+  }
+
+  const onUpdate = (u: Json, scope?: string, child = false) => {
     if (replaying || !u) return
+    if (!scope && promptDone && isRootActivity(u)) onRootActivity()
+    const tag = scope ? `${scope}:` : ''
     switch (u.sessionUpdate) {
       case 'agent_message_chunk': {
         const text = str(u.content?.text)
         if (!text) return
-        for (const id of [...thinking.keys()]) endThinking(id)
-        const id = `${str(u.messageId) || 'msg'}:${segment}`
+        for (const id of [...thinking.keys()]) endThinking(id, scope)
+        const id = `${tag}${str(u.messageId) || 'msg'}:${segment}`
         started.add(id)
-        emit({ type: 'text-delta', id, text })
+        emit({ type: 'text-delta', id, text, ...scoped(scope) })
         return
       }
       case 'agent_thought_chunk': {
         const text = str(u.content?.text)
         if (!text) return
-        const id = `${str(u.messageId) || 'thought'}:${segment}`
+        const id = `${tag}${str(u.messageId) || 'thought'}:${segment}`
         if (!thinking.has(id)) thinking.set(id, Date.now())
-        emit({ type: 'thinking-delta', id, text })
+        emit({ type: 'thinking-delta', id, text, ...scoped(scope) })
         return
       }
       case 'tool_call':
       case 'tool_call_update':
-        for (const id of [...thinking.keys()]) endThinking(id)
-        onToolCall(u)
+        for (const id of [...thinking.keys()]) endThinking(id, scope)
+        onToolCall(u, scope)
         return
       case 'plan':
-        onPlan(Array.isArray(u.entries) ? u.entries : [])
+        onPlan(Array.isArray(u.entries) ? u.entries : [], scope)
         return
       case 'usage_update': {
+        if (child || scope) return
         const used = Number(u.used)
         const max = Number(u.size)
         if (Number.isFinite(used) && used >= 0) {
@@ -531,7 +895,12 @@ function run(options: AgentRunOptions): AgentRun {
   const start = async () => {
     const init = await request('initialize', {
       protocolVersion: 1,
-      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+      clientCapabilities: {
+        fs: { readTextFile: false, writeTextFile: false },
+        terminal: false,
+        subagents: {},
+        _meta: { 'opencode/child-session-updates': true },
+      },
       clientInfo: { name: 'mango', title: 'Mango', version: '0.1.0' },
     }, 30_000)
     const caps: Json = init?.agentCapabilities ?? {}
@@ -587,6 +956,7 @@ function run(options: AgentRunOptions): AgentRun {
       else for (const img of options.images) blocks.push({ type: 'image', data: img.data, mimeType: img.mime })
     }
     promptSent = true
+    requestStartedAt = Date.now()
     const result = await request('session/prompt', { sessionId, prompt: blocks }, 24 * 3600_000)
     const u = result?.usage
     if (u && Number.isFinite(Number(u.inputTokens))) {
@@ -598,12 +968,23 @@ function run(options: AgentRunOptions): AgentRun {
     // A turn the user stopped is stopped, whatever OpenCode called it (v1 answers a cancel with end_turn when idle).
     if (stopRequested) return finish('stopped')
     switch (result?.stopReason) {
-      case 'end_turn': return finish('done')
       case 'cancelled': return finish('stopped')
       case 'refusal': return finish('error', 'The model refused to continue. Rephrase the request or pick another model.')
       case 'max_tokens': return finish('error', 'The model ran out of output tokens for this reply. Ask it to continue.')
       case 'max_turn_requests': return finish('error', 'OpenCode stopped after too many model requests in one turn. Ask it to continue.')
-      default: return finish('done')
+      default:
+        promptDone = true
+        if (runningTasks()) {
+          idle = true
+          emit({ type: 'answered' })
+        }
+        else if (lastTaskEndedAt >= requestStartedAt) {
+          // A task finished as this answer was being written: OpenCode may pick it up next.
+          idle = true
+          finishedWhileIdle = []
+          scheduleSettle()
+        }
+        else return finish('done')
     }
   }
 
@@ -613,7 +994,8 @@ function run(options: AgentRunOptions): AgentRun {
     if (!m || typeof m !== 'object') return
     if (m.method && m.id !== undefined) return onRequest(m)
     if (m.method) {
-      if (m.method === 'session/update') onUpdate(m.params?.update)
+      if (m.method === 'opencode/session/child_update') onChildUpdate(m.params)
+      else if (m.method === 'session/update') onUpdate(m.params?.update)
       return
     }
     if (typeof m.id === 'number' && waiting.has(m.id)) {
@@ -634,6 +1016,7 @@ function run(options: AgentRunOptions): AgentRun {
       for (const w of waiting.values()) clearTimeout(w.timer)
       waiting.clear()
       if (stopRequested) return finish('stopped')
+      if (promptDone && code === 0) return finish('done')
       finish('error', lastStderr ? `OpenCode stopped: ${lastStderr}` : `OpenCode exited unexpectedly${code === null ? '' : ` (code ${code})`}.`)
     },
   }, { OPENCODE_CONFIG_CONTENT: opencodeConfig(mode, options.readDirs ?? [], options.browserMcp) })
@@ -656,10 +1039,34 @@ function run(options: AgentRunOptions): AgentRun {
       }
       approvals.clear()
       if (sessionId && promptSent) send({ method: 'session/cancel', params: { sessionId } })
+      if (promptDone) return finish('stopped')
       // A process that does not end the turn by itself is stopped.
       if (!stopTimer) stopTimer = setTimeout(() => { if (!ended) { finish('stopped'); transport?.kill().catch(() => {}) } }, 5000)
       // Not asked yet: the turn ends as soon as the session is known.
       if (!promptSent && !transport) finish('stopped')
+    },
+    stopTask(id) {
+      if (ended) return
+      const child = childByTask.get(id) ?? subagentByScope.get(id)
+      if (child) {
+        send({ method: 'session/cancel', params: { sessionId: sessionId ?? child.id } })
+        if (child.status !== 'completed' && child.status !== 'interrupted' && child.status !== 'failed') {
+          child.status = 'interrupted'
+          syncChildTask(child)
+        }
+        return
+      }
+      const shell = commandTasks.get(id)
+      if (shell) {
+        send({ method: 'session/cancel', params: { sessionId: sessionId ?? '' } })
+        endCommandTask(shell, 'stopped')
+      }
+    },
+    async taskOutput(id) {
+      const tool = [...commandTasks.values()].find(t => t.id === id)?.toolId
+      if (!tool) return null
+      const call = tools.get(tool)?.call
+      return str(call?.rawOutput?.output) || null
     },
   }
 }
