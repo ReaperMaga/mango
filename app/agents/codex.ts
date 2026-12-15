@@ -1,4 +1,4 @@
-import type { AgentAdapter, AgentEvent, AgentQuestion, AgentRun, QuestionAnswers, AgentRunOptions, AgentTransport, AgentUsage, PermissionMode, SpawnFn, SteerInput, ToolImage, UsageWindow } from '~/agents/types'
+import type { AgentAdapter, AgentEvent, AgentQuestion, AgentRun, QuestionAnswers, AgentRunOptions, AgentTransport, AgentUsage, KeptProcess, PermissionMode, SpawnFn, SpawnHandlers, SteerInput, ToolImage, UsageWindow } from '~/agents/types'
 import type { AgentCommand, AgentModel, DiffLine, ToolKind } from '~/types/chat'
 import { elicitationForm, elicitationLink } from './questions.ts'
 import { BROWSER_SERVER, codexMcp } from './mcp.ts'
@@ -8,11 +8,13 @@ import { codexContext, codexTurnUsage } from './context.ts'
  * Codex adapter: drives `codex app-server` (JSON-RPC 2.0 over stdio, one JSON
  * object per line, no "jsonrpc" field on the wire).
  *
- * One process per turn: spawn, `initialize`, `thread/start` (or `thread/resume`
+ * Usually one process per turn: spawn, `initialize`, `thread/start` (or `thread/resume`
  * with the thread id we emitted as the session id), `turn/start`, translate the
  * `item/*` notifications until the turn and any background work are done, then
- * clean up and close stdin so the server exits. Startup costs ~0.3 s before the
- * prompt is on its way, and no server is left running between turns.
+ * clean up and close stdin so the server exits. On this computer the run's `keeper`
+ * keeps the process between turns (same settings, session, model, effort and mode),
+ * so the next turn just sends `turn/start` on the thread it has open; a new process
+ * resumes the thread with `thread/resume`.
  *
  * Background work. Codex keeps a command running past `turn/completed` (a
  * "background terminal") and runs sub-agent threads on the same connection,
@@ -356,21 +358,91 @@ function turnInput(options: SteerInput, remote = false): Json[] {
   }
   return input
 }
+
+interface CodexWaiting {
+  resolve(result: Json): void
+  reject(error: Json): void
+  timer: ReturnType<typeof setTimeout>
+}
+
+/** A kept codex app-server: its JSON-RPC connection and the thread it holds open. */
+interface CodexKept extends KeptProcess {
+  nextId: number
+  waiting: Map<number, CodexWaiting>
+  threadId: string | null
+  activeModel: string | null
+  activeEffort: string | null
+  exited: boolean
+}
+
+/** Before `spawn` hands back the real transport. */
+const NO_TRANSPORT: AgentTransport = {
+  async write() {},
+  async closeStdin() {},
+  async kill() {},
+}
+
+function settleWaiting(p: CodexKept, msg: Json) {
+  if (typeof msg?.id !== 'number') return
+  const w = p.waiting.get(msg.id)
+  if (!w) return
+  p.waiting.delete(msg.id)
+  clearTimeout(w.timer)
+  if (msg.error) w.reject(msg.error)
+  else w.resolve(msg.result)
+}
+
+function clearWaiting(p: CodexKept, why: string) {
+  for (const w of p.waiting.values()) {
+    clearTimeout(w.timer)
+    w.reject({ message: why })
+  }
+  p.waiting.clear()
+}
+
+/**
+ * A line from an app-server kept between turns. Replies settle what was asked of it; a request or
+ * notification while nobody is watching means it is doing work by itself.
+ */
+function codexWakes(p: CodexKept, line: string): boolean {
+  let msg: Json
+  try { msg = JSON.parse(line) } catch { return false }
+  if (!msg || typeof msg !== 'object') return false
+  if (typeof msg.method === 'string') return true
+  settleWaiting(p, msg)
+  return false
+}
+
 function run(options: AgentRunOptions): AgentRun {
-  const { cwd, model } = options
+  const { cwd } = options
+  const model = options.model || 'default'
   const remote = !!options.remote
   const policy = POLICIES[options.mode] ?? POLICIES.ask
   /** How long the run waits for Codex to pick up a finished task in a new reply. */
   const RESUME_GRACE_MS = 2500
+  // Mango's browser for this chat and the user's MCP servers, for this process (and its kept turns)
+  // only. Their secrets travel in the environment, not in the arguments.
+  const mcp = codexMcp(options.mcpServers ?? [], options.browserMcp)
+  const slash = parseSlash(options.prompt)
+  const builtin = slash && BUILTIN_COMMANDS.some(c => c.name === slash.name) ? slash.name : null
+  const reviewModel = builtin === 'review' && model !== 'default' ? model : null
+  /**
+   * What a process was started with, and the conversation it holds: a later turn must share all of it.
+   * Model, effort and mode are part of it too: the process's thread and policy belong to them.
+   */
+  const startup = JSON.stringify([cwd, policy, mcp.args, mcp.env, model, options.effort || null, options.appendSystemPrompt ?? '', remote ? 1 : 0, reviewModel])
+  const processKey = (session: string | null) => JSON.stringify([startup, session])
 
-  let transport: AgentTransport | null = null
+  /** The app-server process of this run, or the one kept from the last. */
+  let proc: CodexKept | null = null
   let ended = false
-  let exited = false
   let stopRequested = false
   let interruptSent = false
   let turnRequested = false
   /** Set while background tasks finish before the turn-end is reported. */
   let closing: { status: 'done' | 'error' | 'stopped'; error?: string } | null = null
+  /** Codex started a turn while this one was closing: not a process to keep. */
+  let wentOn = false
   let threadId: string | null = null
   let lastStderr = ''
   let lastError: Json = null
@@ -391,9 +463,6 @@ function run(options: AgentRunOptions): AgentRun {
   /** The model and effort the next turn on this thread should use. */
   let activeModel: string | null = null
   let activeEffort: string | null = null
-
-  let nextRpcId = 1
-  const waiting = new Map<number, { resolve(result: Json): void; reject(error: Json): void; timer: ReturnType<typeof setTimeout> }>()
 
   const newThreadState = (id: string, scope?: string): ThreadState => ({
     id,
@@ -429,33 +498,41 @@ function run(options: AgentRunOptions): AgentRun {
   /* ----- wire ----- */
 
   const send = (message: Json) => {
-    if (!transport || exited) return
-    transport.write(JSON.stringify(message)).catch(() => {})
+    const t = proc?.transport
+    if (!proc || !t || proc.exited) return
+    t.write(JSON.stringify(message)).catch(() => {})
   }
 
   const request = (method: string, params: Json, timeoutMs: number): Promise<Json> =>
     new Promise((resolve, reject) => {
-      const id = nextRpcId++
+      const p = proc
+      if (!p) {
+        reject({ message: 'Codex is not running.' })
+        return
+      }
+      const id = p.nextId++
       const timer = setTimeout(() => {
-        waiting.delete(id)
+        p.waiting.delete(id)
         reject({ message: `Codex did not answer ${method} within ${Math.round(timeoutMs / 1000)} s.` })
       }, timeoutMs)
-      waiting.set(id, { resolve, reject, timer })
+      p.waiting.set(id, { resolve, reject, timer })
       send({ id, method, params })
     })
 
-  const shutdown = () => {
+  const stopTimers = () => {
+    if (stopTimer) { clearTimeout(stopTimer); stopTimer = null }
+    if (settleTimer) { clearTimeout(settleTimer); settleTimer = null }
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
+  }
+
+  const shutdown = (p: CodexKept) => {
     // Nothing will answer now: settle what is still asked (a steer in flight falls back to the next turn).
-    for (const w of waiting.values()) { clearTimeout(w.timer); w.reject({ message: 'Codex closed.' }) }
-    waiting.clear()
-    if (stopTimer) clearTimeout(stopTimer)
-    if (settleTimer) clearTimeout(settleTimer)
-    if (pollTimer) clearInterval(pollTimer)
-    const t = transport
-    if (!t || exited) return
+    clearWaiting(p, 'Codex closed.')
+    if (p.exited) return
     // Closing stdin lets the server flush the session file and exit by itself.
-    t.closeStdin().catch(() => {})
-    setTimeout(() => { if (!exited) t.kill().catch(() => {}) }, 2000)
+    p.transport.closeStdin().catch(() => {})
+    const timer = setTimeout(() => { if (!p.exited) p.transport.kill().catch(() => {}) }, 2000)
+    ;(timer as { unref?: () => void }).unref?.()
   }
 
   const allThreads = (): ThreadState[] => [main, ...[...childThreads.values()].map(c => c.ctx)]
@@ -470,7 +547,19 @@ function run(options: AgentRunOptions): AgentRun {
     emit(status === 'error' ? { type: 'turn-end', status, error: error ?? 'Codex failed.' } : { type: 'turn-end', status })
     ended = true
     closing = null
-    shutdown()
+    stopTimers()
+    const p = proc
+    if (!p) return
+    const tid = threadId
+    // Only a finished turn with nothing left running leaves an app-server worth keeping.
+    const keep = status === 'done' && !wentOn && !!options.keeper && !remote && !!tid && !p.exited && liveTasks() === 0
+    if (keep) {
+      clearWaiting(p, 'Codex turn finished.')
+      p.threadId = tid
+      p.activeModel = activeModel
+      p.activeEffort = activeEffort
+      options.keeper!.keep(processKey(tid), p)
+    } else shutdown(p)
   }
 
   const waitAtMost = (promises: Promise<unknown>[], ms: number) => new Promise<void>((resolve) => {
@@ -499,7 +588,7 @@ function run(options: AgentRunOptions): AgentRun {
     if (settleTimer) { clearTimeout(settleTimer); settleTimer = null }
     if (stopTimer) { clearTimeout(stopTimer); stopTimer = null }
     const reqs: Promise<unknown>[] = []
-    if (threadId && !exited) {
+    if (threadId && proc && !proc.exited) {
       if (status === 'done') {
         // Even with nothing listed (an older Codex without background terminals/list), leave no
         // background terminal behind when the server exits.
@@ -530,7 +619,7 @@ function run(options: AgentRunOptions): AgentRun {
 
   function stopAllTasks(): Promise<unknown>[] {
     const reqs: Promise<unknown>[] = []
-    if (!threadId || exited) return reqs
+    if (!threadId || !proc || proc.exited) return reqs
     for (const task of terminalTasks.values()) {
       if (task.ended) continue
       task.stopRequested = true
@@ -1161,7 +1250,10 @@ function run(options: AgentRunOptions): AgentRun {
 
   const onNotification = (method: string, p: Json) => {
     // Once finishing, only the commands being stopped still report their final item.
-    if (closing && method !== 'item/completed') return
+    if (closing) {
+      if (method === 'turn/started') wentOn = true
+      if (method !== 'item/completed') return
+    }
     if (method === 'thread/started') {
       const t = p?.thread ?? {}
       if (t.id && main.id && t.id !== main.id && !childThreads.has(String(t.id))) {
@@ -1285,6 +1377,8 @@ function run(options: AgentRunOptions): AgentRun {
 
   const onLine = (line: string) => {
     if (ended) return
+    const p = proc
+    if (!p) return
     let msg: Json
     try { msg = JSON.parse(line) }
     catch { return }
@@ -1295,16 +1389,10 @@ function run(options: AgentRunOptions): AgentRun {
       else onNotification(msg.method, msg.params ?? {})
       return
     }
-    const w = waiting.get(msg.id)
-    if (!w) return
-    waiting.delete(msg.id)
-    clearTimeout(w.timer)
-    if (msg.error) w.reject(msg.error)
-    else w.resolve(msg.result)
+    settleWaiting(p, msg)
   }
 
   const onExit = (code: number | null) => {
-    exited = true
     if (ended) return
     if (closing) {
       const c = closing
@@ -1319,6 +1407,12 @@ function run(options: AgentRunOptions): AgentRun {
       : `Codex stopped unexpectedly (${how}).${detail ? ` Last message: ${detail}` : ''}`)
   }
 
+  const handlers: SpawnHandlers = {
+    onLine,
+    onStderr: (line) => { const text = cleanStderr(line); if (text) lastStderr = text },
+    onExit,
+  }
+
   /* ----- the turn ----- */
 
   function sendInterrupt() {
@@ -1328,9 +1422,6 @@ function run(options: AgentRunOptions): AgentRun {
     // The server answers with turn/completed (interrupted). If it does not, stop anyway.
     stopTimer = setTimeout(() => finish('stopped'), 5000)
   }
-
-  const slash = parseSlash(options.prompt)
-  const builtin = slash && BUILTIN_COMMANDS.some(c => c.name === slash.name) ? slash.name : null
 
   const turnParams = (turnModel: string | null, turnEffort: string | null) => ({
     threadId,
@@ -1367,26 +1458,54 @@ function run(options: AgentRunOptions): AgentRun {
     return request('turn/start', { ...turnParams(turnModel, turnEffort), input }, 60_000)
   }
 
-  const start = async () => {
-    if (builtin === 'compact' && !options.sessionId) {
-      return finish('error', 'There is no conversation to compact yet.')
-    }
+  /** Start the turn on an open thread (a new or kept process). */
+  const openTurn = async (turnModel: string | null, turnEffort: string | null) => {
+    if (ended || !threadId) return
+    emit({ type: 'session', sessionId: threadId })
+    if (pollTimer) clearInterval(pollTimer)
+    pollTimer = setInterval(() => { void refreshTerminals() }, 1000)
+    ;(pollTimer as { unref?: () => void }).unref?.()
+    if (stopRequested) return finish('stopped')
+    const started = await startWork(turnModel, turnEffort)
+    if (ended) return
+    if (!main.turnId && started?.turn?.id) main.turnId = String(started.turn.id)
+    if (stopRequested) sendInterrupt()
+  }
+
+  const startNew = async () => {
+    const p = {
+      transport: NO_TRANSPORT,
+      handlers,
+      readDirs: [],
+      model,
+      effort: options.effort || null,
+      seen: new Set<string>(),
+      costUsd: 0,
+      wakes: () => false,
+      nextId: 1,
+      waiting: new Map<number, CodexWaiting>(),
+      threadId: null,
+      activeModel: null,
+      activeEffort: null,
+      exited: false,
+    } as CodexKept
+    p.wakes = line => codexWakes(p, line)
+    proc = p
     try {
-      // Mango's browser for this chat and the user's MCP servers, for this run only (`-c` comes
-      // before the subcommand). Their secrets travel in the environment, not in the arguments.
-      const mcp = codexMcp(options.mcpServers ?? [], options.browserMcp)
-      transport = await options.spawn([...policyArgs(policy), ...mcp.args, 'app-server'], {
-        onLine,
-        onStderr: (line) => { const text = cleanStderr(line); if (text) lastStderr = text },
-        onExit,
+      // `-c` comes before the subcommand. Their secrets travel in the environment, not in the arguments.
+      const t = await options.spawn([...policyArgs(policy), ...mcp.args, 'app-server'], {
+        onLine: line => p.handlers.onLine(line),
+        onStderr: line => p.handlers.onStderr?.(line),
+        onExit: (code) => { p.exited = true; p.handlers.onExit?.(code) },
       }, Object.keys(mcp.env).length ? mcp.env : undefined)
+      p.transport = t
     }
     catch (e: Json) {
       const why = String(e?.message ?? e ?? '').trim()
       return finish('error', `Could not start the Codex CLI${why ? ` (${why})` : ''}. Install it from Settings > Agents, or make sure "codex" is on your PATH.`)
     }
-    if (ended) return shutdown()
-    if (exited) return
+    if (ended) return shutdown(p)
+    if (p.exited) return
 
     try {
       await request('initialize', {
@@ -1418,7 +1537,7 @@ function run(options: AgentRunOptions): AgentRun {
         // A finished sub-agent wakes the parent chat with its result in a new reply.
         'features.wake_on_agent_messages': true,
         // Codex reviews with its own review model unless told otherwise: use the chat's.
-        ...(builtin === 'review' && model && model !== 'default' ? { review_model: model } : {}),
+        ...(reviewModel ? { review_model: reviewModel } : {}),
       }
       const settings = {
         cwd,
@@ -1470,23 +1589,36 @@ function run(options: AgentRunOptions): AgentRun {
       main.id = threadId
       activeModel = turnModel
       activeEffort = turnEffort
-      emit({ type: 'session', sessionId: threadId })
-      if (pollTimer) clearInterval(pollTimer)
-      pollTimer = setInterval(() => { void refreshTerminals() }, 1000)
-      ;(pollTimer as { unref?: () => void }).unref?.()
-      if (stopRequested) return finish('stopped')
-
-      const started = await startWork(turnModel, turnEffort)
-      if (ended) return
-      if (!main.turnId && started?.turn?.id) main.turnId = started.turn.id
-      if (stopRequested) sendInterrupt()
+      p.threadId = threadId
+      p.activeModel = activeModel
+      p.activeEffort = activeEffort
+      await openTurn(turnModel, turnEffort)
     }
     catch (e: Json) {
       fail(e)
     }
   }
 
-  start().catch(e => fail(e))
+  if (builtin === 'compact' && !options.sessionId) {
+    void finish('error', 'There is no conversation to compact yet.')
+  } else {
+    const kept = (remote ? null : options.keeper?.take(processKey(options.sessionId), (p) => {
+      const c = p as CodexKept
+      return !c.exited && !!c.threadId
+    })) as CodexKept | null
+    if (kept) {
+      proc = kept
+      kept.handlers = handlers
+      threadId = kept.threadId
+      activeModel = kept.activeModel
+      activeEffort = kept.activeEffort
+      main.id = threadId!
+      if (stopRequested) void finish('stopped')
+      else void openTurn(activeModel, activeEffort).catch(e => fail(e))
+    } else {
+      void startNew().catch(e => fail(e))
+    }
+  }
 
   return {
     async steer(input) {

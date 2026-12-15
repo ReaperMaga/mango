@@ -8,11 +8,11 @@ Mango drives three agent CLIs:
 
 | Agent | Command | How Mango runs it |
 | --- | --- | --- |
-| Claude Code | `claude` | One process per turn, streaming JSON over stdio; the conversation resumes with `--resume` |
-| Codex | `codex` | One `codex app-server` process per turn (JSON-RPC over stdio); the conversation resumes on the same Codex thread |
+| Claude Code | `claude` | Streams JSON over stdio; on this computer its process is kept between turns, and a new one resumes with `--resume` |
+| Codex | `codex` | A `codex app-server` process (JSON-RPC over stdio) is kept between turns on this computer; a new one resumes on the same Codex thread |
 | OpenCode | `opencode` | Free models work as installed; models are `provider/model`, listed by the CLI. Also runs in remote environments (install it there first) |
 
-Mango starts your installed CLI in the project folder for each turn and shows what it streams: text, thinking, tool calls (reads, edits, writes, commands, searches, web requests, sub-agents), diffs of the files it changes and the output of commands it runs. Each finished turn shows how long it took.
+Mango starts your installed CLI in the project folder for each turn and shows what it streams: text, thinking, tool calls (reads, edits, writes, commands, searches, web requests, sub-agents), diffs of the files it changes and the output of commands it runs. Each finished turn shows how long it took. On this computer the CLI process (or Codex's app-server) is kept for a while between turns of a chat, so a new message starts without starting the CLI again; changing the chat's settings, model, effort or mode, or a new process, resumes the same session.
 
 Because the CLI keeps its own session, a conversation picks up where it left off on the next turn and after you restart Mango. The agents keep their session files where they always do (`~/.claude`, `~/.codex`).
 

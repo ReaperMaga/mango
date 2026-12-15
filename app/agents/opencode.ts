@@ -6,7 +6,7 @@ import { opencodeMcp } from './mcp.ts'
  * OpenCode adapter: drives `opencode acp`, the Agent Client Protocol (JSON-RPC 2.0 over stdio, one
  * object per line, "jsonrpc": "2.0" on every message).
  *
- * One process per turn, like Codex: spawn, `initialize`, `session/new` (or `session/resume`, else
+ * One process per turn: spawn, `initialize`, `session/new` (or `session/resume`, else
  * `session/load`, with the session id we emitted), `session/set_mode`, a model through
  * `session/set_config_option`, `session/prompt`, translate `session/update` notifications until the
  * prompt answers with a `stopReason`, then close stdin so the process exits. Nothing is kept between turns.
