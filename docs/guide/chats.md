@@ -45,7 +45,7 @@ Each mode maps onto the CLI's own permission system, so the exact behaviour foll
 | Plan | `--permission-mode plan` | read-only sandbox, never asks |
 | Ask first | `--permission-mode default` | asks for every file change and command (`untrusted`), runs inside the workspace sandbox |
 | Accept edits | `--permission-mode acceptEdits` | edits and sandboxed commands run without asking; a command that has to leave the sandbox (network, writing outside the project) asks first |
-| Full auto | `--permission-mode bypassPermissions` | never asks, but stays sandboxed to the project: a command that needs more fails instead of escalating |
+| Full auto | `--permission-mode bypassPermissions` | never asks and is not sandboxed: edits, network commands and writes outside the project all run on their own |
 
 Codex has no "edits free, every command asks" setting, so **Accept edits** uses the closest one.
 
