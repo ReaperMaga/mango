@@ -2,6 +2,17 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.42.0
+
+### New
+
+- Show agent activity only for chats that need you.
+- Choose where each file type opens.
+
+### Fixes
+
+- Show the red Stop button while a chat runs.
+
 ## 0.41.0
 
 ### New
