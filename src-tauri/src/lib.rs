@@ -90,6 +90,8 @@ pub fn run() {
             envs::join::setup_deep_link(app.handle());
             // Before the page asks for either list: Lore servers older builds set up on a machine move to Environments.
             envs::machine::migrate(app.handle());
+            // Keep the Lore CLI's background service running while Mango is open.
+            lore::service::watch();
             Ok(())
         })
         .on_window_event(|window, event| {
