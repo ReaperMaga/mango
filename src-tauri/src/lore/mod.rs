@@ -34,9 +34,10 @@
 pub(crate) mod conflicts;
 pub(crate) mod locks;
 pub(crate) mod parse;
+pub(crate) mod service;
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -155,13 +156,13 @@ impl Lore<'_> {
         match self.at {
             At::Local(dir) => {
                 let bin = lore_bin().ok_or(NOT_INSTALLED)?;
-                let mut cmd = Command::new(bin);
-                crate::bin::hide_console(&mut cmd);
-                cmd.current_dir(dir).args(&self.args).env("NO_COLOR", "1");
-                if let Some(path) = crate::bin::augmented_path(bin.parent()) {
-                    cmd.env("PATH", path);
+                service::before_command(bin);
+                let out = run_local(bin, dir, &self.args, self.cap, self.timeout)?;
+                if service::is_unavailable(&out) {
+                    service::recover(bin);
+                    return run_local(bin, dir, &self.args, self.cap, self.timeout);
                 }
-                run_process(cmd, None, self.cap, self.timeout, "lore", NOT_INSTALLED)
+                Ok(out)
             }
             At::Env(e) => {
                 let env = [("NO_COLOR".to_string(), "1".to_string())];
@@ -222,6 +223,17 @@ impl Lore<'_> {
     }
 }
 
+/// One local `lore` invocation in `dir`, with Mango's environment and time limit.
+fn run_local(bin: &Path, dir: &Path, args: &[String], cap: usize, timeout: Duration) -> Result<Output, String> {
+    let mut cmd = Command::new(bin);
+    crate::bin::hide_console(&mut cmd);
+    cmd.current_dir(dir).args(args).env("NO_COLOR", "1");
+    if let Some(path) = crate::bin::augmented_path(bin.parent()) {
+        cmd.env("PATH", path);
+    }
+    run_process(cmd, None, cap, timeout, "lore", NOT_INSTALLED)
+}
+
 /// The message for a command that failed because `lore` isn't installed in the environment.
 pub(crate) fn missing_in_env(e: &EnvAt, out: &Output) -> Option<String> {
     let stderr = lossy(&out.stderr);
@@ -263,6 +275,8 @@ pub(crate) fn explain_text(detail: String) -> String {
     let has = |words: &[&str]| words.iter().any(|w| lower.contains(w));
     let lead = if has(&["not authorized", "unauthorized", "unauthenticated", "permission denied", "forbidden", "login required", "not logged in", "token expired", "invalid token"]) {
         "Lore couldn't sign in to the server. Sign in to it first (`lore login` in a terminal), then try again."
+    } else if service::is_unavailable_text(&detail) {
+        "Lore's background service isn't running and couldn't be started. Run `lore service start` in a terminal, then try again."
     } else if has(&["disconnected from server", "transport error", "connection refused", "timed out", "could not connect", "unreachable"]) {
         "Couldn't reach the Lore server. Check that it is running and reachable, then try again."
     } else if has(&["no remote configured"]) {

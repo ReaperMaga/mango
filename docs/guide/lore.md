@@ -5,6 +5,7 @@
 ## Requirements
 
 - **The `lore` CLI.** **Settings > Version control > Lore** shows whether it is installed. Mango installs a missing one with Epic's own installer, in a terminal you watch. **Get started** offers it too.
+- **The `lore` CLI's background service.** Lore can carry commands out in a local service (`[service] use_automatically`, and always for FUSE instances). If that service isn't running, commands fail with `Lore service unavailable` until someone runs `lore service start`. Mango checks it at start-up and every 30 seconds while Mango is open, starts it when it isn't running, restarts it when it stops answering, and retries a command once after recovering it.
 - **A sign-in, where the server wants one.** Sign in with `lore login`; Mango runs it in a terminal and never sees a token.
 
 ## How Mango detects a repository

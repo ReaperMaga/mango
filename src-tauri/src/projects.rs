@@ -339,9 +339,17 @@ fn lore_create(dir: &Path, lore: &LoreNew) -> Result<(), String> {
     use crate::lore_servers as lore_cli;
     let (server, name) = lore_target(lore)?;
     let bin = lore_cli::find().ok_or(lore_cli::MISSING)?;
-    let mut cmd = lore_cli::command(&bin);
-    cmd.args(lore_cli::create_argv(server.as_ref(), &name)).current_dir(dir);
-    let out = crate::git::run_process(cmd, None, 256 * 1024, lore_cli::CREATE_TIMEOUT, "lore", lore_cli::MISSING)?;
+    let run_once = || -> Result<crate::git::Output, String> {
+        let mut cmd = lore_cli::command(&bin);
+        cmd.args(lore_cli::create_argv(server.as_ref(), &name)).current_dir(dir);
+        crate::git::run_process(cmd, None, 256 * 1024, lore_cli::CREATE_TIMEOUT, "lore", lore_cli::MISSING)
+    };
+    crate::lore::service::before_command(&bin);
+    let mut out = run_once()?;
+    if crate::lore::service::is_unavailable(&out) {
+        crate::lore::service::recover(&bin);
+        out = run_once()?;
+    }
     if out.ok() {
         return Ok(());
     }
@@ -647,7 +655,26 @@ pub(crate) fn is_lore_url(url: &str) -> bool {
 fn lore_clone(app: &AppHandle, url: &str, dir: &Path, job_id: &str) -> Result<(), String> {
     use crate::lore_servers as lore_cli;
     let bin = lore_cli::find().ok_or(lore_cli::MISSING)?;
-    let mut cmd = lore_cli::command(&bin);
+    crate::lore::service::before_command(&bin);
+    let mut attempt = lore_clone_once(app, url, dir, job_id, &bin);
+    let unavailable = matches!(&attempt, Err((_, said)) if crate::lore::service::is_unavailable_text(said));
+    if unavailable {
+        crate::lore::service::recover(&bin);
+        attempt = lore_clone_once(app, url, dir, job_id, &bin);
+    }
+    match attempt {
+        Ok(()) => Ok(()),
+        Err((code, said)) => {
+            let server = crate::lore_servers::parse_repo_url(url).map(|(s, _)| s.to_string()).unwrap_or_else(|_| url.to_string());
+            Err(lore_cli::explain(code, &said, &server, &format!("clone {url}")))
+        }
+    }
+}
+
+/// One `lore clone`, with the errors it printed kept for [`lore_servers::explain`].
+fn lore_clone_once(app: &AppHandle, url: &str, dir: &Path, job_id: &str, bin: &Path) -> Result<(), (Option<i32>, String)> {
+    use crate::lore_servers as lore_cli;
+    let mut cmd = lore_cli::command(bin);
     let mut child = cmd
         .args(lore_cli::clone_argv(url, &dir.to_string_lossy()))
         .stdin(Stdio::null())
@@ -655,8 +682,8 @@ fn lore_clone(app: &AppHandle, url: &str, dir: &Path, job_id: &str) -> Result<()
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| match e.kind() {
-            std::io::ErrorKind::NotFound => lore_cli::MISSING.to_string(),
-            _ => format!("Could not run lore: {e}"),
+            std::io::ErrorKind::NotFound => (None, lore_cli::MISSING.to_string()),
+            _ => (None, format!("Could not run lore: {e}")),
         })?;
     // Errors come on stderr, progress on stdout: both are shown, the errors kept for the message.
     let stderr = child.stderr.take();
@@ -679,13 +706,12 @@ fn lore_clone(app: &AppHandle, url: &str, dir: &Path, job_id: &str) -> Result<()
             let _ = app.emit("clone://progress", CloneProgress { job_id: job_id.to_string(), line: line.to_string() });
         });
     }
-    let status = child.wait().map_err(|e| format!("lore clone did not finish: {e}"))?;
+    let status = child.wait().map_err(|e| (None, format!("lore clone did not finish: {e}")))?;
     let said = errors.join().unwrap_or_default();
     if status.success() {
         return Ok(());
     }
-    let server = crate::lore_servers::parse_repo_url(url).map(|(s, _)| s.to_string()).unwrap_or_else(|_| url.to_string());
-    Err(lore_cli::explain(status.code(), &said, &server, &format!("clone {url}")))
+    Err((status.code(), said))
 }
 
 /// Calls `f` for every non-empty line, splitting on both `\r` and `\n`

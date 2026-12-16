@@ -548,10 +548,20 @@ pub(crate) fn find() -> Option<PathBuf> {
     crate::bin::find("lore")
 }
 
-fn run(bin: &Path, args: &[String], timeout: Duration) -> Result<Output, String> {
+fn run_once(bin: &Path, args: &[String], timeout: Duration) -> Result<Output, String> {
     let mut cmd = command(bin);
     cmd.args(args);
     run_process(cmd, None, CAP, timeout, "lore", MISSING)
+}
+
+fn run(bin: &Path, args: &[String], timeout: Duration) -> Result<Output, String> {
+    crate::lore::service::before_command(bin);
+    let out = run_once(bin, args, timeout)?;
+    if crate::lore::service::is_unavailable(&out) {
+        crate::lore::service::recover(bin);
+        return run_once(bin, args, timeout);
+    }
+    Ok(out)
 }
 
 // ---------------------------------------------------------------------------
@@ -674,6 +684,9 @@ pub struct LoreServerCheck {
 /// A failed `lore` run on `url` as something a person can act on: what happened and what to do. `what`
 /// is the action ("create the repository", "clone …").
 pub fn explain(code: Option<i32>, said: &str, server: &str, what: &str) -> String {
+    if crate::lore::service::is_unavailable_text(said) {
+        return format!("Could not {what}: Lore's background service isn't running and couldn't be started. Run `lore service start` in a terminal, then try again.");
+    }
     let line = error_line(said).unwrap_or_default();
     let lower = said.to_ascii_lowercase();
     match code {
@@ -804,6 +817,11 @@ pub fn check(server: &ServerUrl) -> LoreServerCheck {
             Some(E_NOT_AUTHENTICATED) => {
                 out.auth = LoreAuth::SignedOut;
                 out.message = Some(format!("{server} wants you to sign in."));
+                return out;
+            }
+            Some(E_UNAVAILABLE) if crate::lore::service::is_unavailable_text(&o.combined()) => {
+                out.reach = LoreReach::Error;
+                out.message = Some(explain(o.code, &o.combined(), &server.to_string(), "list the repositories"));
                 return out;
             }
             Some(E_DISCONNECTED | E_NOT_CONNECTED | E_UNAVAILABLE) => {
@@ -963,6 +981,12 @@ pub async fn lore_login(
 ) -> Result<String, String> {
     let server = parse_server_url(&url)?;
     let bin = find().ok_or(MISSING)?;
+    let ensure = bin.clone();
+    blocking(move || {
+        crate::lore::service::before_command(&ensure);
+        Ok(())
+    })
+    .await?;
     let argv = login_argv(&bin.to_string_lossy(), &server);
     crate::lore::forget_identities();
     crate::pty::start(app, &state, None, cols, rows, Some(argv), &[("NO_COLOR", "1")])
@@ -1099,6 +1123,8 @@ mod tests {
         assert_eq!(error_line(err).as_deref(), Some("Operation not supported: No authentication configured on server"));
         let warn = "[Warn] Connection to lore://h failed\n[Error] Disconnected from server\n  at x\n";
         assert_eq!(error_line(warn).as_deref(), Some("Disconnected from server"));
+        let service = "[Error] Failed to send command to Lore service because: Lore service unavailable: no service executable set";
+        assert!(explain(Some(32), service, "lore://h", "clone it").contains("background service"));
         assert_eq!(short_version("lore 0.14.0+2389"), "0.14.0");
         assert_eq!(short_version("lore 1.2.3"), "1.2.3");
     }
