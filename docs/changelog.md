@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.42.1
+
+### Fixes
+
+- Notify when a reply is ready while background tasks run.
+
 ## 0.42.0
 
 ### New
