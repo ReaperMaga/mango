@@ -2,6 +2,16 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.40.0
+
+### New
+
+- Add a layout builder and optional status bar widgets.
+
+### Fixes
+
+- Run Codex in full auto without a sandbox.
+
 ## 0.39.0
 
 ### New
