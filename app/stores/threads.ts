@@ -1571,7 +1571,14 @@ export const useThreads = defineStore('threads', {
       if (summary) task.summary = summary
     },
     _setIdle(id: string, idle: boolean) {
-      if (idle || this.live[id]) this._liveFor(id).idle = idle
+      if (!!this.live[id]?.idle === idle) return
+      const live = this._liveFor(id)
+      live.idle = idle
+      if (!idle) return
+      const chat = this.byId(id)
+      const running = live.tasks.filter(task => task.status === 'running').length
+      if (!chat || chat.status !== 'running' || chat.messages.at(-1)?.idle || !running) return
+      try { notifyChange(chat, chat.status, 'done', running) } catch { /* keep the run going */ }
     },
     _setReconnecting(id: string, reconnecting: boolean) {
       if (reconnecting || this.live[id]) this._liveFor(id).reconnecting = reconnecting
@@ -1596,6 +1603,9 @@ export const useThreads = defineStore('threads', {
     _setStatus(id: string, status: Thread['status'], outcome?: Message['outcome']) {
       const t = this.byId(id)
       if (!t) return
+      // If the agent resumed, _setIdle(false) made its new reply eligible for a notification.
+      const alreadyAnswered = outcome === 'done' && this.live[id]?.idle
+      if (outcome) this._clearLive(id)
       // A run just ended: note on its message how long the whole turn took.
       const wasBusy = isBusy(t)
       const before = t.status
@@ -1614,7 +1624,7 @@ export const useThreads = defineStore('threads', {
       if (outcome === 'done' && !quiet) t.seen = visible
       this._touch(id)
       this.persist(id)
-      if (quiet) return
+      if (quiet || alreadyAnswered) return
       try { notifyChange(t, before, outcome) } catch { /* a notification never breaks a run */ }
     },
     /**

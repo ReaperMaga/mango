@@ -403,6 +403,7 @@ export const chat: Messages['chat'] = {
     reading: 'Чтение вывода…',
     noOutput: 'Вывода пока нет.',
     nothing: 'У этой задачи нет вывода.',
+    answered: 'Ответ готов · в фоне {n}',
     inBackground: 'В фоне: {n}',
     backgroundDone: 'Фон завершён',
   },

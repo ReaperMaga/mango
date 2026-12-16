@@ -23,6 +23,13 @@ const threads = useThreads()
 const tasks = computed<BackgroundTask[]>(() => threads.live[props.thread.id]?.tasks ?? [])
 const running = computed(() => tasks.value.filter(x => x.status === 'running').length)
 
+const label = computed(() => {
+  if (!running.value) return t('chat.tasks.backgroundDone')
+  return threads.live[props.thread.id]?.idle
+    ? t('chat.tasks.answered', { n: running.value })
+    : t('chat.tasks.inBackground', { n: running.value })
+})
+
 const now = ref(Date.now())
 let clock: ReturnType<typeof setInterval> | undefined
 onMounted(() => { clock = setInterval(() => (now.value = Date.now()), 1000) })
@@ -177,7 +184,7 @@ function openChild(task: BackgroundTask) {
       @click="toggle"
     >
       <Activity aria-hidden="true" />
-      <span class="tk__count tabular">{{ running ? t('chat.tasks.inBackground', { n: running }) : t('chat.tasks.backgroundDone') }}</span>
+      <span class="tk__count tabular" aria-live="polite">{{ label }}</span>
       <ChevronDown class="tk__chev" aria-hidden="true" />
     </button>
     <Teleport to="body">
@@ -240,6 +247,7 @@ function openChild(task: BackgroundTask) {
 /* The status line's one button: a quiet picker-sized chip. */
 .tk {
   flex: none;
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -252,6 +260,7 @@ function openChild(task: BackgroundTask) {
   white-space: nowrap;
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
+.tk__count { overflow: hidden; text-overflow: ellipsis; }
 .tk:hover { background: var(--bg-hover); color: var(--fg); }
 .tk.is-open { background: var(--bg-active); color: var(--fg); }
 .tk:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }

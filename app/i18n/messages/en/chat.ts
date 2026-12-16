@@ -401,6 +401,7 @@ export const chat = {
     reading: 'Reading output…',
     noOutput: 'No output yet.',
     nothing: 'This task has no output to show.',
+    answered: 'Reply ready · {n} in background',
     inBackground: '{n} in background',
     backgroundDone: 'Background done',
   },

@@ -48,7 +48,7 @@ Every shortcut in the [shortcut list](./shortcuts) can be changed. Select a key,
 Mango can tell you about a chat while you are in another window, so you can leave an agent to work.
 
 - **Desktop notifications** is the master switch. Off, nothing below applies.
-- **Notify me when**: a chat **needs you** (an approval is waiting), **finishes**, or **fails**. A sub-agent's chat never sends its own; its parent speaks for it, and stopping a run yourself is not a failure.
+- **Notify me when**: a chat **needs you** (an approval is waiting), **finishes**, or **fails**. If the reply is ready while background tasks are still running, the finish notification gives their count. A new reply can trigger another notification. A sub-agent's chat never sends its own; its parent speaks for it, and stopping a run yourself is not a failure.
 - **Only when Mango is in the background** keeps quiet while the window is in front. Switched off, you still hear nothing about the chat you are looking at.
 - **Show the chat and its reply**: the notification carries the chat's title and the start of the agent's last reply or the command it wants to run. Off, it only says that a chat finished, which keeps your work off a shared screen.
 - **Play a sound** uses the system's notification sound.
