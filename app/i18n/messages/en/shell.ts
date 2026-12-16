@@ -3,7 +3,6 @@ export const shell = {
   status: {
     archived: 'Archived',
     queued: 'Queued',
-    running: 'Working',
     working: 'Working',
     waiting: 'Needs you',
     done: 'Settled',
@@ -72,12 +71,9 @@ export const shell = {
   activity: {
     title: 'Agent activity',
     label: 'Agent activity: {what}',
-    runningCount: '{n} running | {n} running',
     needCount: '{n} need you | {n} need you',
-    running: 'running',
     need: 'need you',
     needsHead: 'Needs you · {n}',
-    runningHead: 'Running · {n}',
     more: '+{n} more',
     move: 'move',
     open: 'open',
