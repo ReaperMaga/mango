@@ -732,6 +732,17 @@ const sendTitle = computed(() => (props.busy
         <Mic v-else />
       </button>
       <button
+        v-if="busy"
+        type="button"
+        class="cp__send cp__send--stop"
+        :aria-label="t('chat.stop')"
+        :title="t('chat.composer.stopTitle')"
+        @click="emit('stop')"
+      >
+        <Square />
+      </button>
+      <button
+        v-if="!busy || canSend"
         type="submit"
         class="cp__send"
         :disabled="!canSend"
@@ -992,4 +1003,8 @@ const sendTitle = computed(() => (props.busy
 .cp__send:hover:not(:disabled) { background: var(--paint-accent-hover); }
 .cp__send:active:not(:disabled) { transform: scale(0.94); }
 .cp__send:disabled { background: var(--bg-hover); color: var(--fg-faint); }
+/* While the agent works the square stops it in Bruise Red, beside the queueing send arrow once there is text. */
+.cp__send.cp__send--stop { background: var(--ripe-error); color: var(--bg-canvas); }
+.cp__send.cp__send--stop svg { width: 11px; height: 11px; fill: currentColor; }
+.cp__send.cp__send--stop:hover:not(:disabled) { background: var(--ripe-error-fg); }
 </style>

@@ -115,7 +115,7 @@ const elapsed = computed(() => formatDuration(Math.max(0, now.value - startedAt.
       <code v-if="activity.detail" class="wk__cmd" :title="activity.detail">{{ activity.detail }}</code>
     </div>
     <ChatTasks :thread="thread" />
-    <!-- The one place a run is stopped with the mouse: the composer keeps its send button for the next message. -->
+    <!-- A quick way to stop the run beside the red stop button on the composer. -->
     <i18n-t v-if="turn && thread.status !== 'waiting'" keypath="chat.working.toStop" tag="button" type="button" scope="global" class="wk__hint" :title="t('chat.composer.stopTitle')" @click="threads.stop(thread.id)"><template #key><kbd>Esc</kbd></template></i18n-t>
   </div>
 </template>

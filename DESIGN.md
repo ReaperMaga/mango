@@ -488,7 +488,7 @@ Colour changes over 220ms and the fill level over 420ms, so a status change is s
 - **Danger:** no fill, error-coloured label and a 40% error border; hover adds a 12% error wash.
 - **States:** pressed nudges down half a pixel; disabled is 55% opacity; loading shows a 12px ring spinner before the label.
 - **Icon button:** a 28px square (22px small) with a 16px (14px) icon in subtle ink. Hover: Hover Wash and primary ink. Toggled on: Active Wash and primary ink, with `aria-pressed`.
-- **Composer send:** a 28px Ripe Mango square with an up arrow. Empty input: Active Wash with faint ink. While the agent works it becomes a stop button in inverted ink (primary ink fill, canvas-coloured square).
+- **Composer send:** a 28px Ripe Mango square with an up arrow. Empty input: Active Wash with faint ink. While the agent works a Bruise Red stop button (canvas-coloured square) sits beside it; the send arrow stays for queueing the next message once there is text to send.
 
 ### Chips
 - **Picker chip (composer):** 26px tall, no fill, 11.5px at 540 in subtle ink, a 12px chevron; hover and open add the Hover Wash. The agent chip leads with an 8px identity dot (a mango square for Claude Code, a grey circle for Codex).
