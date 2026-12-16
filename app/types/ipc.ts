@@ -2059,6 +2059,8 @@ export interface Commands {
   fs_delete: [{ root: string; path: string; isDir: boolean; permanent: boolean }, FsDeleted]
   /** Show an entry in the system's file manager ("" is the project folder). Not for remote projects. */
   fs_reveal: [{ root: string; path: string }, void]
+  /** Open a project file in the app the system has for its type; never a runnable one (`file_ops::RUNNABLE_EXTENSIONS`). Local projects only. */
+  fs_open_external: [{ root: string; path: string }, void]
   /**
    * Env files at the project root: names that are `.env`, start with `.env.`, or end in `.env`, except
    * example/template files (`.env.example`, `.env.sample`, `.env.template`, `example.env`, `sample.env`,

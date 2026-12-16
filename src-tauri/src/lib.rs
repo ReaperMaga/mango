@@ -251,6 +251,7 @@ pub fn run() {
             file_ops::fs_duplicate,
             file_ops::fs_delete,
             file_ops::fs_reveal,
+            file_ops::fs_open_external,
             env_files::env_files,
             env_files::env_gitignore_add,
             updater::update_check,

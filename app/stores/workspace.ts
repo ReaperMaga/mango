@@ -28,6 +28,7 @@ import {
 import { isPluginSchemeRegistered, pluginShortcutDefs } from '~/plugin-host/registry'
 import { allPanelTabs, findPanelTab, panelTabOffered, type PanelTab } from '~/composables/panelTabs'
 import { BUILT_IN_TABS, seedBuiltInTabs } from '~/utils/builtIns'
+import { normalizeFileOpeners, type FileOpenerRule } from '~/utils/fileOpeners'
 
 export type Theme = 'dark' | 'light' | 'system'
 /** Colour scheme: the tint of the grounds and the accent family (see tokens.css). */
@@ -322,7 +323,7 @@ let tabSeq = 0
 const WINDOW_KEYS = ['workbench', 'openProjects', 'activeProjectPath', 'sidebarOpen', 'sidebarWidth', 'terminalOpen', 'terminalHeight', 'panelPluginTab', 'panelOrder', 'panelTabPlaces', 'toolPanel', 'toolWidth', 'lastToolPanel', 'lastForgeTool', 'focusMode'] as const
 const SHARED_KEYS = ['locale', 'theme', 'scheme', 'textSize', 'corners', 'motion', 'layout', 'islandGap', 'fontUi', 'fontMono', 'diffView', 'filesView', 'terminalProfileId', 'terminalFontSize', 'terminalCursorStyle',
   'terminalCursorBlink', 'defaultMode', 'envEditMode', 'envExtraFiles', 'projectPrefs', 'envPrefs', 'sendKey', 'followUp', 'toolCalls', 'idleCompaction', 'idleTokens', 'confirmArchive', 'confirmDelete', 'setupSeen', 'where',
-  'openProjectIn', 'gitLogWidth', 'editorAutoSave', 'editorSmoothCaret', 'editorLanguageServers', 'editorMinimap', 'editorPreviewTabs'] as const
+  'openProjectIn', 'gitLogWidth', 'editorAutoSave', 'editorSmoothCaret', 'editorLanguageServers', 'editorMinimap', 'editorPreviewTabs', 'fileOpeners'] as const
 /** Saved beside `panelTabPlaces` and, like it, per window: the built-in panel tabs those places know of. */
 const KNOWN_TABS_KEY = 'builtInTabs'
 
@@ -409,6 +410,8 @@ const initialState = () => {
       editorMinimap: prefs.editorMinimap !== false,
       /** Settings > Editor: a single click on a file reuses one preview tab; off (the default), every file opens a tab of its own. */
       editorPreviewTabs: prefs.editorPreviewTabs === true,
+      /** Settings > Editor > File types: the user's own rules for where files of a type open, over the built-in defaults (`utils/fileOpeners.ts`). */
+      fileOpeners: normalizeFileOpeners(prefs.fileOpeners),
       /** Settings > Editor: offer language servers at all; each project still has to allow them (`ProjectPrefs.languageServers`). */
       editorLanguageServers: prefs.editorLanguageServers !== false,
 
@@ -579,6 +582,7 @@ export const useWorkspace = defineStore('workspace', {
           editorMinimap: this.editorMinimap,
           editorPreviewTabs: this.editorPreviewTabs,
           editorLanguageServers: this.editorLanguageServers,
+          fileOpeners: this.fileOpeners,
           defaultMode: this.defaultMode,
           envEditMode: this.envEditMode,
           envExtraFiles: this.envExtraFiles,
@@ -1065,6 +1069,12 @@ export const useWorkspace = defineStore('workspace', {
       Object.assign(this, patch)
       // No more preview tabs: the one open now stays as a tab of its own.
       if (patch.editorPreviewTabs === false) useFiles().pinAll()
+      this.persist()
+    },
+
+    /** Settings > Editor > File types: the user's own rules, the whole list (empty: the built-in defaults alone). */
+    setFileOpeners(rules: FileOpenerRule[]) {
+      this.fileOpeners = normalizeFileOpeners(rules)
       this.persist()
     },
 

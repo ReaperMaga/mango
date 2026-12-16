@@ -169,6 +169,8 @@ export const files: Messages['files'] = {
     newFile: 'Новый файл',
     newFolder: 'Новая папка',
     openInBrowser: 'Открыть в браузере',
+    openExternal: 'Открыть в приложении по умолчанию',
+    openInMango: 'Открыть в Mango',
     terminal: 'Открыть терминал здесь',
     copyPath: 'Копировать путь',
     copyRelative: 'Копировать относительный путь',
@@ -183,6 +185,7 @@ export const files: Messages['files'] = {
     finder: 'Показать в Finder',
     other: 'Показать в файловом менеджере',
   },
+  openExternalFailed: 'Не удалось открыть {name}',
   showInFailed: {
     explorer: 'Не удалось показать в Проводнике',
     finder: 'Не удалось показать в Finder',

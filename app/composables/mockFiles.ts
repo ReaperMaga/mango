@@ -390,6 +390,7 @@ export async function mockFiles(cmd: string, args: any): Promise<any> {
     case 'fs_duplicate': return duplicate(args.root, args.file, args.name)
     case 'fs_delete': return deleteEntry(args.root, args.path, args.isDir, args.permanent)
     case 'fs_reveal': throw new Error('The browser preview has no file manager to open.')
+    case 'fs_open_external': throw new Error('The browser preview cannot open files in other apps.')
     case 'env_files': return envFiles(args.root, args.extra ?? [])
     case 'env_gitignore_add': return gitignoreAdd(args.root, args.name)
   }
