@@ -38,6 +38,12 @@ export const appearance: Messages['appearance'] = {
     label: 'Цветовая схема',
     hint: 'Задаёт оттенок фона и акцентный цвет. Цвета статусов не меняются.',
     from: 'Из {plugin}',
+    groups: {
+      tinted: 'Оттенки',
+      gradient: 'Градиенты',
+      bold: 'Яркие',
+      plugins: 'Из плагинов',
+    },
     names: {
       mango: 'Манго',
       dusk: 'Закат',
