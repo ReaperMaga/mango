@@ -178,16 +178,17 @@ mobile/              the iOS app (Expo SDK 58, React Native, expo-router): its o
 - An adapter (`app/agents/*.ts`) turns one CLI's protocol into `AgentEvent`s (`app/agents/types.ts`) and ends
   every run with exactly one `turn-end`. It must stay runnable in plain Node: import **only types** from
   `~/…`, no Vue, Pinia or Tauri APIs, erasable TypeScript only.
-- A local Claude Code chat keeps its process between turns (`agents/keeper.ts`): a new one that resumes re-sends every
+- A local chat keeps its CLI process between turns (`agents/keeper.ts`). For Claude Code a new process that resumes re-sends every
   instruction file that changed since, in full. Whatever decides how a process is started belongs in its key (`processKey`
-  in `claude.ts`), and whatever a kept process must not outlive (its folder going, a sign-out, its chat) calls
-  `releaseAgents`. Remote runs are never kept: another device may go on with the chat. Before a kept process is used
+  in `claude.ts` and `codex.ts`), and whatever a kept process must not outlive (its folder going, a sign-out, its chat) calls
+  `releaseAgents`. Remote runs are never kept: another device may go on with the chat. For Claude Code, before a kept process is used
   again, the last message in the session's transcript (`agent_transcript`) must be one it printed: the user may have gone on
   with the session in a terminal. Transcripts are only ever read. Model and effort are the exception to the key: a kept process is
   asked to change them, and used only once `get_settings` says it runs at them (`wake` in `claude.ts`); it is never asked back to
   a default, which comes out different there. Folders to read (attachments) are opened to it the same way, always as the whole list:
   a new one replaces the last. The permission mode stays in the key: a process started with bypassPermissions
-  can fall back to that after an approved plan.
+  can fall back to that after an approved plan. Codex's app-server is kept too, keyed by session, model, effort, mode and its
+  settings; only a finished turn with nothing left running keeps it.
 - Anything that spends quota without the user asking is off until they choose it. Compacting a chat by itself
   (`useIdleCompaction.ts`) also stays away from a session used elsewhere since its last reply (`sessionMovedOn`), tries once per
   break (`cache.tried`) and leaves nothing behind when it fails. The phone keeps `Thread.cache` too, or the desktop asks wrongly.

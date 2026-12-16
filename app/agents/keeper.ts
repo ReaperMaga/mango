@@ -12,7 +12,7 @@ import type { KeptProcess, ProcessKeeper } from './types.ts'
  * Runs in plain Node (tests/keeper.test.ts): no Vue, Pinia or Tauri.
  */
 
-/** How long a process waits for its chat's next message: as long as Claude Code's prompt cache lasts on a plan. */
+/** How long a process waits for its chat's next message: as long as a plan's prompt cache lasts (an hour for Claude Code). */
 export const KEEP_MS = 60 * 60_000
 /** Each is a whole CLI with its MCP servers: the one idle longest goes first. */
 export const KEEP_MAX = 4
