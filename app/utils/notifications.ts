@@ -39,6 +39,8 @@ export const notifyPrefsOf = (raw: unknown): NotifyPrefs => {
 export type NotifyKind = 'done' | 'needsYou' | 'failed'
 
 export interface NotifyContext {
+  /** A ready reply while tasks keep the run open. Contains only the task count. */
+  backgroundReply?: string
   /** Mango's window is in front and has the keyboard. */
   windowFocused: boolean
   /** The chat is on screen in a pane. */
@@ -104,6 +106,9 @@ export function notificationFor(
 ): { title: string; body: string } | null {
   if (!prefs.enabled || !prefs[kind]) return null
   if (ctx.windowFocused && (prefs.backgroundOnly || ctx.chatVisible)) return null
+  if (kind === 'done' && ctx.backgroundReply) {
+    return { title: prefs.preview ? thread.title : 'Mango', body: ctx.backgroundReply }
+  }
   if (!prefs.preview) return { title: 'Mango', body: words.plain[kind] }
   const detail = kind === 'done' ? lastReply(thread.messages) : kind === 'needsYou' ? pendingAsk(thread.messages) : lastProblem(thread.messages)
   const lead = words.lead[kind]

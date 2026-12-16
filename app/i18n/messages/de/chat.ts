@@ -403,6 +403,7 @@ export const chat: Messages['chat'] = {
     reading: 'Ausgabe wird gelesen …',
     noOutput: 'Noch keine Ausgabe.',
     nothing: 'Diese Aufgabe hat keine Ausgabe.',
+    answered: 'Antwort bereit · {n} im Hintergrund',
     inBackground: '{n} im Hintergrund',
     backgroundDone: 'Hintergrund fertig',
   },
