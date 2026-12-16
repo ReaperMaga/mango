@@ -5,8 +5,9 @@ import SettingsGroup from './SettingsGroup.vue'
 import SettingsRow from './SettingsRow.vue'
 import SettingsSwitch from './SettingsSwitch.vue'
 import SettingsLanguageServers from './SettingsLanguageServers.vue'
+import SettingsFileTypes from './SettingsFileTypes.vue'
 
-/** Settings > Editor: how file tabs save and move, and whether they may use language servers. */
+/** Settings > Editor: how file tabs save and move, where file types open, and whether they may use language servers. */
 const { t } = useI18n()
 const ws = useWorkspace()
 </script>
@@ -35,6 +36,8 @@ const ws = useWorkspace()
         </template>
       </SettingsRow>
     </SettingsGroup>
+
+    <SettingsFileTypes />
 
     <SettingsLanguageServers />
   </SettingsSection>

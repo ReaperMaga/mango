@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {
-  ChevronRight, ChevronsDownUp, Copy, CopyPlus, EllipsisVertical, FilePlus, FileX, Folder, FolderOpen, FolderPlus, FolderSearch, FolderX,
+  ChevronRight, ChevronsDownUp, Copy, CopyPlus, EllipsisVertical, ExternalLink, FilePlus, FileText, FileX, Folder, FolderOpen, FolderPlus, FolderSearch, FolderX,
   Globe, LocateFixed, Pencil, RefreshCw, SquareTerminal, Trash2, Undo2,
 } from 'lucide-vue-next'
 import { companionSuffixes, fileFilters, fileLook, hiddenRule, type FileLook } from '~/plugin-host/fileHooks'
@@ -10,6 +10,7 @@ import { useFiles } from '~/stores/files'
 import { useGit } from '~/stores/git'
 import { useBrowser } from '~/stores/browser'
 import { isHtmlFile } from '~/utils/fileIcons'
+import { canOpenInSystem, openerFor } from '~/utils/fileOpeners'
 import { parseFileTab } from '~/utils/fileTabs'
 import { parseEnvPath } from '~/utils/envPath'
 import { sepOf, withTrailingSep } from '~/utils/paths'
@@ -535,6 +536,13 @@ const rowMenuItems = computed<MenuItem[]>(() => {
   const { path: rel, isDir } = r.entry
   if (files.isDeleting(project, rel)) return [{ label: t('files.menu.deleting'), disabled: true }]
   const open: MenuItem[] = []
+  // A type that opens elsewhere can still be read in a tab; any file that can't run can go to its system app.
+  if (!isDir && !env && openerFor(ws.fileOpeners, rel) !== 'mango') {
+    open.push({ label: t('files.menu.openInMango'), icon: FileText, onSelect: () => keepFocus(r.key, () => files.openTab(project, rel, true)) })
+  }
+  if (!isDir && !env && canOpenInSystem(rel)) {
+    open.push({ label: t('files.menu.openExternal'), icon: ExternalLink, onSelect: () => keepFocus(r.key, () => void files.openInSystemApp(project, rel)) })
+  }
   if (!isDir && !env && isHtmlFile(rel)) {
     open.push({ label: t('files.menu.openInBrowser'), icon: Globe, onSelect: () => keepFocus(r.key, () => void useBrowser().openLocalFile(project, rel)) })
   }

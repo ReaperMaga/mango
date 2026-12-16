@@ -266,6 +266,81 @@ fn reveal(root: &str, path: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Types that run when the system opens them (programs, scripts, installers, shortcuts): never handed to it,
+/// whatever Settings > Editor > File types says. Kept the same as `RUNNABLE` in `app/utils/fileOpeners.ts`
+/// (`tests/fileOpeners.test.ts` compares them).
+pub(crate) const RUNNABLE_EXTENSIONS: &[&str] = &[
+    "app", "appimage", "appref-ms", "application", "apk", "applescript", "bash", "bat", "bin", "cmd", "com", "command",
+    "cpl", "csh", "deb", "desktop", "diagcab", "exe", "fish", "gadget", "hta", "inf", "ins", "isp", "jar", "js", "jse",
+    "ksh", "library-ms", "lnk", "mpkg", "msc", "msi", "msix", "msixbundle", "msp", "mst", "pif", "pkg", "pl", "ps1",
+    "ps1xml", "ps2", "psc1", "psm1", "py", "pyc", "pyw", "rb", "reg", "rpm", "run", "scf", "scpt", "scptd",
+    "scr", "search-ms", "settingcontent-ms", "sh", "shb", "terminal", "tool", "url", "vb", "vbe", "vbs", "workflow",
+    "ws", "wsc", "wsf", "wsh", "xbap", "xpi", "zsh",
+];
+
+/// Whether the system's own app may open a file of this name: it has a plain type, and not a runnable one.
+fn opens_in_system_app(name: &Path) -> bool {
+    let Some(ext) = name.extension().and_then(|e| e.to_str()) else { return false };
+    let plain = !ext.is_empty()
+        && ext.len() <= 24
+        && ext.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric())
+        && ext.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'+' | b'-'));
+    plain && !RUNNABLE_EXTENSIONS.iter().any(|x| x.eq_ignore_ascii_case(ext))
+}
+
+/// The project file at `path`, for the system's own app: a real file of a kind it may open. A link
+/// counts by where it leads, which must be such a file too.
+fn system_app_target(root: &str, path: &str) -> Result<PathBuf, String> {
+    if path.is_empty() {
+        return Err("Choose a file to open.".into());
+    }
+    let (at, _) = existing(root, path)?;
+    if !opens_in_system_app(&at) {
+        return Err(format!("Mango does not hand {path} to another app: files of this type could run as programs."));
+    }
+    let real = at.canonicalize().map_err(|e| format!("Could not read {path}: {e}"))?;
+    if !real.is_file() || !opens_in_system_app(&real) {
+        return Err(format!("{path} is not a file Mango can open in another app."));
+    }
+    Ok(at)
+}
+
+fn open_in_system_app(root: &str, path: &str) -> Result<(), String> {
+    let at = system_app_target(root, path)?;
+    let mut cmd = system_opener(&at)?;
+    crate::bin::hide_console(&mut cmd);
+    let mut child = cmd.spawn().map_err(|e| format!("Could not open {path}: {e}"))?;
+    // The opener's exit code says little (Explorer's nothing); waiting only reaps it.
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
+#[cfg(windows)]
+fn system_opener(at: &Path) -> Result<std::process::Command, String> {
+    let shown = crate::trash_bin::shell_path(at).map_err(|_| "Windows cannot open a name like this.".to_string())?;
+    if shown.encode_utf16().count() >= 260 {
+        return Err("This path is too long for Windows to open. Use Show in Explorer instead.".into());
+    }
+    // Explorer given a file opens it with the app Windows has for its type.
+    let mut cmd = std::process::Command::new("explorer");
+    cmd.arg(shown);
+    Ok(cmd)
+}
+
+#[cfg(target_os = "macos")]
+fn system_opener(at: &Path) -> Result<std::process::Command, String> {
+    let mut cmd = std::process::Command::new("open");
+    cmd.arg(at);
+    Ok(cmd)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn system_opener(at: &Path) -> Result<std::process::Command, String> {
+    let mut cmd = std::process::Command::new("xdg-open");
+    cmd.arg(at);
+    Ok(cmd)
+}
+
 #[cfg(windows)]
 fn file_manager(at: &Path, is_project: bool) -> Result<std::process::Command, String> {
     use std::os::windows::process::CommandExt;
@@ -483,6 +558,18 @@ pub async fn fs_reveal(root: String, path: String) -> Result<(), String> {
     .await
 }
 
+/// Open a project file in the app the system has for its type (Settings > Editor > File types).
+#[tauri::command]
+pub async fn fs_open_external(root: String, path: String) -> Result<(), String> {
+    blocking(move || {
+        if crate::envs::parse_env_path(&root).is_some() {
+            return Err("A remote project's files are not on this computer.".into());
+        }
+        open_in_system_app(&root, &path)
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -661,6 +748,35 @@ mod tests {
         for bad in ["notes.", "notes ", "CON", "nul.txt", "a:b", "a*", "what?"] {
             assert!(create_dir(&r, bad).is_err(), "{bad:?}");
             assert!(rename(&r, "src/main.rs", bad).is_err(), "{bad:?}");
+        }
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn only_files_that_cannot_run_go_to_the_system_app() {
+        let (dir, root, r) = project();
+        fs::write(root.join("src/scene.blend"), "b").unwrap();
+        fs::write(root.join("src/Rig.FBX"), "f").unwrap();
+        fs::write(root.join("src/setup.EXE"), "x").unwrap();
+        fs::write(root.join("src/run.sh"), "x").unwrap();
+        fs::write(root.join("src/Makefile"), "x").unwrap();
+        fs::create_dir_all(root.join("src/folder.blend")).unwrap();
+        fs::write(dir.join("outside/away.blend"), "x").unwrap();
+        assert!(system_app_target(&r, "src/scene.blend").is_ok());
+        assert!(system_app_target(&r, "src/Rig.FBX").is_ok());
+        assert!(system_app_target(&r, "src/main.rs").is_ok());
+        assert!(system_app_target(&r, "src/setup.EXE").is_err());
+        assert!(system_app_target(&r, "src/run.sh").is_err());
+        assert!(system_app_target(&r, "src/Makefile").is_err());
+        assert!(system_app_target(&r, "src/folder.blend").is_err());
+        assert!(system_app_target(&r, "src/missing.blend").is_err());
+        assert!(system_app_target(&r, "").is_err());
+        assert!(system_app_target(&r, "../outside/away.blend").is_err());
+        #[cfg(unix)]
+        {
+            // A link counts by where it leads.
+            std::os::unix::fs::symlink(root.join("src/run.sh"), root.join("src/sneaky.blend")).unwrap();
+            assert!(system_app_target(&r, "src/sneaky.blend").is_err());
         }
         fs::remove_dir_all(&dir).ok();
     }

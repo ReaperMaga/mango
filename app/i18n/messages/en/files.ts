@@ -167,6 +167,8 @@ export const files = {
     newFile: 'New file',
     newFolder: 'New folder',
     openInBrowser: 'Open in browser',
+    openExternal: 'Open in default app',
+    openInMango: 'Open in Mango',
     terminal: 'Open terminal here',
     copyPath: 'Copy path',
     copyRelative: 'Copy relative path',
@@ -181,6 +183,7 @@ export const files = {
     finder: 'Show in Finder',
     other: 'Show in file manager',
   },
+  openExternalFailed: 'Could not open {name}',
   showInFailed: {
     explorer: 'Could not show it in Explorer',
     finder: 'Could not show it in Finder',

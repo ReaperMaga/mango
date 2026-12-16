@@ -11,6 +11,8 @@ import { useLanguageServers } from '~/lsp/store'
 import { fileTabId, isFileTab, parseFileTab } from '~/utils/fileTabs'
 import { NOT_SAVED, disposeEditorModel, editorModel, moveEditorModel } from '~/utils/editorModels'
 import { imageKind, imageMime } from '~/utils/imageFiles'
+import { openerFor } from '~/utils/fileOpeners'
+import { useBrowser } from '~/stores/browser'
 import type { MarkdownView } from '~/utils/markdownPreview'
 import { isWithin, movedPath, nameOf, parentOf, pathIn } from '~/utils/fileOps'
 import { requiredSuffixes } from '~/plugin-host/fileHooks'
@@ -627,9 +629,24 @@ export const useFiles = defineStore('files', {
     /**
      * Show a file in the active pane. A single click (`pin` false) reuses the
      * project's preview tab when preview tabs are on (Settings > Editor); `pin`, or preview tabs
-     * off, opens a tab that stays.
+     * off, opens a tab that stays. A type set to open elsewhere (Settings > Editor > File types: the
+     * system's app, Mango's browser) goes there instead in a local project, and only when meant
+     * (`pin`): a single click just selects it.
      */
     async openFile(projectPath: string, file: string, pin = false) {
+      const opener = parseEnvPath(projectPath) ? 'mango' : openerFor(useWorkspace().fileOpeners, file)
+      if (opener !== 'mango') {
+        this.treeOf(projectPath).selected = file
+        if (!pin) return
+        if (opener === 'system') await this.openInSystemApp(projectPath, file)
+        else await useBrowser().openLocalFile(projectPath, file)
+        return
+      }
+      this.openTab(projectPath, file, pin)
+    },
+
+    /** Show a file in a Mango tab whatever its type's rule says (`openFile`'s tab part). */
+    openTab(projectPath: string, file: string, pin = false) {
       const threads = useThreads()
       const id = this.ensureOpen(projectPath, file)
       if (!previewTabs()) pin = true
@@ -642,6 +659,15 @@ export const useFiles = defineStore('files', {
       threads.show(id)
       if (pin) this.pin(id)
       else if (!wasOpen) this.preview[projectPath] = id
+    },
+
+    /** Open a project file in the app the system has for its type (never a runnable one: the backend refuses). */
+    async openInSystemApp(projectPath: string, file: string) {
+      try {
+        await call('fs_open_external', { root: projectPath, path: file })
+      } catch (e) {
+        useWorkspace().notice(t('files.openExternalFailed', { name: nameOf(file) }), reason(e))
+      }
     },
 
     /**
