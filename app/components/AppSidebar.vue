@@ -342,7 +342,9 @@ function startResize(e: PointerEvent) {
 }
 function onResize(e: PointerEvent) {
   // From the sidebar's own left edge: the window's margin is not part of its width.
-  if (dragging) ws.setSidebarWidth(e.clientX - (rail.value?.getBoundingClientRect().left ?? 0))
+  if (!dragging || !rail.value) return
+  const box = rail.value.getBoundingClientRect()
+  ws.setSidebarWidth(ws.placement.sidebar === 'left' ? e.clientX - box.left : box.right - e.clientX)
 }
 function endResize() {
   if (!dragging) return
@@ -493,7 +495,7 @@ function endResize() {
 
 
     <div
-      class="sb__resize"
+      class="sb__resize" :class="{ reversed: ws.placement.sidebar === 'right' }"
       role="separator"
       aria-orientation="vertical"
       :aria-label="t('shell.sidebar.resize')"
@@ -702,6 +704,7 @@ function endResize() {
   cursor: col-resize;
   z-index: 5;
 }
+.sb__resize.reversed { right: auto; left: calc(var(--island-gap) / -2 - 3px); }
 .sb__resize::after {
   content: '';
   position: absolute;

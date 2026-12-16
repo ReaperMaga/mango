@@ -38,7 +38,8 @@ function startResize(e: PointerEvent) {
 }
 function onResize(e: PointerEvent) {
   if (!dragging || !root.value) return
-  ws.setToolWidth(root.value.getBoundingClientRect().right - e.clientX)
+  const box = root.value.getBoundingClientRect()
+  ws.setToolWidth(ws.placement.tools === 'right' ? box.right - e.clientX : e.clientX - box.left)
 }
 function endResize() {
   if (!dragging) return
@@ -59,7 +60,7 @@ function endResize() {
       <GitPanel v-else />
     </Transition>
     <div
-      class="tp__resize"
+      class="tp__resize" :class="{ reversed: ws.placement.tools === 'left' }"
       role="separator"
       aria-orientation="vertical"
       :aria-label="t('shell.tools.resize')"
@@ -95,6 +96,7 @@ function endResize() {
   cursor: col-resize;
   z-index: 5;
 }
+.tp__resize.reversed { left: auto; right: calc(-3px - var(--island-gap) / 2); }
 .tp__resize::after {
   content: '';
   position: absolute;

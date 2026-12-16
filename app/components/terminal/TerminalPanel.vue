@@ -109,7 +109,7 @@ function onHandleDown(e: PointerEvent) {
 
 function onHandleMove(e: PointerEvent) {
   if (!dragging.value || !containerHeight.value) return
-  ws.setTerminalHeight(dragStartFrac + (dragStartY - e.clientY) / containerHeight.value)
+  ws.setTerminalHeight(dragStartFrac + (ws.placement.dock === 'top' ? e.clientY - dragStartY : dragStartY - e.clientY) / containerHeight.value)
 }
 
 function endDrag(e: PointerEvent) {
@@ -360,7 +360,7 @@ const profileItems = computed<MenuItem[]>(() => {
     @transitionend="onPanelTransitionEnd"
   >
     <div
-      class="terminal-panel__handle"
+      class="terminal-panel__handle" :class="{ reversed: ws.placement.dock === 'top' }"
       role="separator"
       aria-orientation="horizontal"
       :aria-label="t('terminal.resize')"
@@ -568,6 +568,7 @@ const profileItems = computed<MenuItem[]>(() => {
   cursor: row-resize;
   touch-action: none;
 }
+.terminal-panel__handle.reversed { top: auto; bottom: calc(-3px - var(--island-gap) / 2); }
 .terminal-panel__handle::after {
   content: '';
   position: absolute;

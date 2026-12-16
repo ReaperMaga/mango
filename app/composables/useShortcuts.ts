@@ -138,7 +138,7 @@ export function useShortcuts() {
   const scopeOf = new Map(SHORTCUTS.map(s => [s.id, s.scope]))
 
   function handler(e: KeyboardEvent) {
-    if (!isMod(e) || ws.recordingShortcut) return
+    if (ws.layoutDraft || !isMod(e) || ws.recordingShortcut) return
     const combo = eventCombo(e)
     if (!combo) return
     if (ownsKey(keyClaims(e.target), combo)) return

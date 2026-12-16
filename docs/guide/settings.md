@@ -16,6 +16,10 @@ Every page looks the same: a title and one sentence, then groups of settings, ea
 
 ## Appearance
 
+With a project open, choose **Settings > Appearance > Layout > Edit layout**. Settings closes and the layout builder previews changes in the current window. Drag a panel to an edge or use the controls above the preview. Place the sidebar, tool window and tool strip independently on either side. Move the terminal panel above or below the main area. Closed panels appear as placeholders. **Reset layout** previews the original positions. **Save** keeps the arrangement for this window. **Cancel** or **Esc** discards the preview.
+
+In **Status bar**, add widgets in the order you want them shown, then choose **Top** or **Bottom**. Click a selected widget again to remove it. Removing the last one hides the bar. **Usage** shows the active agent’s most-used limit or balance and opens usage details. **Context** shows how full the current chat is. **Changes** counts changed files in the current working copy and opens the Changes view. **Terminals** counts running terminals in this window. **Clock** shows local time.
+
 - **Theme**: Dark, Light or System (follows your computer's light or dark setting), each a small picture of the window. The sun / moon button in the titlebar switches theme too.
 - **Color scheme**: Mango, the gradient schemes Dusk, Fjord, Midnight, Iris, Ember, Fern, Ripen, Blush and Grove, then Blue, Teal, Green, Purple, Pink, Red, Slate, Uchiha (near-black with a crimson accent), Graphite, Ink, Cocoa, Neon or Solar, plus the ones plugins add; hover a swatch for its name. A scheme tints the background and sets the accent color; the gradient schemes paint the window, the islands and the accent fills with gradients; status colors stay the same.
 - **Layout**: Islands (each part of the window floats as a rounded island on a darker ground, set apart by space) or Classic (the parts sit edge to edge, divided by thin lines).

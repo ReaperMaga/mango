@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { workbenchOf } from '~/utils/workbench'
 import { useWorkspace, type ColorScheme, type SchemeId, type Corners, type IslandGap, type Layout, type MonoFont, type Motion, type TextSize, type Theme, type UiFont } from '~/stores/workspace'
 import SettingsSection from './SettingsSection.vue'
 import SettingsGroup from './SettingsGroup.vue'
@@ -119,6 +120,11 @@ const motions = computed<Array<{ value: Motion; label: string }>>(() => [
 
     <SettingsGroup :title="t('appearance.layout.heading')">
       <SettingsLayoutPicker :model-value="ws.layout" :options="layouts" :label="t('appearance.layout.heading')" @update:model-value="ws.setLayout" />
+      <SettingsRow :label="t('appearance.builder.title')" :hint="t(ws.hasProject ? 'appearance.builder.hint' : 'appearance.builder.project')">
+        <UiButton :disabled="!ws.hasProject" @click="ws.layoutDraft = workbenchOf(ws.workbench); ws.settings = null">
+          {{ t('appearance.builder.start') }}
+        </UiButton>
+      </SettingsRow>
       <SettingsRow v-if="islands" :label="t('appearance.islandGap.label')">
         <template #default="{ labelId }">
           <SettingsSegmented :model-value="ws.islandGap" :options="islandGaps" :labelledby="labelId" @update:model-value="ws.setIslandGap" />

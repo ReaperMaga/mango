@@ -84,11 +84,15 @@ onBeforeUnmount(() => unlistenJoin?.())
 
 <template>
   <div class="app" :class="{ 'is-ready': ready }">
-    <AppTitlebar />
+    <AppTitlebar :inert="!!ws.layoutDraft" />
     <main class="app__body">
       <template v-if="ready">
         <WelcomeHub v-if="!ws.hasProject" />
-        <AppWorkspace v-else />
+        <template v-else>
+          <AppLayoutBuilder v-if="ws.layoutDraft" />
+          <AppWorkspace />
+          <AppStatusBar v-if="ws.placement.widgets.length" :inert="!!ws.layoutDraft" />
+        </template>
       </template>
     </main>
     <ProjectNewProjectDialog />
@@ -115,6 +119,7 @@ onBeforeUnmount(() => unlistenJoin?.())
   background: var(--paint-ground);
 }
 .app__body {
+  flex-direction: column;
   min-height: 0;
   min-width: 0;
   display: flex;

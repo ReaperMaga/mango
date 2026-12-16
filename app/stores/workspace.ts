@@ -1,3 +1,4 @@
+import { workbenchOf, type Workbench } from '~/utils/workbench'
 import { t } from '~/i18n'
 import { localePrefOf, type LocalePref } from '~/i18n/locales'
 import { defineStore } from 'pinia'
@@ -318,7 +319,7 @@ let tabSeq = 0
  * storage; another window (`stores/windows.ts`) keeps its own in memory and leaves the stored ones
  * alone. Every other pref is shared: a change in one window reaches the others (`syncShared`).
  */
-const WINDOW_KEYS = ['openProjects', 'activeProjectPath', 'sidebarOpen', 'sidebarWidth', 'terminalOpen', 'terminalHeight', 'panelPluginTab', 'panelOrder', 'panelTabPlaces', 'toolPanel', 'toolWidth', 'lastToolPanel', 'lastForgeTool', 'focusMode'] as const
+const WINDOW_KEYS = ['workbench', 'openProjects', 'activeProjectPath', 'sidebarOpen', 'sidebarWidth', 'terminalOpen', 'terminalHeight', 'panelPluginTab', 'panelOrder', 'panelTabPlaces', 'toolPanel', 'toolWidth', 'lastToolPanel', 'lastForgeTool', 'focusMode'] as const
 const SHARED_KEYS = ['locale', 'theme', 'scheme', 'textSize', 'corners', 'motion', 'layout', 'islandGap', 'fontUi', 'fontMono', 'diffView', 'filesView', 'terminalProfileId', 'terminalFontSize', 'terminalCursorStyle',
   'terminalCursorBlink', 'defaultMode', 'envEditMode', 'envExtraFiles', 'projectPrefs', 'envPrefs', 'sendKey', 'followUp', 'toolCalls', 'idleCompaction', 'idleTokens', 'confirmArchive', 'confirmDelete', 'setupSeen', 'where',
   'openProjectIn', 'gitLogWidth', 'editorAutoSave', 'editorSmoothCaret', 'editorLanguageServers', 'editorMinimap', 'editorPreviewTabs'] as const
@@ -361,6 +362,8 @@ const initialState = () => {
       islandGap: (ISLAND_GAPS.includes(prefs.islandGap) ? prefs.islandGap : 'regular') as IslandGap,
       /** Focus: the chat alone, with a rail of the chats' ripeness dots; sidebar, tool window and panel put away. */
       focusMode: prefs.focusMode === true,
+      workbench: workbenchOf(prefs.workbench),
+      layoutDraft: null as Workbench | null,
       sidebarOpen: prefs.sidebarOpen ?? true,
       sidebarWidth: (prefs.sidebarWidth ?? 264) as number,
 
@@ -494,6 +497,7 @@ export const useWorkspace = defineStore('workspace', {
     idleTokensFor: s => (projectPath: string): number => thresholdOf(s.projectPrefs[projectPath]?.idleTokens) ?? s.idleTokens,
     listedRecent: s => s.recent.filter(p => !s.projectPrefs[p.path]?.archived),
     activeProject: s => s.openProjects.find(p => p.path === s.activeProjectPath) ?? null,
+    placement: s => s.layoutDraft ?? s.workbench,
     hasProject: s => s.openProjects.length > 0,
     /** Every action's key in force. */
     bindings: s => resolveBindings(s.shortcuts, pluginShortcutDefs()),
@@ -549,6 +553,7 @@ export const useWorkspace = defineStore('workspace', {
           focusMode: this.focusMode,
           fontUi: this.fontUi,
           fontMono: this.fontMono,
+          workbench: this.workbench,
           sidebarOpen: this.sidebarOpen,
           sidebarWidth: this.sidebarWidth,
           terminalOpen: this.terminalOpen,
