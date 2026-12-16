@@ -849,7 +849,7 @@ onBeforeUnmount(unpaint)
 }
 .pane__opt[aria-checked='true'] { color: var(--fg); box-shadow: inset 0 0 0 1px var(--accent-line); }
 .pane__opt[aria-checked='true'] svg { color: var(--accent-ink); }
-.pane__opt[aria-checked='true'] .pane__switch { background: var(--accent); }
+.pane__opt[aria-checked='true'] .pane__switch { background: var(--paint-accent); }
 .pane__opt[aria-checked='true'] .pane__switch::after { transform: translateX(10px); background: var(--accent-fg); }
 
 .pane__note { padding: 0 2px; color: var(--fg-subtle); font-size: var(--text-sm); line-height: var(--leading-normal); }

@@ -197,7 +197,7 @@ onBeforeUnmount(() => {
 .model__fill {
   position: absolute;
   inset: 0;
-  background: var(--accent);
+  background: var(--paint-accent);
   transform-origin: left center;
   transition: transform var(--dur-med) var(--ease-out);
 }

@@ -241,7 +241,7 @@ const shown = (qi: number) => {
 .qa__mark.is-dot { border-radius: var(--radius-pill); }
 .qa__mark.is-box { border-radius: var(--radius-xs); }
 .qa__mark svg { width: 10px; height: 10px; stroke-width: 3; opacity: 0; }
-.qa__opt.is-on .qa__mark { border-color: var(--accent); background: var(--accent); }
+.qa__opt.is-on .qa__mark { border-color: var(--accent); background: var(--paint-accent); }
 .qa__opt.is-on .qa__mark.is-dot { box-shadow: inset 0 0 0 3px var(--bg-island); }
 .qa__opt.is-on .qa__mark svg { opacity: 1; }
 .qa__copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; }

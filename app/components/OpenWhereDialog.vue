@@ -97,7 +97,7 @@ function onEnter(e: KeyboardEvent) {
   rotate: -45deg;
   opacity: 0;
 }
-.ow__check:checked { background: var(--accent); border-color: var(--accent); }
+.ow__check:checked { background: var(--paint-accent); border-color: var(--accent); }
 .ow__check:checked::after { opacity: 1; }
 .ow__check:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .ow__hint {

@@ -673,7 +673,7 @@ watch(error, async (e) => {
   inset: 0 auto 0 0;
   width: 0;
   border-radius: inherit;
-  background: var(--accent);
+  background: var(--paint-accent);
   transition: width var(--dur-med) var(--ease-out);
 }
 .cl__bar.is-indeterminate .cl__bar-fill {

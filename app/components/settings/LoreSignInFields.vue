@@ -209,7 +209,7 @@ onBeforeUnmount(() => clearTimeout(timer))
   rotate: -45deg;
   opacity: 0;
 }
-.lsf__check:checked { background: var(--accent); border-color: var(--accent); }
+.lsf__check:checked { background: var(--paint-accent); border-color: var(--accent); }
 .lsf__check:checked::after { opacity: 1; }
 .lsf__check:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 

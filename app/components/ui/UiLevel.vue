@@ -30,7 +30,7 @@ withDefaults(defineProps<{ value: number; max: number; size?: 'sm' | 'md' }>(), 
 .lvl--sm .lvl__seg:nth-child(4) { height: 10px; }
 .lvl--sm .lvl__seg:nth-child(5) { height: 12px; }
 .lvl--sm .lvl__seg:nth-child(n + 6) { height: 12px; }
-.lvl__seg.is-on { background: var(--accent); }
+.lvl__seg.is-on { background: var(--paint-accent); }
 
 @media (prefers-reduced-motion: reduce) {
   .lvl__seg { transition: none; }

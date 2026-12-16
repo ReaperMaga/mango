@@ -283,7 +283,7 @@ function onClick(e: MouseEvent) {
   margin-left: 2px;
   vertical-align: -0.15em;
   border-radius: 1px;
-  background: var(--accent);
+  background: var(--paint-accent);
   animation: caret 1s steps(2) infinite;
 }
 @keyframes caret { 50% { opacity: 0; } }

@@ -303,7 +303,7 @@ const commands = [
 }
 .un__radio::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--accent-fg); opacity: 0; }
 .un__check:checked,
-.un__radio:checked { background: var(--accent); border-color: var(--accent); }
+.un__radio:checked { background: var(--paint-accent); border-color: var(--accent); }
 .un__check:checked::after,
 .un__radio:checked::after { opacity: 1; }
 .un__check:focus-visible,

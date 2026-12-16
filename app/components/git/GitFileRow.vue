@@ -230,8 +230,8 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onOutsidePress, 
   transition: background var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 .gf__check:hover:not(:disabled) { box-shadow: inset 0 0 0 1.5px var(--fg-subtle); }
-.gf__check.is-on { background: var(--accent); box-shadow: none; }
-.gf__check.is-on:hover:not(:disabled) { background: var(--accent-strong); }
+.gf__check.is-on { background: var(--paint-accent); box-shadow: none; }
+.gf__check.is-on:hover:not(:disabled) { background: var(--paint-accent-hover); }
 .gf__check:disabled { opacity: 0.5; }
 .gf__check svg { width: 10px; height: 10px; stroke-width: 3; }
 

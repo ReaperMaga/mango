@@ -517,7 +517,7 @@ defineExpose({ scrollToLine })
   background: var(--bg-inset);
   opacity: 1;
 }
-.mdp__page :deep(input[type='checkbox']:checked) { border-color: var(--accent); background: var(--accent); }
+.mdp__page :deep(input[type='checkbox']:checked) { border-color: var(--accent); background: var(--paint-accent); }
 .mdp__page :deep(input[type='checkbox']:checked::after) {
   content: '';
   position: absolute;

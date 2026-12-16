@@ -59,7 +59,7 @@ const words = computed(() => ANSWERS[props.question.language])
 /* In daylight the raised ground is white on near-white: a hairline keeps the button's edge. */
 :root[data-theme='light'] .ask__btn:not(.ask__btn--yes) { box-shadow: inset 0 0 0 1px var(--line); }
 .ask__btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.ask__btn--yes { background: var(--accent); color: var(--accent-fg); }
-.ask__btn--yes:hover { background: var(--accent-strong); }
+.ask__btn--yes { background: var(--paint-accent); color: var(--accent-fg); }
+.ask__btn--yes:hover { background: var(--paint-accent-hover); }
 .ask__btn:active { transform: translateY(0.5px); }
 </style>

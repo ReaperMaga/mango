@@ -256,9 +256,11 @@ watch(() => [ws.toolPanel, tools.value.length], async () => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  width: 40px;
+  width: var(--tool-strip-w);
   background: var(--bg-ground);
 }
+/* Islands: the stripe sits straight on the window's ground, which .app paints. */
+:root:not([data-layout='classic']) .ts { background: transparent; }
 /* The panel tabs, the terminal and the environment sit apart at the foot of the stripe. */
 .ts__foot {
   flex: none;
@@ -310,7 +312,7 @@ watch(() => [ws.toolPanel, tools.value.length], async () => {
 /* The open tool sits on a chip of island, as if the window it opened reached out to its button. */
 .ts__btn.is-active { color: var(--fg); }
 /* The foot's buttons (terminal, environment) and the places have no glide: they keep their own chip. */
-.ts__btn--solo.is-active { background: var(--bg-island); box-shadow: var(--island-edge); }
+.ts__btn--solo.is-active { background: var(--paint-island); box-shadow: var(--island-edge); }
 .ts__glide {
   position: absolute;
   top: 0;
@@ -319,7 +321,7 @@ watch(() => [ws.toolPanel, tools.value.length], async () => {
   height: 30px;
   margin-left: -15px;
   border-radius: var(--radius-md);
-  background: var(--bg-island);
+  background: var(--paint-island);
   box-shadow: var(--island-edge);
   opacity: 0;
   pointer-events: none;
@@ -341,7 +343,7 @@ watch(() => [ws.toolPanel, tools.value.length], async () => {
   border-radius: var(--radius-pill);
   background: var(--bg-ground);
 }
-.ts__btn.is-active .ts__mark { background: var(--bg-island); }
+.ts__btn.is-active .ts__mark { background: var(--paint-island); }
 /* A count: small and quiet, the ground cut around it so it reads as a tag on the icon, not a light. */
 .ts__count {
   position: absolute;

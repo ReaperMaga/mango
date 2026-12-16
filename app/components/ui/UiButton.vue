@@ -53,8 +53,8 @@ const onFill = computed(() => props.variant === 'primary' || props.variant.start
 .btn--lg { height: 36px; padding: 0 var(--space-4); font-size: var(--text-md); }
 .btn--block { width: 100%; }
 
-.btn--primary { background: var(--accent); color: var(--accent-fg); }
-.btn--primary:hover:not(:disabled) { background: var(--accent-strong); }
+.btn--primary { background: var(--paint-accent); color: var(--accent-fg); }
+.btn--primary:hover:not(:disabled) { background: var(--paint-accent-hover); }
 .btn--secondary { background: var(--bg-panel); border-color: var(--line); color: var(--fg); }
 .btn--secondary:hover:not(:disabled) { background: var(--bg-raised); border-color: var(--line-strong); }
 .btn--ghost { color: var(--fg-muted); }

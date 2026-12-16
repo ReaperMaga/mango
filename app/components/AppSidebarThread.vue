@@ -310,7 +310,7 @@ function threadMenu(): MenuItem[] {
   right: 4px;
   height: 2px;
   border-radius: var(--radius-pill);
-  background: var(--accent);
+  background: var(--paint-accent);
   pointer-events: none;
 }
 .sb__thread.is-drop-before::before { top: -1.5px; }

@@ -23,7 +23,7 @@ html {
 }
 
 body {
-  background: var(--bg-app);
+  background: var(--paint-app);
   color: var(--fg);
   overflow: hidden;
   user-select: none;
@@ -195,7 +195,7 @@ body.is-reordering .sb__actions { opacity: 0 !important; }
   position: relative;
   min-width: 0;
   min-height: 0;
-  background: var(--bg-island);
+  background: var(--paint-island);
   border-radius: var(--island-radius);
   box-shadow: var(--island-edge);
   overflow: hidden;

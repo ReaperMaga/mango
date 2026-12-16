@@ -1714,8 +1714,8 @@ const initMenu = computed<MenuItem[]>(() => {
   transition: background var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 .gp__check:hover:not(:disabled) { box-shadow: inset 0 0 0 1.5px var(--fg-subtle); }
-.gp__check.is-on { background: var(--accent); box-shadow: none; }
-.gp__check.is-on:hover:not(:disabled) { background: var(--accent-strong); }
+.gp__check.is-on { background: var(--paint-accent); box-shadow: none; }
+.gp__check.is-on:hover:not(:disabled) { background: var(--paint-accent-hover); }
 .gp__check:disabled { opacity: 0.5; }
 .gp__check svg { width: 10px; height: 10px; stroke-width: 3; }
 /* The group's own actions: there when the head is pointed at or holds the keyboard. */

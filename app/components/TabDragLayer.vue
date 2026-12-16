@@ -107,7 +107,7 @@ const area = computed(() => {
 .tdl__line {
   position: fixed;
   border-radius: var(--radius-xs);
-  background: var(--accent);
+  background: var(--paint-accent);
 }
 /* The window's own outline: faint at the edge, firm once the chat is out. */
 .tdl__frame {

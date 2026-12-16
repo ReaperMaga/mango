@@ -554,7 +554,7 @@ const title = computed(() => {
   rotate: -45deg;
   opacity: 0;
 }
-.ec__check:checked { background: var(--accent); border-color: var(--accent); }
+.ec__check:checked { background: var(--paint-accent); border-color: var(--accent); }
 .ec__check:checked::after { opacity: 1; }
 .ec__check:disabled { opacity: 0.6; }
 .ec__check:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }

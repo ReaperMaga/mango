@@ -358,10 +358,10 @@ watch(() => [props.item.headSha, method.value], () => { if (!busy.value) asking.
 .lv__go:hover:not(:disabled), .lv__method:hover, .lv__method.is-open { background: var(--bg-hover); }
 .lv__go:disabled { color: var(--fg-faint); cursor: default; }
 .lv__go:focus-visible, .lv__method:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: 0; }
-.lv__split.is-ready { box-shadow: none; background: var(--accent); }
+.lv__split.is-ready { box-shadow: none; background: var(--paint-accent); }
 .lv__split.is-ready .lv__go, .lv__split.is-ready .lv__method { color: var(--accent-fg); }
 .lv__split.is-ready .lv__method { box-shadow: inset 1px 0 0 color-mix(in oklch, var(--accent-fg) 22%, transparent); }
-.lv__split.is-ready .lv__go:hover, .lv__split.is-ready .lv__method:hover, .lv__split.is-ready .lv__method.is-open { background: var(--accent-strong); }
+.lv__split.is-ready .lv__go:hover, .lv__split.is-ready .lv__method:hover, .lv__split.is-ready .lv__method.is-open { background: var(--paint-accent-hover); }
 
 .lv__ask { padding: 10px 14px 12px; border-top: 1px solid var(--lv-edge); }
 .lv__ask p { margin: 0; font-size: var(--text-xs); line-height: var(--leading-normal); color: var(--fg-muted); overflow-wrap: anywhere; }

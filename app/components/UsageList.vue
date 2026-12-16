@@ -191,7 +191,7 @@ function signIn() {
 .use__fill {
   position: absolute;
   inset: 0;
-  background: var(--accent);
+  background: var(--paint-accent);
   /* Revealed by clipping, not by width: no layout work while it moves. */
   clip-path: inset(0 var(--rest, 100%) 0 0 round var(--radius-pill));
   transition: clip-path var(--dur-med) var(--ease-out);

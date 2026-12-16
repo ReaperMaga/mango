@@ -62,10 +62,10 @@ const name = useId()
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: var(--bg-app);
+  background: var(--paint-app);
   box-shadow: inset 0 0 0 1px var(--line);
 }
-.swatch__accent { width: 12px; height: 12px; border-radius: 50%; background: var(--accent); }
+.swatch__accent { width: 12px; height: 12px; border-radius: 50%; background: var(--paint-accent); }
 
 /* The ring sits outside the swatch, in the page's colours (not the swatch's scheme). */
 .swatch::after {

@@ -204,7 +204,7 @@ const branchTitle = computed(() => {
 </script>
 
 <template>
-  <header class="tb" :class="{ 'tb--mac': mac }" data-tauri-drag-region @dblclick.self="appWindow.toggleMaximize()">
+  <header class="tb" :class="{ 'tb--mac': mac, 'tb--workspace': ws.hasProject }" data-tauri-drag-region @dblclick.self="appWindow.toggleMaximize()">
     <div class="tb__left" data-tauri-drag-region>
       <UiMangoMark :size="18" class="tb__mark" />
       <!-- The sidebar hides from its own top row; while it is away, it comes back from here. -->
@@ -322,8 +322,8 @@ const branchTitle = computed(() => {
       <!-- The project's run configurations, like an IDE's: picker, Run, Run proxied (remote), Stop. -->
       <RunWidget v-if="!chatWindow && ws.hasProject" class="tb__grp" />
       <PluginStatusItems location="titlebar" class="tb__grp" />
-      <div class="tb__grp"><UpdateIndicator /></div>
       <div class="tb__grp"><AppActivity /></div>
+      <div class="tb__grp"><UpdateIndicator /></div>
 
       <div v-if="native && !mac" class="tb__win">
         <button type="button" class="tb__win-btn" :aria-label="t('shell.titlebar.minimize')" @click="appWindow.minimize()"><Minus /></button>
@@ -341,11 +341,14 @@ const branchTitle = computed(() => {
   gap: var(--space-4);
   height: var(--titlebar-h);
   padding-left: var(--space-3);
-  background: var(--bg-ground);
+  /* The window's ground (and any gradient a scheme paints on it) shows through from .app. */
+  background: transparent;
   position: relative;
   z-index: 20;
 }
 .tb:not(:has(.tb__win)) { padding-right: var(--space-3); }
+.tb--workspace:not(:has(.tb__win)) { padding-right: calc(var(--tool-strip-w) + var(--island-gap)); }
+.tb__right > .tb__grp:empty { display: none; }
 /* Room for the native traffic lights (three 12px buttons from x 14). */
 .tb--mac { padding-left: 76px; }
 .tb__left, .tb__grp { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
@@ -439,7 +442,7 @@ const branchTitle = computed(() => {
   height: 28px;
   padding: 0 6px 0 10px;
   border-radius: var(--radius-md);
-  background: var(--bg-island);
+  background: var(--paint-island);
   box-shadow: var(--island-edge);
   color: var(--fg-faint);
   font-size: var(--text-sm);
