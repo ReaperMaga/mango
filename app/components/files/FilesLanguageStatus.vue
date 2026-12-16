@@ -373,7 +373,7 @@ function openSettings() {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--accent);
+  background: var(--paint-accent);
   /* Grows by scaling, not by width: no layout on each report. */
   transform-origin: left;
   transition: transform var(--dur-med) var(--ease-out);

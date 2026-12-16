@@ -67,6 +67,8 @@ const chatWindow = computed(() => win.spec.kind === 'chat')
   padding: 0 0 var(--island-pad) var(--island-pad);
   background: var(--island-seam);
 }
+/* Islands: the window's own ground (.app) shows between them, gradient included. */
+:root:not([data-layout='classic']) .workspace { background: transparent; }
 /* Bottom panel under the chat area and the tool window together. */
 .workspace__column {
   flex: 1;

@@ -676,7 +676,7 @@ defineExpose({ toggle, close })
 .rm__find svg { width: 14px; height: 14px; flex: none; color: var(--fg-subtle); }
 .rm__typed { min-width: 0; overflow: hidden; white-space: pre; text-overflow: ellipsis; }
 /* The caret after what was typed. */
-.rm__typed::after { content: ''; display: inline-block; width: 1px; height: 1.1em; margin-left: 1px; vertical-align: -0.2em; background: var(--accent); }
+.rm__typed::after { content: ''; display: inline-block; width: 1px; height: 1.1em; margin-left: 1px; vertical-align: -0.2em; background: var(--paint-accent); }
 
 .rm__item {
   flex: none;

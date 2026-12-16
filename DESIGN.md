@@ -3,7 +3,7 @@ name: Mango
 description: A desktop agent workbench where every thread visibly ripens, from queued to working to needs-you to done.
 colors:
   # Dark theme (default), Mango scheme (default). Source of truth: app/assets/css/tokens.css, same names with a leading "--".
-  # The other colour schemes (blue, purple, pink, graphite) are recorded in .impeccable/design.json under extensions.schemes.
+  # The other colour schemes (including the gradient schemes dusk, ripen, blush and grove) are recorded in .impeccable/design.json under extensions.schemes and painted in app/assets/css/tokens.css.
   # Islands layout (the default): bg-ground is bg-app mixed 80% toward black in oklab (resolved here); bg-island is bg-canvas.
   bg-ground: "oklch(0.132 0.008 160)"
   bg-island: "oklch(0.195 0.010 160)"
@@ -304,12 +304,12 @@ The density is that of a tool, not a page: a 13.5px base, 12.5px and 11.5px for 
 
 The light theme is the same orchard in daylight: pale leaf-tinted paper, white panels, the accent fill kept bright while accent text and status text are deepened to hold contrast. Dark is the default; the theme is switched by `data-theme` on the root, and every component reads tokens only, so no component has a theme branch.
 
-A colour scheme, chosen in Settings and set by `data-scheme` on the root, retints the grounds and swaps the accent family: Mango (the default, everything described here), Blue, Purple, Pink, Graphite (neutral grey grounds with the mango accent kept), and the two-tone Ink (monochrome), Cocoa (brown and oatmeal), Neon (indigo and magenta) and Solar (teal and gold). The ripening scale and the diff colours are the same in every scheme, so a thread's status reads the same whatever the room is painted.
+A colour scheme, chosen in Settings and set by `data-scheme` on the root, retints the grounds and swaps the accent family: Mango (the default, everything described here), the nine gradient schemes Dusk (cool teal shade and a mango-to-blush fill), Fjord (ocean blue and cyan), Midnight (navy and sapphire), Iris (violet and lilac), Ember (umber and coral), Fern (forest and mint), Ripen (unripe gold through mango to coral, like the fruit itself), Blush (a red-blushed mango on plum-warm grounds) and Grove (deep green with a gold light and a leaf-to-mango fill), then Blue, Purple, Pink, Graphite (neutral grey grounds with the mango accent kept), and the two-tone Ink (monochrome), Cocoa (brown and oatmeal), Neon (indigo and magenta) and Solar (teal and gold). The ripening scale and the diff colours are the same in every scheme, so a thread's status reads the same whatever the room is painted.
 
 **Key Characteristics:**
 - Islands on a ground: the window's parts float as 10px-cornered blocks on a darker ground, 6px apart and 6px from the window's edge; space, not lines, divides them.
 - Leaf-shade grounds (hue 160, chroma about 0.01, in the default Mango scheme) in four lightness steps above the window ground, plus an inset well.
-- One accent family per scheme (ripe mango by default), split by job: a fill with its own ink, and a separate ink for accent-coloured text and icons.
+- One accent family per scheme (ripe mango by default), split by job: a fill with its own ink, and a separate ink for accent-coloured text and icons. The gradient schemes paint the window ground, the islands and the accent fills while keeping the flat tokens for mixing and small marks.
 - Status as ripeness: colour plus fill level, in a fruit-shaped mark used in the sidebar, tabs, pane headers and the titlebar counter.
 - Inter Variable at tool density with fractional weights; JetBrains Mono only where the content is machine text.
 - Radius grows with the size of the surface: 4, 6, 8, 10 (islands), 12px.
@@ -318,7 +318,7 @@ A colour scheme, chosen in Settings and set by `data-scheme` on the root, retint
 
 ## Colors
 
-A near-neutral green-black ground, one warm accent family, and a ripening scale for status. All values are authored in OKLCH in `app/assets/css/tokens.css`; the frontmatter mirrors the default Mango scheme, with light-theme values under a `-light` suffix. The names below are Mango's; other schemes keep the roles and change the values.
+A near-neutral green-black ground, one warm accent family, and a ripening scale for status. All values are authored in OKLCH in `app/assets/css/tokens.css`; the frontmatter mirrors the default Mango scheme, with light-theme values under a `-light` suffix. The names below are Mango's; other schemes keep the roles and change the values. The nine gradient schemes also set the paint tokens (`--paint-app`, `--paint-ground`, `--paint-island`, `--paint-accent`, `--paint-accent-hover`) to one matte, close-toned two-colour OKLCH linear-gradient laid over the flat ground; those tokens stay as the flat colours in every other scheme.
 
 ### Primary
 - **Ripe Mango** (`accent`): the accent as a fill. The primary button, the composer's send button, the on-state of a switch, progress bar fill, the streaming caret, the app mark.
@@ -356,6 +356,7 @@ The ripening scale. Each status has a mark grade (the fruit, small dots, tinted 
 Three root variables drive every neutral: `--hue-ground` (grounds, lines, shadows, scrim, idle stem; 160 in Mango), `--hue-ink` (text; 150 in Mango) and `--ground-tint` (a chroma multiplier; 1 in Mango, 0 is pure grey). The light theme swaps the two hues between grounds and ink. A scheme sets those three and, unless it keeps the mango accent, its own accent family (`accent`, `accent-strong`, `accent-fg`, `accent-ink`, `accent-soft`, `accent-line`, `selection`, `focus-ring`) for each theme. The per-scheme values are in the sidecar under `extensions.schemes`.
 
 - **Mango** (default): ground hue 160, ink hue 150, tint 1; ripe-mango accent.
+- **Dusk, Fjord, Midnight, Iris, Ember, Fern, Ripen, Blush, Grove** (gradients): one soft two-colour OKLCH linear-gradient in each of `--paint-app`, `--paint-ground`, `--paint-island`, `--paint-accent` and `--paint-accent-hover`, with flat `--bg-*` and `--accent` values underneath for mixing and small marks. Dark Dusk fades from muted teal to charcoal across the panels and window frame; Ripen runs green leaf ground toward sunlit gold with a gold-to-mango fill; Blush turns the grounds plum-warm with a coral-to-mango fill; Grove uses deep green grounds and a leaf-to-mango fill. Islands layout lets the window's gradient ground show through behind the chrome; Classic keeps its hairline seams.
 - **Blue:** hue 255, tint 1.3; accent at hue 252 to 260.
 - **Purple:** hue 295, tint 1.3; accent at hue 295.
 - **Pink:** hue 350, tint 1.1; accent at hue 350 to 355.
@@ -370,7 +371,7 @@ Every scheme keeps `accent-fg` on `accent` at 4.5:1 or better and `accent-ink` a
 
 **The Ripeness Rule.** Status is never colour alone. It is colour plus fill level, in the ripeness dot, and wherever it matters it is also a word ("Working…", "Needs your approval", "Stopped with an error").
 
-**The Scheme Rule.** A scheme may change the grounds and the accent family, never the status (`ripe-*`) or diff colours. Components still read tokens only; no component knows which scheme is on.
+**The Scheme Rule.** A scheme may change the grounds and the accent family (including painting them with gradients through the `--paint-*` tokens), never the status (`ripe-*`) or diff colours. Components still read tokens only; no component knows which scheme is on.
 
 ## Typography
 
@@ -553,7 +554,7 @@ Colour changes over 220ms and the fill level over 420ms, so a status change is s
 ### Don't:
 - **Don't** set text in `accent` or fill with `accent-ink`.
 - **Don't** signal status with colour alone, and don't draw status as a plain round dot where the ripeness dot belongs.
-- **Don't** introduce a second accent hue within a scheme. Colour outside the scheme's accent family and the ripening scale is reserved for the terminal's ANSI palette, which the Actions job log and the editor's syntax and completion-kind icons also use.
+- **Don't** introduce a second accent hue within a scheme outside the hue range of its own accent gradient. Colour outside the scheme's accent family (including a gradient scheme's accent ramp) and the ripening scale is reserved for the terminal's ANSI palette, which the Actions job log and the editor's syntax and completion-kind icons also use.
 - **Don't** let a scheme touch `ripe-*` or `diff-*` (The Scheme Rule).
 - **Don't** put shadows on islands, the composer, rows, tabs, rails or cards in the flow; shadows are for menus, dialogs, the palette, the editor's floating widgets and the jump-to-latest pill.
 - **Don't** divide islands with a border or rule; the ground in the gap divides them (The Gap-Not-Line Rule).

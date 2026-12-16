@@ -17,7 +17,7 @@ Every page looks the same: a title and one sentence, then groups of settings, ea
 ## Appearance
 
 - **Theme**: Dark, Light or System (follows your computer's light or dark setting), each a small picture of the window. The sun / moon button in the titlebar switches theme too.
-- **Color scheme**: Mango, Blue, Teal, Green, Purple, Pink, Red, Slate, Uchiha (near-black with a crimson accent), Graphite, Ink, Cocoa, Neon or Solar, plus the ones plugins add; hover a swatch for its name. A scheme tints the background and sets the accent color; status colors stay the same.
+- **Color scheme**: Mango, the gradient schemes Dusk, Fjord, Midnight, Iris, Ember, Fern, Ripen, Blush and Grove, then Blue, Teal, Green, Purple, Pink, Red, Slate, Uchiha (near-black with a crimson accent), Graphite, Ink, Cocoa, Neon or Solar, plus the ones plugins add; hover a swatch for its name. A scheme tints the background and sets the accent color; the gradient schemes paint the window, the islands and the accent fills with gradients; status colors stay the same.
 - **Layout**: Islands (each part of the window floats as a rounded island on a darker ground, set apart by space) or Classic (the parts sit edge to edge, divided by thin lines).
 - **Space between islands**: Tight, Regular or Roomy. Islands only.
 - **Interface font**: Inter, Geist, DM Sans, Manrope or your system font.

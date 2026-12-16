@@ -259,7 +259,7 @@ async function logout() {
 <style scoped>
 /* Its own small island under the chats (the sidebar's second island). */
 .sf {
-  --sf-ground: var(--bg-island);
+  --sf-ground: var(--paint-island);
   flex: none;
   display: flex;
   align-items: center;
@@ -270,7 +270,7 @@ async function logout() {
   container: sidebar-foot / inline-size;
 }
 /* Classic: the old sidebar ground; the islands' 1px gap above is the hairline the footer had. */
-:root[data-layout='classic'] .sf { --sf-ground: var(--bg-app); }
+:root[data-layout='classic'] .sf { --sf-ground: var(--paint-app); }
 .sf__acct-menu { flex: 1 1 auto; min-width: 0; }
 
 .sf__acct {
@@ -324,7 +324,7 @@ async function logout() {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--paint-accent);
   box-shadow: 0 0 0 2px var(--sf-ground);
 }
 

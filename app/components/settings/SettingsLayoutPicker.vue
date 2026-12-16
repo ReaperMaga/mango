@@ -104,9 +104,9 @@ const layers = (theme: 'dark' | 'light' | 'system' | undefined) => (theme === 's
 /* ---- the drawings: sidebar, chat, tool window and the panel under them ---- */
 .mini {
   /* The current theme: its own tokens. */
-  --pv-app: var(--bg-app);
-  --pv-ground: var(--bg-ground);
-  --pv-island: var(--bg-island);
+  --pv-app: var(--paint-app);
+  --pv-ground: var(--paint-ground);
+  --pv-island: var(--paint-island);
   --pv-line: var(--line);
   --pv-edge: var(--island-edge);
   position: absolute;

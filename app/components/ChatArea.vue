@@ -694,7 +694,7 @@ function lookOf(tab: { id: string, kind: string, file: string }) {
   padding: 0 var(--space-1) 0 6px;
 }
 /* Classic: the strip sits on the app's ground above a hairline, edge to edge as before. */
-:root[data-layout='classic'] .ca__bar { background: var(--bg-app); box-shadow: inset 0 -1px 0 var(--line-soft); }
+:root[data-layout='classic'] .ca__bar { background: var(--paint-app); box-shadow: inset 0 -1px 0 var(--line-soft); }
 .ca__strip {
   flex: 1;
   min-width: 0;
@@ -793,7 +793,7 @@ function lookOf(tab: { id: string, kind: string, file: string }) {
 /* Unsaved edits: a dot in place of the close button, which comes back on hover. */
 .ca__tab-x.is-dirty svg, .ca__tab-x.is-dirty:hover .ca__tab-dot, .ca__tab-x.is-dirty:focus-visible .ca__tab-dot { display: none; }
 .ca__tab-x.is-dirty:hover svg, .ca__tab-x.is-dirty:focus-visible svg { display: block; }
-.ca__tab-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.ca__tab-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--paint-accent); }
 .ca__plus { align-self: center; margin-left: 2px; }
 /* Focus mode: the pane's name in place of its strip. */
 .ca__title { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); padding-left: var(--space-2); }

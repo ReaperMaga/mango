@@ -191,7 +191,7 @@ const versionLabel = (id: EnvComponentId) => versions.value[id] ?? envDefaultVer
   rotate: -45deg;
   opacity: 0;
 }
-.cp__check:checked { background: var(--accent); border-color: var(--accent); }
+.cp__check:checked { background: var(--paint-accent); border-color: var(--accent); }
 .cp__check:checked::after { opacity: 1; }
 .cp__check:disabled { opacity: 0.6; }
 .cp__check:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }

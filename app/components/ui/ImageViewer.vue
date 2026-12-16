@@ -102,7 +102,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
   display: grid;
   place-items: center;
   padding: var(--space-10) var(--space-12);
-  background: var(--scrim);
+  background: var(--bg-island);
 }
 .iv__fig {
   display: flex;
@@ -121,7 +121,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
   max-width: 100%;
   max-height: calc(100vh - var(--space-10) * 2 - 40px);
   object-fit: contain;
-  border-radius: var(--radius-md);
   background: var(--bg-inset);
   box-shadow: var(--shadow-pop);
 }

@@ -102,7 +102,7 @@ const detail = computed(() => {
 .fill {
   position: absolute;
   inset: 0;
-  background: var(--accent);
+  background: var(--paint-accent);
   border-radius: inherit;
   transform-origin: left;
   transition: transform var(--dur-med) var(--ease-out);

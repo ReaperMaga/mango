@@ -501,7 +501,7 @@ async function submit() {
   rotate: -45deg;
   opacity: 0;
 }
-.li__check:checked { background: var(--accent); border-color: var(--accent); }
+.li__check:checked { background: var(--paint-accent); border-color: var(--accent); }
 .li__check:checked::after { opacity: 1; }
 .li__check:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .li__check:disabled { opacity: 0.55; cursor: default; }

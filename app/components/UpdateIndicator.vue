@@ -66,7 +66,7 @@ const title = computed(() => up.installFailed ? up.error ?? undefined : up.updat
 </template>
 
 <style scoped>
-.upd { display: flex; margin-right: var(--space-1); }
+.upd { display: flex; }
 .upd__btn {
   position: relative;
   display: inline-flex;
@@ -97,7 +97,7 @@ button.upd__btn:focus-visible { outline: 2px solid var(--focus-ring); outline-of
   right: 0;
   bottom: 0;
   height: 2px;
-  background: var(--accent);
+  background: var(--paint-accent);
   transform-origin: left;
   transition: transform var(--dur-med) var(--ease-out);
 }

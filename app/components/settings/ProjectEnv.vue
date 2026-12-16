@@ -547,7 +547,7 @@ const tabId = (name: string) => `${panelId}-tab-${encodeURIComponent(name)}`
 .pe__tab:hover { color: var(--fg); }
 .pe__tab.is-current { color: var(--fg); background: var(--bg-raised); border-color: var(--line); }
 .pe__tab-name { overflow-wrap: anywhere; }
-.pe__dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.pe__dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--paint-accent); }
 .pe__tools { display: flex; align-items: center; gap: 2px; margin-left: auto; }
 .pe__tools :deep(.btn[aria-pressed='true']) { color: var(--fg); background: var(--bg-hover); }
 

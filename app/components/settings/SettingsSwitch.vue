@@ -39,6 +39,6 @@ const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
   background: var(--fg-muted);
   transition: transform var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
 }
-.switch[aria-checked='true'] { background: var(--accent); box-shadow: none; }
+.switch[aria-checked='true'] { background: var(--paint-accent); box-shadow: none; }
 .switch[aria-checked='true'] .switch__knob { transform: translateX(14px); background: var(--accent-fg); }
 </style>

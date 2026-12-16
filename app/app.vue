@@ -112,7 +112,7 @@ onBeforeUnmount(() => unlistenJoin?.())
   display: grid;
   grid-template-rows: var(--titlebar-h) 1fr;
   height: 100vh;
-  background: var(--bg-ground);
+  background: var(--paint-ground);
 }
 .app__body {
   min-height: 0;

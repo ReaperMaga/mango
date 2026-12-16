@@ -382,9 +382,11 @@ onBeforeUnmount(() => {
   min-width: 0;
   /* Two islands on the window's ground, framed like the workspace (a hairline between them in the classic layout).
      The tool stripe's width stays ground on the right, so the content island ends where the workspace's do. */
-  padding: 0 calc(40px + var(--island-gap)) var(--island-pad) var(--island-pad);
-  background: linear-gradient(to left, var(--bg-ground) 40px, var(--island-seam) 40px);
+  padding: 0 calc(var(--tool-strip-w) + var(--island-gap)) var(--island-pad) var(--island-pad);
+  background: var(--paint-ground);
 }
+/* Classic keeps its hairline seam. */
+:root[data-layout='classic'] .settings { background: linear-gradient(to left, var(--bg-ground) var(--tool-strip-w), var(--island-seam) var(--tool-strip-w)); }
 
 /* ---- section rail: an island where the sidebar is, same rhythm ---- */
 .settings__railbox {

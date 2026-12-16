@@ -82,6 +82,7 @@ function newChat() {
   padding: var(--space-1) 0 var(--space-2);
   background: var(--bg-ground);
 }
+:root:not([data-layout='classic']) .focus-rail { background: transparent; }
 .focus-rail__chats {
   display: flex;
   flex-direction: column;
@@ -104,7 +105,7 @@ function newChat() {
 .focus-rail__btn svg { width: 16px; height: 16px; stroke-width: 1.75; }
 .focus-rail__btn:hover { background: var(--bg-hover); color: var(--fg); }
 .focus-rail__btn:active { background: var(--bg-active); }
-.focus-rail__chat.is-current { background: var(--bg-island); box-shadow: var(--island-edge); }
+.focus-rail__chat.is-current { background: var(--paint-island); box-shadow: var(--island-edge); }
 /* The button carries the title and the name: the dot's own tooltip (its status alone) stays out of the way. */
 .focus-rail__chat :deep(.ripe) { pointer-events: none; }
 .focus-rail__sep {

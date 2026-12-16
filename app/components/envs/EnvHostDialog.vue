@@ -568,7 +568,7 @@ function close() {
   background: var(--fg-muted);
   transition: translate var(--dur-med) var(--ease-out), background var(--dur-fast) var(--ease-out);
 }
-.switch[aria-checked='true'] { background: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.switch[aria-checked='true'] { background: var(--paint-accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .switch[aria-checked='true'] .switch__thumb { translate: 12px 0; background: var(--accent-fg); }
 .switch:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-pill); }
 

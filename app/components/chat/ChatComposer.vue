@@ -983,13 +983,13 @@ const sendTitle = computed(() => (props.busy
   height: 28px;
   margin-left: var(--space-1);
   border-radius: var(--radius-md);
-  background: var(--accent);
+  background: var(--paint-accent);
   color: var(--accent-fg);
   transition: background var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
 }
 .cp__send svg { width: 15px; height: 15px; stroke-width: 2.25; }
 .cp__send:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.cp__send:hover:not(:disabled) { background: var(--accent-strong); }
+.cp__send:hover:not(:disabled) { background: var(--paint-accent-hover); }
 .cp__send:active:not(:disabled) { transform: scale(0.94); }
 .cp__send:disabled { background: var(--bg-hover); color: var(--fg-faint); }
 </style>

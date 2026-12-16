@@ -276,7 +276,7 @@ function onBodyClick(e: MouseEvent) {
   background: var(--bg-inset);
   opacity: 1;
 }
-.li__body :deep(input[type='checkbox']:checked) { border-color: var(--accent); background: var(--accent); }
+.li__body :deep(input[type='checkbox']:checked) { border-color: var(--accent); background: var(--paint-accent); }
 /* The tick: two borders of a small box, turned. */
 .li__body :deep(input[type='checkbox']:checked::after) {
   content: '';

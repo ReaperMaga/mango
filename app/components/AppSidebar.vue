@@ -518,7 +518,7 @@ function endResize() {
 }
 .sb__island { flex: 1; display: flex; flex-direction: column; }
 /* Classic: the old sidebar ground, edge to edge (the islands' gap becomes the hairline over the account). */
-:root[data-layout='classic'] .sb__island { background: var(--bg-app); }
+:root[data-layout='classic'] .sb__island { background: var(--paint-app); }
 
 .sb__top { flex: none; display: flex; align-items: center; gap: var(--space-1); padding: var(--space-2) var(--space-2) var(--space-1); }
 .sb__hide { width: 32px; height: 32px; }

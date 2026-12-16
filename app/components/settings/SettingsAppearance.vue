@@ -29,6 +29,15 @@ const layouts = computed(() => (['islands', 'classic'] as const)
 
 const builtinSchemes = computed<Array<{ value: ColorScheme; label: string }>>(() => [
   { value: 'mango', label: t('appearance.scheme.names.mango') },
+  { value: 'dusk', label: t('appearance.scheme.names.dusk') },
+  { value: 'fjord', label: t('appearance.scheme.names.fjord') },
+  { value: 'midnight', label: t('appearance.scheme.names.midnight') },
+  { value: 'iris', label: t('appearance.scheme.names.iris') },
+  { value: 'ember', label: t('appearance.scheme.names.ember') },
+  { value: 'fern', label: t('appearance.scheme.names.fern') },
+  { value: 'ripen', label: t('appearance.scheme.names.ripen') },
+  { value: 'blush', label: t('appearance.scheme.names.blush') },
+  { value: 'grove', label: t('appearance.scheme.names.grove') },
   { value: 'blue', label: t('appearance.scheme.names.blue') },
   { value: 'teal', label: t('appearance.scheme.names.teal') },
   { value: 'green', label: t('appearance.scheme.names.green') },

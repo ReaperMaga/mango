@@ -1341,7 +1341,7 @@
       }
     ],
     "schemes": {
-      "description": "Colour schemes, set by data-scheme on the root (Mango when absent). A scheme sets --hue-ground (grounds, lines, shadows, scrim, ripe-idle, term-bg), --hue-ink (text, term-fg) and --ground-tint (chroma multiplier for grounds and text; 0 is neutral grey); the light theme swaps the two hues between grounds and ink. Schemes with an accent override the accent family per theme. ripe-* and diff-* never change. Any element with data-scheme re-derives the theme tokens, which is how previews render a non-current scheme.",
+      "description": "Colour schemes, set by data-scheme on the root (Mango when absent). A scheme sets --hue-ground (grounds, lines, shadows, scrim, ripe-idle, term-bg), --hue-ink (text, term-fg) and --ground-tint (chroma multiplier for grounds and text; 0 is neutral grey); the light theme swaps the two hues between grounds and ink. Schemes with an accent override the accent family per theme. ripe-* and diff-* never change. Any element with data-scheme re-derives the theme tokens, which is how previews render a non-current scheme. The gradient schemes (dusk, fjord, midnight, iris, ember, fern, ripen, blush, grove) also override --paint-app, --paint-ground, --paint-island, --paint-accent and --paint-accent-hover with a single matte, low-chroma two-colour OKLCH linear-gradient in each theme; the flat --bg-* and --accent values stay as colours for mixing and small marks.",
       "default": "mango",
       "items": [
         {
@@ -1351,6 +1351,357 @@
           "hueInk": 150,
           "groundTint": 1,
           "accent": "frontmatter (accent family as recorded in colors)"
+        },
+        {
+          "id": "dusk",
+          "label": "Dusk",
+          "hueGround": 160,
+          "hueInk": 150,
+          "groundTint": 1,
+          "paint": {
+            "dark": {
+              "--paint-app": "linear-gradient(160deg in oklab, oklch(0.196 0.016 184) 0%, oklch(0.172 0.008 205) 100%)",
+              "--paint-ground": "linear-gradient(160deg in oklab, oklch(0.166 0.014 184) 0%, oklch(0.145 0.007 205) 100%)",
+              "--paint-island": "linear-gradient(160deg in oklab, oklch(0.246 0.019 184) 0%, oklch(0.198 0.007 205) 100%)",
+              "--accent": "oklch(0.8 0.15 58)",
+              "--accent-strong": "oklch(0.84 0.145 62)",
+              "--paint-accent": "linear-gradient(135deg in oklab, oklch(0.82 0.14 64) 0%, oklch(0.79 0.145 54) 100%)",
+              "--paint-accent-hover": "linear-gradient(135deg in oklab, oklch(0.85 0.135 66) 0%, oklch(0.82 0.14 56) 100%)",
+              "--accent-fg": "oklch(0.22 0.03 55)",
+              "--accent-soft": "oklch(0.82 0.14 62 / 0.16)",
+              "--accent-ink": "oklch(0.84 0.13 65)",
+              "--accent-line": "oklch(0.82 0.14 62 / 0.48)",
+              "--selection": "oklch(0.82 0.145 58 / 0.3)",
+              "--focus-ring": "oklch(0.82 0.145 58 / 0.75)"
+            },
+            "light": {
+              "--paint-app": "linear-gradient(160deg in oklab, oklch(0.958 0.007 150) 0%, oklch(0.956 0.008 130) 100%)",
+              "--paint-ground": "linear-gradient(160deg in oklab, oklch(0.942 0.007 150) 0%, oklch(0.95 0.009 130) 100%)",
+              "--paint-island": "linear-gradient(160deg in oklab, oklch(0.992 0.004 150) 0%, oklch(0.985 0.005 130) 100%)",
+              "--accent": "oklch(0.75 0.15 60)",
+              "--accent-strong": "oklch(0.71 0.155 55)",
+              "--paint-accent": "linear-gradient(135deg in oklab, oklch(0.78 0.14 66) 0%, oklch(0.74 0.15 56) 100%)",
+              "--paint-accent-hover": "linear-gradient(135deg in oklab, oklch(0.81 0.135 68) 0%, oklch(0.77 0.145 58) 100%)",
+              "--accent-fg": "oklch(0.22 0.03 55)",
+              "--accent-soft": "oklch(0.72 0.15 55 / 0.16)",
+              "--accent-ink": "oklch(0.5 0.14 42)",
+              "--accent-line": "oklch(0.64 0.15 48 / 0.45)",
+              "--selection": "oklch(0.72 0.15 55 / 0.25)",
+              "--focus-ring": "oklch(0.55 0.14 48 / 0.7)"
+            }
+          }
+        },
+        {
+          "id": "fjord",
+          "label": "Fjord",
+          "hueGround": 240,
+          "hueInk": 215,
+          "groundTint": 1,
+          "paint": {
+            "dark": {
+              "--paint-app": "linear-gradient(160deg in oklab, oklch(0.196 0.016 240) 0%, oklch(0.172 0.008 215) 100%)",
+              "--paint-ground": "linear-gradient(160deg in oklab, oklch(0.166 0.014 240) 0%, oklch(0.145 0.007 215) 100%)",
+              "--paint-island": "linear-gradient(160deg in oklab, oklch(0.246 0.019 240) 0%, oklch(0.198 0.007 215) 100%)",
+              "--accent": "oklch(0.8 0.11 205)",
+              "--accent-strong": "oklch(0.84 0.11 209)",
+              "--paint-accent": "linear-gradient(135deg in oklab, oklch(0.82 0.11 211) 0%, oklch(0.79 0.11 201) 100%)",
+              "--paint-accent-hover": "linear-gradient(135deg in oklab, oklch(0.85 0.11 213) 0%, oklch(0.82 0.11 203) 100%)",
+              "--accent-fg": "oklch(0.22 0.03 202)",
+              "--accent-soft": "oklch(0.82 0.11 209 / 0.16)",
+              "--accent-ink": "oklch(0.84 0.11 212)",
+              "--accent-line": "oklch(0.82 0.11 209 / 0.48)",
+              "--selection": "oklch(0.82 0.11 205 / 0.3)",
+              "--focus-ring": "oklch(0.82 0.11 205 / 0.75)"
+            },
+            "light": {
+              "--paint-app": "linear-gradient(160deg in oklab, oklch(0.958 0.007 240) 0%, oklch(0.956 0.008 215) 100%)",
+              "--paint-ground": "linear-gradient(160deg in oklab, oklch(0.942 0.007 240) 0%, oklch(0.95 0.009 215) 100%)",
+              "--paint-island": "linear-gradient(160deg in oklab, oklch(0.992 0.004 240) 0%, oklch(0.985 0.005 215) 100%)",
+              "--accent": "oklch(0.75 0.11 207)",
+              "--accent-strong": "oklch(0.71 0.11 202)",
+              "--paint-accent": "linear-gradient(135deg in oklab, oklch(0.78 0.11 213) 0%, oklch(0.74 0.11 203) 100%)",
+              "--paint-accent-hover": "linear-gradient(135deg in oklab, oklch(0.81 0.11 215) 0%, oklch(0.77 0.11 205) 100%)",
+              "--accent-fg": "oklch(0.22 0.03 202)",
+              "--accent-soft": "oklch(0.72 0.11 202 / 0.16)",
+              "--accent-ink": "oklch(0.5 0.11 189)",
+              "--accent-line": "oklch(0.64 0.11 195 / 0.45)",
+              "--selection": "oklch(0.72 0.11 202 / 0.25)",
+              "--focus-ring": "oklch(0.55 0.11 195 / 0.7)"
+            }
+          }
+        },
+        {
+          "id": "midnight",
+          "label": "Midnight",
+          "hueGround": 268,
+          "hueInk": 250,
+          "groundTint": 1,
+          "paint": {
+            "dark": {
+              "--paint-app": "linear-gradient(160deg in oklab, oklch(0.196 0.024 268) 0%, oklch(0.172 0.013 250) 100%)",
+              "--paint-ground": "linear-gradient(160deg in oklab, oklch(0.166 0.021 268) 0%, oklch(0.145 0.014 250) 100%)",
+              "--paint-island": "linear-gradient(160deg in oklab, oklch(0.246 0.030 268) 0%, oklch(0.198 0.014 250) 100%)",
+              "--accent": "oklch(0.8 0.11 258)",
+              "--accent-strong": "oklch(0.84 0.11 262)",
+              "--paint-accent": "linear-gradient(135deg in oklab, oklch(0.82 0.11 264) 0%, oklch(0.79 0.11 254) 100%)",
+              "--paint-accent-hover": "linear-gradient(135deg in oklab, oklch(0.85 0.11 266) 0%, oklch(0.82 0.11 256) 100%)",
+              "--accent-fg": "oklch(0.22 0.03 255)",
+              "--accent-soft": "oklch(0.82 0.11 262 / 0.16)",
+              "--accent-ink": "oklch(0.84 0.11 265)",
+              "--accent-line": "oklch(0.82 0.11 262 / 0.48)",
+              "--selection": "oklch(0.82 0.11 258 / 0.3)",
+              "--focus-ring": "oklch(0.82 0.11 258 / 0.75)"
+            },
+            "light": {
+              "--paint-app": "linear-gradient(160deg in oklab, oklch(0.958 0.007 268) 0%, oklch(0.956 0.008 250) 100%)",
+              "--paint-ground": "linear-gradient(160deg in oklab, oklch(0.942 0.007 268) 0%, oklch(0.95 0.009 250) 100%)",
+              "--paint-island": "linear-gradient(160deg in oklab, oklch(0.992 0.004 268) 0%, oklch(0.985 0.005 250) 100%)",
+              "--accent": "oklch(0.75 0.11 260)",
+              "--accent-strong": "oklch(0.71 0.11 255)",
+              "--paint-accent": "linear-gradient(135deg in oklab, oklch(0.78 0.11 266) 0%, oklch(0.74 0.11 256) 100%)",
+              "--paint-accent-hover": "linear-gradient(135deg in oklab, oklch(0.81 0.11 268) 0%, oklch(0.77 0.11 258) 100%)",
+              "--accent-fg": "oklch(0.22 0.03 255)",
+              "--accent-soft": "oklch(0.72 0.11 255 / 0.16)",
+              "--accent-ink": "oklch(0.5 0.11 242)",
+              "--accent-line": "oklch(0.64 0.11 248 / 0.45)",
+              "--selection": "oklch(0.72 0.11 255 / 0.25)",
+              "--focus-ring": "oklch(0.55 0.11 248 / 0.7)"
+            }
+          }
+        },
+        {
+          "id": "iris",
+          "label": "Iris",
+          "hueGround": 290,
+          "hueInk": 265,
+          "groundTint": 1,
+          "paint": {
+            "dark": {
+              "--paint-app": "linear-gradient(160deg in oklab, oklch(0.196 0.016 290) 0%, oklch(0.172 0.008 265) 100%)",
+              "--paint-ground": "linear-gradient(160deg in oklab, oklch(0.166 0.014 290) 0%, oklch(0.145 0.007 265) 100%)",
+              "--paint-island": "linear-gradient(160deg in oklab, oklch(0.246 0.019 290) 0%, oklch(0.198 0.007 265) 100%)",
+              "--accent": "oklch(0.8 0.15 305)",
+              "--accent-strong": "oklch(0.84 0.145 309)",
+              "--paint-accent": "linear-gradient(135deg in oklab, oklch(0.82 0.14 311) 0%, oklch(0.79 0.145 301) 100%)",
+              "--paint-accent-hover": "linear-gradient(135deg in oklab, oklch(0.85 0.135 313) 0%, oklch(0.82 0.14 303) 100%)",
+              "--accent-fg": "oklch(0.22 0.03 302)",
+              "--accent-soft": "oklch(0.82 0.14 309 / 0.16)",
+              "--accent-ink": "oklch(0.84 0.13 312)",
+              "--accent-line": "oklch(0.82 0.14 309 / 0.48)",
+              "--selection": "oklch(0.82 0.145 305 / 0.3)",
+              "--focus-ring": "oklch(0.82 0.145 305 / 0.75)"
+            },
+            "light": {
+              "--paint-app": "linear-gradient(160deg in oklab, oklch(0.958 0.007 290) 0%, oklch(0.956 0.008 265) 100%)",
+              "--paint-ground": "linear-gradient(160deg in oklab, oklch(0.942 0.007 290) 0%, oklch(0.95 0.009 265) 100%)",
+              "--paint-island": "linear-gradient(160deg in oklab, oklch(0.992 0.004 290) 0%, oklch(0.985 0.005 265) 100%)",
+              "--accent": "oklch(0.75 0.15 307)",
+              "--accent-strong": "oklch(0.71 0.155 302)",
+              "--paint-accent": "linear-gradient(135deg in oklab, oklch(0.78 0.14 313) 0%, oklch(0.74 0.15 303) 100%)",
+              "--paint-accent-hover": "linear-gradient(135deg in oklab, oklch(0.81 0.135 315) 0%, oklch(0.77 0.145 305) 100%)",
+              "--accent-fg": "oklch(0.22 0.03 302)",
+              "--accent-soft": "oklch(0.72 0.15 302 / 0.16)",
+              "--accent-ink": "oklch(0.5 0.14 289)",
+              "--accent-line": "oklch(0.64 0.15 295 / 0.45)",
+              "--selection": "oklch(0.72 0.15 302 / 0.25)",
+              "--focus-ring": "oklch(0.55 0.14 295 / 0.7)"
+            }
+          }
+        },
+        {
+          "id": "ember",
+          "label": "Ember",
+          "hueGround": 38,
+          "hueInk": 18,
+          "groundTint": 1,
+          "paint": {
+            "dark": {
+              "--paint-app": "linear-gradient(160deg in oklab, oklch(0.196 0.016 38) 0%, oklch(0.172 0.008 18) 100%)",
+              "--paint-ground": "linear-gradient(160deg in oklab, oklch(0.166 0.014 38) 0%, oklch(0.145 0.007 18) 100%)",
+              "--paint-island": "linear-gradient(160deg in oklab, oklch(0.246 0.019 38) 0%, oklch(0.198 0.007 18) 100%)",
+              "--accent": "oklch(0.8 0.15 40)",
+              "--accent-strong": "oklch(0.84 0.145 44)",
+              "--paint-accent": "linear-gradient(135deg in oklab, oklch(0.82 0.14 46) 0%, oklch(0.79 0.145 36) 100%)",
+              "--paint-accent-hover": "linear-gradient(135deg in oklab, oklch(0.85 0.135 48) 0%, oklch(0.82 0.14 38) 100%)",
+              "--accent-fg": "oklch(0.22 0.03 37)",
+              "--accent-soft": "oklch(0.82 0.14 44 / 0.16)",
+              "--accent-ink": "oklch(0.84 0.13 47)",
+              "--accent-line": "oklch(0.82 0.14 44 / 0.48)",
+              "--selection": "oklch(0.82 0.145 40 / 0.3)",
+              "--focus-ring": "oklch(0.82 0.145 40 / 0.75)"
+            },
+            "light": {
+              "--paint-app": "linear-gradient(160deg in oklab, oklch(0.958 0.007 38) 0%, oklch(0.956 0.008 18) 100%)",
+              "--paint-ground": "linear-gradient(160deg in oklab, oklch(0.942 0.007 38) 0%, oklch(0.95 0.009 18) 100%)",
+              "--paint-island": "linear-gradient(160deg in oklab, oklch(0.992 0.004 38) 0%, oklch(0.985 0.005 18) 100%)",
+              "--accent": "oklch(0.75 0.15 42)",
+              "--accent-strong": "oklch(0.71 0.155 37)",
+              "--paint-accent": "linear-gradient(135deg in oklab, oklch(0.78 0.14 48) 0%, oklch(0.74 0.15 38) 100%)",
+              "--paint-accent-hover": "linear-gradient(135deg in oklab, oklch(0.81 0.135 50) 0%, oklch(0.77 0.145 40) 100%)",
+              "--accent-fg": "oklch(0.22 0.03 37)",
+              "--accent-soft": "oklch(0.72 0.15 37 / 0.16)",
+              "--accent-ink": "oklch(0.5 0.14 24)",
+              "--accent-line": "oklch(0.64 0.15 30 / 0.45)",
+              "--selection": "oklch(0.72 0.15 37 / 0.25)",
+              "--focus-ring": "oklch(0.55 0.14 30 / 0.7)"
+            }
+          }
+        },
+        {
+          "id": "fern",
+          "label": "Fern",
+          "hueGround": 150,
+          "hueInk": 130,
+          "groundTint": 1,
+          "paint": {
+            "dark": {
+              "--paint-app": "linear-gradient(160deg in oklab, oklch(0.196 0.016 150) 0%, oklch(0.172 0.008 130) 100%)",
+              "--paint-ground": "linear-gradient(160deg in oklab, oklch(0.166 0.014 150) 0%, oklch(0.145 0.007 130) 100%)",
+              "--paint-island": "linear-gradient(160deg in oklab, oklch(0.246 0.019 150) 0%, oklch(0.198 0.007 130) 100%)",
+              "--accent": "oklch(0.8 0.11 148)",
+              "--accent-strong": "oklch(0.84 0.11 152)",
+              "--paint-accent": "linear-gradient(135deg in oklab, oklch(0.82 0.11 154) 0%, oklch(0.79 0.11 144) 100%)",
+              "--paint-accent-hover": "linear-gradient(135deg in oklab, oklch(0.85 0.11 156) 0%, oklch(0.82 0.11 146) 100%)",
+              "--accent-fg": "oklch(0.22 0.03 145)",
+              "--accent-soft": "oklch(0.82 0.11 152 / 0.16)",
+              "--accent-ink": "oklch(0.84 0.11 155)",
+              "--accent-line": "oklch(0.82 0.11 152 / 0.48)",
+              "--selection": "oklch(0.82 0.11 148 / 0.3)",
+              "--focus-ring": "oklch(0.82 0.11 148 / 0.75)"
+            },
+            "light": {
+              "--paint-app": "linear-gradient(160deg in oklab, oklch(0.958 0.007 150) 0%, oklch(0.956 0.008 130) 100%)",
+              "--paint-ground": "linear-gradient(160deg in oklab, oklch(0.942 0.007 150) 0%, oklch(0.95 0.009 130) 100%)",
+              "--paint-island": "linear-gradient(160deg in oklab, oklch(0.992 0.004 150) 0%, oklch(0.985 0.005 130) 100%)",
+              "--accent": "oklch(0.75 0.11 150)",
+              "--accent-strong": "oklch(0.71 0.11 145)",
+              "--paint-accent": "linear-gradient(135deg in oklab, oklch(0.78 0.11 156) 0%, oklch(0.74 0.11 146) 100%)",
+              "--paint-accent-hover": "linear-gradient(135deg in oklab, oklch(0.81 0.11 158) 0%, oklch(0.77 0.11 148) 100%)",
+              "--accent-fg": "oklch(0.22 0.03 145)",
+              "--accent-soft": "oklch(0.72 0.11 145 / 0.16)",
+              "--accent-ink": "oklch(0.5 0.11 132)",
+              "--accent-line": "oklch(0.64 0.11 138 / 0.45)",
+              "--selection": "oklch(0.72 0.11 145 / 0.25)",
+              "--focus-ring": "oklch(0.55 0.11 138 / 0.7)"
+            }
+          }
+        },
+        {
+          "id": "ripen",
+          "label": "Ripen",
+          "hueGround": 150,
+          "hueInk": 85,
+          "groundTint": 1,
+          "paint": {
+            "dark": {
+              "--paint-app": "linear-gradient(155deg in oklab, oklch(0.174 0.010 155) 0%, oklch(0.17 0.012 142) 100%)",
+              "--paint-ground": "linear-gradient(155deg in oklab, oklch(0.118 0.010 155) 0%, oklch(0.132 0.013 138) 100%)",
+              "--paint-island": "linear-gradient(155deg in oklab, oklch(0.205 0.010 152) 0%, oklch(0.197 0.012 140) 100%)",
+              "--accent": "oklch(0.82 0.15 68)",
+              "--accent-strong": "oklch(0.86 0.145 72)",
+              "--paint-accent": "linear-gradient(135deg in oklab, oklch(0.83 0.145 74) 0%, oklch(0.79 0.15 60) 100%)",
+              "--paint-accent-hover": "linear-gradient(135deg in oklab, oklch(0.86 0.14 76) 0%, oklch(0.82 0.145 62) 100%)",
+              "--accent-fg": "oklch(0.21 0.03 55)",
+              "--accent-soft": "oklch(0.84 0.14 68 / 0.16)",
+              "--accent-ink": "oklch(0.88 0.12 78)",
+              "--accent-line": "oklch(0.84 0.14 68 / 0.48)",
+              "--selection": "oklch(0.84 0.15 68 / 0.3)",
+              "--focus-ring": "oklch(0.84 0.15 68 / 0.75)"
+            },
+            "light": {
+              "--paint-app": "linear-gradient(155deg in oklab, oklch(0.96 0.007 140) 0%, oklch(0.957 0.009 116) 100%)",
+              "--paint-ground": "linear-gradient(155deg in oklab, oklch(0.942 0.008 145) 0%, oklch(0.951 0.011 118) 100%)",
+              "--paint-island": "linear-gradient(155deg in oklab, oklch(0.992 0.004 140) 0%, oklch(0.985 0.006 120) 100%)",
+              "--accent": "oklch(0.75 0.15 68)",
+              "--accent-strong": "oklch(0.71 0.16 64)",
+              "--paint-accent": "linear-gradient(135deg in oklab, oklch(0.78 0.14 74) 0%, oklch(0.735 0.15 60) 100%)",
+              "--paint-accent-hover": "linear-gradient(135deg in oklab, oklch(0.81 0.135 76) 0%, oklch(0.765 0.145 62) 100%)",
+              "--accent-fg": "oklch(0.22 0.03 55)",
+              "--accent-soft": "oklch(0.75 0.15 62 / 0.16)",
+              "--accent-ink": "oklch(0.48 0.13 48)",
+              "--accent-line": "oklch(0.66 0.15 55 / 0.45)",
+              "--selection": "oklch(0.75 0.15 62 / 0.25)",
+              "--focus-ring": "oklch(0.52 0.14 52 / 0.7)"
+            }
+          }
+        },
+        {
+          "id": "blush",
+          "label": "Blush",
+          "hueGround": 25,
+          "hueInk": 25,
+          "groundTint": 1.1,
+          "paint": {
+            "dark": {
+              "--paint-app": "linear-gradient(155deg in oklab, oklch(0.174 0.011 25) 0%, oklch(0.17 0.013 38) 100%)",
+              "--paint-ground": "linear-gradient(155deg in oklab, oklch(0.112 0.009 25) 0%, oklch(0.128 0.012 36) 100%)",
+              "--paint-island": "linear-gradient(155deg in oklab, oklch(0.208 0.011 28) 0%, oklch(0.198 0.013 40) 100%)",
+              "--accent": "oklch(0.83 0.15 50)",
+              "--accent-strong": "oklch(0.86 0.14 58)",
+              "--paint-accent": "linear-gradient(135deg in oklab, oklch(0.8 0.15 38) 0%, oklch(0.83 0.145 54) 100%)",
+              "--paint-accent-hover": "linear-gradient(135deg in oklab, oklch(0.83 0.145 40) 0%, oklch(0.86 0.14 56) 100%)",
+              "--accent-fg": "oklch(0.22 0.03 25)",
+              "--accent-soft": "oklch(0.82 0.15 35 / 0.18)",
+              "--accent-ink": "oklch(0.82 0.13 28)",
+              "--accent-line": "oklch(0.82 0.15 35 / 0.5)",
+              "--selection": "oklch(0.8 0.16 35 / 0.32)",
+              "--focus-ring": "oklch(0.82 0.16 35 / 0.78)"
+            },
+            "light": {
+              "--paint-app": "linear-gradient(155deg in oklab, oklch(0.958 0.007 30) 0%, oklch(0.958 0.008 44) 100%)",
+              "--paint-ground": "linear-gradient(155deg in oklab, oklch(0.942 0.006 28) 0%, oklch(0.952 0.009 44) 100%)",
+              "--paint-island": "linear-gradient(155deg in oklab, oklch(0.992 0.004 40) 0%, oklch(0.985 0.005 30) 100%)",
+              "--accent": "oklch(0.79 0.15 50)",
+              "--accent-strong": "oklch(0.75 0.155 42)",
+              "--paint-accent": "linear-gradient(135deg in oklab, oklch(0.77 0.15 40) 0%, oklch(0.8 0.14 52) 100%)",
+              "--paint-accent-hover": "linear-gradient(135deg in oklab, oklch(0.8 0.145 42) 0%, oklch(0.83 0.135 54) 100%)",
+              "--accent-fg": "oklch(0.22 0.03 25)",
+              "--accent-soft": "oklch(0.76 0.15 35 / 0.16)",
+              "--accent-ink": "oklch(0.5 0.16 25)",
+              "--accent-line": "oklch(0.62 0.16 30 / 0.45)",
+              "--selection": "oklch(0.76 0.15 35 / 0.25)",
+              "--focus-ring": "oklch(0.54 0.16 30 / 0.7)"
+            }
+          }
+        },
+        {
+          "id": "grove",
+          "label": "Grove",
+          "hueGround": 170,
+          "hueInk": 110,
+          "groundTint": 1.1,
+          "paint": {
+            "dark": {
+              "--paint-app": "linear-gradient(155deg in oklab, oklch(0.172 0.011 175) 0%, oklch(0.17 0.012 154) 100%)",
+              "--paint-ground": "linear-gradient(155deg in oklab, oklch(0.11 0.010 178) 0%, oklch(0.127 0.013 152) 100%)",
+              "--paint-island": "linear-gradient(155deg in oklab, oklch(0.202 0.011 172) 0%, oklch(0.194 0.012 152) 100%)",
+              "--accent": "oklch(0.85 0.14 94)",
+              "--accent-strong": "oklch(0.88 0.13 98)",
+              "--paint-accent": "linear-gradient(135deg in oklab, oklch(0.85 0.13 102) 0%, oklch(0.83 0.14 88) 100%)",
+              "--paint-accent-hover": "linear-gradient(135deg in oklab, oklch(0.88 0.125 104) 0%, oklch(0.86 0.135 90) 100%)",
+              "--accent-fg": "oklch(0.2 0.03 120)",
+              "--accent-soft": "oklch(0.86 0.13 105 / 0.16)",
+              "--accent-ink": "oklch(0.86 0.12 125)",
+              "--accent-line": "oklch(0.86 0.13 105 / 0.48)",
+              "--selection": "oklch(0.86 0.14 105 / 0.3)",
+              "--focus-ring": "oklch(0.86 0.14 105 / 0.75)"
+            },
+            "light": {
+              "--paint-app": "linear-gradient(155deg in oklab, oklch(0.96 0.007 160) 0%, oklch(0.958 0.008 132) 100%)",
+              "--paint-ground": "linear-gradient(155deg in oklab, oklch(0.942 0.008 160) 0%, oklch(0.951 0.01 130) 100%)",
+              "--paint-island": "linear-gradient(155deg in oklab, oklch(0.992 0.004 155) 0%, oklch(0.985 0.005 132) 100%)",
+              "--accent": "oklch(0.78 0.14 96)",
+              "--accent-strong": "oklch(0.75 0.145 84)",
+              "--paint-accent": "linear-gradient(135deg in oklab, oklch(0.79 0.125 108) 0%, oklch(0.77 0.14 90) 100%)",
+              "--paint-accent-hover": "linear-gradient(135deg in oklab, oklch(0.82 0.12 110) 0%, oklch(0.8 0.135 92) 100%)",
+              "--accent-fg": "oklch(0.2 0.03 120)",
+              "--accent-soft": "oklch(0.8 0.13 105 / 0.16)",
+              "--accent-ink": "oklch(0.46 0.11 132)",
+              "--accent-line": "oklch(0.64 0.13 110 / 0.45)",
+              "--selection": "oklch(0.8 0.13 105 / 0.25)",
+              "--focus-ring": "oklch(0.5 0.12 115 / 0.7)"
+            }
+          }
         },
         {
           "id": "blue",
@@ -1668,7 +2019,7 @@
     "donts": [
       "**Don't** set text in `accent` or fill with `accent-ink`.",
       "**Don't** signal status with colour alone, and don't draw status as a plain round dot where the ripeness dot belongs.",
-      "**Don't** introduce a second accent hue within a scheme. Colour outside the scheme's accent family and the ripening scale is reserved for the terminal's ANSI palette, which the Actions job log and the editor's syntax and completion-kind icons also use.",
+      "**Don't** introduce a second accent hue within a scheme outside the hue range of its own accent gradient. Colour outside the scheme's accent family (including a gradient scheme's accent ramp) and the ripening scale is reserved for the terminal's ANSI palette, which the Actions job log and the editor's syntax and completion-kind icons also use.",
       "**Don't** let a scheme touch `ripe-*` or `diff-*` (The Scheme Rule).",
       "**Don't** put shadows on islands, the composer, rows, tabs, rails or cards in the flow; shadows are for menus, dialogs, the palette, the editor's floating widgets and the jump-to-latest pill.",
       "**Don't** divide islands with a border or rule; the ground in the gap divides them (The Gap-Not-Line Rule).",
