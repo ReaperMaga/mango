@@ -2,6 +2,17 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.39.0
+
+### New
+
+- Keep the Codex app-server between turns.
+- Add muted gradient color schemes.
+
+### Fixes
+
+- Keep the local Lore service running.
+
 ## 0.38.0
 
 ### New
