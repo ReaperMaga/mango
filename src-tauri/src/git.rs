@@ -2611,6 +2611,59 @@ pub(crate) fn branch_rename(at: &At, from: &str, to: &str) -> Result<(), String>
     Ok(())
 }
 
+/// After a pull request or merge request merged on a forge: switch to its base branch, pull the
+/// latest changes, and optionally delete the local head branch. `head_sha` is the commit the pull
+/// request's branch pointed at: a local branch still at it may be force-deleted, since a squash or
+/// rebase merge never makes it an ancestor of the base.
+pub(crate) fn after_merge(
+    at: &At,
+    base: &str,
+    head: Option<&str>,
+    head_sha: Option<&str>,
+    delete_branch: bool,
+) -> Result<String, String> {
+    let root = require_root(at)?;
+    let base = safe_ref(base)?;
+    let head = if delete_branch {
+        match head.map(str::trim).filter(|h| !h.is_empty()) {
+            Some(h) => Some(safe_ref(h)?.to_string()),
+            None => None,
+        }
+    } else {
+        None
+    };
+    let head_sha = match head_sha.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(s) => Some(safe_hash(s)?.to_string()),
+        None => None,
+    };
+    let before = read_status(&root, false)?;
+    let mut lines = Vec::new();
+    if before.branch.as_deref() != Some(base) {
+        let out = git(&root).arg("switch").arg(base).run()?;
+        if !out.ok() {
+            return Err(format!("Couldn't switch to {base}: {}", out.error("git switch")));
+        }
+        lines.push(format!("Switched to {base}."));
+    }
+    let pulled = pull(&root).map_err(|e| format!("Couldn't pull {base}: {e}"))?;
+    lines.push(pulled);
+    if let Some(head) = head {
+        if head != base {
+            let tip = git(&root)
+                .read_only()
+                .args(["rev-parse", "--verify", "--quiet"])
+                .arg(format!("refs/heads/{head}"))
+                .run()?;
+            if tip.ok() && !tip.line().is_empty() {
+                let force = head_sha.as_deref().is_some_and(|sha| tip.line().eq_ignore_ascii_case(sha));
+                branch_delete(&root, &head, force, false).map_err(|e| format!("Couldn't delete {head}: {e}"))?;
+                lines.push(format!("Deleted branch {head}."));
+            }
+        }
+    }
+    Ok(lines.join("\n"))
+}
+
 /// Delete a local branch. Without `force`, git refuses branches whose commits
 /// are not merged anywhere; that refusal comes back as an error mentioning
 /// "not fully merged" so the UI can offer to delete anyway.
@@ -3207,6 +3260,87 @@ mod tests {
         assert!(stopped.starts_with("Pull stopped: merge conflicts in 1 file.\n  a.txt\n"), "{stopped}");
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn after_merge_switches_pulls_and_deletes_branch() {
+        if !have_git() {
+            return;
+        }
+        let s = Scratch::repo();
+        s.write("a.txt", "one\n");
+        stage(&s.at(), &[]).unwrap();
+        commit(&s.at(), "base", false).unwrap();
+        let main = status_of(&s.at()).unwrap().branch.unwrap();
+
+        // A bare repository next door as the remote, and a second clone that moves main on.
+        let remote = Scratch::new();
+        git(&remote.at()).args(["init", "-q", "--bare", "-b", main.as_str()]).run_ok("init").unwrap();
+        s.git(&["remote", "add", "origin", remote.path()]);
+        push(&s.at()).unwrap();
+        let other = Scratch::new();
+        git(&other.at()).args(["clone", "-q", "-b", main.as_str(), remote.path(), "."]).run_ok("clone").unwrap();
+        for (k, v) in [("user.email", "o@example.com"), ("user.name", "Other"), ("commit.gpgsign", "false"), ("core.autocrlf", "false")] {
+            other.git(&["config", k, v]);
+        }
+
+        // A feature branch whose commits the forge merges; the main branch moves on elsewhere.
+        checkout(&s.at(), "feat/merged", true).unwrap();
+        s.write("b.txt", "two\n");
+        stage(&s.at(), &[]).unwrap();
+        commit(&s.at(), "feature", false).unwrap();
+        let head_sha = head_oid(&s.at()).unwrap();
+        other.write("c.txt", "three\n");
+        stage(&other.at(), &[]).unwrap();
+        commit(&other.at(), "elsewhere", false).unwrap();
+        push(&other.at()).unwrap();
+
+        let out = after_merge(&s.at(), &main, Some("feat/merged"), Some(&head_sha), true).unwrap();
+        assert_eq!(
+            out,
+            format!("Switched to {main}.\nPulled 1 commit into {main}.\n1 file changed, +1\nDeleted branch feat/merged.")
+        );
+        assert_eq!(status_of(&s.at()).unwrap().branch.as_deref(), Some(main.as_str()));
+        assert_eq!(s.read("c.txt").as_deref(), Some("three\n"));
+        assert!(!branches(&s.at()).unwrap().local.iter().any(|b| b == "feat/merged"));
+
+        // Squash and rebase merges leave the branch unmerged in git's eyes: deleting it is safe
+        // while the local branch still points at the merged commit.
+        checkout(&s.at(), "feat/squashed", true).unwrap();
+        s.write("d.txt", "four\n");
+        stage(&s.at(), &[]).unwrap();
+        commit(&s.at(), "squash work", false).unwrap();
+        let squash_sha = head_oid(&s.at()).unwrap();
+        let out = after_merge(&s.at(), &main, Some("feat/squashed"), Some(&squash_sha), true).unwrap();
+        assert_eq!(
+            out,
+            format!("Switched to {main}.\n{main} is already up to date with origin/main.\nDeleted branch feat/squashed.")
+        );
+        assert!(!branches(&s.at()).unwrap().local.iter().any(|b| b == "feat/squashed"));
+
+        // A branch that moved past the merged commit is left alone when git says it isn't merged.
+        checkout(&s.at(), "feat/ahead", true).unwrap();
+        s.write("e.txt", "five\n");
+        stage(&s.at(), &[]).unwrap();
+        commit(&s.at(), "ahead", false).unwrap();
+        let ahead_sha = head_oid(&s.at()).unwrap();
+        let stale = "0".repeat(40);
+        let err = after_merge(&s.at(), &main, Some("feat/ahead"), Some(&stale), true).unwrap_err();
+        assert!(err.contains("Couldn't delete feat/ahead") && err.contains("not fully merged"), "{err}");
+        assert_eq!(status_of(&s.at()).unwrap().branch.as_deref(), Some(main.as_str()));
+        assert!(branches(&s.at()).unwrap().local.iter().any(|b| b == "feat/ahead"));
+
+        // Keeping the branch, a branch that is already gone, and a missing base all answer plainly.
+        let out = after_merge(&s.at(), &main, Some("feat/ahead"), Some(&ahead_sha), false).unwrap();
+        assert_eq!(out, format!("{main} is already up to date with origin/main."));
+        assert!(branches(&s.at()).unwrap().local.iter().any(|b| b == "feat/ahead"));
+        assert_eq!(
+            after_merge(&s.at(), &main, Some("feat/gone"), None, true).unwrap(),
+            format!("{main} is already up to date with origin/main.")
+        );
+        assert!(after_merge(&s.at(), "-x", None, None, false).unwrap_err().contains("not a valid branch name"));
+        let err = after_merge(&s.at(), "nope", None, None, false).unwrap_err();
+        assert!(err.starts_with("Couldn't switch to nope:"), "{err}");
     }
 
     #[test]

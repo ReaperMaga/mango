@@ -204,6 +204,7 @@ pub fn run() {
             vcs::git_conflict_history,
             vcs::git_branch_rename,
             vcs::git_branch_delete,
+            vcs::git_after_merge,
             vcs::git_worktrees,
             vcs::git_worktree_add,
             vcs::git_worktree_remove,

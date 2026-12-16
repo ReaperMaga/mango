@@ -766,6 +766,12 @@ export interface GhItem {
   defaultMergeMethod: GhMergeMethod | null
   /** The account gh is signed in with may merge (write access or more). */
   canMerge: boolean
+  /**
+   * The forge removes the head branch when this pull request merges: GitHub's repository setting
+   * "Automatically delete head branches" (`deleteBranchOnMerge`) or GitLab's "Remove source branch
+   * after merge" (`shouldRemoveSourceBranch`). False for issues and when the forge did not say.
+   */
+  deleteBranchOnMerge: boolean
 }
 
 export type GhMergeMethod = 'merge' | 'squash' | 'rebase'
@@ -1926,6 +1932,13 @@ export interface Commands {
    * worktree's folder, null when there was none.
    */
   git_branch_delete: [{ path: string; branch: string; force: boolean; withWorktree: boolean }, string | null]
+  /**
+   * After a forge merge: switch to `base`, pull the latest changes and optionally delete the local
+   * head branch. `headSha` is the commit the merged branch pointed at: a branch still at it may be
+   * force-deleted, since squash and rebase merges never make it an ancestor of the base. Returns
+   * the summary lines to show. Git only; fails for Unity VCS and Lore.
+   */
+  git_after_merge: [{ path: string; base: string; head: string | null; headSha: string | null; deleteBranch: boolean }, string]
   /** The repository's working trees, the main one first. Empty for Unity VCS or no repository. */
   git_worktrees: [{ path: string }, GitWorktree[]]
   /**

@@ -301,7 +301,7 @@ export function targetOf(reference: GhReference, repo: { owner: string; repo: st
 /** The desktop's `QUERY`, with the Markdown `body` in place of `bodyHTML`. */
 export const GH_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
-    viewerPermission mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed viewerDefaultMergeMethod
+    viewerPermission mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed viewerDefaultMergeMethod deleteBranchOnMerge
     issueOrPullRequest(number: $number) {
       __typename
       ... on PullRequest {
@@ -444,6 +444,7 @@ export function detailFromJson(v: any, t: GhTarget): GhDetail {
     mergeMethods: isPr ? mergeMethods : [],
     defaultMergeMethod: pr(oneOf(lowerOf(repo.viewerDefaultMergeMethod), MERGE_METHODS)),
     canMerge: isPr && canMerge,
+    deleteBranchOnMerge: isPr && repo.deleteBranchOnMerge === true,
   }
 }
 

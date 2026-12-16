@@ -190,9 +190,9 @@ const MR_FIELDS: &str = "mergeRequest(iid: $iid) {
       EXTRA
     }";
 
-/// Fields only the Enterprise Edition's schema has (approval rules: gitlab.com and EE servers);
-/// asked for first, dropped on a server whose schema lacks them.
-const MR_EE_FIELDS: &str = "approvalsLeft approvalsRequired";
+/// Fields newer or Enterprise Edition schemas have (approval rules, whether the source branch
+/// should be removed on merge); asked for first, dropped on a server whose schema lacks them.
+const MR_EE_FIELDS: &str = "approvalsLeft approvalsRequired shouldRemoveSourceBranch";
 
 const ISSUE_FIELDS: &str = "issue(iid: $iid) {
       iid title webUrl state descriptionHtml createdAt updatedAt
@@ -457,6 +457,7 @@ pub(crate) fn item_from_json(v: &Value, target: &Target) -> Result<GhItem, Strin
         merge_methods: Vec::new(),
         default_merge_method: None,
         can_merge: false,
+        delete_branch_on_merge: false,
     };
     if !is_pr {
         return Ok(common);
@@ -498,6 +499,7 @@ pub(crate) fn item_from_json(v: &Value, target: &Target) -> Result<GhItem, Strin
         merge_methods,
         default_merge_method: default_merge_method.map(str::to_string),
         can_merge: matches!(state, "open" | "draft") && node["userPermissions"]["canMerge"].as_bool() == Some(true),
+        delete_branch_on_merge: node["shouldRemoveSourceBranch"].as_bool() == Some(true),
         ..common
     })
 }
@@ -1216,6 +1218,7 @@ mod tests {
                 "labels": { "nodes": labels },
                 "userNotesCount": 4, "sourceBranch": "feat/x", "targetBranch": "main",
                 "diffHeadSha": "d013dd471daf6f6672ea035294ab4f01282f9c38", "squashOnMerge": true, "squashReadOnly": false, "conflicts": false,
+                "shouldRemoveSourceBranch": true,
                 "diffStatsSummary": { "additions": 10, "deletions": 2, "fileCount": 3 },
                 "detailedMergeStatus": "CI_STILL_RUNNING",
                 "userPermissions": { "canMerge": true },
@@ -1252,7 +1255,7 @@ mod tests {
         assert_eq!((item.mergeable.as_deref(), item.merge_state.as_deref()), (Some("mergeable"), Some("blocked")));
         assert_eq!(item.merge_methods, ["merge", "squash"]);
         assert_eq!(item.default_merge_method.as_deref(), Some("squash"));
-        assert!(item.can_merge);
+        assert!(item.can_merge && item.delete_branch_on_merge);
         // Every job link the item gives is one gh_job takes.
         assert!(parse_job_url(item.check_runs[0].url.as_ref().unwrap()).is_ok());
     }
@@ -1289,12 +1292,13 @@ mod tests {
         // A server without approvals or squash settings in its schema (asked with the smaller query).
         let mut v = mr_json();
         let mr = v["data"]["project"]["mergeRequest"].as_object_mut().unwrap();
-        for k in ["approvalsLeft", "approvalsRequired", "squashOnMerge", "squashReadOnly"] {
+        for k in ["approvalsLeft", "approvalsRequired", "shouldRemoveSourceBranch", "squashOnMerge", "squashReadOnly"] {
             mr.remove(k);
         }
         mr.insert("detailedMergeStatus".into(), json!("MERGEABLE"));
         let item = item_from_json(&v, &target(Kind::MergeRequest)).unwrap();
         assert_eq!(item.review_decision, None);
+        assert!(!item.delete_branch_on_merge, "not told without that field");
         assert_eq!((item.mergeable.as_deref(), item.merge_state.as_deref()), (Some("mergeable"), Some("clean")));
         assert_eq!(item.merge_methods, ["merge", "squash"]);
         assert_eq!(item.default_merge_method.as_deref(), Some("merge"));

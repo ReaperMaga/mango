@@ -194,8 +194,8 @@ const MR_FIELDS = `mergeRequest(iid: $iid) {
       headPipeline { status jobs(first: 100) { nodes { id name status webPath allowFailure stage { name } } } }
       EXTRA
     }`
-/** Fields only GitLab's paid tiers' schema has; asked for first, dropped on a server whose schema lacks them. */
-const MR_EE_FIELDS = 'approved approvalsLeft approvalsRequired'
+/** Fields newer or paid-tier GitLab schemas have; asked for first, dropped on a server whose schema lacks them. */
+const MR_EE_FIELDS = 'approved approvalsLeft approvalsRequired shouldRemoveSourceBranch'
 const ISSUE_FIELDS = `issue(iid: $iid) {
       iid title webUrl state description createdAt updatedAt
       author { username avatarUrl }
@@ -362,6 +362,7 @@ export function glDetailFromJson(v: any, t: GlTarget): GhDetail {
     mergeMethods: [],
     defaultMergeMethod: null,
     canMerge: false,
+    deleteBranchOnMerge: false,
   }
   if (!isPr) return common
   const pipeline = obj(node.headPipeline)
@@ -394,6 +395,7 @@ export function glDetailFromJson(v: any, t: GlTarget): GhDetail {
     mergeMethods,
     defaultMergeMethod: defaultSquash && mergeMethods.includes('squash') ? 'squash' : mergeMethods[0]!,
     canMerge: (state === 'open' || state === 'draft') && obj(node.userPermissions).canMerge === true,
+    deleteBranchOnMerge: node.shouldRemoveSourceBranch === true,
   }
 }
 

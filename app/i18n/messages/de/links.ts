@@ -133,6 +133,8 @@ export const links: Messages['links'] = {
       github: 'Lies den Pull Request vor dem Mergen neu ein.',
       gitlab: 'Lies den Merge Request vor dem Mergen neu ein.',
     },
+    afterAsk: 'Danach wechselt dieses Projekt auf {base} und lädt die neuesten Änderungen.',
+    afterAskDelete: 'Danach wechselt dieses Projekt auf {base}, lädt die neuesten Änderungen und löscht den gemergten Branch.',
   },
   chatGone: 'Diesen Chat gibt es nicht mehr.',
   panel: {

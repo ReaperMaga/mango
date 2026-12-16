@@ -46,6 +46,8 @@ A GitHub Actions check opens its log right there, laid out like GitHub's job pag
 
 The verdict band carries the merge button while the pull request is open. Merge with any method the repository allows: merge commit, squash or rebase. Mango asks once more first, and GitHub refuses if the branch got new commits since you looked.
 
+**After merging**, in Settings > Version control, can update the project's local checkout for you: after a pull request or merge request merges (by any method, squash included), Mango switches the project to the pull request's base branch and pulls the latest changes. It can also delete the local head branch: by default it follows the repository's own setting (GitHub's **Automatically delete head branches**, GitLab's **Remove source branch after merge**), or you can choose **Always** or **Never**. A squash or rebase merge never makes the branch an ancestor of the base in git, so Mango force-deletes the local branch only while it still points at the commit that was merged; a branch that moved on is kept. Items linked from another repository than the project's, uncommitted changes that would be overwritten, a base branch checked out in another worktree or a pull that conflicts stop the checkout step and say why, while the merge on the forge stands. The outcome (switched, pulled, deleted) shows under the merged pull request.
+
 ### Link one by hand
 
 A chat with nothing linked shows a field over the repository's open pull requests and issues (the link button in the header opens the same one). Type a number, a title or a branch to filter; arrows move, <kbd>Enter</kbd> links, <kbd>Esc</kbd> clears. A link, `owner/repo#12` or `#12` works too, also for closed ones.
