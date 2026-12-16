@@ -1,10 +1,10 @@
-//! Local HTML files in the built-in browser.
+//! Local files in the built-in browser.
 //!
-//! The browser webviews load only http(s) pages, never `file://`. To show an HTML file the user
-//! opened, a tiny read-only HTTP server serves its folder on 127.0.0.1, on an ephemeral port,
-//! under a secret token in the path. It stops when the browser tab that asked for it closes.
-//! Paths are confined to that folder (links resolved too), and a link to a folder serves its
-//! `index.html` when it has one.
+//! The browser webviews load only http(s) pages, never `file://`. To show an HTML page, picture,
+//! PDF or text file the user opened, a tiny read-only HTTP server serves its folder on 127.0.0.1,
+//! on an ephemeral port, under a secret token in the path. It stops when the browser tab that
+//! asked for it closes. Paths are confined to that folder (links resolved too), and a link to a
+//! folder serves its `index.html` when it has one.
 
 use std::fs;
 use std::io::{Read, Write};
@@ -29,10 +29,10 @@ impl Drop for Site {
 
 /// Serve `file` from the project at `project` (a local path), over a loopback HTTP server bound
 /// to an ephemeral port. Returns the URL to load. `file` is relative to `project`, or an
-/// absolute local path for a file outside it. Only HTML files are opened as the entry.
+/// absolute local path for a file outside it. Files the browser can display open as the entry.
 pub fn open(project: &str, file: &str) -> Result<(Site, String), String> {
     if crate::envs::parse_env_path(project).is_some() {
-        return Err("HTML files in a remote project cannot open in the browser yet.".into());
+        return Err("Local files in a remote project cannot open in the browser yet.".into());
     }
     let (root, entry) = resolve_entry(project, file)?;
     let token = uuid::Uuid::new_v4().simple().to_string();
@@ -57,10 +57,38 @@ pub fn open(project: &str, file: &str) -> Result<(Site, String), String> {
     Ok((site, format!("http://127.0.0.1:{port}/{token}/{encoded}")))
 }
 
-fn is_html(path: &Path) -> bool {
+/// Files the built-in browser can show as the page itself.
+fn is_browser_file(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "html" | "htm" | "xhtml"))
+        .is_some_and(|e| {
+            matches!(
+                e.to_ascii_lowercase().as_str(),
+                "html"
+                    | "htm"
+                    | "xhtml"
+                    | "svg"
+                    | "png"
+                    | "apng"
+                    | "jpg"
+                    | "jpeg"
+                    | "jfif"
+                    | "gif"
+                    | "webp"
+                    | "avif"
+                    | "bmp"
+                    | "ico"
+                    | "cur"
+                    | "pdf"
+                    | "txt"
+                    | "md"
+                    | "mp4"
+                    | "webm"
+                    | "mp3"
+                    | "wav"
+                    | "ogg"
+            )
+        })
 }
 
 fn resolve_entry(project: &str, file: &str) -> Result<(PathBuf, PathBuf), String> {
@@ -79,8 +107,8 @@ fn resolve_entry(project: &str, file: &str) -> Result<(PathBuf, PathBuf), String
     if !meta.is_file() {
         return Err(format!("{file} is not a file."));
     }
-    if !is_html(&target) {
-        return Err("Only HTML files open in the browser.".into());
+    if !is_browser_file(&target) {
+        return Err("Only web pages, pictures, PDFs, text and media files open in the browser.".into());
     }
     // Serving the root of a drive would expose the whole filesystem over the local server.
     if root.parent().is_none() {
@@ -368,18 +396,26 @@ mod tests {
     }
 
     #[test]
-    fn opens_only_html_files_and_absolute_outside_ones() {
+    fn opens_only_browser_files_and_absolute_outside_ones() {
         let dir = temp_dir("outside");
         let project = dir.join("project");
         fs::create_dir_all(&project).unwrap();
+        fs::write(project.join("archive.zip"), "zip").unwrap();
         fs::write(project.join("notes.txt"), "notes").unwrap();
         fs::write(project.join("index.html"), "<p>Inside</p>").unwrap();
+        fs::write(project.join("shot.png"), "png-bytes").unwrap();
         let other = dir.join("elsewhere");
         fs::create_dir_all(&other).unwrap();
         let page = other.join("outside.html");
         fs::write(&page, "<p>Outside</p>").unwrap();
         let p = project.to_string_lossy().into_owned();
-        assert!(open(&p, "notes.txt").unwrap_err().contains("Only HTML"));
+        assert!(open(&p, "archive.zip").unwrap_err().contains("Only web pages"));
+        let (_notes_site, notes) = open(&p, "notes.txt").unwrap();
+        assert!(get(&notes).contains("Content-Type: text/plain; charset=utf-8"));
+        let (_site, picture) = open(&p, "shot.png").unwrap();
+        let shown = get(&picture);
+        assert!(shown.contains("Content-Type: image/png"));
+        assert!(shown.contains("png-bytes"));
         let (_site, url) = open(&p, page.to_str().unwrap()).unwrap();
         assert!(url.ends_with("/outside.html"));
         assert!(get(&url).contains("<p>Outside</p>"));

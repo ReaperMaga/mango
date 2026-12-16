@@ -10,7 +10,7 @@ import SettingsSelect from './SettingsSelect.vue'
 
 /**
  * Settings > Editor > File types: the user's own rules, one per extension (a Mango tab, the app the system
- * has for it, Mango's browser for HTML), each overriding the type's built-in default; then the row that adds
+ * has for it, Mango's browser for what it can show), each overriding the type's built-in default; then the row that adds
  * one. The built-in defaults are only an overview, folded away until asked for. The rules and their checks
  * are `utils/fileOpeners.ts`; runnable types are refused there and by the backend.
  */

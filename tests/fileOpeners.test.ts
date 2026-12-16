@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
-  DEFAULT_SYSTEM_GROUPS, RUNNABLE, cleanExt, defaultOpener, extOf, extProblem, isRunnable, newRuleOpener, normalizeFileOpeners, openerFor, openersFor,
+  BROWSER_TYPES, DEFAULT_SYSTEM_GROUPS, RUNNABLE, cleanExt, defaultOpener, extOf, extProblem, isRunnable, newRuleOpener, normalizeFileOpeners, openerFor, openersFor,
 } from '../app/utils/fileOpeners.ts'
 
 test('a file has a type: its extension, lower case', () => {
@@ -54,11 +54,21 @@ test('runnable types never go to another app, whatever was saved', () => {
   assert.deepEqual(normalizeFileOpeners(rules), [])
 })
 
-test('only HTML opens in the browser', () => {
+test('the browser is offered only for what it can show', () => {
   assert.deepEqual(openersFor('html'), ['mango', 'system', 'browser'])
-  assert.deepEqual(openersFor('pdf'), ['mango', 'system'])
+  assert.deepEqual(openersFor('pdf'), ['mango', 'system', 'browser'])
+  assert.deepEqual(openersFor('blend'), ['mango', 'system'])
   assert.equal(openerFor([{ ext: 'html', open: 'browser' }], 'site/index.HTML'), 'browser')
-  assert.equal(openerFor([{ ext: 'pdf', open: 'browser' }], 'a.pdf'), 'system')
+  assert.equal(openerFor([{ ext: 'blend', open: 'browser' }], 'a.blend'), 'system')
+})
+
+test("the browser's types are the ones the Files menu offers Open in browser for", () => {
+  const src = readFileSync(new URL('../app/utils/fileIcons.ts', import.meta.url), 'utf8')
+  const pattern = src.match(/isBrowserFile = \(file: string\) => \/(.+)\/i\.test\(file\)/)?.[1]
+  assert.ok(pattern, 'isBrowserFile found')
+  const shown = new RegExp(pattern, 'i')
+  const candidates = new Set([...BROWSER_TYPES, ...Object.values(DEFAULT_SYSTEM_GROUPS).flat(), 'rs', 'json', 'css', 'mov', 'docx', 'tiff'])
+  for (const ext of candidates) assert.equal(shown.test(`a.${ext}`), (BROWSER_TYPES as readonly string[]).includes(ext), ext)
 })
 
 test('what a typed type can be', () => {
@@ -73,7 +83,7 @@ test('saved rules: missing or empty is none, junk is left out', () => {
   assert.deepEqual(normalizeFileOpeners(undefined), [])
   assert.deepEqual(normalizeFileOpeners([]), [])
   assert.deepEqual(normalizeFileOpeners([
-    { ext: '.Blend', open: 'mango' }, { ext: 'blend', open: 'system' }, { ext: 'pdf', open: 'browser' },
+    { ext: '.Blend', open: 'mango' }, { ext: 'blend', open: 'system' }, { ext: 'fbx', open: 'browser' },
     { ext: 'html', open: 'browser' }, null, 'psd', { ext: 'psd', open: 'elsewhere' },
   ]), [{ ext: 'blend', open: 'mango' }, { ext: 'html', open: 'browser' }])
 })

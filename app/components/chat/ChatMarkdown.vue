@@ -6,6 +6,7 @@ import { chatImage, localImagePath } from '~/utils/chatImages'
 import { openImage } from '~/utils/imageViewer'
 import { baseName } from '~/utils/paths'
 import { useBrowser } from '~/stores/browser'
+import { localFileLink } from '~/utils/browserTabs'
 import { copyText } from '~/utils/clipboard'
 import { reg as pluginReg, type Owned } from '~/plugin-host/registry'
 import type { PluginCodeBlockRenderer } from '~/plugin-host/types'
@@ -16,7 +17,7 @@ import PluginViewHost from '~/components/plugins/PluginViewHost.vue'
  * agent output is untrusted text. Pictures (`![alt](path)`) are shown only from
  * files on this computer, or inside the environment for a remote project, never fetched
  * from the web; `base` is the chat's project folder, for relative paths. A link to a dev server on this computer (localhost and the
- * like) opens in Mango's browser beside the chat; other links open as they always have.
+ * like) or to a local file opens in Mango's browser beside the chat; other web links open as they always have.
  *
  * A fenced block in a language a plugin renders (`chat.codeBlocks`) becomes an empty placeholder;
  * once the reply has finished streaming the plugin's view is mounted into it and gets the code as
@@ -53,8 +54,12 @@ const md = new Marked({
       return `<div class="md__code"><pre><code${name ? ` class="language-${escape(name)}"` : ''}>${escape(text)}</code></pre><button type="button" class="md__copy" data-copy aria-label="${escape(t('chat.markdown.copyCode'))}" title="${escape(t('chat.markdown.copyCode'))}">${COPY_ICON}</button></div>\n`
     },
     link({ href, text }) {
-      const safe = /^(https?:|mailto:)/i.test(href) ? href : '#'
-      return `<a href="${escape(safe)}" target="_blank" rel="noopener noreferrer">${text}</a>`
+      if (/^(https?:|mailto:)/i.test(href)) {
+        return `<a href="${escape(href)}" target="_blank" rel="noopener noreferrer">${text}</a>`
+      }
+      const file = localFileLink(href)
+      if (file) return `<a href="#" data-local-file="${escape(file)}" title="${escape(file)}">${text}</a>`
+      return `<span>${text}</span>`
     },
     image({ href, text }) {
       const path = localImagePath(href)
@@ -190,6 +195,13 @@ function onClick(e: MouseEvent) {
   }
   const el = (e.target as HTMLElement).closest<HTMLElement>('[data-img]')
   if (el) { openImage(shown, Number(el.dataset.img)); return }
+  const local = (e.target as HTMLElement).closest<HTMLElement>('a[data-local-file]')
+  if (local && e.button === 0) {
+    e.preventDefault()
+    const file = local.dataset.localFile ?? ''
+    if (file) void useBrowser().openLocalFile(props.base ?? '', file, { show: 'beside', beside: props.threadId ?? null })
+    return
+  }
   const a = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[href]')
   if (a && e.button === 0 && useBrowser().openLink(a.href, props.base ?? null, props.threadId ?? null)) e.preventDefault()
 }

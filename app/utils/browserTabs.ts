@@ -1,3 +1,5 @@
+import { localImagePath } from './imagePaths.ts'
+
 /**
  * Browsers open in the main pane as tabs next to chats, diffs and files. The id
  * carries the project and the browser's own id (the one its native webview is
@@ -18,11 +20,14 @@ export function parseBrowserTab(id: string | null | undefined) {
 /** Hosts that mean "this computer": a dev server's page opens in Mango's browser, not the system's. */
 const LOCAL_HOST = /^(localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[::1?\]|[\w-]+(?:\.[\w-]+)*\.localhost)$/i
 
-/** An http(s) URL of a server on this computer (localhost, 127.x, 0.0.0.0, [::1], *.localhost). */
+/** Mango's own origin on Windows (Tauri serves the UI and IPC from these, and the browser must never load them). */
+const APP_HOST = /^(tauri|ipc|asset)\.localhost$/i
+
+/** An http(s) URL of a server on this computer (localhost, 127.x, 0.0.0.0, [::1], *.localhost, not Mango itself). */
 export function isLocalDevUrl(url: string): boolean {
   try {
     const u = new URL(url)
-    return (u.protocol === 'http:' || u.protocol === 'https:') && LOCAL_HOST.test(u.hostname)
+    return (u.protocol === 'http:' || u.protocol === 'https:') && !APP_HOST.test(u.hostname) && LOCAL_HOST.test(u.hostname)
   } catch {
     return false
   }
@@ -51,10 +56,24 @@ export function normalizeAddress(input: string): string | null {
 function valid(url: string): string | null {
   try {
     const u = new URL(url)
+    if (APP_HOST.test(u.hostname)) return null
     return u.hostname || u.protocol === 'about:' ? u.href : null
   } catch {
     return null
   }
+}
+
+/**
+ * The local file a markdown link points at: a relative or absolute path, or a `file:` URL.
+ * Null for web addresses, other schemes, in-page anchors and anything that names no file.
+ * Plain TypeScript so the chat's link handling is testable in plain Node.
+ */
+export function localFileLink(href: string): string | null {
+  const h = href.trim()
+  if (!h || h.startsWith('#') || h.startsWith('?')) return null
+  const path = localImagePath(h)
+  if (!path || path.startsWith('#') || path.startsWith('?')) return null
+  return path
 }
 
 /** A short name for a page with no title yet: its host (and port), or the URL. */

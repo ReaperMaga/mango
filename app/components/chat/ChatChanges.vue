@@ -12,7 +12,7 @@ import { call } from '~/composables/useBackend'
 import { fileManager } from '~/composables/useFileActions'
 import { copyText } from '~/utils/clipboard'
 import { isEnvPath, parseEnvPath } from '~/utils/envPath'
-import { isHtmlFile } from '~/utils/fileIcons'
+import { isBrowserFile } from '~/utils/fileIcons'
 import { sepOf } from '~/utils/paths'
 import { diffTabId } from '~/utils/diffTabs'
 import { changeTree, folderPaths, turnChanges, type ChangeNode, type ChangedFile } from '~/utils/turnChanges'
@@ -163,7 +163,7 @@ const menu = computed<MenuItem[]>(() => {
     if (change) items.push({ label: t('git.panel.openDiff'), icon: GitCompareArrows, onSelect: () => showDiff(dir, change) })
     items.push({ label: t('git.diff.openFile'), icon: FileText, onSelect: () => openWorkingFile(dir, file) })
   }
-  if (file && !isEnvPath(dir) && isHtmlFile(file.path)) {
+  if (file && !isEnvPath(dir) && isBrowserFile(file.path)) {
     const target = file.inside ? file.path : fullPath(dir, file.path)
     items.push({ label: t('files.menu.openInBrowser'), icon: Globe, onSelect: () => void browsers.openLocalFile(dir, target) })
   }

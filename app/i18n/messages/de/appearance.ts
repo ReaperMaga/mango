@@ -38,6 +38,12 @@ export const appearance: Messages['appearance'] = {
     label: 'Farbschema',
     hint: 'Tönt den Hintergrund und bestimmt die Akzentfarbe. Statusfarben bleiben gleich.',
     from: 'Von {plugin}',
+    groups: {
+      tinted: 'Getönt',
+      gradient: 'Verlauf',
+      bold: 'Kräftig',
+      plugins: 'Aus Plugins',
+    },
     names: {
       mango: 'Mango',
       dusk: 'Dämmerung',

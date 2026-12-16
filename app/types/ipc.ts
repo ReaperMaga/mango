@@ -2114,8 +2114,8 @@ export interface Commands {
   /*
    * The browser. Each browser is a native webview, its own label `browser-<id>` (`id`: letters,
    * digits, `-`, `_`, up to 64), laid over the main window at `bounds` and kept until `browser_close`,
-   * hidden while its tab is not in a pane. Only http(s) pages and about:blank load in it (local HTML
-   * files are served read-only over a token-protected loopback server by `browser_local_file`); it
+   * hidden while its tab is not in a pane. Only http(s) pages and about:blank load in it (local files
+   * are served read-only over a token-protected loopback server by `browser_local_file`); it
    * has no access to Mango's commands. Page changes arrive as `browser://state`.
    */
   /**
@@ -2137,7 +2137,7 @@ export interface Commands {
   /** The page as a PNG, base64. Linux only for now; elsewhere it rejects with a message saying so. */
   browser_screenshot: [{ id: string }, string]
   /**
-   * Serve a local HTML file for this browser tab over a loopback HTTP server and return its URL.
+   * Serve a local file (HTML, picture, PDF, text or media) for this browser tab over a loopback HTTP server and return its URL.
    * `path` is relative to `projectPath` or an absolute local path outside it. The server stops
    * when the tab closes; remote projects (`env://…`) are refused.
    */

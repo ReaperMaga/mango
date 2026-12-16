@@ -1,6 +1,6 @@
 /**
  * Where project files open, by type: in a Mango tab, in the app the system has for the type (Blender
- * for `.blend`), or, for HTML, in Mango's browser. Built-in defaults send 3D, art, media and office files
+ * for `.blend`), or, for pages, pictures, PDFs, text and media, in Mango's browser. Built-in defaults send 3D, art, media and office files
  * to their system app; the user's own rules (Settings > Editor > File types, the only ones saved)
  * override them type by type. Any other type opens in Mango.
  *
@@ -37,8 +37,15 @@ export const RUNNABLE = [
 ] as const
 
 const RUNNABLE_SET = new Set<string>(RUNNABLE)
-/** What Mango's browser opens: a local HTML page (`local_site.rs`). */
-const HTML = new Set(['html', 'htm', 'xhtml'])
+/**
+ * What Mango's browser shows from a project (`local_site.rs`): pages, pictures, PDFs, text and media.
+ * The same types as `isBrowserFile` in `utils/fileIcons.ts` (`tests/fileOpeners.test.ts` compares them).
+ */
+export const BROWSER_TYPES = [
+  'html', 'htm', 'xhtml', 'svg', 'png', 'apng', 'jpg', 'jpeg', 'jfif', 'gif', 'webp', 'avif', 'bmp', 'ico', 'cur',
+  'pdf', 'txt', 'md', 'mp4', 'webm', 'mp3', 'wav', 'ogg',
+] as const
+const BROWSER = new Set<string>(BROWSER_TYPES)
 /** The same shape the backend accepts. */
 const EXT = /^[a-z0-9][a-z0-9_+-]{0,23}$/
 
@@ -53,7 +60,7 @@ export function extOf(file: string): string {
 export const cleanExt = (typed: string) => typed.trim().replace(/^\*?\./, '').toLowerCase()
 
 export const isRunnable = (ext: string) => RUNNABLE_SET.has(ext.toLowerCase())
-export const canOpenInBrowser = (ext: string) => HTML.has(ext.toLowerCase())
+export const canOpenInBrowser = (ext: string) => BROWSER.has(ext.toLowerCase())
 
 export type ExtProblem = 'empty' | 'invalid' | 'runnable' | 'taken'
 
@@ -72,7 +79,7 @@ export function canOpenInSystem(file: string): boolean {
   return EXT.test(ext) && !isRunnable(ext)
 }
 
-/** The openers a type may have: the browser only for HTML. */
+/** The openers a type may have: the browser only for what it can show. */
 export function openersFor(ext: string): FileOpener[] {
   return canOpenInBrowser(ext) ? ['mango', 'system', 'browser'] : ['mango', 'system']
 }

@@ -5,7 +5,6 @@ export const shell: Messages['shell'] = {
   status: {
     archived: 'Archiviert',
     queued: 'In Warteschlange',
-    running: 'Arbeitet',
     working: 'Arbeitet',
     waiting: 'Braucht dich',
     done: 'Erledigt',
@@ -74,12 +73,9 @@ export const shell: Messages['shell'] = {
   activity: {
     title: 'Agenten-Aktivität',
     label: 'Agenten-Aktivität: {what}',
-    runningCount: '{n} aktiv | {n} aktiv',
     needCount: '{n} braucht dich | {n} brauchen dich',
-    running: 'aktiv',
     need: 'warten',
     needsHead: 'Braucht dich · {n}',
-    runningHead: 'Aktiv · {n}',
     more: '+{n} weitere',
     move: 'bewegen',
     open: 'öffnen',

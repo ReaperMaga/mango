@@ -9,7 +9,7 @@ import { useThreads } from '~/stores/threads'
 import { useFiles } from '~/stores/files'
 import { useGit } from '~/stores/git'
 import { useBrowser } from '~/stores/browser'
-import { isHtmlFile } from '~/utils/fileIcons'
+import { isBrowserFile } from '~/utils/fileIcons'
 import { canOpenInSystem, openerFor } from '~/utils/fileOpeners'
 import { parseFileTab } from '~/utils/fileTabs'
 import { parseEnvPath } from '~/utils/envPath'
@@ -543,7 +543,7 @@ const rowMenuItems = computed<MenuItem[]>(() => {
   if (!isDir && !env && canOpenInSystem(rel)) {
     open.push({ label: t('files.menu.openExternal'), icon: ExternalLink, onSelect: () => keepFocus(r.key, () => void files.openInSystemApp(project, rel)) })
   }
-  if (!isDir && !env && isHtmlFile(rel)) {
+  if (!isDir && !env && isBrowserFile(rel)) {
     open.push({ label: t('files.menu.openInBrowser'), icon: Globe, onSelect: () => keepFocus(r.key, () => void useBrowser().openLocalFile(project, rel)) })
   }
   if (open.length) here[0] = { ...here[0]!, divider: true }

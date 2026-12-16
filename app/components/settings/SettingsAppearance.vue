@@ -5,7 +5,7 @@ import SettingsSection from './SettingsSection.vue'
 import SettingsGroup from './SettingsGroup.vue'
 import SettingsRow from './SettingsRow.vue'
 import SettingsSegmented from './SettingsSegmented.vue'
-import SettingsSchemePicker from './SettingsSchemePicker.vue'
+import SettingsSchemePicker, { type SchemeOption } from './SettingsSchemePicker.vue'
 import SettingsSelect from './SettingsSelect.vue'
 import SettingsLayoutPicker from './SettingsLayoutPicker.vue'
 import { effectiveScheme } from '~/plugin-host/ids'
@@ -28,44 +28,37 @@ const themes = computed(() => (['dark', 'light', 'system'] as const)
 const layouts = computed(() => (['islands', 'classic'] as const)
   .map(value => ({ value: value as Layout, label: t(`appearance.layout.${value}`), look: value })))
 
-const builtinSchemes = computed<Array<{ value: ColorScheme; label: string }>>(() => [
-  { value: 'mango', label: t('appearance.scheme.names.mango') },
-  { value: 'dusk', label: t('appearance.scheme.names.dusk') },
-  { value: 'fjord', label: t('appearance.scheme.names.fjord') },
-  { value: 'midnight', label: t('appearance.scheme.names.midnight') },
-  { value: 'iris', label: t('appearance.scheme.names.iris') },
-  { value: 'ember', label: t('appearance.scheme.names.ember') },
-  { value: 'fern', label: t('appearance.scheme.names.fern') },
-  { value: 'ripen', label: t('appearance.scheme.names.ripen') },
-  { value: 'blush', label: t('appearance.scheme.names.blush') },
-  { value: 'grove', label: t('appearance.scheme.names.grove') },
-  { value: 'blue', label: t('appearance.scheme.names.blue') },
-  { value: 'teal', label: t('appearance.scheme.names.teal') },
-  { value: 'green', label: t('appearance.scheme.names.green') },
-  { value: 'purple', label: t('appearance.scheme.names.purple') },
-  { value: 'pink', label: t('appearance.scheme.names.pink') },
-  { value: 'red', label: t('appearance.scheme.names.red') },
-  { value: 'slate', label: t('appearance.scheme.names.slate') },
-  { value: 'uchiha', label: t('appearance.scheme.names.uchiha') },
-  { value: 'graphite', label: t('appearance.scheme.names.graphite') },
-  { value: 'ink', label: t('appearance.scheme.names.ink') },
-  { value: 'cocoa', label: t('appearance.scheme.names.cocoa') },
-  { value: 'neon', label: t('appearance.scheme.names.neon') },
-  { value: 'solar', label: t('appearance.scheme.names.solar') },
-])
-/** Mango's schemes, then the ones plugins add (named by their plugin in the tooltip). */
-const schemes = computed<Array<{ value: SchemeId; label: string; swatch?: string; hint?: string }>>(() => [
-  ...builtinSchemes.value,
-  ...reg.schemes.map(s => ({
-    value: s.fullId as SchemeId,
-    label: s.label,
-    ...(typeof s.swatch === 'string' && /^[#\w(),.%\s/-]{1,64}$/.test(s.swatch) ? { swatch: s.swatch } : {}),
-    hint: t('appearance.scheme.from', { plugin: pluginNames[s.pluginId] ?? s.pluginId }),
+/** Mango's schemes by kind, then the ones plugins add (named by their plugin in the tooltip). */
+/** Which group each built-in scheme shows in, in the order it shows there. A record, so a new scheme can't be left out. */
+type SchemeKind = 'tinted' | 'gradient' | 'bold'
+const schemeKind: Record<ColorScheme, SchemeKind> = {
+  mango: 'tinted', graphite: 'tinted', slate: 'tinted', blue: 'tinted', teal: 'tinted', green: 'tinted', purple: 'tinted', pink: 'tinted', red: 'tinted',
+  dusk: 'gradient', fjord: 'gradient', midnight: 'gradient', iris: 'gradient', ember: 'gradient', fern: 'gradient', ripen: 'gradient', blush: 'gradient', grove: 'gradient',
+  uchiha: 'bold', ink: 'bold', cocoa: 'bold', neon: 'bold', solar: 'bold',
+}
+const schemeKinds: SchemeKind[] = ['tinted', 'gradient', 'bold']
+const schemeGroups = computed<Array<{ id: string; label: string; options: SchemeOption[] }>>(() => [
+  ...schemeKinds.map(kind => ({
+    id: kind,
+    label: t(`appearance.scheme.groups.${kind}`),
+    options: (Object.keys(schemeKind) as ColorScheme[])
+      .filter(value => schemeKind[value] === kind)
+      .map(value => ({ value, label: t(`appearance.scheme.names.${value}`) })),
   })),
+  {
+    id: 'plugins',
+    label: t('appearance.scheme.groups.plugins'),
+    options: reg.schemes.map(s => ({
+      value: s.fullId as SchemeId,
+      label: s.label,
+      ...(typeof s.swatch === 'string' && /^[#\w(),.%\s/-]{1,64}$/.test(s.swatch) ? { swatch: s.swatch } : {}),
+      hint: t('appearance.scheme.from', { plugin: pluginNames[s.pluginId] ?? s.pluginId }),
+    })),
+  },
 ])
 /** A plugin scheme whose plugin is not running shows as what applies: Mango. */
 const schemeShown = computed(() => effectiveScheme(ws.scheme, isPluginSchemeRegistered) as SchemeId)
-const schemeWords = computed(() => schemes.value.map(s => s.label).join(' '))
+const schemeWords = computed(() => schemeGroups.value.flatMap(g => [g.label, ...g.options.map(o => o.label)]).join(' '))
 
 const uiFonts = computed<Array<{ value: UiFont; label: string }>>(() => [
   { value: 'inter', label: 'Inter' },
@@ -106,11 +99,11 @@ const motions = computed<Array<{ value: Motion; label: string }>>(() => [
   <SettingsSection :title="t('settings.nav.appearance')" :description="t('appearance.description')">
     <SettingsGroup :title="t('appearance.theme.label')">
       <SettingsLayoutPicker :model-value="ws.theme" :options="themes" :label="t('appearance.theme.label')" @update:model-value="ws.setTheme" />
-      <SettingsRow :label="t('appearance.scheme.label')" :hint="t('appearance.scheme.hint')" :keywords="schemeWords">
+      <SettingsRow :label="t('appearance.scheme.label')" :hint="t('appearance.scheme.hint')" :keywords="schemeWords" stacked>
         <template #default="{ labelId }">
           <SettingsSchemePicker
             :model-value="schemeShown"
-            :options="schemes"
+            :groups="schemeGroups"
             :labelledby="labelId"
             @update:model-value="ws.setScheme"
           />

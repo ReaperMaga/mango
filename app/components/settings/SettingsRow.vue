@@ -44,7 +44,7 @@ const { shown } = useSettingsMatch(() => [props.label, props.hint, props.keyword
   text-wrap: pretty;
 }
 .srow__control { flex: none; display: flex; align-items: center; gap: var(--space-2); max-width: 100%; }
-.srow--stacked { flex-direction: column; align-items: stretch; gap: var(--space-3); padding-top: var(--space-3); padding-bottom: var(--space-3); }
+.srow--stacked { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: var(--space-3); padding-top: var(--space-3); padding-bottom: var(--space-3); }
 .srow--stacked .srow__text { flex: none; }
 .srow--sub { padding-left: calc(var(--space-4) + 20px); }
 .srow--off .srow__label, .srow--off .srow__hint { color: var(--fg-faint); }
