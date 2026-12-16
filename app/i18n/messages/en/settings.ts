@@ -53,7 +53,7 @@ export const settings = {
     keywords: {
       agents: 'claude codex opencode sign in login account subscription plan usage limits deepseek glm kimi minimax provider api key custom endpoint install',
       projects: 'project name icon color pin archive remove agent model effort permissions env environment variables dotenv mcp',
-      vcs: 'git github gitlab lore gh glab cli sign in pull requests merge requests issues releases server',
+      vcs: 'git github gitlab lore gh glab cli sign in pull requests merge requests issues releases server merge branch pull checkout delete',
       environments: 'remote ssh machine server incus container vm share tailscale lore server components agent model effort defaults chats',
       plugins: 'extensions catalog install update add',
       archive: 'archived chats restore delete',
@@ -65,6 +65,18 @@ export const settings = {
     github: 'Pull requests, checks and releases',
     gitlab: 'Merge requests, pipelines and releases',
     lore: 'Epic Games\' version control',
+    afterMerge: {
+      title: 'After merging',
+      updateBase: 'Switch to the base branch and pull',
+      updateBaseHint: 'After merging a pull request or merge request, this project switches to its base branch and pulls the latest changes.',
+      deleteBranch: 'Delete the merged branch',
+      deleteBranchHint: 'Deletes the local head branch after updating the base branch. Repository setting follows GitHub’s “Automatically delete head branches” or GitLab’s “Remove source branch after merge”.',
+      delete: {
+        follow: 'Repository setting',
+        always: 'Always',
+        never: 'Never',
+      },
+    },
   },
   projects: {
     description: 'Each project can change what new chats start with, its .env files and its own MCP servers.',

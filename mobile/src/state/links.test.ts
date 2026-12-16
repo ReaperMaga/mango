@@ -29,7 +29,7 @@ const detail = (over: Partial<GhDetail> = {}): GhDetail => ({
   kind: 'pr', url: link.url, host: 'github.com', owner: 'acme', repo: 'shop', number: 42, title: 'Add cart', state: 'open',
   stateReason: null, author: null, createdAt: '', updatedAt: '', body: '', labels: [], comments: 0, headRef: 'cart', baseRef: 'main',
   additions: 1, deletions: 0, changedFiles: 1, reviewDecision: null, checks: null, checkRuns: [], headSha: 'abc', mergeable: 'mergeable',
-  mergeState: 'clean', mergeMethods: ['squash'], defaultMergeMethod: 'squash', canMerge: true, ...over,
+  mergeState: 'clean', mergeMethods: ['squash'], defaultMergeMethod: 'squash', canMerge: true, deleteBranchOnMerge: false, ...over,
 })
 
 /** A promise the test settles by hand. */

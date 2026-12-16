@@ -55,7 +55,7 @@ export const settings: Messages['settings'] = {
     keywords: {
       agents: 'claude codex opencode вход логин аккаунт подписка тариф расход лимиты deepseek glm kimi minimax провайдер api ключ эндпоинт установить',
       projects: 'проект имя значок цвет закрепить архив удалить агент модель усилие разрешения env переменные окружения dotenv mcp',
-      vcs: 'git github gitlab lore gh glab cli вход pull requests merge requests issues релизы сервер',
+      vcs: 'git github gitlab lore gh glab cli вход pull requests merge requests issues релизы сервер слияние ветка переключить загрузить удалить',
       environments: 'удалённый ssh машина сервер incus контейнер vm поделиться tailscale lore компоненты агент модель усилие по умолчанию чаты',
       plugins: 'расширения каталог установить обновить добавить',
       archive: 'архивные чаты восстановить удалить',
@@ -67,6 +67,18 @@ export const settings: Messages['settings'] = {
     github: 'Pull requests, проверки и релизы',
     gitlab: 'Merge requests, пайплайны и релизы',
     lore: 'Система контроля версий Epic Games',
+    afterMerge: {
+      title: 'После слияния',
+      updateBase: 'Переходить на базовую ветку и загружать изменения',
+      updateBaseHint: 'После слияния pull request или merge request проект переходит на базовую ветку и загружает последние изменения.',
+      deleteBranch: 'Удалять слитую ветку',
+      deleteBranchHint: 'Удаляет локальную ветку-источник после обновления базовой ветки. «Настройка репозитория» следует параметрам GitHub «Automatically delete head branches» или GitLab «Remove source branch after merge».',
+      delete: {
+        follow: 'Настройка репозитория',
+        always: 'Всегда',
+        never: 'Никогда',
+      },
+    },
   },
   projects: {
     description: 'Для каждого проекта можно задать, с чем начинаются новые чаты, его файлы .env и собственные MCP-серверы.',

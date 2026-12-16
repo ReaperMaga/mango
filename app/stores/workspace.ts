@@ -29,6 +29,7 @@ import { isPluginSchemeRegistered, pluginShortcutDefs } from '~/plugin-host/regi
 import { allPanelTabs, findPanelTab, panelTabOffered, type PanelTab } from '~/composables/panelTabs'
 import { BUILT_IN_TABS, seedBuiltInTabs } from '~/utils/builtIns'
 import { normalizeFileOpeners, type FileOpenerRule } from '~/utils/fileOpeners'
+import { deleteMergedBranchOf } from '~/utils/afterMerge'
 
 export type Theme = 'dark' | 'light' | 'system'
 /** Colour scheme: the tint of the grounds and the accent family (see tokens.css). */
@@ -323,7 +324,8 @@ let tabSeq = 0
 const WINDOW_KEYS = ['workbench', 'openProjects', 'activeProjectPath', 'sidebarOpen', 'sidebarWidth', 'terminalOpen', 'terminalHeight', 'panelPluginTab', 'panelOrder', 'panelTabPlaces', 'toolPanel', 'toolWidth', 'lastToolPanel', 'lastForgeTool', 'focusMode'] as const
 const SHARED_KEYS = ['locale', 'theme', 'scheme', 'textSize', 'corners', 'motion', 'layout', 'islandGap', 'fontUi', 'fontMono', 'diffView', 'filesView', 'terminalProfileId', 'terminalFontSize', 'terminalCursorStyle',
   'terminalCursorBlink', 'defaultMode', 'envEditMode', 'envExtraFiles', 'projectPrefs', 'envPrefs', 'sendKey', 'followUp', 'toolCalls', 'idleCompaction', 'idleTokens', 'confirmArchive', 'confirmDelete', 'setupSeen', 'where',
-  'openProjectIn', 'gitLogWidth', 'editorAutoSave', 'editorSmoothCaret', 'editorLanguageServers', 'editorMinimap', 'editorPreviewTabs', 'fileOpeners'] as const
+  'openProjectIn', 'gitLogWidth', 'editorAutoSave', 'editorSmoothCaret', 'editorLanguageServers', 'editorMinimap', 'editorPreviewTabs', 'fileOpeners',
+  'updateBaseAfterMerge', 'deleteMergedBranch'] as const
 /** Saved beside `panelTabPlaces` and, like it, per window: the built-in panel tabs those places know of. */
 const KNOWN_TABS_KEY = 'builtInTabs'
 
@@ -375,6 +377,10 @@ const initialState = () => {
       gitLogWidth: gitLogWidthOf(prefs.gitLogWidth),
       /** The Changes view's commit button pushes after committing (chosen in its menu, kept). */
       commitAndPush: prefs.commitAndPush === true,
+      /** After a forge merge, switch the project to its base branch and pull (Settings > Version control). */
+      updateBaseAfterMerge: prefs.updateBaseAfterMerge === true,
+      /** Delete the local head branch after that: follow the repository's setting, always or never. */
+      deleteMergedBranch: deleteMergedBranchOf(prefs.deleteMergedBranch),
       terminalTabs: [] as TerminalTab[],
       activeTerminalId: null as string | null,
       /**
@@ -567,6 +573,8 @@ export const useWorkspace = defineStore('workspace', {
           [KNOWN_TABS_KEY]: BUILT_IN_TABS,
           gitLogWidth: this.gitLogWidth,
           commitAndPush: this.commitAndPush,
+          updateBaseAfterMerge: this.updateBaseAfterMerge,
+          deleteMergedBranch: this.deleteMergedBranch,
           toolPanel: this.toolPanel,
           toolWidth: this.toolWidth,
           lastToolPanel: this.lastToolPanel,

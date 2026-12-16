@@ -1825,6 +1825,30 @@ Resolve them in the Changes view, or abort from the bar at its top.`)
       return `Merged ${commits(fresh.length)} from ${branch} into ${r.branch}.\n${fresh.length + 2} files changed, +${fresh.length * 17} −${fresh.length * 4}`
     }
     case 'git_merge_preview': throw new Error('Merge previews are for Unity VCS workspaces.')
+    case 'git_after_merge': {
+      if (r.vcs !== 'git' || !r.isRepo) throw new Error('Updating the branch after a merge is for git repositories.')
+      const base = String(args.base ?? '').trim()
+      if (!base) throw new Error('Enter a branch name')
+      if (!r.branches[base]) throw new Error(`Couldn't switch to ${base}: fatal: invalid reference: ${base}`)
+      const lines: string[] = []
+      if (r.branch !== base) {
+        r.branch = base
+        r.detached = null
+        lines.push(`Switched to ${base}.`)
+      }
+      lines.push(await pull(r))
+      if (args.deleteBranch) {
+        const head = String(args.head ?? '').trim()
+        if (head && head !== base && r.branches[head]) {
+          const main = linkedTrees.get(path) ?? path
+          const tree = [...linkedTrees].find(([at, m]) => m === main && at !== path && repoAt(at).branch === head)?.[0]
+          if (tree) throw new Error(`Couldn't delete ${head}: error: cannot delete branch '${head}' used by worktree at '${tree}'`)
+          delete r.branches[head]
+          lines.push(`Deleted branch ${head}.`)
+        }
+      }
+      return lines.join('\n')
+    }
     case 'git_rebase': return `Rebased ${r.branch} onto ${String(args.onto)}.\nPicked up 2 commits from ${String(args.onto)}.`
     case 'git_branch_rename': {
       const from = String(args.from); const to = String(args.to).trim()

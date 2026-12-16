@@ -101,6 +101,7 @@ function onBodyClick(e: MouseEvent) {
       :link="link"
       :item="item"
       :project-path="projectPath"
+      :foreign="showRepo"
       @open-check="openCheck"
     />
 

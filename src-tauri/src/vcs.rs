@@ -290,6 +290,23 @@ pub async fn git_checkout_remote(app: AppHandle, path: String, branch: String) -
         lore(root) => lore::checkout_remote(&root, &branch))
 }
 
+/// After a forge merge: switch to the base branch, pull it, and optionally delete the local head
+/// branch. Git only: pull requests and merge requests exist only on git projects.
+#[tauri::command]
+pub async fn git_after_merge(
+    app: AppHandle,
+    path: String,
+    base: String,
+    head: Option<String>,
+    head_sha: Option<String>,
+    delete_branch: bool,
+) -> Result<String, String> {
+    dispatch!(app, path,
+        git(at) => git::after_merge(&at, &base, head.as_deref(), head_sha.as_deref(), delete_branch),
+        plastic(_root) => Err("Updating the branch after a merge is for git repositories.".into()),
+        lore(_root) => Err("Updating the branch after a merge is for git repositories.".into()))
+}
+
 /// Git merge, a Unity VCS merge into the workspace (pending changes to check in), or a Lore merge
 /// (committed by Lore itself when nothing conflicts).
 #[tauri::command]

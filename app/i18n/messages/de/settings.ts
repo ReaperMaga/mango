@@ -55,7 +55,7 @@ export const settings: Messages['settings'] = {
     keywords: {
       agents: 'claude codex opencode anmelden login konto abo tarif nutzung limits deepseek glm kimi minimax anbieter api schlüssel endpunkt installieren',
       projects: 'projekt name symbol farbe anheften archivieren entfernen agent modell aufwand berechtigungen env umgebungsvariablen dotenv mcp',
-      vcs: 'git github gitlab lore gh glab cli anmelden pull requests merge requests issues releases server',
+      vcs: 'git github gitlab lore gh glab cli anmelden pull requests merge requests issues releases server mergen branch pullen wechseln löschen',
       environments: 'remote ssh rechner server incus container vm teilen tailscale lore komponenten agent modell aufwand standard chats',
       plugins: 'erweiterungen katalog installieren aktualisieren hinzufügen',
       archive: 'archivierte chats wiederherstellen löschen',
@@ -67,6 +67,18 @@ export const settings: Messages['settings'] = {
     github: 'Pull Requests, Checks und Releases',
     gitlab: 'Merge Requests, Pipelines und Releases',
     lore: 'Die Versionsverwaltung von Epic Games',
+    afterMerge: {
+      title: 'Nach dem Mergen',
+      updateBase: 'Auf den Basis-Branch wechseln und pullen',
+      updateBaseHint: 'Nach dem Mergen eines Pull Requests oder Merge Requests wechselt dieses Projekt auf seinen Basis-Branch und lädt die neuesten Änderungen.',
+      deleteBranch: 'Den gemergten Branch löschen',
+      deleteBranchHint: 'Löscht den lokalen Head-Branch nach dem Aktualisieren des Basis-Branches. Die Repository-Einstellung folgt GitHubs „Automatically delete head branches“ oder GitLabs „Remove source branch after merge“.',
+      delete: {
+        follow: 'Repository-Einstellung',
+        always: 'Immer',
+        never: 'Nie',
+      },
+    },
   },
   projects: {
     description: 'Jedes Projekt kann festlegen, womit neue Chats starten, seine .env-Dateien und eigene MCP-Server.',

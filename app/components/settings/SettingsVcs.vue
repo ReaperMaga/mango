@@ -6,6 +6,7 @@ import SettingsSection from './SettingsSection.vue'
 import SettingsGithub from './SettingsGithub.vue'
 import SettingsGitlab from './SettingsGitlab.vue'
 import SettingsLore from './SettingsLore.vue'
+import SettingsAfterMerge from './SettingsAfterMerge.vue'
 
 /**
  * Settings > Version control: everything Mango needs to reach where projects live, one group per system.
@@ -46,6 +47,7 @@ watch(() => [props.active, ws.settingsAnchor] as const, ([on, anchor]) => {
     <SettingsGithub ref="github" class="part" />
     <SettingsGitlab ref="gitlab" class="part" />
     <SettingsLore ref="loreEl" class="part" :active="active" />
+    <SettingsAfterMerge class="part" />
   </SettingsSection>
 </template>
 
