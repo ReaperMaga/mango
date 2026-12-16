@@ -665,7 +665,7 @@ const mock = (() => {
       }
       case 'browser_bounds': case 'browser_go': case 'browser_devtools': case 'browser_close': case 'browser_reset': return
       case 'browser_screenshot': throw new Error('The browser preview has no native browser to take a screenshot of.')
-      case 'browser_local_file': throw new Error('The browser preview cannot serve local HTML files.')
+      case 'browser_local_file': throw new Error('The browser preview cannot serve local files.')
       case 'browser_mcp': throw new Error('Simulated agents do not use the browser tools.')
       case 'mcp_servers': return mockMcpServers()
       case 'mcp_servers_save': return mockMcpSave(args.servers)

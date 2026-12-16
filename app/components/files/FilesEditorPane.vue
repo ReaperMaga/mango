@@ -5,7 +5,7 @@ import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 import { closeFileTab, useFiles } from '~/stores/files'
 import { useBrowser } from '~/stores/browser'
-import { isHtmlFile } from '~/utils/fileIcons'
+import { isBrowserFile } from '~/utils/fileIcons'
 import { failureText } from '~/utils/autoSave'
 import { parseFileTab } from '~/utils/fileTabs'
 import { editorModel, type EditorModel } from '~/utils/editorModels'
@@ -57,8 +57,8 @@ const svgPreview = computed(() => kind.value === 'svg' && editable.value && file
 
 /** A Markdown file, shown as text: it has a preview. */
 const markdown = computed(() => !!tab.value && editable.value && isMarkdownFile(tab.value.file))
-/** An HTML file in a local project: it can open in Mango's browser. */
-const html = computed(() => !!tab.value && isHtmlFile(tab.value.file) && !isEnvPath(tab.value.projectPath))
+/** A file the built-in browser can show in a local project: it can open in Mango's browser. */
+const browserFile = computed(() => !!tab.value && isBrowserFile(tab.value.file) && !isEnvPath(tab.value.projectPath))
 /** The editor alone, the editor with the preview beside it, or the preview alone. */
 const mdView = computed<MarkdownView>(() => (markdown.value ? file.value?.markdown ?? 'code' : 'code'))
 /** The editor is out of sight: it must not take the keyboard. */
@@ -611,7 +611,7 @@ function answerConsent(on: boolean) {
         </button>
       </div>
       <UiButton v-if="kind !== 'raster' && !ws.editorAutoSave" size="sm" :disabled="!f?.dirty || f?.saving" :title="ws.withKey(t('common.actions.save'), 'save-file')" @click="save"><Save />{{ t('common.actions.save') }}</UiButton>
-      <UiIconButton v-if="html" size="sm" :label="t('files.menu.openInBrowser')" @click="openInBrowser"><Globe /></UiIconButton>
+      <UiIconButton v-if="browserFile" size="sm" :label="t('files.menu.openInBrowser')" @click="openInBrowser"><Globe /></UiIconButton>
       <UiIconButton size="sm" :label="t('files.editor.showInFiles')" @click="revealInTree"><FolderTree /></UiIconButton>
       <UiIconButton v-if="split" size="sm" :label="t('files.editor.closePane')" @click.stop="threads.closePane(paneId)"><X /></UiIconButton>
     </header>

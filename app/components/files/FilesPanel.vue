@@ -9,7 +9,7 @@ import { useThreads } from '~/stores/threads'
 import { useFiles } from '~/stores/files'
 import { useGit } from '~/stores/git'
 import { useBrowser } from '~/stores/browser'
-import { isHtmlFile } from '~/utils/fileIcons'
+import { isBrowserFile } from '~/utils/fileIcons'
 import { parseFileTab } from '~/utils/fileTabs'
 import { parseEnvPath } from '~/utils/envPath'
 import { sepOf, withTrailingSep } from '~/utils/paths'
@@ -535,7 +535,7 @@ const rowMenuItems = computed<MenuItem[]>(() => {
   const { path: rel, isDir } = r.entry
   if (files.isDeleting(project, rel)) return [{ label: t('files.menu.deleting'), disabled: true }]
   const open: MenuItem[] = []
-  if (!isDir && !env && isHtmlFile(rel)) {
+  if (!isDir && !env && isBrowserFile(rel)) {
     open.push({ label: t('files.menu.openInBrowser'), icon: Globe, onSelect: () => keepFocus(r.key, () => void useBrowser().openLocalFile(project, rel)) })
   }
   if (open.length) here[0] = { ...here[0]!, divider: true }

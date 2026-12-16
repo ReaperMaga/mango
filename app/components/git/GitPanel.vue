@@ -24,7 +24,7 @@ import { lockHolder, lockSummary, resultLines, vcsTerms } from '~/utils/vcs'
 import { rowWindow, scrollToRow, type RowRange } from '~/utils/rowWindow'
 import { keepPicked, pickPlan, pickRange } from '~/utils/gitSelection'
 import { isEnvPath, parseEnvPath } from '~/utils/envPath'
-import { isHtmlFile } from '~/utils/fileIcons'
+import { isBrowserFile } from '~/utils/fileIcons'
 import { worktreeName } from '~/utils/worktrees'
 import { baseName, sepOf, withTrailingSep } from '~/utils/paths'
 import { copyText } from '~/utils/clipboard'
@@ -802,7 +802,7 @@ function fileMenu(file: GitFile, isStaged: boolean): MenuItem[] | null {
   const untracked = !isStaged && code === '?'
   const items: MenuItem[] = [{ label: t('git.panel.openDiff'), icon: GitCompareArrows, onSelect: () => toggle(file, isStaged) }]
   if (there && !isDir) items.push({ label: t('git.diff.openFile'), icon: FileText, onSelect: () => openWorkingFile(rel) })
-  if (there && !isDir && !isEnvPath(at) && isHtmlFile(rel)) {
+  if (there && !isDir && !isEnvPath(at) && isBrowserFile(rel)) {
     items.push({ label: t('files.menu.openInBrowser'), icon: Globe, onSelect: () => void useBrowser().openLocalFile(at, rel) })
   }
   items.push(isStaged
