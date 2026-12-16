@@ -145,9 +145,10 @@ export const useBrowser = defineStore('browser', {
     },
 
     /**
-     * Open a local HTML file in a browser tab. The backend serves its folder read-only over a
-     * loopback HTTP server while the tab is open, so its styles, scripts and pictures load.
-     * `path` is relative to `projectPath`, or an absolute path for a file outside it.
+     * Open a local file (an HTML page, picture, PDF, text or media file) in a browser tab.
+     * The backend serves its folder read-only over a loopback HTTP server while the tab is open,
+     * so its styles, scripts and pictures load. `path` is relative to `projectPath`, or an
+     * absolute path for a file outside it.
      */
     async openLocalFile(projectPath: string, path: string, opts: { show?: 'here' | 'beside' | false; beside?: string | null } = {}): Promise<boolean> {
       const id = newId()

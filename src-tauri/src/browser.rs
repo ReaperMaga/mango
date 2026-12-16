@@ -6,7 +6,7 @@
 //! underneath it. Pages are untrusted:
 //! - only `http(s)` pages and `about:blank` load, never Mango's own UI (`tauri://`, the dev
 //!   server) or local files, checked on every navigation and again when a page has loaded;
-//!   a local HTML file the user asks to open is served read-only by `local_site.rs` on a
+//!   a local file the user asks to open is served read-only by `local_site.rs` on a
 //!   token-protected loopback port while its tab is open;
 //! - Tauri refuses Mango's commands to remote origins (no capability names one), so a page
 //!   cannot reach the backend;
