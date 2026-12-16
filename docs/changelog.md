@@ -2,6 +2,16 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.41.0
+
+### New
+
+- Show color schemes as named previews in groups.
+
+### Fixes
+
+- Keep stacked settings rows at their content's height.
+
 ## 0.40.1
 
 ### Fixes
