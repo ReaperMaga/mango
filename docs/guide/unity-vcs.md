@@ -106,7 +106,7 @@ Start one with <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd>, the caret beside *
 
 The download is the slow part: on a big Unity project it can take minutes, and the chat shows "Making a workspace and downloading its files" with the time so far. Mango waits up to an hour. If anything fails, the new workspace, its folder and the empty branch are removed again, and the message stays so you can send it again.
 
-The workspaces Mango made for the project are listed in the **Workspaces** tool window (<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>W</kbd>), with their branches and the chats in them, where you go to one, start another chat there, open a terminal or remove it; the command palette lists them too. Only workspaces of the same repository in the `<project>.worktrees` folder are listed or removed; your other workspaces are never touched.
+The workspaces Mango made for the project are listed in the **Workspaces** popup, from the widget beside the branch in the titlebar (<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>W</kbd>), with their branches and the chats in them, where you go to one, start another chat there, open a terminal or remove it; the command palette lists them too. Only workspaces of the same repository in the `<project>.worktrees` folder are listed or removed; your other workspaces are never touched.
 
 **Remove workspace…** in a chat's menu runs `cm workspace delete` and deletes the folder (which `cm` leaves on disk). The branch and its changesets stay. With pending changes in the workspace, private files included, Mango says so, and removing it anyway is a separate second step that throws them away.
 

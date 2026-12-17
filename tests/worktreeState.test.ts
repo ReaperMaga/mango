@@ -1,12 +1,12 @@
 /**
- * What the Worktrees tool window says about a worktree, and which ones "Clean up finished…" offers.
+ * What the Worktrees popup says about a worktree, and which ones "Clean up finished…" offers.
  *
  *   node --test tests/worktreeState.test.ts      (or: pnpm test)
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { GitWorktree, GitWorktreeState } from '../app/types/ipc.ts'
-import { isFinished, markOf, openChatsByWorktree, worktreeBasesOf, worktreesJustDone } from '../app/utils/worktreeState.ts'
+import { isFinished, markOf, normalizeWorktreeEnv, openChatsByWorktree, worktreeBasesOf, worktreesJustDone } from '../app/utils/worktreeState.ts'
 
 const tree = (over: Partial<GitWorktree> = {}): GitWorktree =>
   ({ path: '/p.worktrees/x', branch: 'x', head: 'abc1234', isMain: false, isCurrent: false, locked: false, prunable: false, ...over })
@@ -62,4 +62,14 @@ test('kept bases tolerate what other builds wrote', () => {
   assert.deepEqual(worktreeBasesOf([]), {})
   assert.deepEqual(worktreeBasesOf('main'), {})
   assert.deepEqual(worktreeBasesOf({ '/a': 'main', '/b': ' dev ', '/c': '', '/d': 3, '': 'x', '/e': 'x'.repeat(300) }), { '/a': 'main', '/b': 'dev' })
+})
+
+test('a chat keeps the names of the env files copied into its worktree, and nothing else', () => {
+  assert.deepEqual(normalizeWorktreeEnv({ copied: ['.env', 'apps/web/.env', 3, ''], notCopied: [], unread: false }), { copied: ['.env', 'apps/web/.env'] })
+  assert.deepEqual(normalizeWorktreeEnv({ copied: [], notCopied: ['prod.env'] }), { copied: [], notCopied: ['prod.env'] })
+  assert.deepEqual(normalizeWorktreeEnv({ unread: true }), { copied: [], unread: true })
+  // Older builds saved nothing; anything unreadable is nothing.
+  assert.equal(normalizeWorktreeEnv(undefined), undefined)
+  assert.equal(normalizeWorktreeEnv({ copied: [] }), undefined)
+  assert.equal(normalizeWorktreeEnv('x'), undefined)
 })

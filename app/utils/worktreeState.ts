@@ -66,3 +66,18 @@ export function worktreeBasesOf(v: unknown): Record<string, string> {
   }
   return out
 }
+
+/**
+ * The env files copied into a chat's worktree when Mango made it (`Thread.worktreeEnv`), as saved: names only,
+ * anything else dropped; nothing worth saying is undefined.
+ */
+export function normalizeWorktreeEnv(v: unknown): { copied: string[]; notCopied?: string[]; unread?: true } | undefined {
+  if (!v || typeof v !== 'object') return undefined
+  const o = v as Record<string, unknown>
+  const names = (x: unknown) => (Array.isArray(x) ? x.filter((n): n is string => typeof n === 'string' && !!n) : [])
+  const copied = names(o.copied)
+  const notCopied = names(o.notCopied)
+  const unread = o.unread === true
+  if (!copied.length && !notCopied.length && !unread) return undefined
+  return { copied, ...(notCopied.length ? { notCopied } : {}), ...(unread ? { unread: true as const } : {}) }
+}

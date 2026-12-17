@@ -23,7 +23,7 @@ Mango is built to be driven from the keyboard. On macOS, <kbd>⌘</kbd> replaces
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>B</kbd> | Show or hide the tool window |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>E</kbd> | Show or hide the Files tool window |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>G</kbd> | Show or hide the Changes tool window |
-| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>W</kbd> | Show or hide the Worktrees tool window (Workspaces for Unity VCS) |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>W</kbd> | Open or close the Worktrees popup in the titlebar (Workspaces for Unity VCS) |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>P</kbd> | Show the GitHub (GitLab) window at its Pull requests tab, or hide it |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>R</kbd> | Show the GitHub (GitLab) window at its Releases tab, or hide it |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>A</kbd> | Show the GitHub (GitLab) window at its Actions tab, or hide it |

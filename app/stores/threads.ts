@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import type { AgentId, Attachment, BackgroundTask, LinkedItem, Message, Part, QuestionAnswers, Thread } from '~/types/chat'
 import { AGENTS, awaitsUser, cliOf } from '~/types/chat'
 import type { WorktreeEnvCopy } from '~/types/ipc'
+import { normalizeWorktreeEnv } from '~/utils/worktreeState'
 import { localOnly } from '~/utils/providers'
 import { answerQuestion, interruptRun, isRunning, readAgentContext, releaseAgents, respondApproval, runAgentTurn, steerRun, stopTask } from '~/agents'
 import { useWorkspace } from '~/stores/workspace'
@@ -1764,18 +1765,6 @@ function normalizeLoaded(t: Thread): Thread {
   const cache = normalizeCache(t.cache)
   const keepContext = t.keepContext === true ? true as const : undefined
   return { ...t, cache, keepContext, agent, model, mode, effort, messages, status: interrupted ? after : t.status, links: links.length ? links : undefined, worktree, awaitingWorktree, worktreeFrom, worktreeEnv, context, history: typeof t.history === 'string' && t.history ? t.history : undefined }
-}
-
-/** The env files copied into a chat's worktree, as saved (names only); anything else is dropped. */
-export function normalizeWorktreeEnv(v: unknown): Thread['worktreeEnv'] {
-  if (!v || typeof v !== 'object') return undefined
-  const o = v as Record<string, unknown>
-  const names = (x: unknown) => (Array.isArray(x) ? x.filter((n): n is string => typeof n === 'string' && !!n) : [])
-  const copied = names(o.copied)
-  const notCopied = names(o.notCopied)
-  const unread = o.unread === true
-  if (!copied.length && !notCopied.length && !unread) return undefined
-  return { copied, ...(notCopied.length ? { notCopied } : {}), ...(unread ? { unread: true as const } : {}) }
 }
 
 /** What `git_worktree_add` copied into a new worktree, as a chat keeps it; nothing when there was nothing to say. */
