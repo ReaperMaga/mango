@@ -311,7 +311,7 @@ export const chat = {
     startsFrom: 'The branch the new worktree starts from',
     readyWorktree: '{agent} is ready in its own {term} {name}, beside {project}. Other chats keep working undisturbed. Describe the change you want.',
     readyBranch: '{agent} is ready in its own {term} {name} on {branch}, beside {project}. Other chats keep working undisturbed. Describe the change you want.',
-    envCopied: 'Copied {files} from {project}, which git does not track. | Copied {files} from {project}, which git does not track.',
+    envCopied: 'Copied from {project} the env file git does not track: {files}. | Copied from {project} the env files git does not track: {files}.',
     envNotCopied: 'Could not copy {files}. | Could not copy {files}.',
     envUnread: 'Env files were not copied: {project} could not be looked through.',
     ready: '{agent} is ready in {project}. Describe the change you want.',

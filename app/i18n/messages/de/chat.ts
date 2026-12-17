@@ -313,7 +313,7 @@ export const chat: Messages['chat'] = {
     startsFrom: 'Der Branch, von dem der neue Worktree ausgeht',
     readyWorktree: '{agent} ist bereit im eigenen {term} {name}, neben {project}. Andere Chats arbeiten ungestört weiter. Beschreib die gewünschte Änderung.',
     readyBranch: '{agent} ist bereit im eigenen {term} {name} auf {branch}, neben {project}. Andere Chats arbeiten ungestört weiter. Beschreib die gewünschte Änderung.',
-    envCopied: '{files} aus {project} kopiert, die git nicht verfolgt. | {files} aus {project} kopiert, die git nicht verfolgt.',
+    envCopied: 'Aus {project} kopiert, was git nicht verfolgt: {files}. | Aus {project} kopiert, was git nicht verfolgt: {files}.',
     envNotCopied: '{files} ließ sich nicht kopieren. | {files} ließen sich nicht kopieren.',
     envUnread: 'Keine Env-Dateien kopiert: {project} ließ sich nicht durchsehen.',
     ready: '{agent} ist bereit in {project}. Beschreib die gewünschte Änderung.',

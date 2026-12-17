@@ -335,7 +335,7 @@ const branchTitle = computed(() => {
             <FolderGit2 v-if="inTree" class="tb__trees-icon" aria-hidden="true" />
             <FolderTree v-else class="tb__trees-icon" aria-hidden="true" />
             <span class="tb__trees-name" :class="{ 'is-mono': !!treeFolder }">{{ treeLabel }}</span>
-            <span v-if="treeCount" class="tb__trees-n tabular">{{ treeCount }}</span>
+            <span v-if="treeCount" class="tb__sync-pill tb__trees-n tabular">{{ treeCount }}</span>
             <ChevronDown class="tb__chev" />
           </button>
         </template>
@@ -466,7 +466,8 @@ const branchTitle = computed(() => {
 .tb__trees-icon { width: 14px; height: 14px; flex: none; stroke-width: 1.85; color: var(--fg-muted); }
 .tb__trees-name { white-space: nowrap; }
 .tb__trees-name.is-mono { font-family: var(--font-mono); }
-.tb__trees-n { font-size: var(--text-2xs); font-weight: 560; color: var(--fg-subtle); }
+/* The count is a quiet pill, like the branch's: a number on its own would read as part of the name. */
+.tb__trees .tb__trees-n { padding: 0 6px; }
 .tb__repo { width: 28px; padding: 0; justify-content: center; flex: none; color: var(--fg-subtle); }
 .tb__repo:hover { color: var(--fg); }
 .tb__repo svg { width: 14px; height: 14px; stroke-width: 1.85; }
@@ -540,7 +541,7 @@ const branchTitle = computed(() => {
   .tb__sync { display: none; }
   .tb__branch-name { max-width: 96px; }
   /* The titlebar runs out of room: the worktrees widget keeps its icon (its tooltip says the rest). */
-  .tb__trees-name, .tb__trees-n { display: none; }
+  .tb__trees .tb__trees-name, .tb__trees .tb__trees-n { display: none; }
   .tb__ph { display: none; }
   .tb__keys { margin-left: auto; }
   .tb__search { max-width: 200px; }
