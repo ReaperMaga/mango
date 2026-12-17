@@ -2,13 +2,15 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
-## Unreleased
+## 0.44.0
 
 ### New
 
 - Copy a project's untracked `.env` files into a new worktree.
 - Remove a worktree once its work is merged (Settings > Version control > After merging).
 - Pick the branch a new worktree starts from before the first send.
+- Manage worktrees from a dropdown beside the branch.
+- Use the Ripe mango logo throughout the desktop and mobile apps.
 
 ## 0.43.0
 
