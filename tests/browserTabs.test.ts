@@ -6,7 +6,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isLocalDevUrl, localFileLink, normalizeAddress } from '../app/utils/browserTabs.ts'
+import { isLocalDevUrl, localFileLink, normalizeAddress, projectMarkdownFile } from '../app/utils/browserTabs.ts'
 
 test('local dev pages open in Mango, but never Mango\'s own origins', () => {
   assert.equal(isLocalDevUrl('http://localhost:3000/'), true)
@@ -37,4 +37,21 @@ test('chat links to local files keep their path; web links, anchors and other sc
   assert.equal(localFileLink('#section'), null)
   assert.equal(localFileLink('javascript:alert(1)'), null)
   assert.equal(localFileLink(''), null)
+})
+
+test('chat links to markdown files in the chat\'s folder open as project files', () => {
+  assert.equal(projectMarkdownFile('C:\\work\\mango', 'docs/plan.md'), 'docs/plan.md')
+  assert.equal(projectMarkdownFile('C:\\work\\mango', './docs/plan.md#goals'), 'docs/plan.md')
+  assert.equal(projectMarkdownFile('C:\\work\\mango', 'README.md:12'), 'README.md')
+  assert.equal(projectMarkdownFile('C:\\work\\mango', 'c:/Work/Mango/docs/Plan.MD'), 'docs/Plan.MD')
+  assert.equal(projectMarkdownFile('C:\\work\\mango', 'C:\\work\\mango\\docs\\plan.md'), 'docs/plan.md')
+  assert.equal(projectMarkdownFile('/home/me/shop', '/home/me/shop/notes.markdown'), 'notes.markdown')
+  assert.equal(projectMarkdownFile('env://h1/dev/home/agent/shop', '/home/agent/shop/docs/a.mdx'), 'docs/a.mdx')
+  assert.equal(projectMarkdownFile('env://h1/dev/home/agent/shop', 'docs/a.md'), 'docs/a.md')
+  // Outside the folder, climbing out of it, other types: the browser, as before.
+  assert.equal(projectMarkdownFile('C:\\work\\mango', 'C:/work/mango-other/plan.md'), null)
+  assert.equal(projectMarkdownFile('/home/me/shop', '/home/Me/shop/notes.md'), null)
+  assert.equal(projectMarkdownFile('C:\\work\\mango', '../secrets/plan.md'), null)
+  assert.equal(projectMarkdownFile('C:\\work\\mango', 'docs/page.html'), null)
+  assert.equal(projectMarkdownFile('C:\\work\\mango', 'shot.png'), null)
 })

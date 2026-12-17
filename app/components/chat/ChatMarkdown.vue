@@ -6,7 +6,9 @@ import { chatImage, localImagePath } from '~/utils/chatImages'
 import { openImage } from '~/utils/imageViewer'
 import { baseName } from '~/utils/paths'
 import { useBrowser } from '~/stores/browser'
-import { localFileLink } from '~/utils/browserTabs'
+import { useFiles } from '~/stores/files'
+import { useThreads } from '~/stores/threads'
+import { localFileLink, projectMarkdownFile } from '~/utils/browserTabs'
 import { copyText } from '~/utils/clipboard'
 import { reg as pluginReg, type Owned } from '~/plugin-host/registry'
 import type { PluginCodeBlockRenderer } from '~/plugin-host/types'
@@ -177,6 +179,24 @@ onBeforeUnmount(() => {
   unmountBlocks()
 })
 
+/**
+ * A link to a markdown file in the chat's folder (its worktree, else the project) opens as that
+ * project file, in Mango's editor with its preview (or wherever Settings > Editor > File types sends
+ * markdown), like a click in the Files view. False for anything else: it opens in the browser.
+ */
+function openMarkdown(file: string): boolean {
+  const threads = useThreads()
+  const roots = [threads.workdirFor(props.threadId), props.base].filter((r, i, all): r is string => !!r && all.indexOf(r) === i)
+  for (const root of roots) {
+    const rel = projectMarkdownFile(root, file)
+    if (rel) {
+      void useFiles().openFile(root, rel, true)
+      return true
+    }
+  }
+  return false
+}
+
 function onClick(e: MouseEvent) {
   const copy = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-copy]')
   if (copy) {
@@ -199,7 +219,9 @@ function onClick(e: MouseEvent) {
   if (local && e.button === 0) {
     e.preventDefault()
     const file = local.dataset.localFile ?? ''
-    if (file) void useBrowser().openLocalFile(props.base ?? '', file, { show: 'beside', beside: props.threadId ?? null })
+    if (!file) return
+    if (openMarkdown(file)) return
+    void useBrowser().openLocalFile(props.base ?? '', file, { show: 'beside', beside: props.threadId ?? null })
     return
   }
   const a = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[href]')
