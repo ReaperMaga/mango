@@ -33,6 +33,7 @@ export const git = {
     unified: 'One column',
     reading: 'Reading diff…',
     binary: 'Binary file. Nothing to show as text.',
+    couldNotShow: 'Could not show {name}',
     moved: 'Moved without changes to its content.',
     emptyFile: 'Empty file.',
     modeOnly: 'Only the file mode changed.',

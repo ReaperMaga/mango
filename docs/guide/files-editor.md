@@ -36,7 +36,8 @@ A click opens a file in a tab of its own. If you'd rather have single clicks reu
 
 - **Pictures** (PNG, JPEG, GIF, WebP, AVIF, BMP, ICO) open in a viewer that fits them to the pane and zooms (buttons, <kbd>Ctrl</kbd> + wheel, <kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd>).
 - **SVG** files open as a picture with a Preview / Code switch; the preview follows unsaved edits.
-- Other binary files, and text files over 5 MB, are not opened.
+- **Video and sound** (MP4, M4V, WebM, OGV, MOV, MKV; MP3, WAV, OGG, Opus, FLAC, AAC, M4A) open in a media viewer that plays them with the webview's controls; the footer shows length, size and video dimensions.
+- Other binary files, and text files over 5 MB, are not opened. Pictures, video and sound up to 25 MB are read.
 
 Files are highlighted by their language. `.env` files (`.env`, `.env.*` and `*.env`) read as dotenv: keys and `export` stand apart, `#` comments fade back, quoted values show their escapes, and `${VAR}` references are coloured inside the value.
 

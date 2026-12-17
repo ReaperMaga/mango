@@ -1927,6 +1927,8 @@ export interface Commands {
   git_commit_show: [{ path: string; hash: string }, GitCommitDetail]
   /** Unified diff of one file of a commit against its first parent (a root commit: against nothing). `file` as in `GitCommitFile.path`. */
   git_commit_diff: [{ path: string; hash: string; file: string }, string]
+  /** Raw bytes of one file of a commit (a deleted file: its first parent's version), for the media viewer. Files over 25 MB are refused. */
+  git_commit_bytes: [{ path: string; hash: string; file: string }, FileBytes]
   git_branches: [{ path: string }, GitBranches]
   git_checkout: [{ path: string; branch: string; create: boolean }, void]
   /** Check out one commit as a detached HEAD (`git switch --detach`); git refuses if uncommitted changes would be overwritten. `hash`: 4–64 hex digits. Unity VCS: refused. */
@@ -2098,7 +2100,7 @@ export interface Commands {
   fs_list_dir: [{ root: string; dir: string; ahead?: boolean }, FsListing]
   /** `limit` (bytes) lowers the 5 MB limit, for reading a file ahead of opening it: a larger one comes back `tooLarge`. */
   fs_read_file: [{ root: string; file: string; limit?: number }, FileContent]
-  /** A file's raw bytes, for the image viewer. Files over 25 MB are refused. */
+  /** A file's raw bytes, for the image and media viewer. Files over 25 MB are refused. */
   fs_read_bytes: [{ root: string; file: string }, FileBytes]
   /**
    * Overwrite an existing file (never creates one). With `expectedHash` (or, without one,

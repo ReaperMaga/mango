@@ -252,6 +252,13 @@ pub async fn git_commit_diff(app: AppHandle, path: String, hash: String, file: S
         lore(root) => lore::commit_diff(&root, &hash, &file))
 }
 
+/// Raw bytes of one file of a commit, for the media viewer.
+#[tauri::command]
+pub async fn git_commit_bytes(app: AppHandle, path: String, hash: String, file: String) -> Result<crate::files::FileBytes, String> {
+    dispatch!(app, path, git(at) => git::commit_bytes(&at, &hash, &file), plastic(_root) => Err(GRAPH_GIT_ONLY.into()),
+        lore(root) => lore::commit_bytes(&root, &hash, &file))
+}
+
 #[tauri::command]
 pub async fn git_branches(app: AppHandle, path: String) -> Result<GitBranches, String> {
     dispatch!(app, path, git(at) => git::branches(&at), plastic(root) => plastic::branches(&root), lore(root) => lore::branches(&root))

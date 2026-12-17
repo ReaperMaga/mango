@@ -35,6 +35,12 @@ test("the user's rules override the defaults type by type", () => {
   assert.equal(openerFor(rules, 'scene.blend'), 'system')
 })
 
+test('sound and video open in Mango by default, like pictures and other text files', () => {
+  for (const file of ['clip.mp4', 'clip.mov', 'clip.webm', 'clip.mkv', 'song.mp3', 'tone.wav', 'voice.ogg', 'track.flac']) {
+    assert.equal(openerFor([], file), 'mango', file)
+  }
+})
+
 test('a new rule starts away from the default', () => {
   assert.equal(newRuleOpener('blend'), 'mango')
   assert.equal(newRuleOpener('usda'), 'system')

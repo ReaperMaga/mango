@@ -1,5 +1,5 @@
-import type { GitBranches, GitCommit, GitCommitDetail, GitCommitFile, GitConflictHistory, GitFile, GitGraph, GitOperation, GitRef, GitStatus, GitWorktree, GitWorktreeAsk, GitWorktreeState, LoreInitInfo, MergePreview, VcsKind, VcsLock, VcsShelve } from '~/types/ipc'
-import { mockSetFile } from '~/composables/mockFiles'
+import type { FileBytes, GitBranches, GitCommit, GitCommitDetail, GitCommitFile, GitConflictHistory, GitFile, GitGraph, GitOperation, GitRef, GitStatus, GitWorktree, GitWorktreeAsk, GitWorktreeState, LoreInitInfo, MergePreview, VcsKind, VcsLock, VcsShelve } from '~/types/ipc'
+import { mockFiles, mockSetFile } from '~/composables/mockFiles'
 
 /**
  * In-memory git for the browser preview (no Tauri). Implements the `git_*`
@@ -1647,6 +1647,19 @@ async function gitCommitDiff(path: string, hash: unknown, file: unknown): Promis
   return f ? commitDiffText(n.hash, f) : ''
 }
 
+async function gitCommitBytes(path: string, hash: unknown, file: unknown): Promise<FileBytes> {
+  await wait(90)
+  const { n } = commitNode(path, hash)
+  const f = n.files.find(x => x.path === String(file ?? ''))
+  if (!f) throw new Error(`There is no file ${String(file ?? '')} in commit ${shortOf(n.hash)}`)
+  try {
+    return await mockFiles('fs_read_bytes', { root: path, file: f.path })
+  } catch {
+    // A seeded commit names files the demo tree does not keep on disk; show the demo picture.
+    return await mockFiles('fs_read_bytes', { root: path, file: 'public/changes-panel.png' })
+  }
+}
+
 const MOCK_IGNORE_CONF = ['Library', 'library', 'Temp', 'temp', 'Logs', 'logs', 'UserSettings', '*.csproj', '*.sln', '*.private', '^*.private.[0-9]+$', '# Generator projects are source', '!**/Generator~/**/*.csproj', '.DS_Store*'].join('\n')
 
 /** `lore_init_info` in the preview: what each seeded project looks like on disk. */
@@ -1802,6 +1815,7 @@ export async function mockGit(cmd: string, args: any): Promise<any> {
     case 'git_graph': return gitGraph(path, args)
     case 'git_commit_show': return gitCommitShow(path, args.hash)
     case 'git_commit_diff': return gitCommitDiff(path, args.hash, args.file)
+    case 'git_commit_bytes': return gitCommitBytes(path, args.hash, args.file)
     case 'git_branches': return { current: r.branch, local: Object.keys(r.branches).sort() } satisfies GitBranches
     case 'git_checkout': return checkout(r, String(args.branch ?? ''), !!args.create)
     case 'git_checkout_commit': return checkoutCommit(path, r, String(args.hash ?? ''))

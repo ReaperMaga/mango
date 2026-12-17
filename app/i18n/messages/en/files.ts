@@ -35,6 +35,11 @@ export const files = {
     actualTitle: 'Show actual size (1)',
     fitTitle: 'Fit to the pane (0)',
   },
+  media: {
+    player: 'Play {name}',
+    badVideo: '{name} could not be played as a video.',
+    badAudio: '{name} could not be played as audio.',
+  },
   server: {
     starting: 'Starting {name}…',
     restarting: 'Restarting {name}…',

@@ -1,4 +1,4 @@
-import { File, FileBraces, FileCode, FileImage, FileText, FileTerminal } from 'lucide-vue-next'
+import { File, FileBraces, FileCode, FileImage, FileMusic, FileText, FileTerminal, FileVideoCamera } from 'lucide-vue-next'
 import type { Component } from 'vue'
 
 /** A file's icon and its tint (a `--file-*` token), picked by extension so a language reads at a glance. */
@@ -17,6 +17,8 @@ const CODE = /^(ts|tsx|js|jsx|mjs|cjs|vue|svelte|rs|go|py|rb|java|kt|cs|c|h|cpp|
 const SHELL = /^(sh|bash|zsh|ps1|bat|cmd)$/
 const DATA = /^(json|jsonc|json5|yaml|yml|toml|lock|xml)$/
 const IMAGE = /^(png|jpe?g|gif|webp|svg|ico|bmp|avif)$/
+const VIDEO = /^(mp4|m4v|webm|ogv|mov|mkv)$/
+const AUDIO = /^(mp3|wav|wave|ogg|oga|opus|flac|aac|m4a|weba)$/
 const TEXT = /^(md|mdx|txt|rst|log)$/
 
 /** A file the built-in browser can show: HTML, pictures, PDF, plain text and media. */
@@ -33,6 +35,8 @@ export function fileIcon(name: string): FileIcon {
   if (SHELL.test(ext)) return { icon: FileTerminal, tint }
   if (DATA.test(ext)) return { icon: FileBraces, tint }
   if (IMAGE.test(ext)) return { icon: FileImage, tint: 'var(--file-purple)' }
+  if (VIDEO.test(ext)) return { icon: FileVideoCamera, tint: 'var(--file-blue)' }
+  if (AUDIO.test(ext)) return { icon: FileMusic, tint: 'var(--file-red)' }
   if (TEXT.test(ext)) return { icon: FileText, tint }
   return { icon: File, tint }
 }
