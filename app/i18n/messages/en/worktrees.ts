@@ -12,6 +12,7 @@ export const worktrees = {
   clean: 'no changes',
   chatsIn: 'Chats in {name}',
   moreChats: '+{n} more',
+  showMoreChats: 'Show {n} more chat | Show {n} more chats',
   actionsFor: 'Actions for {name}',
   reading: 'Reading worktrees…',
   none: 'This project has no worktrees.',

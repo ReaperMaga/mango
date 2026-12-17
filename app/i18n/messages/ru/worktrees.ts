@@ -14,6 +14,7 @@ export const worktrees: Messages['worktrees'] = {
   clean: 'без изменений',
   chatsIn: 'Чаты в {name}',
   moreChats: 'и ещё {n}',
+  showMoreChats: 'Показать ещё {n} чат | Показать ещё {n} чата | Показать ещё {n} чатов',
   actionsFor: 'Действия для {name}',
   reading: 'Читаю worktree…',
   none: 'У этого проекта нет worktree.',

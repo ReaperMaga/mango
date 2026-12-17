@@ -1410,18 +1410,19 @@ const initMenu = computed<MenuItem[]>(() => {
   border-radius: var(--radius-md);
   background: var(--bg-panel);
 }
+/* Any branch can be a base: the line wraps rather than cutting its name. */
 .gp__wtline {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 2px 6px;
   min-width: 0;
   margin: 0;
   font-size: var(--text-xs);
   color: var(--fg-subtle);
-  white-space: nowrap;
 }
 .gp__wtline > svg { width: 13px; height: 13px; flex: none; stroke-width: 1.75; color: var(--fg-subtle); }
-.gp__wtbase { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg-muted); }
+.gp__wtbase { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg-muted); overflow-wrap: anywhere; }
 .gp__wtbehind { flex: none; color: var(--fg-subtle); }
 .gp__wtbtns { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
 .gp__wtbtns :deep(svg) { flex: none; }

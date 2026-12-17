@@ -135,6 +135,11 @@ const draftWorktree = ref(false)
 const inWorktree = computed(() => (thread.value ? !!thread.value.awaitingWorktree : draftWorktree.value))
 /** Offered while the chat still works in the project folder itself (not in a worktree of its own already). */
 const canWorktree = computed(() => wts.supported.value && !thread.value?.worktree)
+/** The worktree's folder is named after its branch (`fix/x` in `fix-x`): the note names it once, by its branch. */
+const folderIsBranch = computed(() => {
+  const c = thread.value
+  return !!c?.worktree && !!c.branch && worktreeName(c.worktree) === c.branch.replace(/[\\/]/g, '-')
+})
 
 /*
  * The branch a new worktree starts from, said and changeable before the first send: the chat's own pick
@@ -634,10 +639,10 @@ onBeforeUnmount(unpaint)
               </UiMenu>
             </template>
           </i18n-t>
-          <i18n-t v-else-if="thread?.worktree" :keypath="thread.branch ? 'chat.pane.readyBranch' : 'chat.pane.readyWorktree'" tag="p" scope="global">
+          <i18n-t v-else-if="thread?.worktree" :keypath="thread.branch && !folderIsBranch ? 'chat.pane.readyBranch' : 'chat.pane.readyWorktree'" tag="p" scope="global">
             <template #agent>{{ AGENTS[thread.agent].name }}</template>
             <template #term>{{ term }}</template>
-            <template #name><code :title="thread.worktree">{{ worktreeName(thread.worktree) }}</code></template>
+            <template #name><code :title="thread.worktree">{{ folderIsBranch ? thread.branch : worktreeName(thread.worktree) }}</code></template>
             <template #branch><code>{{ thread.branch }}</code></template>
             <template #project>{{ ws.activeProject?.name }}</template>
           </i18n-t>

@@ -14,6 +14,7 @@ export const worktrees: Messages['worktrees'] = {
   clean: 'keine Änderungen',
   chatsIn: 'Chats in {name}',
   moreChats: '+{n} weitere',
+  showMoreChats: '{n} weiteren Chat zeigen | {n} weitere Chats zeigen',
   actionsFor: 'Aktionen für {name}',
   reading: 'Worktrees werden gelesen …',
   none: 'Dieses Projekt hat keine Worktrees.',

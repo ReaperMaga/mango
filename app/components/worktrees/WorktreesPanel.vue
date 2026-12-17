@@ -71,6 +71,17 @@ interface Row {
   chats: ReturnType<typeof wts.chatsIn>
 }
 const MAX_CHATS = 3
+/** Rows whose chats are all shown ("+N more" pressed). */
+const allChats = ref(new Set<string>())
+const shownChats = (r: Row) => (allChats.value.has(r.key) ? r.chats : r.chats.slice(0, MAX_CHATS))
+async function showAllChats(r: Row, e: Event) {
+  const at = r.chats.length > MAX_CHATS ? MAX_CHATS : 0
+  allChats.value = new Set([...allChats.value, r.key])
+  // Focus moves to the first chat that was hidden, where the button was.
+  const li = (e.currentTarget as HTMLElement).closest('.wt__row')
+  await nextTick()
+  li?.querySelectorAll<HTMLElement>('.wt__chat')[at]?.focus()
+}
 const rows = computed<Row[]>(() => wts.list.value.map((w) => {
   const st = wts.stateOf(w)
   const leaf = worktreeName(w.path)
@@ -159,15 +170,24 @@ function openMenuBelow(w: GitWorktree, el: HTMLElement) {
   void openMenu(w, { x: r.right - 248, y: r.bottom + 4 })
 }
 
-/* ---------- keys: arrows move between rows, Enter goes there, Shift+F10 or the menu key opens its menu, Delete removes ---------- */
+/*
+ * ---------- keys: arrows move through rows, their chats and "more" in order; Enter goes there (a chat: shows it);
+ * Shift+F10 or the menu key opens the row's menu; Delete removes ----------
+ */
 
 const list = ref<HTMLElement | null>(null)
-function onRowKey(e: KeyboardEvent, r: Row, i: number) {
-  const mains = [...(list.value?.querySelectorAll<HTMLElement>('.wt__main') ?? [])]
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-    e.preventDefault()
-    mains[Math.max(0, Math.min(mains.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))]?.focus()
-  } else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+/** Arrow up or down from any stop in the list: rows, chats and "more" buttons, as they are on screen. */
+function moveFocus(e: KeyboardEvent): boolean {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return false
+  e.preventDefault()
+  const stops = [...(list.value?.querySelectorAll<HTMLElement>('.wt__main, .wt__chat, .wt__chat-more') ?? [])]
+  const at = stops.indexOf(e.currentTarget as HTMLElement)
+  stops[Math.max(0, Math.min(stops.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))]?.focus()
+  return true
+}
+function onRowKey(e: KeyboardEvent, r: Row) {
+  if (moveFocus(e)) return
+  if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
     e.preventDefault()
     openMenuBelow(r.w, e.currentTarget as HTMLElement)
   } else if (e.key === 'Delete' && wts.canRemove(r.w) && !wts.working(r.w)) {
@@ -195,10 +215,31 @@ const headMenu = computed<MenuItem[]>(() => {
   items.push({ label: t('worktrees.prune'), icon: Trash2, aside: g ? String(g) : undefined, disabled: !g || pruneBusy.value, hint: g ? undefined : t('worktrees.pruneNone'), onSelect: () => void prune() })
   return items
 })
-function startClean() {
+const moreButton = ref<{ $el?: HTMLElement } | null>(null)
+const askEl = ref<HTMLElement | null>(null)
+async function startClean() {
   cleanList.value = wts.finished.value
   cleaning.value = cleanList.value.length > 0
   notice.value = null
+  // Focus lands on Cancel, so Enter alone never removes anything.
+  if (cleaning.value) {
+    await nextTick()
+    askEl.value?.querySelector<HTMLElement>('[data-cancel]')?.focus()
+  }
+}
+/** Close the question and give focus back to the header's "⋮" it came from. */
+async function stopClean() {
+  if (cleanBusy.value) return
+  cleaning.value = false
+  await nextTick()
+  const el = moreButton.value?.$el ?? (moreButton.value as unknown as HTMLElement | null)
+  el?.focus?.()
+}
+function onAskKey(e: KeyboardEvent) {
+  if (e.key !== 'Escape') return
+  e.preventDefault()
+  e.stopPropagation()
+  void stopClean()
 }
 
 /** What the last header action said; git's own results show from the store. */
@@ -232,7 +273,7 @@ async function clean() {
     }
   }
   cleanBusy.value = false
-  cleaning.value = false
+  void stopClean()
   notice.value = failed.length
     ? { error: true, text: `${t('worktrees.cleanDone', removed)}\n${failed.join('\n')}` }
     : { error: false, text: t('worktrees.cleanDone', removed) }
@@ -275,12 +316,12 @@ function dismiss() {
         <UiIconButton :label="ws.withKey(t('shell.chat.newInTerm', { term: wts.term.value }), 'new-chat-worktree')" @click="newChat"><Plus /></UiIconButton>
         <UiIconButton :label="t('common.actions.refresh')" :class="{ 'is-spun': spun }" @click="refresh(true)"><RefreshCw /></UiIconButton>
         <UiMenu v-slot="{ open, toggle }" :items="headMenu" placement="bottom-end" :width="264" :label="t('worktrees.more')">
-          <UiIconButton :label="t('worktrees.more')" aria-haspopup="menu" :aria-expanded="open" :active="open" @click="toggle"><EllipsisVertical /></UiIconButton>
+          <UiIconButton ref="moreButton" :label="t('worktrees.more')" aria-haspopup="menu" :aria-expanded="open" :active="open" @click="toggle"><EllipsisVertical /></UiIconButton>
         </UiMenu>
       </div>
     </header>
 
-    <div v-if="cleaning" class="wt__ask" role="group" :aria-label="t('worktrees.cleanUp')">
+    <div v-if="cleaning" ref="askEl" class="wt__ask" role="group" :aria-label="t('worktrees.cleanUp')" @keydown="onAskKey">
       <p class="wt__ask-title">{{ t('worktrees.cleanAsk', cleanList.length) }}</p>
       <ul class="wt__ask-names">
         <li v-for="w in cleanList" :key="w.path" class="wt__mono" :title="w.path">{{ w.branch ?? worktreeName(w.path) }}</li>
@@ -288,7 +329,7 @@ function dismiss() {
       <p class="wt__ask-hint">{{ t('worktrees.cleanHint') }}</p>
       <div class="wt__ask-actions">
         <UiButton size="sm" variant="danger" :loading="cleanBusy" @click="clean">{{ t('worktrees.cleanGo', cleanList.length) }}</UiButton>
-        <UiButton size="sm" variant="ghost" data-cancel :disabled="cleanBusy" @click="cleaning = false">{{ t('common.actions.cancel') }}</UiButton>
+        <UiButton size="sm" variant="ghost" data-cancel :disabled="cleanBusy" @click="stopClean">{{ t('common.actions.cancel') }}</UiButton>
       </div>
     </div>
 
@@ -305,7 +346,7 @@ function dismiss() {
     <div class="wt__scroll">
       <ul ref="list" class="wt__list" :aria-label="title">
         <li
-          v-for="(r, i) in rows"
+          v-for="r in rows"
           :key="r.key"
           class="wt__row"
           :class="{ 'is-here': r.here, 'is-gone': r.mark === 'gone' }"
@@ -318,7 +359,7 @@ function dismiss() {
             :aria-disabled="r.mark === 'gone' || undefined"
             :title="rowTitle(r)"
             @click="r.mark === 'gone' || wts.goTo(r.w)"
-            @keydown="onRowKey($event, r, i)"
+            @keydown="onRowKey($event, r)"
           >
             <span class="wt__line">
               <span class="wt__branch wt__mono">{{ r.branch }}</span>
@@ -338,13 +379,15 @@ function dismiss() {
             </span>
           </button>
           <ul v-if="r.chats.length" class="wt__chats" :aria-label="t('worktrees.chatsIn', { name: r.branch })">
-            <li v-for="c in r.chats.slice(0, MAX_CHATS)" :key="c.id">
-              <button type="button" class="wt__chat" :class="{ 'is-shown': threads.activePane.threadId === c.id }" :title="c.title" @click="threads.show(c.id)">
+            <li v-for="c in shownChats(r)" :key="c.id">
+              <button type="button" class="wt__chat" :class="{ 'is-shown': threads.activePane.threadId === c.id }" @click="threads.show(c.id)" @keydown="moveFocus">
                 <UiRipenessDot :status="displayStatus(c)" :size="10" />
                 <span class="wt__chat-title">{{ c.title }}</span>
               </button>
             </li>
-            <li v-if="r.chats.length > MAX_CHATS" class="wt__chat-more tabular">{{ t('worktrees.moreChats', r.chats.length - MAX_CHATS) }}</li>
+            <li v-if="shownChats(r).length < r.chats.length">
+              <button type="button" class="wt__chat-more tabular" :aria-label="t('worktrees.showMoreChats', r.chats.length - MAX_CHATS)" @click="showAllChats(r, $event)" @keydown="moveFocus">{{ t('worktrees.moreChats', r.chats.length - MAX_CHATS) }}</button>
+            </li>
           </ul>
           <UiIconButton
             size="sm"
@@ -398,7 +441,9 @@ function dismiss() {
   text-align: left;
   color: var(--fg-muted);
 }
-.wt__main:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* The keyboard's ring goes round the whole row (its chats included), as its background does. */
+.wt__main:focus-visible { outline: none; }
+.wt__row:has(.wt__main:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .wt__line { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .wt__branch { min-width: 0; color: var(--fg); font-weight: 500; overflow-wrap: anywhere; }
 .wt__row.is-gone .wt__branch { color: var(--fg-faint); text-decoration: line-through; text-decoration-color: var(--fg-faint); }
@@ -414,14 +459,16 @@ function dismiss() {
 .wt__track > span { display: inline-flex; align-items: center; gap: 1px; }
 .wt__track svg { width: 11px; height: 11px; stroke-width: 2; }
 
-.wt__chats { margin: 0; padding: 0 var(--space-2) 6px; list-style: none; display: flex; flex-wrap: wrap; gap: 2px var(--space-1); margin-top: -2px; }
+/* One chat per line; a long title wraps rather than being cut. */
+.wt__chats { margin: -2px 0 0; padding: 0 var(--space-2) 6px; list-style: none; display: grid; gap: 1px; justify-items: start; }
 .wt__chat {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: 5px;
   max-width: 100%;
-  height: 22px;
-  padding: 0 6px;
+  min-height: 22px;
+  padding: 2px 6px;
+  text-align: left;
   border-radius: var(--radius-sm);
   font-size: var(--text-xs);
   color: var(--fg-muted);
@@ -429,8 +476,10 @@ function dismiss() {
 }
 .wt__chat:hover { background: var(--bg-hover); color: var(--fg); }
 .wt__chat.is-shown { color: var(--fg); }
-.wt__chat-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wt__chat-more { display: inline-flex; align-items: center; height: 22px; padding: 0 4px; font-size: var(--text-xs); color: var(--fg-faint); }
+.wt__chat :deep(svg) { flex: none; align-self: center; }
+.wt__chat-title { min-width: 0; overflow-wrap: anywhere; line-height: 1.45; }
+.wt__chat-more { display: inline-flex; align-items: center; min-height: 22px; padding: 2px 6px; border-radius: var(--radius-sm); font-size: var(--text-xs); color: var(--fg-subtle); transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.wt__chat-more:hover { background: var(--bg-hover); color: var(--fg); }
 
 /* The menu button stays put (it never shifts the row), quiet until the row is under the pointer or the keys. */
 .wt__more { position: absolute; top: 5px; right: 6px; opacity: 0; }
