@@ -37,7 +37,7 @@ import { notifyChange } from '~/composables/notify'
 import { t } from '~/i18n'
 import { normalizeCache, normalizeContext } from '~/agents/context'
 import { attachmentDrafts, drafts } from '~/utils/drafts'
-import { savedWorktree } from '~/agents/workdir'
+import { addedWorktree, comparable, removedWorktree, savedWorktree, type WorktreeCommand } from '~/agents/workdir'
 import { transcript } from '~/utils/transcript'
 import { resolveChatDefaults } from '~/utils/chatDefaults'
 import { isPanelEditorTab, isPluginTab, normalizePluginTabs, parsePanelEditorTab, savedPluginTabs } from '~/plugin-host/ids'
@@ -540,6 +540,45 @@ export const useThreads = defineStore('threads', {
       delete now.worktreeFrom
       this.persist(now.id)
       void git.loadWorktrees(now.projectPath)
+    },
+
+    /**
+     * The agent added or removed a git worktree with git in its shell (Claude Code's EnterWorktree says so
+     * itself; a `git worktree add` doesn't): the chat follows a worktree it added, and goes back to the
+     * project when the one it works in was removed. `found` are the commands with their folders resolved,
+     * in the project's form (an `env://` path for a remote project). Only what git then lists counts.
+     * Resolves to the folder the chat moved to, or null.
+     */
+    async _followAgentWorktrees(id: string, found: { cmd: WorktreeCommand; at: string | null }[], ranIn: string): Promise<string | null> {
+      const root = this.rootOf(id)
+      if (!root || !found.length) return null
+      const project = root.projectPath
+      const listed = await call('git_worktrees', { path: project }).catch(() => null)
+      if (!listed) return null
+      // Another chat's worktree is never one this agent just made (an add that failed, on its branch).
+      const others = new Set(this.threads.filter(t => t.worktree && this.rootOf(t.id)?.id !== root.id).map(t => comparable(t.worktree!)))
+      const list = listed.filter(w => !others.has(comparable(w.path)))
+      let to: string | null = null
+      for (const { cmd, at } of found) {
+        const now = this.byId(root.id)
+        if (!now) return null
+        if (cmd.op === 'add') {
+          const wt = addedWorktree(list, project, cmd, at)
+          if (!wt) continue
+          // What it was made from: the commit-ish when that is a branch, else the branch it was made on.
+          const branches = await useGit().loadBranchList(project).catch(() => null)
+          const from = cmd.ref
+            ? (branches?.local.some(b => b.name === cmd.ref) ? cmd.ref : null)
+            : useGit().status(ranIn)?.branch ?? null
+          if (from && !useWorkspace().worktreeBases[wt.path]) useWorkspace().setWorktreeBase(wt.path, from)
+          await this.moveToWorktree(root.id, wt.path, wt.branch)
+          to = wt.path
+        } else if (now.worktree && removedWorktree(list, now.worktree, cmd, at)) {
+          await this.moveToWorktree(root.id, project, null)
+          to = project
+        }
+      }
+      return to
     },
 
     /**

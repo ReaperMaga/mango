@@ -5,7 +5,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { claudeWorktreeOf, isWithin, resumedFolder, savedWorktree } from '../app/agents/workdir.ts'
+import { addedWorktree, claudeWorktreeOf, isWithin, removedWorktree, resolveIn, resumedFolder, savedWorktree, worktreeCommands } from '../app/agents/workdir.ts'
 
 const win = 'C:\\Users\\me\\Projects\\Crop Chop'
 
@@ -50,4 +50,62 @@ test('saved chats moved into a plain folder of their project work in the project
   assert.equal(savedWorktree('env://h/dev/home/agent/work/app', 'env://h/dev/home/agent/work/app.worktrees/x'), 'env://h/dev/home/agent/work/app.worktrees/x')
   assert.equal(savedWorktree('/home/me/shop', '/home/me/shop/.claude/worktrees/fix'), '/home/me/shop/.claude/worktrees/fix')
   assert.equal(savedWorktree('/home/me/shop', '/home/me/shop/.claude/worktrees/fix/src'), '/home/me/shop/.claude/worktrees/fix')
+})
+
+test('git worktree add and remove are read from shell commands', () => {
+  // What an agent ran in PowerShell, word for word.
+  assert.deepEqual(worktreeCommands('git worktree add -b feat/media-viewer "C:\\Users\\User\\Desktop\\Projects\\mango-media" main'),
+    [{ op: 'add', path: 'C:\\Users\\User\\Desktop\\Projects\\mango-media', dir: null, branch: 'feat/media-viewer', ref: 'main' }])
+  assert.deepEqual(worktreeCommands('git worktree prune; git branch -D x; git worktree add -b x "..\\mango-x" main'),
+    [{ op: 'add', path: '..\\mango-x', dir: null, branch: 'x', ref: 'main' }])
+  assert.deepEqual(worktreeCommands('cd /repo && git -C /repo worktree add --lock --reason "wip" ../wt 2>&1 | tail -3'),
+    [{ op: 'add', path: '../wt', dir: '/repo', branch: null, ref: null }])
+  assert.deepEqual(worktreeCommands("git worktree add -- '../with space' HEAD~1"),
+    [{ op: 'add', path: '../with space', dir: null, branch: null, ref: 'HEAD~1' }])
+  assert.deepEqual(worktreeCommands('git worktree remove --force ../wt && git branch -d wt'),
+    [{ op: 'remove', path: '../wt', dir: null, branch: null, ref: null }])
+  assert.deepEqual(worktreeCommands('git worktree list'), [])
+  assert.deepEqual(worktreeCommands('git status'), [])
+  assert.deepEqual(worktreeCommands('git worktree add'), [])
+})
+
+test('a worktree folder resolves where the command ran', () => {
+  assert.equal(resolveIn('C:\\Users\\me\\Projects\\mango', '..\\mango-x'), 'C:\\Users\\me\\Projects\\mango-x')
+  assert.equal(resolveIn('C:\\Users\\me\\Projects\\mango', '../mango-x/'), 'C:\\Users\\me\\Projects\\mango-x')
+  assert.equal(resolveIn('C:\\Users\\me\\Projects\\mango', '/c/Users/me/wt'), 'C:\\Users\\me\\wt')
+  assert.equal(resolveIn('C:\\Users\\me\\Projects\\mango', 'D:/wt'), 'D:\\wt')
+  assert.equal(resolveIn('/home/me/shop', '../shop-fix'), '/home/me/shop-fix')
+  assert.equal(resolveIn('/home/me/shop', '.claude/worktrees/fix'), '/home/me/shop/.claude/worktrees/fix')
+  assert.equal(resolveIn('/home/me/shop', '/tmp/wt'), '/tmp/wt')
+  assert.equal(resolveIn('/home/me/shop', '~/wt'), null)
+})
+
+test('the worktree an add made is the one git lists there, on its branch or by its name', () => {
+  const project = 'C:\\Users\\me\\Projects\\mango'
+  const list = [
+    { path: 'C:/Users/me/Projects/mango', branch: 'main' },
+    { path: 'C:/Users/me/Projects/mango-media', branch: 'feat/media' },
+    { path: 'C:/Users/me/Projects/mango.worktrees/other', branch: 'other' },
+  ]
+  const [cmd] = worktreeCommands('git worktree add -b feat/media ../mango-media')
+  assert.equal(addedWorktree(list, project, cmd!, resolveIn(project, cmd!.path))?.branch, 'feat/media')
+  // Resolved somewhere else (a cd before it): the branch still finds it.
+  assert.equal(addedWorktree(list, project, cmd!, 'C:\\elsewhere\\mango-media')?.branch, 'feat/media')
+  // No branch given: the folder's name.
+  const [plain] = worktreeCommands('git worktree add ~/x/other')
+  assert.equal(addedWorktree(list, project, plain!, null)?.path, 'C:/Users/me/Projects/mango.worktrees/other')
+  // The add failed, or it was the project itself: nothing to follow.
+  const [gone] = worktreeCommands('git worktree add -b nope ../nope')
+  assert.equal(addedWorktree(list, project, gone!, resolveIn(project, gone!.path)), null)
+  const [self] = worktreeCommands('git worktree add ../mango')
+  assert.equal(addedWorktree(list, project, self!, null), null)
+})
+
+test('a removed worktree is the chat\'s only when git no longer lists it', () => {
+  const tree = '/home/me/shop-fix'
+  const [cmd] = worktreeCommands('git worktree remove ../shop-fix')
+  assert.equal(removedWorktree([{ path: '/home/me/shop' }], tree, cmd!, resolveIn('/home/me/shop', cmd!.path)), true)
+  assert.equal(removedWorktree([{ path: '/home/me/shop' }, { path: tree }], tree, cmd!, resolveIn('/home/me/shop', cmd!.path)), false)
+  const [other] = worktreeCommands('git worktree remove ../other')
+  assert.equal(removedWorktree([{ path: '/home/me/shop' }], tree, other!, resolveIn('/home/me/shop', other!.path)), false)
 })

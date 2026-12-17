@@ -116,6 +116,8 @@ Git does not put the files it does not track into a new worktree, so Mango copie
 
 What you look at follows the chat in front of you, however you got to it (the sidebar, a tab, the other pane of a split, the command palette, the focus-mode rail, the titlebar's activity list): the titlebar shows that chat's branch and worktree, and the [Changes](./changes) and Files tool windows, the branch popup, new terminals and run configurations work in its folder. With two panes split, the active pane decides. Worktree chats show their branch on their sidebar row and a small mark on their tab.
 
+An agent can also make a worktree on its own, with `git worktree add` in its shell (or Claude Code's EnterWorktree). Its chat follows it there once git lists the new folder, as if Mango had made it: the titlebar shows that branch, and the next messages run in it. If the agent later removes that worktree, the chat goes back to the project folder.
+
 ### The Worktrees popup
 
 Beside the branch in the titlebar, a second widget says where the folder in view is: **Project folder**, **Worktree** (or the worktree's folder name, when it differs from its branch), with how many worktrees the project has; before there are any it reads **Worktrees**. When the titlebar runs short of room it keeps only its icon, and its tooltip gives the full path. Click it, press <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>W</kbd>, or pick **Show worktrees** in the command palette (or **Show in Worktrees** in the Changes view's strip) for the **Worktrees** popup. It lists the project folder first, then each worktree, one row each:
