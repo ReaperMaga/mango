@@ -5,7 +5,7 @@ import type { WorktreeEnvCopy } from '~/types/ipc'
 import { normalizeWorktreeEnv } from '~/utils/worktreeState'
 import { localOnly } from '~/utils/providers'
 import { answerQuestion, interruptRun, isRunning, readAgentContext, releaseAgents, respondApproval, runAgentTurn, steerRun, stopTask } from '~/agents'
-import { useWorkspace } from '~/stores/workspace'
+import { useWorkspace, type FollowUp } from '~/stores/workspace'
 import { useModels } from '~/stores/models'
 import { isDiffTab, parseDiffTab } from '~/utils/diffTabs'
 import { isMergeTab, mergeResultTab, parseMergeTab } from '~/utils/mergeTabs'
@@ -1034,10 +1034,10 @@ export const useThreads = defineStore('threads', {
 
     /**
      * Append a user message (text, attachments or both) and start the agent. While the agent
-     * is working the message waits in the chat's queue and goes out as the next turn, so the run
-     * is not disturbed; `sendNow` hands it to the running turn instead.
+     * is working, `how` (else the setting) says what becomes of it: `steer` hands it to the running turn,
+     * `queue` keeps it in the chat's queue until the turn ends, `now` stops the turn and sends it at once.
      */
-    async send(id: string, text: string, attachments: Attachment[] = [], opposite = false) {
+    async send(id: string, text: string, attachments: Attachment[] = [], how?: FollowUp) {
       const t = this.byId(id)
       // A sub-agent's chat is written by its parent's run only.
       if (!t || t.parentId || (!text.trim() && !attachments.length)) return
@@ -1051,13 +1051,15 @@ export const useThreads = defineStore('threads', {
       if (isBusy(t)) {
         const queued = { id: uid('q'), text: text.trim(), attachments, queuedAt: Date.now() }
         ;(this.queue[id] ??= []).push(queued)
-        // Steer: hand it to the running turn now. Queue: it waits for the turn to end. `opposite` flips the
-        // setting for this one message. When the agent has answered and only background tasks (a dev server)
-        // keep the run open there is nothing to disturb, so it goes straight in unless queueing was asked for.
-        const ws = useWorkspace()
-        const steer = (ws.followUp === 'steer') !== opposite
         // Not into a handoff: what is written then is for the chat that follows it.
-        if ((steer || (this.live[id]?.idle && !opposite)) && !isCommand(queued.text) && !handingOff.has(id)) await this.sendNow(id, queued.id)
+        if (handingOff.has(id)) return
+        const mode = how ?? useWorkspace().followUp
+        // When the agent has answered and only background tasks (a dev server) keep the run open there is nothing
+        // to disturb (and nothing to stop for), so it goes straight in unless queueing was asked for.
+        const idle = this.live[id]?.idle && how !== 'queue'
+        // A command waits for the turn to end and then runs on its own: it cannot steer.
+        if ((mode === 'steer' || idle) && !isCommand(queued.text)) await this.steer(id, queued.id)
+        else if (mode === 'now') this.interrupt(id)
         return
       }
       held.delete(id)
@@ -1086,7 +1088,7 @@ export const useThreads = defineStore('threads', {
      * Give a waiting message to the running turn now: the agent reads it at its next step. A turn
      * that cannot take it (or none running) answers it as the next turn.
      */
-    async sendNow(id: string, queuedId: string) {
+    async steer(id: string, queuedId: string) {
       const t = this.byId(id)
       const list = this.queue[id]
       const i = list?.findIndex(q => q.id === queuedId) ?? -1
@@ -1475,7 +1477,12 @@ export const useThreads = defineStore('threads', {
       if (part.id) answerQuestion(threadId, part.id, answers)
     },
 
-    stop(id: string) {
+    /** Stop the running turn and send what waits in the queue at once, as the next turn ("Send now"). */
+    interrupt(id: string) {
+      this.stop(id, true)
+    },
+
+    stop(id: string, sendQueued = false) {
       const t = this.byId(id)
       if (!t || (t.status !== 'running' && t.status !== 'queued' && t.status !== 'waiting')) return
       // A sub-agent stops on its own; the run it belongs to goes on.
@@ -1484,12 +1491,18 @@ export const useThreads = defineStore('threads', {
         if (root && t.toolId) stopTask(root.id, t.toolId)
         return
       }
-      // Stop means stop: messages waiting for the next turn stay in the queue but are not sent.
-      held.add(id)
+      // Stop means stop: messages waiting for the next turn stay in the queue but are not sent. Send now
+      // stops so they go: the turn that ends sends them (every caller of `_runTurn` goes on to `_sendFollowUps`).
+      if (sendQueued) held.delete(id)
+      else held.add(id)
       turns.delete(id)
       // A real run winds down by itself and reports 'stopped'; the simulated one is just flagged.
       if (interruptRun(id)) return
       stopFlags.add(id)
+      // One waiting on an approval would never see the flag (nor end its turn, which sends what is queued).
+      // What it asked is settled as a real run's is (`settleParts`).
+      for (const [key, resolve] of approvalWaiters) if (key.startsWith(`${id}:`)) resolve(false)
+      for (const m of t.messages) for (const p of m.parts) if ((p.type === 'approval' || p.type === 'question') && p.state === 'pending') p.state = 'cancelled'
       this._clearLive(id)
       const ended = this.childrenOf(id).filter(c => c.status === 'running')
       for (const c of ended) c.status = 'error'

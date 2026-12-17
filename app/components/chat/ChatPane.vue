@@ -573,7 +573,7 @@ onBeforeUnmount(unpaint)
           :started="thread.messages.length > 0"
           :history="history"
           :placeholder="yesNo ? t('chat.composer.answerPlaceholder') : undefined"
-          @send="(text, attachments, opposite) => threads.send(thread!.id, text, attachments, opposite)"
+          @send="(text, attachments, how) => threads.send(thread!.id, text, attachments, how)"
           @compact="threads.send(thread!.id, '/compact')"
           @stop="threads.stop(thread!.id)"
           @update:model="m => threads.setModel(thread!.id, m)"
@@ -600,7 +600,7 @@ onBeforeUnmount(unpaint)
           large
           :autofocus="active"
           :history="history"
-          @send="(text, attachments, opposite) => threads.send(thread!.id, text, attachments, opposite)"
+          @send="(text, attachments, how) => threads.send(thread!.id, text, attachments, how)"
           @update:model="m => threads.setModel(thread!.id, m)"
           @update:agent="(a, m) => threads.setAgent(thread!.id, a, m)"
           @update:mode="m => threads.setMode(thread!.id, m)"
