@@ -18,6 +18,8 @@ import { dayLabel, sameDay, shortAgo, useNow } from '~/utils/time'
 import { formatLocale } from '~/i18n'
 import { chatTitle } from '~/utils/chatTexts'
 import { useWorktrees } from '~/composables/useWorktrees'
+import { useGit } from '~/stores/git'
+import type { MenuItem } from '~/types/ui'
 import { useForge } from '~/stores/forge'
 
 const props = defineProps<{ pane: Pane; split: boolean; active: boolean }>()
@@ -134,6 +136,30 @@ const inWorktree = computed(() => (thread.value ? !!thread.value.awaitingWorktre
 /** Offered while the chat still works in the project folder itself (not in a worktree of its own already). */
 const canWorktree = computed(() => wts.supported.value && !thread.value?.worktree)
 
+/*
+ * The branch a new worktree starts from, said and changeable before the first send: the chat's own pick
+ * (`worktreeFrom`), or an empty pane's until it has a chat; nothing picked is the project's current branch.
+ */
+const git = useGit()
+const draftFrom = ref<string | null>(null)
+const pickedFrom = computed(() => (thread.value ? thread.value.worktreeFrom ?? null : draftFrom.value))
+const startsFrom = computed(() => pickedFrom.value ?? ws.activeProject?.branch ?? null)
+const fromItems = computed<MenuItem[]>(() => {
+  const local = git.repo(ws.activeProjectPath)?.branches?.local ?? []
+  const names = local.length ? local : startsFrom.value ? [startsFrom.value] : []
+  return names.map(name => ({ label: name, labelMono: true, checked: name === startsFrom.value, check: 'radio' as const, onSelect: () => pickFrom(name) }))
+})
+function pickFrom(name: string) {
+  // The project's current branch is the default: keep following it.
+  const value = name === ws.activeProject?.branch ? null : name
+  if (thread.value) threads.setWorktreeFrom(thread.value.id, value)
+  else draftFrom.value = value
+}
+function openFrom(toggle: () => void, open: boolean) {
+  if (!open && ws.activeProjectPath) void git.loadBranches(ws.activeProjectPath)
+  toggle()
+}
+
 /**
  * "In a new worktree" on a chat that has said nothing yet: the chat is swapped for one that waits for its
  * worktree (or back), in the same place in the strip, keeping its agent, model, permissions and draft. The
@@ -186,9 +212,10 @@ const now = useNow()
 async function start(text: string, attachments: Attachment[]) {
   if (!ws.activeProjectPath) return
   const chat = draftWorktree.value && wts.supported.value
-    ? threads.createAwaitingWorktree(ws.activeProjectPath, draft.agent)
+    ? threads.createAwaitingWorktree(ws.activeProjectPath, draft.agent, draftFrom.value)
     : threads.create(ws.activeProjectPath, draft.agent, ws.activeProject?.branch ?? null)
   draftWorktree.value = false
+  draftFrom.value = null
   threads.setModel(chat.id, draft.model)
   threads.setMode(chat.id, draft.mode)
   threads.setEffort(chat.id, draft.effort)
@@ -594,7 +621,19 @@ onBeforeUnmount(unpaint)
         </div>
         <!-- Where a chat in a worktree runs: said once, under its options. -->
         <div v-if="thread?.awaitingWorktree || thread?.worktree || inWorktree" class="pane__note">
-          <p v-if="inWorktree">{{ t('chat.pane.awaiting', { agent: AGENTS[thread?.agent ?? draft.agent].name, term }) }}</p>
+          <i18n-t v-if="inWorktree" keypath="chat.pane.awaitingFrom" tag="p" scope="global">
+            <template #agent>{{ AGENTS[thread?.agent ?? draft.agent].name }}</template>
+            <template #term>{{ term }}</template>
+            <template #base>
+              <UiMenu :items="fromItems" placement="bottom-start" :width="240" :max-width="420" :max-height="320" search :label="t('chat.pane.startsFrom')">
+                <template #default="{ toggle, open }">
+                  <button type="button" class="pane__from" :class="{ 'is-open': open }" aria-haspopup="menu" :aria-expanded="open" :title="t('chat.pane.startsFrom')" @click="openFrom(toggle, open)">
+                    <code>{{ startsFrom ?? 'HEAD' }}</code><ChevronDown aria-hidden="true" />
+                  </button>
+                </template>
+              </UiMenu>
+            </template>
+          </i18n-t>
           <i18n-t v-else-if="thread?.worktree" :keypath="thread.branch ? 'chat.pane.readyBranch' : 'chat.pane.readyWorktree'" tag="p" scope="global">
             <template #agent>{{ AGENTS[thread.agent].name }}</template>
             <template #term>{{ term }}</template>
@@ -855,6 +894,20 @@ onBeforeUnmount(unpaint)
 .pane__note { padding: 0 2px; color: var(--fg-subtle); font-size: var(--text-sm); line-height: var(--leading-normal); }
 .pane__note p { margin: 0; max-width: 70ch; text-wrap: pretty; }
 .pane__note code { font-size: var(--text-xs); color: var(--fg-muted); }
+/* The branch a new worktree starts from: a quiet picker inside the sentence. */
+.pane__from {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 1px;
+  padding: 0 4px;
+  border-radius: var(--radius-xs);
+  vertical-align: baseline;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+.pane__from:hover, .pane__from.is-open { background: var(--bg-hover); }
+.pane__from code { color: var(--fg); }
+.pane__from svg { width: 12px; height: 12px; stroke-width: 2; color: var(--fg-subtle); }
 
 .pane__recent { margin-top: 26px; }
 .pane__recent-head { display: flex; align-items: baseline; gap: var(--space-2); padding: 0 2px 6px; }

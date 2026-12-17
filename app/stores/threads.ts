@@ -487,10 +487,21 @@ export const useThreads = defineStore('threads', {
      * and the worktree (for Unity VCS: a workspace of its own) is added for it before the agent starts
      * (`_addWorktreeFor`). Projects without version control get a plain chat.
      */
-    createAwaitingWorktree(projectPath: string, agent?: AgentId): Thread {
+    createAwaitingWorktree(projectPath: string, agent?: AgentId, from: string | null = null): Thread {
       const project = useWorkspace().openProjects.find(p => p.path === projectPath)
       if (!project?.isGit || !vcsTerms(project.vcs).worktrees) return this.create(projectPath, agent)
-      return this.create(projectPath, agent, null, null, true)
+      const t = this.create(projectPath, agent, null, null, true)
+      if (from) this.setWorktreeFrom(t.id, from)
+      return t
+    },
+
+    /** The branch a chat's worktree will be made from, picked before its first message; null: the project's current branch. */
+    setWorktreeFrom(id: string, from: string | null) {
+      const t = this.byId(id)
+      if (!t?.awaitingWorktree || (t.worktreeFrom ?? null) === from) return
+      if (from) t.worktreeFrom = from
+      else delete t.worktreeFrom
+      this.persist(id)
     },
 
     /**
