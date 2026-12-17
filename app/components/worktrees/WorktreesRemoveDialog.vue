@@ -36,13 +36,13 @@ const users = computed(() => threads.threads.filter(x => x.worktree === removal.
         <template v-if="users">{{ ' ' }}{{ t('worktrees.remove.chats', users) }}</template>
       </p>
       <p v-if="removal.error" class="wrd wrd--error selectable" role="alert">
-        {{ removal.error }}<template v-if="removal.force">{{ ' ' }}{{ t('worktrees.remove.loses') }}</template>
+        {{ removal.error }}<template v-if="removal.cleanup">{{ ' ' }}{{ t('worktrees.remove.cleanupWarning') }}</template><template v-else-if="removal.force">{{ ' ' }}{{ t('worktrees.remove.loses') }}</template>
       </p>
     </template>
     <template #footer>
       <UiButton variant="ghost" data-autofocus :disabled="removal.busy" @click="closeRemoveWorktree">{{ t('common.actions.cancel') }}</UiButton>
       <UiButton variant="danger" :loading="removal.busy" @click="confirmRemoveWorktree">
-        {{ removal.force ? t('worktrees.remove.anyway') : t('worktrees.remove.title', { term: terms.worktree }) }}
+        {{ removal.cleanup ? t('worktrees.remove.forceDelete') : removal.force ? t('worktrees.remove.anyway') : t('worktrees.remove.title', { term: terms.worktree }) }}
       </UiButton>
     </template>
   </UiDialog>

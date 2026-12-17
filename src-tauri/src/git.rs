@@ -17,6 +17,7 @@ use crate::envs::ssh::{self, Mode};
 use crate::envs::{self, EnvHost};
 
 mod operation;
+mod worktree_cleanup;
 pub(crate) use operation::{GitConflict, GitConflictHistory, GitConflictSide, GitOperation};
 pub(crate) use operation::{abort as operation_abort, conflict_of, history as conflict_history, proceed as operation_continue, skip as operation_skip, take as conflict_take};
 
@@ -3109,6 +3110,18 @@ pub(crate) fn worktree_remove(at: &At, worktree: &str, force: bool) -> Result<()
     }
     let key = folder_key(&root, &dir);
     let list = worktree_list(&root)?;
+    let main_entry = list.first().ok_or("Git returned no worktrees")?;
+    let root_key = folder_key(&root, &main_entry.path);
+    if let At::Local(_) = &root {
+        if let Some(result) = worktree_cleanup::retry(&root_key, &key, force) {
+            result?;
+            let main = root.moved(list[0].path.clone());
+            if list.iter().skip(1).any(|w| w.locked && folder_key(&root, &w.path) == key) {
+                git(&main).args(["worktree", "unlock", "--"]).arg(&dir).run_ok("git worktree unlock")?;
+            }
+            return git(&main).args(["worktree", "prune"]).run_ok("git worktree prune").map(|_| ());
+        }
+    }
     let (index, entry) = list
         .iter()
         .enumerate()
@@ -3142,6 +3155,10 @@ pub(crate) fn worktree_remove(at: &At, worktree: &str, force: bool) -> Result<()
     if force {
         cmd = cmd.arg("--force");
     }
+    let receipt = match &root {
+        At::Local(_) => worktree_cleanup::Receipt::capture(Path::new(&list[0].path), Path::new(&entry.path)),
+        At::Env(_) => None,
+    };
     let out = cmd.arg("--").arg(&entry.path).run()?;
     if !out.ok() {
         if entry.locked {
@@ -3154,6 +3171,20 @@ pub(crate) fn worktree_remove(at: &At, worktree: &str, force: bool) -> Result<()
         }
         if detail.contains("locked working tree") {
             return Err(format!("{name} is locked (`git worktree lock`); unlock it first with `git worktree unlock`"));
+        }
+        if detail.contains("failed to delete") {
+            if let Some(receipt) = receipt {
+                worktree_cleanup::remember(&root_key, &key, receipt);
+                if let Some(result) = worktree_cleanup::retry(&root_key, &key, force) {
+                    result?;
+                    // A failed Git removal may have kept its registration, which we relocked above.
+                    if entry.locked {
+                        let _ = git(&main).args(["worktree", "unlock", "--"]).arg(&entry.path).run();
+                    }
+                    return prune();
+                }
+            }
+            return Err(format!("Git could not finish removing {worktree}. Close terminals, editors and running programs using that folder, then retry. Some files may already have been removed. {detail}"));
         }
         return Err(detail);
     }
@@ -4345,6 +4376,60 @@ worktree /r/app.worktrees/d y\0HEAD abcdef1abcdef1abcdef1abcdef1abcdef1abcde\0de
         // A folder that is already gone is just pruned.
         fs::remove_dir_all(beside.0.join("other")).unwrap();
         worktree_remove(&s.at(), &other.path, false).unwrap();
+        assert_eq!(worktrees(&s.at()).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn worktree_cleanup_refuses_replaced_folders() {
+        let s = Scratch::repo();
+        s.write("file.txt", "committed");
+        s.git(&["add", "."]);
+        s.git(&["commit", "-m", "initial"]);
+        let folder = s.0.join("linked");
+        s.git(&["worktree", "add", "-b", "cleanup-test", folder.to_str().unwrap()]);
+        let receipt = worktree_cleanup::Receipt::capture(&s.0, &folder).unwrap();
+        let key = folder_key(&s.at(), folder.to_str().unwrap());
+        let root_key = folder_key(&s.at(), s.path());
+        worktree_cleanup::remember(&root_key, &key, receipt);
+        let git_file = fs::read(folder.join(".git")).unwrap();
+        fs::write(folder.join(".git"), "gitdir: elsewhere").unwrap();
+        assert!(worktree_remove(&s.at(), folder.to_str().unwrap(), true).unwrap_err().contains("different repository"));
+        assert!(folder.join("file.txt").exists());
+        fs::write(folder.join(".git"), git_file).unwrap();
+        fs::rename(&folder, s.0.join("original")).unwrap();
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("keep.txt"), "not the worktree").unwrap();
+        assert!(worktree_remove(&s.at(), folder.to_str().unwrap(), true).unwrap_err().contains("changed"));
+        assert!(folder.join("keep.txt").exists());
+        assert!(worktree_cleanup::Receipt::capture(&s.0, &s.0).is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn worktree_cleanup_retries_after_windows_file_lock() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let s = Scratch::repo();
+        s.write("held.txt", "committed");
+        s.git(&["add", "."]);
+        s.git(&["commit", "-m", "initial"]);
+        let folder = s.0.join("linked");
+        s.git(&["worktree", "add", "-b", "cleanup-test", folder.to_str().unwrap()]);
+        // A real Windows handle prevents Git (and Mango) from deleting this tracked file.
+        let held = fs::OpenOptions::new().read(true).share_mode(1).open(folder.join("held.txt")).unwrap();
+        let error = worktree_remove(&s.at(), folder.to_str().unwrap(), false).unwrap_err();
+        assert!(error.starts_with(worktree_cleanup::PREFIX), "{error}");
+        assert!(folder.exists());
+        assert!(worktree_remove(&s.at(), folder.to_str().unwrap(), true).unwrap_err().starts_with(worktree_cleanup::PREFIX));
+        drop(held);
+        let held_path = folder.join("held.txt");
+        let mut permissions = fs::metadata(&held_path).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&held_path, permissions).unwrap();
+        // Still requires confirmation after the lock is released.
+        assert!(worktree_remove(&s.at(), folder.to_str().unwrap(), false).is_err());
+        worktree_remove(&s.at(), folder.to_str().unwrap(), true).unwrap();
+        assert!(!folder.exists());
+        assert!(branches(&s.at()).unwrap().local.contains(&"cleanup-test".to_string()));
         assert_eq!(worktrees(&s.at()).unwrap().len(), 1);
     }
 
