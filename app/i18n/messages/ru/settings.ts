@@ -73,6 +73,13 @@ export const settings: Messages['settings'] = {
       updateBaseHint: 'После слияния pull request или merge request проект переходит на базовую ветку и загружает последние изменения.',
       deleteBranch: 'Удалять слитую ветку',
       deleteBranchHint: 'Удаляет локальную ветку-источник после обновления базовой ветки. «Настройка репозитория» следует параметрам GitHub «Automatically delete head branches» или GitLab «Remove source branch after merge».',
+      removeWorktree: 'Удалять слитый worktree',
+      removeWorktreeHint: 'Когда worktree чата слит (pull или merge request слит через Mango, «Слить в базовую ветку» или замечено позже), его папка удаляется, но только если в ней нет незакоммиченного и в ней не работает агент. Его чаты продолжат работу в папке проекта. Удалять ли ветку, решает строка выше.',
+      removeWorktreeModes: {
+        ask: 'Сначала спросить',
+        always: 'Всегда',
+        never: 'Никогда',
+      },
       delete: {
         follow: 'Настройка репозитория',
         always: 'Всегда',

@@ -71,6 +71,13 @@ export const settings = {
       updateBaseHint: 'After merging a pull request or merge request, this project switches to its base branch and pulls the latest changes.',
       deleteBranch: 'Delete the merged branch',
       deleteBranchHint: 'Deletes the local head branch after updating the base branch. Repository setting follows GitHub’s “Automatically delete head branches” or GitLab’s “Remove source branch after merge”.',
+      removeWorktree: 'Remove the merged worktree',
+      removeWorktreeHint: 'When a chat’s worktree is merged (a pull or merge request merged through Mango, Merge into its base, or noticed later), its folder goes, but only when nothing in it is uncommitted and no agent is working there. Its chats carry on in the project folder. Whether the branch goes is the row above.',
+      removeWorktreeModes: {
+        ask: 'Ask first',
+        always: 'Always',
+        never: 'Never',
+      },
       delete: {
         follow: 'Repository setting',
         always: 'Always',

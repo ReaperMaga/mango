@@ -757,6 +757,8 @@ function seedWorktree(main: string, mainRepo: Repo) {
     commitOf('Keep the gutter fixed while a wrapped diff scrolls', 54 * MIN),
     commitOf('Diff: soft-wrap setting in Appearance', 2 * 60 * MIN),
   ]
+  // Its tip is the commit the mock pull request #178 (head fix/diff-wrap) reads as its head (mockGithub's HEAD).
+  work[0] = { ...work[0]!, hash: 'd013dd471daf6f6672ea035294ab4f01282f9c38', shortHash: 'd013dd4' }
   treeStart.set(folder, mainRepo.log[0]?.hash ?? null)
   repos.set(folder, { ...cleanRepo(), branch: SEEDED.branch, branches: mainRepo.branches, log: [...work, ...mainRepo.log], incoming: [] })
   linkedTrees.set(folder, main)

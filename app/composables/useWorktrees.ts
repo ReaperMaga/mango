@@ -14,6 +14,7 @@ import { vcsTerms } from '~/utils/vcs'
 import { copyText } from '~/utils/clipboard'
 import { isEnvPath } from '~/utils/envPath'
 import { t } from '~/i18n'
+import { afterWorktreeMerged } from '~/composables/mergedWorktree'
 
 /**
  * The active project's working trees, and everything that can be done with one: one implementation for
@@ -200,10 +201,15 @@ export function useWorktrees() {
     const into = folderOn(baseOf(w))
     return mergeBlocked(w) ?? t(into?.isMain ? 'git.panel.mergeTitle' : 'worktrees.mergeTitleIn', { branch: w.branch, base: baseOf(w), folder: into ? label(into) : '' })
   }
+  /** Merge it into its base; once that worked, Settings > After merging decides whether the worktree goes. */
   async function merge(w: GitWorktree) {
     const into = folderOn(baseOf(w))
-    if (mergeBlocked(w) || !into || !w.branch) return false
-    return git.mergeWorktree(w.path, into.path, w.branch)
+    const path = project.value
+    if (mergeBlocked(w) || !into || !w.branch || !path) return false
+    const base = baseOf(w)
+    const ok = await git.mergeWorktree(w.path, into.path, w.branch)
+    if (ok) void afterWorktreeMerged(path, w.path, 'merged-here', { base })
+    return ok
   }
 
   function updateBlocked(w: GitWorktree): string | null {

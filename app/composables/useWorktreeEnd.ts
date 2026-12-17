@@ -7,12 +7,15 @@ import { openChatsByWorktree, worktreesJustDone } from '~/utils/worktreeState'
 import { worktreeName } from '~/utils/worktrees'
 import { vcsTerms } from '~/utils/vcs'
 import { t } from '~/i18n'
+import { afterWorktreeMerged } from '~/composables/mergedWorktree'
 
 /**
  * The end of a worktree: when the last open chat working in one is settled, archived or deleted, and the
  * worktree is merged into its base with nothing uncommitted, offer (once) to remove it, right there. Nothing
  * is removed unless the user says so, and unmerged ones are left alone (the Worktrees popup shows them).
- * Mount it once, where the workspace is (the tool stripe).
+ * Settings > Version control > After merging > "Remove the merged worktree" governs it: Never offers nothing,
+ * Always removes a merged, clean, idle worktree as soon as its state is read merged (the popup opening, a
+ * refresh, after git actions), saying so. Mount it once, where the workspace is (the tool stripe).
  */
 export function useWorktreeEnd() {
   const threads = useThreads()
@@ -27,8 +30,35 @@ export function useWorktreeEnd() {
     for (const { folder, project } of worktreesJustDone(before, now)) void offer(project, folder)
   })
 
+  /* Always: whenever states are read and one reads merged, remove it (once it is clean and idle; tried again on a later read otherwise). */
+  const removing = new Set<string>()
+  /** A removal that failed is not tried again by itself (its error was shown once). */
+  const failed = new Set<string>()
+  const mergedNow = computed(() => ws.removeMergedWorktree !== 'always'
+    ? []
+    : ws.openProjects.flatMap(p => (git.repo(p.path)?.worktreeStates ?? [])
+      .filter(s => s.merged && !s.gone && s.changed === 0 && !s.conflicts)
+      .map(s => ({ project: p.path, folder: s.path }))))
+  watch(mergedNow, async (list) => {
+    for (const { project, folder } of list) {
+      if (removing.has(folder) || failed.has(folder) || threads.threads.some(x => x.worktree === folder && threads.isBusyChat(x.id))) continue
+      removing.add(folder)
+      try {
+        if (await afterWorktreeMerged(project, folder, 'noticed') === 'failed') failed.add(folder)
+      } finally {
+        removing.delete(folder)
+      }
+    }
+  }, { immediate: true })
+
   async function offer(project: string, folder: string) {
     if (offered.has(folder)) return
+    // Never: nothing is offered. Always: removed rather than offered.
+    if (ws.removeMergedWorktree === 'never') return
+    if (ws.removeMergedWorktree === 'always') {
+      if (!removing.has(folder) && !failed.has(folder) && await afterWorktreeMerged(project, folder, 'noticed') === 'failed') failed.add(folder)
+      return
+    }
     // Only git knows whether a worktree is merged; a project not open here is not asked about.
     const p = ws.openProjects.find(x => x.path === project)
     if (!p?.isGit || !vcsTerms(p.vcs).remotes) return

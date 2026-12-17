@@ -29,7 +29,7 @@ import { isPluginSchemeRegistered, pluginShortcutDefs } from '~/plugin-host/regi
 import { allPanelTabs, findPanelTab, panelTabOffered, type PanelTab } from '~/composables/panelTabs'
 import { BUILT_IN_TABS, seedBuiltInTabs } from '~/utils/builtIns'
 import { normalizeFileOpeners, type FileOpenerRule } from '~/utils/fileOpeners'
-import { deleteMergedBranchOf } from '~/utils/afterMerge'
+import { deleteMergedBranchOf, removeMergedWorktreeOf } from '~/utils/afterMerge'
 import { worktreeBasesOf } from '~/utils/worktreeState'
 
 export type Theme = 'dark' | 'light' | 'system'
@@ -328,7 +328,7 @@ const WINDOW_KEYS = ['workbench', 'openProjects', 'activeProjectPath', 'sidebarO
 const SHARED_KEYS = ['locale', 'theme', 'scheme', 'textSize', 'corners', 'motion', 'layout', 'islandGap', 'fontUi', 'fontMono', 'diffView', 'filesView', 'terminalProfileId', 'terminalFontSize', 'terminalCursorStyle',
   'terminalCursorBlink', 'defaultMode', 'envEditMode', 'envExtraFiles', 'projectPrefs', 'envPrefs', 'sendKey', 'followUp', 'toolCalls', 'idleCompaction', 'idleTokens', 'confirmArchive', 'confirmDelete', 'setupSeen', 'where',
   'openProjectIn', 'gitLogWidth', 'editorAutoSave', 'editorSmoothCaret', 'editorLanguageServers', 'editorMinimap', 'editorPreviewTabs', 'fileOpeners',
-  'updateBaseAfterMerge', 'deleteMergedBranch', 'worktreeBases'] as const
+  'updateBaseAfterMerge', 'deleteMergedBranch', 'removeMergedWorktree', 'worktreeBases'] as const
 /** Saved beside `panelTabPlaces` and, like it, per window: the built-in panel tabs those places know of. */
 const KNOWN_TABS_KEY = 'builtInTabs'
 
@@ -384,6 +384,8 @@ const initialState = () => {
       updateBaseAfterMerge: prefs.updateBaseAfterMerge === true,
       /** Delete the local head branch after that: follow the repository's setting, always or never. */
       deleteMergedBranch: deleteMergedBranchOf(prefs.deleteMergedBranch),
+      /** Remove a linked worktree once its work is merged (only when clean and idle): ask first, always or never. */
+      removeMergedWorktree: removeMergedWorktreeOf(prefs.removeMergedWorktree),
       /**
        * The branch each linked worktree was made from, by its folder: what its ahead/behind, "Update from" and
        * "Merge into" compare with. Mango's own record, never written into the repository; a worktree made
@@ -584,6 +586,7 @@ export const useWorkspace = defineStore('workspace', {
           commitAndPush: this.commitAndPush,
           updateBaseAfterMerge: this.updateBaseAfterMerge,
           deleteMergedBranch: this.deleteMergedBranch,
+          removeMergedWorktree: this.removeMergedWorktree,
           worktreeBases: this.worktreeBases,
           toolPanel: this.toolPanel,
           toolWidth: this.toolWidth,
