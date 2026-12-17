@@ -335,7 +335,8 @@ const branchTitle = computed(() => {
             <FolderGit2 v-if="inTree" class="tb__trees-icon" aria-hidden="true" />
             <FolderTree v-else class="tb__trees-icon" aria-hidden="true" />
             <span class="tb__trees-name" :class="{ 'is-mono': !!treeFolder }">{{ treeLabel }}</span>
-            <span v-if="treeCount" class="tb__sync-pill tb__trees-n tabular">{{ treeCount }}</span>
+            <!-- The count carries its noun ("4 worktrees"), so it never reads as part of the place; short of room, only the number. -->
+            <span v-if="treeCount" class="tb__sync-pill tb__trees-n tabular"><span class="tb__trees-n-full">{{ t(wts.compares.value ? 'worktrees.widget.count' : 'worktrees.widget.countUnity', treeCount) }}</span><span class="tb__trees-n-num" aria-hidden="true">{{ treeCount }}</span></span>
             <ChevronDown class="tb__chev" />
           </button>
         </template>
@@ -468,6 +469,7 @@ const branchTitle = computed(() => {
 .tb__trees-name.is-mono { font-family: var(--font-mono); }
 /* The count is a quiet pill, like the branch's: a number on its own would read as part of the name. */
 .tb__trees .tb__trees-n { padding: 0 6px; }
+.tb__trees-n-num { display: none; }
 .tb__repo { width: 28px; padding: 0; justify-content: center; flex: none; color: var(--fg-subtle); }
 .tb__repo:hover { color: var(--fg); }
 .tb__repo svg { width: 14px; height: 14px; stroke-width: 1.85; }
@@ -539,12 +541,14 @@ const branchTitle = computed(() => {
 }
 @media (max-width: 1000px) {
   .tb__sync { display: none; }
-  .tb__branch-name { max-width: 96px; }
-  /* The titlebar runs out of room: the worktrees widget keeps its icon (its tooltip says the rest). */
-  .tb__trees .tb__trees-name, .tb__trees .tb__trees-n { display: none; }
+  /* The branch takes the room the search box gives up: it is the one name worth reading here. */
+  .tb__branch-name { max-width: 160px; }
+  /* The titlebar runs out of room: the worktrees widget keeps its icon and the bare count (its tooltip says the rest). */
+  .tb__trees .tb__trees-name, .tb__trees .tb__trees-n-full { display: none; }
+  .tb__trees .tb__trees-n-num { display: inline; }
   .tb__ph { display: none; }
   .tb__keys { margin-left: auto; }
-  .tb__search { max-width: 200px; }
+  .tb__search { max-width: 140px; }
 }
 /* A chat window may be as small as 640px: the search and the way back keep only their icons. */
 @media (max-width: 820px) {

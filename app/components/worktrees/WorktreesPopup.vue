@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {
   ArrowDown, ArrowUp, Check, CircleAlert, CircleCheck, Copy, EllipsisVertical, FolderGit2, FolderMinus, FolderSearch, GitMerge,
-  GitPullRequestArrow, ArrowDownToLine, MessageSquare, MessageSquarePlus, Plus, RefreshCw, SquareTerminal, Trash2, X,
+  GitPullRequestArrow, ArrowDownToLine, MessageSquare, MessageSquarePlus, Plus, RefreshCw, Search, SquareTerminal, Trash2, X,
 } from 'lucide-vue-next'
 import type { GitWorktree } from '~/types/ipc'
 import type { MenuItem } from '~/types/ui'
@@ -71,12 +71,12 @@ watch(open, async (now) => {
   place()
   cleaning.value = false
   notice.value = null
+  query.value = ''
   void refresh()
   await nextTick()
   place()
-  // The keys start on the row in view (the project folder's when none is).
-  const rowsEl = [...(list.value?.querySelectorAll<HTMLElement>('.wt__main') ?? [])]
-  ;(rowsEl.find(el => el.getAttribute('aria-current')) ?? rowsEl[0] ?? pop.value?.querySelector<HTMLElement>('button'))?.focus()
+  // As the branch popup does: the keys start in the search field (↓ goes to the rows).
+  search.value?.focus()
 })
 // Another project in view: this one's list no longer applies.
 watch(project, () => { if (worktreesPopup.open) close() })
@@ -102,11 +102,28 @@ onBeforeUnmount(() => {
   clearTimeout(noticeTimer)
   clearTimeout(outputTimer)
 })
+/** Escape clears the search first (back in the field), then closes. */
 function onKey(e: KeyboardEvent) {
   if (e.key !== 'Escape' || e.defaultPrevented) return
   e.preventDefault()
   e.stopPropagation()
-  close(true)
+  if (query.value) {
+    query.value = ''
+    search.value?.focus()
+  } else close(true)
+}
+
+/* ---------- searching: rows by branch and folder, and the chats in them by title ---------- */
+
+const search = ref<HTMLInputElement | null>(null)
+const query = ref('')
+const needle = computed(() => query.value.trim().toLowerCase())
+const hit = (text: string | null | undefined) => !!text && text.toLowerCase().includes(needle.value)
+/** ↓ from the field lands on the first row shown (the first match while searching). */
+function onSearchKey(e: KeyboardEvent) {
+  if (e.key !== 'ArrowDown') return
+  e.preventDefault()
+  list.value?.querySelector<HTMLElement>('.wt__main, .wt__chat')?.focus()
 }
 
 /* ---------- keeping it fresh: on opening, on Refresh, after git actions (the store) and when a chat's turn ends ---------- */
@@ -145,7 +162,8 @@ interface Row {
 const MAX_CHATS = 3
 /** Rows whose chats are all shown ("+N more" pressed). */
 const allChats = ref(new Set<string>())
-const shownChats = (r: Row) => (allChats.value.has(r.key) ? r.chats : r.chats.slice(0, MAX_CHATS))
+/** While searching every chat that matches is shown (no "+N more"). */
+const shownChats = (r: Row) => (allChats.value.has(r.key) || needle.value ? r.chats : r.chats.slice(0, MAX_CHATS))
 async function showAllChats(r: Row, e: Event) {
   const at = r.chats.length > MAX_CHATS ? MAX_CHATS : 0
   allChats.value = new Set([...allChats.value, r.key])
@@ -154,7 +172,7 @@ async function showAllChats(r: Row, e: Event) {
   await nextTick()
   li?.querySelectorAll<HTMLElement>('.wt__chat')[at]?.focus()
 }
-const rows = computed<Row[]>(() => wts.list.value.map((w) => {
+const allRows = computed<Row[]>(() => wts.list.value.map((w) => {
   const st = wts.stateOf(w)
   const leaf = worktreeName(w.path)
   return {
@@ -171,7 +189,18 @@ const rows = computed<Row[]>(() => wts.list.value.map((w) => {
     chats: [...wts.chatsIn(w)].sort((a, b) => b.updatedAt - a.updatedAt),
   }
 }))
-const linkedCount = computed(() => wts.linked.value.length)
+/**
+ * The rows the search leaves: a worktree whose branch or folder matches keeps all its chats; one that
+ * matches only through chats keeps just those.
+ */
+const rows = computed<Row[]>(() => {
+  if (!needle.value) return allRows.value
+  return allRows.value.flatMap((r) => {
+    if (hit(r.branch) || hit(worktreeName(r.w.path)) || (r.w.isCurrent && hit(t('worktrees.projectFolder')))) return [r]
+    const chats = r.chats.filter(c => hit(c.title))
+    return chats.length ? [{ ...r, chats }] : []
+  })
+})
 
 const markWord = (r: Row) => {
   switch (r.mark) {
@@ -269,6 +298,8 @@ function moveFocus(e: KeyboardEvent): boolean {
   e.preventDefault()
   const stops = [...(list.value?.querySelectorAll<HTMLElement>('.wt__main, .wt__chat, .wt__chat-more') ?? [])]
   const at = stops.indexOf(e.currentTarget as HTMLElement)
+  // ↑ from the first stop goes back to the search field.
+  if (at === 0 && e.key === 'ArrowUp') { search.value?.focus(); return true }
   const next = stops[Math.max(0, Math.min(stops.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))]
   next?.focus()
   next?.scrollIntoView({ block: 'nearest' })
@@ -415,8 +446,20 @@ defineExpose({ toggle, close })
           :style="{ left: `${pos.left}px`, top: `${pos.top}px`, maxHeight: `${pos.maxHeight}px`, width: `min(${WIDTH}px, calc(100vw - 16px))` }"
           @keydown="onKey"
         >
-          <header class="wt__head">
-            <h2 class="wt__title">{{ title }}<span v-if="linkedCount" class="wt__total tabular">{{ linkedCount }}</span></h2>
+          <!-- The branch popup's search row, with this popup's own actions at its end. -->
+          <div class="pop-search wt__search">
+            <Search aria-hidden="true" />
+            <input
+              ref="search"
+              v-model="query"
+              type="text"
+              :placeholder="t('worktrees.search')"
+              :aria-label="t('worktrees.search')"
+              spellcheck="false"
+              autocomplete="off"
+              @keydown="onSearchKey"
+            >
+            <span class="kbd-chip" aria-hidden="true">Esc</span>
             <div class="wt__tools">
               <UiIconButton :label="ws.withKey(t('shell.chat.newInTerm', { term: wts.term.value }), 'new-chat-worktree')" @click="newChat"><Plus /></UiIconButton>
               <UiIconButton :label="t('common.actions.refresh')" :class="{ 'is-spun': spun }" @click="refresh(true)"><RefreshCw /></UiIconButton>
@@ -424,7 +467,7 @@ defineExpose({ toggle, close })
                 <UiIconButton ref="moreButton" :label="t('worktrees.more')" aria-haspopup="menu" :aria-expanded="moreOpen" :active="moreOpen" @click="moreToggle"><EllipsisVertical /></UiIconButton>
               </UiMenu>
             </div>
-          </header>
+          </div>
 
           <div v-if="cleaning" ref="askEl" class="wt__ask" role="group" :aria-label="t('worktrees.cleanUp')" @keydown="onAskKey">
             <p class="wt__ask-title">{{ t('worktrees.cleanAsk', cleanList.length) }}</p>
@@ -504,13 +547,14 @@ defineExpose({ toggle, close })
               </li>
             </ul>
 
-            <div v-if="!wts.linked.value.length && wts.list.value.length" class="wt__empty">
+            <p v-if="needle && !rows.length" class="wt__quiet">{{ t('worktrees.noMatch', { query: query.trim() }) }}</p>
+            <div v-else-if="!needle && !wts.linked.value.length && wts.list.value.length" class="wt__empty">
               <FolderGit2 class="wt__empty-icon" aria-hidden="true" />
               <p class="wt__empty-title">{{ t('worktrees.emptyTitle') }}</p>
               <p class="wt__empty-hint">{{ t(wts.compares.value ? 'worktrees.emptyHint' : 'worktrees.emptyHintUnity') }}</p>
               <UiButton size="sm" @click="newChat"><MessageSquarePlus />{{ t('shell.chat.newInTerm', { term: wts.term.value }) }}</UiButton>
             </div>
-            <p v-else-if="!wts.list.value.length" class="wt__quiet">{{ states === null ? t('worktrees.reading') : t('worktrees.none') }}</p>
+            <p v-else-if="!needle && !wts.list.value.length" class="wt__quiet">{{ states === null ? t('worktrees.reading') : t('worktrees.none') }}</p>
           </div>
         </section>
       </Transition>
@@ -529,11 +573,9 @@ defineExpose({ toggle, close })
 .wtp-leave-active { transition: opacity var(--dur-fast) var(--ease-out); }
 .wtp-leave-to { opacity: 0; }
 
-/* A quiet header, its title in line with the rows. */
-.wt__head { flex: none; display: flex; align-items: center; gap: var(--space-2); height: 34px; padding: 0 0 0 var(--space-2); margin-bottom: 2px; }
-.wt__title { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--text-sm); font-weight: 600; color: var(--fg); white-space: nowrap; }
-.wt__total { flex: none; margin-left: -2px; font-size: var(--text-xs); font-weight: 400; color: var(--fg-faint); }
-.wt__tools { flex: none; display: flex; align-items: center; gap: 2px; }
+/* The branch popup's search row (.pop-search, base.css); this popup's actions sit at its end. */
+.wt__search { flex: none; padding-right: var(--space-1); }
+.wt__tools { flex: none; display: flex; align-items: center; gap: 2px; margin-left: var(--space-1); }
 .is-spun :deep(svg) { animation: wt-spin 0.45s var(--ease-out); }
 @keyframes wt-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .is-spun :deep(svg) { animation: none; } }

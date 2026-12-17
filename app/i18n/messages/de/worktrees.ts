@@ -4,9 +4,13 @@ export const worktrees: Messages['worktrees'] = {
   title: 'Worktrees',
   titleUnity: 'Workspaces',
   more: 'Weitere Worktree-Aktionen',
+  search: 'Worktrees und Chats durchsuchen',
+  noMatch: 'Kein Worktree und kein Chat passt zu „{query}“.',
   projectFolder: 'Projektordner',
   inView: 'Gerade angezeigt',
   widget: {
+    count: '{n} Worktree | {n} Worktrees',
+    countUnity: '{n} Workspace | {n} Workspaces',
     project: 'Projektordner',
     worktree: 'Worktree',
     workspace: 'Workspace',

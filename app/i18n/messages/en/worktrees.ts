@@ -2,10 +2,14 @@ export const worktrees = {
   title: 'Worktrees',
   titleUnity: 'Workspaces',
   more: 'More worktree actions',
+  search: 'Search worktrees and chats',
+  noMatch: 'No worktree or chat matches “{query}”.',
   projectFolder: 'Project folder',
   inView: 'In view now',
   /** The titlebar's widget beside the branch: where the working copy in view is, and its tooltip. */
   widget: {
+    count: '{n} worktree | {n} worktrees',
+    countUnity: '{n} workspace | {n} workspaces',
     project: 'Project folder',
     worktree: 'Worktree',
     workspace: 'Workspace',
