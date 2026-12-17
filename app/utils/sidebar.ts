@@ -1,0 +1,75 @@
+import type { Thread } from '../types/chat.ts'
+
+export type SidebarFolds = { open?: boolean; settled?: boolean; archived?: boolean }
+
+/** Window-local choices. Missing projects expand only if active, history starts folded. */
+export function sidebarFoldsOf(value: unknown): Record<string, SidebarFolds> {
+  const out: Record<string, SidebarFolds> = Object.create(null)
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return out
+  for (const [path, saved] of Object.entries(value)) {
+    if (!saved || typeof saved !== 'object') continue
+    const folds: SidebarFolds = {}
+    for (const key of ['open', 'settled', 'archived'] as const) {
+      if (typeof saved[key] === 'boolean') folds[key] = saved[key]
+    }
+    out[path] = folds
+  }
+  return out
+}
+
+/** Partition the project's existing list without changing the order within a section. */
+export function sidebarSections(live: Thread[], archived: Thread[], matches: (chat: Thread) => boolean) {
+  const needs: Thread[] = []
+  const active: Thread[] = []
+  const settled: Thread[] = []
+  for (const chat of live) {
+    if (!matches(chat)) continue
+    if (chat.status === 'done') settled.push(chat)
+    else if (chat.status === 'waiting') needs.push(chat)
+    else active.push(chat)
+  }
+  return { needs, active, settled, archived: archived.filter(matches) }
+}
+
+/** A collapsed project gives pending decisions priority over failures and ongoing work. */
+export function sidebarActivity(live: Thread[]) {
+  let waiting = 0, failed = 0, running = 0
+  for (const chat of live) {
+    if (chat.status === 'waiting') waiting++
+    if (chat.status === 'error') failed++
+    if (chat.status === 'running' || chat.status === 'queued') running++
+  }
+  return { waiting, failed, running }
+}
+
+/**
+ * Sidebar order is the user's: chats placed by hand keep their place; chats without a
+ * place (new ones) come first, newest created on top. Activity never moves a chat, so
+ * the list holds still while agents answer.
+ */
+function byListOrder(a: Thread, b: Thread) {
+  if (a.order === undefined && b.order === undefined) return b.createdAt - a.createdAt
+  if (a.order === undefined) return -1
+  if (b.order === undefined) return 1
+  return a.order - b.order
+}
+
+/** Index once, keeping forks under their original while both are in the same list. */
+export function chatsByProject(threads: Thread[]) {
+  const index = new Map<string, { live: Thread[]; archived: Thread[] }>()
+  const byId = new Map(threads.map(t => [t.id, t]))
+  for (const chat of threads) {
+    if (chat.parentId) continue
+    const original = chat.forkOf && byId.get(chat.forkOf)
+    if (original && !!original.archived === !!chat.archived) continue
+    const lists = index.get(chat.projectPath) ?? { live: [], archived: [] }
+    if (chat.archived) lists.archived.push(chat)
+    else lists.live.push(chat)
+    index.set(chat.projectPath, lists)
+  }
+  for (const lists of index.values()) {
+    lists.live.sort(byListOrder)
+    lists.archived.sort((a, b) => b.updatedAt - a.updatedAt)
+  }
+  return index
+}

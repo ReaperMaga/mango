@@ -18,7 +18,9 @@ Working, Settled and Archived (plus "Needs you" and "Failed" while a run needs a
 
 ### Sidebar
 
-Shows the chats of the project picked in the titlebar, grouped by status: Working on top, Settled and Archived at the bottom of the list, where they fold away. A chat's sub-agents fold under it (open while one of them works). The button beside "New chat" hides it (`Ctrl/⌘ B`). Right-click a chat's row for its menu, or anywhere else in the sidebar to start a new chat (or one in a worktree), show or fold Settled and Archived, or hide the sidebar.
+By default, the sidebar shows the chats of the project picked in the titlebar, grouped by status: Working on top, Settled and Archived at the bottom of the list, where they fold away. A chat's sub-agents fold under it (open while one of them works). The button beside "New chat" hides it (`Ctrl/⌘ B`). Right-click a chat's row for its menu, or anywhere else in the sidebar to start a new chat (or one in a worktree), show or fold Settled and Archived, or hide the sidebar.
+
+**Settings > General > Windows > Sidebar view** also offers **Workspace**. It groups chats by project in the order shown in the titlebar menu, with a separate list for each window. Expand projects independently, start a chat with a project's **+**, or open its menu for a worktree, project settings or Close. Collapsed projects show the most urgent count (waiting, failed, then running). Filter by project or chat title, including folded history. Reordering stays within a project. Switch back to **Single project** at any time.
 
 ### Order
 

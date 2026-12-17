@@ -31,6 +31,13 @@ export const general = {
     deleteHint: 'Deleting removes the chat and its messages for good.',
   },
   windows: {
+    sidebar: 'Sidebar view',
+    project: 'Single project',
+    default: 'Default',
+    workspace: 'Workspace',
+    projectHint: 'Show chats for the active project.',
+    workspaceHint: 'Group chats by project in this window.',
+    newWindowHint: 'To group projects here, set “Open a project in” to “This window”.',
     title: 'Windows',
     openIn: 'Open a project in',
     openInHint: 'When this window already has other projects open.',

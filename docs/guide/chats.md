@@ -75,11 +75,22 @@ A finished turn you have not looked at yet gets an extra marker, so you can see 
 
 ## The sidebar
 
-The sidebar shows the chats of the project selected in the titlebar, in three groups:
+By default, the sidebar shows chats for the project selected in the titlebar. Chats that need you appear first. The other groups are:
 
-- **Working** at the top, with a row to start a new chat. Chats that need you or failed stay here.
+- **Working** at the top, with a row to start a new chat. Failed chats stay here.
 - **Settled**, below. It folds away; a folded group still shows when it holds unread results.
 - **Archived**, at the bottom, also foldable.
+
+### Workspace view
+
+Choose **Settings > General > Windows > Sidebar view > Workspace** to see all projects open in this window. Choose **Open project…** at the bottom to add one. If Mango asks where to open it, choose **This window**.
+
+- Use the chevron to look inside a project without switching to it. Select its name to make it active, or select a chat to go straight to it.
+- **New chat** names the active project. Use **+** beside any project to start a chat there. Right-click the project or use its **…** menu for a chat in a worktree, project settings or Close.
+- A folded project shows how many chats need you, failed or are still running, in that order of priority. Hover over the project name for all counts.
+- Filter by project name or chat title to find chats in folded groups. Clear the filter to restore the previous folds. Each project has its own **Settled** and **Archived** sections.
+
+Switch back to **Single project** to see only the active project's chats. Changing views leaves your tabs, splits, terminals and running agents in place.
 
 ### Arranging chats
 

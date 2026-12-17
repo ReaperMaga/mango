@@ -17,6 +17,15 @@ const languages = computed<Array<{ value: LocalePref; label: string }>>(() => [
   ...(Object.keys(LOCALES) as Locale[]).map(value => ({ value, label: LOCALES[value] })),
 ])
 
+const sidebarModes = computed(() => [
+  { value: 'project' as const, label: t('general.windows.project'), aside: t('general.windows.default') },
+  { value: 'workspace' as const, label: t('general.windows.workspace') },
+])
+const sidebarHint = computed(() => {
+  if (ws.sidebarMode === 'project') return t('general.windows.projectHint')
+  return ws.openProjectIn === 'new' ? t('general.windows.newWindowHint') : t('general.windows.workspaceHint')
+})
+
 /** Opening a project in a window that already holds others. */
 const openIns = computed<Array<{ value: OpenProjectIn; label: string }>>(() => [
   { value: 'ask', label: t('general.windows.ask') },
@@ -52,6 +61,11 @@ const openIns = computed<Array<{ value: OpenProjectIn; label: string }>>(() => [
       <SettingsRow :label="t('general.windows.openIn')" :hint="t('general.windows.openInHint')">
         <template #default="{ labelId }">
           <SettingsSelect :model-value="ws.openProjectIn" :options="openIns" :labelledby="labelId" @update:model-value="v => { ws.openProjectIn = v; ws.persist() }" />
+        </template>
+      </SettingsRow>
+      <SettingsRow :label="t('general.windows.sidebar')" :hint="sidebarHint" :keywords="sidebarModes.map(m => m.label).join(' ')">
+        <template #default="{ labelId }">
+          <SettingsSelect placement="bottom-end" :model-value="ws.sidebarMode" :options="sidebarModes" :labelledby="labelId" :label="t('general.windows.sidebar')" @update:model-value="v => { ws.sidebarMode = v; ws.persist() }" />
         </template>
       </SettingsRow>
     </SettingsGroup>
