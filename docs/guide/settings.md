@@ -13,6 +13,7 @@ Every page looks the same: a title and one sentence, then groups of settings, ea
 - **Interface language**: System, English, Deutsch or Русский. Agent replies and terminal output are not translated.
 - **Confirmations**: ask before a chat is archived (off by default) and before it is deleted (on by default).
 - **Open a project in**: when the window already has other projects open, ask each time, use this window, or open a new window.
+- **Sidebar view** defaults to **Single project**. Choose [Workspace](./chats#workspace-view) to group chats by project in each window. The choice applies to all desktop windows. To keep newly opened projects together, also set **Open a project in** to **This window**.
 
 ## Appearance
 

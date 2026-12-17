@@ -19,6 +19,7 @@ import { editorTabOf, parseTerminalTab, placeBefore, terminalTabId } from '~/uti
 import { notifyPrefsOf, type NotifyPrefs } from '~/utils/notifications'
 import { DEFAULT_THRESHOLD, thresholdOf, type IdleCompaction } from '~/utils/idleCompaction'
 import { cleanOverrides, comboLabel, comboParts, resolveBindings } from '~/utils/shortcuts'
+import { sidebarFoldsOf } from '~/utils/sidebar'
 import { openProjectInOf, whereToOpen, type OpenProjectIn } from '~/utils/openWhere'
 import { filesViewOf, type FilesView } from '~/utils/fileTree'
 import {
@@ -330,10 +331,10 @@ let tabSeq = 0
  * storage; another window (`stores/windows.ts`) keeps its own in memory and leaves the stored ones
  * alone. Every other pref is shared: a change in one window reaches the others (`syncShared`).
  */
-const WINDOW_KEYS = ['workbench', 'openProjects', 'activeProjectPath', 'sidebarOpen', 'sidebarWidth', 'terminalOpen', 'terminalHeight', 'panelPluginTab', 'panelOrder', 'panelTabPlaces', 'toolPanel', 'toolWidth', 'lastToolPanel', 'lastForgeTool', 'focusMode'] as const
+const WINDOW_KEYS = ['workbench', 'openProjects', 'activeProjectPath', 'sidebarOpen', 'sidebarWidth', 'sidebarFolds', 'terminalOpen', 'terminalHeight', 'panelPluginTab', 'panelOrder', 'panelTabPlaces', 'toolPanel', 'toolWidth', 'lastToolPanel', 'lastForgeTool', 'focusMode'] as const
 const SHARED_KEYS = ['locale', 'theme', 'scheme', 'textSize', 'corners', 'motion', 'layout', 'islandGap', 'fontUi', 'fontMono', 'diffView', 'filesView', 'terminalProfileId', 'terminalFontSize', 'terminalCursorStyle',
   'terminalCursorBlink', 'defaultMode', 'envEditMode', 'envExtraFiles', 'projectPrefs', 'envPrefs', 'sendKey', 'followUp', 'toolCalls', 'idleCompaction', 'idleTokens', 'confirmArchive', 'confirmDelete', 'setupSeen', 'where',
-  'openProjectIn', 'gitLogWidth', 'editorAutoSave', 'editorSmoothCaret', 'editorLanguageServers', 'editorMinimap', 'editorPreviewTabs', 'fileOpeners',
+  'openProjectIn', 'sidebarMode', 'gitLogWidth', 'editorAutoSave', 'editorSmoothCaret', 'editorLanguageServers', 'editorMinimap', 'editorPreviewTabs', 'fileOpeners',
   'updateBaseAfterMerge', 'deleteMergedBranch', 'removeMergedWorktree', 'worktreeBases'] as const
 /** Saved beside `panelTabPlaces` and, like it, per window: the built-in panel tabs those places know of. */
 const KNOWN_TABS_KEY = 'builtInTabs'
@@ -376,6 +377,9 @@ const initialState = () => {
       focusMode: prefs.focusMode === true,
       workbench: workbenchOf(prefs.workbench),
       layoutDraft: null as Workbench | null,
+      // sidebarView belonged to the old tool panel migration below.
+      sidebarMode: (prefs.sidebarMode === 'workspace' ? 'workspace' : 'project') as 'workspace' | 'project',
+      sidebarFolds: sidebarFoldsOf(prefs.sidebarFolds),
       sidebarOpen: prefs.sidebarOpen ?? true,
       sidebarWidth: (prefs.sidebarWidth ?? 264) as number,
 
@@ -580,6 +584,8 @@ export const useWorkspace = defineStore('workspace', {
           fontUi: this.fontUi,
           fontMono: this.fontMono,
           workbench: this.workbench,
+          sidebarMode: this.sidebarMode,
+          sidebarFolds: this.sidebarFolds,
           sidebarOpen: this.sidebarOpen,
           sidebarWidth: this.sidebarWidth,
           terminalOpen: this.terminalOpen,
@@ -701,6 +707,7 @@ export const useWorkspace = defineStore('workspace', {
     async _initWindow() {
       const win = useWindows()
       this.openProjects = []
+      this.sidebarFolds = {}
       this.activeProjectPath = null
       const path = win.spec.kind === 'main' ? null : win.spec.path
       if (!path) return
@@ -783,6 +790,7 @@ export const useWorkspace = defineStore('workspace', {
       if (i === -1) this.openProjects.push(info)
       else this.openProjects[i] = info
       this.activeProjectPath = info.path
+      this.revealProject(info.path)
       this.recent = [info, ...this.recent.filter(r => r.path !== info.path)]
       if (isEnvPath(info.path)) saveEnvProjects([info, ...loadEnvProjects().filter(r => r.path !== info.path)])
       this.dialog = null
@@ -972,6 +980,7 @@ export const useWorkspace = defineStore('workspace', {
       this.recent = this.recent.map(moveInfo)
       this.openProjects = this.openProjects.map(moveInfo)
       if (this.activeProjectPath) this.activeProjectPath = move(this.activeProjectPath)
+      this.sidebarFolds = moveKeys(this.sidebarFolds)
       this.projectPrefs = moveKeys(this.projectPrefs)
       this.envPrefs = moveKeys(this.envPrefs)
       this.envExtraFiles = moveKeys(this.envExtraFiles)
@@ -1024,7 +1033,14 @@ export const useWorkspace = defineStore('workspace', {
       }
     },
 
+    revealProject(path: string) {
+      if (this.sidebarMode === 'workspace' && !this.sidebarFolds[path]?.open) {
+        this.sidebarFolds[path] = { ...this.sidebarFolds[path], open: true }
+      }
+    },
+
     setActiveProject(path: string) {
+      this.revealProject(path)
       this.activeProjectPath = path
       this.persist()
     },

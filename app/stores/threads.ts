@@ -18,6 +18,7 @@ import { isFileTab, parseFileTab, tabProject } from '~/utils/fileTabs'
 import { isBrowserTab, parseBrowserTab } from '~/utils/browserTabs'
 import { isTerminalTab, parseTerminalTab, placeBefore, terminalTabId } from '~/utils/terminalTabs'
 import { useBrowser } from '~/stores/browser'
+import { chatsByProject } from '~/utils/sidebar'
 import { demoThreads } from '~/utils/demoThreads'
 import { createdBy, linkFromRef } from '~/utils/githubLinks'
 import { useLinks } from '~/stores/links'
@@ -104,14 +105,14 @@ export const useThreads = defineStore('threads', {
 
   getters: {
     byId: s => (id: string | null | undefined) => s.threads.find(t => t.id === id) ?? null,
-    /**
-     * A project's chats in the user's order (see byListOrder), without the archived ones.
-     * Sub-agent chats are not in it: they sit under their parent (childrenOf).
-     */
-    forProject: s => (path: string) =>
-      s.threads.filter(t => t.projectPath === path && !t.archived && !t.parentId && !isListedUnderOriginal(s.threads, t)).sort(byListOrder),
-    archivedFor: s => (path: string) =>
-      s.threads.filter(t => t.projectPath === path && t.archived && !t.parentId && !isListedUnderOriginal(s.threads, t)).sort((a, b) => b.updatedAt - a.updatedAt),
+    // The workspace sidebar and command palette can both need every open project's list.
+    projectChats: s => chatsByProject(s.threads),
+    forProject(): (path: string) => Thread[] {
+      return path => this.projectChats.get(path)?.live ?? []
+    },
+    archivedFor(): (path: string) => Thread[] {
+      return path => this.projectChats.get(path)?.archived ?? []
+    },
     /** The sub-agent chats a chat (or a sub-agent) started and the forks made from it, oldest first. */
     childrenOf: s => (id: string) =>
       s.threads.filter(t => t.parentId === id || t.forkOf === id).sort((a, b) => a.createdAt - b.createdAt),
@@ -706,6 +707,13 @@ export const useThreads = defineStore('threads', {
       // The pane it moved out of shows its strip's next tab, or closes when its strip is empty now.
       if (from && from !== pane) this._refill(from.id, at)
       const t = this.byId(id)
+      if (t) {
+        const ws = useWorkspace()
+        if (ws.sidebarMode === 'workspace' && t.projectPath === ws.activeProjectPath && !ws.sidebarFolds[t.projectPath]?.open) {
+          ws.revealProject(t.projectPath)
+          ws.persist()
+        }
+      }
       if (t && (t.status === 'working' || t.status === 'done')) t.seen = true
       this.persist(id)
     },
@@ -1728,18 +1736,6 @@ export const useThreads = defineStore('threads', {
   },
 })
 
-/**
- * Sidebar order is the user's: chats placed by hand keep their place; chats without a
- * place (new ones) come first, newest created on top. Activity never moves a chat, so
- * the list holds still while agents answer.
- */
-function byListOrder(a: Thread, b: Thread) {
-  if (a.order === undefined && b.order === undefined) return b.createdAt - a.createdAt
-  if (a.order === undefined) return -1
-  if (b.order === undefined) return 1
-  return a.order - b.order
-}
-
 /** Which saved chats this window takes: the ones it owns (`utils/windows.ts`). */
 function ownedKeep(): Keep {
   const win = useWindows()
@@ -1828,11 +1824,6 @@ function envCopyOf(wt: WorktreeEnvCopy): Thread['worktreeEnv'] {
 function errorText(e: unknown): string {
   const text = e instanceof Error ? e.message : typeof e === 'string' ? e : String(e)
   return text.trim().replace(/\.$/, '') || 'git gave no reason'
-}
-
-/** A fork sits under its original in the sidebar (while the original is still there, in the same list). */
-function isListedUnderOriginal(all: Thread[], t: Thread) {
-  return !!t.forkOf && all.some(o => o.id === t.forkOf && !!o.archived === !!t.archived)
 }
 
 function titleFrom(text: string) {

@@ -9,7 +9,8 @@ import type { MenuItem } from '~/types/ui'
  */
 const props = defineProps<{
   modelValue: T
-  options: Array<{ value: T; label: string }>
+  options: Array<{ value: T; label: string; aside?: string }>
+  placement?: 'over' | 'bottom-end'
   labelledby?: string
   /** Names the menu for assistive tech. */
   label?: string
@@ -68,6 +69,7 @@ const fontFaces = computed<Record<string, string> | null>(() => {
 
 const items = computed<MenuItem[]>(() => props.options.map(o => ({
   label: o.label,
+  aside: o.aside,
   check: 'radio',
   checked: o.value === props.modelValue,
   preview: fontFaces.value ? { font: fontFaces.value[o.value]!, sample: 'Ag 123' } : undefined,
@@ -77,7 +79,7 @@ const current = computed(() => props.options.find(o => o.value === props.modelVa
 </script>
 
 <template>
-  <UiMenu :items="items" placement="over" :width="220" :label="label ?? t('common.actions.choose')">
+  <UiMenu :items="items" :placement="placement ?? 'over'" :width="220" :label="label ?? t('common.actions.choose')">
     <template #default="{ toggle, open }">
       <button type="button" class="ssel" :class="{ 'is-open': open }" :aria-labelledby="labelledby" aria-haspopup="menu" :aria-expanded="open" @click="toggle">
         <span class="ssel__value">{{ current }}</span><ChevronDown aria-hidden="true" />
