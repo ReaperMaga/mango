@@ -226,6 +226,7 @@ export const shell: Messages['shell'] = {
     notInstalled: 'Не установлен.',
     signedOut: 'Вы не вошли.',
     none: 'Нечего показать: здесь ни один агент не вошёл в аккаунт или ни один не ответил.',
+    connectInSettings: 'Подключить в настройках',
     getStarted: 'Начало работы',
     meter: '{agent}, израсходован лимит: {window}',
     resetting: 'Сбрасывается сейчас',

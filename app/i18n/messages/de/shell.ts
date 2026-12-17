@@ -226,6 +226,7 @@ export const shell: Messages['shell'] = {
     notInstalled: 'Nicht installiert.',
     signedOut: 'Abgemeldet.',
     none: 'Kein Tarif anzuzeigen: Hier ist kein Agent angemeldet, oder keiner war erreichbar.',
+    connectInSettings: 'In den Einstellungen verbinden',
     getStarted: 'Erste Schritte',
     meter: '{agent}, Limit {window} verbraucht',
     resetting: 'Wird gerade zurückgesetzt',
