@@ -35,6 +35,7 @@ export const git: Messages['git'] = {
     unified: 'Eine Spalte',
     reading: 'Diff wird gelesen …',
     binary: 'Binärdatei. Nichts als Text darzustellen.',
+    couldNotShow: '{name} konnte nicht angezeigt werden',
     moved: 'Verschoben, Inhalt unverändert.',
     emptyFile: 'Leere Datei.',
     modeOnly: 'Nur der Dateimodus wurde geändert.',

@@ -1,6 +1,6 @@
 /**
  * Where project files open, by type: in a Mango tab, in the app the system has for the type (Blender
- * for `.blend`), or, for pages, pictures, PDFs, text and media, in Mango's browser. Built-in defaults send 3D, art, media and office files
+ * for `.blend`), or, for pages, pictures, PDFs, text and media, in Mango's browser. Built-in defaults send 3D, art and office files
  * to their system app; the user's own rules (Settings > Editor > File types, the only ones saved)
  * override them type by type. Any other type opens in Mango.
  *
@@ -16,7 +16,6 @@ export interface FileOpenerRule { ext: string; open: FileOpener }
 export const DEFAULT_SYSTEM_GROUPS = {
   models: ['blend', 'fbx', 'max', 'ma', 'mb', 'c4d', '3ds', 'glb', 'usdz', 'spp', 'sbs', 'sbsar', 'ztl', 'zpr'],
   art: ['psd', 'psb', 'kra', 'xcf', 'ai', 'afphoto', 'afdesign', 'aseprite', 'clip'],
-  media: ['wav', 'mp3', 'ogg', 'flac', 'mp4', 'mov', 'webm', 'mkv'],
   documents: ['pdf', 'docx', 'xlsx', 'pptx', 'odt', 'ods'],
 } as const satisfies Record<string, readonly string[]>
 export type DefaultGroup = keyof typeof DEFAULT_SYSTEM_GROUPS

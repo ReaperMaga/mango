@@ -2408,6 +2408,43 @@ pub(crate) fn commit_diff(at: &At, hash: &str, file: &str) -> Result<String, Str
     Ok(text)
 }
 
+/// Raw bytes of `file` in `hash` (a commit's version), for the media viewer. A file the
+/// commit deleted is read from its first parent, so its last version still shows.
+pub(crate) fn commit_bytes(at: &At, hash: &str, file: &str) -> Result<crate::files::FileBytes, String> {
+    use base64::Engine as _;
+    let hash = safe_hash(hash)?;
+    let file = clean_rel(file)?.replace('\\', "/");
+    let root = require_root(at)?;
+    let cap = crate::files::MAX_MEDIA as usize;
+    let read = |rev: &str| {
+        git(&root)
+            .read_only()
+            .cap(cap + 1)
+            .args(["cat-file", "blob"])
+            .arg(format!("{rev}:{file}"))
+            .run()
+    };
+    let out = read(hash)?;
+    let out = if out.ok() || out.truncated {
+        out
+    } else {
+        let parent = read(&format!("{hash}^"))?;
+        if parent.ok() || parent.truncated { parent } else { out }
+    };
+    if !out.ok() {
+        return Err(commit_error(&out, hash, "git cat-file"));
+    }
+    if out.truncated || out.stdout.len() > cap {
+        return Err(crate::files::too_large_media(&file, out.stdout.len() as u64));
+    }
+    let size = out.stdout.len() as u64;
+    Ok(crate::files::FileBytes {
+        data: base64::engine::general_purpose::STANDARD.encode(&out.stdout),
+        size,
+        modified_ms: 0,
+    })
+}
+
 pub(crate) fn branches(at: &At) -> Result<GitBranches, String> {
     let root = require_root(at)?;
     let [head, out]: [Output; 2] = run_all(vec![
@@ -4734,6 +4771,33 @@ worktree /r/app.worktrees/d y\0HEAD abcdef1abcdef1abcdef1abcdef1abcdef1abcde\0de
         assert!(d.len() > DIFF_CAP / 2);
 
         assert!(diff_of(&s.at(), "../escape", false).is_err());
+    }
+
+    #[test]
+    fn commit_bytes_use_the_commit_and_a_deleted_files_parent() {
+        if !have_git() {
+            return;
+        }
+        use base64::Engine as _;
+        let s = Scratch::repo();
+        fs::write(s.0.join("pic.bin"), [0u8, 1, 2]).unwrap();
+        stage(&s.at(), &[]).unwrap();
+        commit(&s.at(), "base", false).unwrap();
+        fs::write(s.0.join("pic.bin"), [0u8, 4, 5, 6]).unwrap();
+        stage(&s.at(), &[]).unwrap();
+        commit(&s.at(), "changed", false).unwrap();
+        let changed = head_oid(&s.at()).unwrap();
+        let got = commit_bytes(&s.at(), &changed, "pic.bin").unwrap();
+        assert_eq!(got.size, 4);
+        assert_eq!(base64::engine::general_purpose::STANDARD.decode(&got.data).unwrap(), vec![0u8, 4, 5, 6]);
+        assert!(commit_bytes(&s.at(), &changed, "../pic.bin").is_err());
+
+        fs::remove_file(s.0.join("pic.bin")).unwrap();
+        stage(&s.at(), &[]).unwrap();
+        commit(&s.at(), "deleted", false).unwrap();
+        let deleted = head_oid(&s.at()).unwrap();
+        let got = commit_bytes(&s.at(), &deleted, "pic.bin").unwrap();
+        assert_eq!(base64::engine::general_purpose::STANDARD.decode(&got.data).unwrap(), vec![0u8, 4, 5, 6]);
     }
 
     #[test]

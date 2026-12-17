@@ -37,6 +37,11 @@ export const files: Messages['files'] = {
     actualTitle: 'Показать реальный размер (1)',
     fitTitle: 'Вписать в область (0)',
   },
+  media: {
+    player: 'Воспроизвести {name}',
+    badVideo: 'Не удалось воспроизвести {name} как видео.',
+    badAudio: 'Не удалось воспроизвести {name} как аудио.',
+  },
   server: {
     starting: 'Запуск {name}…',
     restarting: 'Перезапуск {name}…',

@@ -186,6 +186,7 @@ pub fn run() {
             vcs::git_graph,
             vcs::git_commit_show,
             vcs::git_commit_diff,
+            vcs::git_commit_bytes,
             vcs::git_branches,
             vcs::git_checkout,
             vcs::git_checkout_commit,

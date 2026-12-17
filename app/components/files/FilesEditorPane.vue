@@ -12,7 +12,7 @@ import { editorModel, type EditorModel } from '~/utils/editorModels'
 import { cssVar } from '~/utils/cssColor'
 import { MONACO_THEME, languageFor, loadMonaco, type MonacoApi } from '~/composables/monaco'
 import { pluginLanguage } from '~/plugin-host/fileHooks'
-import { imageKind, svgSize, svgUrl } from '~/utils/imageFiles'
+import { mediaKind, svgSize, svgUrl } from '~/utils/imageFiles'
 import { changeMarkers, type ChangeMarkers } from '~/composables/changeMarkers'
 import { useGit } from '~/stores/git'
 import { call } from '~/composables/useBackend'
@@ -27,10 +27,12 @@ import { isMarkdownFile, type MarkdownView } from '~/utils/markdownPreview'
 import { holdOverlay } from '~/composables/useOverlay'
 import FilesLanguageStatus from './FilesLanguageStatus.vue'
 import FilesMarkdownPreview from './FilesMarkdownPreview.vue'
+import FilesMediaView from './FilesMediaView.vue'
 
 /**
  * A project file open in the main pane, edited with Monaco. Pictures open in
- * the image viewer instead; an SVG shows as a picture with its source (in
+ * the image viewer instead, and video and sound in the media viewer; an SVG shows
+ * as a picture with its source (in
  * Monaco) one switch away, and the picture follows unsaved edits. A Markdown file can show its
  * preview beside the editor or on its own (`FilesMarkdownPreview`), following unsaved edits and
  * scrolling with the editor. Each tab keeps
@@ -51,7 +53,7 @@ const tab = computed(() => parseFileTab(props.tabId))
 const file = computed(() => files.file(props.tabId))
 /** The file can be shown as text. */
 const editable = computed(() => !!file.value && !file.value.error && !file.value.binary && !file.value.tooLarge && file.value.disk !== null)
-const kind = computed(() => (tab.value ? imageKind(tab.value.file) : null))
+const kind = computed(() => (tab.value ? mediaKind(tab.value.file) : null))
 /** An SVG showing as a picture rather than as code. */
 const svgPreview = computed(() => kind.value === 'svg' && editable.value && file.value?.view !== 'code')
 
@@ -87,6 +89,14 @@ const picture = computed(() => {
   if (kind.value === 'raster' && f.image) return { src: f.image, vector: false, intrinsic: null }
   if (svgPreview.value) return { src: svgUrl(svgText.value), vector: true, intrinsic: svgSize(svgText.value) }
   return null
+})
+
+/** What the media viewer shows, if anything. */
+const playback = computed(() => {
+  const f = file.value
+  if (!f || f.error || !f.media) return null
+  if (kind.value !== 'video' && kind.value !== 'audio') return null
+  return { src: f.media, kind: kind.value, size: f.size }
 })
 
 const host = ref<HTMLElement | null>(null)
@@ -610,7 +620,7 @@ function answerConsent(on: boolean) {
           <Code v-if="v === 'code'" /><Columns2 v-else-if="v === 'split'" /><Eye v-else />
         </button>
       </div>
-      <UiButton v-if="kind !== 'raster' && !ws.editorAutoSave" size="sm" :disabled="!f?.dirty || f?.saving" :title="ws.withKey(t('common.actions.save'), 'save-file')" @click="save"><Save />{{ t('common.actions.save') }}</UiButton>
+      <UiButton v-if="kind !== 'raster' && kind !== 'video' && kind !== 'audio' && !ws.editorAutoSave" size="sm" :disabled="!f?.dirty || f?.saving" :title="ws.withKey(t('common.actions.save'), 'save-file')" @click="save"><Save />{{ t('common.actions.save') }}</UiButton>
       <UiIconButton v-if="browserFile" size="sm" :label="t('files.menu.openInBrowser')" @click="openInBrowser"><Globe /></UiIconButton>
       <UiIconButton size="sm" :label="t('files.editor.showInFiles')" @click="revealInTree"><FolderTree /></UiIconButton>
       <UiIconButton v-if="split" size="sm" :label="t('files.editor.closePane')" @click.stop="threads.closePane(paneId)"><X /></UiIconButton>
@@ -682,6 +692,13 @@ function answerConsent(on: boolean) {
         :size="f?.size ?? 0"
         :vector="picture.vector"
         :intrinsic="picture.intrinsic"
+      />
+      <FilesMediaView
+        v-else-if="playback && tab"
+        :src="playback.src"
+        :name="tab.name"
+        :kind="playback.kind"
+        :size="playback.size"
       />
       <div v-else-if="failed" class="fe__note" role="alert">
         <p class="fe__note-title">{{ t('files.editor.couldNotStart') }}</p>

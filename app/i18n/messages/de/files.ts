@@ -37,6 +37,11 @@ export const files: Messages['files'] = {
     actualTitle: 'Originalgröße anzeigen (1)',
     fitTitle: 'An den Bereich anpassen (0)',
   },
+  media: {
+    player: '{name} abspielen',
+    badVideo: '{name} konnte nicht als Video abgespielt werden.',
+    badAudio: '{name} konnte nicht als Audio abgespielt werden.',
+  },
   server: {
     starting: '{name} wird gestartet …',
     restarting: '{name} wird neu gestartet …',

@@ -213,6 +213,29 @@ function picture(file: string): string {
   return data
 }
 
+/** A short soft tone as a WAV for the demo project's sound files, made once. */
+let wav: string | null = null
+function toneWav(): string {
+  if (wav) return wav
+  const rate = 8000
+  const count = Math.floor(rate * 0.5)
+  const buf = new ArrayBuffer(44 + count * 2)
+  const view = new DataView(buf)
+  const text = (at: number, s: string) => { for (let i = 0; i < s.length; i++) view.setUint8(at + i, s.charCodeAt(i)) }
+  text(0, 'RIFF'); view.setUint32(4, 36 + count * 2, true); text(8, 'WAVE'); text(12, 'fmt ')
+  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true)
+  view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true)
+  text(36, 'data'); view.setUint32(40, count * 2, true)
+  for (let i = 0; i < count; i++) {
+    const fade = Math.min(1, i / 200, (count - i) / 200)
+    view.setInt16(44 + i * 2, Math.sin((2 * Math.PI * 440 * i) / rate) * 0.2 * fade * 32767, true)
+  }
+  let bin = ''
+  for (const b of new Uint8Array(buf)) bin += String.fromCharCode(b)
+  wav = btoa(bin)
+  return wav
+}
+
 function readBytes(root: string, file: string): FileBytes {
   const f = filesOf(root).get(clean(file))
   if (!f) throw new Error(`${file} no longer exists`)
@@ -221,6 +244,10 @@ function readBytes(root: string, file: string): FileBytes {
     let bin = ''
     for (const b of bytes) bin += String.fromCharCode(b)
     return { data: btoa(bin), size: bytes.length, modifiedMs: f.modifiedMs }
+  }
+  if (/\.wave?$/i.test(file)) {
+    const data = toneWav()
+    return { data, size: Math.floor(data.length * 3 / 4), modifiedMs: f.modifiedMs }
   }
   const data = picture(file)
   return { data, size: Math.floor(data.length * 3 / 4), modifiedMs: f.modifiedMs }
