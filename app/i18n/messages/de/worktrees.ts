@@ -101,6 +101,8 @@ export const worktrees: Messages['worktrees'] = {
     branchKept: 'Branch {branch} behalten: sein Worktree ist noch da.',
   },
   remove: {
+    forceDelete: 'Löschen erzwingen',
+    cleanupWarning: 'Alle verbleibenden Dateien in diesem Ordner werden endgültig gelöscht. Schließe Programme, die ihn verwenden, bevor du es erneut versuchst.',
     title: '{term} entfernen',
     ask: 'Den {term}-Ordner {folder} entfernen?',
     keepsBranch: 'Der Branch {branch} und seine {units} bleiben.',

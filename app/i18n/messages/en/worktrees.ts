@@ -100,6 +100,8 @@ export const worktrees = {
     branchKept: 'Kept the branch {branch}: its worktree is still there.',
   },
   remove: {
+    forceDelete: 'Force delete',
+    cleanupWarning: 'This permanently deletes every remaining file in this folder. Close programs using it before retrying.',
     title: 'Remove {term}',
     ask: 'Remove the {term} folder {folder}?',
     keepsBranch: 'The branch {branch} and its {units} stay.',

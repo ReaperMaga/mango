@@ -101,6 +101,8 @@ export const worktrees: Messages['worktrees'] = {
     branchKept: 'Ветка {branch} оставлена: её worktree ещё на месте.',
   },
   remove: {
+    forceDelete: 'Удалить принудительно',
+    cleanupWarning: 'Все оставшиеся файлы в этой папке будут удалены безвозвратно. Перед повторной попыткой закройте программы, использующие её.',
     title: 'Удалить {term}',
     ask: 'Удалить папку {term} {folder}?',
     keepsBranch: 'Ветка {branch} и её {units} останутся.',

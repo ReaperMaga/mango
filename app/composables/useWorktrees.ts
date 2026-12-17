@@ -36,7 +36,7 @@ export const sameFolder = (a: string | null | undefined, b: string | null | unde
 
 const reason = (e: unknown) => (typeof e === 'string' ? e : e instanceof Error ? e.message : String(e)).trim().replace(/\.$/, '')
 /** What git (or Unity VCS) says when a folder holds work that removing it would throw away. */
-const HAS_CHANGES = /uncommitted|untracked|modified|pending|changes/i
+const HAS_CHANGES = /has (?:uncommitted|pending) changes|contains modified or untracked files/i
 
 /**
  * The titlebar's Worktrees popup (WorktreesPopup, beside the branch): opened from its widget,
@@ -58,11 +58,12 @@ export const removal = reactive({
   error: '',
   /** It has uncommitted changes: the next press removes it anyway. */
   force: false,
+  cleanup: false,
 })
 
 /** Ask before removing the worktree folder `folder` of `project` (its branch stays). */
 export function askRemoveWorktree(project: string, folder: string, branch: string | null) {
-  Object.assign(removal, { project, folder, branch, busy: false, error: '', force: false })
+  Object.assign(removal, { project, folder, branch, busy: false, error: '', force: false, cleanup: false })
 }
 
 /** The answer: remove it (and once more, anyway, after git said it holds uncommitted work). */
@@ -72,13 +73,14 @@ export async function confirmRemoveWorktree() {
   removal.busy = true
   removal.error = ''
   try {
-    await useThreads().removeWorktreeAt(project, folder, removal.force)
+    await useThreads().removeWorktreeAt(project, folder, removal.force || removal.cleanup)
     removal.project = removal.folder = null
   } catch (e) {
     const why = reason(e)
-    removal.error = `${why}.`
+    removal.cleanup = why.startsWith('WORKTREE_CLEANUP: ')
+    removal.error = `${why.replace(/^WORKTREE_CLEANUP: /, '')}.`
     // Uncommitted work: offer the destructive version, as a second, explicit step.
-    if (!removal.force && HAS_CHANGES.test(why)) removal.force = true
+    removal.force = !removal.cleanup && HAS_CHANGES.test(why)
   } finally {
     removal.busy = false
   }
