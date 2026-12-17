@@ -11,7 +11,7 @@ import { t } from '~/i18n'
 /**
  * The end of a worktree: when the last open chat working in one is settled, archived or deleted, and the
  * worktree is merged into its base with nothing uncommitted, offer (once) to remove it, right there. Nothing
- * is removed unless the user says so, and unmerged ones are left alone (the Worktrees window shows them).
+ * is removed unless the user says so, and unmerged ones are left alone (the Worktrees popup shows them).
  * Mount it once, where the workspace is (the tool stripe).
  */
 export function useWorktreeEnd() {

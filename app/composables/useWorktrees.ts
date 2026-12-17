@@ -17,7 +17,7 @@ import { t } from '~/i18n'
 
 /**
  * The active project's working trees, and everything that can be done with one: one implementation for
- * the Worktrees tool window, the Changes view's worktree strip, the sidebar and the command palette, so
+ * the Worktrees popup, the Changes view's worktree strip, the sidebar and the command palette, so
  * they act and speak the same way. A working tree is the project folder or a linked git worktree (for
  * Unity VCS: a chat workspace beside the project); the git-only parts (ahead/behind, merge, update, pull
  * request) simply are not offered for Unity VCS.
@@ -36,6 +36,15 @@ export const sameFolder = (a: string | null | undefined, b: string | null | unde
 const reason = (e: unknown) => (typeof e === 'string' ? e : e instanceof Error ? e.message : String(e)).trim().replace(/\.$/, '')
 /** What git (or Unity VCS) says when a folder holds work that removing it would throw away. */
 const HAS_CHANGES = /uncommitted|untracked|modified|pending|changes/i
+
+/**
+ * The titlebar's Worktrees popup (WorktreesPopup, beside the branch): opened from its widget,
+ * `Mod+Shift+W`, the command palette and the sidebar's new-chat menu.
+ */
+export const worktreesPopup = reactive({ open: false })
+export function toggleWorktreesPopup(force?: boolean) {
+  worktreesPopup.open = force ?? !worktreesPopup.open
+}
 
 /* ---------- removing one: a single dialog (WorktreeRemoveDialog, in app.vue) for every place that offers it ---------- */
 
@@ -107,7 +116,7 @@ export function useWorktrees() {
   /** A chat is running (or waiting to) in `w`: it can't be removed then. */
   const working = (w: GitWorktree) => threads.threads.some(x => x.worktree === w.path && threads.isBusyChat(x.id))
 
-  /** What git said about `w`, once read: the Worktrees window's states, or the Changes view's own for the folder in view. */
+  /** What git said about `w`, once read: the Worktrees popup's states, or the Changes view's own for the folder in view. */
   function stateOf(w: GitWorktree): GitWorktreeState | null {
     return git.repo(w.path)?.vsBase ?? git.repo(project.value)?.worktreeStates?.find(s => s.path === w.path) ?? null
   }
@@ -140,7 +149,7 @@ export function useWorktrees() {
     return w.prunable ? t('chat.worktrees.gone', { branch }) : n ? t('chat.worktrees.chats', { branch }, n) : branch
   }
 
-  /** Read the list and how each one stands again (the window's refresh). */
+  /** Read the list and how each one stands again (the popup's refresh). */
   async function refresh() {
     const path = project.value
     if (!path || !supported.value) return

@@ -9,17 +9,20 @@ import { displayStatus } from '~/types/chat'
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 import { useGit } from '~/stores/git'
-import { sameFolder, useWorktrees } from '~/composables/useWorktrees'
+import { sameFolder, useWorktrees, worktreesPopup } from '~/composables/useWorktrees'
+import { useOverlay } from '~/composables/useOverlay'
 import { fileManager } from '~/composables/useFileActions'
 import { worktreeName } from '~/utils/worktrees'
 import { resultLines } from '~/utils/vcs'
 
 /**
- * The Worktrees tool window (Workspaces for Unity VCS): the project folder first, then every linked
- * worktree, one dense row each. A row says what the worktree is on, what it was made from and how
+ * The Worktrees popup (Workspaces for Unity VCS), hanging from its widget in the titlebar beside the
+ * branch. It is built like the branch popup: teleported to <body>, fixed under its trigger (the default
+ * slot), closed by Escape, a click outside or going somewhere. Inside: the project folder first, then every
+ * linked worktree, one dense row each. A row says what the worktree is on, what it was made from and how
  * far apart they are, what is not committed there, one plain state where one applies, and which chats
  * work in it; everything that can be done to a worktree is in its menu (the "…" at the row's end, a
- * right-click, or Shift+F10). How each one stands is read when the window opens, on Refresh and after
+ * right-click, or Shift+F10). How each one stands is read when the popup opens, on Refresh and after
  * git actions (`git_worktree_states`, one call), never on a timer.
  */
 
@@ -29,11 +32,82 @@ const threads = useThreads()
 const git = useGit()
 const wts = useWorktrees()
 
+const WIDTH = 400
+
 const title = computed(() => (wts.compares.value ? t('worktrees.title') : t('worktrees.titleUnity')))
 const project = computed(() => ws.activeProjectPath)
 const states = computed(() => git.repo(project.value)?.worktreeStates ?? null)
 /** The working copy in view: its row carries the tick. */
 const here = (w: GitWorktree) => sameFolder(threads.workdir, w.path)
+
+/* ---------- open / close / position ---------- */
+
+const open = computed(() => worktreesPopup.open && wts.supported.value)
+useOverlay(() => open.value)
+const root = ref<HTMLElement | null>(null)
+const pop = ref<HTMLElement | null>(null)
+const pos = ref({ left: 0, top: 0, maxHeight: 560 })
+
+function place() {
+  const el = root.value
+  if (!el) return
+  const r = el.getBoundingClientRect()
+  const width = Math.min(WIDTH, window.innerWidth - 16)
+  pos.value = {
+    left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)),
+    top: r.bottom + 6,
+    maxHeight: Math.max(240, window.innerHeight - r.bottom - 24),
+  }
+}
+function close(refocus = false) {
+  worktreesPopup.open = false
+  if (refocus) root.value?.querySelector<HTMLElement>('button')?.focus()
+}
+function toggle() {
+  worktreesPopup.open = !worktreesPopup.open
+}
+watch(open, async (now) => {
+  if (!now) { menuFor.value = null; return }
+  place()
+  cleaning.value = false
+  notice.value = null
+  void refresh()
+  await nextTick()
+  place()
+  // The keys start on the row in view (the project folder's when none is).
+  const rowsEl = [...(list.value?.querySelectorAll<HTMLElement>('.wt__main') ?? [])]
+  ;(rowsEl.find(el => el.getAttribute('aria-current')) ?? rowsEl[0] ?? pop.value?.querySelector<HTMLElement>('button'))?.focus()
+})
+// Another project in view: this one's list no longer applies.
+watch(project, () => { if (worktreesPopup.open) close() })
+
+function onDocDown(e: MouseEvent) {
+  if (!open.value) return
+  const on = e.target as Element
+  // The row menus are teleported layers of their own.
+  if (root.value?.contains(on) || pop.value?.contains(on) || on.closest?.('.menu__pop')) return
+  close()
+}
+function onResize() { if (open.value) place() }
+onMounted(() => {
+  document.addEventListener('mousedown', onDocDown, true)
+  window.addEventListener('resize', onResize)
+})
+onBeforeUnmount(() => {
+  // The widget went (another project, no version control): nothing is left open to come back later.
+  worktreesPopup.open = false
+  document.removeEventListener('mousedown', onDocDown, true)
+  window.removeEventListener('resize', onResize)
+  clearTimeout(settleTimer)
+  clearTimeout(noticeTimer)
+  clearTimeout(outputTimer)
+})
+function onKey(e: KeyboardEvent) {
+  if (e.key !== 'Escape' || e.defaultPrevented) return
+  e.preventDefault()
+  e.stopPropagation()
+  close(true)
+}
 
 /* ---------- keeping it fresh: on opening, on Refresh, after git actions (the store) and when a chat's turn ends ---------- */
 
@@ -43,16 +117,14 @@ async function refresh(manual = false) {
   await Promise.all([wts.refresh(), manual ? new Promise(r => setTimeout(r, 450)) : null])
   spun.value = false
 }
-watch(project, () => { void refresh() }, { immediate: true })
-/** Agents change files: read again once a chat in one of these folders stops working (not while it runs). */
+/** Agents change files: read again once a chat in one of these folders stops working while the popup is up. */
 const busyKey = computed(() => threads.threads.filter(x => x.projectPath === project.value && threads.isBusyChat(x.id)).map(x => x.id).join())
 let settleTimer: ReturnType<typeof setTimeout> | undefined
 watch(busyKey, (now, before) => {
-  if (before === undefined || now.length >= before.length) return
+  if (!open.value || before === undefined || now.length >= before.length) return
   clearTimeout(settleTimer)
-  settleTimer = setTimeout(() => { void refresh() }, 600)
+  settleTimer = setTimeout(() => { if (open.value) void refresh() }, 600)
 })
-onBeforeUnmount(() => clearTimeout(settleTimer))
 
 /* ---------- rows ---------- */
 
@@ -113,21 +185,36 @@ const markWord = (r: Row) => {
 const markTitle = (r: Row) => (r.mark ? t(`worktrees.stateTitle.${r.mark}`, { base: r.base ?? '' }) : undefined)
 const rowTitle = (r: Row) => [r.w.path, r.here ? t('worktrees.inView') : null].filter(Boolean).join('\n')
 
+/* ---------- going somewhere closes the popup ---------- */
+
+/** A worktree's row: its latest chat, or a new one there. */
+async function goTo(w: GitWorktree) {
+  if (w.prunable || wts.stateOf(w)?.gone) return
+  close()
+  await wts.goTo(w)
+}
+function showChat(id: string) {
+  close()
+  threads.show(id)
+}
+
 /* ---------- the row's menu: the same items from "…", a right-click and the keyboard ---------- */
 
 function itemsFor(w: GitWorktree): MenuItem[] {
   const busy = !!git.busy
   const gone = w.prunable || wts.stateOf(w)?.gone
+  // Removing asks in a dialog of its own: the popup steps aside for it.
+  const askRemove = () => { close(); wts.askRemove(w) }
   if (gone) {
     return [
       { label: t('worktrees.menu.copyPath'), icon: Copy, onSelect: () => void wts.copyPath(w) },
-      { label: t('worktrees.menu.forget'), icon: Trash2, danger: true, divider: true, disabled: busy, onSelect: () => wts.askRemove(w) },
+      { label: t('worktrees.menu.forget'), icon: Trash2, danger: true, divider: true, disabled: busy, onSelect: askRemove },
     ]
   }
   const items: MenuItem[] = []
   const latest = wts.chatsIn(w)[0]
-  if (latest) items.push({ label: t('worktrees.menu.goTo'), icon: MessageSquare, onSelect: () => void wts.goTo(w) })
-  items.push({ label: t('worktrees.menu.newChat'), icon: MessageSquarePlus, onSelect: () => void wts.newChatIn(w) })
+  if (latest) items.push({ label: t('worktrees.menu.goTo'), icon: MessageSquare, onSelect: () => void goTo(w) })
+  items.push({ label: t('worktrees.menu.newChat'), icon: MessageSquarePlus, onSelect: () => { close(); void wts.newChatIn(w) } })
   if (wts.compares.value && !w.isMain) {
     const base = wts.baseOf(w) ?? t('git.panel.base')
     items.push(
@@ -136,7 +223,7 @@ function itemsFor(w: GitWorktree): MenuItem[] {
       { label: t('worktrees.menu.pr', { what: wts.prLabel.value.toLowerCase() }), icon: GitPullRequestArrow, disabled: busy || !!wts.prBlocked(w), hint: wts.prBlocked(w) ?? undefined, onSelect: () => void wts.openPullRequest(w) },
     )
   }
-  items.push({ label: t('worktrees.menu.terminal'), icon: SquareTerminal, divider: true, onSelect: () => wts.openTerminal(w) })
+  items.push({ label: t('worktrees.menu.terminal'), icon: SquareTerminal, divider: true, onSelect: () => { close(); wts.openTerminal(w) } })
   if (wts.canReveal(w)) items.push({ label: t(`files.showIn.${fileManager()}`), icon: FolderSearch, onSelect: () => void wts.reveal(w) })
   items.push({ label: t('worktrees.menu.copyPath'), icon: Copy, onSelect: () => void wts.copyPath(w) })
   if (wts.canRemove(w)) {
@@ -148,7 +235,7 @@ function itemsFor(w: GitWorktree): MenuItem[] {
       divider: true,
       disabled: busy || working,
       hint: working ? t('chat.errors.worktreeBusy', { term: wts.term.value }) : undefined,
-      onSelect: () => wts.askRemove(w),
+      onSelect: askRemove,
     })
   }
   return items
@@ -182,7 +269,9 @@ function moveFocus(e: KeyboardEvent): boolean {
   e.preventDefault()
   const stops = [...(list.value?.querySelectorAll<HTMLElement>('.wt__main, .wt__chat, .wt__chat-more') ?? [])]
   const at = stops.indexOf(e.currentTarget as HTMLElement)
-  stops[Math.max(0, Math.min(stops.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))]?.focus()
+  const next = stops[Math.max(0, Math.min(stops.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))]
+  next?.focus()
+  next?.scrollIntoView({ block: 'nearest' })
   return true
 }
 function onRowKey(e: KeyboardEvent, r: Row) {
@@ -192,6 +281,7 @@ function onRowKey(e: KeyboardEvent, r: Row) {
     openMenuBelow(r.w, e.currentTarget as HTMLElement)
   } else if (e.key === 'Delete' && wts.canRemove(r.w) && !wts.working(r.w)) {
     e.preventDefault()
+    close()
     wts.askRemove(r.w)
   }
 }
@@ -199,7 +289,9 @@ function onRowKey(e: KeyboardEvent, r: Row) {
 /* ---------- the header's actions ---------- */
 
 function newChat() {
-  if (project.value) threads.createAwaitingWorktree(project.value)
+  if (!project.value) return
+  close()
+  threads.createAwaitingWorktree(project.value)
 }
 const cleaning = ref(false)
 const cleanList = ref<GitWorktree[]>([])
@@ -255,7 +347,6 @@ watch(() => git.lastOutput, (out) => {
   clearTimeout(outputTimer)
   if (out) outputTimer = setTimeout(() => { if (git.lastOutput === out) git.lastOutput = null }, out.includes('\n') ? 8000 : 5000)
 })
-onBeforeUnmount(() => { clearTimeout(noticeTimer); clearTimeout(outputTimer) })
 async function clean() {
   const project = ws.activeProjectPath
   if (!project || cleanBusy.value) return
@@ -306,117 +397,140 @@ function dismiss() {
   notice.value = null
   if (git.noticePath && wts.list.value.some(w => w.path === git.noticePath)) git.dismiss()
 }
+
+defineExpose({ toggle, close })
 </script>
 
 <template>
-  <section class="wt" :aria-label="title">
-    <header class="wt__head">
-      <h2 class="wt__title">{{ title }}<span v-if="linkedCount" class="wt__total tabular">{{ linkedCount }}</span></h2>
-      <div class="wt__tools">
-        <UiIconButton :label="ws.withKey(t('shell.chat.newInTerm', { term: wts.term.value }), 'new-chat-worktree')" @click="newChat"><Plus /></UiIconButton>
-        <UiIconButton :label="t('common.actions.refresh')" :class="{ 'is-spun': spun }" @click="refresh(true)"><RefreshCw /></UiIconButton>
-        <UiMenu v-slot="{ open, toggle }" :items="headMenu" placement="bottom-end" :width="264" :label="t('worktrees.more')">
-          <UiIconButton ref="moreButton" :label="t('worktrees.more')" aria-haspopup="menu" :aria-expanded="open" :active="open" @click="toggle"><EllipsisVertical /></UiIconButton>
-        </UiMenu>
-      </div>
-    </header>
-
-    <div v-if="cleaning" ref="askEl" class="wt__ask" role="group" :aria-label="t('worktrees.cleanUp')" @keydown="onAskKey">
-      <p class="wt__ask-title">{{ t('worktrees.cleanAsk', cleanList.length) }}</p>
-      <ul class="wt__ask-names">
-        <li v-for="w in cleanList" :key="w.path" class="wt__mono" :title="w.path">{{ w.branch ?? worktreeName(w.path) }}</li>
-      </ul>
-      <p class="wt__ask-hint">{{ t('worktrees.cleanHint') }}</p>
-      <div class="wt__ask-actions">
-        <UiButton size="sm" variant="danger" :loading="cleanBusy" @click="clean">{{ t('worktrees.cleanGo', cleanList.length) }}</UiButton>
-        <UiButton size="sm" variant="ghost" data-cancel :disabled="cleanBusy" @click="stopClean">{{ t('common.actions.cancel') }}</UiButton>
-      </div>
-    </div>
-
-    <div v-if="shown" class="wt__notice" :class="{ 'is-error': shown.error }" :role="shown.error ? 'alert' : 'status'">
-      <CircleAlert v-if="shown.error" class="wt__notice-icon" aria-hidden="true" />
-      <CircleCheck v-else class="wt__notice-icon" aria-hidden="true" />
-      <div class="wt__notice-body selectable">
-        <p class="wt__notice-title">{{ shown.title }}</p>
-        <p v-if="shown.detail" class="wt__notice-detail">{{ shown.detail }}</p>
-      </div>
-      <UiIconButton size="sm" :label="t('git.panel.dismiss')" @click="dismiss"><X /></UiIconButton>
-    </div>
-
-    <div class="wt__scroll">
-      <ul ref="list" class="wt__list" :aria-label="title">
-        <li
-          v-for="r in rows"
-          :key="r.key"
-          class="wt__row"
-          :class="{ 'is-here': r.here, 'is-gone': r.mark === 'gone' }"
-          @contextmenu="openMenuFrom(r.w, $event)"
+  <div ref="root" class="wtp-anchor">
+    <slot :open="open" :toggle="toggle" />
+    <Teleport to="body">
+      <Transition name="wtp">
+        <section
+          v-if="open"
+          ref="pop"
+          class="wtp pop"
+          role="dialog"
+          :aria-label="title"
+          :style="{ left: `${pos.left}px`, top: `${pos.top}px`, maxHeight: `${pos.maxHeight}px`, width: `min(${WIDTH}px, calc(100vw - 16px))` }"
+          @keydown="onKey"
         >
-          <button
-            type="button"
-            class="wt__main"
-            :aria-current="r.here || undefined"
-            :aria-disabled="r.mark === 'gone' || undefined"
-            :title="rowTitle(r)"
-            @click="r.mark === 'gone' || wts.goTo(r.w)"
-            @keydown="onRowKey($event, r)"
-          >
-            <span class="wt__line">
-              <span class="wt__branch wt__mono">{{ r.branch }}</span>
-              <span v-if="r.mark" class="wt__state" :class="`is-${r.mark}`" :title="markTitle(r)">{{ markWord(r) }}</span>
-              <Check v-if="r.here" class="wt__check" :aria-label="t('worktrees.inView')" />
-            </span>
-            <span class="wt__meta">
-              <span v-if="r.w.isCurrent">{{ t('worktrees.projectFolder') }}</span>
-              <span v-else-if="r.folder" class="wt__mono" :title="r.w.path">{{ r.folder }}</span>
-              <i18n-t v-if="r.base" keypath="worktrees.from" tag="span" scope="global"><template #base><span class="wt__mono">{{ r.base }}</span></template></i18n-t>
-              <span v-if="r.ahead || r.behind" class="wt__track tabular">
-                <span v-if="r.ahead" :title="t('worktrees.aheadTitle', { base: r.base }, r.ahead)"><ArrowUp aria-hidden="true" />{{ r.ahead }}</span>
-                <span v-if="r.behind" :title="t('worktrees.behindTitle', { base: r.base }, r.behind)"><ArrowDown aria-hidden="true" />{{ r.behind }}</span>
-              </span>
-              <span v-if="r.changed" class="tabular" :title="t('worktrees.changedTitle', r.changed)">{{ t('worktrees.changed', r.changed) }}</span>
-              <span v-else-if="r.changed === 0 && !r.w.isCurrent && r.mark !== 'gone'">{{ t('worktrees.clean') }}</span>
-            </span>
-          </button>
-          <ul v-if="r.chats.length" class="wt__chats" :aria-label="t('worktrees.chatsIn', { name: r.branch })">
-            <li v-for="c in shownChats(r)" :key="c.id">
-              <button type="button" class="wt__chat" :class="{ 'is-shown': threads.activePane.threadId === c.id }" @click="threads.show(c.id)" @keydown="moveFocus">
-                <UiRipenessDot :status="displayStatus(c)" :size="10" />
-                <span class="wt__chat-title">{{ c.title }}</span>
-              </button>
-            </li>
-            <li v-if="shownChats(r).length < r.chats.length">
-              <button type="button" class="wt__chat-more tabular" :aria-label="t('worktrees.showMoreChats', r.chats.length - MAX_CHATS)" @click="showAllChats(r, $event)" @keydown="moveFocus">{{ t('worktrees.moreChats', r.chats.length - MAX_CHATS) }}</button>
-            </li>
-          </ul>
-          <UiIconButton
-            size="sm"
-            class="wt__more"
-            :label="t('worktrees.actionsFor', { name: r.branch })"
-            aria-haspopup="menu"
-            @click="openMenuBelow(r.w, $event.currentTarget as HTMLElement)"
-          ><EllipsisVertical /></UiIconButton>
-        </li>
-      </ul>
+          <header class="wt__head">
+            <h2 class="wt__title">{{ title }}<span v-if="linkedCount" class="wt__total tabular">{{ linkedCount }}</span></h2>
+            <div class="wt__tools">
+              <UiIconButton :label="ws.withKey(t('shell.chat.newInTerm', { term: wts.term.value }), 'new-chat-worktree')" @click="newChat"><Plus /></UiIconButton>
+              <UiIconButton :label="t('common.actions.refresh')" :class="{ 'is-spun': spun }" @click="refresh(true)"><RefreshCw /></UiIconButton>
+              <UiMenu v-slot="{ open: moreOpen, toggle: moreToggle }" :items="headMenu" placement="bottom-end" :width="264" :label="t('worktrees.more')">
+                <UiIconButton ref="moreButton" :label="t('worktrees.more')" aria-haspopup="menu" :aria-expanded="moreOpen" :active="moreOpen" @click="moreToggle"><EllipsisVertical /></UiIconButton>
+              </UiMenu>
+            </div>
+          </header>
 
-      <div v-if="!wts.linked.value.length && wts.list.value.length" class="wt__empty">
-        <FolderGit2 class="wt__empty-icon" aria-hidden="true" />
-        <p class="wt__empty-title">{{ t('worktrees.emptyTitle') }}</p>
-        <p class="wt__empty-hint">{{ t(wts.compares.value ? 'worktrees.emptyHint' : 'worktrees.emptyHintUnity') }}</p>
-        <UiButton size="sm" @click="newChat"><MessageSquarePlus />{{ t('shell.chat.newInTerm', { term: wts.term.value }) }}</UiButton>
-      </div>
-      <p v-else-if="!wts.list.value.length" class="wt__quiet">{{ states === null ? t('worktrees.reading') : t('worktrees.none') }}</p>
-    </div>
+          <div v-if="cleaning" ref="askEl" class="wt__ask" role="group" :aria-label="t('worktrees.cleanUp')" @keydown="onAskKey">
+            <p class="wt__ask-title">{{ t('worktrees.cleanAsk', cleanList.length) }}</p>
+            <ul class="wt__ask-names">
+              <li v-for="w in cleanList" :key="w.path" class="wt__mono" :title="w.path">{{ w.branch ?? worktreeName(w.path) }}</li>
+            </ul>
+            <p class="wt__ask-hint">{{ t('worktrees.cleanHint') }}</p>
+            <div class="wt__ask-actions">
+              <UiButton size="sm" variant="danger" :loading="cleanBusy" @click="clean">{{ t('worktrees.cleanGo', cleanList.length) }}</UiButton>
+              <UiButton size="sm" variant="ghost" data-cancel :disabled="cleanBusy" @click="stopClean">{{ t('common.actions.cancel') }}</UiButton>
+            </div>
+          </div>
 
-    <UiMenu ref="ctxMenu" :items="menuItems" :width="248" :max-width="400" :label="menuFor ? t('worktrees.actionsFor', { name: wts.branchLabel(menuFor) }) : title" />
-  </section>
+          <div v-if="shown" class="wt__notice" :class="{ 'is-error': shown.error }" :role="shown.error ? 'alert' : 'status'">
+            <CircleAlert v-if="shown.error" class="wt__notice-icon" aria-hidden="true" />
+            <CircleCheck v-else class="wt__notice-icon" aria-hidden="true" />
+            <div class="wt__notice-body selectable">
+              <p class="wt__notice-title">{{ shown.title }}</p>
+              <p v-if="shown.detail" class="wt__notice-detail">{{ shown.detail }}</p>
+            </div>
+            <UiIconButton size="sm" :label="t('git.panel.dismiss')" @click="dismiss"><X /></UiIconButton>
+          </div>
+
+          <div class="wt__scroll">
+            <ul ref="list" class="wt__list" :aria-label="title">
+              <li
+                v-for="r in rows"
+                :key="r.key"
+                class="wt__row"
+                :class="{ 'is-here': r.here, 'is-gone': r.mark === 'gone' }"
+                @contextmenu="openMenuFrom(r.w, $event)"
+              >
+                <button
+                  type="button"
+                  class="wt__main"
+                  :aria-current="r.here || undefined"
+                  :aria-disabled="r.mark === 'gone' || undefined"
+                  :title="rowTitle(r)"
+                  @click="r.mark === 'gone' || goTo(r.w)"
+                  @keydown="onRowKey($event, r)"
+                >
+                  <span class="wt__line">
+                    <span class="wt__branch wt__mono">{{ r.branch }}</span>
+                    <span v-if="r.mark" class="wt__state" :class="`is-${r.mark}`" :title="markTitle(r)">{{ markWord(r) }}</span>
+                    <Check v-if="r.here" class="wt__check" :aria-label="t('worktrees.inView')" />
+                  </span>
+                  <span class="wt__meta">
+                    <span v-if="r.w.isCurrent">{{ t('worktrees.projectFolder') }}</span>
+                    <span v-else-if="r.folder" class="wt__mono" :title="r.w.path">{{ r.folder }}</span>
+                    <i18n-t v-if="r.base" keypath="worktrees.from" tag="span" scope="global"><template #base><span class="wt__mono">{{ r.base }}</span></template></i18n-t>
+                    <span v-if="r.ahead || r.behind" class="wt__track tabular">
+                      <span v-if="r.ahead" :title="t('worktrees.aheadTitle', { base: r.base }, r.ahead)"><ArrowUp aria-hidden="true" />{{ r.ahead }}</span>
+                      <span v-if="r.behind" :title="t('worktrees.behindTitle', { base: r.base }, r.behind)"><ArrowDown aria-hidden="true" />{{ r.behind }}</span>
+                    </span>
+                    <span v-if="r.changed" class="tabular" :title="t('worktrees.changedTitle', r.changed)">{{ t('worktrees.changed', r.changed) }}</span>
+                    <span v-else-if="r.changed === 0 && !r.w.isCurrent && r.mark !== 'gone'">{{ t('worktrees.clean') }}</span>
+                  </span>
+                </button>
+                <ul v-if="r.chats.length" class="wt__chats" :aria-label="t('worktrees.chatsIn', { name: r.branch })">
+                  <li v-for="c in shownChats(r)" :key="c.id">
+                    <button type="button" class="wt__chat" :class="{ 'is-shown': threads.activePane.threadId === c.id }" @click="showChat(c.id)" @keydown="moveFocus">
+                      <UiRipenessDot :status="displayStatus(c)" :size="10" />
+                      <span class="wt__chat-title">{{ c.title }}</span>
+                    </button>
+                  </li>
+                  <li v-if="shownChats(r).length < r.chats.length">
+                    <button type="button" class="wt__chat-more tabular" :aria-label="t('worktrees.showMoreChats', r.chats.length - MAX_CHATS)" @click="showAllChats(r, $event)" @keydown="moveFocus">{{ t('worktrees.moreChats', r.chats.length - MAX_CHATS) }}</button>
+                  </li>
+                </ul>
+                <UiIconButton
+                  size="sm"
+                  class="wt__more"
+                  :label="t('worktrees.actionsFor', { name: r.branch })"
+                  aria-haspopup="menu"
+                  @click="openMenuBelow(r.w, $event.currentTarget as HTMLElement)"
+                ><EllipsisVertical /></UiIconButton>
+              </li>
+            </ul>
+
+            <div v-if="!wts.linked.value.length && wts.list.value.length" class="wt__empty">
+              <FolderGit2 class="wt__empty-icon" aria-hidden="true" />
+              <p class="wt__empty-title">{{ t('worktrees.emptyTitle') }}</p>
+              <p class="wt__empty-hint">{{ t(wts.compares.value ? 'worktrees.emptyHint' : 'worktrees.emptyHintUnity') }}</p>
+              <UiButton size="sm" @click="newChat"><MessageSquarePlus />{{ t('shell.chat.newInTerm', { term: wts.term.value }) }}</UiButton>
+            </div>
+            <p v-else-if="!wts.list.value.length" class="wt__quiet">{{ states === null ? t('worktrees.reading') : t('worktrees.none') }}</p>
+          </div>
+        </section>
+      </Transition>
+    </Teleport>
+    <UiMenu ref="ctxMenu" class="wtp__ctx" :items="menuItems" :width="248" :max-width="400" :label="menuFor ? t('worktrees.actionsFor', { name: wts.branchLabel(menuFor) }) : title" />
+  </div>
 </template>
 
 <style scoped>
-.wt { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.wtp-anchor { display: inline-flex; min-width: 0; }
+/* The row menu opens at a point (showAt): its own anchor takes no room. */
+.wtp__ctx { position: absolute; width: 0; height: 0; overflow: hidden; }
 
-/* The quiet 38px header every tool window has, its title in line with the rows. */
-.wt__head { flex: none; display: flex; align-items: center; gap: var(--space-2); height: 38px; padding: 0 var(--space-2) 0 14px; }
+/* The popup: the shared floating surface (.pop, base.css), a column that scrolls in its list. */
+.wtp { position: fixed; z-index: 80; display: flex; flex-direction: column; overflow: hidden; }
+.wtp-leave-active { transition: opacity var(--dur-fast) var(--ease-out); }
+.wtp-leave-to { opacity: 0; }
+
+/* A quiet header, its title in line with the rows. */
+.wt__head { flex: none; display: flex; align-items: center; gap: var(--space-2); height: 34px; padding: 0 0 0 var(--space-2); margin-bottom: 2px; }
 .wt__title { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--text-sm); font-weight: 600; color: var(--fg); white-space: nowrap; }
 .wt__total { flex: none; margin-left: -2px; font-size: var(--text-xs); font-weight: 400; color: var(--fg-faint); }
 .wt__tools { flex: none; display: flex; align-items: center; gap: 2px; }
@@ -424,8 +538,8 @@ function dismiss() {
 @keyframes wt-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .is-spun :deep(svg) { animation: none; } }
 
-.wt__scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 0 var(--space-3); }
-.wt__list { margin: 0; padding: 0 6px; list-style: none; display: grid; gap: 2px; }
+.wt__scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0 calc(var(--space-1) * -1); padding: 0 var(--space-1) 2px; }
+.wt__list { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
 .wt__mono { font-family: var(--font-mono); font-size: var(--text-xs); }
 
 /* A row: the branch and its state over a meta line, the chats under them; its menu at the end. */
@@ -487,7 +601,7 @@ function dismiss() {
 @media (hover: none) { .wt__more { opacity: 1; } }
 
 /* "Clean up finished…": asked in place, naming what goes. */
-.wt__ask { flex: none; display: grid; gap: var(--space-2); margin: 0 var(--space-2) var(--space-2) var(--space-3); padding: var(--space-2) var(--space-3) var(--space-3); border: 1px solid var(--line-soft); border-radius: var(--radius-md); background: var(--bg-panel); }
+.wt__ask { flex: none; display: grid; gap: var(--space-2); margin: 0 0 var(--space-2); padding: var(--space-2) var(--space-3) var(--space-3); border: 1px solid var(--line-soft); border-radius: var(--radius-md); background: var(--bg-panel); }
 .wt__ask-title { margin: 0; font-size: var(--text-sm); font-weight: 560; color: var(--fg); }
 .wt__ask-names { margin: 0; padding: var(--space-1) var(--space-2); list-style: none; max-height: 140px; overflow-y: auto; background: var(--bg-inset); border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--fg-muted); }
 .wt__ask-names li { line-height: 1.7; overflow-wrap: anywhere; }
@@ -495,7 +609,7 @@ function dismiss() {
 .wt__ask-actions { display: flex; gap: var(--space-2); }
 
 /* A result: a line under the header, like the Changes view's. */
-.wt__notice { flex: none; display: flex; align-items: flex-start; gap: var(--space-2); margin: 0 var(--space-2) var(--space-2) var(--space-3); padding: var(--space-2) var(--space-1) var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--bg-panel); }
+.wt__notice { flex: none; display: flex; align-items: flex-start; gap: var(--space-2); margin: 0 0 var(--space-2); padding: var(--space-2) var(--space-1) var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--bg-panel); }
 .wt__notice-icon { width: 15px; height: 15px; flex: none; margin-top: 2px; stroke-width: 1.85; color: var(--ripe-queued-fg); }
 .wt__notice.is-error .wt__notice-icon { color: var(--ripe-error-fg); }
 .wt__notice-body { flex: 1; min-width: 0; }
@@ -504,9 +618,9 @@ function dismiss() {
 .wt__notice-detail { margin: 2px 0 0; font-size: var(--text-xs); line-height: 1.5; color: var(--fg-subtle); white-space: pre-wrap; overflow-wrap: anywhere; }
 .wt__notice.is-error .wt__notice-detail { font-family: var(--font-mono); color: var(--fg-muted); }
 
-.wt__empty { display: grid; justify-items: start; gap: var(--space-2); padding: var(--space-4) var(--space-4) 0 14px; }
+.wt__empty { display: grid; justify-items: start; gap: var(--space-2); padding: var(--space-3) var(--space-2) var(--space-2); }
 .wt__empty-icon { width: 18px; height: 18px; stroke-width: 1.75; color: var(--fg-faint); }
 .wt__empty-title { margin: 0; font-size: var(--text-sm); font-weight: 560; color: var(--fg); }
 .wt__empty-hint { margin: 0 0 var(--space-1); max-width: 46ch; font-size: var(--text-xs); line-height: 1.5; color: var(--fg-subtle); }
-.wt__quiet { margin: 0; padding: var(--space-3) 14px; font-size: var(--text-xs); color: var(--fg-subtle); }
+.wt__quiet { margin: 0; padding: var(--space-3) var(--space-2); font-size: var(--text-xs); color: var(--fg-subtle); }
 </style>

@@ -1,7 +1,7 @@
 import type { GitWorktree, GitWorktreeState } from '~/types/ipc'
 
 /**
- * The Worktrees tool window's judgements about a working tree, from what git says about it
+ * The Worktrees popup's judgements about a working tree, from what git says about it
  * (`git_worktrees`, `git_worktree_states`): plain functions, testable in Node.
  */
 

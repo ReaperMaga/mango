@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import PluginStatusItems from '~/plugin-host/ui/PluginStatusItems.vue'
-import { ChevronDown, ChevronRight, FolderGit2, FolderTree, PanelLeftClose, Plus, Search, SquarePen, X } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, FolderGit2, PanelLeftClose, Plus, Search, SquarePen, X } from 'lucide-vue-next'
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 import { displayStatus, hasUnreadResult, type Thread } from '~/types/chat'
@@ -111,8 +111,8 @@ const newChatItems = computed<MenuItem[]>(() => {
   if (!path) return []
   const items: MenuItem[] = [{ label: t('shell.chat.new'), icon: Plus, kbd: ws.keyLabel('new-chat'), onSelect: () => newChat() }]
   if (!canWorktree.value) return items
+  // The worktrees themselves are in the titlebar's popup, beside the branch.
   items.push({ label: t('shell.chat.newInTerm', { term: wts.term.value }), icon: FolderGit2, kbd: ws.keyLabel('new-chat-worktree'), onSelect: () => threads.createAwaitingWorktree(path) })
-  items.push({ label: wts.compares.value ? t('shell.tools.worktrees') : t('shell.tools.workspaces'), icon: FolderTree, kbd: ws.keyLabel('worktrees'), divider: true, onSelect: () => ws.toggleWorktrees(true) })
   return items
 })
 

@@ -373,7 +373,7 @@ export const useGit = defineStore('git', {
     },
 
     /**
-     * How each working tree of the project at `path` stands (the Worktrees tool window). Reads the list
+     * How each working tree of the project at `path` stands (the Worktrees popup). Reads the list
      * first when it isn't known yet; each linked one is compared with the branch it was made from.
      */
     async loadWorktreeStates(path: string) {
@@ -390,7 +390,7 @@ export const useGit = defineStore('git', {
         repo.worktreeStates ??= []
       }
     },
-    /** After a git action in `folders`: the projects whose Worktrees window shows one of them read their states again. */
+    /** After a git action in `folders`: the projects whose Worktrees popup shows one of them read their states again. */
     staleWorktreeStates(folders: string[]) {
       for (const [project, repo] of Object.entries(this.repos)) {
         if (!repo.worktreeStates) continue
@@ -490,7 +490,7 @@ export const useGit = defineStore('git', {
       for (const m of sent) m.until = readSeq
       if (LOCK_ACTIONS.includes(action)) locksAt.delete(path)
       await this.refresh(path)
-      // Staging changes nothing the Worktrees window counts; the rest may.
+      // Staging changes nothing the Worktrees popup counts; the rest may.
       if (action !== 'stage' && action !== 'unstage') this.staleWorktreeStates([path, ...also])
       this.busy = null
       this.busyPath = null

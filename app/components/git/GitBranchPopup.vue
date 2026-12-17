@@ -2,7 +2,7 @@
 import {
   ArrowDown, ArrowDownToLine, ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CloudDownload, CloudUpload,
   Ellipsis, Folder, FolderGit2,
-  FolderTree, GitBranchPlus, GitMerge, ListCheck, LogIn, MessageSquarePlus, Pencil, Search, Trash2, Waypoints,
+  GitBranchPlus, GitMerge, ListCheck, LogIn, MessageSquarePlus, Pencil, Search, Trash2, Waypoints,
 } from 'lucide-vue-next'
 import type { Component } from 'vue'
 import type { GitBranchList, GitLocalBranch, GitRemoteBranch, GitWorktree, MergePreview } from '~/types/ipc'
@@ -30,8 +30,8 @@ import { useWorktrees } from '~/composables/useWorktrees'
  * actions (fetch, push, rebase, remote branches) are left out.
  *
  * A branch checked out in another of the project's worktrees (Unity VCS: workspaces) carries a quiet
- * mark: git won't check it out twice, so its flyout goes there instead. The worktrees themselves live
- * in their own tool window; one row here leads to it.
+ * mark: git won't check it out twice, so its flyout goes there instead. The worktrees themselves are
+ * in the Worktrees popup, whose widget stands beside this one's in the titlebar.
  */
 const props = defineProps<{ path: string | null }>()
 
@@ -164,11 +164,6 @@ const actions = computed<Action[]>(() => {
     { id: 'fetch', label: t('git.branches.fetch'), icon: CloudDownload, disabled: !!busy.value || noRemote, title: t('git.panel.fetch'), run: () => fetchAll() },
     { id: 'new', label: t('git.newBranch'), icon: GitBranchPlus, divider: true, disabled: !!busy.value, title: current.value ? t('git.branches.newFrom', { branch: current.value }) : undefined, run: () => startName('new', null) },
   ]
-  // The worktrees have a window of their own: one row leads there.
-  if (wts.supported.value) {
-    const label = hasRemotes ? t('shell.tools.worktrees') : t('shell.tools.workspaces')
-    all.push({ id: 'worktrees', label, icon: FolderTree, count: wts.linked.value.length, disabled: false, title: ws.withKey(label, 'worktrees'), run: openWorktrees })
-  }
   // Unity VCS checkins go straight to the server: nothing to push or fetch.
   return all.filter(a => (hasRemotes || (a.id !== 'push' && a.id !== 'fetch')) && matches(a.label))
 })
@@ -459,10 +454,6 @@ function rebase(row: Row) {
 
 function commitView() {
   ws.openTool('changes')
-  close()
-}
-function openWorktrees() {
-  ws.openTool('worktrees')
   close()
 }
 

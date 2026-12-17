@@ -108,7 +108,7 @@ export interface TerminalPlacement {
  * The tool windows that open on the right: where the project runs (this computer or an environment),
  * the project's files, source control, and the chat's pull requests and issues.
  */
-export type ToolView = 'env' | 'files' | 'changes' | 'worktrees' | 'links' | 'releases' | 'actions' | PluginRef
+export type ToolView = 'env' | 'files' | 'changes' | 'links' | 'releases' | 'actions' | PluginRef
 /** The tool windows that share one window, a tab each (Pull requests, Releases, Actions): the project's forge. */
 export type ForgeTool = 'links' | 'releases' | 'actions'
 export const FORGE_TOOLS: readonly ForgeTool[] = ['links', 'releases', 'actions']
@@ -305,7 +305,9 @@ function envExtraOf(v: unknown): Record<string, string[]> {
 }
 
 /** A plugin's tool window (`plugin:<pluginId>.<id>`) is kept while it is not loaded: the panel shows it once the plugin is back. */
-const toolView = (v: unknown): ToolView | null => (v === 'env' || v === 'files' || v === 'changes' || v === 'worktrees' || v === 'links' || v === 'releases' || v === 'actions' || isPluginRef(v) ? v : null)
+const toolView = (v: unknown): ToolView | null => (v === 'env' || v === 'files' || v === 'changes' || v === 'links' || v === 'releases' || v === 'actions' || isPluginRef(v) ? v
+  // The Worktrees tool window became the titlebar's popup: a window saved with it open shows Changes, with its worktree strip.
+  : v === 'worktrees' ? 'changes' : null)
 
 /** A remembered place for new projects: an environment, or null for this computer (and for anything unreadable). */
 const whereOf = (v: unknown): EnvRemote | null => {
@@ -1157,10 +1159,6 @@ export const useWorkspace = defineStore('workspace', {
     /** Show source control on the right; again to close it. */
     toggleGit(force?: boolean) {
       this.toggleTool('changes', force)
-    },
-    /** Show the project's worktrees (Unity VCS: workspaces) on the right; again to close it. */
-    toggleWorktrees(force?: boolean) {
-      this.toggleTool('worktrees', force)
     },
     /** Show the chat's pull requests and issues on the right; again to close it. */
     toggleLinks(force?: boolean) {

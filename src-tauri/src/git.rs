@@ -3198,7 +3198,7 @@ pub(crate) fn ahead_of(at: &At, base: Option<&str>) -> Result<GitAhead, String> 
     Ok(GitAhead { base, ahead: parse(&ahead)? })
 }
 
-/// One working tree the Worktrees tool window asks about: its folder (as [`worktrees`] gives it), the
+/// One working tree the Worktrees popup asks about: its folder (as [`worktrees`] gives it), the
 /// branch it has checked out, and the branch it was made from (Mango keeps that; None: the branch
 /// checked out in the main working tree).
 #[derive(Debug, Clone, Deserialize)]

@@ -6,7 +6,7 @@ import { closeRemoveWorktree, confirmRemoveWorktree, removal } from '~/composabl
 
 /**
  * "Remove worktree": the one question every place asks before a worktree (Unity VCS: a chat workspace)
- * and its folder go (the Worktrees tool window, the Changes view's strip, a chat's menu). The branch
+ * and its folder go (the Worktrees popup, the Changes view's strip, a chat's menu). The branch
  * stays; when git says the folder holds uncommitted work, it asks once more, saying so.
  */
 

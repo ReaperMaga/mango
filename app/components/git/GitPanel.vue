@@ -22,7 +22,7 @@ import { keepPicked, pickPlan, pickRange } from '~/utils/gitSelection'
 import { isEnvPath, parseEnvPath } from '~/utils/envPath'
 import { isBrowserFile } from '~/utils/fileIcons'
 import { worktreeName } from '~/utils/worktrees'
-import { sameFolder, useWorktrees } from '~/composables/useWorktrees'
+import { sameFolder, toggleWorktreesPopup, useWorktrees } from '~/composables/useWorktrees'
 import { baseName, sepOf, withTrailingSep } from '~/utils/paths'
 import { copyText } from '~/utils/clipboard'
 import { fileManager, useFileActions, type DeleteTarget } from '~/composables/useFileActions'
@@ -197,7 +197,7 @@ watch(path, () => {
   void refresh()
 }, { immediate: true })
 
-/* ---------- worktree strip: a linked worktree against its base (the same actions and words as the Worktrees window) ---------- */
+/* ---------- worktree strip: a linked worktree against its base (the same actions and words as the Worktrees popup) ---------- */
 
 const threads = useThreads()
 const wts = useWorktrees()
@@ -240,7 +240,7 @@ const stripMenu = computed<MenuItem[]>(() => {
   const blocked = wts.updateBlocked(w)
   return [
     { label: t('worktrees.menu.update', { base: base.value ?? t('git.panel.base') }), icon: ArrowDownToLine, disabled: !!git.busy || !!blocked, hint: blocked ?? undefined, onSelect: () => void wts.update(w) },
-    { label: t('git.panel.showWorktrees'), icon: FolderTree, divider: true, onSelect: () => ws.openTool('worktrees') },
+    { label: t('git.panel.showWorktrees'), icon: FolderTree, divider: true, onSelect: () => toggleWorktreesPopup(true) },
     { label: t('git.panel.revealInFiles'), icon: FolderOpen, onSelect: () => ws.openTool('files') },
     { label: t('git.panel.openTerminal'), icon: SquareTerminal, onSelect: () => wts.openTerminal(w) },
     { label: t('worktrees.menu.remove', { term: wts.term.value }), icon: FolderMinus, danger: !wts.working(w), divider: true, disabled: !!git.busy || wts.working(w), onSelect: () => wts.askRemove(w) },

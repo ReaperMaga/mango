@@ -5,19 +5,17 @@ import { forgeName } from '~/utils/forge'
 import { holdOverlay } from '~/composables/useOverlay'
 import { pluginToolWindow } from '~/plugin-host/registry'
 import { isPluginRef } from '~/plugin-host/ids'
-import { vcsTerms } from '~/utils/vcs'
 import PluginToolWindow from '~/plugin-host/ui/PluginToolWindow.vue'
-import { worktreesOffered } from '~/composables/useWorktrees'
 
 /**
  * The open tool window on the right of the chats: where the project runs, its files,
- * source control, its worktrees, or the forge window (the chat's pull requests and issues, the project's releases and its
+ * source control, or the forge window (the chat's pull requests and issues, the project's releases and its
  * workflow runs, a tab each: AppForgePanel). Owns the width; the panel inside owns its own header.
  */
 
 const { t } = useI18n()
 const ws = useWorkspace()
-const labels = computed<Record<string, string>>(() => ({ env: t('shell.tools.env'), files: t('shell.tools.files'), changes: t('shell.tools.changes'), worktrees: vcsTerms(ws.activeProject?.vcs).remotes ? t('shell.tools.worktrees') : t('shell.tools.workspaces'), links: t('shell.tools.links'), releases: t('shell.tools.releases'), actions: t('shell.tools.actions') }))
+const labels = computed<Record<string, string>>(() => ({ env: t('shell.tools.env'), files: t('shell.tools.files'), changes: t('shell.tools.changes'), links: t('shell.tools.links'), releases: t('shell.tools.releases'), actions: t('shell.tools.actions') }))
 /** A plugin's tool window, while its plugin runs (see `plugin-host/`). */
 const pluginWin = computed(() => pluginToolWindow(ws.toolPanel))
 /** The Pull requests window is Merge requests for a project on GitLab. */
@@ -57,7 +55,6 @@ function endResize() {
     <Transition name="tp-swap">
       <AppToolEnv v-if="ws.toolPanel === 'env'" />
       <FilesPanel v-else-if="ws.toolPanel === 'files'" />
-      <WorktreesPanel v-else-if="ws.toolPanel === 'worktrees' && worktreesOffered()" />
       <AppForgePanel v-else-if="isForgeTool(ws.toolPanel)" />
       <PluginToolWindow v-else-if="isPluginRef(ws.toolPanel)" :key="ws.toolPanel" :win="pluginWin" />
       <GitPanel v-else />
