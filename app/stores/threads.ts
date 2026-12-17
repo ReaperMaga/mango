@@ -473,6 +473,9 @@ export const useThreads = defineStore('threads', {
         folder = wt.path
         branch = wt.branch
         await useLanguageServers().worktreeMade(folder)
+        // What it was made from: a new branch's starting point, when that is a branch.
+        const from = opts.create === false ? null : opts.from ?? useWorkspace().openProjects.find(p => p.path === projectPath)?.branch ?? null
+        if (from) useWorkspace().setWorktreeBase(folder, from)
       }
       const t = this.create(projectPath, opts.agent, branch, folder)
       void useGit().loadWorktrees(projectPath)
@@ -514,6 +517,7 @@ export const useThreads = defineStore('threads', {
       now.worktree = worktree
       if (branch) now.branch = branch
       delete now.awaitingWorktree
+      delete now.worktreeFrom
       this.persist(now.id)
       void git.loadWorktrees(now.projectPath)
     },
@@ -545,6 +549,9 @@ export const useThreads = defineStore('threads', {
         useGit().loadBranchList(path).catch(() => null),
         call('git_worktrees', { path }).catch(() => []),
       ])
+      // Made from the branch picked before the first send, else the project's own.
+      const from = t.worktreeFrom ?? null
+      const madeFrom = from ?? branches?.current ?? null
       // Unity VCS names the new branch as a child of the current one: its siblings' last parts are taken.
       const current = branches?.current
       const children = vcsTerms(useWorkspace().openProjects.find(p => p.path === path)?.vcs).pathBranches && current
@@ -560,8 +567,9 @@ export const useThreads = defineStore('threads', {
       for (let attempt = 0; attempt < 4; attempt++) {
         const branch = untakenName(base, taken)
         try {
-          const wt = await call('git_worktree_add', { path, branch, from: null, create: true })
+          const wt = await call('git_worktree_add', { path, branch, from, create: true })
           await useLanguageServers().worktreeMade(wt.path)
+          if (madeFrom) useWorkspace().setWorktreeBase(wt.path, madeFrom)
           await this.moveToWorktree(id, wt.path, wt.branch ?? branch)
           return
         } catch (e) {
@@ -611,7 +619,8 @@ export const useThreads = defineStore('threads', {
       }
       const git = useGit()
       delete git.repos[folder]
-      void git.loadWorktrees(projectPath)
+      useWorkspace().setWorktreeBase(folder, null)
+      void git.loadWorktrees(projectPath).then(() => git.staleWorktreeStates([projectPath]))
       if (users.length) this.persist(users.map(x => x.id))
     },
 
@@ -1726,10 +1735,12 @@ function normalizeLoaded(t: Thread): Thread {
     : undefined
   // Still waiting for its worktree only while it has none (a top-level chat).
   const awaitingWorktree = t.awaitingWorktree === true && !worktree && !t.parentId ? true as const : undefined
+  // The branch picked to start it from matters only until it has one.
+  const worktreeFrom = awaitingWorktree && typeof t.worktreeFrom === 'string' && t.worktreeFrom.trim() ? t.worktreeFrom.trim() : undefined
   const context = normalizeContext(t.context)
   const cache = normalizeCache(t.cache)
   const keepContext = t.keepContext === true ? true as const : undefined
-  return { ...t, cache, keepContext, agent, model, mode, effort, messages, status: interrupted ? after : t.status, links: links.length ? links : undefined, worktree, awaitingWorktree, context, history: typeof t.history === 'string' && t.history ? t.history : undefined }
+  return { ...t, cache, keepContext, agent, model, mode, effort, messages, status: interrupted ? after : t.status, links: links.length ? links : undefined, worktree, awaitingWorktree, worktreeFrom, context, history: typeof t.history === 'string' && t.history ? t.history : undefined }
 }
 
 /** The reason in a rejected backend call or a thrown error, without a trailing period. */

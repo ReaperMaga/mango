@@ -19,6 +19,7 @@ import { settings } from './settings.ts'
 import { shell } from './shell.ts'
 import { start } from './start.ts'
 import { terminal } from './terminal.ts'
+import { worktrees } from './worktrees.ts'
 
 /** English: the source, and the shape every other language has to fill. */
 export const en = {
@@ -43,6 +44,7 @@ export const en = {
   shell,
   start,
   terminal,
+  worktrees,
 }
 
 export type Messages = typeof en

@@ -93,7 +93,7 @@ The **...** button on a row, or a right-click on it, opens:
 - **Open to the side**: show it in the second pane of a split.
 - **Move up** / **Move down**.
 - **Working** / **Archived**: set the status by hand.
-- **Remove worktree…** (**Remove workspace…** for Unity VCS): for a chat in its own worktree (see below).
+- **Remove worktree…** (**Remove workspace…** for Unity VCS): for a chat in its own worktree (see [below](#the-worktrees-tool-window)).
 - **Delete chat**.
 
 Right-click anywhere else in the sidebar for **New chat**, **New chat in a worktree**, **Show settled chats** / **Show archived chats** (while those groups have chats) and **Hide sidebar**.
@@ -108,13 +108,27 @@ Every chat you open becomes a tab above the chat area. <kbd>Ctrl</kbd> <kbd>1</k
 
 ## Worktrees: chats that work in parallel
 
-Several chats in one project normally share the project folder, so two agents editing at the same time can step on each other. A chat can instead get its own **git worktree**: a separate folder on its own branch, made beside the repository (`<repo>.worktrees/<branch>`). Its agent works only there, and your project folder is left alone.
+Several chats in one project normally share the project folder, so two agents editing at the same time can step on each other. A chat can instead get its own **git worktree**: a folder of its own on a branch of its own, made beside the repository (`<repo>.worktrees/<branch>`). Its agent works only there, and your project folder is left alone. Think of a worktree as a task's working copy: a branch plus a folder, made for chats.
 
-Start one with <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd>, the folder button next to the **+** of the Working section, or **New chat in a worktree…** in the command palette. Give the branch a name (one is suggested) and pick the branch it starts from; a name that already exists checks that branch out instead. Worktrees that are already there are listed too, and **New chat here** starts another chat in one.
+Start one with <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd>, the caret beside the **+** in the sidebar, **In a new worktree** on an empty chat, or **New chat in a worktree** in the command palette. Nothing is made until you send the first message: then Mango names a new branch after it (`fix-the-login-redirect`, with `-2` … when taken), adds the worktree from the project's current branch and starts the agent there.
 
-What you look at follows the chat in front of you: the titlebar shows that chat's worktree and branch, and the [Changes](./changes) and Files tool windows, the branch popup and new terminals work in its folder. With two panes split, the active pane decides. The worktree button in the titlebar lists the project folder and every worktree, with their branches and chats; pick one to go to its latest chat. Worktree chats show their branch on their sidebar row and a small mark on their tab.
+What you look at follows the chat in front of you: the titlebar shows that chat's branch, and the [Changes](./changes) and Files tool windows, the branch popup, new terminals and run configurations work in its folder. With two panes split, the active pane decides. Worktree chats show their branch on their sidebar row and a small mark on their tab.
 
-**Remove worktree…** in a chat's menu deletes the worktree's folder. The branch and its commits stay, so you can merge it or open a pull request from it. If the worktree has uncommitted changes Mango says so, and removing it anyway is a separate second step. Chats that worked there carry on in the project folder. The same is in the branch popup: the trash button on a worktree's row (or `Delete` while it is selected) removes that one, and the trash button on the Worktrees header removes all of them.
+### The Worktrees tool window
+
+Every worktree of the project has one home: the **Worktrees** tool window (the button under Changes on the tool stripe, <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>W</kbd>, **Show worktrees** in the command palette, or **Worktrees** in the branch popup and the sidebar's new-chat menu). It lists the project folder first, then each worktree, one row each:
+
+- its **branch**, and what it was made from (**from main**),
+- how far apart they are: <kbd>↑</kbd> commits the base doesn't have yet, <kbd>↓</kbd> commits on the base not here yet,
+- how many files have uncommitted changes (or **no changes**),
+- one plain state when one applies: **merged** (everything committed here is in its base), **folder gone**, **locked** (Claude Code locks the worktrees it works in), or a count of **conflicts**; the one in view has a tick,
+- the chats working in it with their status; click one to go to it.
+
+Click a row to go to its latest chat (or a new chat there when it has none). Its **…** button, a right-click, or <kbd>Shift</kbd> <kbd>F10</kbd> opens everything that can be done with it: **Go to its latest chat**, **New chat here**, **Update from** its base (merges the base's new commits into it), **Merge into** its base (in the folder that has the base checked out, usually the project folder), **Open pull request** (pushes the branch first), **Open terminal here**, **Show in Explorer** (Finder, the file manager), **Copy path** and **Remove worktree…**. <kbd>↑</kbd> <kbd>↓</kbd> move between rows and <kbd>Delete</kbd> asks to remove one.
+
+**Remove worktree…** deletes the worktree's folder. The branch and its commits stay, so you can still merge it or open a pull request from it. If the worktree has uncommitted changes Mango says so, and removing it anyway is a separate second step. A worktree a chat is still working in can't be removed; chats that worked there carry on in the project folder. The same question comes from a chat's menu and from the Changes view.
+
+The **…** in the window's header has **Clean up finished…**, which lists the worktrees that are merged, have nothing uncommitted and no chat working in them, and removes them once you confirm the list, and **Forget gone folders**, for worktrees whose folder was deleted outside Mango. How each worktree stands is read when the window opens, when you press Refresh, after a git action and when a chat in the project stops working; nothing polls in the background, and in a remote project it is one round trip.
 
 In a [Unity Version Control](./unity-vcs#a-workspace-per-chat) project the same commands give a chat its own workspace instead of a worktree.
 

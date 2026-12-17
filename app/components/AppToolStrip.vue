@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CircleDashed, Files, GitBranch, GitPullRequest, Github, Gitlab, Laptop, Server, SquareTerminal, X } from 'lucide-vue-next'
+import { CircleDashed, Files, FolderTree, GitBranch, GitPullRequest, Github, Gitlab, Laptop, Server, SquareTerminal, X } from 'lucide-vue-next'
 import type { Component } from 'vue'
 import { useWorkspace, type ToolView } from '~/stores/workspace'
 import { useForgeTools, type ForgeMark } from '~/composables/useForgeTools'
@@ -9,6 +9,7 @@ import { useWindows } from '~/stores/windows'
 import { guarded, read, reg, shown } from '~/plugin-host/registry'
 import { allPanelTabs, panelTabBadge, panelTabOffered } from '~/composables/panelTabs'
 import { iconComponent } from '~/plugin-host/icons'
+import { useWorktrees } from '~/composables/useWorktrees'
 import { parsePanelEditorTab, pluginRef } from '~/plugin-host/ids'
 
 /**
@@ -53,6 +54,12 @@ watch(() => place.value?.hostId, (id) => { if (id) void refreshEnv(id) }, { imme
 useReleaseWatch()
 useActionsWatch()
 const forgeTools = useForgeTools()
+/** Worktrees (Workspaces for Unity VCS): only where the project's version control has them. */
+const wts = useWorktrees()
+// Its count (and the Changes strip, and the branch popup's marks) need the project's list: read it once per project.
+watch(() => [ws.activeProjectPath, wts.supported.value] as const, ([path, on]) => {
+  if (path && on && !git.repo(path)?.worktrees) void git.loadWorktrees(path)
+}, { immediate: true })
 
 /** The bottom panel's tabs (the Git log, then plugins'): a button each at the foot, above the terminal's (bottom-docked tools sit low, as in an IDE). */
 const panelTabs = computed(() => allPanelTabs().filter(panelTabOffered).map(tab => ({
@@ -124,6 +131,7 @@ const forgeTool = computed<StripTool | null>(() => {
 const tools = computed<StripTool[]>(() => [
   single('files', t('shell.tools.files'), Files, ws.keyLabel('files')),
   single('changes', t('shell.tools.changes'), GitBranch, ws.keyLabel('changes'), changeCount.value, 'changedFiles'),
+  ...(wts.supported.value ? [single('worktrees', wts.compares.value ? t('shell.tools.worktrees') : t('shell.tools.workspaces'), FolderTree, ws.keyLabel('worktrees'), wts.linked.value.length, 'worktreeCount')] : []),
   ...(forgeTool.value ? [forgeTool.value] : []),
   // Plugins' tool windows, after Mango's own.
   ...reg.toolWindows.filter(w => shown(w)).map((w) => {

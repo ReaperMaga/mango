@@ -409,6 +409,13 @@ pub async fn git_worktree_remove(app: AppHandle, path: String, worktree: String,
         lore(_root) => lore::unsupported("A working copy of its own for a chat"))
 }
 
+/// How each asked-for working tree stands (uncommitted files, ahead of and behind its base, merged),
+/// read in one call. Git only: Unity VCS workspaces and Lore answer with nothing.
+#[tauri::command]
+pub async fn git_worktree_states(app: AppHandle, path: String, worktrees: Vec<git::WorktreeAsk>) -> Result<Vec<git::GitWorktreeState>, String> {
+    dispatch!(app, path, git(at) => git::worktree_states(&at, &worktrees), plastic(_root) => Ok(Vec::new()), lore(_root) => Ok(Vec::new()))
+}
+
 /// How many commits the folder's branch has that `base` doesn't. Without `base`: compared with the
 /// branch checked out in the repository's main working tree (what a linked worktree merges into).
 #[tauri::command]

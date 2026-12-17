@@ -30,6 +30,7 @@ import { allPanelTabs, findPanelTab, panelTabOffered, type PanelTab } from '~/co
 import { BUILT_IN_TABS, seedBuiltInTabs } from '~/utils/builtIns'
 import { normalizeFileOpeners, type FileOpenerRule } from '~/utils/fileOpeners'
 import { deleteMergedBranchOf } from '~/utils/afterMerge'
+import { worktreeBasesOf } from '~/utils/worktreeState'
 
 export type Theme = 'dark' | 'light' | 'system'
 /** Colour scheme: the tint of the grounds and the accent family (see tokens.css). */
@@ -107,7 +108,7 @@ export interface TerminalPlacement {
  * The tool windows that open on the right: where the project runs (this computer or an environment),
  * the project's files, source control, and the chat's pull requests and issues.
  */
-export type ToolView = 'env' | 'files' | 'changes' | 'links' | 'releases' | 'actions' | PluginRef
+export type ToolView = 'env' | 'files' | 'changes' | 'worktrees' | 'links' | 'releases' | 'actions' | PluginRef
 /** The tool windows that share one window, a tab each (Pull requests, Releases, Actions): the project's forge. */
 export type ForgeTool = 'links' | 'releases' | 'actions'
 export const FORGE_TOOLS: readonly ForgeTool[] = ['links', 'releases', 'actions']
@@ -304,7 +305,7 @@ function envExtraOf(v: unknown): Record<string, string[]> {
 }
 
 /** A plugin's tool window (`plugin:<pluginId>.<id>`) is kept while it is not loaded: the panel shows it once the plugin is back. */
-const toolView = (v: unknown): ToolView | null => (v === 'env' || v === 'files' || v === 'changes' || v === 'links' || v === 'releases' || v === 'actions' || isPluginRef(v) ? v : null)
+const toolView = (v: unknown): ToolView | null => (v === 'env' || v === 'files' || v === 'changes' || v === 'worktrees' || v === 'links' || v === 'releases' || v === 'actions' || isPluginRef(v) ? v : null)
 
 /** A remembered place for new projects: an environment, or null for this computer (and for anything unreadable). */
 const whereOf = (v: unknown): EnvRemote | null => {
@@ -325,7 +326,7 @@ const WINDOW_KEYS = ['workbench', 'openProjects', 'activeProjectPath', 'sidebarO
 const SHARED_KEYS = ['locale', 'theme', 'scheme', 'textSize', 'corners', 'motion', 'layout', 'islandGap', 'fontUi', 'fontMono', 'diffView', 'filesView', 'terminalProfileId', 'terminalFontSize', 'terminalCursorStyle',
   'terminalCursorBlink', 'defaultMode', 'envEditMode', 'envExtraFiles', 'projectPrefs', 'envPrefs', 'sendKey', 'followUp', 'toolCalls', 'idleCompaction', 'idleTokens', 'confirmArchive', 'confirmDelete', 'setupSeen', 'where',
   'openProjectIn', 'gitLogWidth', 'editorAutoSave', 'editorSmoothCaret', 'editorLanguageServers', 'editorMinimap', 'editorPreviewTabs', 'fileOpeners',
-  'updateBaseAfterMerge', 'deleteMergedBranch'] as const
+  'updateBaseAfterMerge', 'deleteMergedBranch', 'worktreeBases'] as const
 /** Saved beside `panelTabPlaces` and, like it, per window: the built-in panel tabs those places know of. */
 const KNOWN_TABS_KEY = 'builtInTabs'
 
@@ -381,6 +382,12 @@ const initialState = () => {
       updateBaseAfterMerge: prefs.updateBaseAfterMerge === true,
       /** Delete the local head branch after that: follow the repository's setting, always or never. */
       deleteMergedBranch: deleteMergedBranchOf(prefs.deleteMergedBranch),
+      /**
+       * The branch each linked worktree was made from, by its folder: what its ahead/behind, "Update from" and
+       * "Merge into" compare with. Mango's own record, never written into the repository; a worktree made
+       * elsewhere has none and follows the main folder's branch.
+       */
+      worktreeBases: worktreeBasesOf(prefs.worktreeBases),
       terminalTabs: [] as TerminalTab[],
       activeTerminalId: null as string | null,
       /**
@@ -575,6 +582,7 @@ export const useWorkspace = defineStore('workspace', {
           commitAndPush: this.commitAndPush,
           updateBaseAfterMerge: this.updateBaseAfterMerge,
           deleteMergedBranch: this.deleteMergedBranch,
+          worktreeBases: this.worktreeBases,
           toolPanel: this.toolPanel,
           toolWidth: this.toolWidth,
           lastToolPanel: this.lastToolPanel,
@@ -916,6 +924,16 @@ export const useWorkspace = defineStore('workspace', {
       this.persist()
     },
 
+    /** Remember the branch a worktree folder was made from; null forgets it (the folder went). */
+    setWorktreeBase(folder: string, base: string | null) {
+      if ((this.worktreeBases[folder] ?? null) === base) return
+      const all = { ...this.worktreeBases }
+      if (base) all[folder] = base
+      else delete all[folder]
+      this.worktreeBases = all
+      this.persist()
+    },
+
     /** A removed project's remembered env file names go with it. */
     forgetEnvExtraFiles(root: string) {
       if (!(root in this.envExtraFiles)) return
@@ -946,6 +964,7 @@ export const useWorkspace = defineStore('workspace', {
       this.projectPrefs = moveKeys(this.projectPrefs)
       this.envPrefs = moveKeys(this.envPrefs)
       this.envExtraFiles = moveKeys(this.envExtraFiles)
+      this.worktreeBases = moveKeys(this.worktreeBases)
       if (this.where?.hostId === hostId && this.where.instance === from) this.where = { hostId, instance: to }
       for (const t of this.terminalTabs) {
         const cwd = movedEnvPath(t.cwd, hostId, from, to)
@@ -1138,6 +1157,10 @@ export const useWorkspace = defineStore('workspace', {
     /** Show source control on the right; again to close it. */
     toggleGit(force?: boolean) {
       this.toggleTool('changes', force)
+    },
+    /** Show the project's worktrees (Unity VCS: workspaces) on the right; again to close it. */
+    toggleWorktrees(force?: boolean) {
+      this.toggleTool('worktrees', force)
     },
     /** Show the chat's pull requests and issues on the right; again to close it. */
     toggleLinks(force?: boolean) {

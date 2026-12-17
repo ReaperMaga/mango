@@ -3009,6 +3009,182 @@ pub(crate) fn ahead_of(at: &At, base: Option<&str>) -> Result<GitAhead, String> 
     Ok(GitAhead { base, ahead: parse(&ahead)? })
 }
 
+/// One working tree the Worktrees tool window asks about: its folder (as [`worktrees`] gives it), the
+/// branch it has checked out, and the branch it was made from (Mango keeps that; None: the branch
+/// checked out in the main working tree).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeAsk {
+    pub path: String,
+    #[serde(default)]
+    pub branch: Option<String>,
+    #[serde(default)]
+    pub base: Option<String>,
+}
+
+/// How one working tree stands: what it holds that is not committed, and how far apart it and its
+/// base are. Unknown parts are None (a base that is gone, a folder that could not be read).
+#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitWorktreeState {
+    /// The folder, as asked.
+    pub path: String,
+    /// Its folder is gone (`git worktree prune` would forget it).
+    pub gone: bool,
+    /// Files with uncommitted changes, untracked ones included (a new folder counts once).
+    pub changed: Option<u32>,
+    /// Of those, files with unresolved conflicts.
+    pub conflicts: u32,
+    /// The branch compared with. None for the main working tree.
+    pub base: Option<String>,
+    /// Commits here that the base does not have.
+    pub ahead: Option<u32>,
+    /// Commits on the base that are not here.
+    pub behind: Option<u32>,
+    /// Its branch has commits of its own and the base has every one of them. A branch that never
+    /// moved since it was made is not merged, only new (its reflog says which).
+    pub merged: bool,
+}
+
+/// What a linked worktree is compared with when no base is known: the main working tree's branch.
+const MAIN_BRANCH: &str = "main-worktree/HEAD";
+
+/// Porcelain status codes of a file with unresolved conflicts.
+const CONFLICT_CODES: [&str; 7] = ["DD", "AU", "UD", "UA", "DU", "AA", "UU"];
+
+/// The state of each asked-for working tree of the repository `at` is in, in the order asked. Every
+/// read goes in one call ([`run_all`]): in an environment that is one round trip, with the worktree
+/// list read in the same call and answers about a folder that is not one of its worktrees dropped.
+/// On this computer the list is read first and only its folders are looked at.
+pub(crate) fn worktree_states(at: &At, asks: &[WorktreeAsk]) -> Result<Vec<GitWorktreeState>, String> {
+    const MOST: usize = 200;
+    if asks.len() > MOST {
+        return Err(format!("At most {MOST} worktrees can be read at once"));
+    }
+    let root = require_root(at)?;
+    let local = matches!(root, At::Local(_));
+    let mut out: Vec<GitWorktreeState> = asks.iter().map(|a| GitWorktreeState { path: a.path.clone(), ..Default::default() }).collect();
+    let listed = if local { Some(worktree_list(&root)?) } else { None };
+
+    /// The reads for one asked-for folder: indexes into the batch.
+    struct Plan {
+        ask: usize,
+        dir: String,
+        named_base: Option<String>,
+        status: usize,
+        counts: usize,
+        moved: usize,
+    }
+    let mut cmds: Vec<Git<'_>> = Vec::new();
+    // Remote: the list rides along (the line form: `-z` needs git 2.36, and a batch can't fall back).
+    if !local {
+        cmds.push(git(&root).read_only().args(["worktree", "list", "--porcelain"]));
+    }
+    let default_base = cmds.len();
+    cmds.push(git(&root).read_only().args(["symbolic-ref", "-q", "--short", MAIN_BRANCH]));
+    let mut plans = Vec::new();
+    for (i, ask) in asks.iter().enumerate() {
+        let dir = match (&root, envs::parse_env_path(&ask.path)) {
+            (At::Local(_), None) => ask.path.trim().to_string(),
+            (At::Env(e), Some(Ok(folder))) if folder.host_id == e.host.id && folder.instance == e.instance => folder.dir,
+            _ => continue,
+        };
+        if dir.is_empty() {
+            continue;
+        }
+        if let Some(list) = &listed {
+            let key = folder_key(&root, &dir);
+            let Some(entry) = list.iter().find(|w| !w.bare && folder_key(&root, &w.path) == key) else { continue };
+            if entry.prunable || !Path::new(&entry.path).is_dir() {
+                out[i].gone = true;
+                continue;
+            }
+        }
+        // A name git would not take is never passed on: that folder is left unknown.
+        let named_base = match ask.base.as_deref().map(str::trim).filter(|b| !b.is_empty()) {
+            Some(b) => match safe_ref(b) {
+                Ok(b) => Some(b.to_string()),
+                Err(_) => continue,
+            },
+            None => None,
+        };
+        let tip = match ask.branch.as_deref().map(str::trim).filter(|b| !b.is_empty()) {
+            Some(b) => match safe_ref(b) {
+                Ok(b) => format!("refs/heads/{b}"),
+                Err(_) => continue,
+            },
+            None => "HEAD".to_string(),
+        };
+        let status = cmds.len();
+        cmds.push(git(&root).read_only().arg("-C").arg(&dir).args(["status", "--porcelain", "--untracked-files=normal"]).cap(4 << 20));
+        let counts = cmds.len();
+        cmds.push(
+            git(&root)
+                .read_only()
+                .arg("-C")
+                .arg(&dir)
+                .args(["rev-list", "--left-right", "--count"])
+                .arg(format!("{}...HEAD", named_base.as_deref().unwrap_or(MAIN_BRANCH)))
+                .arg("--"),
+        );
+        let moved = cmds.len();
+        cmds.push(git(&root).read_only().arg("-C").arg(&dir).args(["log", "-g", "-n", "2", "--format=%H"]).arg(tip).arg("--"));
+        plans.push(Plan { ask: i, dir, named_base, status, counts, moved });
+    }
+    if plans.is_empty() {
+        return Ok(out);
+    }
+    let outs = run_all(cmds)?;
+    let list = match listed {
+        Some(list) => list,
+        None => {
+            let read = &outs[0];
+            if !read.ok() {
+                return Err(read.error("git worktree list"));
+            }
+            parse_worktrees(&read.text(), '\n')
+        }
+    };
+    let main_branch = Some(outs[default_base].line()).filter(|b| outs[default_base].ok() && !b.is_empty());
+    for plan in plans {
+        let key = folder_key(&root, &plan.dir);
+        let Some((index, entry)) = list.iter().enumerate().find(|(_, w)| !w.bare && folder_key(&root, &w.path) == key) else { continue };
+        let state = &mut out[plan.ask];
+        if entry.prunable {
+            state.gone = true;
+            continue;
+        }
+        let status = &outs[plan.status];
+        if !status.ok() {
+            // The folder went without git knowing yet (it says it can't change into it).
+            state.gone = lossy(&status.stderr).contains("cannot change to");
+            continue;
+        }
+        let text = status.text();
+        let lines: Vec<&str> = text.lines().filter(|l| !l.is_empty()).collect();
+        state.changed = Some(lines.len() as u32);
+        state.conflicts = lines.iter().filter(|l| l.get(..2).is_some_and(|code| CONFLICT_CODES.contains(&code))).count() as u32;
+        if index == 0 {
+            // The main working tree is what the others are compared with.
+            continue;
+        }
+        state.base = plan.named_base.clone().or_else(|| main_branch.clone());
+        let counts = &outs[plan.counts];
+        if counts.ok() {
+            let line = counts.line();
+            let mut n = line.split_whitespace().map(|n| n.parse::<u32>().ok());
+            if let (Some(Some(behind)), Some(Some(ahead))) = (n.next(), n.next()) {
+                state.behind = Some(behind);
+                state.ahead = Some(ahead);
+            }
+        }
+        let moved = &outs[plan.moved];
+        let has_moved = moved.ok() && moved.text().lines().filter(|l| !l.trim().is_empty()).count() >= 2;
+        state.merged = state.base.is_some() && state.ahead == Some(0) && has_moved;
+    }
+    Ok(out)
+}
+
 /// What a pull request from the current branch into `base` is about.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PrDetails {
@@ -3890,6 +4066,77 @@ worktree /r/app.worktrees/d y\0HEAD abcdef1abcdef1abcdef1abcdef1abcdef1abcde\0de
         fs::remove_dir_all(beside.0.join("other")).unwrap();
         worktree_remove(&s.at(), &other.path, false).unwrap();
         assert_eq!(worktrees(&s.at()).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn worktree_states_count_changes_and_compare_with_the_base() {
+        if !have_git() {
+            return;
+        }
+        let s = Scratch::repo();
+        struct Gone(PathBuf);
+        impl Drop for Gone {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let beside = Gone(PathBuf::from(format!("{}.worktrees", s.path())));
+        s.write("a.txt", "base\n");
+        stage(&s.at(), &[]).unwrap();
+        commit(&s.at(), "base", false).unwrap();
+        let main_branch = status_of(&s.at()).unwrap().branch.unwrap();
+        let ask = |w: &GitWorktree, base: Option<&str>| WorktreeAsk { path: w.path.clone(), branch: w.branch.clone(), base: base.map(String::from) };
+
+        let feat = worktree_add(&s.at(), "feat/x", None, true).unwrap();
+        let fresh = worktree_add(&s.at(), "fresh", None, true).unwrap();
+        let gone = worktree_add(&s.at(), "gone", None, true).unwrap();
+        let feat_at = At::local(&feat.path);
+        fs::write(PathBuf::from(&feat.path).join("b.txt"), "b\n").unwrap();
+        stage(&feat_at, &[]).unwrap();
+        commit(&feat_at, "b", false).unwrap();
+        // The project folder moves on too: one commit the worktree doesn't have.
+        s.write("c.txt", "c\n");
+        stage(&s.at(), &[]).unwrap();
+        commit(&s.at(), "c", false).unwrap();
+        // Uncommitted work: a changed file and a new one.
+        fs::write(PathBuf::from(&feat.path).join("a.txt"), "changed\n").unwrap();
+        fs::write(PathBuf::from(&feat.path).join("new.txt"), "new\n").unwrap();
+        fs::remove_dir_all(&gone.path).unwrap();
+
+        let list = worktrees(&s.at()).unwrap();
+        let main = list.iter().find(|w| w.is_main).unwrap();
+        let asks = vec![
+            ask(main, None),
+            ask(&feat, None),
+            ask(&fresh, Some(&main_branch)),
+            ask(&gone, None),
+            WorktreeAsk { path: "/not/a/worktree".into(), branch: None, base: None },
+            WorktreeAsk { path: feat.path.clone(), branch: Some("bad..name".into()), base: None },
+        ];
+        let states = worktree_states(&s.at(), &asks).unwrap();
+        assert_eq!(states.len(), asks.len());
+        // The project folder: its own changes only, compared with nothing.
+        assert_eq!(states[0], GitWorktreeState { path: main.path.clone(), changed: Some(0), ..Default::default() });
+        let f = &states[1];
+        assert_eq!((f.changed, f.conflicts, f.ahead, f.behind, f.merged, f.gone), (Some(2), 0, Some(1), Some(1), false, false));
+        assert_eq!(f.base.as_deref(), Some(main_branch.as_str()));
+        // Never moved: new, not merged, even though the base has everything it has.
+        let n = &states[2];
+        assert_eq!((n.changed, n.ahead, n.behind, n.merged), (Some(0), Some(0), Some(1), false));
+        assert!(states[3].gone && states[3].changed.is_none());
+        assert_eq!(states[4], GitWorktreeState { path: "/not/a/worktree".into(), ..Default::default() });
+        assert_eq!(states[5].changed, None);
+
+        // Committed and merged into the project's branch: merged, once its changes are gone.
+        fs::remove_file(PathBuf::from(&feat.path).join("new.txt")).unwrap();
+        fs::write(PathBuf::from(&feat.path).join("a.txt"), "base\n").unwrap();
+        merge(&s.at(), "feat/x").unwrap();
+        let states = worktree_states(&s.at(), &[ask(&feat, None)]).unwrap();
+        assert_eq!((states[0].changed, states[0].ahead, states[0].merged), (Some(0), Some(0), true));
+        // Asked from inside a linked worktree, the answers are the same.
+        let states = worktree_states(&feat_at, &[ask(&feat, Some(&main_branch))]).unwrap();
+        assert!(states[0].merged);
+        drop(beside);
     }
 
     #[test]

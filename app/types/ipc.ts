@@ -553,6 +553,36 @@ export interface GitWorktree {
   prunable: boolean
 }
 
+/** One working tree `git_worktree_states` is asked about. */
+export interface GitWorktreeAsk {
+  /** Its folder, as `git_worktrees` gives it. */
+  path: string
+  /** The branch checked out there; null when detached. */
+  branch: string | null
+  /** The branch it was made from (Mango keeps it); null: the branch checked out in the main folder. */
+  base: string | null
+}
+
+/** How one working tree stands. Unknown parts are null. */
+export interface GitWorktreeState {
+  /** The folder, as asked. */
+  path: string
+  /** Its folder is gone; pruning forgets it. */
+  gone: boolean
+  /** Files with uncommitted changes, untracked ones included. */
+  changed: number | null
+  /** Of those, files with unresolved conflicts. */
+  conflicts: number
+  /** The branch compared with; null for the main folder. */
+  base: string | null
+  /** Commits here that the base doesn't have. */
+  ahead: number | null
+  /** Commits on the base not here yet. */
+  behind: number | null
+  /** It has commits of its own and the base has every one (a branch that never moved is new, not merged). */
+  merged: boolean
+}
+
 /** A local branch and how it stands against its upstream. */
 export interface GitLocalBranch {
   name: string
@@ -1952,6 +1982,12 @@ export interface Commands {
    * kept. Refuses the main one, and one with uncommitted or untracked changes unless `force`.
    */
   git_worktree_remove: [{ path: string; worktree: string; force: boolean }, void]
+  /**
+   * How each of `worktrees` stands, in the order asked, read in one call (one round trip for a remote
+   * project). A folder that is not a worktree of the repository at `path` comes back unknown. Git only:
+   * Unity VCS and Lore answer with an empty list.
+   */
+  git_worktree_states: [{ path: string; worktrees: GitWorktreeAsk[] }, GitWorktreeState[]]
   /**
    * Commits on the branch at `path` that `base` doesn't have. Without `base`: compared with the branch
    * checked out in the repository's main working tree (what a linked worktree is merged into); fails when

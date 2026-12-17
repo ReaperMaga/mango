@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import PluginStatusItems from '~/plugin-host/ui/PluginStatusItems.vue'
-import { ChevronDown, ChevronRight, FolderGit2, PanelLeftClose, Plus, Search, SquarePen, X } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, FolderGit2, FolderTree, PanelLeftClose, Plus, Search, SquarePen, X } from 'lucide-vue-next'
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 import { displayStatus, hasUnreadResult, type Thread } from '~/types/chat'
@@ -8,10 +8,7 @@ import { chatTitle } from '~/utils/chatTexts'
 import { useNow } from '~/utils/time'
 import type { MenuItem } from '~/types/ui'
 import { holdOverlay } from '~/composables/useOverlay'
-import { worktreeName } from '~/utils/worktrees'
-import { vcsTerms } from '~/utils/vcs'
-import { useWorktrees } from '~/composables/useWorktrees'
-import { useGit } from '~/stores/git'
+import { askRemoveWorktree, useWorktrees } from '~/composables/useWorktrees'
 import { cancelSidebarChat, sidebarChatAt, sidebarChatDrop } from '~/composables/useTabDrag'
 
 const { t } = useI18n()
@@ -115,23 +112,9 @@ const newChatItems = computed<MenuItem[]>(() => {
   const items: MenuItem[] = [{ label: t('shell.chat.new'), icon: Plus, kbd: ws.keyLabel('new-chat'), onSelect: () => newChat() }]
   if (!canWorktree.value) return items
   items.push({ label: t('shell.chat.newInTerm', { term: wts.term.value }), icon: FolderGit2, kbd: ws.keyLabel('new-chat-worktree'), onSelect: () => threads.createAwaitingWorktree(path) })
-  wts.linked.value.forEach((w, i) => items.push({
-    label: worktreeName(w.path),
-    hint: wts.hint(w),
-    icon: FolderGit2,
-    disabled: w.prunable,
-    group: i === 0 ? t('shell.sidebar.continueIn') : undefined,
-    divider: i === 0,
-    // A new chat there, even when chats already work in it (going to those is the sidebar's job).
-    onSelect: () => void threads.createInWorktree(path, { existing: w.path }).catch(() => {}),
-  }))
+  items.push({ label: wts.compares.value ? t('shell.tools.worktrees') : t('shell.tools.workspaces'), icon: FolderTree, kbd: ws.keyLabel('worktrees'), divider: true, onSelect: () => ws.toggleWorktrees(true) })
   return items
 })
-function toggleNewChatMenu(toggle: () => void, open: boolean) {
-  // The list of worktrees may be stale (made or removed outside Mango): read it again as the menu opens.
-  if (!open && canWorktree.value && ws.activeProjectPath) void useGit().loadWorktrees(ws.activeProjectPath)
-  toggle()
-}
 
 /* ---------- right-click on the sidebar outside a chat's row: the app's own menu instead of the webview's ---------- */
 const listMenu = ref<{ showAt: (x: number, y: number) => void } | null>(null)
@@ -289,48 +272,6 @@ function subsLabel(chat: Thread) {
   return { count, working }
 }
 
-/* ---------- remove a chat's worktree: asks first, then once more when it has uncommitted work ---------- */
-
-/** "worktree", or "workspace" for a Unity VCS chat. */
-const termOf = (t: Thread) => vcsTerms(ws.openProjects.find(p => p.path === t.projectPath)?.vcs).worktree
-
-const removing = ref<Thread | null>(null)
-const removeBusy = ref(false)
-const removeError = ref('')
-/** The worktree has changes git would throw away: the next press removes it anyway. */
-const removeForce = ref(false)
-const removeOthers = computed(() => {
-  const r = removing.value
-  return r ? threads.threads.filter(x => x.worktree === r.worktree && x.id !== r.id && !x.parentId).length : 0
-})
-
-const removeTerm = computed(() => (removing.value ? termOf(removing.value) : vcsTerms('git').worktree))
-/** "commits", or "changesets" for Unity VCS. */
-const removeUnits = computed(() => vcsTerms(ws.openProjects.find(p => p.path === removing.value?.projectPath)?.vcs).units)
-
-function askRemoveWorktree(t: Thread) {
-  removing.value = t
-  removeError.value = ''
-  removeForce.value = false
-}
-async function removeWorktree() {
-  const t = removing.value
-  if (!t || removeBusy.value) return
-  removeBusy.value = true
-  removeError.value = ''
-  try {
-    await threads.removeWorktree(t.id, removeForce.value)
-    removing.value = null
-  } catch (err) {
-    const why = (typeof err === 'string' ? err : err instanceof Error ? err.message : String(err)).trim().replace(/\.$/, '')
-    removeError.value = `${why}.`
-    // Uncommitted work: offer the destructive version, as a second, explicit step.
-    if (/uncommitted|untracked|modified|changes/i.test(why)) removeForce.value = true
-  } finally {
-    removeBusy.value = false
-  }
-}
-
 /* resize */
 let dragging = false
 /* A browser's page would swallow the pointer once it crosses it: the browsers hide during the drag. */
@@ -411,7 +352,7 @@ function endResize() {
                       aria-haspopup="menu"
                       :aria-expanded="menuOpen"
                       :title="menuOpen ? undefined : t('shell.sidebar.moreWays')"
-                      @click="toggleNewChatMenu(toggle, menuOpen)"
+                      @click="toggle"
                     >
                       <ChevronDown />
                     </button>
@@ -442,7 +383,7 @@ function endResize() {
                 :now="now"
                 @press="(e, el) => onRowPointerDown(chat, e, el)"
                 @open="open(chat)"
-                @remove-worktree="askRemoveWorktree(chat)"
+                @remove-worktree="chat.worktree && askRemoveWorktree(chat.projectPath, chat.worktree, chat.branch ?? null)"
               />
               <template v-if="hasChildren.has(chat.id)">
                 <button type="button" class="sb__subs" :aria-expanded="subsOpen(chat)" @click="subsChoice.set(chat.id, !subsOpen(chat))">
@@ -468,30 +409,6 @@ function endResize() {
     </div>
     <AppSidebarFoot />
 
-    <UiDialog :open="!!removing" :title="t('shell.remove.title', { term: removeTerm })" :width="440" :dismissible="!removeBusy" @close="removing = null">
-      <template v-if="removing">
-        <p class="sb__logout">
-          <i18n-t keypath="shell.remove.folder" scope="global">
-            <template #term>{{ removeTerm }}</template>
-            <template #path><code class="sb__code selectable">{{ removing.worktree }}</code></template>
-          </i18n-t>
-          {{ ' ' }}
-          <i18n-t v-if="removing.branch" keypath="shell.remove.keepsBranch" scope="global">
-            <template #branch><code class="sb__code">{{ removing.branch }}</code></template>
-            <template #units>{{ removeUnits }}</template>
-          </i18n-t>
-          <template v-else>{{ t('shell.remove.keeps', { units: removeUnits }) }}</template>
-          {{ removeOthers ? t('shell.remove.chats', removeOthers) : t('shell.remove.chat') }}
-        </p>
-        <p v-if="removeError" class="sb__logout sb__logout--error selectable" role="alert">
-          {{ removeError }}<template v-if="removeForce"> {{ t('shell.remove.force') }}</template>
-        </p>
-      </template>
-      <template #footer>
-        <UiButton variant="ghost" data-autofocus :disabled="removeBusy" @click="removing = null">{{ t('common.actions.cancel') }}</UiButton>
-        <UiButton variant="danger" :loading="removeBusy" @click="removeWorktree">{{ removeForce ? t('shell.remove.anyway') : t('shell.remove.title', { term: removeTerm }) }}</UiButton>
-      </template>
-    </UiDialog>
 
 
     <div
@@ -690,9 +607,6 @@ function endResize() {
 .sb__empty:hover { color: var(--fg-muted); background: var(--bg-hover); }
 .sb__empty svg { width: 13px; height: 13px; }
 
-.sb__logout { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); text-wrap: pretty; }
-.sb__logout--error { margin-top: var(--space-2); color: var(--ripe-error-fg); }
-.sb__code { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg); word-break: break-all; }
 
 /* In the gap to the right of the islands, centred on it. */
 .sb__resize {

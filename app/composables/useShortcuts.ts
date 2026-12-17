@@ -15,6 +15,7 @@ import { projectWhere } from '~/composables/envProjects'
 import { SHORTCUTS, eventCombo, ownsKey } from '~/utils/shortcuts'
 import { reg as pluginReg, report as reportPlugin } from '~/plugin-host/registry'
 import { vcsTerms } from '~/utils/vcs'
+import { worktreesOffered } from '~/composables/useWorktrees'
 
 /** True when the platform's primary modifier is held (Cmd on macOS, Ctrl elsewhere). */
 export const isMod = (e: KeyboardEvent | MouseEvent) =>
@@ -109,6 +110,7 @@ export function useShortcuts() {
     split: () => { threads.isSplit ? threads.closePane(threads.activePaneId) : threads.split() },
     changes: () => { if (ws.hasProject) ws.toggleGit() },
     files: () => { if (ws.hasProject) ws.toggleFiles() },
+    worktrees: () => { if (ws.hasProject && worktreesOffered()) ws.toggleWorktrees() },
     links: () => { if (ws.hasProject && vcsTerms(ws.activeProject?.vcs).forge) ws.toggleLinks() },
     releases: () => { if (ws.hasProject && vcsTerms(ws.activeProject?.vcs).forge && useForge().connected(ws.activeProjectPath)) ws.toggleReleases() },
     actions: () => { if (ws.hasProject && vcsTerms(ws.activeProject?.vcs).forge && useForge().connected(ws.activeProjectPath)) ws.toggleActions() },
