@@ -56,6 +56,13 @@ export const worktrees = {
   upToDate: 'Already has every commit from {base}',
   updateTitle: 'Merge {base} into {branch}',
   updateTitleN: 'Merge the {n} new commit from {base} into {branch} | Merge the {n} new commits from {base} into {branch}',
+  end: {
+    title: '{name} is merged and clean',
+    body: 'Everything in it is in {base} and its last chat is done. Remove its folder? The branch stays.',
+    action: 'Remove worktree',
+    removed: 'Removed {name}.',
+    failed: 'Could not remove {name}',
+  },
   remove: {
     title: 'Remove {term}',
     ask: 'Remove the {term} folder {folder}?',

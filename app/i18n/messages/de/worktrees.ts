@@ -58,6 +58,13 @@ export const worktrees: Messages['worktrees'] = {
   upToDate: 'Hat schon jeden Commit von {base}',
   updateTitle: '{base} in {branch} zusammenführen',
   updateTitleN: 'Den {n} neuen Commit von {base} in {branch} zusammenführen | Die {n} neuen Commits von {base} in {branch} zusammenführen',
+  end: {
+    title: '{name} ist zusammengeführt und sauber',
+    body: 'Alles darin ist in {base}, und sein letzter Chat ist fertig. Seinen Ordner entfernen? Der Branch bleibt.',
+    action: 'Worktree entfernen',
+    removed: '{name} entfernt.',
+    failed: '{name} konnte nicht entfernt werden',
+  },
   remove: {
     title: '{term} entfernen',
     ask: 'Den {term}-Ordner {folder} entfernen?',

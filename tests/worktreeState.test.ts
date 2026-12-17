@@ -6,7 +6,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { GitWorktree, GitWorktreeState } from '../app/types/ipc.ts'
-import { isFinished, markOf, worktreeBasesOf } from '../app/utils/worktreeState.ts'
+import { isFinished, markOf, openChatsByWorktree, worktreeBasesOf, worktreesJustDone } from '../app/utils/worktreeState.ts'
 
 const tree = (over: Partial<GitWorktree> = {}): GitWorktree =>
   ({ path: '/p.worktrees/x', branch: 'x', head: 'abc1234', isMain: false, isCurrent: false, locked: false, prunable: false, ...over })
@@ -38,6 +38,23 @@ test('finished: merged, clean, idle, a linked one that is there and not locked',
   assert.equal(isFinished(tree({ isMain: true }), state(), false), false)
   assert.equal(isFinished(tree({ isCurrent: true }), state(), false), false)
   assert.equal(isFinished(tree(), null, false), false, 'not read yet')
+})
+
+test('a worktree is done once its last open chat is settled, archived or deleted', () => {
+  const chat = (worktree: string | null, status = 'working', over: Record<string, unknown> = {}) => ({ projectPath: '/p', worktree, status, ...over })
+  const before = openChatsByWorktree([chat('/a'), chat('/a', 'done'), chat('/b'), chat('/c'), chat(null), chat('/d', 'working', { parentId: 'x' })])
+  assert.deepEqual([...before].map(([k, v]) => [k, v.open]), [['/a', 1], ['/b', 1], ['/c', 1]])
+  // /a settled, /b archived, /c deleted; a new one in /e that was never open before.
+  const now = openChatsByWorktree([chat('/a', 'done'), chat('/a', 'done'), chat('/b', 'working', { archived: true }), chat('/e')])
+  assert.deepEqual(worktreesJustDone(before, now), [
+    { folder: '/a', project: '/p' },
+    { folder: '/b', project: '/p' },
+    { folder: '/c', project: '/p' },
+  ])
+  // Already done before: nothing new to say.
+  assert.deepEqual(worktreesJustDone(now, now), [])
+  // A failed turn is not done.
+  assert.deepEqual(worktreesJustDone(before, openChatsByWorktree([chat('/a', 'error'), chat('/b'), chat('/c')])), [])
 })
 
 test('kept bases tolerate what other builds wrote', () => {

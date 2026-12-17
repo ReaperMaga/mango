@@ -58,6 +58,13 @@ export const worktrees: Messages['worktrees'] = {
   upToDate: 'Уже содержит все коммиты из {base}',
   updateTitle: 'Слить {base} в {branch}',
   updateTitleN: 'Слить {n} новый коммит из {base} в {branch} | Слить {n} новых коммита из {base} в {branch} | Слить {n} новых коммитов из {base} в {branch}',
+  end: {
+    title: '{name} слит и чист',
+    body: 'Всё из него уже в {base}, и его последний чат завершён. Удалить его папку? Ветка останется.',
+    action: 'Удалить worktree',
+    removed: '{name} удалён.',
+    failed: 'Не удалось удалить {name}',
+  },
   remove: {
     title: 'Удалить {term}',
     ask: 'Удалить папку {term} {folder}?',

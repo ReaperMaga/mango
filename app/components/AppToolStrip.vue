@@ -10,6 +10,7 @@ import { guarded, read, reg, shown } from '~/plugin-host/registry'
 import { allPanelTabs, panelTabBadge, panelTabOffered } from '~/composables/panelTabs'
 import { iconComponent } from '~/plugin-host/icons'
 import { useWorktrees } from '~/composables/useWorktrees'
+import { useWorktreeEnd } from '~/composables/useWorktreeEnd'
 import { parsePanelEditorTab, pluginRef } from '~/plugin-host/ids'
 
 /**
@@ -56,6 +57,8 @@ useActionsWatch()
 const forgeTools = useForgeTools()
 /** Worktrees (Workspaces for Unity VCS): only where the project's version control has them. */
 const wts = useWorktrees()
+// Offers to remove a merged, clean worktree once its last chat is done.
+useWorktreeEnd()
 // Its count (and the Changes strip, and the branch popup's marks) need the project's list: read it once per project.
 watch(() => [ws.activeProjectPath, wts.supported.value] as const, ([path, on]) => {
   if (path && on && !git.repo(path)?.worktrees) void git.loadWorktrees(path)

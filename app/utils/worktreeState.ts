@@ -27,6 +27,36 @@ export function isFinished(w: GitWorktree, state: GitWorktreeState | null | unde
     && !!state && !state.gone && state.merged && state.changed === 0 && state.conflicts === 0
 }
 
+/** What `openChatsByWorktree` reads of a chat. */
+export interface ChatInTree { projectPath: string; worktree?: string | null; parentId?: string | null; archived?: boolean; status: string }
+
+/**
+ * For each worktree folder a top-level chat works in, how many of its chats are still open (not settled
+ * and not archived), with the project it belongs to.
+ */
+export function openChatsByWorktree(chats: readonly ChatInTree[]): Map<string, { project: string; open: number }> {
+  const out = new Map<string, { project: string; open: number }>()
+  for (const c of chats) {
+    if (!c.worktree || c.parentId) continue
+    const entry = out.get(c.worktree) ?? { project: c.projectPath, open: 0 }
+    if (!c.archived && c.status !== 'done') entry.open++
+    out.set(c.worktree, entry)
+  }
+  return out
+}
+
+/**
+ * The worktrees whose last open chat was just settled, archived or deleted: open chats before, none now
+ * (a folder no chat works in any more counts as none).
+ */
+export function worktreesJustDone(before: ReadonlyMap<string, { project: string; open: number }>, now: ReadonlyMap<string, { project: string; open: number }>): Array<{ folder: string; project: string }> {
+  const out: Array<{ folder: string; project: string }> = []
+  for (const [folder, was] of before) {
+    if (was.open > 0 && (now.get(folder)?.open ?? 0) === 0) out.push({ folder, project: now.get(folder)?.project ?? was.project })
+  }
+  return out
+}
+
 /** The branch each worktree folder was made from, as kept in the prefs; anything an older or newer build wrote that isn't one is dropped. */
 export function worktreeBasesOf(v: unknown): Record<string, string> {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return {}
