@@ -11,6 +11,7 @@ import { KeptProcesses, type KeptFor } from '~/agents/keeper'
 import { forAgent, forRemoteAgent, makeThumb, type DroppedAttachment } from '~/utils/attachments'
 import { envPath, parseEnvPath } from '~/utils/envPath'
 import { mcpServersForRun } from '~/utils/mcpServers'
+import { resolveIn, worktreeCommands } from '~/agents/workdir'
 import { t } from '~/i18n'
 import { emitAgentEvent, pluginMcpFor, pluginSystemPrompt } from '~/plugin-host/registry'
 
@@ -412,6 +413,23 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
 
   /** Folders the agent moved into during this turn: their files changed too. */
   const moved = new Set<string>()
+  /** Worktrees the agent added or removed with git in its shell, still being looked up. */
+  const following: Promise<unknown>[] = []
+  /**
+   * A shell command of the main session ran `git worktree add` (or `remove`): the chat follows the
+   * worktree it made, as it does EnterWorktree. Its folders are resolved where the command ran.
+   */
+  const followWorktrees = (command: string) => {
+    const ranIn = store.workdirFor(threadId) ?? workdir
+    const cwd = place.remote ? parseEnvPath(ranIn)?.dir ?? place.cwd : ranIn
+    const inProject = (dir: string | null) => dir && place.remote ? envPath({ ...place.remote, dir }) : dir
+    const found = worktreeCommands(command).map((cmd) => {
+      const base = cmd.dir ? resolveIn(cwd, cmd.dir) : cwd
+      return { cmd, at: inProject(base ? resolveIn(base, cmd.path) : null) }
+    })
+    if (!found.length) return
+    following.push(store._followAgentWorktrees(threadId, found, ranIn).then((to) => { if (to) moved.add(to) }, () => {}))
+  }
   let finish!: () => void
   let over = false
   const finished = new Promise<void>(resolve => (finish = () => { over = true; resolve() }))
@@ -511,6 +529,8 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
         if (e.images?.length) void keepToolImages(store, to.threadId, part, e.images, !!place.remote)
         // `gh pr create` and the like: the new pull request or issue belongs to this chat.
         store._linkCreated(to.threadId, part)
+        // `git worktree add` in the main session's shell: the chat goes where its agent went.
+        if (!e.agent && e.status === 'ok' && part.tool === 'bash') followWorktrees(part.target)
         // Output as it comes: saved with the rest of the stream (the end of the turn saves at once).
         store._touch(to.threadId)
         break
@@ -700,6 +720,7 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
 
   starting.delete(threadId)
   await finished
+  await Promise.all(following)
   // The agent probably changed files: let whoever shows them (the changes panel) catch up.
   for (const path of new Set([workdir, ...moved])) window.dispatchEvent(new CustomEvent('mango:files-changed', { detail: { path } }))
   return true
