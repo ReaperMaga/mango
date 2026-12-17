@@ -594,8 +594,9 @@ export interface GitWorktreeState {
   /** Commits on the base not here yet. */
   behind: number | null
   /**
-   * Everything committed here is in the base: the base has every commit (a branch that never moved is new,
-   * not merged), or merging it would change nothing (a squash or rebase merge; needs git 2.38).
+   * Everything committed here is in the base: the base has every commit (a branch never committed to, only
+   * made or brought up to date with its base, is new, not merged), or merging it would change nothing (a
+   * squash or rebase merge; needs git 2.38).
    */
   merged: boolean
 }

@@ -3231,7 +3231,8 @@ pub struct GitWorktreeState {
     /// Commits on the base that are not here.
     pub behind: Option<u32>,
     /// Everything committed here is in the base already. Either the base has every one of its commits
-    /// (a branch that never moved since it was made is not merged, only new: its reflog says which), or
+    /// (a branch never committed to, only made or brought up to date with its base, is not merged, only
+    /// new: its reflog says which), or
     /// it is ahead but merging it into the base would change nothing (a squash or rebase merge, even
     /// when the base has moved on since). The second needs git 2.38; older git only knows the first.
     pub merged: bool,
@@ -3322,7 +3323,8 @@ pub(crate) fn worktree_states(at: &At, asks: &[WorktreeAsk]) -> Result<Vec<GitWo
                 .arg("--"),
         );
         let moved = cmds.len();
-        cmds.push(git(&root).read_only().arg("-C").arg(&dir).args(["log", "-g", "-n", "2", "--format=%H"]).arg(tip).arg("--"));
+        // The branch's reflog subjects: what made each of its moves (`commit: …`, `merge main: Fast-forward`).
+        cmds.push(git(&root).read_only().arg("-C").arg(&dir).args(["log", "-g", "-n", "400", "--format=%gs"]).arg(tip).arg("--"));
         let base_ref = named_base.as_deref().unwrap_or(MAIN_BRANCH).to_string();
         // What merging HEAD into the base would give (git 2.38+; older git fails and nothing is called
         // merged this way). It only writes the result's objects into the object store, as any git
@@ -3382,7 +3384,7 @@ pub(crate) fn worktree_states(at: &At, asks: &[WorktreeAsk]) -> Result<Vec<GitWo
             }
         }
         let moved = &outs[plan.moved];
-        let has_moved = moved.ok() && moved.text().lines().filter(|l| !l.trim().is_empty()).count() >= 2;
+        let has_moved = moved.ok() && moved.text().lines().any(made_own_commit);
         // Ahead, but its changes are all in the base already (a squash merge): merging changes nothing.
         let (merged_tree, base_tree) = (&outs[plan.merged_tree], &outs[plan.base_tree]);
         let first = |o: &Output| o.text().lines().next().unwrap_or("").trim().to_string();
@@ -3395,6 +3397,18 @@ pub(crate) fn worktree_states(at: &At, asks: &[WorktreeAsk]) -> Result<Vec<GitWo
             };
     }
     Ok(out)
+}
+
+/// Whether a reflog subject is a move that made a commit of the branch's own (`commit: …`,
+/// `commit (amend): …`, `cherry-pick: …`, `revert: …`, `am: …`). Being made, a fast-forward to its
+/// base, a rebase and a reset are not: a branch that only followed its base has nothing to be merged,
+/// and calling it merged would have its worktree offered for removal, or removed, right after an update.
+/// Anything unknown counts as no work, which only keeps a worktree.
+fn made_own_commit(subject: &str) -> bool {
+    let s = subject.trim_start();
+    ["commit", "cherry-pick", "revert", "am"]
+        .iter()
+        .any(|action| s.strip_prefix(action).is_some_and(|rest| rest.starts_with(':') || rest.starts_with(" (")))
 }
 
 /// What a pull request from the current branch into `base` is about.
@@ -4402,6 +4416,10 @@ worktree /r/app.worktrees/d y\0HEAD abcdef1abcdef1abcdef1abcdef1abcdef1abcde\0de
         // Asked from inside a linked worktree, the answers are the same.
         let states = worktree_states(&feat_at, &[ask(&feat, Some(&main_branch))]).unwrap();
         assert!(states[0].merged);
+        // Only brought up to date with its base (a fast-forward), never committed to: still new, not merged.
+        merge(&At::local(&fresh.path), &main_branch).unwrap();
+        let states = worktree_states(&s.at(), &[ask(&fresh, Some(&main_branch))]).unwrap();
+        assert_eq!((states[0].changed, states[0].ahead, states[0].behind, states[0].merged), (Some(0), Some(0), Some(0), false));
         drop(beside);
     }
 
