@@ -1,6 +1,8 @@
 import { defineStore } from 'pinia'
 import type { AgentId, Attachment, BackgroundTask, LinkedItem, Message, Part, QuestionAnswers, Thread } from '~/types/chat'
 import { AGENTS, awaitsUser, cliOf } from '~/types/chat'
+import type { WorktreeEnvCopy } from '~/types/ipc'
+import { normalizeWorktreeEnv } from '~/utils/worktreeState'
 import { localOnly } from '~/utils/providers'
 import { answerQuestion, interruptRun, isRunning, readAgentContext, releaseAgents, respondApproval, runAgentTurn, steerRun, stopTask } from '~/agents'
 import { useWorkspace } from '~/stores/workspace'
@@ -465,6 +467,7 @@ export const useThreads = defineStore('threads', {
     async createInWorktree(projectPath: string, opts: { existing?: string; branch?: string; from?: string | null; create?: boolean; agent?: AgentId }): Promise<Thread> {
       let folder = opts.existing ?? null
       let branch: string | null = null
+      let env: Thread['worktreeEnv']
       if (folder) {
         const list = await call('git_worktrees', { path: projectPath }).catch(() => [])
         branch = list.find(w => w.path === folder)?.branch ?? null
@@ -472,9 +475,17 @@ export const useThreads = defineStore('threads', {
         const wt = await call('git_worktree_add', { path: projectPath, branch: opts.branch ?? '', from: opts.from ?? null, create: opts.create ?? true })
         folder = wt.path
         branch = wt.branch
+        env = envCopyOf(wt)
         await useLanguageServers().worktreeMade(folder)
+        // What it was made from: a new branch's starting point, when that is a branch.
+        const from = opts.create === false ? null : opts.from ?? useWorkspace().openProjects.find(p => p.path === projectPath)?.branch ?? null
+        if (from) useWorkspace().setWorktreeBase(folder, from)
       }
       const t = this.create(projectPath, opts.agent, branch, folder)
+      if (env) {
+        const made = this.byId(t.id)
+        if (made) { made.worktreeEnv = env; this.persist(made.id) }
+      }
       void useGit().loadWorktrees(projectPath)
       return t
     },
@@ -484,10 +495,21 @@ export const useThreads = defineStore('threads', {
      * and the worktree (for Unity VCS: a workspace of its own) is added for it before the agent starts
      * (`_addWorktreeFor`). Projects without version control get a plain chat.
      */
-    createAwaitingWorktree(projectPath: string, agent?: AgentId): Thread {
+    createAwaitingWorktree(projectPath: string, agent?: AgentId, from: string | null = null): Thread {
       const project = useWorkspace().openProjects.find(p => p.path === projectPath)
       if (!project?.isGit || !vcsTerms(project.vcs).worktrees) return this.create(projectPath, agent)
-      return this.create(projectPath, agent, null, null, true)
+      const t = this.create(projectPath, agent, null, null, true)
+      if (from) this.setWorktreeFrom(t.id, from)
+      return t
+    },
+
+    /** The branch a chat's worktree will be made from, picked before its first message; null: the project's current branch. */
+    setWorktreeFrom(id: string, from: string | null) {
+      const t = this.byId(id)
+      if (!t?.awaitingWorktree || (t.worktreeFrom ?? null) === from) return
+      if (from) t.worktreeFrom = from
+      else delete t.worktreeFrom
+      this.persist(id)
     },
 
     /**
@@ -511,9 +533,11 @@ export const useThreads = defineStore('threads', {
       if (!now) return
       const same = (now.worktree ?? null) === worktree && !now.awaitingWorktree && (!branch || now.branch === branch)
       if (same) return
+      if ((now.worktree ?? null) !== worktree) delete now.worktreeEnv
       now.worktree = worktree
       if (branch) now.branch = branch
       delete now.awaitingWorktree
+      delete now.worktreeFrom
       this.persist(now.id)
       void git.loadWorktrees(now.projectPath)
     },
@@ -545,6 +569,9 @@ export const useThreads = defineStore('threads', {
         useGit().loadBranchList(path).catch(() => null),
         call('git_worktrees', { path }).catch(() => []),
       ])
+      // Made from the branch picked before the first send, else the project's own.
+      const from = t.worktreeFrom ?? null
+      const madeFrom = from ?? branches?.current ?? null
       // Unity VCS names the new branch as a child of the current one: its siblings' last parts are taken.
       const current = branches?.current
       const children = vcsTerms(useWorkspace().openProjects.find(p => p.path === path)?.vcs).pathBranches && current
@@ -560,9 +587,13 @@ export const useThreads = defineStore('threads', {
       for (let attempt = 0; attempt < 4; attempt++) {
         const branch = untakenName(base, taken)
         try {
-          const wt = await call('git_worktree_add', { path, branch, from: null, create: true })
+          const wt = await call('git_worktree_add', { path, branch, from, create: true })
           await useLanguageServers().worktreeMade(wt.path)
+          if (madeFrom) useWorkspace().setWorktreeBase(wt.path, madeFrom)
           await this.moveToWorktree(id, wt.path, wt.branch ?? branch)
+          const env = envCopyOf(wt)
+          const moved = this.rootOf(id)
+          if (env && moved && moved.worktree === wt.path) { moved.worktreeEnv = env; this.persist(moved.id) }
           return
         } catch (e) {
           failure = e
@@ -604,14 +635,15 @@ export const useThreads = defineStore('threads', {
      */
     forgetWorktree(projectPath: string, folder: string) {
       const users = this.threads.filter(x => x.worktree === folder)
-      for (const x of users) x.worktree = null
+      for (const x of users) { x.worktree = null; delete x.worktreeEnv }
       // Diff and file tabs opened from the folder show nothing now.
       for (const tab of [...this.tabs]) {
         if (folderOfTab(tab) === folder) this.closeTab(tab)
       }
       const git = useGit()
       delete git.repos[folder]
-      void git.loadWorktrees(projectPath)
+      useWorkspace().setWorktreeBase(folder, null)
+      void git.loadWorktrees(projectPath).then(() => git.staleWorktreeStates([projectPath]))
       if (users.length) this.persist(users.map(x => x.id))
     },
 
@@ -1726,10 +1758,18 @@ function normalizeLoaded(t: Thread): Thread {
     : undefined
   // Still waiting for its worktree only while it has none (a top-level chat).
   const awaitingWorktree = t.awaitingWorktree === true && !worktree && !t.parentId ? true as const : undefined
+  // The branch picked to start it from matters only until it has one.
+  const worktreeFrom = awaitingWorktree && typeof t.worktreeFrom === 'string' && t.worktreeFrom.trim() ? t.worktreeFrom.trim() : undefined
+  const worktreeEnv = worktree ? normalizeWorktreeEnv(t.worktreeEnv) : undefined
   const context = normalizeContext(t.context)
   const cache = normalizeCache(t.cache)
   const keepContext = t.keepContext === true ? true as const : undefined
-  return { ...t, cache, keepContext, agent, model, mode, effort, messages, status: interrupted ? after : t.status, links: links.length ? links : undefined, worktree, awaitingWorktree, context, history: typeof t.history === 'string' && t.history ? t.history : undefined }
+  return { ...t, cache, keepContext, agent, model, mode, effort, messages, status: interrupted ? after : t.status, links: links.length ? links : undefined, worktree, awaitingWorktree, worktreeFrom, worktreeEnv, context, history: typeof t.history === 'string' && t.history ? t.history : undefined }
+}
+
+/** What `git_worktree_add` copied into a new worktree, as a chat keeps it; nothing when there was nothing to say. */
+function envCopyOf(wt: WorktreeEnvCopy): Thread['worktreeEnv'] {
+  return normalizeWorktreeEnv({ copied: wt.envCopied ?? [], notCopied: wt.envNotCopied ?? [], unread: wt.envUnread === true })
 }
 
 /** The reason in a rejected backend call or a thrown error, without a trailing period. */

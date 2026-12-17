@@ -29,7 +29,8 @@ import { isPluginSchemeRegistered, pluginShortcutDefs } from '~/plugin-host/regi
 import { allPanelTabs, findPanelTab, panelTabOffered, type PanelTab } from '~/composables/panelTabs'
 import { BUILT_IN_TABS, seedBuiltInTabs } from '~/utils/builtIns'
 import { normalizeFileOpeners, type FileOpenerRule } from '~/utils/fileOpeners'
-import { deleteMergedBranchOf } from '~/utils/afterMerge'
+import { deleteMergedBranchOf, removeMergedWorktreeOf } from '~/utils/afterMerge'
+import { worktreeBasesOf } from '~/utils/worktreeState'
 
 export type Theme = 'dark' | 'light' | 'system'
 /** Colour scheme: the tint of the grounds and the accent family (see tokens.css). */
@@ -304,7 +305,9 @@ function envExtraOf(v: unknown): Record<string, string[]> {
 }
 
 /** A plugin's tool window (`plugin:<pluginId>.<id>`) is kept while it is not loaded: the panel shows it once the plugin is back. */
-const toolView = (v: unknown): ToolView | null => (v === 'env' || v === 'files' || v === 'changes' || v === 'links' || v === 'releases' || v === 'actions' || isPluginRef(v) ? v : null)
+const toolView = (v: unknown): ToolView | null => (v === 'env' || v === 'files' || v === 'changes' || v === 'links' || v === 'releases' || v === 'actions' || isPluginRef(v) ? v
+  // The Worktrees tool window became the titlebar's popup: a window saved with it open shows Changes, with its worktree strip.
+  : v === 'worktrees' ? 'changes' : null)
 
 /** A remembered place for new projects: an environment, or null for this computer (and for anything unreadable). */
 const whereOf = (v: unknown): EnvRemote | null => {
@@ -325,7 +328,7 @@ const WINDOW_KEYS = ['workbench', 'openProjects', 'activeProjectPath', 'sidebarO
 const SHARED_KEYS = ['locale', 'theme', 'scheme', 'textSize', 'corners', 'motion', 'layout', 'islandGap', 'fontUi', 'fontMono', 'diffView', 'filesView', 'terminalProfileId', 'terminalFontSize', 'terminalCursorStyle',
   'terminalCursorBlink', 'defaultMode', 'envEditMode', 'envExtraFiles', 'projectPrefs', 'envPrefs', 'sendKey', 'followUp', 'toolCalls', 'idleCompaction', 'idleTokens', 'confirmArchive', 'confirmDelete', 'setupSeen', 'where',
   'openProjectIn', 'gitLogWidth', 'editorAutoSave', 'editorSmoothCaret', 'editorLanguageServers', 'editorMinimap', 'editorPreviewTabs', 'fileOpeners',
-  'updateBaseAfterMerge', 'deleteMergedBranch'] as const
+  'updateBaseAfterMerge', 'deleteMergedBranch', 'removeMergedWorktree', 'worktreeBases'] as const
 /** Saved beside `panelTabPlaces` and, like it, per window: the built-in panel tabs those places know of. */
 const KNOWN_TABS_KEY = 'builtInTabs'
 
@@ -381,6 +384,14 @@ const initialState = () => {
       updateBaseAfterMerge: prefs.updateBaseAfterMerge === true,
       /** Delete the local head branch after that: follow the repository's setting, always or never. */
       deleteMergedBranch: deleteMergedBranchOf(prefs.deleteMergedBranch),
+      /** Remove a linked worktree once its work is merged (only when clean and idle): ask first, always or never. */
+      removeMergedWorktree: removeMergedWorktreeOf(prefs.removeMergedWorktree),
+      /**
+       * The branch each linked worktree was made from, by its folder: what its ahead/behind, "Update from" and
+       * "Merge into" compare with. Mango's own record, never written into the repository; a worktree made
+       * elsewhere has none and follows the main folder's branch.
+       */
+      worktreeBases: worktreeBasesOf(prefs.worktreeBases),
       terminalTabs: [] as TerminalTab[],
       activeTerminalId: null as string | null,
       /**
@@ -575,6 +586,8 @@ export const useWorkspace = defineStore('workspace', {
           commitAndPush: this.commitAndPush,
           updateBaseAfterMerge: this.updateBaseAfterMerge,
           deleteMergedBranch: this.deleteMergedBranch,
+          removeMergedWorktree: this.removeMergedWorktree,
+          worktreeBases: this.worktreeBases,
           toolPanel: this.toolPanel,
           toolWidth: this.toolWidth,
           lastToolPanel: this.lastToolPanel,
@@ -916,6 +929,16 @@ export const useWorkspace = defineStore('workspace', {
       this.persist()
     },
 
+    /** Remember the branch a worktree folder was made from; null forgets it (the folder went). */
+    setWorktreeBase(folder: string, base: string | null) {
+      if ((this.worktreeBases[folder] ?? null) === base) return
+      const all = { ...this.worktreeBases }
+      if (base) all[folder] = base
+      else delete all[folder]
+      this.worktreeBases = all
+      this.persist()
+    },
+
     /** A removed project's remembered env file names go with it. */
     forgetEnvExtraFiles(root: string) {
       if (!(root in this.envExtraFiles)) return
@@ -946,6 +969,7 @@ export const useWorkspace = defineStore('workspace', {
       this.projectPrefs = moveKeys(this.projectPrefs)
       this.envPrefs = moveKeys(this.envPrefs)
       this.envExtraFiles = moveKeys(this.envExtraFiles)
+      this.worktreeBases = moveKeys(this.worktreeBases)
       if (this.where?.hostId === hostId && this.where.instance === from) this.where = { hostId, instance: to }
       for (const t of this.terminalTabs) {
         const cwd = movedEnvPath(t.cwd, hostId, from, to)

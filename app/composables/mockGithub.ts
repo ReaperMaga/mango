@@ -433,7 +433,8 @@ function madeUpItem(path: string, reference: string): GhItem {
 <p><em>Simulated: the browser preview cannot ask GitHub. Inside the Mango app this is read with the GitHub CLI.</em></p>`,
       labels: [{ name: 'bug', color: 'd73a4a' }, { name: 'chat', color: '0e8a16' }],
       comments: 2,
-      headRef: number === 42 ? 'fix/pane-fallback' : 'feat/branch-counts', baseRef: 'main',
+      // #178 (the demo chats' pull request) comes from the mango project's seeded worktree, whose tip is HEAD: merging it shows After merging's worktree removal.
+      headRef: number === 42 ? 'fix/pane-fallback' : number === 178 ? 'fix/diff-wrap' : 'feat/branch-counts', baseRef: 'main',
       additions: 38, deletions: 11, changedFiles: 3,
       reviewDecision: 'review_required', checks, checkRuns, headSha: HEAD,
       mergeable: state === 'open' ? 'mergeable' : null,

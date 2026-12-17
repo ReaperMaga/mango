@@ -1,22 +1,18 @@
 <script setup lang="ts">
 import {
-  Archive, ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert, CloudDownload, CloudUpload,
-  Bot, Copy, EyeOff, FileText, FolderGit2, FolderMinus, FolderOpen, FolderSearch, GitBranch, GitCompareArrows, GitMerge, GitPullRequestArrow, Globe, Lock, LockOpen, Minus,
+  Archive, ArrowDown, ArrowDownToLine, ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert, CloudDownload, CloudUpload,
+  Bot, Copy, EyeOff, FileText, FolderGit2, FolderMinus, FolderOpen, FolderSearch, FolderTree, GitBranch, GitCompareArrows, GitMerge, GitPullRequestArrow, Globe, Lock, LockOpen, Minus,
   MoreHorizontal, Plus, RefreshCw, SquareTerminal, Trash2, Undo2, X,
 } from 'lucide-vue-next'
 import type { GitFile, VcsLock } from '~/types/ipc'
 import type { MenuItem } from '~/types/ui'
-import { releaseAgents } from '~/agents'
 import { useWorkspace } from '~/stores/workspace'
 import { gitFileKey, useGit, type GitAction } from '~/stores/git'
 import { useThreads } from '~/stores/threads'
 import { useFiles } from '~/stores/files'
 import { useBrowser } from '~/stores/browser'
-import { useLinks } from '~/stores/links'
 import { call } from '~/composables/useBackend'
-import { linkFromItem } from '~/utils/githubLinks'
 import { useForge } from '~/stores/forge'
-import { siteName } from '~/utils/forge'
 import { formatLocale } from '~/i18n'
 import { diffTabId, isDiffTab } from '~/utils/diffTabs'
 import { isMod, modLabel } from '~/composables/useShortcuts'
@@ -26,6 +22,7 @@ import { keepPicked, pickPlan, pickRange } from '~/utils/gitSelection'
 import { isEnvPath, parseEnvPath } from '~/utils/envPath'
 import { isBrowserFile } from '~/utils/fileIcons'
 import { worktreeName } from '~/utils/worktrees'
+import { sameFolder, toggleWorktreesPopup, useWorktrees } from '~/composables/useWorktrees'
 import { baseName, sepOf, withTrailingSep } from '~/utils/paths'
 import { copyText } from '~/utils/clipboard'
 import { fileManager, useFileActions, type DeleteTarget } from '~/composables/useFileActions'
@@ -200,121 +197,55 @@ watch(path, () => {
   void refresh()
 }, { immediate: true })
 
-/* ---------- worktree strip: a linked worktree against the project's main folder ---------- */
+/* ---------- worktree strip: a linked worktree against its base (the same actions and words as the Worktrees popup) ---------- */
 
 const threads = useThreads()
-/** Shown for a linked git worktree only (Unity VCS has none). */
-const showStrip = computed(() => !!linkedWorktree.value && isRepo.value && status.value?.vcs === 'git')
-/** The main working tree's folder, in the form the backend takes (an `env://` path for a remote project). */
-const mainFolder = computed(() => git.worktrees(path.value).find(w => w.isMain)?.path
-  ?? (path.value !== ws.activeProjectPath ? ws.activeProjectPath : null))
+const wts = useWorktrees()
+/** The linked git worktree in view, as the project's worktree list has it (Unity VCS has no strip). */
+const stripTree = computed(() => (linkedWorktree.value && isRepo.value && status.value?.vcs === 'git'
+  ? wts.list.value.find(w => sameFolder(w.path, path.value)) ?? null
+  : null))
+const showStrip = computed(() => !!stripTree.value)
 const wtBranch = computed(() => status.value?.branch ?? null)
-/** The branch checked out in the main folder: what this worktree merges into. */
-const base = computed(() => repo.value?.vsMain?.base ?? git.worktrees(path.value).find(w => w.isMain)?.branch ?? null)
-/** Commits here that the base lacks; null when it can't be read. */
-const aheadOfBase = computed(() => repo.value?.vsMain?.ahead ?? null)
+/** The branch it was made from (or the main folder's): what it is compared with and merges into. */
+const base = computed(() => (stripTree.value ? wts.baseOf(stripTree.value) : null))
+/** Commits here that the base lacks, and the base's that are not here; null when they can't be read. */
+const aheadOfBase = computed(() => repo.value?.vsBase?.ahead ?? null)
+const behindBase = computed(() => repo.value?.vsBase?.behind ?? null)
 const vsTitle = computed(() => {
   if (aheadOfBase.value === null || !base.value) return null
   const names = { name: wtBranch.value ?? t('git.panel.thisWorktree'), base: base.value }
   return aheadOfBase.value === 0 ? t('git.panel.upToDateTitle', names) : t('git.panel.aheadOfTitle', names, aheadOfBase.value)
 })
 
-const mergeBlocked = computed(() => {
-  if (!wtBranch.value) return t('git.panel.detachedMerge')
-  if (!base.value || !mainFolder.value) return t('git.panel.mainNoBranch')
-  if (wtBranch.value === base.value) return t('git.panel.onBase', { base: base.value })
-  if (!clean.value) return t('git.panel.dirty')
-  if (aheadOfBase.value === 0) return t('git.panel.nothingToMerge', { base: base.value })
-  return null
-})
-const mergeTitle = computed(() => mergeBlocked.value ?? t('git.panel.mergeTitle', { branch: wtBranch.value, base: base.value }))
+const mergeBlocked = computed(() => (stripTree.value ? wts.mergeBlocked(stripTree.value) : null))
+const mergeTitle = computed(() => (stripTree.value ? wts.mergeTitle(stripTree.value) : ''))
 function mergeIntoBase() {
-  if (mergeBlocked.value || !path.value || !mainFolder.value || !wtBranch.value) return
-  void git.mergeWorktree(path.value, mainFolder.value, wtBranch.value)
+  if (stripTree.value) void wts.merge(stripTree.value)
 }
 
 /** GitHub's pull request or GitLab's merge request, by the remotes of the folder in view. */
 const forge = useForge()
 watch(path, p => forge.ensure(p), { immediate: true })
-const forgeLink = computed(() => (path.value ? forge.links[path.value] ?? null : null))
-const onGitlab = computed(() => forgeLink.value?.provider === 'gitlab')
-const prLabel = computed(() => (onGitlab.value ? t('git.panel.mergeRequest') : t('git.panel.pullRequest')))
-const prBlocked = computed(() => {
-  if (!terms.value.remotes) return onGitlab.value ? t('git.panel.mrNeedRemote') : t('git.panel.prNeedRemote')
-  if (!wtBranch.value) return t('git.panel.detachedPr')
-  if (!base.value) return t('git.panel.mainNoBranch')
-  if (wtBranch.value === base.value) return t('git.panel.onBase', { base: base.value })
-  if (aheadOfBase.value === 0) return t('git.panel.noProposal', { base: base.value })
-  return null
+const prLabel = computed(() => wts.prLabel.value)
+const prBlocked = computed(() => (stripTree.value ? wts.prBlocked(stripTree.value) : null))
+const prTitle = computed(() => (stripTree.value ? wts.prTitle(stripTree.value) : ''))
+function openPullRequest() {
+  if (stripTree.value) void wts.openPullRequest(stripTree.value)
+}
+
+const stripMenu = computed<MenuItem[]>(() => {
+  const w = stripTree.value
+  if (!w) return []
+  const blocked = wts.updateBlocked(w)
+  return [
+    { label: t('worktrees.menu.update', { base: base.value ?? t('git.panel.base') }), icon: ArrowDownToLine, disabled: !!git.busy || !!blocked, hint: blocked ?? undefined, onSelect: () => void wts.update(w) },
+    { label: t('git.panel.showWorktrees'), icon: FolderTree, divider: true, onSelect: () => toggleWorktreesPopup(true) },
+    { label: t('git.panel.revealInFiles'), icon: FolderOpen, onSelect: () => ws.openTool('files') },
+    { label: t('git.panel.openTerminal'), icon: SquareTerminal, onSelect: () => wts.openTerminal(w) },
+    { label: t('worktrees.menu.remove', { term: wts.term.value }), icon: FolderMinus, danger: !wts.working(w), divider: true, disabled: !!git.busy || wts.working(w), onSelect: () => wts.askRemove(w) },
+  ]
 })
-const prTitle = computed(() => prBlocked.value ?? t(onGitlab.value ? 'git.panel.mrTitle' : 'git.panel.prTitle', {
-  branch: wtBranch.value, base: base.value, site: siteName(forgeLink.value?.provider, forgeLink.value?.host),
-}))
-/** Open the pull request (merge request) and link it to the chats that work in this worktree. */
-async function openPullRequest() {
-  const folder = path.value
-  if (prBlocked.value || !folder || !base.value) return
-  const item = await git.openPullRequest(folder, base.value)
-  if (!item) return
-  const users = threads.threads.filter(x => x.worktree === folder && !x.parentId)
-  if (!users.length) return
-  const links = useLinks()
-  const link = linkFromItem(item, 'user')
-  links.details[link.key] = { item, loading: false, quiet: false, error: null, fetchedAt: Date.now(), bodyAt: Date.now() }
-  for (const x of users) threads.link(x.id, link)
-  links.show(link.key)
-}
-
-const stripMenu = computed<MenuItem[]>(() => [
-  { label: t('git.panel.revealInFiles'), icon: FolderOpen, onSelect: () => ws.openTool('files') },
-  { label: t('git.panel.openTerminal'), icon: SquareTerminal, onSelect: () => { if (path.value) ws.newTerminal(path.value) } },
-  { label: t('git.panel.removeWorktreeItem'), icon: FolderMinus, danger: true, divider: true, disabled: !!git.busy, onSelect: askRemove },
-])
-
-/* Remove: asks first, then once more when the worktree has uncommitted work (as the sidebar does). */
-/** The worktree folder being asked about. */
-const removing = ref<string | null>(null)
-const removeBusy = ref(false)
-const removeError = ref('')
-/** The worktree has changes git would throw away: the next press removes it anyway. */
-const removeForce = ref(false)
-/** The chats that work in the folder; they go back to the project folder. */
-const removeUsers = computed(() => threads.threads.filter(x => x.worktree === removing.value && !x.parentId))
-watch(path, () => { if (!removeBusy.value) removing.value = null })
-function askRemove() {
-  removing.value = linkedWorktree.value
-  removeError.value = ''
-  removeForce.value = false
-}
-async function removeWorktree() {
-  const folder = removing.value
-  if (!folder || removeBusy.value) return
-  removeBusy.value = true
-  removeError.value = ''
-  try {
-    const user = removeUsers.value[0]
-    if (user) {
-      await threads.removeWorktree(user.id, removeForce.value)
-    } else {
-      const main = mainFolder.value
-      if (!main) throw new Error(t('git.panel.noMainFolder'))
-      const force = removeForce.value
-      // A process in the folder would keep Windows from removing it.
-      await releaseAgents(p => p.folder === folder)
-      await useFiles().aroundChange([folder], () => call('git_worktree_remove', { path: main, worktree: folder, force }))
-      delete git.repos[folder]
-      await git.loadWorktrees(main)
-    }
-    removing.value = null
-  } catch (err) {
-    const why = reason(err).replace(/\.$/, '')
-    removeError.value = `${why}.`
-    // Uncommitted work: offer the destructive version, as a second, explicit step.
-    if (/uncommitted|untracked|modified|changes/i.test(why)) removeForce.value = true
-  } finally {
-    removeBusy.value = false
-  }
-}
 
 /* ---------- sync ---------- */
 
@@ -1052,6 +983,7 @@ const initMenu = computed<MenuItem[]>(() => {
         <i18n-t :keypath="aheadOfBase ? 'git.panel.aheadOf' : 'git.panel.upToDate'" :plural="aheadOfBase ?? 0" scope="global">
           <template #base><code class="gp__wtbase">{{ base }}</code></template>
         </i18n-t>
+        <span v-if="behindBase" class="gp__wtbehind" :title="t('worktrees.behindTitle', { base }, behindBase)">{{ t('git.panel.behindBy', behindBase) }}</span>
       </p>
       <div class="gp__wtbtns">
         <UiButton
@@ -1385,24 +1317,6 @@ const initMenu = computed<MenuItem[]>(() => {
       </div>
     </form>
 
-    <UiDialog :open="!!removing" :title="t('git.panel.removeTitle')" :width="440" :dismissible="!removeBusy" @close="removing = null">
-      <template v-if="removing">
-        <p class="gp__dlg">
-          <i18n-t keypath="git.panel.removeAsk" scope="global"><template #folder><code class="gp__code selectable">{{ removing }}</code></template></i18n-t>
-          {{ ' ' }}
-          <i18n-t v-if="wtBranch" keypath="git.panel.branchStays" scope="global"><template #branch><code class="gp__code">{{ wtBranch }}</code></template></i18n-t>
-          <template v-else>{{ t('git.panel.branchStaysUnnamed') }}</template>
-          <template v-if="removeUsers.length">{{ ' ' }}{{ t('git.panel.chatsMove', removeUsers.length) }}</template>
-        </p>
-        <p v-if="removeError" class="gp__dlg gp__dlg--error selectable" role="alert">
-          {{ removeError }}<template v-if="removeForce">{{ ' ' }}{{ t('git.panel.removeLoses') }}</template>
-        </p>
-      </template>
-      <template #footer>
-        <UiButton variant="ghost" data-autofocus :disabled="removeBusy" @click="removing = null">{{ t('common.actions.cancel') }}</UiButton>
-        <UiButton variant="danger" :loading="removeBusy" @click="removeWorktree">{{ removeForce ? t('git.panel.removeAnyway') : t('git.panel.removeTitle') }}</UiButton>
-      </template>
-    </UiDialog>
   </section>
 </template>
 
@@ -1496,18 +1410,20 @@ const initMenu = computed<MenuItem[]>(() => {
   border-radius: var(--radius-md);
   background: var(--bg-panel);
 }
+/* Any branch can be a base: the line wraps rather than cutting its name. */
 .gp__wtline {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 2px 6px;
   min-width: 0;
   margin: 0;
   font-size: var(--text-xs);
   color: var(--fg-subtle);
-  white-space: nowrap;
 }
 .gp__wtline > svg { width: 13px; height: 13px; flex: none; stroke-width: 1.75; color: var(--fg-subtle); }
-.gp__wtbase { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg-muted); }
+.gp__wtbase { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg-muted); overflow-wrap: anywhere; }
+.gp__wtbehind { flex: none; color: var(--fg-subtle); }
 .gp__wtbtns { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
 .gp__wtbtns :deep(svg) { flex: none; }
 /* At narrow widths the base name truncates; the buttons keep their row. */

@@ -73,6 +73,13 @@ export const settings: Messages['settings'] = {
       updateBaseHint: 'Nach dem Mergen eines Pull Requests oder Merge Requests wechselt dieses Projekt auf seinen Basis-Branch und lädt die neuesten Änderungen.',
       deleteBranch: 'Den gemergten Branch löschen',
       deleteBranchHint: 'Löscht den lokalen Head-Branch nach dem Aktualisieren des Basis-Branches. Die Repository-Einstellung folgt GitHubs „Automatically delete head branches“ oder GitLabs „Remove source branch after merge“.',
+      removeWorktree: 'Gemergten Worktree entfernen',
+      removeWorktreeHint: 'Wenn der Worktree eines Chats gemergt ist (ein Pull oder Merge Request über Mango gemergt, „In Basis mergen“ oder später bemerkt), wird sein Ordner entfernt, aber nur, wenn darin nichts uncommittet ist und kein Agent darin arbeitet. Seine Chats arbeiten im Projektordner weiter. Ob der Branch geht, regelt die Zeile darüber.',
+      removeWorktreeModes: {
+        ask: 'Erst fragen',
+        always: 'Immer',
+        never: 'Nie',
+      },
       delete: {
         follow: 'Repository-Einstellung',
         always: 'Immer',

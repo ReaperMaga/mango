@@ -103,6 +103,7 @@ onBeforeUnmount(() => unlistenJoin?.())
     <UsageDialog />
     <RunConfigsDialog />
     <ConfirmDialog />
+    <WorktreesRemoveDialog />
     <OpenWhereDialog />
     <SettingsView />
     <CommandPalette />

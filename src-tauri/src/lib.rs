@@ -208,6 +208,7 @@ pub fn run() {
             vcs::git_worktrees,
             vcs::git_worktree_add,
             vcs::git_worktree_remove,
+            vcs::git_worktree_states,
             vcs::git_ahead,
             plastic::reviews::plastic_reviews,
             plastic::reviews::plastic_review_create,

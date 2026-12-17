@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import PluginStatusItems from '~/plugin-host/ui/PluginStatusItems.vue'
 import { pluginMenuItems } from '~/plugin-host/menus'
-import { AppWindow, ArrowDown, ArrowUp, ChevronDown, Copy, Undo2, FolderCog, FolderGit2, FolderOpen, FolderPlus, GitBranch, GitFork, Github, Gitlab, MapPin, Minus, PanelLeftOpen, PencilLine, Search, Server, Square, X } from 'lucide-vue-next'
+import { AppWindow, ArrowDown, ArrowUp, ChevronDown, Copy, Undo2, FolderCog, FolderGit2, FolderOpen, FolderPlus, FolderTree, GitBranch, GitFork, Github, Gitlab, MapPin, Minus, PanelLeftOpen, PencilLine, Search, Server, Square, X } from 'lucide-vue-next'
 import { useWorkspace } from '~/stores/workspace'
 import { useEnvironments } from '~/stores/environments'
 import { useThreads } from '~/stores/threads'
@@ -17,6 +17,8 @@ import { siteName } from '~/utils/forge'
 import { isEnvPath } from '~/utils/envPath'
 import { vcsTerms } from '~/utils/vcs'
 import { useLore } from '~/stores/lore'
+import { sameFolder, useWorktrees } from '~/composables/useWorktrees'
+import { worktreeName } from '~/utils/worktrees'
 
 const { t } = useI18n()
 const ws = useWorkspace()
@@ -78,6 +80,39 @@ const branch = computed(() => {
 })
 /* A worktree's status is read when it comes into view, so its branch is right from the start. */
 watch(workdir, (at) => { if (at && at !== ws.activeProjectPath && !git.status(at)) git.poll(at) }, { immediate: true })
+
+/*
+ * The Worktrees widget beside the branch (Workspaces for Unity VCS; never for Lore): where the working copy
+ * in view is, without the branch that already stands beside it, and how many linked worktrees there are.
+ * It follows the chat in view through `threads.workdir`, popup open or not.
+ */
+const wts = useWorktrees()
+// The count needs the project's list: read once per project (the popup reads it again as it opens).
+watch(() => [ws.activeProjectPath, wts.supported.value] as const, ([path, on]) => {
+  if (path && on && !git.repo(path)?.worktrees) void git.loadWorktrees(path)
+}, { immediate: true })
+const inTree = computed(() => !!workdir.value && !!ws.activeProjectPath && !sameFolder(workdir.value, ws.activeProjectPath))
+const treeCount = computed(() => wts.linked.value.length)
+/** The worktree's folder, when it says something its branch doesn't. */
+const treeFolder = computed(() => {
+  if (!inTree.value || !workdir.value) return null
+  const leaf = worktreeName(workdir.value)
+  return leaf === (branch.value ?? '').replace(/[\\/]/g, '-') ? null : leaf
+})
+const treeLabel = computed(() => {
+  if (inTree.value) return treeFolder.value ?? (wts.compares.value ? t('worktrees.widget.worktree') : t('worktrees.widget.workspace'))
+  return treeCount.value ? t('worktrees.widget.project') : (wts.compares.value ? t('worktrees.title') : t('worktrees.titleUnity'))
+})
+const treeTitle = computed(() => [
+  inTree.value
+    ? t(wts.compares.value ? 'worktrees.widget.inWorktree' : 'worktrees.widget.inWorkspace', { name: worktreeName(workdir.value ?? '') })
+    : t('worktrees.widget.inProject'),
+  workdir.value,
+  treeCount.value
+    ? t(wts.compares.value ? 'worktrees.widget.linked' : 'worktrees.widget.linkedUnity', treeCount.value)
+    : t(wts.compares.value ? 'worktrees.widget.none' : 'worktrees.widget.noneUnity'),
+].filter(Boolean).join('\n'))
+const treeAria = computed(() => ws.withKey(treeTitle.value.split('\n').filter((_, i) => i !== 1).join(', '), 'worktrees'))
 
 /*
  * The project's repository on GitHub or GitLab, read from its git remotes (no network) when the project
@@ -284,6 +319,28 @@ const branchTitle = computed(() => {
           </button>
         </template>
       </GitBranchPopup>
+      <!-- Where the working copy in view is (the project folder or a worktree) and how many worktrees there are. -->
+      <WorktreesPopup v-if="ws.activeProject?.isGit && wts.supported.value">
+        <template #default="{ toggle, open }">
+          <button
+            type="button"
+            class="tb__widget tb__trees"
+            :class="{ 'is-open': open, 'is-in': inTree }"
+            aria-haspopup="dialog"
+            :aria-expanded="open"
+            :aria-label="treeAria"
+            :title="open ? undefined : treeTitle"
+            @click="toggle"
+          >
+            <FolderGit2 v-if="inTree" class="tb__trees-icon" aria-hidden="true" />
+            <FolderTree v-else class="tb__trees-icon" aria-hidden="true" />
+            <span class="tb__trees-name" :class="{ 'is-mono': !!treeFolder }">{{ treeLabel }}</span>
+            <!-- The count carries its noun ("4 worktrees"), so it never reads as part of the place; short of room, only the number. -->
+            <span v-if="treeCount" class="tb__sync-pill tb__trees-n tabular"><span class="tb__trees-n-full">{{ t(wts.compares.value ? 'worktrees.widget.count' : 'worktrees.widget.countUnity', treeCount) }}</span><span class="tb__trees-n-num" aria-hidden="true">{{ treeCount }}</span></span>
+            <ChevronDown class="tb__chev" />
+          </button>
+        </template>
+      </WorktreesPopup>
       <!-- The project's repository on GitHub or GitLab, when one of its remotes is there. -->
       <button
         v-if="repoLink"
@@ -404,6 +461,15 @@ const branchTitle = computed(() => {
   white-space: nowrap;
 }
 .tb__branch .tb__branch-path { direction: rtl; text-align: left; }
+/* Worktrees: where the working copy in view is, in a word, and how many there are. Quieter than the branch. */
+.tb__trees { flex: none; font-size: var(--text-xs); color: var(--fg-muted); }
+.tb__trees:hover, .tb__trees.is-open, .tb__trees.is-in { color: var(--fg); }
+.tb__trees-icon { width: 14px; height: 14px; flex: none; stroke-width: 1.85; color: var(--fg-muted); }
+.tb__trees-name { white-space: nowrap; }
+.tb__trees-name.is-mono { font-family: var(--font-mono); }
+/* The count is a quiet pill, like the branch's: a number on its own would read as part of the name. */
+.tb__trees .tb__trees-n { padding: 0 6px; }
+.tb__trees-n-num { display: none; }
 .tb__repo { width: 28px; padding: 0; justify-content: center; flex: none; color: var(--fg-subtle); }
 .tb__repo:hover { color: var(--fg); }
 .tb__repo svg { width: 14px; height: 14px; stroke-width: 1.85; }
@@ -475,10 +541,14 @@ const branchTitle = computed(() => {
 }
 @media (max-width: 1000px) {
   .tb__sync { display: none; }
-  .tb__branch-name { max-width: 96px; }
+  /* The branch takes the room the search box gives up: it is the one name worth reading here. */
+  .tb__branch-name { max-width: 160px; }
+  /* The titlebar runs out of room: the worktrees widget keeps its icon and the bare count (its tooltip says the rest). */
+  .tb__trees .tb__trees-name, .tb__trees .tb__trees-n-full { display: none; }
+  .tb__trees .tb__trees-n-num { display: inline; }
   .tb__ph { display: none; }
   .tb__keys { margin-left: auto; }
-  .tb__search { max-width: 200px; }
+  .tb__search { max-width: 140px; }
 }
 /* A chat window may be as small as 640px: the search and the way back keep only their icons. */
 @media (max-width: 820px) {

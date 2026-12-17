@@ -104,4 +104,8 @@ Below them, **Local** and **Remote** branches. Branch names with slashes (`featu
 - **Merge into** *current branch* and **Rebase** *current branch* **onto this**.
 - For local branches: **Rename…** and **Delete…**.
 
+A branch checked out in one of the project's worktrees carries a small folder mark at the end of its row. Git checks a branch out in one folder only, so its actions offer **Go to its worktree** and **New chat there** instead of **Checkout** (a double-click or <kbd>Enter</kbd> goes there too). Deleting such a branch takes its worktree with it, unless the worktree has uncommitted changes or a chat is still working in it.
+
+In a chat's worktree the Changes view shows a strip at the top: how many commits it is ahead of the branch it was made from (and behind, when that branch moved on), **Merge into** that branch and **Pull request**; its **…** has **Update from** the base, **Show in Worktrees**, **Reveal in Files**, **Open terminal here** and **Remove worktree…**, the same actions as the [Worktrees popup](./chats#the-worktrees-popup), whose widget stands beside the branch in the titlebar.
+
 Deleting removes only the local branch; the remote branch, if any, stays. You cannot delete the branch you are on. If the branch has commits that are not merged anywhere, git refuses and Mango offers **Delete anyway**.

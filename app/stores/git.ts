@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { markRaw } from 'vue'
-import type { GhItem, GitAhead, GitBranches, GitBranchList, GitFile, GitStatus, GitWorktree, VcsLock, VcsShelve } from '~/types/ipc'
+import type { GhItem, GitBranches, GitBranchList, GitFile, GitStatus, GitWorktree, GitWorktreeState, VcsLock, VcsShelve } from '~/types/ipc'
 import { t } from '~/i18n'
 import { call } from '~/composables/useBackend'
 import { useWorkspace } from '~/stores/workspace'
@@ -10,7 +10,7 @@ import { sameStatus } from '~/utils/rowWindow'
 import { expectMark, expectMarks, type Mark, type MarkKind, type StagedFrom } from '~/utils/gitMarks'
 
 /** The one action that can run at a time. */
-export type GitAction = 'stage' | 'unstage' | 'discard' | 'commit' | 'fetch' | 'pull' | 'push' | 'checkout' | 'init' | 'merge' | 'pr' | 'lock' | 'shelve' | 'abort' | 'continue' | 'skip' | 'take'
+export type GitAction = 'stage' | 'unstage' | 'discard' | 'commit' | 'fetch' | 'pull' | 'push' | 'checkout' | 'init' | 'merge' | 'update' | 'pr' | 'lock' | 'shelve' | 'abort' | 'continue' | 'skip' | 'take'
 
 export interface GitDiffEntry {
   /** Unified diff text; null until the first load finishes. */
@@ -36,10 +36,15 @@ export interface GitRepoState {
   /** The repository's working trees, main first (`git worktree list`); null until read. */
   worktrees: GitWorktree[] | null
   /**
-   * A linked worktree only: its branch against the one checked out in the main folder (what it merges
-   * into). Null when this is no linked worktree, or the count can't be read (a detached main folder).
+   * A linked worktree only: how it stands against its base (the branch it was made from, or the one
+   * checked out in the main folder). Null when this is no linked worktree, or it can't be read.
    */
-  vsMain: GitAhead | null
+  vsBase: GitWorktreeState | null
+  /**
+   * How each of the repository's working trees stands (`worktrees`, in that order), for the Worktrees
+   * tool window. Null until it opens; read again on its refresh and after git actions, never polled.
+   */
+  worktreeStates: GitWorktreeState[] | null
   /** Unity VCS: the repository's locks, by path; null until read (and for git). */
   locks: VcsLock[] | null
   /** Unity VCS shelves, newest first; null until read. Read when the Shelves section opens and after each shelve action. */
@@ -60,7 +65,7 @@ const parseKey = (key: string) => {
 const reason = (e: unknown) => (typeof e === 'string' ? e : e instanceof Error ? e.message : String(e)).trim() || t('git.somethingWrong')
 
 const newRepo = (): GitRepoState => ({
-  status: null, loading: false, error: null, branches: null, message: '', expanded: [], diffs: {}, worktrees: null, vsMain: null, locks: null, shelves: null, shelvesOpen: false, shelvesError: null,
+  status: null, loading: false, error: null, branches: null, message: '', expanded: [], diffs: {}, worktrees: null, vsBase: null, worktreeStates: null, locks: null, shelves: null, shelvesOpen: false, shelvesError: null,
 })
 
 /**
@@ -227,7 +232,7 @@ export const useGit = defineStore('git', {
         if (op?.kind === 'merge' && op.message && !before?.operation && !repo.message.trim()) repo.message = op.message
         this.syncProject(path, status)
         if (!status.isRepo) {
-          Object.assign(repo, { branches: null, expanded: [], diffs: {}, worktrees: null, vsMain: null, locks: null })
+          Object.assign(repo, { branches: null, expanded: [], diffs: {}, worktrees: null, vsBase: null, worktreeStates: null, locks: null })
           delete this.branchLists[path]
           return
         }
@@ -243,8 +248,8 @@ export const useGit = defineStore('git', {
           repo.branches === null || moved ? this.loadBranches(path) : null,
           // Worktrees come and go rarely: read once, and again when one is added or removed (or branches move).
           status.vcs === 'git' && (repo.worktrees === null || moved) ? this.loadWorktrees(path) : null,
-          // The main folder's branch moves without this folder knowing: read it every time.
-          status.vcs === 'git' && status.mainRoot ? this.loadVsMain(path) : (repo.vsMain = null),
+          // The base moves without this folder knowing: read it every time (one call, as the status's).
+          status.vcs === 'git' && status.mainRoot ? this.loadVsBase(path) : (repo.vsBase = null),
           vcsTerms(status.vcs).locks ? this.loadLocks(path) : (repo.locks = null),
         ])
       } catch (e) {
@@ -354,13 +359,42 @@ export const useGit = defineStore('git', {
       } catch { /* keep the last list */ }
     },
 
-    async loadVsMain(path: string) {
+    /** A linked worktree in view against its base: the branch it was made from (`worktreeBases`), else the main folder's. */
+    async loadVsBase(path: string) {
       const repo = this.ensure(path)
+      const base = useWorkspace().worktreeBases[path] ?? null
       try {
-        const next = await call('git_ahead', { path, base: null })
-        if (JSON.stringify(next) !== JSON.stringify(repo.vsMain)) repo.vsMain = next
+        const [next] = await call('git_worktree_states', { path, worktrees: [{ path, branch: repo.status?.branch ?? null, base }] })
+        const known = next && next.base !== null ? next : null
+        if (JSON.stringify(known) !== JSON.stringify(repo.vsBase)) repo.vsBase = known
       } catch {
-        repo.vsMain = null
+        repo.vsBase = null
+      }
+    },
+
+    /**
+     * How each working tree of the project at `path` stands (the Worktrees popup). Reads the list
+     * first when it isn't known yet; each linked one is compared with the branch it was made from.
+     */
+    async loadWorktreeStates(path: string) {
+      const repo = this.ensure(path)
+      if (!repo.worktrees) await this.loadWorktrees(path)
+      const list = repo.worktrees ?? []
+      if (!list.length) { repo.worktreeStates = []; return }
+      const bases = useWorkspace().worktreeBases
+      try {
+        const next = await call('git_worktree_states', { path, worktrees: list.map(w => ({ path: w.path, branch: w.branch, base: w.isMain ? null : bases[w.path] ?? null })) })
+        if (JSON.stringify(next) !== JSON.stringify(repo.worktreeStates)) repo.worktreeStates = next
+      } catch {
+        // Keep what was there; an empty list says "read", so the window stops waiting.
+        repo.worktreeStates ??= []
+      }
+    },
+    /** After a git action in `folders`: the projects whose Worktrees popup shows one of them read their states again. */
+    staleWorktreeStates(folders: string[]) {
+      for (const [project, repo] of Object.entries(this.repos)) {
+        if (!repo.worktreeStates) continue
+        if (folders.some(f => f === project || repo.worktrees?.some(w => w.path === f))) void this.loadWorktreeStates(project)
       }
     },
 
@@ -456,6 +490,8 @@ export const useGit = defineStore('git', {
       for (const m of sent) m.until = readSeq
       if (LOCK_ACTIONS.includes(action)) locksAt.delete(path)
       await this.refresh(path)
+      // Staging changes nothing the Worktrees popup counts; the rest may.
+      if (action !== 'stage' && action !== 'unstage') this.staleWorktreeStates([path, ...also])
       this.busy = null
       this.busyPath = null
       return ok
@@ -642,18 +678,23 @@ export const useGit = defineStore('git', {
     },
 
     /**
-     * Merge the branch of the linked worktree at `path` into the branch checked out in the main folder
-     * `main` (the merge runs there). The result shows with `path`; both folders are read again.
+     * Merge the branch of the linked worktree at `path` into its base, checked out in the folder `into`
+     * (the main folder, or another worktree; the merge runs there). The result shows with `path`; both
+     * folders are read again.
      */
-    mergeWorktree(path: string, main: string, branch: string) {
+    mergeWorktree(path: string, into: string, branch: string) {
       return this.run(path, 'merge', async () => {
         try {
-          return (await call('git_merge', { path: main, branch })) || t('git.result.merged', { branch })
+          return (await call('git_merge', { path: into, branch })) || t('git.result.merged', { branch })
         } finally {
           const project = useWorkspace().activeProjectPath
-          await Promise.all([...new Set([main, project])].filter((p): p is string => !!p && p !== path).map(p => this.refresh(p)))
+          await Promise.all([...new Set([into, project])].filter((p): p is string => !!p && p !== path).map(p => this.refresh(p)))
         }
-      }, [main])
+      }, [into])
+    },
+    /** Bring the base's new commits into the worktree at `path` (a merge, run there). */
+    updateWorktree(path: string, base: string) {
+      return this.run(path, 'update', async () => (await call('git_merge', { path, branch: base })) || t('git.result.merged', { branch: base }))
     },
 
     /**

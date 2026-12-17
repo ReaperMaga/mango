@@ -13,6 +13,7 @@ import { forgeName, itemNumber, providerOf } from '~/utils/forge'
 import { stateOf } from '~/utils/linkState'
 import { checkSummary } from '~/utils/linkChecks'
 import { deletesMergedBranch } from '~/utils/afterMerge'
+import { afterWorktreeMerged, worktreeOn } from '~/composables/mergedWorktree'
 import { shortAgo, useNow } from '~/utils/time'
 
 /**
@@ -153,31 +154,16 @@ async function merge() {
   try {
     await links.merge(props.link, props.projectPath, method.value)
     asking.value = false
-    if (follow) {
-      try {
-        // Only the item's own repository's checkout is ours to update.
-        const home = forges.links[props.projectPath] ?? await forges.read(props.projectPath)
-        const own = !!home
-          && home.host.toLowerCase() === before.host.toLowerCase()
-          && home.owner.toLowerCase() === before.owner.toLowerCase()
-          && home.repo.toLowerCase() === before.repo.toLowerCase()
-        if (own) {
-          try {
-            const note = await useFiles().aroundChange([props.projectPath], () => call('git_after_merge', {
-              path: props.projectPath,
-              base: follow.base,
-              head: follow.head,
-              headSha: follow.headSha,
-              deleteBranch: follow.deleteBranch,
-            }))
-            if (note) after.value = note
-          } finally {
-            await useGit().refresh(props.projectPath).catch(() => {})
-          }
-        }
-      } catch (e) {
-        error.value = e instanceof Error ? e.message : String(e)
-      }
+    try {
+      // Only the item's own repository's checkout is ours to update.
+      const home = props.foreign ? null : forges.links[props.projectPath] ?? await forges.read(props.projectPath)
+      const own = !!home
+        && home.host.toLowerCase() === before.host.toLowerCase()
+        && home.owner.toLowerCase() === before.owner.toLowerCase()
+        && home.repo.toLowerCase() === before.repo.toLowerCase()
+      if (own) await afterOwnMerge(before, follow)
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : String(e)
     }
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
@@ -185,6 +171,48 @@ async function merge() {
   } finally {
     busy.value = false
   }
+}
+
+type FollowUp = { base: string; head: string | null; headSha: string | null; deleteBranch: boolean }
+/** Switch to the base, pull and delete the head branch, as After merging says. */
+async function runFollow(follow: FollowUp, deleteBranch: boolean) {
+  try {
+    const note = await useFiles().aroundChange([props.projectPath], () => call('git_after_merge', {
+      path: props.projectPath,
+      base: follow.base,
+      head: follow.head,
+      headSha: follow.headSha,
+      deleteBranch,
+    }))
+    if (note) after.value = note
+  } finally {
+    await useGit().refresh(props.projectPath).catch(() => {})
+  }
+}
+/**
+ * The merged branch may be checked out in a chat's worktree: git won't delete a branch a worktree has,
+ * and the worktree's work is done. Settings > After merging > "Remove the merged worktree" decides
+ * (removed, offered, or kept with the reason said); once it is gone, the follow-up runs as its own rows say.
+ * While the worktree stays, the follow-up still switches and pulls, and keeps the branch.
+ */
+async function afterOwnMerge(before: GhItem, follow: FollowUp | null) {
+  const tree = before.headRef ? await worktreeOn(props.projectPath, before.headRef) : null
+  if (tree) {
+    const outcome = await afterWorktreeMerged(props.projectPath, tree.path, 'pull-request', {
+      base: before.baseRef,
+      headSha: before.headSha,
+      // Taken later from the offer: the branch can go now.
+      then: follow?.deleteBranch ? () => runFollow(follow, true).catch((e: unknown) => { error.value = e instanceof Error ? e.message : String(e) }) : undefined,
+    })
+    // Removed now: its `then` ran the follow-up already.
+    if (outcome === 'removed' && follow?.deleteBranch) return
+    if (outcome !== 'removed' && follow) {
+      await runFollow(follow, false)
+      if (follow.deleteBranch && before.headRef) after.value = [after.value, t('worktrees.merged.branchKept', { branch: before.headRef })].filter(Boolean).join('\n')
+      return
+    }
+  }
+  if (follow) await runFollow(follow, follow.deleteBranch)
 }
 // The branch moved or the method changed under an open question: ask again with what is true now.
 watch(() => [props.item.headSha, method.value], () => { if (!busy.value) asking.value = false })
