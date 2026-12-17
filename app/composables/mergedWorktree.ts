@@ -33,11 +33,27 @@ export async function worktreeOn(project: string, branch: string | null | undefi
  * that was merged (its branch must still be there). `then` runs once the worktree is gone, whether now
  * (`always`) or when the offer is taken (`ask`): the pull request's follow-up that deletes the branch.
  */
-export async function afterWorktreeMerged(
+export function afterWorktreeMerged(
   project: string,
   folder: string,
   seen: MergeSeen,
   opts: { base?: string | null; headSha?: string | null; then?: () => unknown } = {},
+): Promise<MergedWorktreeOutcome> {
+  // A merge done here also reads states merged right after (case 3): one decision per worktree at a time.
+  const key = folder.replace(/\\/g, '/').replace(/\/+$/, '')
+  const running = inFlight.get(key)
+  if (running) return running.then(() => 'nothing')
+  const work = decide(project, folder, seen, opts).finally(() => inFlight.delete(key))
+  inFlight.set(key, work)
+  return work
+}
+const inFlight = new Map<string, Promise<MergedWorktreeOutcome>>()
+
+async function decide(
+  project: string,
+  folder: string,
+  seen: MergeSeen,
+  opts: { base?: string | null; headSha?: string | null; then?: () => unknown },
 ): Promise<MergedWorktreeOutcome> {
   const ws = useWorkspace()
   const threads = useThreads()
@@ -49,6 +65,8 @@ export async function afterWorktreeMerged(
 
   const list = await call('git_worktrees', { path: project }).catch(() => [] as GitWorktree[])
   const w = list.find(x => sameFolder(x.path, folder)) ?? null
+  // Already gone (removed meanwhile, here or elsewhere): nothing to decide or say.
+  if (!w) return 'nothing'
   const base = ws.worktreeBases[folder] ?? opts.base ?? null
   const state = w
     ? (await call('git_worktree_states', { path: project, worktrees: [{ path: w.path, branch: w.branch, base }] }).catch(() => []))[0] ?? null
