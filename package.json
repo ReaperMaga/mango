@@ -16,6 +16,7 @@
     "app:build": "tauri build",
     "bump": "node scripts/version.ts",
     "version:check": "node scripts/version.ts --check",
+    "icons:generate": "node scripts/icons.ts",
     "plugins:build": "node scripts/build-plugin.ts",
     "plugins:check": "vue-tsc --noEmit -p plugins/planner/tsconfig.json",
     "docs:dev": "vitepress dev docs",
