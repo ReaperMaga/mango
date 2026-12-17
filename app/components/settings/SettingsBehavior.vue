@@ -2,7 +2,7 @@
 import type { AuthStatus } from '~/types/ipc'
 import { AGENTS, cliOf, isProvider, type AgentId, type PermissionMode } from '~/types/chat'
 import { call } from '~/composables/useBackend'
-import { useWorkspace, type FollowUp, type SendKey, type ToolCalls } from '~/stores/workspace'
+import { FOLLOW_UPS, otherFollowUp, useWorkspace, type FollowUp, type SendKey, type ToolCalls } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 import { useProviders } from '~/stores/providers'
 import { THRESHOLDS, type IdleCompaction } from '~/utils/idleCompaction'
@@ -86,10 +86,7 @@ const sendKeys: Array<{ value: SendKey; label: string }> = [
   { value: 'enter', label: 'Enter' },
   { value: 'mod-enter', label: `${mod} + Enter` },
 ]
-const followUps = computed<Array<{ value: FollowUp; label: string }>>(() => [
-  { value: 'queue', label: t('behavior.followUp.queue') },
-  { value: 'steer', label: t('behavior.followUp.steer') },
-])
+const followUps = computed<Array<{ value: FollowUp; label: string }>>(() => FOLLOW_UPS.map(f => ({ value: f, label: t(`behavior.followUp.${f}`) })))
 const toolCalls = computed<Array<{ value: ToolCalls; label: string }>>(() => [
   { value: 'all', label: t('behavior.toolCalls.all') },
   { value: 'hide-ok', label: t('behavior.toolCalls.hide-ok') },
@@ -156,7 +153,7 @@ function persist<K extends 'sendKey' | 'followUp' | 'toolCalls' | 'idleCompactio
           <SettingsSegmented :model-value="ws.sendKey" :options="sendKeys" :labelledby="labelId" @update:model-value="v => persist('sendKey', v)" />
         </template>
       </SettingsRow>
-      <SettingsRow :label="t('behavior.followUp.label')" :hint="t('behavior.followUp.hint', { shortcut: opposite })">
+      <SettingsRow :label="t('behavior.followUp.label')" :hint="t('behavior.followUp.hint', { shortcut: opposite, other: t(`behavior.followUp.${otherFollowUp(ws.followUp)}`) })">
         <template #default="{ labelId }">
           <SettingsSegmented :model-value="ws.followUp" :options="followUps" :labelledby="labelId" @update:model-value="v => persist('followUp', v)" />
         </template>

@@ -21,9 +21,10 @@ export const behavior: Messages['behavior'] = {
   },
   followUp: {
     label: 'Während der Agent arbeitet',
-    hint: 'Einreihen wartet, bis der Durchgang endet; Lenken geht in den laufenden Durchgang. {shortcut} macht für eine Nachricht das andere.',
+    hint: 'Lenken geht beim nächsten Schritt in den laufenden Durchgang, Einreihen wartet, bis er endet, Sofort stoppt ihn und sendet gleich. {shortcut} sendet eine Nachricht stattdessen mit {other}; der Pfeil neben Senden bietet alle drei.',
     queue: 'Einreihen',
     steer: 'Lenken',
+    now: 'Sofort',
   },
   activity: 'Aktivität',
   toolCalls: {
