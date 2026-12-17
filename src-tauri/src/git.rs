@@ -3041,8 +3041,10 @@ pub struct GitWorktreeState {
     pub ahead: Option<u32>,
     /// Commits on the base that are not here.
     pub behind: Option<u32>,
-    /// Its branch has commits of its own and the base has every one of them. A branch that never
-    /// moved since it was made is not merged, only new (its reflog says which).
+    /// Everything committed here is in the base already. Either the base has every one of its commits
+    /// (a branch that never moved since it was made is not merged, only new: its reflog says which), or
+    /// it is ahead but merging it into the base would change nothing (a squash or rebase merge, even
+    /// when the base has moved on since). The second needs git 2.38; older git only knows the first.
     pub merged: bool,
 }
 
@@ -3074,6 +3076,9 @@ pub(crate) fn worktree_states(at: &At, asks: &[WorktreeAsk]) -> Result<Vec<GitWo
         status: usize,
         counts: usize,
         moved: usize,
+        /// `merge-tree` of the base and HEAD, and the base's own tree: equal trees mean nothing to merge.
+        merged_tree: usize,
+        base_tree: usize,
     }
     let mut cmds: Vec<Git<'_>> = Vec::new();
     // Remote: the list rides along (the line form: `-z` needs git 2.36, and a batch can't fall back).
@@ -3129,7 +3134,16 @@ pub(crate) fn worktree_states(at: &At, asks: &[WorktreeAsk]) -> Result<Vec<GitWo
         );
         let moved = cmds.len();
         cmds.push(git(&root).read_only().arg("-C").arg(&dir).args(["log", "-g", "-n", "2", "--format=%H"]).arg(tip).arg("--"));
-        plans.push(Plan { ask: i, dir, named_base, status, counts, moved });
+        let base_ref = named_base.as_deref().unwrap_or(MAIN_BRANCH).to_string();
+        // What merging HEAD into the base would give (git 2.38+; older git fails and nothing is called
+        // merged this way). It only writes the result's objects into the object store, as any git
+        // read may write loose objects: no ref, index or working tree changes, and no index lock, so
+        // it fits a read (`read_only`).
+        let merged_tree = cmds.len();
+        cmds.push(git(&root).read_only().arg("-C").arg(&dir).args(["merge-tree", "--write-tree", "--no-messages"]).arg(&base_ref).arg("HEAD"));
+        let base_tree = cmds.len();
+        cmds.push(git(&root).read_only().arg("-C").arg(&dir).args(["rev-parse", "--verify", "--quiet"]).arg(format!("{base_ref}^{{tree}}")));
+        plans.push(Plan { ask: i, dir, named_base, status, counts, moved, merged_tree, base_tree });
     }
     if plans.is_empty() {
         return Ok(out);
@@ -3180,7 +3194,16 @@ pub(crate) fn worktree_states(at: &At, asks: &[WorktreeAsk]) -> Result<Vec<GitWo
         }
         let moved = &outs[plan.moved];
         let has_moved = moved.ok() && moved.text().lines().filter(|l| !l.trim().is_empty()).count() >= 2;
-        state.merged = state.base.is_some() && state.ahead == Some(0) && has_moved;
+        // Ahead, but its changes are all in the base already (a squash merge): merging changes nothing.
+        let (merged_tree, base_tree) = (&outs[plan.merged_tree], &outs[plan.base_tree]);
+        let first = |o: &Output| o.text().lines().next().unwrap_or("").trim().to_string();
+        let nothing_to_merge = merged_tree.ok() && base_tree.ok() && !first(base_tree).is_empty() && first(merged_tree) == first(base_tree);
+        state.merged = state.base.is_some()
+            && match state.ahead {
+                Some(0) => has_moved,
+                Some(_) => nothing_to_merge,
+                None => false,
+            };
     }
     Ok(out)
 }
@@ -4137,6 +4160,67 @@ worktree /r/app.worktrees/d y\0HEAD abcdef1abcdef1abcdef1abcdef1abcdef1abcde\0de
         let states = worktree_states(&feat_at, &[ask(&feat, Some(&main_branch))]).unwrap();
         assert!(states[0].merged);
         drop(beside);
+    }
+
+    #[test]
+    fn squash_merged_worktrees_read_as_merged() {
+        if !have_git() {
+            return;
+        }
+        // `merge-tree --write-tree` came with git 2.38: older git never calls a squash merge merged.
+        let version = git(&At::local(std::env::temp_dir())).arg("--version").run().unwrap().line();
+        let numbers: Vec<u32> = version.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).take(2).collect();
+        if numbers.as_slice() < [2, 38].as_slice() {
+            return;
+        }
+        let s = Scratch::repo();
+        struct Gone(PathBuf);
+        impl Drop for Gone {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let _beside = Gone(PathBuf::from(format!("{}.worktrees", s.path())));
+        s.write("a.txt", "base\n");
+        stage(&s.at(), &[]).unwrap();
+        commit(&s.at(), "base", false).unwrap();
+        let main_branch = status_of(&s.at()).unwrap().branch.unwrap();
+        let ask = |w: &GitWorktree| WorktreeAsk { path: w.path.clone(), branch: w.branch.clone(), base: Some(main_branch.clone()) };
+        let work = |w: &GitWorktree, file: &str, text: &str| {
+            let at = At::local(&w.path);
+            fs::write(PathBuf::from(&w.path).join(file), text).unwrap();
+            stage(&at, &[]).unwrap();
+            commit(&at, file, false).unwrap();
+        };
+
+        let squashed = worktree_add(&s.at(), "squashed", None, true).unwrap();
+        work(&squashed, "b.txt", "b\n");
+        work(&squashed, "c.txt", "c\n");
+        let partly = worktree_add(&s.at(), "partly", None, true).unwrap();
+        work(&partly, "d.txt", "d\n");
+        work(&partly, "e.txt", "e\n");
+        let fresh = worktree_add(&s.at(), "fresh", None, true).unwrap();
+
+        // Squash `squashed` into the base, and only the first of `partly`'s two commits (by hand).
+        s.git(&["merge", "--squash", "squashed"]);
+        s.git(&["commit", "-q", "-m", "squashed"]);
+        s.write("d.txt", "d\n");
+        stage(&s.at(), &[]).unwrap();
+        commit(&s.at(), "part of partly", false).unwrap();
+
+        let read = || worktree_states(&s.at(), &[ask(&squashed), ask(&partly), ask(&fresh)]).unwrap();
+        let states = read();
+        assert_eq!((states[0].ahead, states[0].merged), (Some(2), true), "squash-merged");
+        assert_eq!((states[1].ahead, states[1].merged), (Some(2), false), "partly merged");
+        assert_eq!((states[2].ahead, states[2].merged), (Some(0), false), "brand new");
+
+        // The base moves on with something unrelated: still merged.
+        s.write("f.txt", "f\n");
+        stage(&s.at(), &[]).unwrap();
+        commit(&s.at(), "unrelated", false).unwrap();
+        let states = read();
+        assert!(states[0].merged);
+        assert!(!states[1].merged && !states[2].merged);
     }
 
     #[test]

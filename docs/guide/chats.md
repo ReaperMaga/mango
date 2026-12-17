@@ -121,7 +121,7 @@ Every worktree of the project has one home: the **Worktrees** tool window (the b
 - its **branch**, and what it was made from (**from main**),
 - how far apart they are: <kbd>↑</kbd> commits the base doesn't have yet, <kbd>↓</kbd> commits on the base not here yet,
 - how many files have uncommitted changes (or **no changes**),
-- one plain state when one applies: **merged** (everything committed here is in its base), **folder gone**, **locked** (Claude Code locks the worktrees it works in), or a count of **conflicts**; the one in view has a tick,
+- one plain state when one applies: **merged** (everything committed here is in its base, squash and rebase merges included: merging it again would change nothing), **folder gone**, **locked** (Claude Code locks the worktrees it works in), or a count of **conflicts**; the one in view has a tick,
 - the chats working in it with their status; click one to go to it.
 
 Click a row to go to its latest chat (or a new chat there when it has none). Its **…** button, a right-click, or <kbd>Shift</kbd> <kbd>F10</kbd> opens everything that can be done with it: **Go to its latest chat**, **New chat here**, **Update from** its base (merges the base's new commits into it), **Merge into** its base (in the folder that has the base checked out, usually the project folder), **Open pull request** (pushes the branch first), **Open terminal here**, **Show in Explorer** (Finder, the file manager), **Copy path** and **Remove worktree…**. <kbd>↑</kbd> <kbd>↓</kbd> move between rows and <kbd>Delete</kbd> asks to remove one.
