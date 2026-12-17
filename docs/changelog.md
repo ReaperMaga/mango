@@ -2,6 +2,19 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.45.0
+
+### New
+
+- View images, video and sound in diffs and the file tree.
+- Steer, queue or send now while the agent works.
+- Link OpenCode usage to settings and console.
+
+### Fixes
+
+- Allow force cleanup after worktree removal fails.
+- Follow a worktree the agent adds with git in its shell.
+
 ## 0.44.0
 
 ### New
