@@ -2904,6 +2904,195 @@ pub(crate) fn worktree_add(at: &At, branch: &str, from: Option<&str>, create: bo
         .ok_or_else(|| format!("git added the worktree, but it is not in `git worktree list`; look in {folder}"))
 }
 
+/// A worktree just added, with the env files copied into it from the folder it was made from.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitWorktreeAdded {
+    #[serde(flatten)]
+    pub worktree: GitWorktree,
+    #[serde(flatten)]
+    pub env: EnvCopy,
+}
+
+/// What [`copy_env_files`] did. Names only (relative to the work tree, with `/`): never what the files hold.
+#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvCopy {
+    /// Copied into the new worktree.
+    pub env_copied: Vec<String>,
+    /// Found, but not copied (unreadable, a link out of the project, no room to write it).
+    pub env_not_copied: Vec<String>,
+    /// The folder could not be looked through at all, so nothing is known about its env files.
+    pub env_unread: bool,
+}
+
+/// [`worktree_add`], then [`copy_env_files`] from the work tree `at` is in into the new one. Copying
+/// never fails the worktree: what could not be copied is named in the answer.
+pub(crate) fn worktree_add_with_env(at: &At, branch: &str, from: Option<&str>, create: bool) -> Result<GitWorktreeAdded, String> {
+    let worktree = worktree_add(at, branch, from, create)?;
+    let env = match require_root(at) {
+        Ok(root) => {
+            let dest = match (&root, envs::parse_env_path(&worktree.path)) {
+                (At::Local(_), None) => Some(worktree.path.clone()),
+                (At::Env(_), Some(Ok(folder))) => Some(folder.dir),
+                _ => None,
+            };
+            match dest {
+                Some(dest) => copy_env_files(&root, &dest),
+                None => EnvCopy { env_unread: true, ..EnvCopy::default() },
+            }
+        }
+        Err(_) => EnvCopy { env_unread: true, ..EnvCopy::default() },
+    };
+    Ok(GitWorktreeAdded { worktree, env })
+}
+
+/// The env files of the work tree `root` that git does not track (untracked or ignored), anywhere in
+/// it: `.env`, `.env.*` and `*.env`, the names Settings > Projects > Environment variables lists
+/// (`env_files::is_env_name`). `--others` without `--exclude-standard` lists ignored files too, and
+/// `--directory` stops at a folder git tracks nothing in (`node_modules/`), so those are never walked.
+fn untracked_env_files(root: &At) -> Result<Vec<String>, String> {
+    let out = git(root).read_only().args(["ls-files", "-z", "--others", "--directory"]).run_ok("git ls-files")?;
+    Ok(out
+        .stdout
+        .split(|b| *b == 0)
+        .filter_map(|raw| std::str::from_utf8(raw).ok())
+        .filter(|rel| !rel.is_empty() && !rel.ends_with('/') && clean_rel(rel).is_ok())
+        .filter(|rel| crate::env_files::is_env_name(rel.rsplit('/').next().unwrap_or(rel)))
+        .map(str::to_string)
+        .collect())
+}
+
+/// Copy the env files git did not put into a new worktree (`dest`, in `root`'s own form: a local path or
+/// a folder inside the environment) from the work tree `root`, at the same relative paths. A file already
+/// there is left as it is; a link is followed only while it stays inside the project.
+pub(crate) fn copy_env_files(root: &At, dest: &str) -> EnvCopy {
+    match root {
+        At::Local(dir) => match untracked_env_files(root) {
+            Ok(names) => copy_env_local(dir, Path::new(dest), &names),
+            Err(_) => EnvCopy { env_unread: true, ..EnvCopy::default() },
+        },
+        At::Env(e) => copy_env_remote(e, dest),
+    }
+}
+
+fn copy_env_local(src_root: &Path, dest_root: &Path, names: &[String]) -> EnvCopy {
+    let mut done = EnvCopy::default();
+    let (Ok(src_top), Ok(dest_top)) = (fs::canonicalize(src_root), fs::canonicalize(dest_root)) else {
+        done.env_not_copied = names.to_vec();
+        return done;
+    };
+    for rel in names {
+        match copy_env_one(&src_top, &dest_top, rel) {
+            Ok(true) => done.env_copied.push(rel.clone()),
+            Ok(false) => {}
+            Err(()) => done.env_not_copied.push(rel.clone()),
+        }
+    }
+    done
+}
+
+/// One file: Ok(false) when the worktree has it already. Errors carry nothing: the name says enough,
+/// and nothing about the file's contents may reach a message.
+fn copy_env_one(src_top: &Path, dest_top: &Path, rel: &str) -> Result<bool, ()> {
+    let real = fs::canonicalize(src_top.join(rel)).map_err(drop)?;
+    if !real.starts_with(src_top) || !real.is_file() {
+        return Err(());
+    }
+    let dest = dest_top.join(rel);
+    if fs::symlink_metadata(&dest).is_ok() {
+        return Ok(false);
+    }
+    let (Some(parent), Some(leaf)) = (dest.parent(), dest.file_name()) else { return Err(()) };
+    // The folders on the way must stay inside the worktree (a link checked out there could lead out).
+    let mut existing = parent;
+    while fs::symlink_metadata(existing).is_err() {
+        existing = existing.parent().ok_or(())?;
+    }
+    if !fs::canonicalize(existing).map_err(drop)?.starts_with(dest_top) {
+        return Err(());
+    }
+    fs::create_dir_all(parent).map_err(drop)?;
+    let parent = fs::canonicalize(parent).map_err(drop)?;
+    if !parent.starts_with(dest_top) {
+        return Err(());
+    }
+    let target = parent.join(leaf);
+    let mut from = fs::File::open(&real).map_err(drop)?;
+    // `create_new`: never replaces a file, even one written since the check above.
+    let mut to = fs::OpenOptions::new().write(true).create_new(true).open(&target).map_err(drop)?;
+    let copied = std::io::copy(&mut from, &mut to).and_then(|_| to.sync_all());
+    drop(to);
+    if copied.is_err() {
+        let _ = fs::remove_file(&target);
+        return Err(());
+    }
+    // Secrets are often readable by their owner only: keep that.
+    if let Ok(meta) = from.metadata() {
+        let _ = fs::set_permissions(&target, meta.permissions());
+    }
+    Ok(true)
+}
+
+/// The same inside an environment, in one call: list, pick by name ([`untracked_env_files`]'s rule,
+/// templates left out) and copy, printing `c<name>` (copied) or `n<name>` (not copied), each ended by NUL.
+/// `$1` is the new worktree's folder; it runs in the work tree it was made from.
+const ENV_COPY_SCRIPT: &str = r#"dtop=$(cd -- "$1" 2>/dev/null && pwd -P) || exit 3
+top=$(pwd -P) || exit 3
+git ls-files -z --others --directory | xargs -0 sh -c '
+top=$1; dtop=$2; shift 2
+for rel do
+  case $rel in */|/*|../*|*/../*) continue;; esac
+  b=${rel##*/}
+  case $b in .env|.env.*|*.env) ;; *) continue;; esac
+  case $(printf "%s" "$b" | tr "[:upper:]" "[:lower:]") in .env.example|.env.sample|.env.template|example.env|sample.env|template.env) continue;; esac
+  d=$dtop/$rel
+  if [ -e "$d" ] || [ -L "$d" ]; then continue; fi
+  s=$(readlink -f -- "$top/$rel" 2>/dev/null) || s=
+  p=${d%/*}
+  q=$p
+  while [ ! -e "$q" ] && [ ! -L "$q" ]; do q=${q%/*}; done
+  qq=$(cd -- "$q" 2>/dev/null && pwd -P) || qq=
+  ok=
+  case $s in "$top"/*)
+    case $qq/ in "$dtop"/*)
+      if [ -f "$s" ] && mkdir -p -- "$p" 2>/dev/null; then
+        pp=$(cd -- "$p" 2>/dev/null && pwd -P) || pp=
+        case $pp/ in "$dtop"/*) cp -p -- "$s" "$d" 2>/dev/null && ok=1;; esac
+      fi;;
+    esac;;
+  esac
+  if [ -n "$ok" ]; then printf "c%s\000" "$rel"; else printf "n%s\000" "$rel"; fi
+done
+' sh "$top" "$dtop"
+"#;
+
+fn copy_env_remote(e: &EnvAt, dest: &str) -> EnvCopy {
+    let Ok(out) = e.sh(ENV_COPY_SCRIPT, &[dest]) else {
+        return EnvCopy { env_unread: true, ..EnvCopy::default() };
+    };
+    let mut done = parse_env_copy(&out.stdout);
+    // Nothing printed and a failure: the folders could not be entered or git listed nothing.
+    if !out.ok() && done.env_copied.is_empty() && done.env_not_copied.is_empty() {
+        done.env_unread = true;
+    }
+    done
+}
+
+/// The script's answer: `c<name>` / `n<name>` records, each ended by NUL.
+fn parse_env_copy(stdout: &[u8]) -> EnvCopy {
+    let mut done = EnvCopy::default();
+    for rec in stdout.split(|b| *b == 0).filter(|r| r.len() > 1) {
+        let name = lossy(&rec[1..]);
+        match rec[0] {
+            b'c' => done.env_copied.push(name),
+            b'n' => done.env_not_copied.push(name),
+            _ => {}
+        }
+    }
+    done
+}
+
 /// Remove the linked worktree whose folder is `worktree` (same form as [`worktrees`] gives);
 /// its branch is kept. Refuses the main one, and one with uncommitted or untracked
 /// changes unless `force`. A worktree whose folder is already gone is only pruned.
@@ -4008,6 +4197,60 @@ worktree /r/app.worktrees/d y\0HEAD abcdef1abcdef1abcdef1abcdef1abcdef1abcde\0de
 
     fn have_git() -> bool {
         git(&At::local(std::env::temp_dir())).arg("--version").run().map(|o| o.ok()).unwrap_or(false)
+    }
+
+    #[test]
+    fn worktree_add_copies_untracked_env_files() {
+        if !have_git() {
+            return;
+        }
+        let s = Scratch::repo();
+        struct Gone(PathBuf);
+        impl Drop for Gone {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let beside = Gone(PathBuf::from(format!("{}.worktrees", s.path())));
+        s.write(".gitignore", "node_modules/\n.env\n");
+        s.write(".env.example", "EXAMPLE=1\n");
+        s.write("apps/web/index.ts", "export {}\n");
+        stage(&s.at(), &[]).unwrap();
+        commit(&s.at(), "base", false).unwrap();
+        // Ignored at the root and in a sub-folder, untracked and not ignored, inside an ignored folder, not an env file.
+        s.write(".env", "ROOT=secret\n");
+        s.write("apps/web/.env", "WEB=secret\n");
+        s.write("prod.env", "PROD=secret\n");
+        s.write("node_modules/pkg/.env", "NO=1\n");
+        s.write("notes.txt", "not an env file\n");
+        // A tracked file changed here stays as checked out there.
+        s.write(".env.example", "EXAMPLE=changed\n");
+
+        let added = worktree_add_with_env(&s.at(), "feat/env", None, true).unwrap();
+        let folder = beside.0.join("feat-env");
+        assert_eq!(PathBuf::from(&added.worktree.path), folder);
+        let mut copied = added.env.env_copied.clone();
+        copied.sort();
+        assert_eq!(copied, vec![".env", "apps/web/.env", "prod.env"]);
+        assert!(added.env.env_not_copied.is_empty() && !added.env.env_unread);
+        assert_eq!(fs::read_to_string(folder.join(".env")).unwrap(), "ROOT=secret\n");
+        assert_eq!(fs::read_to_string(folder.join("apps/web/.env")).unwrap(), "WEB=secret\n");
+        assert_eq!(fs::read_to_string(folder.join(".env.example")).unwrap(), "EXAMPLE=1\n");
+        assert!(!folder.join("node_modules").exists());
+        assert!(!folder.join("notes.txt").exists());
+
+        // A file the worktree has already is never replaced.
+        fs::write(folder.join("apps/web/.env"), "MINE=1\n").unwrap();
+        fs::remove_file(folder.join("prod.env")).unwrap();
+        let again = copy_env_files(&s.at(), &added.worktree.path);
+        assert_eq!(again.env_copied, vec!["prod.env"]);
+        assert_eq!(fs::read_to_string(folder.join("apps/web/.env")).unwrap(), "MINE=1\n");
+
+        // The environment script's answer: names only, NUL-ended.
+        let parsed = parse_env_copy(b"c.env\0napps/web/.env\0");
+        assert_eq!(parsed.env_copied, vec![".env"]);
+        assert_eq!(parsed.env_not_copied, vec!["apps/web/.env"]);
+        drop(beside);
     }
 
     #[test]

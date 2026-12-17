@@ -393,11 +393,14 @@ pub async fn git_worktrees(app: AppHandle, path: String) -> Result<Vec<GitWorktr
 }
 
 /// Add a linked worktree for `branch` beside the repository (`<parent>/<repo>.worktrees/<branch>`).
-/// Unity VCS: a new workspace of the same repository in that folder, switched to `branch`.
+/// Git copies the env files it does not track (`.env`, `apps/web/.env`, …) into the new worktree and names
+/// them in the answer (`git::copy_env_files`). Unity VCS: a new workspace of the same repository in that
+/// folder, switched to `branch`; nothing is copied into it.
 #[tauri::command]
-pub async fn git_worktree_add(app: AppHandle, path: String, branch: String, from: Option<String>, create: bool) -> Result<GitWorktree, String> {
-    dispatch!(app, path, git(at) => git::worktree_add(&at, &branch, from.as_deref(), create),
-        plastic(root) => plastic::workspaces::add(&root, &branch, from.as_deref(), create),
+pub async fn git_worktree_add(app: AppHandle, path: String, branch: String, from: Option<String>, create: bool) -> Result<git::GitWorktreeAdded, String> {
+    dispatch!(app, path, git(at) => git::worktree_add_with_env(&at, &branch, from.as_deref(), create),
+        plastic(root) => plastic::workspaces::add(&root, &branch, from.as_deref(), create)
+            .map(|worktree| git::GitWorktreeAdded { worktree, env: git::EnvCopy::default() }),
         lore(_root) => lore::unsupported("A working copy of its own for a chat"))
 }
 

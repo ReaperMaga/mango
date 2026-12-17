@@ -1172,6 +1172,9 @@ function worktreeList(path: string): GitWorktree[] {
   return [entry(main, true), ...[...linkedTrees].filter(([, m]) => m === main).map(([at]) => entry(at, false))]
 }
 
+/** The env files a new worktree gets in the browser preview. */
+const MOCK_ENV_COPIED = ['.env', '.env.local', 'apps/web/.env', 'services/api/.env.development']
+
 async function worktreeAdd(path: string, branch: string, from: string | null, create: boolean): Promise<GitWorktree> {
   await wait(350)
   const main = linkedTrees.get(path) ?? path
@@ -1682,8 +1685,9 @@ export async function mockGit(cmd: string, args: any): Promise<any> {
   const r = repoAt(path)
   if (cmd === 'git_worktrees') return r.isRepo ? worktreeList(path) : []
   if (cmd === 'git_worktree_add') {
-    if (r.vcs === 'plastic') return workspaceAdd(path, String(args.branch ?? ''), args.from ?? null, args.create !== false)
-    return worktreeAdd(path, String(args.branch ?? ''), args.from ?? null, args.create !== false)
+    // Unity VCS copies nothing; git copies the env files it does not track (a fixed pair here).
+    if (r.vcs === 'plastic') return { ...(await workspaceAdd(path, String(args.branch ?? ''), args.from ?? null, args.create !== false)), envCopied: [], envNotCopied: [], envUnread: false }
+    return { ...(await worktreeAdd(path, String(args.branch ?? ''), args.from ?? null, args.create !== false)), envCopied: [...MOCK_ENV_COPIED], envNotCopied: [], envUnread: false }
   }
   if (cmd === 'git_worktree_remove') return worktreeRemove(path, String(args.worktree ?? ''), !!args.force)
   if (cmd === 'git_worktree_states') return r.isRepo && r.vcs === 'git' ? worktreeStates(path, args.worktrees ?? []) : []

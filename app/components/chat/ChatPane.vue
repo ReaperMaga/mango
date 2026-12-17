@@ -141,6 +141,9 @@ const folderIsBranch = computed(() => {
   return !!c?.worktree && !!c.branch && worktreeName(c.worktree) === c.branch.replace(/[\\/]/g, '-')
 })
 
+/** The env files Mango copied into this chat's worktree when it made it (names only), said with its note. */
+const envCopy = computed(() => (thread.value?.worktree ? thread.value.worktreeEnv ?? null : null))
+
 /*
  * The branch a new worktree starts from, said and changeable before the first send: the chat's own pick
  * (`worktreeFrom`), or an empty pane's until it has a chat; nothing picked is the project's current branch.
@@ -513,6 +516,8 @@ onBeforeUnmount(unpaint)
       <div class="pane__stage">
       <div ref="scroller" class="pane__scroll" @scroll.passive="onScroll">
         <div class="pane__col">
+          <!-- A worktree made at the first send: what was copied into it, said once above the conversation. -->
+          <ChatWorktreeEnv v-if="envCopy" class="pane__env" :copy="envCopy" :project="ws.activeProject?.name ?? ''" />
           <!-- Opening a chat shows its history at once; only messages that arrive after rise in (v-rise). -->
           <template v-for="(m, i) in thread.messages" :key="m.id">
             <p v-if="newDay(i)" v-rise="!present.has(m.id)" class="pane__day tabular">{{ dayLabel(m.createdAt) }}</p>
@@ -646,6 +651,7 @@ onBeforeUnmount(unpaint)
             <template #branch><code>{{ thread.branch }}</code></template>
             <template #project>{{ ws.activeProject?.name }}</template>
           </i18n-t>
+          <ChatWorktreeEnv v-if="envCopy && !inWorktree" :copy="envCopy" :project="ws.activeProject?.name ?? ''" />
         </div>
 
         <section v-if="recent.length" class="pane__recent" :aria-labelledby="`pick-up-${pane.id}`">

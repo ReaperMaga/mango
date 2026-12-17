@@ -553,6 +553,20 @@ export interface GitWorktree {
   prunable: boolean
 }
 
+/**
+ * A worktree `git_worktree_add` just made, with the env files (`.env`, `.env.*`, `*.env`) git does not track
+ * that were copied into it from the folder it was made from: relative paths with `/`, names only.
+ */
+export interface GitWorktreeAdded extends GitWorktree, WorktreeEnvCopy {}
+
+export interface WorktreeEnvCopy {
+  envCopied: string[]
+  /** Found, but not copied (unreadable, a link out of the project, could not be written). */
+  envNotCopied: string[]
+  /** The folder could not be looked through: nothing is known. */
+  envUnread: boolean
+}
+
 /** One working tree `git_worktree_states` is asked about. */
 export interface GitWorktreeAsk {
   /** Its folder, as `git_worktrees` gives it. */
@@ -1977,9 +1991,10 @@ export interface Commands {
   /**
    * Add a linked worktree for `branch` in a folder the backend picks beside the repository
    * (`<parent>/<repo>.worktrees/<branch>`). `create`: a new branch from `from` (HEAD when null);
-   * otherwise an existing local branch that no other worktree has checked out.
+   * otherwise an existing local branch that no other worktree has checked out. Git copies the env files
+   * it does not track into it and names them (never their contents); Unity VCS copies nothing.
    */
-  git_worktree_add: [{ path: string; branch: string; from: string | null; create: boolean }, GitWorktree]
+  git_worktree_add: [{ path: string; branch: string; from: string | null; create: boolean }, GitWorktreeAdded]
   /**
    * Remove the linked worktree at `worktree` (its folder; a locked one is unlocked first); the branch is
    * kept. Refuses the main one, and one with uncommitted or untracked changes unless `force`.
