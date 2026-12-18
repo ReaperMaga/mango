@@ -1,3 +1,4 @@
+import { replyPreview } from './replies.ts'
 import type { Message } from '~/types/chat'
 
 /**
@@ -19,9 +20,15 @@ function words(m: Message): string {
 
 /** Null when nothing before the cut was said. The newest messages win when the whole is too long. */
 export function transcript(messages: Message[]): string | null {
+  const earlier = new Map<string, Message>()
   const lines = messages
     .filter(m => !m.fromAgent)
-    .map(m => ({ who: m.role === 'user' ? 'User' : 'Assistant', text: words(m) }))
+    .map(m => {
+      const source = m.replyTo && earlier.get(m.replyTo)
+      earlier.set(m.id, m)
+      const quote = source ? `[Reply to ${source.role === 'user' ? 'User' : 'Assistant'}: ${replyPreview(source)}]\n` : ''
+      return { who: m.role === 'user' ? 'User' : 'Assistant', text: quote + words(m) }
+    })
     .filter(l => l.text)
     .map(l => `${l.who}: ${l.text}`)
   if (!lines.length) return null

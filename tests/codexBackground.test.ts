@@ -90,6 +90,26 @@ const completed = (threadId: string, turnId: string, status = 'completed') => ({
 const itemStarted = (threadId: string, turnId: string, item: any) => ({ method: 'item/started', params: { threadId, turnId, item, startedAtMs: 1 } })
 const itemCompleted = (threadId: string, turnId: string, item: any) => ({ method: 'item/completed', params: { threadId, turnId, item, completedAtMs: 2 } })
 
+test('Codex accepts an early addition on the original turn as soon as its id is available', async () => {
+  const script = agent((m, fake) => {
+    fake.reply(m.id!, { turn: { id: 'turn_1' } })
+    fake.emit('turn/started', started(MAIN, 'turn_1').params)
+  })
+  let accepted: Promise<boolean> | undefined
+  const t = turn((m, fake) => {
+    if (m.method !== 'turn/steer') return script(m, fake)
+    fake.reply(m.id!, {})
+    fake.emit('turn/completed', completed(MAIN, 'turn_1').params)
+  }, {
+    onSteerReady() { accepted = t.run.steer!({ prompt: 'also this' }) },
+  })
+  await t.finished
+  assert.equal(await accepted, true)
+  assert.deepEqual(t.fake.sent.filter(m => m.method?.startsWith('turn/')).map(m => m.method), ['turn/start', 'turn/steer'])
+  assert.equal(t.fake.sent.find(m => m.method === 'turn/steer')?.params.expectedTurnId, 'turn_1')
+  assert.equal(t.events.filter(e => e.type === 'turn-end').length, 1)
+})
+
 test('Codex: a sub-agent gets a chat of its own, a background task, and wakes the parent when done', async () => {
   const t = turn(agent((m, fake) => {
     fake.reply(m.id!, { turn: { id: 'turn_1' } })

@@ -2,7 +2,7 @@
 import type { AuthStatus } from '~/types/ipc'
 import { AGENTS, cliOf, isProvider, type AgentId, type PermissionMode } from '~/types/chat'
 import { call } from '~/composables/useBackend'
-import { FOLLOW_UPS, otherFollowUp, useWorkspace, type FollowUp, type SendKey, type ToolCalls } from '~/stores/workspace'
+import { useWorkspace, type SendKey, type ToolCalls } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 import { useProviders } from '~/stores/providers'
 import { THRESHOLDS, type IdleCompaction } from '~/utils/idleCompaction'
@@ -87,7 +87,6 @@ const sendKeys: Array<{ value: SendKey; label: string }> = [
   { value: 'enter', label: 'Enter' },
   { value: 'mod-enter', label: `${mod} + Enter` },
 ]
-const followUps = computed<Array<{ value: FollowUp; label: string }>>(() => FOLLOW_UPS.map(f => ({ value: f, label: t(`behavior.followUp.${f}`) })))
 const toolCalls = computed<Array<{ value: ToolCalls; label: string }>>(() => [
   { value: 'all', label: t('behavior.toolCalls.all') },
   { value: 'hide-ok', label: t('behavior.toolCalls.hide-ok') },
@@ -100,9 +99,8 @@ const breaks = computed<Array<{ value: IdleCompaction; label: string }>>(() => [
   { value: 'off', label: t('behavior.breaks.off') },
 ])
 const thresholds = computed(() => THRESHOLDS.map(n => ({ value: String(n), label: t('behavior.breaks.tokens', { n: formatTokens(n) }) })))
-const opposite = computed(() => (ws.sendKey === 'enter' ? `${mod} + Enter` : `${mod} + Shift + Enter`))
 
-function persist<K extends 'sendKey' | 'followUp' | 'toolCalls' | 'idleCompaction' | 'idleTokens'>(key: K, value: (typeof ws)[K]) {
+function persist<K extends 'sendKey' | 'toolCalls' | 'idleCompaction' | 'idleTokens'>(key: K, value: (typeof ws)[K]) {
   ws[key] = value
   ws.persist()
 }
@@ -154,11 +152,6 @@ function persist<K extends 'sendKey' | 'followUp' | 'toolCalls' | 'idleCompactio
       <SettingsRow :label="t('behavior.sendKey.label')" :hint="t('behavior.sendKey.hint')">
         <template #default="{ labelId }">
           <SettingsSegmented :model-value="ws.sendKey" :options="sendKeys" :labelledby="labelId" @update:model-value="v => persist('sendKey', v)" />
-        </template>
-      </SettingsRow>
-      <SettingsRow :label="t('behavior.followUp.label')" :hint="t('behavior.followUp.hint', { shortcut: opposite, other: t(`behavior.followUp.${otherFollowUp(ws.followUp)}`) })">
-        <template #default="{ labelId }">
-          <SettingsSegmented :model-value="ws.followUp" :options="followUps" :labelledby="labelId" @update:model-value="v => persist('followUp', v)" />
         </template>
       </SettingsRow>
     </SettingsGroup>

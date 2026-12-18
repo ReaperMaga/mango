@@ -17,13 +17,6 @@ export const behavior = {
     label: 'Send with',
     hint: 'The other one inserts a new line.',
   },
-  followUp: {
-    label: 'While the agent works',
-    hint: 'Steer goes into the running turn at its next step, Queue waits for the turn to end, Now stops it and sends at once. {shortcut} sends one message with {other} instead; the arrow beside Send offers all three.',
-    queue: 'Queue',
-    steer: 'Steer',
-    now: 'Now',
-  },
   activity: 'Activity',
   toolCalls: {
     label: 'Tool calls',

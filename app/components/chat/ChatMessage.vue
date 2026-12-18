@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, CircleAlert, Copy, FileText, GitBranch, Pencil, Pin, RefreshCw } from 'lucide-vue-next'
+import { Check, CircleAlert, Copy, FileText, GitBranch, Pencil, Pin, RefreshCw, Reply } from 'lucide-vue-next'
 import type { Message, Part, Thread } from '~/types/chat'
 import { formatDuration } from '~/utils/time'
 import { noticeText } from '~/utils/chatTexts'
@@ -17,7 +17,8 @@ import { guarded, reg as pluginReg, shown } from '~/plugin-host/registry'
 import PluginIcon from '~/plugin-host/ui/PluginIcon.vue'
 import type { MessageActionContext } from '~/plugin-host/types'
 
-const props = defineProps<{ message: Message; thread: Thread; last: boolean }>()
+const props = defineProps<{ message: Message; thread: Thread; last: boolean; source?: Message; replying?: boolean }>()
+defineEmits<{ reply: [id?: string]; jump: [id: string] }>()
 const { t } = useI18n()
 const threads = useThreads()
 const ws = useWorkspace()
@@ -186,7 +187,7 @@ const lastTextIndex = computed(() => {
 </script>
 
 <template>
-  <article v-if="message.role === 'user'" class="msg msg--user" :data-message-id="message.id">
+  <article v-if="message.role === 'user'" class="msg msg--user" :class="{ 'is-replying': replying }" :data-message-id="message.id">
     <p v-if="message.fromAgent" class="msg__from">{{ t('chat.message.taskFrom', { agent: AGENTS[thread.agent].name }) }}</p>
     <ul v-if="message.attachments?.length" class="msg__files" :aria-label="t('chat.attachments')">
       <li
@@ -210,6 +211,7 @@ ${a.path}`"
       </li>
     </ul>
     <form v-if="editing" class="msg__edit" @submit.prevent="saveEdit">
+      <ChatReply v-if="source" :source="source" @jump="$emit('jump', $event)" />
       <textarea
         ref="field"
         v-model="draft"
@@ -243,8 +245,12 @@ ${a.path}`"
         <UiIconButton v-for="a in pluginActions" :key="a.fullId" size="sm" :label="a.label" @click="runAction(a)">
           <PluginIcon :icon="a.icon" />
         </UiIconButton>
+        <UiIconButton v-if="writable && (plainText.trim() || message.attachments?.length)" size="sm" class="msg__reply" :label="t('chat.message.reply')" :active="replying" @click="$emit('reply', replying ? undefined : message.id)">
+          <Reply />
+        </UiIconButton>
       </div>
-      <div v-if="message.parts.length" class="msg__bubble selectable">
+      <div v-if="message.parts.length || source" class="msg__bubble selectable">
+        <ChatReply v-if="source" :source="source" @jump="$emit('jump', $event)" />
         <template v-for="(p, i) in message.parts" :key="i">
           <p v-if="p.type === 'text'" class="msg__user-text">{{ p.text }}</p>
         </template>
@@ -252,7 +258,7 @@ ${a.path}`"
     </div>
   </article>
 
-  <article v-else class="msg msg--agent" :data-message-id="message.id">
+  <article v-else class="msg msg--agent" :class="{ 'is-replying': replying }" :data-message-id="message.id">
     <template v-for="seg in segments" :key="seg.key">
       <ChatSteps v-if="seg.kind === 'steps'" :steps="seg.steps" />
       <template v-else>
@@ -292,12 +298,15 @@ ${a.path}`"
     </template>
     <ChatChanges v-if="!live" :message="message" :thread="thread" />
     <!-- One footer line: time and duration; tokens and cost on hover or focus; the actions quiet at its end. -->
-    <div v-if="!live" class="msg__foot tabular">
+    <div v-if="!live && message.parts.length" class="msg__foot tabular">
       <span class="msg__when">
         <time :datetime="new Date(message.createdAt).toISOString()" :title="sentTitle">{{ clock }}</time><template v-if="took"> · <span :title="took.title">{{ took.text }}</span></template>
       </span>
       <span v-if="usageLine" class="msg__more">{{ ` · ${usageLine}` }}</span>
       <span class="msg__acts">
+        <UiIconButton v-if="writable && plainText.trim()" size="sm" class="msg__reply" :label="t('chat.message.reply')" :active="replying" @click="$emit('reply', replying ? undefined : message.id)">
+          <Reply />
+        </UiIconButton>
         <UiIconButton v-if="plainText" size="sm" :label="copied ? t('common.actions.copied') : t('chat.message.copy')" @click="copy">
           <Check v-if="copied" /><Copy v-else />
         </UiIconButton>
@@ -320,11 +329,17 @@ ${a.path}`"
 
 <style scoped>
 .msg { display: flex; flex-direction: column; gap: 2px; }
-.msg--user { align-items: flex-end; }
+.msg--user { align-items: flex-end; container-type: inline-size; }
 .msg__row { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); max-width: 100%; }
 .msg__side { flex: none; display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--text-xs); color: var(--fg-faint); }
 .msg__side > * { opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
 .msg:hover .msg__side > *, .msg:focus-within .msg__side > *, .msg__side :deep(.msg__pin--on) { opacity: 1; }
+/* Narrow splits need room for the quote and the reply beside the message actions. */
+@container (max-width: 420px) {
+  .msg__row { flex-direction: column-reverse; align-items: flex-end; gap: var(--space-1); }
+  .msg__row .msg__bubble { max-width: 100%; }
+  .msg__side { flex-wrap: wrap; justify-content: flex-end; }
+}
 /* Your message: a bubble on the panel step, at the right, its corner towards the line it came from. */
 .msg__bubble {
   min-width: 0;
@@ -368,6 +383,9 @@ ${a.path}`"
 .msg__file-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-xs); font-weight: 540; color: var(--fg); }
 .msg__file-size { font-size: var(--text-2xs); color: var(--fg-subtle); }
 .msg__from { margin: 0 0 2px; font-size: var(--text-xs); color: var(--fg-faint); }
+.msg__bubble .reply + .msg__user-text { margin-top: var(--space-2); }
+.msg--user.is-replying .msg__bubble, .msg--user.is-replying .msg__file, .msg--agent.is-replying { background: var(--accent-soft); }
+.msg.is-replying :deep(.msg__reply.is-active) { opacity: 1; color: var(--accent-ink); }
 .msg__user-text { margin: 0; white-space: pre-wrap; line-height: var(--leading-chat); overflow-wrap: anywhere; }
 .msg__text { margin: 2px 0; }
 /* The reply's footer: one line. */

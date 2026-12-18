@@ -32,7 +32,7 @@ export async function runMockAgent(store: Store, threadId: string, prompt: strin
   await sleep(450)
   if (stopped() || !thread()) return
   store._setStatus(threadId, 'running')
-  const msg = store._pushAgentMessage(threadId)
+  let msg = store._pushAgentMessage(threadId)
   if (!msg) return
   if (/^\/compact(\s|$)/.test(prompt.trim())) {
     const before = thread()?.context?.used ?? 0
@@ -73,6 +73,17 @@ export async function runMockAgent(store: Store, threadId: string, prompt: strin
     return
   }
 
+  // Mirror the real adapters: work already under way finishes in place, new steps go below the addition.
+  if (thread()?.agent !== 'opencode') {
+    void store._onSteerReady(threadId, async (addition) => {
+      if (stopped()) return false
+      const next = store._pushAgentMessage(threadId)
+      if (!next) return false
+      prompt += '\n' + addition
+      msg = next
+      return true
+    })
+  }
   const think = store._pushPart(threadId, msg, { type: 'thinking', text: '', seconds: 0 }) as Extract<Part, { type: 'thinking' }>
   const thoughts = `The request is “${prompt.trim().slice(0, 80)}”. I'll look at how the project is laid out first, find the code this touches, then make the smallest change that does it and run the checks.`
   for (const word of thoughts.split(' ')) {
@@ -163,10 +174,10 @@ export async function runMockAgent(store: Store, threadId: string, prompt: strin
   }
 
   if (thread()?.mode === 'ask') {
-    const index = msg.parts.length
     const ask = { kind: 'command' as const, command: 'pnpm vitest run app/stores' }
     // The user's approval rules answer it as they would a real agent's request.
     const decided = await ruleDecision(store, threadId, ask)
+    const key = `${threadId}:${msg.id}:${msg.parts.length}`
     store._pushPart(threadId, msg, {
       type: 'approval',
       title: 'Claude Code wants to run a command',
@@ -179,8 +190,8 @@ export async function runMockAgent(store: Store, threadId: string, prompt: strin
     if (!decided) store._setStatus(threadId, 'waiting')
     const allowed = decided
       ? decided.action === 'allow'
-      : await new Promise<boolean>(resolve => approvalWaiters.set(`${threadId}:${msg.id}:${index}`, resolve))
-    approvalWaiters.delete(`${threadId}:${msg.id}:${index}`)
+      : await new Promise<boolean>(resolve => approvalWaiters.set(key, resolve))
+    approvalWaiters.delete(key)
     if (stopped()) return
     store._setStatus(threadId, 'running')
     if (allowed) {
@@ -235,6 +246,8 @@ export async function runMockAgent(store: Store, threadId: string, prompt: strin
     store._linkCreated(threadId, gh)
   }
 
+  const live = store.live[threadId]
+  if (live) delete live.steer
   const reply = store._pushPart(threadId, msg, { type: 'text', text: '' }) as Extract<Part, { type: 'text' }>
   const answer = [
     'Done. Closing a tab now hands its pane to the neighbouring tab instead of leaving the pane blank.',

@@ -1,15 +1,11 @@
 <script setup lang="ts">
-import { Clock, CornerDownRight, Paperclip, X, Zap } from 'lucide-vue-next'
-import { AGENTS, type Thread } from '~/types/chat'
-import { isBusy, useThreads } from '~/stores/threads'
-import { isRunning } from '~/agents'
+import { Clock, CornerDownRight, Paperclip, X } from 'lucide-vue-next'
+import type { Thread } from '~/types/chat'
+import { useThreads } from '~/stores/threads'
+import { isCommand } from '~/utils/replies'
 import { formatLocale } from '~/i18n'
 
-/**
- * Messages written while the agent works. They wait for the turn to end, so the agent is not
- * disturbed; "Steer" hands one to the running turn instead (it reads it at its next step), and
- * "Send now" stops the turn so what waits goes out at once. One row each, so a glance says what is still to go out.
- */
+/** Steer one queued message into the running turn. The rest keep their place. */
 const props = defineProps<{ thread: Thread }>()
 const { t } = useI18n()
 const threads = useThreads()
@@ -17,14 +13,7 @@ const threads = useThreads()
 /** A message that is already in the chat only waits for its turn: nothing to offer there. */
 const waiting = computed(() => (threads.queue[props.thread.id] ?? []).filter(q => !q.shown))
 
-/**
- * Only a real run can take a message mid-turn. The simulated agent of the browser preview cannot,
- * so there (and between turns) "Steer" is not offered. The status is read so this re-checks as the run starts and ends.
- */
-const steerable = computed(() => props.thread.status !== undefined && isRunning(props.thread.id))
-/** Any turn can be stopped for the queue; after a Stop it waits for the user, who sends it with the composer. */
-const busy = computed(() => isBusy(props.thread))
-const agent = computed(() => AGENTS[props.thread.agent].name)
+const steerable = computed(() => !!threads.live[props.thread.id]?.steer)
 </script>
 
 <template>
@@ -37,22 +26,13 @@ const agent = computed(() => AGENTS[props.thread.agent].name)
         <Paperclip aria-hidden="true" />{{ q.attachments.length }}
       </span>
       <UiButton
-        v-if="steerable"
+        v-if="steerable && !isCommand(q.text)"
         variant="ghost"
         size="sm"
-        :title="thread.status === 'waiting' ? t('chat.queue.toAgent') : t('chat.queue.toTurn')"
+        :title="t('chat.queue.toTurn')"
         @click="threads.steer(thread.id, q.id)"
       >
         <CornerDownRight aria-hidden="true" /> {{ t('chat.queue.steer') }}
-      </UiButton>
-      <UiButton
-        v-if="busy"
-        variant="ghost"
-        size="sm"
-        :title="waiting.length > 1 ? t('chat.queue.nowAllTitle', { agent }) : t('chat.queue.nowTitle', { agent })"
-        @click="threads.interrupt(thread.id)"
-      >
-        <Zap aria-hidden="true" /> {{ t('chat.queue.now') }}
       </UiButton>
       <UiIconButton size="sm" :label="t('chat.queue.remove')" @click="threads.dropQueued(thread.id, q.id)">
         <X />

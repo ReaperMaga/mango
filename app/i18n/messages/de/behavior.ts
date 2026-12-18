@@ -19,13 +19,6 @@ export const behavior: Messages['behavior'] = {
     label: 'Senden mit',
     hint: 'Die andere Kombination fügt eine neue Zeile ein.',
   },
-  followUp: {
-    label: 'Während der Agent arbeitet',
-    hint: 'Lenken geht beim nächsten Schritt in den laufenden Durchgang, Einreihen wartet, bis er endet, Sofort stoppt ihn und sendet gleich. {shortcut} sendet eine Nachricht stattdessen mit {other}; der Pfeil neben Senden bietet alle drei.',
-    queue: 'Einreihen',
-    steer: 'Lenken',
-    now: 'Sofort',
-  },
   activity: 'Aktivität',
   toolCalls: {
     label: 'Werkzeugaufrufe',

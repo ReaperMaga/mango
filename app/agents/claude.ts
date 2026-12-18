@@ -1090,6 +1090,7 @@ function run(options: AgentRunOptions): AgentRun {
     // A slash command is not echoed back when the CLI reads it: counting it would wait forever.
     if (!isSlash(options.prompt)) sentMessages++
     send({ type: 'user', message: { role: 'user', content: userContent(options) } })
+    if (!ended && !interrupted && !isCompact(options.prompt)) options.onSteerReady?.()
   }
 
   const start = () => {

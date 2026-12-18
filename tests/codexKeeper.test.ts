@@ -49,6 +49,8 @@ class FakeCli {
 /** Enough of `codex app-server` for turns with the keeper; turns complete in a moment. */
 class FakeCodex {
   clis: FakeCli[] = []
+  holdExit = false
+  busyResumes = 0
   turnMode: 'ok' | 'hang' | 'fail' = 'ok'
   threadId = MAIN
   turnSeq = 0
@@ -67,7 +69,7 @@ class FakeCodex {
       },
       closeStdin: async () => {
         cli.closed = true
-        setTimeout(() => cli.exit(0), 0)
+        if (!this.holdExit) setTimeout(() => cli.exit(0), 0)
       },
       kill: async () => {
         cli.killed = true
@@ -88,7 +90,13 @@ class FakeCodex {
           supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'medium' }, { reasoningEffort: 'high' }],
         }] })
       case 'thread/start': return cli.reply(m.id, { thread: { id: this.threadId } })
-      case 'thread/resume': return cli.reply(m.id, { thread: { id: m.params.threadId }, model: 'gpt-default' })
+      case 'thread/resume':
+        if (this.busyResumes > 0) {
+          this.busyResumes--
+          return cli.fail(m.id, { code: -32600, message: `thread ${m.params.threadId} already has an active writer` })
+        }
+        return cli.reply(m.id, { thread: { id: m.params.threadId }, model: 'gpt-default' })
+      case 'turn/steer': return cli.reply(m.id, {})
       case 'skills/list': return cli.reply(m.id, { data: [] })
       case 'thread/backgroundTerminals/list': return cli.reply(m.id, { data: [], nextCursor: null })
       case 'thread/backgroundTerminals/clean': return cli.reply(m.id, {})
@@ -259,6 +267,85 @@ test('codex: a turn without a keeper, or one stopped or failed, leaves no proces
     assert.equal(kept.size, 0)
     assert.equal(cli.clis[0]!.closed, true)
   }
+})
+
+test('codex: a stop waits for the interrupted writer to exit before the next message', async () => {
+  for (const remote of [false, true]) {
+    const cli = new FakeCodex()
+    const { kept, start } = chat(cli)
+    cli.turnMode = 'hang'
+    cli.holdExit = true
+    const first = start({ remote })
+    await wait()
+    const writer = cli.clis[0]!
+    first.run.interrupt()
+    await wait()
+    assert.ok(writer.closed)
+    assert.deepEqual(endings(first.events), [])
+    cli.holdExit = false
+    writer.exit()
+    assert.deepEqual(endings(await first.done), ['stopped'])
+    cli.turnMode = 'ok'
+    const next = await start({ remote, sessionId: MAIN, prompt: 'also check Windows' }).done
+    assert.deepEqual(endings(next), ['done'])
+    const second = cli.clis[1]!
+    assert.equal(second.sent.find(m => m.method === 'thread/resume')?.params.threadId, MAIN)
+    assert.deepEqual(second.sent.filter(m => m.method === 'turn/start').map(m => m.params.input[0].text), ['also check Windows'])
+    kept.killAll()
+  }
+})
+
+test('codex: a transient active writer retries only the resume, never the prompt', async () => {
+  const cli = new FakeCodex()
+  const { kept, start } = chat(cli)
+  cli.busyResumes = 1
+  assert.deepEqual(endings(await start({ sessionId: MAIN }).done), ['done'])
+  const sent = methods(cli.clis[0]!)
+  assert.deepEqual(sent.filter(m => m === 'thread/resume' || m === 'turn/start'), ['thread/resume', 'thread/resume', 'turn/start'])
+  assert.equal(cli.turnSeq, 1)
+  kept.killAll()
+})
+
+test('codex: stopping while a writer is busy cancels the pending resume', async () => {
+  const cli = new FakeCodex()
+  const { start } = chat(cli)
+  cli.busyResumes = 1
+  const pending = start({ sessionId: MAIN })
+  await wait()
+  pending.run.interrupt()
+  assert.deepEqual(endings(await pending.done), ['stopped'])
+  await wait(250)
+  assert.equal(methods(cli.clis[0]!).filter(m => m === 'thread/resume').length, 1)
+  assert.equal(cli.turnSeq, 0)
+})
+
+test('codex: a persistent writer ends with one error and never submits the prompt', async () => {
+  const cli = new FakeCodex()
+  const { start } = chat(cli)
+  cli.busyResumes = Infinity
+  const events = await start({ sessionId: MAIN }).done
+  assert.deepEqual(endings(events), ['error'])
+  assert.equal(cli.turnSeq, 0)
+  assert.equal(cli.clis.length, 1)
+  assert.ok(!methods(cli.clis[0]!).includes('thread/start'))
+})
+
+test('codex: steering adds context to the same turn without interrupting or resuming', async () => {
+  const cli = new FakeCodex()
+  const { kept, start } = chat(cli)
+  cli.turnMode = 'hang'
+  const first = start()
+  await wait()
+  assert.equal(await first.run.steer!({ prompt: 'also check Windows', images: [], readDirs: [] }), true)
+  const writer = cli.clis[0]!
+  const steer = writer.sent.find(m => m.method === 'turn/steer')!
+  assert.equal(steer.params.expectedTurnId, 'turn_1')
+  assert.equal(steer.params.input[0].text, 'also check Windows')
+  assert.ok(!methods(writer).includes('turn/interrupt'))
+  assert.ok(!methods(writer).includes('thread/resume'))
+  writer.emit('turn/completed', { threadId: MAIN, turn: { id: 'turn_1', status: 'completed' } })
+  assert.deepEqual(endings(await first.done), ['done'])
+  kept.killAll()
 })
 
 test('codex: a kept process that starts working by itself is killed; a late reply is not work', async () => {

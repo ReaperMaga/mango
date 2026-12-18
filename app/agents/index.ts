@@ -72,8 +72,7 @@ export async function ruleDecision(store: Store, threadId: string, ask: Approval
   return (await inspectApproval(store, threadId, ask)).decision
 }
 
-/** A live run, and how to hand it a message mid-turn. */
-interface LiveRun { mode: Thread['mode']; run: AgentRun; steer(text: string, attachments: Attachment[]): Promise<boolean> }
+interface LiveRun { mode: Thread['mode']; run: AgentRun }
 
 /** Live runs by thread id (not persisted: a run dies with the app). */
 const runs = new Map<string, LiveRun>()
@@ -108,14 +107,6 @@ export function interruptRun(threadId: string): boolean {
   if (!live) starting.delete(threadId)
   live?.run.interrupt()
   return !!live
-}
-
-/**
- * Give the thread's running turn a message the user just sent (already in the chat).
- * False when there is no run to take it, or the run cannot: the caller sends it as the next turn.
- */
-export function steerRun(threadId: string, text: string, attachments: Attachment[] = []): Promise<boolean> {
-  return runs.get(threadId)?.steer(text, attachments) ?? Promise.resolve(false)
 }
 
 /** How the simulated agent (browser preview) answers for its own background tasks. */
@@ -765,26 +756,28 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
           }),
       // Through a drop the run goes on in its environment: the chat says it is reconnecting, and stays Working.
       spawn: spawnFor(thread.agent, workdir, (state) => { if (!over) store._setReconnecting(threadId, state === 'lost') }),
+      onSteerReady() {
+        if (runs.get(threadId)?.run === run) store._onSteerReady(threadId, steer)
+      },
       emit,
     })
-    runs.set(threadId, {
-      mode: thread.mode, run,
-      async steer(text, files) {
-        if (!run.steer) return false
-        const { dropped, ...input } = await agentInput(text, files, place.remote)
-        // A message with nothing that can go along waits for the next turn, which says why.
-        if (place.remote && !input.prompt.trim() && !input.images.length) return false
-        if (runs.get(threadId)?.run !== run || !(await run.steer(input))) return false
-        // The steered message is the last one in the chat: what the agent does next goes below it.
-        if (runs.get(threadId)?.run === run) {
-          store._setIdle(threadId, false)
-          const next = store._pushAgentMessage(threadId)
-          if (next) { main.msgs.push(next); main.msg = next }
-          noteDropped(dropped)
-        }
-        return true
-      },
-    })
+    runs.set(threadId, { mode: thread.mode, run })
+
+    async function steer(text: string, files: Attachment[]) {
+      if (!run.steer) return false
+      const { dropped, ...input } = await agentInput(text, files, place.remote)
+      // A message with nothing that can go along waits for the next turn, which says why.
+      if (place.remote && !input.prompt.trim() && !input.images.length) return false
+      if (runs.get(threadId)?.run !== run || !(await run.steer(input))) return false
+      // The steered message is the last one in the chat: what the agent does next goes below it.
+      if (runs.get(threadId)?.run === run) {
+        store._setIdle(threadId, false)
+        const next = store._pushAgentMessage(threadId)
+        if (next) { main.msgs.push(next); main.msg = next }
+        noteDropped(dropped)
+      }
+      return true
+    }
   } catch (err) {
     if (starting.get(threadId) !== turn) return standDown()
     emit({ type: 'turn-end', status: 'error', error: err instanceof Error ? err.message : String(err) })

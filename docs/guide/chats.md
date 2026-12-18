@@ -173,6 +173,22 @@ Beside **+** (a new chat in a new worktree) and Refresh, the **…** in the popu
 
 In a [Unity Version Control](./unity-vcs#a-workspace-per-chat) project the same commands give a chat its own workspace instead of a worktree.
 
+## Reply to a message
+
+Hover over one of your prompts or a finished agent response and click **Reply**. Mango highlights the message and shows a preview above your draft. Type your follow-up and send it as usual. The conversation continues at the bottom, with the original message quoted above your follow-up.
+
+While Codex or Claude Code is working, a reply goes straight to the running agent for its next step. Other messages in the queue stay there. If the agent can no longer take the addition, Mango sends it on the next turn.
+
+Click the quote to jump back to the original. While writing, use **Cancel reply** or press <kbd>Esc</kbd> to remove the quote and keep your draft.
+
+## Queueing messages
+
+While the agent works, press <kbd>Enter</kbd> or click the send arrow to queue an ordinary message above the input. Queued messages wait until the current turn finishes. [Replies](#reply-to-a-message) go directly to agents that accept live input.
+
+- Click **Steer now** on a message to give the agent that extra context at its next step. The current reply continues and the other messages stay in order. This option appears when the agent supports live input. Slash commands wait for their own turn.
+- Click **×** to remove a message from the queue.
+- **Stop** or <kbd>Esc</kbd> interrupts the reply and holds the queue until you send another message.
+
 ## Drafts
 
 Text you have typed but not sent is kept per chat, so switching tabs or panes never loses it. Drafts live in memory: they do not survive quitting Mango.

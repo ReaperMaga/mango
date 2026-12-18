@@ -143,11 +143,14 @@ test('claude: says when a request went out and when /compact worked', async () =
 
 test('claude: takes no message while it compacts, so none is lost in it', async () => {
   for (const [prompt, taken] of [['/compact', false], ['hi', true]] as const) {
+    let ready = false
     const run = claudeAdapter.run({
+      onSteerReady() { ready = true },
       cwd: '/p', prompt, model: 'default', mode: 'ask', sessionId: 's1', emit() {},
       spawn: async () => ({ async write() {}, async closeStdin() {}, async kill() {} }),
     })
     await new Promise(resolve => setTimeout(resolve, 5))
+    assert.equal(ready, taken)
     assert.equal(await run.steer!({ prompt: 'and this' }), taken, prompt)
   }
 })

@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { ArrowUp, ChevronDown, Clock, CornerDownRight, FileText, Mic, Paperclip, Square, X, Zap } from 'lucide-vue-next'
+import { ArrowUp, ChevronDown, FileText, Mic, Paperclip, Square, X } from 'lucide-vue-next'
 import type { UnlistenFn } from '@tauri-apps/api/event'
-import { FOLLOW_UPS, otherFollowUp, useWorkspace, type FollowUp } from '~/stores/workspace'
-import type { MenuItem } from '~/types/ui'
+import { useWorkspace } from '~/stores/workspace'
 import { useVoice } from '~/stores/voice'
 import { useModels } from '~/stores/models'
 import { useCommands } from '~/stores/commands'
@@ -11,6 +10,7 @@ import { isMod, modLabel } from '~/composables/useShortcuts'
 import { AGENTS, EFFORT_LABELS, type AgentId, type Attachment, type ContextUsage, type Thread } from '~/types/chat'
 import { call, isTauri, pickFiles } from '~/composables/useBackend'
 import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, blobToBase64, formatSize, makeThumb, pastedName } from '~/utils/attachments'
+import { steerReply } from '~/utils/replies'
 import { baseName } from '~/utils/paths'
 import { openImage } from '~/utils/imageViewer'
 import ChatCommandMenu, { type CommandMatch } from '~/components/chat/ChatCommandMenu.vue'
@@ -30,6 +30,7 @@ const props = withDefaults(defineProps<{
   /** null: the CLI's default effort */
   effort?: string | null
   busy?: boolean
+  replying?: boolean
   autofocus?: boolean
   placeholder?: string
   large?: boolean
@@ -44,8 +45,7 @@ const props = withDefaults(defineProps<{
 }>(), { effort: null, busy: false, autofocus: false, large: false, started: false, history: () => [] })
 
 const emit = defineEmits<{
-  /** `how`: what becomes of it while the agent works, for this message only (else the setting). */
-  send: [text: string, attachments: Attachment[], how: FollowUp | undefined]
+  send: [text: string, attachments: Attachment[]]
   stop: []
   /** Compact the conversation (`/compact`), from the context meter. */
   compact: []
@@ -71,10 +71,9 @@ watch(text, () => nextTick(autosize))
 
 const canSend = computed(() => !!(text.value.trim() || attachments.value.length) && !pending.value.length)
 
-/** While the agent works, `how` (else the setting) steers it into the turn, queues it (see ChatQueue) or stops the turn for it. */
-function submit(how?: FollowUp) {
+function submit() {
   if (!canSend.value) return
-  emit('send', text.value, attachments.value, how)
+  emit('send', text.value, attachments.value)
   text.value = ''
   attachments.value = []
   armFiles()
@@ -112,12 +111,9 @@ function onKey(e: KeyboardEvent) {
     return
   }
   if (e.key === 'Enter' && !e.isComposing) {
-    // Send key "Enter": Enter sends, Shift+Enter breaks the line, Ctrl/Cmd+Enter sends the other way (see Settings > Chats).
-    // Send key "Ctrl/Cmd+Enter": that sends, Ctrl/Cmd+Shift+Enter sends the other way, Enter breaks the line.
-    const mod = isMod(e)
-    if (ws.sendKey === 'enter' ? e.shiftKey && !mod : !mod) return
+    if (e.shiftKey || e.altKey || isMod(e) !== (ws.sendKey === 'mod-enter')) return
     e.preventDefault()
-    submit((ws.sendKey === 'enter' ? mod : e.shiftKey) ? otherFollowUp(ws.followUp) : undefined)
+    submit()
   }
 }
 
@@ -552,24 +548,14 @@ const contextLabel = computed(() => {
   return t('chat.context.labelFull', { pct: contextPct.value, total: c.max ? t('chat.context.of', { used: formatTokens(c.used), max: formatTokens(c.max) }) : formatTokens(c.used) })
 })
 
+const steer = computed(() => props.busy && steerReply(props.agent, !!props.replying, text.value))
 const ph = computed(() => props.placeholder ?? (props.busy
-  ? t(`chat.composer.${ws.followUp}Placeholder`, { agent: AGENTS[props.agent].name })
+  ? t(steer.value ? 'chat.composer.steerPlaceholder' : 'chat.composer.queuePlaceholder', { agent: AGENTS[props.agent].name })
   : t('chat.composer.placeholder', { agent: AGENTS[props.agent].name })))
 const sendKeyName = computed(() => (ws.sendKey === 'enter' ? 'Enter' : `${modLabel()}+Enter`))
-const otherKeyName = computed(() => (ws.sendKey === 'enter' ? `${modLabel()}+Enter` : `${modLabel()}+Shift+Enter`))
 const sendTitle = computed(() => (props.busy
-  ? t(`chat.composer.${ws.followUp}Title`, { agent: AGENTS[props.agent].name, key: sendKeyName.value })
+  ? t(steer.value ? 'chat.composer.steerTitle' : 'chat.composer.queueTitle', { agent: AGENTS[props.agent].name, key: sendKeyName.value })
   : t('chat.composer.sendTitle', { key: sendKeyName.value })))
-
-/** While the agent works, the arrow beside Send offers every way to send this one message, with its keys. */
-const FOLLOW_UP_ICONS = { steer: CornerDownRight, queue: Clock, now: Zap } as const
-const followUpItems = computed<MenuItem[]>(() => FOLLOW_UPS.map(f => ({
-  label: t(`chat.composer.followUp.${f}`),
-  hint: t(`chat.composer.followUp.${f}Hint`, { agent: AGENTS[props.agent].name }),
-  icon: FOLLOW_UP_ICONS[f],
-  kbd: f === ws.followUp ? sendKeyName.value : f === otherFollowUp(ws.followUp) ? otherKeyName.value : undefined,
-  onSelect: () => submit(f),
-})))
 </script>
 
 <template>
@@ -580,6 +566,7 @@ const followUpItems = computed<MenuItem[]>(() => FOLLOW_UPS.map(f => ({
     @submit.prevent="submit()"
     @click.self="ta?.focus()"
   >
+    <slot name="reply" />
     <Transition :css="false" @enter="(el, done) => slideFiles(el, true, done)" @leave="(el, done) => slideFiles(el, false, done)">
       <ul v-if="attachments.length || pending.length" class="cp__files" :aria-label="t('chat.attachments')">
         <li
@@ -749,40 +736,12 @@ const followUpItems = computed<MenuItem[]>(() => FOLLOW_UPS.map(f => ({
       >
         <Square />
       </button>
-      <UiMenu
-        v-if="busy && canSend"
-        class="cp__follow"
-        :items="followUpItems"
-        placement="top-end"
-        :width="300"
-        :max-width="380"
-        :label="t('chat.composer.followUp.menu')"
-      >
-        <template #default="{ open: menuOpen, toggle }">
-          <div class="cp__split" :class="{ 'is-open': menuOpen }">
-            <button type="submit" class="cp__send cp__split-main" :aria-label="t(`chat.composer.followUp.${ws.followUp}`)" :title="sendTitle">
-              <ArrowUp />
-            </button>
-            <button
-              type="button"
-              class="cp__send cp__split-more"
-              :aria-label="t('chat.composer.followUp.menu')"
-              aria-haspopup="menu"
-              :aria-expanded="menuOpen"
-              :title="menuOpen ? undefined : t('chat.composer.followUp.menu')"
-              @click="toggle"
-            >
-              <ChevronDown />
-            </button>
-          </div>
-        </template>
-      </UiMenu>
       <button
-        v-else-if="!busy"
+        v-if="!busy || canSend"
         type="submit"
         class="cp__send"
         :disabled="!canSend"
-        :aria-label="t('chat.composer.send')"
+        :aria-label="steer ? t('chat.queue.steer') : busy ? t('chat.composer.queue') : t('chat.composer.send')"
         :title="sendTitle"
       >
         <ArrowUp />
@@ -1039,21 +998,8 @@ const followUpItems = computed<MenuItem[]>(() => FOLLOW_UPS.map(f => ({
 .cp__send:hover:not(:disabled) { background: var(--paint-accent-hover); }
 .cp__send:active:not(:disabled) { transform: scale(0.94); }
 .cp__send:disabled { background: var(--bg-hover); color: var(--fg-faint); }
-/* While the agent works the square stops it in Bruise Red, beside the queueing send arrow once there is text. */
+/* While the agent works the square stops it in Bruise Red, beside the queue button once there is text. */
 .cp__send.cp__send--stop { background: var(--ripe-error); color: var(--bg-canvas); }
 .cp__send.cp__send--stop svg { width: 11px; height: 11px; fill: currentColor; }
 .cp__send.cp__send--stop:hover:not(:disabled) { background: var(--ripe-error-fg); }
-/* While the agent works: Send in the way chosen in Settings, and an arrow beside it for the other ways, one key. */
-.cp__follow { flex: none; margin-left: var(--space-1); }
-.cp__split { display: inline-flex; align-items: stretch; }
-.cp__split .cp__send { margin-left: 0; }
-.cp__split-main { border-radius: var(--radius-md) 0 0 var(--radius-md); }
-.cp__split-more {
-  width: 18px;
-  border-radius: 0 var(--radius-md) var(--radius-md) 0;
-  box-shadow: inset 1px 0 0 color-mix(in oklab, var(--accent-fg) 28%, transparent);
-}
-.cp__split-more svg { width: 12px; height: 12px; stroke-width: 2.25; }
-.cp__split.is-open .cp__split-more { background: var(--paint-accent-hover); }
-.cp__split .cp__send:active:not(:disabled) { transform: none; }
 </style>
