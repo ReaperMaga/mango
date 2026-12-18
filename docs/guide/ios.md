@@ -41,7 +41,7 @@ Tap **All projects** to pick a project, search your chats, or tap a status count
 
 Review starts with the result you tapped and goes through the other results that match your filters. **Mark read** clears the unread flag. **Settle** also moves the chat to **Settled**. **Reply** uses the same draft as the chat and sends it only when you tap **Send reply**. Each action moves to the next result. **Skip** and closing the review leave the current result unread.
 
-Tap a chat to open it. Each row shows activity, the project, environment and agent, plus the branch, file changes, token counts, costs and context usage when available. While the board is open in the foreground, it checks running environments for updates every few seconds. Pull down to refresh the list of environments and chats.
+Tap a chat to open it. From a chat opened here or in Review, tap the back arrow to return to Mission Control with your filters. Each row shows activity, the project, environment and agent, plus the branch, file changes, token counts, costs and context usage when available. While the board is open in the foreground, it checks running environments for updates every few seconds. Pull down to refresh the list of environments and chats.
 
 ## Changes, pull requests and releases
 

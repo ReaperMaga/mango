@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { ScrollView, View } from 'react-native'
 import { useRouter } from 'expo-router'
+import { missionControlChat } from './navigation'
 import { Check, Send } from 'lucide-react-native'
 import { AGENTS, type Thread } from '~/types/chat'
 import { ChatMarkdown } from '@/chat/ChatMarkdown'
@@ -28,7 +29,7 @@ export function ReviewSheet({ chat, project, place, remaining, offline, onNext, 
   const open = () => {
     onClose()
     // Allow the native sheet to close before pushing another screen.
-    setTimeout(() => router.push({ pathname: '/chat/[id]', params: { id: chat.id } }), 350)
+    setTimeout(() => router.push(missionControlChat(chat.id)), 350)
   }
   return (
     <Sheet visible size="large" scroll={false} title="Review" onClose={onClose}
