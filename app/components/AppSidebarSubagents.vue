@@ -2,12 +2,12 @@
 import { Columns2, Trash2 } from 'lucide-vue-next'
 import { useThreads } from '~/stores/threads'
 import { useWorkspace } from '~/stores/workspace'
-import type { Thread } from '~/types/chat'
+import { AGENTS, type Thread } from '~/types/chat'
 import type { MenuItem } from '~/types/ui'
 import { shortAgo, useNow } from '~/utils/time'
 
 /**
- * The sub-agent chats under a chat in the sidebar: one compact row each (ripeness dot, title,
+ * The sub-agent chats, forks and called agents under a chat in the sidebar: one compact row each (ripeness dot, title,
  * state), indented one step per level, so a sub-agent's own sub-agents sit under it.
  */
 const props = withDefaults(defineProps<{ parentId: string; depth?: number }>(), { depth: 0 })
@@ -48,9 +48,11 @@ function state(chat: Thread) {
 const menus = ref<Record<string, { showAt: (x: number, y: number) => void } | null>>({})
 function menu(chat: Thread): MenuItem[] {
   const busy = chat.status === 'running' || chat.status === 'queued'
+  // A fork or a called agent is a chat of its own; a sub-agent's chat belongs to its parent's run.
+  const own = !!(chat.forkOf || chat.callOf)
   return [
     { label: t('shell.chat.toSide'), icon: Columns2, onSelect: () => threads.split(chat.id) },
-    { label: chat.forkOf ? t('shell.chat.delete') : t('shell.chat.deleteSub'), icon: Trash2, danger: true, divider: true, disabled: busy, onSelect: () => ws.confirmThen('delete', { title: chat.forkOf ? t('shell.chat.deleteTitle') : t('shell.chat.deleteSubTitle'), body: t('shell.chat.deleteBody', { title: chat.title }), label: t('shell.chat.delete'), danger: true, subject: chat.id }, () => threads.remove(chat.id)) },
+    { label: own ? t('shell.chat.delete') : t('shell.chat.deleteSub'), icon: Trash2, danger: true, divider: true, disabled: busy, onSelect: () => ws.confirmThen('delete', { title: own ? t('shell.chat.deleteTitle') : t('shell.chat.deleteSubTitle'), body: t('shell.chat.deleteBody', { title: chat.title }), label: t('shell.chat.delete'), danger: true, subject: chat.id }, () => threads.remove(chat.id)) },
   ]
 }
 </script>
@@ -63,13 +65,13 @@ function menu(chat: Thread): MenuItem[] {
         :class="{ 'is-current': c.id === threads.activePane.threadId, 'is-visible': visibleIds.has(c.id) }"
         role="button"
         tabindex="0"
-        :title="`${c.forkOf ? t('shell.chat.fork') : (c.agentType ?? t('shell.chat.subAgent'))}: ${c.title}`"
+        :title="`${c.forkOf ? t('shell.chat.fork') : c.callOf ? `${t('shell.chat.called')} (${AGENTS[c.agent].name})` : (c.agentType ?? t('shell.chat.subAgent'))}: ${c.title}`"
         @click="open(c)"
         @keydown.enter.prevent="open(c)"
         @contextmenu.prevent="menus[c.id]?.showAt($event.clientX, $event.clientY)"
       >
         <UiRipenessDot :status="c.status" :size="10" />
-        <span class="sbs__title">{{ c.title }}</span>
+        <span class="sbs__title"><UiAgentIcon v-if="c.callOf" :agent="c.agent" class="sbs__agent" />{{ c.title }}</span>
         <span class="sbs__state tabular" :class="`is-${c.status}`">{{ state(c) }}</span>
       </div>
       <UiMenu :ref="(el: any) => { menus[c.id] = el }" :items="menu(c)" placement="bottom-end" :width="220" :label="t('shell.chat.subActions')" />
@@ -127,6 +129,8 @@ function menu(chat: Thread): MenuItem[] {
   white-space: nowrap;
 }
 .sbs__row:hover .sbs__title, .sbs__row.is-current .sbs__title { color: var(--fg); }
+/* A called agent's chat says whose it is with the agent's mark, before its title. */
+.sbs__agent { width: 11px; height: 11px; margin-right: 5px; vertical-align: -1px; }
 .sbs__state { font-size: var(--text-2xs); color: var(--fg-faint); }
 .sbs__state.is-running, .sbs__state.is-queued { color: var(--ripe-running-fg); }
 .sbs__state.is-error { color: var(--ripe-error-fg); }

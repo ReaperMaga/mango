@@ -35,6 +35,10 @@ The button under the message box (the agent's mark, then the model, effort and p
 
 **Default** means whatever the CLI itself is configured to use.
 
+### Asking another agent
+
+`/ask <agent> <question>` (or **Ask another agent** in the same menu) asks another agent or provider, with any of its models (`/ask codex:gpt-5.5 …`), with this chat's conversation as context. It answers in a chat of its own, listed under this one in the sidebar, and its answer comes back here; this chat's own agent sees the exchange with your next message. With **Settings > Agents > Let agents ask other agents** switched on, the chat's agent can call other agents itself through Mango's `mango-agents` tools (off by default, since each call uses the other agent's account). See the [feature reference](features.md#asking-another-agent).
+
 ## Permission modes
 
 **Permissions** in that menu sets how much the agent may do before it checks with you. It applies from the next turn, so you can tighten or loosen it in the middle of a chat. The default for new chats is in **Settings > Chats**.

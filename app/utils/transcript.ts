@@ -18,8 +18,8 @@ function words(m: Message): string {
   return body.length > PER_MESSAGE ? `${body.slice(0, PER_MESSAGE)} …` : body
 }
 
-/** Null when nothing before the cut was said. The newest messages win when the whole is too long. */
-export function transcript(messages: Message[]): string | null {
+/** The messages as `User: …` / `Assistant: …` lines, without a frame; null when nothing was said. */
+export function transcriptBody(messages: Message[]): string | null {
   const earlier = new Map<string, Message>()
   const lines = messages
     .filter(m => !m.fromAgent)
@@ -39,10 +39,17 @@ export function transcript(messages: Message[]): string | null {
     kept.unshift(lines[i]!)
     size += lines[i]!.length
   }
+  return kept.join('\n\n')
+}
+
+/** Null when nothing before the cut was said. The newest messages win when the whole is too long. */
+export function transcript(messages: Message[]): string | null {
+  const body = transcriptBody(messages)
+  if (!body) return null
   return [
     '[The conversation so far, as text: your own session could not be continued from this point.]',
     '',
-    kept.join('\n\n'),
+    body,
     '',
     '[End of the earlier conversation. The user\'s next message follows.]',
   ].join('\n')

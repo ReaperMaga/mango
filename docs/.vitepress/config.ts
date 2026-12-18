@@ -47,6 +47,7 @@ export default defineConfigWithTheme<ThemeConfig>({
           { text: 'Install', link: '/guide/install' },
           { text: 'Getting started', link: '/guide/getting-started' },
           { text: 'Chats and agents', link: '/guide/chats' },
+          { text: 'Orchestrator', link: '/guide/orchestrator' },
           { text: 'Changes (git)', link: '/guide/changes' },
           { text: 'Files and the editor', link: '/guide/files-editor' },
           { text: 'Unity Version Control', link: '/guide/unity-vcs' },

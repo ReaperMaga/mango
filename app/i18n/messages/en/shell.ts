@@ -1,9 +1,13 @@
 export const shell = {
   ok: 'OK',
   status: {
+    /** Nothing to do right now (an Orchestrator persona between jobs). */
+    idle: 'Idle',
     archived: 'Archived',
     queued: 'Queued',
     working: 'Working',
+    /** An agent's turn under way (the ripeness dot's label). */
+    running: 'Working',
     waiting: 'Needs you',
     done: 'Settled',
     error: 'Failed',
@@ -36,6 +40,7 @@ export const shell = {
     subActions: 'Sub-agent chat actions',
     fork: 'Fork',
     subAgent: 'Sub-agent',
+    called: 'Called agent',
     stateWorking: 'working',
     stateFailed: 'failed',
     stateStopped: 'stopped',
@@ -129,6 +134,7 @@ export const shell = {
     inBackground: 'Working… · {n} in background',
     forks: '{n} fork | {n} forks',
     subAgents: '{n} sub-agent | {n} sub-agents',
+    calls: '{n} called agent | {n} called agents',
     subsWorking: '· {n} working',
     chatTitle: 'Chat title',
     ownTerm: 'Works in its own {term}: {path}',
@@ -472,6 +478,7 @@ export const shell = {
       'save-file': 'Save file',
       'markdown-preview': 'Markdown preview beside the editor',
       'focus-mode': 'Focus mode',
+      orchestrator: 'Open the Orchestrator',
     },
   },
   notify: {

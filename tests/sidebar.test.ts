@@ -45,6 +45,32 @@ test('nested chats stay under their parent and archived forks follow the origina
   assert.deepEqual(ids(lists.archived), ['saved', 'old'])
 })
 
+test('called chats are listed under the chat that called them, and on their own once it is gone or archived apart', () => {
+  const lists = chatsByProject([
+    chat('root'),
+    chat('called', { callOf: 'root', agent: 'codex' }),
+    chat('orphan', { callOf: 'deleted' }),
+    chat('kept', { callOf: 'root', archived: true }),
+  ]).get(local)!
+  assert.deepEqual(ids(lists.live), ['root', 'orphan'])
+  assert.deepEqual(ids(lists.archived), ['kept'])
+})
+
+test('a run\'s team chats are listed under the run, and become ordinary chats once it is gone', () => {
+  const all = [
+    chat('root'),
+    chat('lead', { team: { run: 'o-1', persona: 'p-lead' }, status: 'running' }),
+    chat('old-lead', { team: { run: 'o-gone', persona: 'p-lead' } }),
+    chat('reviewer', { team: { run: 'o-1', persona: 'p-sec' }, archived: true }),
+  ]
+  const lists = chatsByProject(all, new Set(['o-1'])).get(local)!
+  assert.deepEqual(ids(lists.live).sort(), ['old-lead', 'root'])
+  assert.deepEqual(ids(lists.archived), [])
+  // Without the runs (or with none) every chat is listed, as before.
+  assert.deepEqual(ids(chatsByProject(all).get(local)!.live).sort(), ['lead', 'old-lead', 'root'])
+  assert.deepEqual(sidebarActivity(lists.live), { waiting: 0, failed: 0, running: 0 })
+})
+
 test('status summaries count runs and decisions separately from finished chats and search results', () => {
   const live = [
     chat('finished'), chat('running', { status: 'running' }), chat('waiting', { status: 'waiting' }),

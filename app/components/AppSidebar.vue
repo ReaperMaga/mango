@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import PluginStatusItems from '~/plugin-host/ui/PluginStatusItems.vue'
-import { ChevronDown, ChevronRight, FolderGit2, FolderOpen, PanelLeftClose, Plus, Search, SquarePen, X } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, FolderGit2, FolderOpen, Network, PanelLeftClose, Plus, Search, SquarePen, X } from 'lucide-vue-next'
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
+import { useOrchestrator } from '~/stores/orchestrator'
+import { runMatches } from '~/utils/orchestratorView'
+import { openOrchestrator } from '~/composables/orchestratorWords'
 import { hasUnreadResult, type Thread } from '~/types/chat'
 import { projectLabel } from '~/utils/paths'
 import { sidebarActivity, sidebarSections, type SidebarFolds } from '~/utils/sidebar'
@@ -16,6 +19,7 @@ import { cancelSidebarChat, sidebarChatAt, sidebarChatDrop } from '~/composables
 const { t } = useI18n()
 const ws = useWorkspace()
 const threads = useThreads()
+const orch = useOrchestrator()
 const now = useNow()
 
 const width = computed(() => ws.sidebarWidth)
@@ -115,6 +119,9 @@ const groups = computed(() => {
     const searching = !!query.value && !byName
     const expanded = !workspace.value || (temporary?.open ?? (!!query.value || !!folds?.open))
     const live = threads.forProject(path)
+    // The Orchestrator's run, whose team chats are listed in its own block above the sections (AppSidebarOrchestrator).
+    const run = orch.current(path)
+    const team = run ? orch.chatsOf(run.id) : []
     const rows = sidebarSections(live, threads.archivedFor(path), byName ? () => true : matches)
     const sections = [
       { id: 'needs' as const, title: t('shell.status.waiting'), threads: rows.needs },
@@ -133,10 +140,12 @@ const groups = computed(() => {
     return {
       project, expanded, sections,
       name,
-      activity: sidebarActivity(live),
+      activity: sidebarActivity([...live, ...team]),
+      orchestrated: !!run && (byName || runMatches(run, team, query.value)),
+      orchestratorQuery: byName ? '' : query.value,
       empty: !live.length && !rows.archived.length,
     }
-  }).filter(group => group.sections.length)
+  }).filter(group => group.sections.length || group.orchestrated)
 })
 
 const visibleIds = computed(() => new Set(threads.panes.map(p => p.threadId)))
@@ -157,9 +166,9 @@ const newChatItems = computed<MenuItem[]>(() => {
   const path = ws.activeProjectPath
   if (!path) return []
   const items: MenuItem[] = [{ label: t('shell.chat.new'), icon: Plus, kbd: ws.keyLabel('new-chat'), onSelect: () => newChat() }]
-  if (!canWorktree.value) return items
   // The worktrees themselves are in the titlebar's popup, beside the branch.
-  items.push({ label: t('shell.chat.newInTerm', { term: wts.term.value }), icon: FolderGit2, kbd: ws.keyLabel('new-chat-worktree'), onSelect: () => threads.createAwaitingWorktree(path) })
+  if (canWorktree.value) items.push({ label: t('shell.chat.newInTerm', { term: wts.term.value }), icon: FolderGit2, kbd: ws.keyLabel('new-chat-worktree'), onSelect: () => threads.createAwaitingWorktree(path) })
+  items.push({ label: t('orchestrator.name'), hint: t('orchestrator.newHint'), icon: Network, kbd: ws.keyLabel('orchestrator'), divider: true, onSelect: () => openOrchestrator(path, { enable: true }) })
   return items
 })
 
@@ -297,12 +306,13 @@ function onDragEnd(e?: PointerEvent) {
 }
 onBeforeUnmount(() => onDragEnd())
 
-/** Chats with sub-agent chats or forks under them, found in one pass rather than once per row. */
+/** Chats with sub-agent chats, forks or called agents under them, found in one pass rather than once per row. */
 const hasChildren = computed(() => {
   const out = new Set<string>()
   for (const c of threads.threads) {
     if (c.parentId) out.add(c.parentId)
     if (c.forkOf) out.add(c.forkOf)
+    if (c.callOf) out.add(c.callOf)
   }
   return out
 })
@@ -324,9 +334,11 @@ function subsLabel(chat: Thread) {
   const all = descendants(chat.id)
   const working = all.filter(c => c.status === 'running' || c.status === 'queued').length
   const forks = all.filter(c => c.forkOf).length
-  const agents = all.length - forks
+  const called = all.filter(c => c.callOf).length
+  const agents = all.length - forks - called
   const count = [
     forks ? t('shell.sidebar.forks', forks) : '',
+    called ? t('shell.sidebar.calls', called) : '',
     agents ? t('shell.sidebar.subAgents', agents) : '',
   ].filter(Boolean).join(' · ')
   return { count, working }
@@ -398,6 +410,7 @@ function endResize() {
             @create="newChat(group.project.path)"
           />
           <template v-if="group.expanded">
+            <AppSidebarOrchestrator :project-path="group.project.path" :query="group.orchestratorQuery" />
             <section v-for="sec in group.sections" :key="sec.id" class="sb__group" :class="`sb__group--${sec.id}`">
               <div v-if="!workspace || sec.foldable" class="sb__group-head">
                 <component
@@ -590,6 +603,8 @@ function endResize() {
 .sb__single { display: contents; }
 .sb__project { flex: none; padding-bottom: var(--space-3); }
 .sb__project .sb__group { padding-left: var(--space-4); }
+/* The Orchestrator's block (AppSidebarOrchestrator) sits in line with the sections under the project. */
+.sb__project .sbo { padding-left: var(--space-4); }
 .sb__project .sb__group-head { padding-top: 0; height: 28px; }
 .sb__projects { flex: none; }
 .sb__open {

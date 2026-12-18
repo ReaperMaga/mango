@@ -5,6 +5,7 @@ import { ruleDecision, simulatedTasks } from '~/agents'
 import { formatTokens } from '~/agents/context'
 import { baseName } from '~/utils/paths'
 import { HANDOFF_LEAD } from '~/utils/handoff'
+import { mockJobOf, mockTeamReply } from '~/utils/mockTeam'
 
 /**
  * Stand-in for a real Claude Code / Codex run. Streams a plausible sequence of
@@ -69,6 +70,68 @@ export async function runMockAgent(store: Store, threadId: string, prompt: strin
       reply.text += chunk
       await sleep(12)
     }
+    store._setStatus(threadId, 'working', 'done')
+    return
+  }
+
+  if (thread()?.callOf) {
+    // Called by another chat (`/ask`): a look at the code, then a short answer that goes back to the caller.
+    const look = store._pushPart(threadId, msg, { type: 'tool', tool: 'search', target: 'useThreads|callAgent', status: 'running' }) as ToolPart
+    await sleep(900)
+    if (stopped()) return
+    look.status = 'ok'
+    look.summary = '4 matches in 2 files'
+    const reply = store._pushPart(threadId, msg, { type: 'text', text: '' }) as Extract<Part, { type: 'text' }>
+    const answer = [
+      'It looks safe: the change only adds an optional field, and older chats load without it (`normalizeLoaded` drops anything malformed).',
+      '',
+      'One thing to check: a chat that is deleted while a call runs should end the call, not leave it waiting.',
+      '',
+      'This is a **mock answer** from Mango’s preview agent: nothing ran.',
+    ].join('\n')
+    for (const chunk of answer.match(/\S+\s*/g) ?? []) {
+      if (stopped()) return
+      reply.text += chunk
+      await sleep(18)
+    }
+    store._setStatus(threadId, 'working', 'done')
+    return
+  }
+
+  // An Orchestrator persona's job: a few steps, then a reply with the block the job asks for (`utils/mockTeam.ts`).
+  const teamReply = thread()?.team ? mockTeamReply(prompt) : null
+  if (teamReply !== null) {
+    const job = mockJobOf(prompt)
+    const steps: Array<Pick<ToolPart, 'tool' | 'target' | 'summary' | 'label'>> =
+      job === 'work' || job === 'build' || job === 'fix'
+        ? [
+            { tool: 'read', target: 'src/app.ts', summary: '182 lines' },
+            { tool: 'edit', target: job === 'fix' ? 'src/forms/save.ts' : 'src/features/index.ts', summary: '+38 −6' },
+            { tool: 'bash', target: `${cd}pnpm test`, summary: '24 passed' },
+          ]
+        : job === 'repair' || job === 'team'
+          ? []
+          : [
+              { tool: 'search', label: 'Listed', target: 'src/**/*.ts', summary: '14 files' },
+              { tool: 'read', target: 'src/app.ts', summary: '182 lines' },
+              ...(job === 'review' || job === 'check' ? [{ tool: 'bash' as const, target: `${cd}pnpm test`, summary: '24 passed' }] : []),
+            ]
+    for (const step of steps) {
+      if (stopped()) return
+      const row = store._pushPart(threadId, msg, { type: 'tool', status: 'running', ...step }) as ToolPart
+      await sleep(550 + Math.round(Math.random() * 500))
+      row.status = 'ok'
+    }
+    const reply = store._pushPart(threadId, msg, { type: 'text', text: '' }) as Extract<Part, { type: 'text' }>
+    for (const line of teamReply.split(/(?<=\n)/)) {
+      if (stopped()) return
+      reply.text += line
+      await sleep(25)
+    }
+    const t = thread()
+    if (t) t.context = mockContext(t.agent, t.context?.used)
+    const last = t?.messages.at(-1)
+    if (last?.role === 'agent') last.usage = { input: 30_000 + Math.round(Math.random() * 20_000), output: 900 + Math.round(Math.random() * 1500), costUsd: 0.08 + Math.round(Math.random() * 20) / 100 }
     store._setStatus(threadId, 'working', 'done')
     return
   }

@@ -119,7 +119,7 @@ export interface Message {
   elapsedMs?: number
   /** Agent messages: how the turn ended. */
   outcome?: 'done' | 'stopped' | 'error'
-  /** User messages in a sub-agent's chat: the task the parent agent wrote, not the person. */
+  /** User messages in a sub-agent's or a called chat: the task the other agent wrote, not the person. */
   fromAgent?: boolean
   /** Agent messages: Mango compacted the chat during a break (Settings > Chats); nobody asked for it. */
   idle?: true
@@ -239,6 +239,17 @@ export interface Thread {
    * the handoff (`history`) with the first message, not the earlier conversation.
    */
   continues?: string
+  /**
+   * Set on a called chat: the chat that asked this other agent something (`/ask`, or its agent through
+   * the `mango-agents` tools). A normal, writable chat of its own agent, in the caller's folder; listed under
+   * the caller in the sidebar, like a fork. It never gets the `mango-agents` tools itself (no chains).
+   */
+  callOf?: string
+  /**
+   * What happened in this chat that its agent's own session has not seen (a call to another agent and its
+   * reply): put ahead of the next message to the agent, once, then deleted.
+   */
+  carry?: string
   /** Sub-agent chats: the tool call in the parent that started it. */
   toolId?: string
   /** Sub-agent chats: the kind of agent ("Explore", "general-purpose"). */
@@ -257,6 +268,8 @@ export interface Thread {
   cache?: PromptCache
   /** Never offer to compact this chat after a break, nor do it. */
   keepContext?: true
+  /** A persona's chat in an orchestration (`types/orchestration.ts`): the run's id and the persona's. */
+  team?: { run: string; persona: string }
 }
 
 export interface AgentModel {

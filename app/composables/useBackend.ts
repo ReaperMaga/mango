@@ -198,6 +198,7 @@ export const appWindow = {
 /* ------------------------------------------------------------------ */
 
 const MOCK_CHATS = 'mango.preview.chats'
+const MOCK_RUNS = 'mango.preview.orchestrations'
 /** The chats environments keep (`chats_remote_*`): `{ "<hostId>/<instance>": { id: { at, data } | { gone } } }`. */
 const MOCK_ENV_CHATS = 'mango.preview.envChats'
 type MockEnvChat = { at: number; data: string } | { gone: true }
@@ -423,6 +424,14 @@ const mock = (() => {
       for (const id of args.remove) delete threads[id]
       localStorage.setItem(MOCK_CHATS, JSON.stringify({ threads, ui: args.ui ?? raw.ui ?? null }))
     }
+    // Orchestrator runs: the same, under a key of their own.
+    if (cmd === 'orchestrations_save') {
+      const runs: Record<string, string> = JSON.parse(localStorage.getItem(MOCK_RUNS) || 'null') ?? {}
+      for (const r of args.upsert) runs[r.id] = r.data
+      for (const id of args.remove) delete runs[id]
+      localStorage.setItem(MOCK_RUNS, JSON.stringify(runs))
+      return
+    }
     if (cmd === 'plugin_data_write') return mockPluginData(cmd, args, emit)
     await new Promise(r => setTimeout(r, 60))
     switch (cmd) {
@@ -433,6 +442,7 @@ const mock = (() => {
         return { threads: Object.values(raw.threads ?? {}), ui: raw.ui ?? null }
       }
       case 'chats_save': return
+      case 'orchestrations_load': return Object.values(JSON.parse(localStorage.getItem(MOCK_RUNS) || 'null') ?? {})
       // Windows are browser windows here: the same page with the same query, opened by window.open.
       case 'window_open': {
         const id = `w-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`
@@ -667,6 +677,9 @@ const mock = (() => {
       case 'browser_screenshot': throw new Error('The browser preview has no native browser to take a screenshot of.')
       case 'browser_local_file': throw new Error('The browser preview cannot serve local files.')
       case 'browser_mcp': throw new Error('Simulated agents do not use the browser tools.')
+      // Simulated agents call no tools: `/ask` runs through the store instead.
+      case 'agents_mcp': throw new Error('Simulated agents do not use the agents tools.')
+      case 'agent_call_answer': throw new Error('No call is waiting in the browser preview.')
       case 'mcp_servers': return mockMcpServers()
       case 'mcp_servers_save': return mockMcpSave(args.servers)
       case 'voice_models': return voiceModels.map(m => ({ ...m }))

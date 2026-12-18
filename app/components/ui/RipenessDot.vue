@@ -8,7 +8,8 @@ import type { ThreadStatus } from '~/types/chat'
  * error is red. done leaves the fruit shape behind: a lime disc with a check cut
  * out of it, so a settled thread reads as finished at a glance.
  */
-type DotStatus = ThreadStatus | 'archived'
+/** `idle`: someone with nothing to do right now (an Orchestrator persona between jobs): hollow and quiet, like archived. */
+type DotStatus = ThreadStatus | 'archived' | 'idle'
 const props = withDefaults(defineProps<{ status: DotStatus; size?: number; unseen?: boolean }>(), { size: 12, unseen: false })
 
 const { t } = useI18n()
@@ -76,6 +77,7 @@ const label = computed(() => t(`shell.status.${props.status}`))
 
 .ripe--archived { --c: var(--ripe-idle); --level: 12px; }
 .ripe--archived .ripe__leaf { fill: var(--ripe-idle); }
+.ripe--idle { --c: var(--ripe-idle); --level: 12px; }
 .ripe--queued { --c: var(--ripe-queued); --level: 12px; }
 .ripe--running { --c: var(--ripe-running); --level: 6px; }
 .ripe--running .ripe__level { animation: ripen 1.8s var(--ease-in-out) infinite; }

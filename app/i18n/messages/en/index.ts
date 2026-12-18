@@ -11,6 +11,7 @@ import { git } from './git.ts'
 import { links } from './links.ts'
 import { lore } from './lore.ts'
 import { notifications } from './notifications.ts'
+import { orchestrator } from './orchestrator.ts'
 import { plugins } from './plugins.ts'
 import { project } from './project.ts'
 import { releases } from './releases.ts'
@@ -37,6 +38,7 @@ export const en = {
   links,
   lore,
   notifications,
+  orchestrator,
   plugins,
   project,
   releases,

@@ -15,11 +15,12 @@ export type RunMenuFrom = 'run' | 'context'
 </script>
 
 <script setup lang="ts">
-import { ArrowLeft, Check, ChevronRight, Cpu, Gauge, Minimize2, Search, Settings2 } from 'lucide-vue-next'
+import { ArrowLeft, Check, ChevronRight, Cpu, Gauge, MessagesSquare, Minimize2, Search, Settings2 } from 'lucide-vue-next'
 import type { Component } from 'vue'
 import { useWorkspace } from '~/stores/workspace'
 import { useModels } from '~/stores/models'
 import { useProviders } from '~/stores/providers'
+import { useAgentCalls } from '~/stores/agentCalls'
 import { useOverlay } from '~/composables/useOverlay'
 import { isEnvPath } from '~/utils/envPath'
 import { contextPart } from '~/utils/chatTexts'
@@ -70,6 +71,8 @@ const emit = defineEmits<{
   'update:mode': [mode: PermissionMode]
   /** Compact the conversation (`/compact`). */
   compact: []
+  /** "Ask another agent": write `/ask <agent> ` into the message. */
+  ask: [agent: AgentId]
   /** The menu opened (from which button) or closed. */
   open: [from: RunMenuFrom | null]
 }>()
@@ -78,6 +81,7 @@ const { t } = useI18n()
 const ws = useWorkspace()
 const models = useModels()
 const providers = useProviders()
+const calls = useAgentCalls()
 onMounted(() => void providers.load())
 
 const where = computed(() => ws.activeProjectPath)
@@ -101,7 +105,7 @@ function switchNote(id: AgentId) {
 
 /* ---------- the settings and their options ---------- */
 
-type StepId = 'agent' | 'model' | 'effort' | 'mode' | 'context'
+type StepId = 'agent' | 'model' | 'effort' | 'mode' | 'ask' | 'context'
 
 interface Option {
   key: string
@@ -232,11 +236,24 @@ const settings = computed<Setting[]>(() => {
       pick: () => { if (k !== props.mode) emit('update:mode', k) },
     })),
   })
+  // Ask another agent with this chat as context (`/ask`): the agents that can run here.
+  out.push({
+    id: 'ask',
+    name: t('chat.run.ask'),
+    value: '',
+    options: calls.callable(where.value).map(a => ({
+      key: `k:${a.id}`,
+      label: a.name,
+      agent: a.id,
+      tag: isProvider(a.id) ? AGENTS.claude.name : undefined,
+      pick: () => emit('ask', a.id),
+    })),
+  })
   if (props.context !== undefined) out.push({ id: 'context', name: t('chat.context.name'), value: contextValue.value, options: [] })
   return out
 })
 
-const SETTING_ICONS: Partial<Record<StepId, Component>> = { model: Cpu, effort: Gauge, mode: ShieldCheck }
+const SETTING_ICONS: Partial<Record<StepId, Component>> = { model: Cpu, effort: Gauge, mode: ShieldCheck, ask: MessagesSquare }
 
 /* ---------- the context reading ---------- */
 
@@ -331,7 +348,7 @@ const rows = computed<Row[]>(() => {
 })
 
 /** Model, effort and permissions are read when a run starts: while one runs, a change waits for the next message. */
-const nextMessageNote = computed(() => !!props.busy && !q.value && !!current.value && current.value.id !== 'agent' && current.value.id !== 'context')
+const nextMessageNote = computed(() => !!props.busy && !q.value && !!current.value && !['agent', 'context', 'ask'].includes(current.value.id))
 
 const menu = ref<HTMLElement | null>(null)
 const GAP = 6
@@ -404,6 +421,8 @@ function toggle(at: RunMenuFrom) {
 }
 
 function enter(id: StepId) {
+  // Who can be asked depends on sign-ins, which may have changed.
+  if (id === 'ask') void calls.refresh()
   moving = true
   query.value = ''
   step.value = id
@@ -433,6 +452,8 @@ function activate(row: Row) {
   const o = row.option!
   if (o.disabled) return
   o.pick()
+  // The composer takes it from here, with the focus.
+  if (row.setting.id === 'ask') { close(); return }
   // Back to the first step, on the setting just changed, with the menu still open.
   moving = true
   query.value = ''
@@ -633,6 +654,7 @@ defineExpose({ toggle, close })
 
           <p v-if="query && !rows.length" class="rm__none">{{ t('chat.run.noMatch') }}</p>
           <p v-if="nextMessageNote" class="rm__none">{{ t('chat.run.nextMessage') }}</p>
+          <p v-if="current?.id === 'ask' && !query" class="rm__none">{{ rows.length ? t('chat.run.askHint') : t('chat.run.askNone') }}</p>
         </div>
       </div>
     </div>

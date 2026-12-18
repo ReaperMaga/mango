@@ -28,6 +28,8 @@ mod lore_servers;
 mod local_site;
 mod lsp;
 mod mcp;
+mod mcp_http;
+mod agents_mcp;
 mod notify;
 mod plastic;
 mod plugin_data;
@@ -79,6 +81,7 @@ pub fn run() {
         .manage(envs::remote::DesktopState::default())
         .manage(envs::join::JoinLinkState::default())
         .manage(browser::BrowserState::default())
+        .manage(agents_mcp::AgentsMcpState::default())
         .manage(chats::ChatsState::default())
         .manage(lsp::LspState::default())
         .manage(windows::CloseState::default())
@@ -159,6 +162,8 @@ pub fn run() {
             notify::notify,
             chats::chats_load,
             chats::chats_save,
+            chats::orchestrations_load,
+            chats::orchestrations_save,
             chats_remote::chats_remote_list,
             chats_remote::chats_remote_fetch,
             chats_remote::chats_remote_put,
@@ -319,6 +324,8 @@ pub fn run() {
             browser::browser_screenshot,
             browser::browser_local_file,
             browser_mcp::browser_mcp,
+            agents_mcp::agents_mcp,
+            agents_mcp::agent_call_answer,
             mcp::mcp_servers,
             mcp::mcp_servers_save,
             providers::providers_list,

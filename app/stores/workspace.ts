@@ -338,7 +338,7 @@ let tabSeq = 0
  */
 const WINDOW_KEYS = ['workbench', 'openProjects', 'activeProjectPath', 'sidebarOpen', 'sidebarWidth', 'sidebarFolds', 'terminalOpen', 'terminalHeight', 'panelPluginTab', 'panelOrder', 'panelTabPlaces', 'toolPanel', 'toolWidth', 'lastToolPanel', 'lastForgeTool', 'focusMode'] as const
 const SHARED_KEYS = ['locale', 'theme', 'scheme', 'textSize', 'corners', 'motion', 'layout', 'islandGap', 'fontUi', 'fontMono', 'diffView', 'filesView', 'terminalProfileId', 'terminalFontSize', 'terminalCursorStyle',
-  'terminalCursorBlink', 'defaultMode', 'approvalRules', 'envEditMode', 'envExtraFiles', 'projectPrefs', 'envPrefs', 'sendKey', 'toolCalls', 'idleCompaction', 'idleTokens', 'confirmArchive', 'confirmDelete', 'setupSeen', 'where',
+  'terminalCursorBlink', 'defaultMode', 'approvalRules', 'envEditMode', 'envExtraFiles', 'projectPrefs', 'envPrefs', 'sendKey', 'toolCalls', 'idleCompaction', 'agentCalls', 'idleTokens', 'confirmArchive', 'confirmDelete', 'setupSeen', 'where',
   'openProjectIn', 'sidebarMode', 'gitLogWidth', 'editorAutoSave', 'editorSmoothCaret', 'editorLanguageServers', 'editorMinimap', 'editorPreviewTabs', 'fileOpeners',
   'updateBaseAfterMerge', 'deleteMergedBranch', 'removeMergedWorktree', 'worktreeBases'] as const
 /** Saved beside `panelTabPlaces` and, like it, per window: the built-in panel tabs those places know of. */
@@ -476,6 +476,8 @@ const initialState = () => {
       sendKey: (prefs.sendKey === 'mod-enter' ? 'mod-enter' : 'enter') as SendKey,
       toolCalls: (['all', 'hide-ok', 'hide', 'zen'].includes(prefs.toolCalls) ? prefs.toolCalls : 'all') as ToolCalls,
       idleCompaction: (['ask', 'auto', 'off'].includes(prefs.idleCompaction) ? prefs.idleCompaction : 'ask') as IdleCompaction,
+      /** Chats' agents may ask other agents through Mango's `mango-agents` tools (Settings > Agents). Off until chosen: it spends quota. */
+      agentCalls: prefs.agentCalls === true,
       /** How large a chat has to be for that, in tokens; a project can have its own. */
       idleTokens: thresholdOf(prefs.idleTokens) ?? DEFAULT_THRESHOLD,
       notify: notifyOf(prefs.notify),
@@ -633,6 +635,7 @@ export const useWorkspace = defineStore('workspace', {
           sendKey: this.sendKey,
           toolCalls: this.toolCalls,
           idleCompaction: this.idleCompaction,
+          agentCalls: this.agentCalls,
           idleTokens: this.idleTokens,
           notify: this.notify,
           shortcuts: this.shortcuts,
@@ -1127,6 +1130,12 @@ export const useWorkspace = defineStore('workspace', {
     },
 
     /** Settings > Editor. */
+    /** Let chats' agents ask other agents (the `mango-agents` tools), from their next message on. */
+    setAgentCalls(on: boolean) {
+      this.agentCalls = on
+      this.persist()
+    },
+
     setEditor(patch: Partial<Record<'editorAutoSave' | 'editorSmoothCaret' | 'editorLanguageServers' | 'editorMinimap' | 'editorPreviewTabs', boolean>>) {
       Object.assign(this, patch)
       // No more preview tabs: the one open now stays as a tab of its own.

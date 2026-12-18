@@ -114,3 +114,39 @@ export function notificationFor(
   const lead = words.lead[kind]
   return { title: thread.title, body: detail ? `${lead}: ${detail}` : `${lead}.` }
 }
+
+/** What happened to an Orchestrator run: it finished, paused by itself (it needs the person), or failed. */
+export type RunNotifyKind = 'done' | 'paused' | 'failed'
+
+/** A run's own words: alone (`plain`), or before the run's note (`lead`). */
+export interface RunNotifyWords {
+  plain: Record<RunNotifyKind, string>
+  lead: Record<RunNotifyKind, string>
+}
+
+const RUN_ENGLISH: RunNotifyWords = {
+  plain: { done: 'A team finished its work.', paused: 'A team paused and needs you.', failed: 'A team\'s run failed.' },
+  lead: { done: 'Team finished', paused: 'Team paused', failed: 'Team failed' },
+}
+
+/** Which chat switch a run's moment answers to. */
+const RUN_PREF: Record<RunNotifyKind, NotifyKind> = { done: 'done', paused: 'needsYou', failed: 'failed' }
+
+/**
+ * The notification for an Orchestrator run (its `title`; `note`: why it paused or failed), or null when the preferences
+ * say to stay quiet. A run is never on screen the way a chat is: in a window in use, only `backgroundOnly` off lets it through.
+ */
+export function runNotificationFor(
+  kind: RunNotifyKind,
+  title: string,
+  prefs: NotifyPrefs,
+  windowFocused: boolean,
+  words: RunNotifyWords = RUN_ENGLISH,
+  note?: string,
+): { title: string; body: string } | null {
+  if (!prefs.enabled || !prefs[RUN_PREF[kind]]) return null
+  if (windowFocused && prefs.backgroundOnly) return null
+  if (!prefs.preview) return { title: 'Mango', body: words.plain[kind] }
+  const detail = note ? plainExcerpt(note, 160) : ''
+  return { title: title || 'Mango', body: detail ? `${words.lead[kind]}: ${detail}` : `${words.lead[kind]}.` }
+}

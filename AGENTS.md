@@ -61,6 +61,10 @@ app/
   assets/css/        tokens.css (the only source of colour/type/space/radius/motion), base.css
   components/        AppTitlebar, AppSidebar (threads) + AppSidebarFoot (account, usage, help, settings), AppToolStrip + AppToolPanel (right tool windows), AppWorkspace, ChatArea, CommandPalette
     chat/            ChatPane, ChatMessage, ChatTool, ChatApproval, ChatComposer, ChatWorking, ChatBreak (offers to compact a large chat after a break)
+    orchestrator/    the Orchestrator tab: OrchestratorPane (header; setup or overview), OrchestratorSetup + OrchestratorTeam + OrchestratorPersonaEditor + OrchestratorRunPicker
+                     (goal, the team, a persona's agent and model), OrchestratorGenerateDialog (a team written by an agent), OrchestratorOverview + OrchestratorPhase +
+                     OrchestratorMeter + OrchestratorControls (progress, phases, team, numbers, activity), OrchestratorHistory (earlier runs), OrchestratorChatChip;
+                     AppSidebarOrchestrator (a project's run and its team's chats, above the chat sections)
     git/             GitPanel (Changes tool window), GitDiffPane + GitDiff (main-pane diffs), GitBranchPopup, GitLogPanel (the Git log, a bottom panel tab) + GitLogGraph, GitLogRefs, GitLogCommit, GitCommitDiffPane (a commit's file diff in a tab)
     files/           FilesPanel (Files tool window), FilesEditorPane (Monaco editor tab), FilesDecompiledPane (a library's decompiled source, read-only), FilesImageView (pictures, SVG preview)
     browser/         BrowserPane (a browser tab: toolbar over the placeholder its native webview covers)
@@ -81,10 +85,12 @@ app/
                      browser.ts (browser tabs: webviews, bounds sync, agent-opened browsers),
                      projectEnv.ts (Settings > Projects > Environment variables: env files, in-memory drafts; values never persisted)
                      plugins.ts (installed plugins, the catalog, each plugin's settings values), lore.ts (the Lore CLI, saved servers, their last checks)
+                     orchestrator.ts (Orchestrator runs: drafts and teams, saving, and the engine's side: a persona's chat, starting, pausing, stopping),
+                     agentCalls.ts (which agents a chat can call, and this window's side of the `mango-agents` server)
                      providers.ts (Anthropic-compatible providers: whether a key is saved, never the key; the custom endpoint; DeepSeek's balance)
   plugin-host/       the plugin runtime: types.ts (the public plugin API, the contract), runtime.ts (loading, activating, safe mode), api.ts (the `mango` object),
                      registry.ts (everything plugins registered), fileHooks.ts (what plugins add to project files, as the app reads it), scope.ts, hooks.ts, ids.ts, semver.ts, data.ts (`mango.data`, saved documents) (plain-Node testable), ui/ (icons, toasts and dialogs, tool windows, tabs, status items)
-  types/             ipc.ts (the frontend <-> Rust contract), chat.ts (threads, messages, statuses)
+  types/             ipc.ts (the frontend <-> Rust contract), chat.ts (threads, messages, statuses), orchestration.ts (an Orchestrator run: personas, phases, reviews, findings)
   utils/             mockAgent.ts, demoThreads.ts, diffTabs.ts, commitDiffTabs.ts, gitLog.ts (lane layout, search; plain-Node testable), builtIns.ts (built-in panel tabs, plugins that became part of Mango), fileTabs.ts, decompiledTabs.ts (decompiled source tabs, the server's answer checked; plain-Node testable), browserTabs.ts (tab ids, address normalising), imageFiles.ts, editorModels.ts, autoSave.ts (when open files save themselves; plain-Node testable), reloadEdits.ts, time.ts, paths.ts,
                      shortcuts.ts (keyboard shortcuts as data: defaults, matching, conflicts), notifications.ts (what a notification says),
                      githubLinks.ts (find created PRs/issues), linkState.ts, linkPicker.ts (filtering the open ones to link), safeHtml.ts (sanitise outside HTML),
@@ -92,7 +98,10 @@ app/
                      releaseRuns.ts (which runs build which release, job summaries, files by platform), actionRuns.ts (the Actions window's grouping and stripe mark; plain-Node testable), lore.ts (Lore server addresses and repository names, as the backend checks them; plain-Node testable),
                      lorePublish.ts (publishing a Lore server: the address offered first, typed values checked as the backend does),
                      loreMachine.ts (a single machine: the destination as the backend checks it, its environment name, a Lore server's client address; plain-Node testable),
-                     machineLore.ts (a machine's Lore server as the form has it, turned into a `LoreSetup`)
+                     machineLore.ts (a machine's Lore server as the form has it, turned into a `LoreSetup`),
+                     orchestration.ts (the Orchestrator's logic: what is next (`nextJob`), applying replies, prompts, parsers, statistics), orchestrationEngine.ts (`drive`: runs the jobs,
+                     pause and stop), mockTeam.ts (the preview's simulated team), orchestratorTabs.ts, orchestratorView.ts (all plain-Node testable),
+                     callAgent.ts (`/ask`: parsing, what the called agent and the caller's own get; plain-Node testable)
 src-tauri/src/
   agent_proc.rs      starts agent CLIs, forwards stdio line by line as events
   agent_sessions.rs  `agent_transcript`: the end of a Claude Code session's transcript, read only
@@ -119,12 +128,14 @@ src-tauri/src/
   hosting.rs         Settings > Version control: `gh` / `glab` sign-in status, sign in (in a PTY, host validated) and sign out
   browser.rs         browser tabs: native child webviews over the main window (`browser_*`), http(s) only
   browser_mcp.rs     the browser tools agents get: an MCP server on 127.0.0.1, one secret URL per chat
+  mcp_http.rs        what Mango's own MCP servers share: HTTP and JSON-RPC, the secret token per chat, the `Origin` and `Host` checks
+  agents_mcp.rs      the tools that let a chat's agent ask another agent (`mango-agents`: `list_agents`, `ask_agent`, `wait_agent`); the frontend runs the call
   mcp.rs             the user's own MCP servers (`mcp_servers`, `mcp_servers_save`): mcp-servers.json, owner-only, checked on save
   plugins/           plugins (`plugins_*`): install from a git repository (or a folder in one) or a local folder, updates, confined file reads, the official catalog
   plugin_data.rs     plugins' saved documents (`mango.data`, `plugin_data_*`): a SQLite file, a rev per document, a seq per plugin, tombstones; kept when a plugin is removed unless asked
   browser_remote.rs  a remote project's browser: SSH tunnels to the environment's localhost, and the reverse forward for its agents
   local_site.rs      local HTML files in the built-in browser: a read-only loopback server for the project (or file's folder), token-protected, alive while its tab is
-  chats.rs           chat history: `chats_load` / `chats_save` on a SQLite file (rusqlite, bundled)
+  chats.rs           chat history: `chats_load` / `chats_save` on a SQLite file (rusqlite, bundled); Orchestrator runs beside them (`orchestrations_load` / `orchestrations_save`)
   chats_remote.rs    remote projects' chats kept inside their environment (`chats_remote_*`), so other computers see them
   images.rs          `chat_image`: a picture an agent's reply shows; any path, but only real raster images (by their bytes)
   notify.rs          `notify`: one system notification (the frontend decides when, `composables/notify.ts`)
@@ -305,6 +316,21 @@ mobile/              the iOS app (Expo SDK 58, React Native, expo-router): its o
   Their env values and headers are secrets: never log them or put them on the command line; they go into the CLI's
   environment and the config names the variable (Claude Code `${VAR}`, Codex `env_vars` / `env_http_headers`). Test with
   `pnpm test` (plain Node, `tests/`).
+- The Orchestrator (`utils/orchestration.ts`, `utils/orchestrationEngine.ts`, `stores/orchestrator.ts`): a team of personas the user defines (one lead,
+  workers, reviewers; nothing but the lead is ever added for them) builds from a goal in phases. What happens next is derived from the saved record alone
+  (`nextJob`), so a pause, a stop or a restart resumes by asking again; keep it that way: no engine state outside the record. Each persona works in an
+  ordinary chat (`Thread.team`, made by `threads.createTeamChat`, driven by `threads.runJob`), so approvals, steering and the person writing in it work as
+  in any chat. Everything is bounded (review rounds, completion checks, added phases, one repair ask) and nothing retries by itself: a failed or stopped
+  turn pauses the run (a worker's failed task goes to the lead instead). Replies are untrusted text: parsers never throw, and the interface shows them
+  through `ChatMarkdown` or as plain text. A persona's standing instructions (`systemPromptFor`) go on the CLI's command line: they stay short and on one
+  line for Claude Code, and a brief or goal too long for them goes with the first job (`firstJobLead`). Only the window that holds a run's project drives
+  and saves it. Prove engine changes with `tests/orchestrationEngine.test.ts` and a simulated run in `pnpm dev` (`utils/mockTeam.ts`).
+- Calling another agent (`utils/callAgent.ts`, `threads.callAgent`, `stores/agentCalls.ts`, `agents_mcp.rs`): a called chat (`Thread.callOf`) is an ordinary
+  chat of the other agent in the caller's folder, listed under its caller; called chats never call on (no chains). The person asks with `/ask`; the
+  exchange reaches the caller's own agent once, ahead of its next message (`Thread.carry`). The agent asks through `mango-agents`, which is off until the
+  user turns it on (Settings > Agents: it spends the other agent's account), local runs of top-level chats only. That server binds 127.0.0.1 with a secret
+  URL per chat like the browser's (`mcp_http.rs`); a call is an event the window holding the chat answers, the agent and model are checked there against
+  what can run, and nothing from a call reaches a command line. Requests are held under each CLI's own limit and collected with `wait_agent`.
 - The browser preview has no backend to run CLIs; it simulates replies and labels them "Simulated".
 
 ### The mobile app (`mobile/`)

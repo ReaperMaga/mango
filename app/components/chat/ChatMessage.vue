@@ -188,7 +188,7 @@ const lastTextIndex = computed(() => {
 
 <template>
   <article v-if="message.role === 'user'" class="msg msg--user" :class="{ 'is-replying': replying }" :data-message-id="message.id">
-    <p v-if="message.fromAgent" class="msg__from">{{ t('chat.message.taskFrom', { agent: AGENTS[thread.agent].name }) }}</p>
+    <p v-if="message.fromAgent" class="msg__from">{{ thread.team ? t('orchestrator.chat.task') : t('chat.message.taskFrom', { agent: AGENTS[thread.agent].name }) }}</p>
     <ul v-if="message.attachments?.length" class="msg__files" :aria-label="t('chat.attachments')">
       <li
         v-for="a in message.attachments"

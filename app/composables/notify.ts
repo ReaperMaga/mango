@@ -3,12 +3,14 @@ import { call } from '~/composables/useBackend'
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 import type { Message, Thread, ThreadStatus } from '~/types/chat'
-import { notificationFor, type NotifyKind } from '~/utils/notifications'
+import { notificationFor, runNotificationFor, type NotifyKind, type RunNotifyKind } from '~/utils/notifications'
 
 /** Which of the three things (if any) a status change is. A sub-agent's chat never counts: its parent speaks for it. */
 function kindOf(chat: Thread, before: ThreadStatus, now: ThreadStatus, outcome: Message['outcome'] | undefined): NotifyKind | null {
   if (chat.parentId) return null
   if (now === 'waiting') return before === 'waiting' ? null : 'needsYou'
+  // An Orchestrator persona's turns: its run says when it is done or stuck (`notifyRun`); only an approval is news.
+  if (chat.team) return null
   // Only a run that was going can finish or fail; a user's stop is neither.
   if (!(before === 'running' || before === 'queued' || before === 'waiting')) return null
   if (now === 'error' && outcome === 'error') return 'failed'
@@ -39,6 +41,20 @@ export function notifyChange(chat: Thread, before: ThreadStatus, outcome: Messag
   })
   if (!n) return
   call('notify', { ...n, sound: ws.notify.sound }).catch(() => { /* the system declined it: the chat goes on */ })
+}
+
+/**
+ * An Orchestrator run finished, paused by itself (`note`: why, in the person's language) or failed. The same
+ * preferences as chats: finished is "done", paused is "needs you", failed is "failed".
+ */
+export function notifyRun(kind: RunNotifyKind, title: string, note?: string) {
+  const ws = useWorkspace()
+  const n = runNotificationFor(kind, title, ws.notify, document.hasFocus() && document.visibilityState === 'visible', {
+    plain: { done: t('orchestrator.engine.notify.donePlain'), paused: t('orchestrator.engine.notify.pausedPlain'), failed: t('orchestrator.engine.notify.failedPlain') },
+    lead: { done: t('orchestrator.engine.notify.done'), paused: t('orchestrator.engine.notify.paused'), failed: t('orchestrator.engine.notify.failed') },
+  }, note)
+  if (!n) return
+  call('notify', { ...n, sound: ws.notify.sound }).catch(() => { /* the system declined it: the run goes on */ })
 }
 
 /** The Test button in Settings: shows a notification regardless of the toggles, and says why it failed. */

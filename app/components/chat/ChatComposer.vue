@@ -5,6 +5,8 @@ import { useWorkspace } from '~/stores/workspace'
 import { useVoice } from '~/stores/voice'
 import { useModels } from '~/stores/models'
 import { useCommands } from '~/stores/commands'
+import { useAgentCalls } from '~/stores/agentCalls'
+import { askFor } from '~/utils/callAgent'
 import { useDictation } from '~/composables/useDictation'
 import { isMod, modLabel } from '~/composables/useShortcuts'
 import { AGENTS, EFFORT_LABELS, type AgentId, type Attachment, type ContextUsage, type Thread } from '~/types/chat'
@@ -131,15 +133,35 @@ const slashQuery = computed(() => {
   const m = /^\/([\w.:-]*)$/.exec(text.value)
   return m ? m[1]!.toLowerCase() : null
 })
-watch(slashQuery, (q, before) => {
+/** `/ask ` and the start of an agent's name: the list offers the agents that can be asked. */
+const calls = useAgentCalls()
+const askQuery = computed(() => {
+  const m = /^\/ask\s+([\w.-]*)$/i.exec(text.value)
+  return m ? m[1]!.toLowerCase() : null
+})
+watch(() => askQuery.value === '', (opened) => { if (opened) void calls.refresh() })
+/** What the list matches against: a command name, or `ask <agent>`. */
+const menuQuery = computed(() => (askQuery.value !== null ? `ask ${askQuery.value}` : slashQuery.value))
+watch(menuQuery, (q, before) => {
   if (q === null) dismissed.value = false
   if (q !== before) activeMatch.value = 0
+})
+watch(slashQuery, (q, before) => {
   // Opening the list is the moment to catch up with commands added since the last look.
   if (q === '' && before == null) void commands.refresh(props.agent, ws.activeProjectPath)
 })
 
 /** Name prefix first, then a prefix of an alias or of the part after a plugin's "plugin:", then anywhere in the name. */
 const matches = computed<CommandMatch[]>(() => {
+  if (askQuery.value !== null) {
+    const q = askQuery.value
+    return calls.callable(ws.activeProjectPath)
+      .filter(a => !q || a.id.startsWith(q) || a.name.toLowerCase().split(/\s+/).some(w => w.startsWith(q)))
+      .map(a => ({
+        command: { name: `ask ${a.id}`, description: t('chat.commands.askAgent', { agent: a.name }), argumentHint: t('chat.commands.askQuestion'), mango: true },
+        at: a.id.startsWith(q) ? 0 : null,
+      }))
+  }
   const q = slashQuery.value
   if (q === null) return []
   const all = commands.list(props.agent, ws.activeProjectPath)
@@ -159,7 +181,7 @@ const matches = computed<CommandMatch[]>(() => {
   return ranked.sort((a, b) => a.rank - b.rank || a.order - b.order).map(({ command, at }) => ({ command, at }))
 })
 
-const menuOpen = computed(() => focused.value && !dismissed.value && slashQuery.value !== null)
+const menuOpen = computed(() => focused.value && !dismissed.value && (slashQuery.value !== null || (askQuery.value !== null && matches.value.length > 0)))
 const commandMenu = ref<InstanceType<typeof ChatCommandMenu> | null>(null)
 const activeOption = computed(() => (menuOpen.value && matches.value.length ? commandMenu.value?.optionId(activeMatch.value) : undefined))
 
@@ -174,6 +196,17 @@ function pickCommand(i: number, send: boolean) {
     return
   }
   text.value = `${name} `
+  nextTick(() => {
+    const el = ta.value
+    el?.focus()
+    el?.setSelectionRange(text.value.length, text.value.length)
+  })
+}
+
+/** "Ask another agent" (the run menu): `/ask <agent> ` goes in front of what is written, ready for the question. */
+function askAgent(agent: AgentId) {
+  const rest = text.value.replace(/^\/ask\s+\S*\s*/i, '')
+  text.value = askFor(agent) + rest
   nextTick(() => {
     const el = ta.value
     el?.focus()
@@ -204,7 +237,7 @@ function onMenuKey(e: KeyboardEvent): boolean {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
     e.preventDefault()
     // A name typed out in full is sent as typed; otherwise Enter takes the highlighted one.
-    const exact = matches.value.findIndex(m => m.command.name.toLowerCase() === slashQuery.value)
+    const exact = matches.value.findIndex(m => m.command.name.toLowerCase() === menuQuery.value)
     pickCommand(exact >= 0 ? exact : activeMatch.value, true)
     return true
   }
@@ -625,7 +658,7 @@ const sendTitle = computed(() => (props.busy
       :anchor="formEl"
       :matches="matches"
       :active="activeMatch"
-      :query="slashQuery ?? ''"
+      :query="menuQuery ?? ''"
       :agent-name="AGENTS[agent].name"
       @hover="i => (activeMatch = i)"
       @pick="i => pickCommand(i, true)"
@@ -664,6 +697,7 @@ const sendTitle = computed(() => (props.busy
         @update:effort="e => emit('update:effort', e)"
         @update:mode="m => emit('update:mode', m)"
         @compact="emit('compact')"
+        @ask="askAgent"
         @open="f => (menuFrom = f)"
       />
 

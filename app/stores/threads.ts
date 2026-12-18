@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import type { AgentId, Attachment, BackgroundTask, LinkedItem, Message, Part, QuestionAnswers, Thread } from '~/types/chat'
-import { AGENTS, awaitsUser, cliOf } from '~/types/chat'
+import { AGENTS, PROVIDER_IDS, awaitsUser, cliOf } from '~/types/chat'
 import type { WorktreeEnvCopy } from '~/types/ipc'
 import { normalizeWorktreeEnv } from '~/utils/worktreeState'
 import { localOnly } from '~/utils/providers'
@@ -19,6 +19,9 @@ import { isBrowserTab, parseBrowserTab } from '~/utils/browserTabs'
 import { isTerminalTab, parseTerminalTab, placeBefore, terminalTabId } from '~/utils/terminalTabs'
 import { useBrowser } from '~/stores/browser'
 import { chatsByProject } from '~/utils/sidebar'
+import { isOrchestratorTab } from '~/utils/orchestratorTabs'
+import { runIds } from '~/utils/orchestratorView'
+import { useOrchestrator } from '~/stores/orchestrator'
 import { demoThreads } from '~/utils/demoThreads'
 import { createdBy, linkFromRef } from '~/utils/githubLinks'
 import { useLinks } from '~/stores/links'
@@ -40,8 +43,11 @@ import { normalizeCache, normalizeContext } from '~/agents/context'
 import { attachmentDrafts, drafts, replyDrafts } from '~/utils/drafts'
 import { addedWorktree, comparable, removedWorktree, savedWorktree, type WorktreeCommand } from '~/agents/workdir'
 import { isCommand, replyPrompt, steerReply } from '~/utils/replies'
-import { transcript } from '~/utils/transcript'
+import { transcript, transcriptBody } from '~/utils/transcript'
+import { addCarry, calledHistory, callLabel, carryEntry, carryLead, failureOf, finalReply, findAgent, agentPromptLead, isAsk, parseAsk } from '~/utils/callAgent'
+import { useAgentCalls } from '~/stores/agentCalls'
 import { resolveChatDefaults } from '~/utils/chatDefaults'
+import { drivenRuns, type TurnResult } from '~/utils/orchestrationEngine'
 import { cleanAsk, cleanRuleRefs, draftProblem, ruleText, type RuleDraft, type RuleRef, type RuleScope } from '~/utils/approvalRules'
 import { isPanelEditorTab, isPluginTab, normalizePluginTabs, parsePanelEditorTab, savedPluginTabs } from '~/plugin-host/ids'
 import { emitThreadCreated, emitTurnEnd, hooks as pluginHooks, pluginBeforeSend, pluginTabs, reg as pluginReg, restorePluginTabs, runPluginSlash } from '~/plugin-host/registry'
@@ -57,6 +63,38 @@ const AGENT_SAVE_MS = 10_000
 const TOUCH_EVERY_MS = 5000
 
 export interface Pane { id: string; threadId: string | null }
+
+/** What `callAgent` is asked: who, what, and on whose behalf. */
+export interface CallOptions {
+  agent: AgentId
+  /** One of the agent's models (its id or label); left out: the agent's default in that project. */
+  model?: string | null
+  effort?: string | null
+  /** The question or task: the called chat's first message. */
+  prompt: string
+  /** The called chat's title; left out: the prompt's first line. */
+  title?: string
+  /** Who asked: the person (`/ask`) or the calling chat's agent (the `mango-agents` tools, `fromAgent`). */
+  by: 'user' | 'agent'
+  /** Ahead of the prompt to the called agent, once (`Thread.history`); `by: 'agent'` gets a short lead without. */
+  history?: string
+  /** The called chat exists now: its id, and who was asked ("Codex · GPT-5.5"). */
+  onChat?(chatId: string, label: string): void
+}
+
+/** A persona's chat in an Orchestrator run (`createTeamChat`). */
+export interface TeamChatOptions {
+  run: string
+  persona: string
+  title: string
+  agent: AgentId
+  model: string
+  effort?: string | null
+  mode: Thread['mode']
+}
+
+/** How a call went: the called chat, and its final reply (for an error, the reason). */
+export interface CallResult { chatId: string | null; status: 'done' | 'error' | 'stopped'; text: string }
 
 /** A message written while the agent works: it waits for the turn to end unless the user sends it now. */
 export interface QueuedMessage {
@@ -113,16 +151,17 @@ export const useThreads = defineStore('threads', {
   getters: {
     byId: s => (id: string | null | undefined) => s.threads.find(t => t.id === id) ?? null,
     // The workspace sidebar and command palette can both need every open project's list.
-    projectChats: s => chatsByProject(s.threads),
+    // A run's team chats are listed under the run (AppSidebarOrchestrator), not among the project's chats.
+    projectChats: s => chatsByProject(s.threads, runIds(useOrchestrator().runs)),
     forProject(): (path: string) => Thread[] {
       return path => this.projectChats.get(path)?.live ?? []
     },
     archivedFor(): (path: string) => Thread[] {
       return path => this.projectChats.get(path)?.archived ?? []
     },
-    /** The sub-agent chats a chat (or a sub-agent) started and the forks made from it, oldest first. */
+    /** The sub-agent chats a chat (or a sub-agent) started, the forks made from it and the agents it called, oldest first. */
     childrenOf: s => (id: string) =>
-      s.threads.filter(t => t.parentId === id || t.forkOf === id).sort((a, b) => a.createdAt - b.createdAt),
+      s.threads.filter(t => t.parentId === id || t.forkOf === id || t.callOf === id).sort((a, b) => a.createdAt - b.createdAt),
     /** The top-level chat a sub-agent chat belongs to, whose run fills it (a top-level chat is its own). */
     rootOf(): (id: string) => Thread | null {
       return (id) => {
@@ -235,7 +274,7 @@ export const useThreads = defineStore('threads', {
           // Plugin tabs that come back; their plugins start later (a tab whose plugin is gone closes then).
           const plugins = normalizePluginTabs(layout.pluginTabs)
           restorePluginTabs(plugins)
-          this.tabs = (Array.isArray(layout.tabs) ? layout.tabs : []).filter((id: string) => this.threads.some(t => t.id === id) || plugins.some(p => p.id === id))
+          this.tabs = (Array.isArray(layout.tabs) ? layout.tabs : []).filter((id: string) => this.threads.some(t => t.id === id) || plugins.some(p => p.id === id) || isOrchestratorTab(id))
           this.panes = Array.isArray(layout.panes) && layout.panes.length ? layout.panes : this.panes
           this.activePaneId = this.panes.some(p => p.id === layout.activePaneId) ? layout.activePaneId : this.panes[0]!.id
           for (const p of plugins) {
@@ -255,7 +294,7 @@ export const useThreads = defineStore('threads', {
           // Diff and file tabs are views onto the disk, and a browser's page and a terminal's shell die
           // with the app: none of them is something to restore next time. A plugin's tab is when its view says so.
           tabs: this.tabs.filter(isKeptTab),
-          panes: this.panes.map(p => (isViewTab(p.threadId) ? { ...p, threadId: null } : p)),
+          panes: this.panes.map(p => (isViewTab(p.threadId) && !isOrchestratorTab(p.threadId) ? { ...p, threadId: null } : p)),
           groups: Object.fromEntries(Object.entries(this.groups).filter(([id]) => isKeptTab(id) && this.tabs.includes(id))),
           pluginTabs: savedPluginTabs(this.tabs, pluginTabs, this.panes),
           activePaneId: this.activePaneId, defaultAgent: this.defaultAgent,
@@ -300,7 +339,8 @@ export const useThreads = defineStore('threads', {
     isBusyChat(id: string): boolean {
       const t = this.byId(id)
       const root = this.rootOf(id)
-      return !!t && (isBusy(t) || isRunning(t.id) || (!!root && (isBusy(root) || isRunning(root.id))))
+      // A team's chat while this window drives its run: the run cannot follow it to another window either.
+      return !!t && (isBusy(t) || isRunning(t.id) || (!!root && (isBusy(root) || isRunning(root.id))) || (!!t.team && drivenRuns.has(t.team.run)))
     },
 
     /** A chat of this project working in this window, if any. */
@@ -1193,6 +1233,8 @@ export const useThreads = defineStore('threads', {
       t.messages.splice(index)
       t.sessionId = null
       t.context = undefined
+      // The calls it made are in the messages kept, which go along as text.
+      delete t.carry
       const earlier = transcript(t.messages)
       if (earlier) t.history = earlier
       else delete t.history
@@ -1291,7 +1333,9 @@ export const useThreads = defineStore('threads', {
       if (replyTo) msg.replyTo = replyTo
       if (attachments.length) msg.attachments = attachments.map(a => ({ ...a }))
       t.messages.push(msg)
-      if (t.title === 'New chat' && !isClear(text) && !isHandoff(text)) t.title = createPrPrompt(text) ? (useForge().providerOf(t.projectPath) === 'gitlab' ? 'Create a merge request' : 'Create a pull request') : createReleasePrompt(text) ? 'Create a release' : titleFrom(text.trim() || attachments[0]!.name)
+      const asked = isAsk(text) ? parseAsk(text, useAgentCalls().callable(t.projectPath)) : null
+      if (asked?.ok && t.title === 'New chat') t.title = titleFrom(asked.question)
+      else if (t.title === 'New chat' && !isClear(text) && !isHandoff(text) && !isAsk(text)) t.title = createPrPrompt(text) ? (useForge().providerOf(t.projectPath) === 'gitlab' ? 'Create a merge request' : 'Create a pull request') : createReleasePrompt(text) ? 'Create a release' : titleFrom(text.trim() || attachments[0]!.name)
       t.updatedAt = Date.now()
       this.persist(t.id)
     },
@@ -1359,8 +1403,17 @@ export const useThreads = defineStore('threads', {
         // The CLI's conversation is left behind; the next message starts a fresh one.
         t.sessionId = null
         t.context = undefined
+        delete t.carry
         const m = this._pushAgentMessage(id)
         if (m) this._pushPart(id, m, { type: 'notice', level: 'info', text: `New conversation. ${AGENTS[t.agent].name} no longer sees the messages above.` })
+        this.persist(id)
+        return
+      }
+      // Mango's own `/ask`: a problem with it is said at once, and nothing runs.
+      const ask = isAsk(text) && !attachments.length && !idle ? this._parseAsk(t, text) : null
+      if (ask && !ask.ok) {
+        const m = this._pushAgentMessage(id)
+        if (m) this._pushPart(id, m, { type: 'notice', level: 'info', text: ask.problem })
         this.persist(id)
         return
       }
@@ -1406,18 +1459,29 @@ export const useThreads = defineStore('threads', {
       }
       if (useWorkspace().editorAutoSave && !idle) await this._saveFilesOf(id)
       if (!current()) return this._standDown(id)
+      if (ask?.ok) return this._askTurn(id, ask)
       // Mango's own `/create-pr`, `/create-release` and `/handoff`: the chat keeps the command, the agent gets the instructions.
       // GitHub's `gh` or GitLab's `glab`, by where the project's repository lives (read with the titlebar's button).
       const forge = useForge().providerOf(t.projectPath)
       const prompt = createPrPrompt(text, forge) ?? createReleasePrompt(text, forge) ?? handoffPrompt(text) ?? text
       // A chat cut back or branched: the agent has no session to remember it by, so the earlier part goes along as text.
       const handOver = t.history && !t.sessionId
+      // What happened in this chat outside its agent's session (a call to another agent) goes along once, whatever the session.
+      const carry = !idle && t.carry ? t.carry : null
       if (handoff) handingOff.add(id)
-      const started = await runAgentTurn(this, id, handOver ? `${t.history}\n\n${prompt}` : prompt, attachments, idle)
+      const sent = [handOver ? t.history : null, carry ? carryLead(carry) : null, prompt].filter(Boolean).join('\n\n')
+      const started = await runAgentTurn(this, id, sent, attachments, idle)
         .finally(() => { if (handoff) handingOff.delete(id) })
       // Never started: the history still has to go along next time, and no turn finished.
       if (!started) return this._standDown(id)
       if (t.history && (t.sessionId || this.byId(id)?.status !== 'error')) delete t.history
+      // Calls made while this turn ran are newer than what it carried: only what went along goes.
+      if (carry && t.carry?.startsWith(carry)) {
+        const rest = t.carry.slice(carry.length).replace(/^\n\n---\n\n/, '')
+        if (rest) t.carry = rest
+        else delete t.carry
+        this.persist(id)
+      }
       emitTurnEnd(id, this.byId(id)?.status !== 'error')
       if (handoff) this._continueIn(id)
     },
@@ -1579,6 +1643,14 @@ export const useThreads = defineStore('threads', {
     stop(id: string) {
       const t = this.byId(id)
       if (!t || (t.status !== 'running' && t.status !== 'queued' && t.status !== 'waiting')) return
+      // The agents it called stop with it.
+      for (const c of this.threads.filter(x => x.callOf === id && isBusy(x))) this.stop(c.id)
+      // An `/ask` ends by itself once its call says it stopped.
+      if (asking.has(id)) {
+        held.add(id)
+        turns.delete(id)
+        return
+      }
       // A sub-agent stops on its own; the run it belongs to goes on.
       if (t.parentId) {
         const root = this.rootOf(id)
@@ -1598,7 +1670,7 @@ export const useThreads = defineStore('threads', {
       for (const [key, resolve] of approvalWaiters) if (key.startsWith(`${id}:`)) resolve(false)
       for (const m of t.messages) for (const p of m.parts) if ((p.type === 'approval' || p.type === 'question') && p.state === 'pending') p.state = 'cancelled'
       this._clearLive(id)
-      const ended = this.childrenOf(id).filter(c => c.status === 'running')
+      const ended = this.childrenOf(id).filter(c => c.parentId === id && c.status === 'running')
       for (const c of ended) c.status = 'error'
       t.status = 'working'
       this.persist([id, ...ended.map(c => c.id)])
@@ -1653,6 +1725,224 @@ export const useThreads = defineStore('threads', {
         void links.load(ref, root.projectPath, true)
         if (fresh && this.activePane.threadId === root.id) links.show(ref.key)
       }
+    },
+
+    /**
+     * Ask another agent: a called chat (`Thread.callOf`) of `opts.agent` in the caller's project and folder, with the
+     * caller's permission mode, whose first message is `opts.prompt`. Runs its turn and resolves with how it went and
+     * the final reply. The chat stays: the user can open it and go on there. Never rejects.
+     */
+    async callAgent(callerId: string, opts: CallOptions): Promise<CallResult> {
+      const fail = (text: string, chatId: string | null = null): CallResult => ({ chatId, status: 'error', text })
+      const caller = this.rootOf(callerId)
+      if (!caller) return fail(t('chat.ask.gone'))
+      if (caller.callOf) return fail(t('chat.ask.noChains'))
+      const name = AGENTS[opts.agent]?.name
+      if (!name) return fail(t('chat.ask.unknown', { word: opts.agent, list: '' }))
+      // Providers run only on this computer.
+      if (isEnvPath(caller.projectPath) && localOnly(opts.agent)) return fail(t('chat.ask.providerRemote', { agent: name }))
+      const models = useModels()
+      const list = models.list(opts.agent, caller.projectPath)
+      const defaults = this.defaultsFor(caller.projectPath, opts.agent)
+      let model = defaults.agent === opts.agent ? defaults.model : list[0]?.id ?? AGENTS[opts.agent].models[0]!.id
+      if (opts.model) {
+        const want = opts.model.trim().toLowerCase()
+        const found = list.find(m => m.id.toLowerCase() === want) ?? list.find(m => m.label.toLowerCase() === want)
+        if (!found) return fail(t('chat.ask.noModel', { model: opts.model, agent: name, list: list.map(m => m.id).join(', ') }))
+        model = found.id
+      }
+      const effort = opts.effort !== undefined ? opts.effort : model === defaults.model && defaults.agent === opts.agent ? defaults.effort : null
+      const label = callLabel(name, model === 'default' ? null : models.label(opts.agent, model, caller.projectPath))
+      const now = Date.now()
+      const prompt = opts.prompt.trim()
+      const chat: Thread = {
+        id: uid('t'),
+        projectPath: caller.projectPath,
+        title: titleFrom(opts.title?.trim() || prompt) || label,
+        agent: opts.agent,
+        model,
+        mode: caller.mode,
+        effort,
+        status: 'working',
+        messages: [],
+        createdAt: now,
+        updatedAt: now,
+        seen: true,
+        branch: caller.branch ?? null,
+        callOf: caller.id,
+        ...(caller.worktree ? { worktree: caller.worktree } : {}),
+        history: opts.history ?? agentPromptLead(AGENTS[caller.agent].name),
+      }
+      this.threads.push(chat)
+      useWindows().claimNew(chat.id, caller.projectPath)
+      const made = this.byId(chat.id)!
+      this._appendUser(made, prompt, [])
+      const askedAt = made.messages.length - 1
+      if (opts.by === 'agent') made.messages[askedAt]!.fromAgent = true
+      this.persist([made.id, caller.id])
+      emitThreadCreated(made)
+      opts.onChat?.(made.id, label)
+      await this._runTurn(made.id, prompt, [])
+      const after = this.byId(made.id)
+      if (!after) return fail(t('chat.ask.deleted'), made.id)
+      // Written in the called chat while it ran: its own business, answered there.
+      void this._sendFollowUps(made.id)
+      const replies = after.messages.slice(askedAt + 1).filter(m => m.role === 'agent')
+      const outcome = replies.findLast(m => m.outcome)?.outcome
+      if (after.status === 'error' || outcome === 'error') return fail(failureOf(after.messages, askedAt) ?? t('chat.ask.failed', { agent: label }), made.id)
+      if (outcome !== 'done') return { chatId: made.id, status: 'stopped', text: '' }
+      return { chatId: made.id, status: 'done', text: finalReply(after.messages, askedAt) }
+    },
+
+    /** An `/ask` message as the chat can act on it, or the problem to say (in the user's language). */
+    _parseAsk(t0: Thread, text: string): { ok: true; agent: AgentId; model: string | null; question: string } | { ok: false; problem: string } {
+      if (t0.callOf) return { ok: false, problem: t('chat.ask.noChains') }
+      const agents = useAgentCalls().callable(t0.projectPath)
+      const list = agents.map(a => a.id).join(', ')
+      const parsed = parseAsk(text, agents)!
+      if (parsed.ok) return parsed
+      switch (parsed.problem) {
+        case 'noAgent': return { ok: false, problem: t('chat.ask.noAgent', { list }) }
+        case 'noQuestion': return { ok: false, problem: t('chat.ask.noQuestion', { word: parsed.word ?? '' }) }
+        case 'ambiguous': return { ok: false, problem: t('chat.ask.ambiguous', { word: parsed.word ?? '', list: (parsed.matches ?? []).join(', ') }) }
+        default: {
+          // A provider named in a remote project: say why it is not offered.
+          const provider = isEnvPath(t0.projectPath) ? findAgent(parsed.word ?? '', PROVIDER_LIST) : null
+          if (provider && 'agent' in provider) return { ok: false, problem: t('chat.ask.providerRemote', { agent: AGENTS[provider.agent].name }) }
+          return { ok: false, problem: t('chat.ask.unknown', { word: parsed.word ?? '', list }) }
+        }
+      }
+    },
+
+    /**
+     * `/ask` answered: the call shows as an "Asked" row that opens the called chat, then the reply. The chat is busy
+     * while it runs (Stop stops the call), and its own agent gets the exchange with the next message (`carry`).
+     */
+    async _askTurn(id: string, ask: { agent: AgentId; model: string | null; question: string }) {
+      const t0 = this.byId(id)
+      if (!t0) return
+      const askedAt = t0.messages.findLastIndex(m => m.role === 'user')
+      const msg = this._pushAgentMessage(id)
+      if (!msg) return
+      asking.add(id)
+      this._setStatus(id, 'running')
+      const row = this._pushPart(id, msg, { type: 'tool', id: uid('ask'), tool: 'other', label: 'Asked', target: AGENTS[ask.agent].name, status: 'running' }) as Extract<Part, { type: 'tool' }>
+      let label = AGENTS[ask.agent].name
+      const result = await this.callAgent(id, {
+        agent: ask.agent,
+        model: ask.model,
+        prompt: ask.question,
+        by: 'user',
+        history: calledHistory({ title: t0.title, agentName: AGENTS[t0.agent].name }, transcriptBody(t0.messages.slice(0, Math.max(0, askedAt)))),
+        onChat: (chatId, who) => { row.childId = chatId; row.target = who; label = who; this.persist(id) },
+      }).finally(() => asking.delete(id))
+      const chat = this.byId(id)
+      if (!chat) return
+      row.status = result.status === 'done' ? 'ok' : 'error'
+      if (result.status !== 'done') row.summary = result.status === 'stopped' ? 'stopped' : 'failed'
+      if (result.status === 'done') this._pushPart(id, msg, { type: 'text', text: result.text || t('chat.ask.empty', { agent: label }) })
+      else if (result.status === 'error') this._pushPart(id, msg, { type: 'notice', level: 'error', text: result.text })
+      else this._pushPart(id, msg, { type: 'notice', level: 'info', text: 'Stopped.' })
+      // The caller's own agent did not see this: it goes ahead of the next message there.
+      if (result.chatId) chat.carry = addCarry(chat.carry, carryEntry(label, ask.question, result.text, result.status))
+      this._setStatus(id, result.status === 'error' ? 'error' : 'working', result.status)
+      emitTurnEnd(id, result.status !== 'error')
+    },
+
+    /* -------- the Orchestrator's team chats (stores/orchestrator.ts) -------- */
+
+    /**
+     * A persona's chat in an Orchestrator run (`Thread.team`): always a new chat (a blank one is not reused), with
+     * the persona's agent, model and effort and the run's mode, titled by the persona. No tab opens and the focus
+     * stays where it is: the sidebar lists it under the run. Claimed by this window like any new chat.
+     */
+    createTeamChat(projectPath: string, opts: TeamChatOptions): Thread {
+      const now = Date.now()
+      const t: Thread = {
+        id: uid('t'),
+        projectPath,
+        title: opts.title.trim() || 'Team member',
+        agent: opts.agent,
+        model: opts.model,
+        mode: opts.mode,
+        effort: opts.effort ?? null,
+        status: 'working',
+        messages: [],
+        createdAt: now,
+        updatedAt: now,
+        seen: true,
+        branch: null,
+        team: { run: opts.run, persona: opts.persona },
+      }
+      this.threads.push(t)
+      useWindows().claimNew(t.id, projectPath)
+      this.persist(t.id)
+      emitThreadCreated(this.byId(t.id) ?? t)
+      return this.byId(t.id) ?? t
+    },
+
+    /**
+     * A team chat follows its persona (edited while the run was paused) and the run's mode before its next job. Another
+     * agent starts a conversation of its own (as `setAgent` does, without changing the default for new chats); a kept
+     * process of the old one is let go. Never while the chat is busy.
+     */
+    syncTeamChat(id: string, opts: Pick<TeamChatOptions, 'title' | 'agent' | 'model' | 'effort' | 'mode'>) {
+      const t = this.byId(id)
+      if (!t || isBusy(t)) return
+      let changed = false
+      const set = <K extends 'title' | 'model' | 'mode' | 'effort'>(k: K, v: Thread[K]) => { if (t[k] !== v) { t[k] = v; changed = true } }
+      if (t.agent !== opts.agent) {
+        t.agent = opts.agent
+        t.sessionId = null
+        t.context = undefined
+        void releaseAgents(p => p.chat === id)
+        changed = true
+      }
+      if (opts.title.trim()) set('title', opts.title.trim())
+      set('model', opts.model)
+      set('effort', opts.effort ?? null)
+      set('mode', opts.mode)
+      if (changed) this.persist(id)
+    },
+
+    /**
+     * One Orchestrator job in a team chat: `prompt` goes in as a message from Mango (`fromAgent`, not the person's)
+     * and runs as any turn does (approvals, steering, saving files, notifications). Resolves when that turn is over,
+     * with how it ended and the reply. A chat that is busy (the person talking with the persona) is waited for first,
+     * unless `cancelled` says to give up; `onStart` is called once the job's message is in the chat and its turn
+     * starts (stopping the chat from then on stops the job). Messages the person queued meanwhile go out after it, as
+     * usual. Never rejects.
+     */
+    async runJob(id: string, prompt: string, opts: { cancelled?: () => boolean; onStart?: () => void } = {}): Promise<TurnResult> {
+      const cancelled = opts.cancelled ?? (() => false)
+      for (let t = this.byId(id); t && isBusy(t); t = this.byId(id)) {
+        if (cancelled()) return { status: 'stopped', text: '' }
+        await new Promise(r => setTimeout(r, 400))
+      }
+      const t = this.byId(id)
+      if (!t) return { status: 'error', text: '', error: 'Its chat was deleted' }
+      if (cancelled()) return { status: 'stopped', text: '' }
+      t.archived = false
+      this._appendUser(t, prompt, [])
+      const job = t.messages[t.messages.length - 1]!
+      job.fromAgent = true
+      this.persist(id)
+      opts.onStart?.()
+      await this._runTurn(id, prompt, [])
+      const after = this.byId(id)
+      if (!after) return { status: 'error', text: '', error: 'Its chat was deleted' }
+      const at = after.messages.findIndex(m => m.id === job.id)
+      // The turn's messages run up to the reply that ended it; what the person queued meanwhile comes after.
+      const end = at < 0 ? -1 : after.messages.findIndex((m, i) => i > at && m.role === 'agent' && !!m.outcome)
+      const turn = end >= 0 ? after.messages.slice(0, end + 1) : []
+      void this._sendFollowUps(id)
+      const outcome = end >= 0 ? after.messages[end]!.outcome : undefined
+      if (outcome === 'error') return { status: 'error', text: '', error: failureOf(turn, at) ?? 'The agent stopped unexpectedly' }
+      if (outcome !== 'done') return { status: 'stopped', text: '' }
+      const text = finalReply(turn, at)
+      const full = turn.slice(at + 1).filter(m => m.role === 'agent').flatMap(m => m.parts)
+        .flatMap(p => (p.type === 'text' && p.text.trim() ? [p.text.trim()] : [])).join('\n\n')
+      return { status: 'done', text, ...(full && full !== text ? { full } : {}) }
     },
 
     /* -------- low-level mutations used by the agent driver -------- */
@@ -1810,6 +2100,10 @@ const turns = new Map<string, number>()
 let lastTurn = 0
 /** Worktrees being made for chats. */
 const addingWorktree = new Map<string, Promise<void>>()
+/** Chats whose `/ask` waits for the agent it called (`_askTurn`). */
+const asking = new Set<string>()
+/** The providers, as `/ask` names them (to say why one is not offered in a remote project). */
+const PROVIDER_LIST = PROVIDER_IDS.map(id => ({ id, get name() { return AGENTS[id].name } }))
 /** Chats whose context window was already read from the CLI while the app runs (`readContext`). */
 const contextTried = new Set<string>()
 
@@ -1819,10 +2113,10 @@ const folderOfTab = (id: string | null | undefined) =>
   parseDiffTab(id)?.projectPath ?? parseMergeTab(id)?.projectPath ?? parseCommitDiffTab(id)?.projectPath ?? parseFileTab(id)?.projectPath ?? parseDecompiledTab(id)?.projectPath
 
 /** A tab that shows something other than a chat: not saved with the layout (but see `isKeptTab`). */
-const isViewTab = (id: string | null | undefined) => isDiffTab(id) || isMergeTab(id) || isCommitDiffTab(id) || isFileTab(id) || isDecompiledTab(id) || isBrowserTab(id) || isTerminalTab(id) || isPluginTab(id) || isPanelEditorTab(id)
+const isViewTab = (id: string | null | undefined) => isDiffTab(id) || isMergeTab(id) || isCommitDiffTab(id) || isFileTab(id) || isDecompiledTab(id) || isBrowserTab(id) || isTerminalTab(id) || isPluginTab(id) || isPanelEditorTab(id) || isOrchestratorTab(id)
 
-/** A tab the layout saves: a chat, or a plugin's that comes back (`restore`). */
-const isKeptTab = (id: string) => (isPluginTab(id) ? !!pluginTabs[id]?.restore : !isViewTab(id))
+/** A tab the layout saves: a chat, a project's Orchestrator, or a plugin's that comes back (`restore`). */
+const isKeptTab = (id: string) => (isPluginTab(id) ? !!pluginTabs[id]?.restore : isOrchestratorTab(id) || !isViewTab(id))
 
 function normalizeLoaded(t: Thread): Thread {
   const agent: AgentId = t.agent in AGENTS ? t.agent : 'claude'
@@ -1869,7 +2163,13 @@ function normalizeLoaded(t: Thread): Thread {
   const context = normalizeContext(t.context)
   const cache = normalizeCache(t.cache)
   const keepContext = t.keepContext === true ? true as const : undefined
-  return { ...t, cache, keepContext, agent, model, mode, effort, messages, status: interrupted ? after : t.status, links: links.length ? links : undefined, worktree, awaitingWorktree, worktreeFrom, worktreeEnv, context, history: typeof t.history === 'string' && t.history ? t.history : undefined }
+  const callOf = typeof t.callOf === 'string' && t.callOf && !t.parentId ? t.callOf : undefined
+  const carry = typeof t.carry === 'string' && t.carry ? t.carry : undefined
+  // A persona's chat only as a whole pair; a run that is gone leaves it an ordinary chat (the sidebar checks).
+  const team = t.team && typeof t.team.run === 'string' && t.team.run && typeof t.team.persona === 'string' && t.team.persona && !t.parentId
+    ? { run: t.team.run, persona: t.team.persona }
+    : undefined
+  return { ...t, team, callOf, carry, cache, keepContext, agent, model, mode, effort, messages, status: interrupted ? after : t.status, links: links.length ? links : undefined, worktree, awaitingWorktree, worktreeFrom, worktreeEnv, context, history: typeof t.history === 'string' && t.history ? t.history : undefined }
 }
 
 /** What `git_worktree_add` copied into a new worktree, as a chat keeps it; nothing when there was nothing to say. */

@@ -1,0 +1,111 @@
+/**
+ * The Orchestrator's tab ids and how the interface reads a run (state words, ripeness, meter).
+ *
+ *   node --test tests/orchestratorView.test.ts      (or: pnpm test)
+ */
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { isOrchestratorTab, orchestratorTabId, parseOrchestratorTab } from '../app/utils/orchestratorTabs.ts'
+import { formatCost, meterSegments, personaRipeness, plainLine, runIds, runMatches, runRipeness, runState, runTone, withFindingTitles } from '../app/utils/orchestratorView.ts'
+import { demoDraft, demoOrchestration, pushEvent, statsOf } from '../app/utils/orchestration.ts'
+import type { Thread } from '../app/types/chat.ts'
+
+const project = 'C:\\work\\invoices'
+const remote = 'env://host/dev/home/agent/app'
+
+test('an orchestrator tab carries its project, Windows and remote paths alike', () => {
+  for (const path of [project, remote, '/home/me/app']) {
+    const id = orchestratorTabId(path)
+    assert.ok(isOrchestratorTab(id))
+    assert.deepEqual(parseOrchestratorTab(id), { projectPath: path })
+  }
+  assert.equal(isOrchestratorTab('file\u0001/a\u0001b.ts'), false)
+  assert.equal(isOrchestratorTab(null), false)
+  assert.equal(parseOrchestratorTab('orchestrator\u0001'), null)
+  assert.equal(parseOrchestratorTab('t-123'), null)
+})
+
+test('a run reads as what it is doing: phase, step, and the person when a chat waits', () => {
+  const o = demoOrchestration(project, 1_000_000_000)
+  const stats = statsOf(o, [])
+  const state = runState(o, stats)
+  assert.deepEqual(state, { key: 'phase', n: 3, total: 5, doing: 'reviewing' })
+  assert.equal(runRipeness(state), 'running')
+  assert.equal(runTone(state), 'running')
+
+  const waiting = { id: 't', status: 'waiting', team: { run: o.id, persona: 'p-acc' }, messages: [] } as unknown as Thread
+  const needs = runState(o, statsOf(o, [waiting]))
+  assert.deepEqual(needs, { key: 'needs-you' })
+  assert.equal(runRipeness(needs), 'waiting')
+  assert.deepEqual(runState(o, stats, true), { key: 'pausing' })
+})
+
+test('drafts, pauses, stops and endings each have their own word', () => {
+  const d = demoDraft(project)
+  assert.deepEqual(runState(d, statsOf(d, [])), { key: 'draft' })
+  assert.equal(runTone(runState(d, null)), '')
+
+  const o = demoOrchestration(project)
+  o.status = 'paused'
+  pushEvent(o, { kind: 'paused', text: 'A turn failed' })
+  assert.deepEqual(runState(o, null), { key: 'paused' })
+  pushEvent(o, { kind: 'stopped' })
+  assert.deepEqual(runState(o, null), { key: 'stopped' })
+  o.status = 'done'
+  assert.equal(runRipeness(runState(o, null)), 'done')
+  o.status = 'failed'
+  assert.equal(runRipeness(runState(o, null)), 'error')
+
+  const fresh = demoOrchestration(project)
+  fresh.planned = undefined
+  fresh.phases = []
+  assert.deepEqual(runState(fresh, statsOf(fresh, [])), { key: 'planning' })
+})
+
+test('the meter has a segment per phase: done full, the current one partly, the rest empty', () => {
+  const o = demoOrchestration(project)
+  const segs = meterSegments(o, statsOf(o, []))
+  assert.deepEqual(segs.map(s => s.state), ['done', 'done', 'current', 'pending', 'pending'])
+  const current = segs[2]!
+  assert.ok(current.fill > 0.5 && current.fill <= 1, String(current.fill))
+  assert.equal(segs[3]!.fill, 0)
+  assert.deepEqual(meterSegments(demoDraft(project), null), [])
+})
+
+test('run ids and costs', () => {
+  assert.deepEqual([...runIds([{ id: 'a' }, { id: 'b' }])], ['a', 'b'])
+  assert.equal(formatCost(null), null)
+  assert.equal(formatCost(0.004), '<$0.01')
+  assert.equal(formatCost(3.456), '$3.46')
+  assert.equal(formatCost(0), '$0.00')
+  assert.equal(formatCost(250.4), '$250')
+})
+
+test('the sidebar filter finds a run by its title, a persona or a team chat', () => {
+  const o = demoOrchestration(project)
+  assert.ok(runMatches(o, [], ''))
+  assert.ok(runMatches(o, [], 'invoic'))
+  assert.ok(runMatches(o, [], 'accounting'))
+  assert.ok(runMatches(o, [{ title: 'Fix the VAT rounding' }], 'vat rounding'))
+  assert.ok(runMatches(o, [], 'sicherheit', ['Sicherheit']))
+  assert.equal(runMatches(o, [], 'kubernetes'), false)
+})
+
+test('a persona\'s dot follows its state in the run, and settles when the run is done', () => {
+  assert.equal(personaRipeness('idle', 'running', 'working'), 'idle')
+  assert.equal(personaRipeness('working', 'running', 'working'), 'running')
+  assert.equal(personaRipeness('waiting', 'paused'), 'waiting')
+  assert.equal(personaRipeness('failed', 'failed'), 'error')
+  assert.equal(personaRipeness('idle', 'done', 'working'), 'done')
+  assert.equal(personaRipeness(null, 'draft', 'queued'), 'queued')
+  assert.equal(personaRipeness(undefined, 'draft'), 'idle')
+})
+
+test('finding ids read as their titles, and log lines lose their markdown', () => {
+  const findings = [{ id: 'f-mxtjp5m9he88', title: 'No error state' }, { id: 'f-2', title: 'VAT rounding' }]
+  assert.equal(withFindingTitles('f-mxtjp5m9he88: fixed. [f-2] done, f-9 unknown.', findings), '“No error state”: fixed. “VAT rounding” done, f-9 unknown.')
+  assert.equal(withFindingTitles('no ids', []), 'no ids')
+  assert.equal(plainLine('**Done**: `pnpm test` passes, see [the docs](http://x)'), 'Done: pnpm test passes, see the docs')
+  assert.equal(plainLine('## Built the *editor*\n- and more'), 'Built the editor - and more')
+  assert.equal(plainLine('snake_case_name stays'), 'snake_case_name stays')
+})

@@ -17,6 +17,11 @@ import type { AgentMcpServer, BrowserMcpServer } from './types.ts'
 
 /** The name Mango registers its browser tools under (src-tauri/src/browser_mcp.rs). */
 export const BROWSER_SERVER = 'mango-browser'
+/** The name of Mango's server for asking other agents (src-tauri/src/agents_mcp.rs). */
+export const AGENTS_SERVER = 'mango-agents'
+
+/** A tool timeout Mango sets, in whole seconds (at least one); undefined when none is set. */
+const timeoutOf = (s: AgentMcpServer) => (s.transport === 'http' && s.timeoutSec && s.timeoutSec > 0 ? Math.ceil(s.timeoutSec) : undefined)
 
 export const MCP_NAME_MAX = 48
 
@@ -68,11 +73,21 @@ export function claudeMcp(servers: AgentMcpServer[], browser?: BrowserMcpServer)
     if (browser && s.name === browser.name) continue
     config[s.name] = s.transport === 'stdio'
       ? { type: 'stdio', command: s.command, args: s.args, ...(Object.keys(s.env).length ? { env: hide(s.env) } : {}) }
-      : { type: 'http', url: s.url, ...(Object.keys(s.headers).length ? { headers: hide(s.headers) } : {}) }
+      : {
+          type: 'http',
+          url: s.url,
+          ...(Object.keys(s.headers).length ? { headers: hide(s.headers) } : {}),
+          // Claude Code's per-server tool timeout, in milliseconds (it also lifts its HTTP request limit, 60 s by default).
+          ...(timeoutOf(s) ? { timeout: timeoutOf(s)! * 1000 } : {}),
+        }
   }
   if (!Object.keys(config).length) return { args: [], env }
   const args = ['--mcp-config', JSON.stringify({ mcpServers: config })]
-  if (browser?.readOnlyTools.length) args.push('--allowedTools', browser.readOnlyTools.map(t => `mcp__${browser.name}__${t}`).join(','))
+  const readOnly = [
+    ...(browser?.readOnlyTools ?? []).map(t => `mcp__${browser!.name}__${t}`),
+    ...servers.flatMap(s => (s.transport === 'http' && config[s.name] && (!browser || s.name !== browser.name) ? (s.readOnlyTools ?? []).map(t => `mcp__${s.name}__${t}`) : [])),
+  ]
+  if (readOnly.length) args.push('--allowedTools', readOnly.join(','))
   return { args, env }
 }
 
@@ -139,6 +154,8 @@ export function codexMcp(servers: AgentMcpServer[], browser?: BrowserMcpServer):
       }
       if (Object.keys(fromEnv).length) fields.push(['env_http_headers', tomlStrings(fromEnv)])
       if (Object.keys(plain).length) fields.push(['http_headers', tomlStrings(plain)])
+      // Codex gives a tool call 60 s unless the server says more.
+      if (timeoutOf(s)) fields.push(['tool_timeout_sec', String(timeoutOf(s))])
     }
     args.push('-c', `mcp_servers.${s.name}=${tomlTable(fields, true)}`)
   }

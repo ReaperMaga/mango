@@ -4,6 +4,9 @@
 //! the single description of a chat and loading old data stays its job (`normalizeLoaded`). Saves
 //! are incremental: the frontend sends only the chats that changed, and the ones it deleted.
 //! The layout (tabs, panes) is one small JSON value in `meta`.
+//!
+//! The Orchestrator's runs (`stores/orchestrator.ts`) live beside the chats, in `orchestrations`: one row
+//! per run, its JSON as the frontend wrote it (`normalizeOrchestration` reads it back), saved the same way.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -61,6 +64,12 @@ fn init(conn: &Connection) -> rusqlite::Result<()> {
              data         TEXT NOT NULL
          );
          CREATE INDEX IF NOT EXISTS threads_project ON threads(project_path);
+         CREATE TABLE IF NOT EXISTS orchestrations (
+             id           TEXT PRIMARY KEY,
+             project_path TEXT NOT NULL,
+             updated_at   INTEGER NOT NULL,
+             data         TEXT NOT NULL
+         );
          CREATE TABLE IF NOT EXISTS meta (
              key   TEXT PRIMARY KEY,
              value TEXT NOT NULL
@@ -116,6 +125,39 @@ fn save(conn: &mut Connection, upsert: &[ChatRow], remove: &[String], ui: Option
     tx.commit().map_err(fail)
 }
 
+fn load_runs(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+    let mut stmt = conn.prepare("SELECT data FROM orchestrations ORDER BY rowid")?;
+    let rows = stmt.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+fn save_runs(conn: &mut Connection, upsert: &[ChatRow], remove: &[String]) -> Result<(), String> {
+    for row in upsert {
+        if row.id.is_empty() || serde_json::from_str::<serde::de::IgnoredAny>(&row.data).is_err() {
+            return Err(format!("Orchestration {:?} was not saved: its data is not valid JSON.", row.id));
+        }
+    }
+    let fail = |e: rusqlite::Error| format!("Could not save the orchestrations: {e}");
+    let tx = conn.transaction().map_err(fail)?;
+    {
+        let mut put = tx
+            .prepare_cached(
+                "INSERT INTO orchestrations (id, project_path, updated_at, data) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(id) DO UPDATE SET project_path = excluded.project_path,
+                     updated_at = excluded.updated_at, data = excluded.data",
+            )
+            .map_err(fail)?;
+        for row in upsert {
+            put.execute(params![row.id, row.project_path, row.updated_at, row.data]).map_err(fail)?;
+        }
+        let mut del = tx.prepare_cached("DELETE FROM orchestrations WHERE id = ?1").map_err(fail)?;
+        for id in remove {
+            del.execute([id]).map_err(fail)?;
+        }
+    }
+    tx.commit().map_err(fail)
+}
+
 fn db_path(app: &AppHandle) -> Result<PathBuf, String> {
     app.path()
         .app_data_dir()
@@ -150,6 +192,18 @@ pub async fn chats_load(app: AppHandle) -> Result<ChatSnapshot, String> {
 #[tauri::command]
 pub async fn chats_save(app: AppHandle, upsert: Vec<ChatRow>, remove: Vec<String>, ui: Option<String>) -> Result<(), String> {
     with_db(app, move |c| save(c, &upsert, &remove, ui.as_deref())).await
+}
+
+/// Every saved orchestration, as the JSON the frontend stored.
+#[tauri::command]
+pub async fn orchestrations_load(app: AppHandle) -> Result<Vec<String>, String> {
+    with_db(app, |c| load_runs(c).map_err(|e| format!("Could not read the orchestrations: {e}"))).await
+}
+
+/// Save the orchestrations that changed and delete the removed ones, in one transaction.
+#[tauri::command]
+pub async fn orchestrations_save(app: AppHandle, upsert: Vec<ChatRow>, remove: Vec<String>) -> Result<(), String> {
+    with_db(app, move |c| save_runs(c, &upsert, &remove)).await
 }
 
 #[cfg(test)]
@@ -188,6 +242,20 @@ mod tests {
     fn empty_database_has_no_layout() {
         let snap = load(&mem()).unwrap();
         assert!(snap.threads.is_empty() && snap.ui.is_none());
+    }
+
+    #[test]
+    fn saves_updates_and_deletes_orchestrations_beside_the_chats() {
+        let mut c = mem();
+        save(&mut c, &[row("a", r#"{"id":"a"}"#)], &[], None).unwrap();
+        save_runs(&mut c, &[row("o1", r#"{"id":"o1"}"#), row("o2", r#"{"id":"o2"}"#)], &[]).unwrap();
+        save_runs(&mut c, &[row("o1", r#"{"id":"o1","title":"x"}"#)], &["o2".into()]).unwrap();
+        assert_eq!(load_runs(&c).unwrap(), vec![r#"{"id":"o1","title":"x"}"#.to_string()]);
+        // The chats are their own table.
+        assert_eq!(load(&c).unwrap().threads, vec![r#"{"id":"a"}"#.to_string()]);
+        let err = save_runs(&mut c, &[row("o3", "{}"), row("o4", "[nope")], &[]).unwrap_err();
+        assert!(err.contains("\"o4\""), "{err}");
+        assert_eq!(load_runs(&c).unwrap().len(), 1);
     }
 
     #[test]
