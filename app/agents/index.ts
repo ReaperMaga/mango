@@ -1,6 +1,6 @@
 import type { AgentCommand, AgentId, AgentModel, Attachment, CliAgentId, Message, Part, QuestionAnswers, Thread } from '~/types/chat'
 import { AGENTS, awaitsUser, cliOf, isProvider } from '~/types/chat'
-import type { AgentAdapter, AgentEvent, AgentRun, AgentUsage, ContextUsage, SpawnFn, SpawnHandlers, ToolImage, TurnUsage } from '~/agents/types'
+import type { AgentAdapter, AgentEvent, AgentRun, ApprovalAsk, AgentUsage, ContextUsage, SpawnFn, SpawnHandlers, ToolImage, TurnUsage } from '~/agents/types'
 import type { useThreads } from '~/stores/threads'
 import type { EnvRemote } from '~/types/ipc'
 import { call, isTauri, on } from '~/composables/useBackend'
@@ -13,6 +13,8 @@ import { envPath, parseEnvPath } from '~/utils/envPath'
 import { mcpServersForRun } from '~/utils/mcpServers'
 import { t } from '~/i18n'
 import { emitAgentEvent, pluginMcpFor, pluginSystemPrompt } from '~/plugin-host/registry'
+import { decideApproval, insideRoot, protectedPath, rulesApply, writtenPaths, type RuleDecision } from '~/utils/approvalRules'
+import { useWorkspace } from '~/stores/workspace'
 
 /**
  * Runs agent turns for threads: picks the adapter, bridges its CLI process to
@@ -28,8 +30,49 @@ const adapters: Record<CliAgentId, () => Promise<AgentAdapter>> = {
 /** The adapter of the CLI an agent runs: a provider's is Claude Code's. */
 const adapterFor = (agent: AgentId) => adapters[cliOf(agent)]()
 
+/** Rules follow the mode the CLI actually started in. Picker changes only apply next turn. */
+export function approvalMode(thread: Thread) {
+  return runs.get(thread.id)?.mode ?? thread.mode
+}
+
+/** Resolve whole-file writes and redirects against the file system, including in an environment.
+ * A missing answer or a link leaves the request for the user. Recheck when settling a waiting card. */
+async function inspectApproval(store: Store, threadId: string, ask: ApprovalAsk, folder?: string): Promise<{ ask: ApprovalAsk; decision: RuleDecision | null }> {
+  const thread = store.byId(threadId)
+  const manual = { ask: { kind: 'other' } as const, decision: null }
+  if (!thread || !rulesApply(approvalMode(thread))) return manual
+  const root = folder ?? store.workdirFor(threadId) ?? thread.projectPath
+  const { cwd } = placeOf(root)
+  const decide = (request: ApprovalAsk) => decideApproval(request, useWorkspace().rulesFor(thread.projectPath), cwd, approvalMode(thread))
+  const decision = decide(ask)
+  if (decision?.action === 'deny') return { ask, decision }
+  const paths = writtenPaths(ask, cwd)
+  if (!paths.length) return { ask, decision }
+  const rels: string[] = []
+  for (const path of paths) {
+    // Removing .. lexically could skip a symlink along the way.
+    if (path.split(/[\\/]/).includes('..')) return manual
+    const rel = insideRoot(path, cwd)
+    if (!rel || protectedPath(rel)) return { ask, decision: null }
+    rels.push(rel)
+  }
+  try {
+    const creates = await call('fs_inside', { root, paths: rels })
+    if (creates.length !== rels.length || !creates.every((v): v is boolean => typeof v === 'boolean')) return manual
+    if (ask.kind === 'write') ask = { ...ask, files: ask.files.map((f, i) => ({ ...f, create: creates[i]! })) }
+    if (ask.kind === 'command') ask = { ...ask, redirectCreates: creates }
+    return { ask, decision: decide(ask) }
+  } catch {
+    return manual
+  }
+}
+
+export async function ruleDecision(store: Store, threadId: string, ask: ApprovalAsk) {
+  return (await inspectApproval(store, threadId, ask)).decision
+}
+
 /** A live run, and how to hand it a message mid-turn. */
-interface LiveRun { run: AgentRun; steer(text: string, attachments: Attachment[]): Promise<boolean> }
+interface LiveRun { mode: Thread['mode']; run: AgentRun; steer(text: string, attachments: Attachment[]): Promise<boolean> }
 
 /** Live runs by thread id (not persisted: a run dies with the app). */
 const runs = new Map<string, LiveRun>()
@@ -395,6 +438,26 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
   const targetFor = (agent: string | undefined) => (agent ? subs.get(agent) : main)
   const push = <P extends Part>(target: Target, part: P) => store._pushPart(target.threadId, target.msg, part) as P
   const pendingApprovals = () => main.msgs.some(m => m.parts.some(awaitsUser))
+  /** Requests settled or withdrawn while their rules were still being checked. */
+  const withdrawn = new Set<string>()
+  /** The folder the agent works in now (it may move into a worktree mid-turn): the rules' paths are checked against it. */
+  let ruleFolder = workdir
+
+  /** Show an approval: a card that waits for the user, or the line of what the rules decided. */
+  const showApproval = (e: Extract<AgentEvent, { type: 'approval' }>, decided: RuleDecision | null = null) => {
+    const part: Part = {
+      type: 'approval', id: e.id, title: e.title, command: e.command, reason: e.reason, ask: e.ask,
+      state: decided ? (decided.action === 'allow' ? 'allowed' : 'denied') : 'pending',
+      ...(decided ? { rules: decided.rules } : {}),
+    }
+    // Sit right under the tool row the request is about, not after later rows.
+    const owner = (e.toolId && main.msgs.find(m => m.parts.some(p => p.type === 'tool' && p.id === e.toolId))) || main.msg
+    const at = e.toolId ? owner.parts.findIndex(p => p.type === 'tool' && p.id === e.toolId) : -1
+    if (at >= 0) owner.parts.splice(at + 1, 0, part)
+    else push(main, part)
+    if (!decided) store._setStatus(threadId, 'waiting')
+    else store.persist(threadId)
+  }
 
   /** End a sub-agent's chat: how it went shows as its status and on its last message. */
   const endSub = (target: Target, status: 'done' | 'error' | 'stopped') => {
@@ -447,6 +510,7 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
         // Changes, Files and the sidebar follow it. A remote run reports the folder inside its instance.
         const folder = place.remote ? envPath({ ...place.remote, dir: e.path }) : e.path
         moved.add(folder)
+        ruleFolder = folder
         void store.moveToWorktree(threadId, folder, e.branch ?? null)
         break
       }
@@ -561,13 +625,15 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
         break
       }
       case 'approval': {
-        const part: Part = { type: 'approval', id: e.id, title: e.title, command: e.command, reason: e.reason, state: 'pending' }
-        // Sit right under the tool row the request is about, not after later rows.
-        const owner = (e.toolId && main.msgs.find(m => m.parts.some(p => p.type === 'tool' && p.id === e.toolId))) || main.msg
-        const at = e.toolId ? owner.parts.findIndex(p => p.type === 'tool' && p.id === e.toolId) : -1
-        if (at >= 0) owner.parts.splice(at + 1, 0, part)
-        else push(main, part)
-        store._setStatus(threadId, 'waiting')
+        // The user's approval rules may answer it: then the chat never waits, and its line names the rules.
+        const event = e
+        const folder = ruleFolder
+        void inspectApproval(store, threadId, event.ask, folder).then(({ ask, decision: decided }) => {
+          if (over || withdrawn.delete(event.id)) return
+          if (folder !== ruleFolder) return showApproval({ ...event, ask: { kind: 'other' } })
+          showApproval({ ...event, ask }, decided)
+          if (decided) runs.get(threadId)?.run.respondApproval(event.id, decided.action === 'allow')
+        })
         break
       }
       case 'question': {
@@ -578,6 +644,7 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
       }
       case 'approval-cancelled': {
         const part = findIn(main, 'approval', e.id) ?? findIn(main, 'question', e.id)
+        if (!part) withdrawn.add(e.id)
         if (part?.state === 'pending') part.state = 'cancelled'
         if (!pendingApprovals() && t.status === 'waiting') store._setStatus(threadId, 'running')
         break
@@ -677,7 +744,7 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
       emit,
     })
     runs.set(threadId, {
-      run,
+      mode: thread.mode, run,
       async steer(text, files) {
         if (!run.steer) return false
         const { dropped, ...input } = await agentInput(text, files, place.remote)

@@ -1,5 +1,5 @@
 import type { AgentCommand, AgentModel, DiffLine, ToolKind } from '~/types/chat'
-import type { AgentAdapter, AgentEvent, AgentQuestion, AgentRun, QuestionAnswers, AgentRunOptions, AgentTransport, AgentUsage, ContextUsage, KeptProcess, PermissionMode, SpawnFn, SpawnHandlers, SteerInput, TaskKind, ToolImage, TranscriptTail, TurnUsage, UsageWindow } from '~/agents/types'
+import type { AgentAdapter, AgentEvent, ApprovalAsk, AgentQuestion, AgentRun, QuestionAnswers, AgentRunOptions, AgentTransport, AgentUsage, ContextUsage, KeptProcess, PermissionMode, SpawnFn, SpawnHandlers, SteerInput, TaskKind, ToolImage, TranscriptTail, TurnUsage, UsageWindow } from '~/agents/types'
 import { elicitationForm, elicitationLink } from './questions.ts'
 import { BROWSER_SERVER, claudeMcp } from './mcp.ts'
 import { addClaudeUsage, claudeCacheTtl, claudeContext, claudeRequestTokens } from './context.ts'
@@ -271,33 +271,44 @@ export function friendlyError(raw: string, provider?: string): string {
   return s.split('\n').slice(0, 3).join(' ') || 'Claude Code stopped unexpectedly.'
 }
 
-function approvalFor(toolName: string, input: any, cwd: string): { title: string; command: string; reason: string } {
+/** The host of a URL, or '' when it has none. */
+const hostIn = (url: unknown) => {
+  try { return new URL(String(url ?? '')).hostname } catch { return '' }
+}
+
+type ApprovalShape = { title: string; command: string; reason: string; ask: ApprovalAsk }
+
+function approvalFor(toolName: string, input: any, cwd: string): ApprovalShape {
   const i = input ?? {}
   switch (toolName) {
     case 'Bash':
-      return { title: 'Claude Code wants to run a command', command: String(i.command ?? ''), reason: String(i.description ?? '') }
+      return { title: 'Claude Code wants to run a command', command: String(i.command ?? ''), reason: String(i.description ?? ''), ask: { kind: 'command', command: String(i.command ?? '') } }
     case 'Write':
-      return { title: 'Claude Code wants to create a file', command: rel(i.file_path, cwd), reason: '' }
+      return { title: 'Claude Code wants to create a file', command: rel(i.file_path, cwd), reason: '', ask: { kind: 'write', files: [{ path: String(i.file_path ?? ''), create: true }] } }
     case 'Edit':
     case 'MultiEdit':
-    case 'NotebookEdit':
-      return { title: 'Claude Code wants to edit a file', command: rel(i.file_path ?? i.notebook_path, cwd), reason: '' }
+    case 'NotebookEdit': {
+      const path = String(i.file_path ?? i.notebook_path ?? '')
+      return { title: 'Claude Code wants to edit a file', command: rel(path, cwd), reason: '', ask: { kind: 'write', files: [{ path, create: false }] } }
+    }
     case 'Read':
-      return { title: 'Claude Code wants to read a file outside the project', command: rel(i.file_path, cwd), reason: '' }
+      return { title: 'Claude Code wants to read a file outside the project', command: rel(i.file_path, cwd), reason: '', ask: { kind: 'read', paths: [String(i.file_path ?? '')] } }
     case 'Grep':
     case 'Glob':
     case 'LS':
-      return { title: 'Claude Code wants to search outside the project', command: [i.pattern, rel(i.path, cwd)].filter(Boolean).join(' in '), reason: '' }
+      return { title: 'Claude Code wants to search outside the project', command: [i.pattern, rel(i.path, cwd)].filter(Boolean).join(' in '), reason: '', ask: { kind: 'read', paths: [String(i.path ?? '')] } }
     case 'WebFetch':
-      return { title: 'Claude Code wants to fetch a page', command: String(i.url ?? ''), reason: '' }
+      return { title: 'Claude Code wants to fetch a page', command: String(i.url ?? ''), reason: '', ask: { kind: 'fetch', host: hostIn(i.url), url: String(i.url ?? '') } }
     case 'WebSearch':
-      return { title: 'Claude Code wants to search the web', command: String(i.query ?? ''), reason: '' }
+      return { title: 'Claude Code wants to search the web', command: String(i.query ?? ''), reason: '', ask: { kind: 'search', query: String(i.query ?? '') } }
     case 'ExitPlanMode':
-      return { title: 'Claude Code has a plan and wants to start', command: String(i.plan ?? ''), reason: 'Allow to let it carry out the plan.' }
+      return { title: 'Claude Code has a plan and wants to start', command: String(i.plan ?? ''), reason: 'Allow to let it carry out the plan.', ask: { kind: 'plan' } }
     default: {
       const d = describeTool(toolName, i, cwd)
-      if (d.label === 'Browser') return { title: 'Claude Code wants to use the browser', command: d.target || toolName, reason: '' }
-      return { title: `Claude Code wants to use ${d.target || toolName}`, command: JSON.stringify(i, null, 2).slice(0, 1200), reason: '' }
+      const mcp = /^mcp__(.+?)__(.+)$/.exec(toolName)
+      const ask: ApprovalAsk = mcp ? { kind: 'mcp', server: mcp[1]!, tool: mcp[2]! } : { kind: 'other' }
+      if (d.label === 'Browser') return { title: 'Claude Code wants to use the browser', command: d.target || toolName, reason: '', ask }
+      return { title: `Claude Code wants to use ${d.target || toolName}`, command: JSON.stringify(i, null, 2).slice(0, 1200), reason: '', ask }
     }
   }
 }
@@ -917,7 +928,7 @@ function run(options: AgentRunOptions): AgentRun {
     if (!form) { respond(decline); return }
     if (!form.questions.length) {
       pendingApprovals.set(requestId, { reply: allow => (allow === true ? { action: 'accept', content: {} } : decline), stopped: { action: 'cancel' } })
-      emit({ type: 'approval', id: requestId, title, command: message || server, reason: '' })
+      emit({ type: 'approval', id: requestId, title, command: message || server, reason: '', ask: { kind: 'other' } })
       return
     }
     pendingApprovals.set(requestId, {

@@ -15,6 +15,7 @@ import { notifications } from './notifications.ts'
 import { plugins } from './plugins.ts'
 import { project } from './project.ts'
 import { releases } from './releases.ts'
+import { rules } from './rules.ts'
 import { run } from './run.ts'
 import { settings } from './settings.ts'
 import { shell } from './shell.ts'
@@ -38,6 +39,7 @@ export const de: Messages = {
   plugins,
   project,
   releases,
+  rules,
   run,
   settings,
   shell,

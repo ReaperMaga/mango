@@ -246,6 +246,7 @@ pub fn run() {
             files::fs_write_file,
             files::fs_create_file,
             files::fs_delete_file,
+            files::fs_inside,
             file_ops::fs_create_dir,
             file_ops::fs_rename,
             file_ops::fs_duplicate,

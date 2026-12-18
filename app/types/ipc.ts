@@ -2042,6 +2042,8 @@ export interface Commands {
   fs_create_file: [{ root: string; file: string; text: string }, WriteResult]
   /** Delete one file in the project (never a folder; a symlink is removed itself, not its target). */
   fs_delete_file: [{ root: string; file: string }, void]
+  /** Up to 64 project-relative approval paths. True means new, false existing, null unsafe or unknown. */
+  fs_inside: [{ root: string; paths: string[] }, (boolean | null)[]]
   /*
    * The Files view's operations (src-tauri/src/file_ops.rs). Each acts on the entry named (a link,
    * not its target), never replaces anything, and refuses the project itself, .git and .plastic.

@@ -266,7 +266,9 @@ ${a.path}`"
           v-else-if="seg.part.type === 'approval'"
           :part="seg.part"
           :agent-name="AGENTS[thread.agent].name"
+          :thread="thread"
           @resolve="allow => threads.resolveApproval(thread.id, message.id, seg.i, allow)"
+          @always="(drafts, scope) => threads.allowAlways(thread.id, message.id, seg.i, drafts, scope)"
         />
         <ChatQuestion
           v-else-if="seg.part.type === 'question'"

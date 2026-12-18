@@ -1,4 +1,4 @@
-import type { AgentAdapter, AgentEvent, AgentQuestion, AgentRun, QuestionAnswers, AgentRunOptions, AgentTransport, AgentUsage, KeptProcess, PermissionMode, SpawnFn, SpawnHandlers, SteerInput, ToolImage, UsageWindow } from '~/agents/types'
+import type { AgentAdapter, AgentEvent, ApprovalAsk, AgentQuestion, AgentRun, QuestionAnswers, AgentRunOptions, AgentTransport, AgentUsage, KeptProcess, PermissionMode, SpawnFn, SpawnHandlers, SteerInput, ToolImage, UsageWindow } from '~/agents/types'
 import type { AgentCommand, AgentModel, DiffLine, ToolKind } from '~/types/chat'
 import { elicitationForm, elicitationLink } from './questions.ts'
 import { BROWSER_SERVER, codexMcp } from './mcp.ts'
@@ -112,6 +112,9 @@ export function autoApproveMcp(names: Iterable<string>): Record<string, string> 
  * a mode that asks could still read `approval_policy = never` from config.toml and claim it can't.
  */
 export function policyArgs(policy: Policy): string[] {
+  // 0.178 rejects "untrusted" in process config but accepts it on the thread and turn.
+  // Keep the process read-only until the server has taken the explicit thread policy.
+  if (policy.approvalPolicy === 'untrusted') return ['-c', 'approval_policy="on-request"', '-c', 'sandbox_mode="read-only"']
   return [
     '-c', `approval_policy="${policy.approvalPolicy}"`,
     '-c', `sandbox_mode="${policy.sandbox}"`,
@@ -169,6 +172,21 @@ function unwrapCommand(command: string): string {
     ?? /^"?(?:[^"]*[\\/])?(?:pwsh|powershell)(?:\.exe)?"?\s+(?:-NoProfile\s+)?-Command\s+([\s\S]+)$/i.exec(command)
   if (!m) return command
   return unquoteWord(m[1]!) ?? command
+}
+
+/** A command line Codex runs through PowerShell (on Windows). */
+const isPowerShell = (command: string) => /^"?(?:[^"]*[\\/])?(?:pwsh|powershell)(?:\.exe)?"?\s/i.test(command)
+
+/**
+ * An empty MCP form is how Codex asks to call an MCP tool: it marks those in `_meta` (`codex_approval_kind`).
+ * Only one that names the server and the tool can be matched by a rule; any other form is the server's own.
+ */
+function mcpToolAsk(p: Json): ApprovalAsk {
+  const meta = p?._meta ?? {}
+  const tool = typeof meta.tool_name === 'string' ? meta.tool_name : typeof meta.toolName === 'string' ? meta.toolName : ''
+  return meta.codex_approval_kind === 'mcp_tool_call' && typeof p.serverName === 'string' && p.serverName && tool
+    ? { kind: 'mcp', server: p.serverName, tool }
+    : { kind: 'other' }
 }
 
 /** Codex's per-file `diff` (unified diff for updates, bare content for added/deleted files) → DiffLine[]. */
@@ -299,7 +317,8 @@ async function readSkills(request: (method: string, params: Json) => Promise<Jso
 
 /* ---------- the adapter ---------- */
 
-interface FileTool { id: string; diff: string; kind: string }
+/** `moved`: the change also renames the file. */
+interface FileTool { id: string; diff: string; kind: string; moved?: boolean }
 /** A server request waiting for the user: an approval (true/false) or questions (answers; null when dismissed). */
 interface OpenApproval { rpcId: string | number; respond(value: boolean | QuestionAnswers | null): Json }
 
@@ -743,18 +762,20 @@ function run(options: AgentRunOptions): AgentRun {
     if (!tools) { tools = new Map(); ctx.fileTools.set(itemId, tools) }
     for (const change of changes ?? []) {
       const path = String(change.path ?? '')
-      const kind = String(change.kind?.type ?? 'update')
+      const kind = String(change.kind?.type ?? '')
+      const move = change.kind?.move_path ?? change.kind?.movePath
       const diff = String(change.diff ?? '')
       let tool = tools.get(path)
       if (!tool) {
         tool = { id: tools.size === 0 ? itemId : `${itemId}#${tools.size}`, diff: '', kind }
         tools.set(path, tool)
-        const movedTo = kind === 'update' && change.kind?.move_path ? ` → ${relPath(String(change.kind.move_path), cwd)}` : ''
+        const movedTo = kind === 'update' && move ? ` → ${relPath(String(move), cwd)}` : ''
         startTool(ctx, tool.id, kind === 'add' ? 'write' : 'edit', `${relPath(path, cwd)}${movedTo}`)
       }
+      if (move) tool.moved = true
+      tool.kind = kind
       if (diff !== tool.diff && ctx.openTools.has(tool.id)) {
         tool.diff = diff
-        tool.kind = kind
         emit({ type: 'tool-update', id: tool.id, summary: diffSummary(diff, kind), diff: toDiffLines(diff, kind), ...scoped(ctx.scope) })
       }
     }
@@ -1277,10 +1298,10 @@ function run(options: AgentRunOptions): AgentRun {
     onThreadNotification(main, method, p)
   }
 
-  const askUser = (rpcId: string | number, title: string, command: string, reason: string, respond: (allow: boolean) => Json) => {
+  const askUser = (rpcId: string | number, title: string, command: string, reason: string, ask: ApprovalAsk, respond: (allow: boolean) => Json) => {
     const id = `approval-${rpcId}`
     approvals.set(id, { rpcId, respond })
-    emit({ type: 'approval', id, title, command, reason })
+    emit({ type: 'approval', id, title, command, reason, ask })
   }
 
   const askQuestions = (rpcId: string | number, questions: AgentQuestion[], respond: (answers: QuestionAnswers | null) => Json, from: { title?: string; message?: string } = {}) => {
@@ -1303,7 +1324,13 @@ function run(options: AgentRunOptions): AgentRun {
         const title = net && !p.command
           ? 'Codex wants network access'
           : p.kind === 'writeStdin' ? 'Codex wants to send input to a running command' : 'Codex wants to run a command'
-        askUser(rpcId, title, command, String(p.reason ?? ''), allow => ({ decision: allow ? 'accept' : 'decline' }))
+        // Rules read POSIX shell only: a PowerShell line (Windows) is always asked about.
+        const ask: ApprovalAsk = p.additionalPermissions || (net && p.command) ? { kind: 'permissions' } : net
+          ? (/^https?$/i.test(String(net.protocol ?? 'https')) && typeof net.host === 'string' ? { kind: 'fetch', host: net.host } : { kind: 'other' })
+          : p.command && p.kind !== 'writeStdin' && !isPowerShell(String(p.command))
+            ? { kind: 'command', command, ...(typeof p.cwd === 'string' && p.cwd ? { cwd: p.cwd } : {}) }
+            : { kind: 'other' }
+        askUser(rpcId, title, command, String(p.reason ?? ''), ask, allow => ({ decision: allow ? 'accept' : 'decline' }))
         break
       }
       case 'item/fileChange/requestApproval': {
@@ -1311,7 +1338,11 @@ function run(options: AgentRunOptions): AgentRun {
         const tools = ctx.fileTools.get(p.itemId)
         const files = tools ? [...tools.keys()].map(path => relPath(path, cwd)).join('\n') : ''
         const outside = p.grantRoot ? `Needs write access to ${p.grantRoot}. ` : ''
-        askUser(rpcId, 'Codex wants to edit files', files || 'files in this project', `${outside}${p.reason ?? ''}`.trim(), allow => ({ decision: allow ? 'accept' : 'decline' }))
+        // Deleting or moving files, or wider write access, is never left to a rule.
+        const changes = tools ? [...tools.entries()] : []
+        const plain = changes.length && !p.grantRoot && changes.every(([, t]) => (t.kind === 'add' || t.kind === 'update') && !t.moved)
+        const ask: ApprovalAsk = plain ? { kind: 'write', files: changes.map(([path, t]) => ({ path, create: t.kind === 'add' })) } : { kind: 'other' }
+        askUser(rpcId, 'Codex wants to edit files', files || 'files in this project', `${outside}${p.reason ?? ''}`.trim(), ask, allow => ({ decision: allow ? 'accept' : 'decline' }))
         break
       }
       case 'item/permissions/requestApproval': {
@@ -1321,7 +1352,7 @@ function run(options: AgentRunOptions): AgentRun {
           ...(fs?.write ?? []).map((path: string) => `write ${path}`),
           ...(fs?.read ?? []).map((path: string) => `read ${path}`),
         ].filter(Boolean).join('\n')
-        askUser(rpcId, 'Codex wants more permissions', wanted || 'additional permissions', String(p.reason ?? ''), (allow) => {
+        askUser(rpcId, 'Codex wants more permissions', wanted || 'additional permissions', String(p.reason ?? ''), { kind: 'permissions' }, (allow) => {
           const granted: Json = {}
           if (allow && p.permissions?.network) granted.network = p.permissions.network
           if (allow && fs) granted.fileSystem = fs
@@ -1341,7 +1372,7 @@ function run(options: AgentRunOptions): AgentRun {
         const form = p.mode === 'form' ? elicitationForm(p.requestedSchema) : null
         if (!form) send({ id: rpcId, result: decline })
         else if (!form.questions.length) {
-          askUser(rpcId, `Codex wants to use the ${server} tools`, String(p.message ?? server), '', allow => ({ action: allow ? 'accept' : 'decline', content: allow ? {} : null, _meta: null }))
+          askUser(rpcId, `Codex wants to use the ${server} tools`, String(p.message ?? server), '', mcpToolAsk(p), allow => ({ action: allow ? 'accept' : 'decline', content: allow ? {} : null, _meta: null }))
         }
         else askQuestions(rpcId, form.questions, a => (Array.isArray(a) ? { action: 'accept', content: form.content(a), _meta: null } : decline), ask)
         break

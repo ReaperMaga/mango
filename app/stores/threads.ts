@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import type { AgentId, Attachment, BackgroundTask, LinkedItem, Message, Part, QuestionAnswers, Thread } from '~/types/chat'
 import { AGENTS, awaitsUser, cliOf } from '~/types/chat'
 import { localOnly } from '~/utils/providers'
-import { answerQuestion, interruptRun, isRunning, readAgentContext, releaseAgents, respondApproval, runAgentTurn, steerRun, stopTask } from '~/agents'
+import { answerQuestion, approvalMode, interruptRun, isRunning, readAgentContext, releaseAgents, respondApproval, ruleDecision, runAgentTurn, steerRun, stopTask } from '~/agents'
 import { useWorkspace } from '~/stores/workspace'
 import { useModels } from '~/stores/models'
 import { isDiffTab, parseDiffTab } from '~/utils/diffTabs'
@@ -26,7 +26,7 @@ import { useForge } from '~/stores/forge'
 import { branchFromMessage, untakenName, workdirOf, worktreeName } from '~/utils/worktrees'
 import { vcsTerms } from '~/utils/vcs'
 import { call } from '~/composables/useBackend'
-import { isEnvPath, movedEnvPath, placeKey } from '~/utils/envPath'
+import { isEnvPath, movedEnvPath, parseEnvPath, placeKey } from '~/utils/envPath'
 import { attachHistory, flushHistory, forgetHistory, loadHistory, loadMoreHistory, markChanged, type Keep } from '~/utils/chatHistory'
 import { adoptRemote, attachRemoteChats, forgetRemote } from '~/utils/remoteChats'
 import { useWindows } from '~/stores/windows'
@@ -38,6 +38,7 @@ import { attachmentDrafts, drafts } from '~/utils/drafts'
 import { savedWorktree } from '~/agents/workdir'
 import { transcript } from '~/utils/transcript'
 import { resolveChatDefaults } from '~/utils/chatDefaults'
+import { cleanAsk, cleanRuleRefs, draftProblem, ruleText, type RuleDraft, type RuleRef, type RuleScope } from '~/utils/approvalRules'
 import { isPanelEditorTab, isPluginTab, normalizePluginTabs, parsePanelEditorTab, savedPluginTabs } from '~/plugin-host/ids'
 import { emitThreadCreated, emitTurnEnd, hooks as pluginHooks, pluginBeforeSend, pluginTabs, reg as pluginReg, restorePluginTabs, runPluginSlash } from '~/plugin-host/registry'
 
@@ -1417,17 +1418,57 @@ export const useThreads = defineStore('threads', {
       }
     },
 
-    /** Resolve an approval request inside a message. */
-    resolveApproval(threadId: string, messageId: string, partIndex: number, allow: boolean) {
+    /**
+     * Resolve an approval request inside a message. `rules`: the approval rules that decided it, or that
+     * the user just saved with "Always allow" (`added`).
+     */
+    resolveApproval(threadId: string, messageId: string, partIndex: number, allow: boolean, rules?: RuleRef[], added = false) {
       const t = this.byId(threadId)
       const part = t?.messages.find(m => m.id === messageId)?.parts[partIndex]
       if (!t || !part || part.type !== 'approval' || part.state !== 'pending') return
       part.state = allow ? 'allowed' : 'denied'
+      if (rules?.length) part.rules = rules
+      if (added) part.added = true
       if (!t.messages.some(m => m.parts.some(awaitsUser)) && t.status === 'waiting') t.status = 'running'
       this.persist(threadId)
       if (part.id) respondApproval(threadId, part.id, allow)
       // The simulated agent (browser preview) awaits this instead.
       approvalWaiters.get(`${threadId}:${messageId}:${partIndex}`)?.(allow)
+    },
+
+    /**
+     * "Always allow": save `drafts` as allow rules (the project's, or global), allow this request, and let
+     * the new rules answer whatever else waits in running chats.
+     */
+    async allowAlways(threadId: string, messageId: string, partIndex: number, drafts: RuleDraft[], scope: RuleScope) {
+      const t = this.byId(threadId)
+      const part = t?.messages.find(m => m.id === messageId)?.parts[partIndex]
+      if (!t || !drafts.length || part?.type !== 'approval' || part.state !== 'pending') return
+      const ws = useWorkspace()
+      const root = this.workdirFor(threadId) ?? t.projectPath
+      const mode = approvalMode(t)
+      if (mode !== 'ask' && mode !== 'edits') return
+      if (draftProblem(part.ask, drafts, ws.rulesFor(t.projectPath), scope, parseEnvPath(root)?.dir ?? root)) return
+      const project = scope === 'project' ? t.projectPath : null
+      const saved = drafts.map(d => ws.addRule(scope, project, { ...d, action: 'allow' }))
+      const refs: RuleRef[] = saved.map(r => ({ id: r.id, scope, action: 'allow', kind: r.kind, text: ruleText(r) }))
+      this.resolveApproval(threadId, messageId, partIndex, true, refs, true)
+      await this.settleByRules()
+    },
+
+    /** Let the approval rules answer the requests still waiting in running chats (after a rule was added). */
+    async settleByRules() {
+      const waiting = this.threads.filter(t => t.status === 'waiting' && (isRunning(t.id) || t.simulated))
+      for (const t of waiting) {
+        for (const m of t.messages) {
+          for (const [i, p] of m.parts.entries()) {
+            if (p.type !== 'approval' || p.state !== 'pending' || !p.ask) continue
+            const decided = await ruleDecision(this, t.id, p.ask)
+            // Another approval may have been inserted next to its tool during the path check.
+            if (decided && m.parts[i] === p) this.resolveApproval(t.id, m.id, i, decided.action === 'allow', decided.rules)
+          }
+        }
+      }
     },
 
     /** Answer an agent's multiple-choice questions (null: dismissed without an answer). */
@@ -1699,7 +1740,15 @@ function normalizeLoaded(t: Thread): Thread {
     ...m,
     ...(Array.isArray(m.attachments) ? { attachments: m.attachments.filter(a => a && typeof a.path === 'string') } : { attachments: undefined }),
     parts: m.parts.map((p): Part => {
-      if ((p.type === 'approval' || p.type === 'question') && p.state === 'pending') return { ...p, state: 'cancelled' }
+      if (p.type === 'approval') {
+        // What was asked and which rules decided: kept only in the shape this build reads.
+        const { ask: rawAsk, rules: rawRules, added: _added, ...rest } = p
+        const ask = cleanAsk(rawAsk)
+        const rules = cleanRuleRefs(rawRules)
+        const sound = { ...rest, ...(ask ? { ask } : {}), ...(rules ? { rules } : {}), ...(rules && p.added === true ? { added: true as const } : {}) }
+        return p.state === 'pending' ? { ...sound, state: 'cancelled' } : sound
+      }
+      if (p.type === 'question' && p.state === 'pending') return { ...p, state: 'cancelled' }
       if (p.type === 'tool' && p.status === 'running') return { ...p, status: 'error', summary: 'did not finish' }
       return p
     }),

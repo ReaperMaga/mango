@@ -176,7 +176,7 @@ export function demoThreads(projectPath: string): Thread[] {
           id: id('m'), role: 'agent', createdAt: now - 17 * min, parts: [
             { type: 'tool', tool: 'search', target: 'clone://progress', status: 'ok', summary: '2 matches in 2 files' },
             { type: 'tool', tool: 'read', target: 'app/components/CloneDialog.vue', status: 'ok', summary: '163 lines' },
-            { type: 'approval', command: 'git clone --progress https://github.com/tauri-apps/tauri /tmp/mango-clone-check', reason: 'Check what git prints on a real clone before parsing it', state: 'pending' },
+            { type: 'approval', title: 'Codex wants to run a command', command: 'git clone --progress https://github.com/tauri-apps/tauri /tmp/mango-clone-check', reason: 'Check what git prints on a real clone before parsing it', ask: { kind: 'command', command: 'git clone --progress https://github.com/tauri-apps/tauri /tmp/mango-clone-check' }, state: 'pending' },
           ],
         },
       ],

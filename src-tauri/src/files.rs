@@ -929,6 +929,43 @@ printf 'deleted\n'
             .ok_or_else(|| format!("Created {rel}, but the environment's answer was not understood. Reopen the file to check it."))
     }
 
+    /// One result per validated, project-relative path. Never traverse a symlink, even
+    /// one pointing inside the project (it could lead to a protected or denied file).
+    pub(super) const INSIDE: &str = r#"printf '\000mango-fs\000'
+check_path() {
+  dir=.
+  rest=$1
+  while :; do
+    [ -d "$dir" ] && [ -x "$dir" ] || return 1
+    entry=$dir/${rest%%/*}
+    [ ! -L "$entry" ] || return 1
+    if [ ! -e "$entry" ]; then printf 'create\n'; return; fi
+    if [ "$rest" = "${rest#*/}" ]; then
+      [ -f "$entry" ] && [ "$(stat -c %h -- "$entry")" = 1 ] || return 1
+      printf 'edit\n'
+      return
+    fi
+    dir=$entry
+    rest=${rest#*/}
+  done
+}
+for p in "$@"; do check_path "$p" || printf 'unknown\n'; done
+"#;
+
+    pub(super) fn inside(env: &EnvAt, paths: &[String]) -> Result<Vec<Option<bool>>, String> {
+        let args: Vec<_> = paths.iter().map(String::as_str).collect();
+        let out = run(env, INSIDE, &args, None, 1024)?;
+        if !out.ok() {
+            return Err(out.error("Could not check where the paths lead"));
+        }
+        let text = body(&out.stdout).ok_or("The environment's answer was not understood")?;
+        Ok(text.split(|b| *b == b'\n').filter(|l| !l.is_empty()).map(|l| match l {
+            b"create" => Some(true),
+            b"edit" => Some(false),
+            _ => None,
+        }).collect())
+    }
+
     pub(super) fn delete_file(env: &EnvAt, file: &str) -> Result<(), String> {
         let (dir, name, rel) = split_remote(file)?;
         let out = run(env, DELETE, &[&dir, &name], None, HEADER)?;
@@ -1042,6 +1079,66 @@ pub async fn fs_create_file(app: AppHandle, root: String, file: String, text: St
 pub async fn fs_delete_file(app: AppHandle, root: String, file: String) -> Result<(), String> {
     let f = file.clone();
     on_root(app, root, move |r| delete_file(r, &file), move |e| remote::delete_file(e, &f)).await
+}
+
+// ---------------------------------------------------------------------------
+// Where a path really leads (approval rules)
+// ---------------------------------------------------------------------------
+
+/// Some(true) for a new file, Some(false) for an existing file, None when a rule
+/// must not decide. Each component has already passed the project-relative path check.
+fn creation(root: &Path, rel: &str) -> Option<bool> {
+    let mut path = root.to_path_buf();
+    let mut parts = Path::new(rel).components().peekable();
+    while let Some(part) = parts.next() {
+        path.push(part);
+        let meta = match fs::symlink_metadata(&path) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(true),
+            Err(_) => return None,
+        };
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            // Junctions and other reparse points can redirect a path too.
+            if meta.file_attributes() & 0x400 != 0 {
+                return None;
+            }
+        }
+        if parts.peek().is_none() {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                if meta.nlink() != 1 {
+                    return None;
+                }
+            }
+            return meta.is_file().then_some(false);
+        }
+        if !meta.is_dir() {
+            return None;
+        }
+    }
+    None
+}
+
+/// Check the exact project-relative paths matched by approval rules, including in an environment.
+#[tauri::command]
+pub async fn fs_inside(app: AppHandle, root: String, paths: Vec<String>) -> Result<Vec<Option<bool>>, String> {
+    if paths.is_empty() || paths.len() > 64 {
+        return Err("Check between 1 and 64 paths at once".into());
+    }
+    for path in &paths {
+        if path.len() > 4096 || path.contains(['\\', '\r', '\n', ':']) || path.split('/').any(|s| matches!(s, "" | "." | "..")) {
+            return Err("Expected a file path relative to the project folder".into());
+        }
+        clean_rel(path)?;
+    }
+    let p = paths.clone();
+    on_root(app, root, move |r| {
+        let root = existing_dir(r)?;
+        Ok(paths.iter().map(|rel| creation(&root, rel)).collect())
+    }, move |e| remote::inside(e, &p)).await
 }
 
 #[cfg(test)]
@@ -1164,6 +1261,37 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mango-files-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn tells_where_paths_lead() {
+        let dir = scratch();
+        let outside = scratch();
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::write(dir.join("src/a.ts"), "").unwrap();
+        assert_eq!(creation(&dir, "src/a.ts"), Some(false));
+        assert_eq!(creation(&dir, "src/new/deeper.ts"), Some(true));
+        assert_eq!(creation(&dir, "src"), None);
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, dir.join("src/out")).unwrap();
+            std::os::unix::fs::symlink(dir.join(".env"), dir.join("src/inner")).unwrap();
+            fs::write(dir.join(".env"), "").unwrap();
+            fs::hard_link(dir.join(".env"), dir.join("src/hard")).unwrap();
+            std::os::unix::fs::symlink(dir.join("nowhere"), dir.join("src/dangling")).unwrap();
+            let paths = ["src/out/x.ts", "src/out", "src/inner", "src/hard", "src/dangling", "src/dangling/x"];
+            for path in paths {
+                assert_eq!(creation(&dir, path), None);
+            }
+            let mut cmd = std::process::Command::new("sh");
+            crate::bin::hide_console(&mut cmd);
+            let out = cmd.current_dir(&dir).args(["-c", remote::INSIDE, "sh"])
+                .args(paths).args(["src/a.ts", "src/new/deeper.ts"]).output().unwrap();
+            assert!(out.status.success());
+            assert_eq!(remote::body(&out.stdout).unwrap(), b"unknown\nunknown\nunknown\nunknown\nunknown\nunknown\nedit\ncreate\n");
+        }
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&outside);
     }
 
     #[test]

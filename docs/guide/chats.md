@@ -51,11 +51,25 @@ Codex has no "edits free, every command asks" setting, so **Accept edits** uses 
 
 ## Approvals
 
-When an agent wants to do something its mode does not allow on its own, the chat shows a card with what it wants to run and why, and two buttons: **Allow once** and **Deny**. Until you answer, the chat's status is **Needs you** and the titlebar shows a marker with the number of chats that need you; click it to jump to one.
+When an agent asks for permission, the card shows the request and its reason. Choose **Allow once** or **Deny**. While you decide, the chat shows **Needs you**. Click the marker in the titlebar to jump to a waiting chat.
 
-Once answered, the card shrinks to a single line: "You allowed this", "You denied this", or "Not answered" if the turn ended first.
+### Approval rules
 
-There are no "always allow" rules yet; every request asks again.
+For a request you expect to see again, choose **Always allow…**. Check the proposed patterns before saving. For example, `git clone` also matches a clone from a different URL into a different folder. You can narrow the prefix, keep **This project** selected, or choose **All projects**. **Save and allow** approves the current request and applies the rules to matching requests already waiting in other chats.
+
+Click a rule under a completed request to open its settings. You can also add, edit or remove rules in **Settings > Chats** for all projects or **Settings > Projects** for one project. To refuse matching requests automatically, add a **Deny** rule. A denial in either list takes priority. When two rules allow the same action, the chat shows the project rule.
+
+| Rule | What it covers |
+| --- | --- |
+| Command | A prefix of whole words. `pnpm test` covers `pnpm test --run`. Each command in a chain, pipeline or command substitution needs a match. Output redirected to a file also needs a file rule. |
+| Edit files, Create files | Paths relative to the chat’s project or worktree. `src/**` includes subfolders, `src/*.ts` covers one level, and `**/*.md` includes Markdown files at any depth. An allow distinguishes new and existing files. A deny covers both. |
+| Web page | An exact host such as `example.com`, or `*.example.com` for its subdomains only. |
+| Web search | All web search requests. |
+| MCP tool | One server and tool, or `*` for all tools on that server. |
+
+Rules are saved on this computer. They answer requests the CLI sends in **Ask first** and **Accept edits**. They cannot stop actions that the CLI runs without asking. A command rule checks the invocation only. A program or script can itself change files or use the network, so choose narrow prefixes.
+
+Mango asks you about plans, extra permissions, questions, unclear commands and requests it cannot identify. Command rules only allow POSIX shell commands on POSIX paths. File rules cannot automatically allow writes outside the chat’s folder, through symlinks, or to protected paths such as `.git`, `.env` files, keys, certificates and agent settings.
 
 ## Statuses
 
@@ -125,7 +139,3 @@ Text you have typed but not sent is kept per chat, so switching tabs or panes ne
 ## Where chats are stored
 
 Chat history, tabs and preferences are stored in the app's local storage on your computer. The agents keep their own session files as usual.
-
-## Not there yet
-
-Attaching files and images to a message is not available yet (the paperclip in the message box is disabled). Neither are multiple-choice questions from agents, or "always allow" approval rules.
