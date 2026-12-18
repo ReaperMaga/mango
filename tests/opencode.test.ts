@@ -357,9 +357,14 @@ test('usageFromLimits: OpenCode Go meters and Console budgets as windows', () =>
     ['budget:b1', 'Budget', 25, 4000], // a $0 budget has nothing to use up
   ])
   assert.equal(usage.note, 'Console budgets: $2.50 of $10.00.')
+  assert.equal(usage.url, 'https://opencode.ai/console')
   // A model's own budget is named after it.
   const one = usageFromLimits({ budgets: [{ id: 'b3', limit: 20, spent: 5, models: [{ name: 'GPT-6 Luna' }], resetsAt: null }] })
   assert.deepEqual(one.windows.map(w => [w.id, w.label, w.percent]), [['budget:b3', 'Budget · GPT-6 Luna', 25]])
+  assert.equal(one.url, 'https://opencode.ai/console')
+  // A workspace link is used only when it is a web address.
+  assert.equal(usageFromLimits({ workspace: { usageURL: 'https://console.example/usage' } }).url, 'https://console.example/usage')
+  assert.equal(usageFromLimits({ workspace: { usageURL: 'javascript:alert(1)' } }).url, 'https://opencode.ai/console')
 })
 
 test('readUsage asks OpenCode\'s API; with no account connected it says where the Go allowance comes from', async () => {
@@ -381,7 +386,9 @@ test('readUsage asks OpenCode\'s API; with no account connected it says where th
   const signedOut = answer({ location: { directory: '/p' }, data: null })
   const none = await opencodeAdapter.readUsage!(signedOut.spawn)
   assert.deepEqual(none.windows, [])
-  assert.match(none.note!, /Settings > Agents/)
+  assert.match(none.note!, /OpenCode account/)
+  assert.equal(none.connect, true)
+  assert.equal(none.url, 'https://opencode.ai/console')
 
   // An answer that is not JSON (an older CLI treats `api` as a folder) is an error, so the usage window hides it.
   const broken: SpawnFn = async (_args, handlers) => {

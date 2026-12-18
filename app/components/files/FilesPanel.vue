@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {
-  ChevronRight, ChevronsDownUp, Copy, CopyPlus, EllipsisVertical, FilePlus, FileX, Folder, FolderOpen, FolderPlus, FolderSearch, FolderX,
+  ChevronRight, ChevronsDownUp, Copy, CopyPlus, EllipsisVertical, ExternalLink, FilePlus, FileText, FileX, Folder, FolderOpen, FolderPlus, FolderSearch, FolderX,
   Globe, LocateFixed, Pencil, RefreshCw, SquareTerminal, Trash2, Undo2,
 } from 'lucide-vue-next'
 import { companionSuffixes, fileFilters, fileLook, hiddenRule, type FileLook } from '~/plugin-host/fileHooks'
@@ -9,7 +9,8 @@ import { useThreads } from '~/stores/threads'
 import { useFiles } from '~/stores/files'
 import { useGit } from '~/stores/git'
 import { useBrowser } from '~/stores/browser'
-import { isHtmlFile } from '~/utils/fileIcons'
+import { isBrowserFile } from '~/utils/fileIcons'
+import { canOpenInSystem, isArtwork, openerFor } from '~/utils/fileOpeners'
 import { parseFileTab } from '~/utils/fileTabs'
 import { parseEnvPath } from '~/utils/envPath'
 import { sepOf, withTrailingSep } from '~/utils/paths'
@@ -197,12 +198,23 @@ function onAnimationEnd(e: AnimationEvent) {
 }
 watch(path, () => (revealing.value = null))
 
+// Give a double-click on artwork time to open the system app without also leaving a tab behind.
+let previewTimer: ReturnType<typeof setTimeout> | undefined
+onBeforeUnmount(() => clearTimeout(previewTimer))
 function activate(row: Row, pin: boolean) {
+  clearTimeout(previewTimer)
   if (dragJustEnded()) return // the click that ends a drag is not a click
   if (row.type !== 'entry' || !path.value || files.isDeleting(path.value, row.entry.path)) return
   select(row.key)
   if (row.entry.isDir) expand(row, !row.open)
-  else void files.openFile(path.value, row.entry.path, pin)
+  else if (!pin && isArtwork(row.entry.path) && !parseEnvPath(path.value) && openerFor(ws.fileOpeners, row.entry.path) === 'system') {
+    const project = path.value
+    previewTimer = setTimeout(() => {
+      if (path.value === project && tree.value?.selected === row.key && !files.isDeleting(project, row.entry.path)) {
+        void files.openFile(project, row.entry.path)
+      }
+    }, 300)
+  } else void files.openFile(path.value, row.entry.path, pin)
 }
 
 /** Press on a file's row: dragged out to the tab strip or a pane, it opens there. */
@@ -535,7 +547,14 @@ const rowMenuItems = computed<MenuItem[]>(() => {
   const { path: rel, isDir } = r.entry
   if (files.isDeleting(project, rel)) return [{ label: t('files.menu.deleting'), disabled: true }]
   const open: MenuItem[] = []
-  if (!isDir && !env && isHtmlFile(rel)) {
+  // A type that opens elsewhere can still be read in a tab; any file that can't run can go to its system app.
+  if (!isDir && !env && openerFor(ws.fileOpeners, rel) !== 'mango') {
+    open.push({ label: t('files.menu.openInMango'), icon: FileText, onSelect: () => keepFocus(r.key, () => files.openTab(project, rel, true)) })
+  }
+  if (!isDir && !env && canOpenInSystem(rel)) {
+    open.push({ label: t('files.menu.openExternal'), icon: ExternalLink, onSelect: () => keepFocus(r.key, () => void files.openInSystemApp(project, rel)) })
+  }
+  if (!isDir && !env && isBrowserFile(rel)) {
     open.push({ label: t('files.menu.openInBrowser'), icon: Globe, onSelect: () => keepFocus(r.key, () => void useBrowser().openLocalFile(project, rel)) })
   }
   if (open.length) here[0] = { ...here[0]!, divider: true }

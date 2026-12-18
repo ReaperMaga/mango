@@ -9,6 +9,7 @@ import { useWindows } from '~/stores/windows'
 import { guarded, read, reg, shown } from '~/plugin-host/registry'
 import { allPanelTabs, panelTabBadge, panelTabOffered } from '~/composables/panelTabs'
 import { iconComponent } from '~/plugin-host/icons'
+import { useWorktreeEnd } from '~/composables/useWorktreeEnd'
 import { parsePanelEditorTab, pluginRef } from '~/plugin-host/ids'
 
 /**
@@ -53,6 +54,8 @@ watch(() => place.value?.hostId, (id) => { if (id) void refreshEnv(id) }, { imme
 useReleaseWatch()
 useActionsWatch()
 const forgeTools = useForgeTools()
+// Offers to remove a merged, clean worktree once its last chat is done (the list itself is read by the titlebar's widget).
+useWorktreeEnd()
 
 /** The bottom panel's tabs (the Git log, then plugins'): a button each at the foot, above the terminal's (bottom-docked tools sit low, as in an IDE). */
 const panelTabs = computed(() => allPanelTabs().filter(panelTabOffered).map(tab => ({

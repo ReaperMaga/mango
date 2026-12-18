@@ -47,11 +47,12 @@ import { codexContext, codexTurnUsage } from './context.ts'
  *          inside the sandbox without asking; a command that has to leave it
  *          (network, writing outside the project) asks first. Codex has no
  *          "edits free, every command asks" combination; this is the closest.
- *   auto   approvalPolicy 'never'       sandbox 'workspace-write'
- *          Nothing asks. Still sandboxed to the project: a command that needs
- *          more fails instead of escalating. Never danger-full-access.
- *          MCP tools run without asking too (`autoApproveMcp`): under 'never'
- *          Codex would otherwise refuse every tool not marked read-only.
+ *   auto   approvalPolicy 'never'       sandbox 'danger-full-access'
+ *          Nothing asks and nothing is sandboxed: edits, network commands and
+ *          writes outside the project all run on their own, like Claude Code's
+ *          bypassPermissions. MCP tools run without asking too (`autoApproveMcp`):
+ *          under 'never' Codex would otherwise refuse every tool not marked
+ *          read-only.
  *
  * 'workspace-write' takes its details (network access, extra writable roots)
  * from the user's ~/.codex/config.toml; by default the network is off.
@@ -83,13 +84,18 @@ function browserTarget(tool: string, input: any): string {
   }
 }
 
-interface Policy { approvalPolicy: 'untrusted' | 'on-request' | 'never'; sandbox: 'read-only' | 'workspace-write' }
+interface Policy { approvalPolicy: 'untrusted' | 'on-request' | 'never'; sandbox: 'read-only' | 'workspace-write' | 'danger-full-access' }
 
 const POLICIES: Record<PermissionMode, Policy> = {
   plan: { approvalPolicy: 'never', sandbox: 'read-only' },
   ask: { approvalPolicy: 'untrusted', sandbox: 'workspace-write' },
   edits: { approvalPolicy: 'on-request', sandbox: 'workspace-write' },
-  auto: { approvalPolicy: 'never', sandbox: 'workspace-write' },
+  auto: { approvalPolicy: 'never', sandbox: 'danger-full-access' },
+}
+
+/** The Codex approval policy and sandbox one of Mango's permission modes maps onto. */
+export function codexPolicy(mode: PermissionMode): Policy {
+  return POLICIES[mode] ?? POLICIES.ask
 }
 
 /**
@@ -436,7 +442,7 @@ function run(options: AgentRunOptions): AgentRun {
   const { cwd } = options
   const model = options.model || 'default'
   const remote = !!options.remote
-  const policy = POLICIES[options.mode] ?? POLICIES.ask
+  const policy = codexPolicy(options.mode)
   /** How long the run waits for Codex to pick up a finished task in a new reply. */
   const RESUME_GRACE_MS = 2500
   // Mango's browser for this chat and the user's MCP servers, for this process (and its kept turns)

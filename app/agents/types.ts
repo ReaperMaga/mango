@@ -393,6 +393,10 @@ export interface AgentUsage {
   windows: UsageWindow[]
   /** Something to say instead of, or under, the windows ("Billed per token: no plan limits"). */
   note?: string
+  /** A page about the usage in the browser (e.g. the vendor's console). */
+  url?: string
+  /** The note asks to connect an account: the agent's page in Settings > Agents has the action. */
+  connect?: true
   /** A prepaid balance (a provider billed per token): "¥110.00 left"; `low` once it no longer covers calls. */
   balance?: { text: string; low: boolean }
 }

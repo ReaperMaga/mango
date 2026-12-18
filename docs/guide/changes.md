@@ -48,7 +48,7 @@ The diff header has:
 - **Stage** or **Unstage** for that file;
 - **Reload diff**.
 
-Renamed files say what they were renamed from. Very large diffs stop at 400 KB.
+Renamed files say what they were renamed from. Very large diffs stop at 400 KB. A changed picture, video or sound file opens in the media viewer instead of a binary notice; an SVG opens as a picture with a Preview / Diff switch.
 
 ## Commit
 
@@ -75,7 +75,7 @@ A branch that does not track a remote branch yet gets **Publish branch** instead
 
 For the commits, open the **Git log**: the button at the foot of the tool stripe, <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>9</kbd>, or **Show Git log** in the command palette. It is a tab in the bottom panel and shows the history of the folder in view (the active chat's worktree when it has one) as a commit graph, with branches and merges as coloured lanes and branch, remote and tag chips on their commits.
 
-- **Details**: the selected commit's message, author, parents (click one to go to it) and changed files sit beside the log. Drag the edge between them to resize. Click a file, or press <kbd>Enter</kbd> on it, for its diff in a tab, with **Open file** for the file in your working copy.
+- **Details**: the selected commit's message, author, parents (click one to go to it) and changed files sit beside the log. Drag the edge between them to resize. Click a file, or press <kbd>Enter</kbd> on it, for its diff in a tab (a picture, video or sound file shows its version in that commit, and an SVG as a picture with a Preview / Diff switch), with **Open file** for the file in your working copy.
 - **Search**: <kbd>Ctrl</kbd> <kbd>F</kbd> in the tab. Text finds commits whose message contains it and `author:name` finds an author. Four or more hex digits jump to that commit. <kbd>Esc</kbd> clears the search.
 - **Branches and authors**: the log opens on the current branch and follows it when you switch. Pick all branches or any other one from the branch filter; the locate button on a branch's row scrolls to its tip. The author filter shows one person's commits.
 - **A commit's menu** (right-click, or **…**): copy the hash or subject, start a branch there, check out a branch on it, or **Check out revision** for the commit itself (a detached HEAD). Checkouts ask first, and git stops if uncommitted changes would be overwritten.
@@ -103,5 +103,9 @@ Below them, **Local** and **Remote** branches. Branch names with slashes (`featu
 - **New branch from here…**.
 - **Merge into** *current branch* and **Rebase** *current branch* **onto this**.
 - For local branches: **Rename…** and **Delete…**.
+
+A branch checked out in one of the project's worktrees carries a small folder mark at the end of its row. Git checks a branch out in one folder only, so its actions offer **Go to its worktree** and **New chat there** instead of **Checkout** (a double-click or <kbd>Enter</kbd> goes there too). Deleting such a branch takes its worktree with it, unless the worktree has uncommitted changes or a chat is still working in it.
+
+In a chat's worktree the Changes view shows a strip at the top: how many commits it is ahead of the branch it was made from (and behind, when that branch moved on), **Merge into** that branch and **Pull request**; its **…** has **Update from** the base, **Show in Worktrees**, **Reveal in Files**, **Open terminal here** and **Remove worktree…**, the same actions as the [Worktrees popup](./chats#the-worktrees-popup), whose widget stands beside the branch in the titlebar.
 
 Deleting removes only the local branch; the remote branch, if any, stays. You cannot delete the branch you are on. If the branch has commits that are not merged anywhere, git refuses and Mango offers **Delete anyway**.

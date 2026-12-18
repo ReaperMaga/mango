@@ -107,6 +107,8 @@ pub struct GhItem {
     pub default_merge_method: Option<String>,
     /// The signed-in account may merge (write access or more).
     pub can_merge: bool,
+    /// The repository deletes the head branch when a pull request merges ("Automatically delete head branches").
+    pub delete_branch_on_merge: bool,
 }
 
 /// Where a pull request or issue lives.
@@ -357,7 +359,7 @@ fn choose_remote(remotes: &[(String, String)]) -> Option<(String, String, String
 
 const QUERY: &str = r#"query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
-    viewerPermission mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed viewerDefaultMergeMethod
+    viewerPermission mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed viewerDefaultMergeMethod deleteBranchOnMerge
     issueOrPullRequest(number: $number) {
       __typename
       ... on PullRequest {
@@ -544,6 +546,7 @@ fn item_from_json(v: &Value, target: &Target) -> Result<GhItem, String> {
         merge_methods: if is_pr { merge_methods } else { Vec::new() },
         default_merge_method: if is_pr { lower(&repo["viewerDefaultMergeMethod"]) } else { None },
         can_merge: is_pr && can_merge,
+        delete_branch_on_merge: is_pr && repo["deleteBranchOnMerge"].as_bool() == Some(true),
     })
 }
 
@@ -1396,7 +1399,7 @@ mod tests {
         let rollup = json!({ "state": "FAILURE", "contexts": { "nodes": contexts } });
         let v = json!({ "data": { "repository": {
             "viewerPermission": "WRITE", "mergeCommitAllowed": false, "squashMergeAllowed": true,
-            "rebaseMergeAllowed": true, "viewerDefaultMergeMethod": "SQUASH",
+            "rebaseMergeAllowed": true, "viewerDefaultMergeMethod": "SQUASH", "deleteBranchOnMerge": true,
             "issueOrPullRequest": {
             "__typename": "PullRequest", "title": "feat: x", "url": "https://github.com/o/r/pull/5", "number": 5,
             "state": "OPEN", "isDraft": true, "bodyHTML": "<p>hi</p>", "createdAt": "2026-01-01T00:00:00Z",
@@ -1429,6 +1432,7 @@ mod tests {
         assert_eq!(item.merge_methods, ["squash", "rebase"]);
         assert_eq!(item.default_merge_method.as_deref(), Some("squash"));
         assert!(item.can_merge);
+        assert!(item.delete_branch_on_merge);
     }
 
     #[test]
@@ -1476,7 +1480,7 @@ mod tests {
         assert_eq!(item.state, "closed");
         assert_eq!(item.state_reason.as_deref(), Some("not_planned"));
         assert!(item.author.is_none());
-        assert!(item.head_ref.is_none() && item.checks.is_none());
+        assert!(item.head_ref.is_none() && item.checks.is_none() && !item.delete_branch_on_merge);
     }
 
     #[test]

@@ -42,7 +42,6 @@ export async function runMockAgent(store: Store, threadId: string, prompt: strin
     t.context = { ...mockContext(t.agent), used: 38_000, max: t.context?.max ?? 200_000, parts: undefined }
     delete t.cache
     store._pushPart(threadId, msg, { type: 'notice', level: 'info', text: before > 38_000 ? `Compacted: ${formatTokens(before)} to ${formatTokens(38_000)} tokens.` : 'Compacted.' })
-    store._clearLive(threadId)
     store._setStatus(threadId, 'working', 'done')
     return
   }
@@ -70,7 +69,6 @@ export async function runMockAgent(store: Store, threadId: string, prompt: strin
       reply.text += chunk
       await sleep(12)
     }
-    store._clearLive(threadId)
     store._setStatus(threadId, 'working', 'done')
     return
   }
@@ -276,7 +274,6 @@ export async function runMockAgent(store: Store, threadId: string, prompt: strin
   }
   const t = thread()
   if (t) t.context = mockContext(t.agent, t.context?.used)
-  store._clearLive(threadId)
   store._setStatus(threadId, 'working', 'done')
 }
 

@@ -33,6 +33,13 @@ export const general: Messages['general'] = {
     deleteHint: 'Beim Löschen sind der Chat und seine Nachrichten endgültig weg.',
   },
   windows: {
+    sidebar: 'Seitenleistenansicht',
+    project: 'Einzelnes Projekt',
+    default: 'Standard',
+    workspace: 'Arbeitsbereich',
+    projectHint: 'Chats des aktiven Projekts anzeigen.',
+    workspaceHint: 'Chats in diesem Fenster nach Projekt gruppieren.',
+    newWindowHint: 'Wähle unter „Projekt öffnen in“ den Eintrag „Diesem Fenster“, um Projekte hier zu gruppieren.',
     title: 'Fenster',
     openIn: 'Projekt öffnen in',
     openInHint: 'Wenn in diesem Fenster schon andere Projekte offen sind.',

@@ -1,9 +1,11 @@
 import { defineStore } from 'pinia'
 import type { AgentId, Attachment, BackgroundTask, LinkedItem, Message, Part, QuestionAnswers, Thread } from '~/types/chat'
 import { AGENTS, awaitsUser, cliOf } from '~/types/chat'
+import type { WorktreeEnvCopy } from '~/types/ipc'
+import { normalizeWorktreeEnv } from '~/utils/worktreeState'
 import { localOnly } from '~/utils/providers'
 import { answerQuestion, approvalMode, interruptRun, isRunning, readAgentContext, releaseAgents, respondApproval, ruleDecision, runAgentTurn, steerRun, stopTask } from '~/agents'
-import { useWorkspace } from '~/stores/workspace'
+import { useWorkspace, type FollowUp } from '~/stores/workspace'
 import { useModels } from '~/stores/models'
 import { isDiffTab, parseDiffTab } from '~/utils/diffTabs'
 import { isMergeTab, mergeResultTab, parseMergeTab } from '~/utils/mergeTabs'
@@ -16,6 +18,7 @@ import { isFileTab, parseFileTab, tabProject } from '~/utils/fileTabs'
 import { isBrowserTab, parseBrowserTab } from '~/utils/browserTabs'
 import { isTerminalTab, parseTerminalTab, placeBefore, terminalTabId } from '~/utils/terminalTabs'
 import { useBrowser } from '~/stores/browser'
+import { chatsByProject } from '~/utils/sidebar'
 import { demoThreads } from '~/utils/demoThreads'
 import { createdBy, linkFromRef } from '~/utils/githubLinks'
 import { useLinks } from '~/stores/links'
@@ -35,7 +38,7 @@ import { notifyChange } from '~/composables/notify'
 import { t } from '~/i18n'
 import { normalizeCache, normalizeContext } from '~/agents/context'
 import { attachmentDrafts, drafts } from '~/utils/drafts'
-import { savedWorktree } from '~/agents/workdir'
+import { addedWorktree, comparable, removedWorktree, savedWorktree, type WorktreeCommand } from '~/agents/workdir'
 import { transcript } from '~/utils/transcript'
 import { resolveChatDefaults } from '~/utils/chatDefaults'
 import { cleanAsk, cleanRuleRefs, draftProblem, ruleText, type RuleDraft, type RuleRef, type RuleScope } from '~/utils/approvalRules'
@@ -103,14 +106,14 @@ export const useThreads = defineStore('threads', {
 
   getters: {
     byId: s => (id: string | null | undefined) => s.threads.find(t => t.id === id) ?? null,
-    /**
-     * A project's chats in the user's order (see byListOrder), without the archived ones.
-     * Sub-agent chats are not in it: they sit under their parent (childrenOf).
-     */
-    forProject: s => (path: string) =>
-      s.threads.filter(t => t.projectPath === path && !t.archived && !t.parentId && !isListedUnderOriginal(s.threads, t)).sort(byListOrder),
-    archivedFor: s => (path: string) =>
-      s.threads.filter(t => t.projectPath === path && t.archived && !t.parentId && !isListedUnderOriginal(s.threads, t)).sort((a, b) => b.updatedAt - a.updatedAt),
+    // The workspace sidebar and command palette can both need every open project's list.
+    projectChats: s => chatsByProject(s.threads),
+    forProject(): (path: string) => Thread[] {
+      return path => this.projectChats.get(path)?.live ?? []
+    },
+    archivedFor(): (path: string) => Thread[] {
+      return path => this.projectChats.get(path)?.archived ?? []
+    },
     /** The sub-agent chats a chat (or a sub-agent) started and the forks made from it, oldest first. */
     childrenOf: s => (id: string) =>
       s.threads.filter(t => t.parentId === id || t.forkOf === id).sort((a, b) => a.createdAt - b.createdAt),
@@ -466,6 +469,7 @@ export const useThreads = defineStore('threads', {
     async createInWorktree(projectPath: string, opts: { existing?: string; branch?: string; from?: string | null; create?: boolean; agent?: AgentId }): Promise<Thread> {
       let folder = opts.existing ?? null
       let branch: string | null = null
+      let env: Thread['worktreeEnv']
       if (folder) {
         const list = await call('git_worktrees', { path: projectPath }).catch(() => [])
         branch = list.find(w => w.path === folder)?.branch ?? null
@@ -473,9 +477,17 @@ export const useThreads = defineStore('threads', {
         const wt = await call('git_worktree_add', { path: projectPath, branch: opts.branch ?? '', from: opts.from ?? null, create: opts.create ?? true })
         folder = wt.path
         branch = wt.branch
+        env = envCopyOf(wt)
         await useLanguageServers().worktreeMade(folder)
+        // What it was made from: a new branch's starting point, when that is a branch.
+        const from = opts.create === false ? null : opts.from ?? useWorkspace().openProjects.find(p => p.path === projectPath)?.branch ?? null
+        if (from) useWorkspace().setWorktreeBase(folder, from)
       }
       const t = this.create(projectPath, opts.agent, branch, folder)
+      if (env) {
+        const made = this.byId(t.id)
+        if (made) { made.worktreeEnv = env; this.persist(made.id) }
+      }
       void useGit().loadWorktrees(projectPath)
       return t
     },
@@ -485,10 +497,21 @@ export const useThreads = defineStore('threads', {
      * and the worktree (for Unity VCS: a workspace of its own) is added for it before the agent starts
      * (`_addWorktreeFor`). Projects without version control get a plain chat.
      */
-    createAwaitingWorktree(projectPath: string, agent?: AgentId): Thread {
+    createAwaitingWorktree(projectPath: string, agent?: AgentId, from: string | null = null): Thread {
       const project = useWorkspace().openProjects.find(p => p.path === projectPath)
       if (!project?.isGit || !vcsTerms(project.vcs).worktrees) return this.create(projectPath, agent)
-      return this.create(projectPath, agent, null, null, true)
+      const t = this.create(projectPath, agent, null, null, true)
+      if (from) this.setWorktreeFrom(t.id, from)
+      return t
+    },
+
+    /** The branch a chat's worktree will be made from, picked before its first message; null: the project's current branch. */
+    setWorktreeFrom(id: string, from: string | null) {
+      const t = this.byId(id)
+      if (!t?.awaitingWorktree || (t.worktreeFrom ?? null) === from) return
+      if (from) t.worktreeFrom = from
+      else delete t.worktreeFrom
+      this.persist(id)
     },
 
     /**
@@ -512,11 +535,52 @@ export const useThreads = defineStore('threads', {
       if (!now) return
       const same = (now.worktree ?? null) === worktree && !now.awaitingWorktree && (!branch || now.branch === branch)
       if (same) return
+      if ((now.worktree ?? null) !== worktree) delete now.worktreeEnv
       now.worktree = worktree
       if (branch) now.branch = branch
       delete now.awaitingWorktree
+      delete now.worktreeFrom
       this.persist(now.id)
       void git.loadWorktrees(now.projectPath)
+    },
+
+    /**
+     * The agent added or removed a git worktree with git in its shell (Claude Code's EnterWorktree says so
+     * itself; a `git worktree add` doesn't): the chat follows a worktree it added, and goes back to the
+     * project when the one it works in was removed. `found` are the commands with their folders resolved,
+     * in the project's form (an `env://` path for a remote project). Only what git then lists counts.
+     * Resolves to the folder the chat moved to, or null.
+     */
+    async _followAgentWorktrees(id: string, found: { cmd: WorktreeCommand; at: string | null }[], ranIn: string): Promise<string | null> {
+      const root = this.rootOf(id)
+      if (!root || !found.length) return null
+      const project = root.projectPath
+      const listed = await call('git_worktrees', { path: project }).catch(() => null)
+      if (!listed) return null
+      // Another chat's worktree is never one this agent just made (an add that failed, on its branch).
+      const others = new Set(this.threads.filter(t => t.worktree && this.rootOf(t.id)?.id !== root.id).map(t => comparable(t.worktree!)))
+      const list = listed.filter(w => !others.has(comparable(w.path)))
+      let to: string | null = null
+      for (const { cmd, at } of found) {
+        const now = this.byId(root.id)
+        if (!now) return null
+        if (cmd.op === 'add') {
+          const wt = addedWorktree(list, project, cmd, at)
+          if (!wt) continue
+          // What it was made from: the commit-ish when that is a branch, else the branch it was made on.
+          const branches = await useGit().loadBranchList(project).catch(() => null)
+          const from = cmd.ref
+            ? (branches?.local.some(b => b.name === cmd.ref) ? cmd.ref : null)
+            : useGit().status(ranIn)?.branch ?? null
+          if (from && !useWorkspace().worktreeBases[wt.path]) useWorkspace().setWorktreeBase(wt.path, from)
+          await this.moveToWorktree(root.id, wt.path, wt.branch)
+          to = wt.path
+        } else if (now.worktree && removedWorktree(list, now.worktree, cmd, at)) {
+          await this.moveToWorktree(root.id, project, null)
+          to = project
+        }
+      }
+      return to
     },
 
     /**
@@ -546,6 +610,9 @@ export const useThreads = defineStore('threads', {
         useGit().loadBranchList(path).catch(() => null),
         call('git_worktrees', { path }).catch(() => []),
       ])
+      // Made from the branch picked before the first send, else the project's own.
+      const from = t.worktreeFrom ?? null
+      const madeFrom = from ?? branches?.current ?? null
       // Unity VCS names the new branch as a child of the current one: its siblings' last parts are taken.
       const current = branches?.current
       const children = vcsTerms(useWorkspace().openProjects.find(p => p.path === path)?.vcs).pathBranches && current
@@ -561,9 +628,13 @@ export const useThreads = defineStore('threads', {
       for (let attempt = 0; attempt < 4; attempt++) {
         const branch = untakenName(base, taken)
         try {
-          const wt = await call('git_worktree_add', { path, branch, from: null, create: true })
+          const wt = await call('git_worktree_add', { path, branch, from, create: true })
           await useLanguageServers().worktreeMade(wt.path)
+          if (madeFrom) useWorkspace().setWorktreeBase(wt.path, madeFrom)
           await this.moveToWorktree(id, wt.path, wt.branch ?? branch)
+          const env = envCopyOf(wt)
+          const moved = this.rootOf(id)
+          if (env && moved && moved.worktree === wt.path) { moved.worktreeEnv = env; this.persist(moved.id) }
           return
         } catch (e) {
           failure = e
@@ -605,14 +676,15 @@ export const useThreads = defineStore('threads', {
      */
     forgetWorktree(projectPath: string, folder: string) {
       const users = this.threads.filter(x => x.worktree === folder)
-      for (const x of users) x.worktree = null
+      for (const x of users) { x.worktree = null; delete x.worktreeEnv }
       // Diff and file tabs opened from the folder show nothing now.
       for (const tab of [...this.tabs]) {
         if (folderOfTab(tab) === folder) this.closeTab(tab)
       }
       const git = useGit()
       delete git.repos[folder]
-      void git.loadWorktrees(projectPath)
+      useWorkspace().setWorktreeBase(folder, null)
+      void git.loadWorktrees(projectPath).then(() => git.staleWorktreeStates([projectPath]))
       if (users.length) this.persist(users.map(x => x.id))
     },
 
@@ -636,6 +708,13 @@ export const useThreads = defineStore('threads', {
       // The pane it moved out of shows its strip's next tab, or closes when its strip is empty now.
       if (from && from !== pane) this._refill(from.id, at)
       const t = this.byId(id)
+      if (t) {
+        const ws = useWorkspace()
+        if (ws.sidebarMode === 'workspace' && t.projectPath === ws.activeProjectPath && !ws.sidebarFolds[t.projectPath]?.open) {
+          ws.revealProject(t.projectPath)
+          ws.persist()
+        }
+      }
       if (t && (t.status === 'working' || t.status === 'done')) t.seen = true
       this.persist(id)
     },
@@ -1003,10 +1082,10 @@ export const useThreads = defineStore('threads', {
 
     /**
      * Append a user message (text, attachments or both) and start the agent. While the agent
-     * is working the message waits in the chat's queue and goes out as the next turn, so the run
-     * is not disturbed; `sendNow` hands it to the running turn instead.
+     * is working, `how` (else the setting) says what becomes of it: `steer` hands it to the running turn,
+     * `queue` keeps it in the chat's queue until the turn ends, `now` stops the turn and sends it at once.
      */
-    async send(id: string, text: string, attachments: Attachment[] = [], opposite = false) {
+    async send(id: string, text: string, attachments: Attachment[] = [], how?: FollowUp) {
       const t = this.byId(id)
       // A sub-agent's chat is written by its parent's run only.
       if (!t || t.parentId || (!text.trim() && !attachments.length)) return
@@ -1020,13 +1099,15 @@ export const useThreads = defineStore('threads', {
       if (isBusy(t)) {
         const queued = { id: uid('q'), text: text.trim(), attachments, queuedAt: Date.now() }
         ;(this.queue[id] ??= []).push(queued)
-        // Steer: hand it to the running turn now. Queue: it waits for the turn to end. `opposite` flips the
-        // setting for this one message. When the agent has answered and only background tasks (a dev server)
-        // keep the run open there is nothing to disturb, so it goes straight in unless queueing was asked for.
-        const ws = useWorkspace()
-        const steer = (ws.followUp === 'steer') !== opposite
         // Not into a handoff: what is written then is for the chat that follows it.
-        if ((steer || (this.live[id]?.idle && !opposite)) && !isCommand(queued.text) && !handingOff.has(id)) await this.sendNow(id, queued.id)
+        if (handingOff.has(id)) return
+        const mode = how ?? useWorkspace().followUp
+        // When the agent has answered and only background tasks (a dev server) keep the run open there is nothing
+        // to disturb (and nothing to stop for), so it goes straight in unless queueing was asked for.
+        const idle = this.live[id]?.idle && how !== 'queue'
+        // A command waits for the turn to end and then runs on its own: it cannot steer.
+        if ((mode === 'steer' || idle) && !isCommand(queued.text)) await this.steer(id, queued.id)
+        else if (mode === 'now') this.interrupt(id)
         return
       }
       held.delete(id)
@@ -1055,7 +1136,7 @@ export const useThreads = defineStore('threads', {
      * Give a waiting message to the running turn now: the agent reads it at its next step. A turn
      * that cannot take it (or none running) answers it as the next turn.
      */
-    async sendNow(id: string, queuedId: string) {
+    async steer(id: string, queuedId: string) {
       const t = this.byId(id)
       const list = this.queue[id]
       const i = list?.findIndex(q => q.id === queuedId) ?? -1
@@ -1484,7 +1565,12 @@ export const useThreads = defineStore('threads', {
       if (part.id) answerQuestion(threadId, part.id, answers)
     },
 
-    stop(id: string) {
+    /** Stop the running turn and send what waits in the queue at once, as the next turn ("Send now"). */
+    interrupt(id: string) {
+      this.stop(id, true)
+    },
+
+    stop(id: string, sendQueued = false) {
       const t = this.byId(id)
       if (!t || (t.status !== 'running' && t.status !== 'queued' && t.status !== 'waiting')) return
       // A sub-agent stops on its own; the run it belongs to goes on.
@@ -1493,12 +1579,18 @@ export const useThreads = defineStore('threads', {
         if (root && t.toolId) stopTask(root.id, t.toolId)
         return
       }
-      // Stop means stop: messages waiting for the next turn stay in the queue but are not sent.
-      held.add(id)
+      // Stop means stop: messages waiting for the next turn stay in the queue but are not sent. Send now
+      // stops so they go: the turn that ends sends them (every caller of `_runTurn` goes on to `_sendFollowUps`).
+      if (sendQueued) held.delete(id)
+      else held.add(id)
       turns.delete(id)
       // A real run winds down by itself and reports 'stopped'; the simulated one is just flagged.
       if (interruptRun(id)) return
       stopFlags.add(id)
+      // One waiting on an approval would never see the flag (nor end its turn, which sends what is queued).
+      // What it asked is settled as a real run's is (`settleParts`).
+      for (const [key, resolve] of approvalWaiters) if (key.startsWith(`${id}:`)) resolve(false)
+      for (const m of t.messages) for (const p of m.parts) if ((p.type === 'approval' || p.type === 'question') && p.state === 'pending') p.state = 'cancelled'
       this._clearLive(id)
       const ended = this.childrenOf(id).filter(c => c.status === 'running')
       for (const c of ended) c.status = 'error'
@@ -1612,7 +1704,14 @@ export const useThreads = defineStore('threads', {
       if (summary) task.summary = summary
     },
     _setIdle(id: string, idle: boolean) {
-      if (idle || this.live[id]) this._liveFor(id).idle = idle
+      if (!!this.live[id]?.idle === idle) return
+      const live = this._liveFor(id)
+      live.idle = idle
+      if (!idle) return
+      const chat = this.byId(id)
+      const running = live.tasks.filter(task => task.status === 'running').length
+      if (!chat || chat.status !== 'running' || chat.messages.at(-1)?.idle || !running) return
+      try { notifyChange(chat, chat.status, 'done', running) } catch { /* keep the run going */ }
     },
     _setReconnecting(id: string, reconnecting: boolean) {
       if (reconnecting || this.live[id]) this._liveFor(id).reconnecting = reconnecting
@@ -1637,6 +1736,9 @@ export const useThreads = defineStore('threads', {
     _setStatus(id: string, status: Thread['status'], outcome?: Message['outcome']) {
       const t = this.byId(id)
       if (!t) return
+      // If the agent resumed, _setIdle(false) made its new reply eligible for a notification.
+      const alreadyAnswered = outcome === 'done' && this.live[id]?.idle
+      if (outcome) this._clearLive(id)
       // A run just ended: note on its message how long the whole turn took.
       const wasBusy = isBusy(t)
       const before = t.status
@@ -1655,7 +1757,7 @@ export const useThreads = defineStore('threads', {
       if (outcome === 'done' && !quiet) t.seen = visible
       this._touch(id)
       this.persist(id)
-      if (quiet) return
+      if (quiet || alreadyAnswered) return
       try { notifyChange(t, before, outcome) } catch { /* a notification never breaks a run */ }
     },
     /**
@@ -1674,18 +1776,6 @@ export const useThreads = defineStore('threads', {
     },
   },
 })
-
-/**
- * Sidebar order is the user's: chats placed by hand keep their place; chats without a
- * place (new ones) come first, newest created on top. Activity never moves a chat, so
- * the list holds still while agents answer.
- */
-function byListOrder(a: Thread, b: Thread) {
-  if (a.order === undefined && b.order === undefined) return b.createdAt - a.createdAt
-  if (a.order === undefined) return -1
-  if (b.order === undefined) return 1
-  return a.order - b.order
-}
 
 /** Which saved chats this window takes: the ones it owns (`utils/windows.ts`). */
 function ownedKeep(): Keep {
@@ -1765,21 +1855,24 @@ function normalizeLoaded(t: Thread): Thread {
     : undefined
   // Still waiting for its worktree only while it has none (a top-level chat).
   const awaitingWorktree = t.awaitingWorktree === true && !worktree && !t.parentId ? true as const : undefined
+  // The branch picked to start it from matters only until it has one.
+  const worktreeFrom = awaitingWorktree && typeof t.worktreeFrom === 'string' && t.worktreeFrom.trim() ? t.worktreeFrom.trim() : undefined
+  const worktreeEnv = worktree ? normalizeWorktreeEnv(t.worktreeEnv) : undefined
   const context = normalizeContext(t.context)
   const cache = normalizeCache(t.cache)
   const keepContext = t.keepContext === true ? true as const : undefined
-  return { ...t, cache, keepContext, agent, model, mode, effort, messages, status: interrupted ? after : t.status, links: links.length ? links : undefined, worktree, awaitingWorktree, context, history: typeof t.history === 'string' && t.history ? t.history : undefined }
+  return { ...t, cache, keepContext, agent, model, mode, effort, messages, status: interrupted ? after : t.status, links: links.length ? links : undefined, worktree, awaitingWorktree, worktreeFrom, worktreeEnv, context, history: typeof t.history === 'string' && t.history ? t.history : undefined }
+}
+
+/** What `git_worktree_add` copied into a new worktree, as a chat keeps it; nothing when there was nothing to say. */
+function envCopyOf(wt: WorktreeEnvCopy): Thread['worktreeEnv'] {
+  return normalizeWorktreeEnv({ copied: wt.envCopied ?? [], notCopied: wt.envNotCopied ?? [], unread: wt.envUnread === true })
 }
 
 /** The reason in a rejected backend call or a thrown error, without a trailing period. */
 function errorText(e: unknown): string {
   const text = e instanceof Error ? e.message : typeof e === 'string' ? e : String(e)
   return text.trim().replace(/\.$/, '') || 'git gave no reason'
-}
-
-/** A fork sits under its original in the sidebar (while the original is still there, in the same list). */
-function isListedUnderOriginal(all: Thread[], t: Thread) {
-  return !!t.forkOf && all.some(o => o.id === t.forkOf && !!o.archived === !!t.archived)
 }
 
 function titleFrom(text: string) {

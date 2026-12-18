@@ -212,6 +212,17 @@ export interface Thread {
    */
   awaitingWorktree?: true
   /**
+   * While `awaitingWorktree`: the branch its worktree will be made from, picked before the first message.
+   * Missing: the project's current branch. Older builds and the phone may leave it out.
+   */
+  worktreeFrom?: string
+  /**
+   * The env files (`.env`, `apps/web/.env`, …) copied into the worktree when Mango made it for this chat,
+   * and those it could not copy: names relative to the worktree, never their contents. Missing: none
+   * (or a worktree made before this was kept, or elsewhere). `unread`: the folder could not be looked through.
+   */
+  worktreeEnv?: { copied: string[]; notCopied?: string[]; unread?: true }
+  /**
    * Set on a sub-agent's chat: the chat (or sub-agent) that started it. Such a chat is read-only,
    * filled by the parent's run, and listed under its parent instead of on its own.
    */

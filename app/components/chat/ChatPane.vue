@@ -18,6 +18,8 @@ import { dayLabel, sameDay, shortAgo, useNow } from '~/utils/time'
 import { formatLocale } from '~/i18n'
 import { chatTitle } from '~/utils/chatTexts'
 import { useWorktrees } from '~/composables/useWorktrees'
+import { useGit } from '~/stores/git'
+import type { MenuItem } from '~/types/ui'
 import { useForge } from '~/stores/forge'
 
 const props = defineProps<{ pane: Pane; split: boolean; active: boolean }>()
@@ -133,6 +135,38 @@ const draftWorktree = ref(false)
 const inWorktree = computed(() => (thread.value ? !!thread.value.awaitingWorktree : draftWorktree.value))
 /** Offered while the chat still works in the project folder itself (not in a worktree of its own already). */
 const canWorktree = computed(() => wts.supported.value && !thread.value?.worktree)
+/** The worktree's folder is named after its branch (`fix/x` in `fix-x`): the note names it once, by its branch. */
+const folderIsBranch = computed(() => {
+  const c = thread.value
+  return !!c?.worktree && !!c.branch && worktreeName(c.worktree) === c.branch.replace(/[\\/]/g, '-')
+})
+
+/** The env files Mango copied into this chat's worktree when it made it (names only), said with its note. */
+const envCopy = computed(() => (thread.value?.worktree ? thread.value.worktreeEnv ?? null : null))
+
+/*
+ * The branch a new worktree starts from, said and changeable before the first send: the chat's own pick
+ * (`worktreeFrom`), or an empty pane's until it has a chat; nothing picked is the project's current branch.
+ */
+const git = useGit()
+const draftFrom = ref<string | null>(null)
+const pickedFrom = computed(() => (thread.value ? thread.value.worktreeFrom ?? null : draftFrom.value))
+const startsFrom = computed(() => pickedFrom.value ?? ws.activeProject?.branch ?? null)
+const fromItems = computed<MenuItem[]>(() => {
+  const local = git.repo(ws.activeProjectPath)?.branches?.local ?? []
+  const names = local.length ? local : startsFrom.value ? [startsFrom.value] : []
+  return names.map(name => ({ label: name, labelMono: true, checked: name === startsFrom.value, check: 'radio' as const, onSelect: () => pickFrom(name) }))
+})
+function pickFrom(name: string) {
+  // The project's current branch is the default: keep following it.
+  const value = name === ws.activeProject?.branch ? null : name
+  if (thread.value) threads.setWorktreeFrom(thread.value.id, value)
+  else draftFrom.value = value
+}
+function openFrom(toggle: () => void, open: boolean) {
+  if (!open && ws.activeProjectPath) void git.loadBranches(ws.activeProjectPath)
+  toggle()
+}
 
 /**
  * "In a new worktree" on a chat that has said nothing yet: the chat is swapped for one that waits for its
@@ -186,9 +220,10 @@ const now = useNow()
 async function start(text: string, attachments: Attachment[]) {
   if (!ws.activeProjectPath) return
   const chat = draftWorktree.value && wts.supported.value
-    ? threads.createAwaitingWorktree(ws.activeProjectPath, draft.agent)
+    ? threads.createAwaitingWorktree(ws.activeProjectPath, draft.agent, draftFrom.value)
     : threads.create(ws.activeProjectPath, draft.agent, ws.activeProject?.branch ?? null)
   draftWorktree.value = false
+  draftFrom.value = null
   threads.setModel(chat.id, draft.model)
   threads.setMode(chat.id, draft.mode)
   threads.setEffort(chat.id, draft.effort)
@@ -481,6 +516,8 @@ onBeforeUnmount(unpaint)
       <div class="pane__stage">
       <div ref="scroller" class="pane__scroll" @scroll.passive="onScroll">
         <div class="pane__col">
+          <!-- A worktree made at the first send: what was copied into it, said once above the conversation. -->
+          <ChatWorktreeEnv v-if="envCopy" class="pane__env" :copy="envCopy" :project="ws.activeProject?.name ?? ''" />
           <!-- Opening a chat shows its history at once; only messages that arrive after rise in (v-rise). -->
           <template v-for="(m, i) in thread.messages" :key="m.id">
             <p v-if="newDay(i)" v-rise="!present.has(m.id)" class="pane__day tabular">{{ dayLabel(m.createdAt) }}</p>
@@ -536,7 +573,7 @@ onBeforeUnmount(unpaint)
           :started="thread.messages.length > 0"
           :history="history"
           :placeholder="yesNo ? t('chat.composer.answerPlaceholder') : undefined"
-          @send="(text, attachments, opposite) => threads.send(thread!.id, text, attachments, opposite)"
+          @send="(text, attachments, how) => threads.send(thread!.id, text, attachments, how)"
           @compact="threads.send(thread!.id, '/compact')"
           @stop="threads.stop(thread!.id)"
           @update:model="m => threads.setModel(thread!.id, m)"
@@ -563,7 +600,7 @@ onBeforeUnmount(unpaint)
           large
           :autofocus="active"
           :history="history"
-          @send="(text, attachments, opposite) => threads.send(thread!.id, text, attachments, opposite)"
+          @send="(text, attachments, how) => threads.send(thread!.id, text, attachments, how)"
           @update:model="m => threads.setModel(thread!.id, m)"
           @update:agent="(a, m) => threads.setAgent(thread!.id, a, m)"
           @update:mode="m => threads.setMode(thread!.id, m)"
@@ -594,14 +631,27 @@ onBeforeUnmount(unpaint)
         </div>
         <!-- Where a chat in a worktree runs: said once, under its options. -->
         <div v-if="thread?.awaitingWorktree || thread?.worktree || inWorktree" class="pane__note">
-          <p v-if="inWorktree">{{ t('chat.pane.awaiting', { agent: AGENTS[thread?.agent ?? draft.agent].name, term }) }}</p>
-          <i18n-t v-else-if="thread?.worktree" :keypath="thread.branch ? 'chat.pane.readyBranch' : 'chat.pane.readyWorktree'" tag="p" scope="global">
+          <i18n-t v-if="inWorktree" keypath="chat.pane.awaitingFrom" tag="p" scope="global">
+            <template #agent>{{ AGENTS[thread?.agent ?? draft.agent].name }}</template>
+            <template #term>{{ term }}</template>
+            <template #base>
+              <UiMenu :items="fromItems" placement="bottom-start" :width="240" :max-width="420" :max-height="320" search :label="t('chat.pane.startsFrom')">
+                <template #default="{ toggle, open }">
+                  <button type="button" class="pane__from" :class="{ 'is-open': open }" aria-haspopup="menu" :aria-expanded="open" :title="t('chat.pane.startsFrom')" @click="openFrom(toggle, open)">
+                    <code>{{ startsFrom ?? 'HEAD' }}</code><ChevronDown aria-hidden="true" />
+                  </button>
+                </template>
+              </UiMenu>
+            </template>
+          </i18n-t>
+          <i18n-t v-else-if="thread?.worktree" :keypath="thread.branch && !folderIsBranch ? 'chat.pane.readyBranch' : 'chat.pane.readyWorktree'" tag="p" scope="global">
             <template #agent>{{ AGENTS[thread.agent].name }}</template>
             <template #term>{{ term }}</template>
-            <template #name><code :title="thread.worktree">{{ worktreeName(thread.worktree) }}</code></template>
+            <template #name><code :title="thread.worktree">{{ folderIsBranch ? thread.branch : worktreeName(thread.worktree) }}</code></template>
             <template #branch><code>{{ thread.branch }}</code></template>
             <template #project>{{ ws.activeProject?.name }}</template>
           </i18n-t>
+          <ChatWorktreeEnv v-if="envCopy && !inWorktree" :copy="envCopy" :project="ws.activeProject?.name ?? ''" />
         </div>
 
         <section v-if="recent.length" class="pane__recent" :aria-labelledby="`pick-up-${pane.id}`">
@@ -855,6 +905,20 @@ onBeforeUnmount(unpaint)
 .pane__note { padding: 0 2px; color: var(--fg-subtle); font-size: var(--text-sm); line-height: var(--leading-normal); }
 .pane__note p { margin: 0; max-width: 70ch; text-wrap: pretty; }
 .pane__note code { font-size: var(--text-xs); color: var(--fg-muted); }
+/* The branch a new worktree starts from: a quiet picker inside the sentence. */
+.pane__from {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 1px;
+  padding: 0 4px;
+  border-radius: var(--radius-xs);
+  vertical-align: baseline;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+.pane__from:hover, .pane__from.is-open { background: var(--bg-hover); }
+.pane__from code { color: var(--fg); }
+.pane__from svg { width: 12px; height: 12px; stroke-width: 2; color: var(--fg-subtle); }
 
 .pane__recent { margin-top: 26px; }
 .pane__recent-head { display: flex; align-items: baseline; gap: var(--space-2); padding: 0 2px 6px; }

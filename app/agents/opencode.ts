@@ -1255,7 +1255,18 @@ function withEfforts(spawn: SpawnFn, cwd: string, models: AgentModel[]): Promise
 }
 
 /** OpenCode Go's allowance and Console budgets come from the OpenCode account, not a Go API key. */
-const USAGE_SIGN_IN = 'OpenCode Go usage and Console budgets come from your OpenCode account. Connect it in Settings > Agents (OpenCode) to see them here.'
+const USAGE_SIGN_IN = 'OpenCode Go usage and Console budgets come from your OpenCode account.'
+const CONSOLE_URL = 'https://opencode.ai/console'
+
+/** Where OpenCode's usage console lives: the workspace's own link when it gives one, else its console. */
+function consoleUrl(data: Json): string {
+  const raw = str(data?.workspace?.usageURL)
+  try {
+    const u = new URL(raw)
+    if (u.protocol === 'https:' || u.protocol === 'http:') return raw
+  } catch { /* not a link */ }
+  return CONSOLE_URL
+}
 
 /**
  * OpenCode's own usage limits (`experimental.usage.limits`): the OpenCode Go allowance (rolling, weekly,
@@ -1275,7 +1286,7 @@ function readUsage(spawn: SpawnFn): Promise<AgentUsage> {
       let answer: Json
       try { answer = JSON.parse(lines.join('\n')) } catch { return reject(new Error('OpenCode did not answer with its usage limits.')) }
       // null: no OpenCode account is connected, so there is no workspace to read Go's allowance for.
-      resolve(answer?.data ? usageFromLimits(answer.data) : { plan: null, windows: [], note: USAGE_SIGN_IN })
+      resolve(answer?.data ? usageFromLimits(answer.data) : { plan: null, windows: [], note: USAGE_SIGN_IN, connect: true, url: CONSOLE_URL })
     }
     const timer = setTimeout(() => { finish('OpenCode took too long to read its usage limits.'); transport?.kill().catch(() => {}) }, 20_000)
     let transport: AgentTransport | null = null
@@ -1315,6 +1326,7 @@ export function usageFromLimits(data: Json): AgentUsage {
   return {
     plan: null,
     windows,
+    url: consoleUrl(data),
     ...(budgets.length ? { note: `Console budgets: ${budgets.map((b: Json) => `$${(Number.isFinite(Number(b.spent)) ? Number(b.spent) : 0).toFixed(2)} of $${Number(b.limit).toFixed(2)}`).join(', ')}.` } : {}),
   }
 }

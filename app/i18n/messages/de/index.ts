@@ -21,6 +21,7 @@ import { settings } from './settings.ts'
 import { shell } from './shell.ts'
 import { start } from './start.ts'
 import { terminal } from './terminal.ts'
+import { worktrees } from './worktrees.ts'
 
 export const de: Messages = {
   actions,
@@ -45,4 +46,5 @@ export const de: Messages = {
   shell,
   start,
   terminal,
+  worktrees,
 }

@@ -131,6 +131,8 @@ export const links = {
       github: 'Read the pull request again before merging it.',
       gitlab: 'Read the merge request again before merging it.',
     },
+    afterAsk: 'Then this project switches to {base} and pulls the latest changes.',
+    afterAskDelete: 'Then this project switches to {base}, pulls the latest changes and deletes the merged branch.',
   },
   chatGone: 'That chat is gone.',
   panel: {

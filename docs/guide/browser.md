@@ -12,9 +12,9 @@ Addresses:
 - An address with a dot gets `https://`.
 - Anything else is not searched for.
 
-Links to local dev servers (`localhost`, `127.0.0.1`, `0.0.0.0`, `[::1]`, `*.localhost`) in chats and in the terminal open in a browser tab beside the chat. Other links still open in your system browser.
+Links to local dev servers (`localhost`, `127.0.0.1`, `0.0.0.0`, `[::1]`, `*.localhost`) in chats and in the terminal open in a browser tab beside the chat; chat links to local files the browser can display (a relative or absolute path, or a `file:` URL) open there too. Project Markdown files open in the editor unless you chose another app in **Settings > Editor > File types**. Other project files, including [Blender models](./files-editor#opening-files), open in a file tab beside the chat. Other web links open in your system browser. Mango's own addresses (`tauri.localhost`, `ipc.localhost`, `asset.localhost`) never open.
 
-An HTML file on your computer (`.html`, `.htm` or `.xhtml`) opens in Mango's browser from **Open in browser** in its right-click menu in Files or Changes, in the changed-files list under a chat reply, or with the globe button above an open HTML file. Mango serves the project folder (or the file's folder for a file outside the project) read-only over a loopback HTTP server with a secret path while the tab is open, so styles, scripts, pictures and links between its files work as they do on a web server. The server stops when the tab closes. HTML files in remote projects are not supported yet.
+An HTML file, picture, PDF, text or media file on your computer opens in Mango's browser from **Open in browser** in its right-click menu in Files or Changes, in the changed-files list under a chat reply, or with the globe button above an open file that has one of those types. Mango serves the project folder (or the file's folder for a file outside the project) read-only over a loopback HTTP server with a secret path while the tab is open, so styles, scripts, pictures and links between its files work as they do on a web server. The server stops when the tab closes. Files in remote projects are not supported yet.
 
 ## Agents in the browser
 
@@ -25,7 +25,7 @@ The first time an agent uses them in a chat, a browser tab opens beside that cha
 ## Safety
 
 - Pages load only over http(s), and never get access to Mango itself.
-- A local HTML file's project (or its own folder outside a project) is served read-only on `127.0.0.1` only, under a secret token in the address, confined to that folder, and only while its browser tab is open.
+- A local file's project (or its own folder outside a project) is served read-only on `127.0.0.1` only, under a secret token in the address, confined to that folder, and only while its browser tab is open.
 - The tools reach agents through a server that listens on `127.0.0.1` only, with a secret address per chat.
 - Pages close with their tab and are not restored after a restart.
 

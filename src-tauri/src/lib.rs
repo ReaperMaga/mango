@@ -4,6 +4,7 @@ mod attachments;
 mod agents;
 mod auth;
 mod bin;
+mod blend;
 mod browser;
 mod browser_mcp;
 mod browser_remote;
@@ -186,6 +187,7 @@ pub fn run() {
             vcs::git_graph,
             vcs::git_commit_show,
             vcs::git_commit_diff,
+            vcs::git_commit_bytes,
             vcs::git_branches,
             vcs::git_checkout,
             vcs::git_checkout_commit,
@@ -204,9 +206,11 @@ pub fn run() {
             vcs::git_conflict_history,
             vcs::git_branch_rename,
             vcs::git_branch_delete,
+            vcs::git_after_merge,
             vcs::git_worktrees,
             vcs::git_worktree_add,
             vcs::git_worktree_remove,
+            vcs::git_worktree_states,
             vcs::git_ahead,
             plastic::reviews::plastic_reviews,
             plastic::reviews::plastic_review_create,
@@ -243,6 +247,7 @@ pub fn run() {
             files::fs_list_dir,
             files::fs_read_file,
             files::fs_read_bytes,
+            blend::fs_blend_thumbnail,
             files::fs_write_file,
             files::fs_create_file,
             files::fs_delete_file,
@@ -252,6 +257,7 @@ pub fn run() {
             file_ops::fs_duplicate,
             file_ops::fs_delete,
             file_ops::fs_reveal,
+            file_ops::fs_open_external,
             env_files::env_files,
             env_files::env_gitignore_add,
             updater::update_check,

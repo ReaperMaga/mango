@@ -30,6 +30,7 @@ export const agents: Messages['agents'] = {
     signInTerminal: 'Anmeldeterminal von {name}',
     signInUnfinished: 'Anmeldung nicht abgeschlossen',
     openSignInPage: 'Anmeldeseite öffnen',
+    openConsole: 'OpenCode-Konsole öffnen',
     copyLink: 'Link kopieren',
     outputKept: 'Die Ausgabe bleibt unten stehen.',
     answerInstaller: 'Wenn der Installer etwas fragt, antworte hier.',

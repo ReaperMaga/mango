@@ -7,8 +7,7 @@ import { shortAgo, useNow } from '~/utils/time'
 import { baseName } from '~/utils/paths'
 
 /*
- * Titlebar widget: how many chats run and how many need you. It opens a list of both, and a click on
- * a row opens that chat.
+ * Titlebar widget: how many chats need you. It opens a list of them, and a click on a row opens that chat.
  */
 const { t } = useI18n()
 const ws = useWorkspace()
@@ -21,21 +20,17 @@ const MAX_ROWS = 6
 const listed = computed(() => threads.threads.filter(t => !t.archived && !t.parentId))
 /** Waiting on the person (an approval or an answer). Finished chats are done, not waiting. */
 const needs = computed(() => listed.value.filter(t => t.status === 'waiting'))
-/** A run is active right now (queued runs are about to start). */
-const running = computed(() => listed.value.filter(t => t.status === 'running' || t.status === 'queued'))
-
 const needsShown = computed(() => needs.value.slice(0, MAX_ROWS))
-const runningShown = computed(() => running.value.slice(0, MAX_ROWS))
 /** Rows in keyboard order. */
-const rows = computed(() => [...needsShown.value, ...runningShown.value])
-const visible = computed(() => needs.value.length + running.value.length > 0)
+const rows = computed(() => [...needsShown.value])
+const visible = computed(() => needs.value.length > 0)
 
 function projectName(t: Thread) {
   return ws.openProjects.find(p => p.path === t.projectPath)?.name ?? baseName(t.projectPath)
 }
 function subtitle(chat: Thread) {
   const agent = AGENTS[chat.agent].name
-  const what = chat.status === 'waiting' ? t(waitingFor(chat) === 'answer' ? 'shell.chat.needsAnswer' : 'shell.chat.needsApproval') : chat.status === 'running' ? t('shell.chat.working') : t('shell.chat.starting')
+  const what = t(waitingFor(chat) === 'answer' ? 'shell.chat.needsAnswer' : 'shell.chat.needsApproval')
   const where = chat.projectPath !== ws.activeProjectPath ? projectName(chat) : agent
   return `${what} · ${where}`
 }
@@ -105,10 +100,7 @@ watch(() => rows.value.length, (n) => { if (focused.value >= n) focused.value = 
 
 const rowId = (t: Thread) => `act-${t.id}`
 const label = computed(() => {
-  const parts: string[] = []
-  if (running.value.length) parts.push(t('shell.activity.runningCount', running.value.length))
-  if (needs.value.length) parts.push(t('shell.activity.needCount', needs.value.length))
-  return t('shell.activity.label', { what: parts.join(', ') })
+  return t('shell.activity.label', { what: t('shell.activity.needCount', needs.value.length) })
 })
 </script>
 
@@ -125,11 +117,6 @@ const label = computed(() => {
     :aria-expanded="open"
     @click="toggle"
   >
-    <span v-if="running.length" class="act__seg">
-      <UiRipenessDot status="working" :size="11" />
-      <b class="tabular">{{ running.length }}</b>
-      <span class="act__lbl">{{ t('shell.activity.running') }}</span>
-    </span>
     <span v-if="needs.length" class="act__seg act__seg--need">
       <UiRipenessDot status="waiting" :size="11" />
       <b class="tabular">{{ needs.length }}</b>
@@ -167,25 +154,6 @@ const label = computed(() => {
           <span class="pop-aside tabular">{{ ago(chat) }}</span>
         </button>
         <p v-if="needs.length > MAX_ROWS" class="actpop__more">{{ t('shell.activity.more', { n: needs.length - MAX_ROWS }) }}</p>
-      </template>
-      <template v-if="running.length">
-        <h3 class="pop-head actpop__h">{{ t('shell.activity.runningHead', { n: running.length }) }}</h3>
-        <button
-          v-for="(chat, i) in runningShown"
-          :id="rowId(chat)"
-          :key="chat.id"
-          type="button"
-          class="pop-row actpop__row"
-          :class="{ 'is-active': focused === needsShown.length + i }"
-          tabindex="-1"
-          @mousemove="focused = needsShown.length + i"
-          @click="openChat(chat)"
-        >
-          <span class="pop-ic"><UiRipenessDot status="working" :size="11" /></span>
-          <span class="actpop__tx"><b>{{ chatTitle(chat.title) }}</b><span>{{ subtitle(chat) }}</span></span>
-          <span class="pop-aside tabular">{{ ago(chat) }}</span>
-        </button>
-        <p v-if="running.length > MAX_ROWS" class="actpop__more">{{ t('shell.activity.more', { n: running.length - MAX_ROWS }) }}</p>
       </template>
       <div class="pop-detail actpop__ft">
         <span><kbd class="kbd-chip">↑</kbd> <kbd class="kbd-chip">↓</kbd> {{ t('shell.activity.move') }}</span>

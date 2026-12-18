@@ -47,6 +47,7 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   { id: 'split', get label() { return t('shell.shortcuts.labels.split') }, group: 'Layout', scope: 'workspace', key: 'Mod+\\' },
   { id: 'changes', get label() { return t('shell.shortcuts.labels.changes') }, group: 'Layout', scope: 'workspace', key: 'Mod+Shift+G' },
   { id: 'files', get label() { return t('shell.shortcuts.labels.files') }, group: 'Layout', scope: 'workspace', key: 'Mod+Shift+E' },
+  { id: 'worktrees', get label() { return t('shell.shortcuts.labels.worktrees') }, group: 'Layout', scope: 'workspace', key: 'Mod+Shift+W' },
   { id: 'links', get label() { return t('shell.shortcuts.labels.links') }, group: 'Layout', scope: 'workspace', key: 'Mod+Shift+P' },
   { id: 'releases', get label() { return t('shell.shortcuts.labels.releases') }, group: 'Layout', scope: 'workspace', key: 'Mod+Shift+R' },
   { id: 'actions', get label() { return t('shell.shortcuts.labels.actions') }, group: 'Layout', scope: 'workspace', key: 'Mod+Shift+A' },

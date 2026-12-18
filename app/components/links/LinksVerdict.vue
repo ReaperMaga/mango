@@ -3,10 +3,17 @@ import { ArrowRight, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Circle
 import type { LinkedItem } from '~/types/chat'
 import type { GhCheck, GhItem, GhMergeMethod } from '~/types/ipc'
 import type { MenuItem } from '~/types/ui'
+import { call } from '~/composables/useBackend'
 import { useLinks } from '~/stores/links'
+import { useForge } from '~/stores/forge'
+import { useGit } from '~/stores/git'
+import { useFiles } from '~/stores/files'
+import { useWorkspace } from '~/stores/workspace'
 import { forgeName, itemNumber, providerOf } from '~/utils/forge'
 import { stateOf } from '~/utils/linkState'
 import { checkSummary } from '~/utils/linkChecks'
+import { deletesMergedBranch } from '~/utils/afterMerge'
+import { afterWorktreeMerged, worktreeOn } from '~/composables/mergedWorktree'
 import { shortAgo, useNow } from '~/utils/time'
 
 /**
@@ -15,11 +22,13 @@ import { shortAgo, useNow } from '~/utils/time'
  * The description and the checks follow it in the island (LinksItem). Merging asks once more first: it
  * changes the base branch for everyone.
  */
-const props = defineProps<{ link: LinkedItem; item: GhItem; projectPath: string }>()
+const props = defineProps<{ link: LinkedItem; item: GhItem; projectPath: string; foreign?: boolean }>()
 const emit = defineEmits<{ openCheck: [check: GhCheck] }>()
 
 const { t } = useI18n()
 const links = useLinks()
+const forges = useForge()
+const ws = useWorkspace()
 const now = useNow()
 const provider = computed(() => providerOf(props.item))
 const forge = computed(() => forgeName(provider.value))
@@ -116,6 +125,9 @@ const readyToMerge = computed(() => open.value && props.item.canMerge && allowed
 const asking = ref(false)
 const busy = ref(false)
 const error = ref<string | null>(null)
+/** What updating the local checkout after the merge did (switched, pulled, deleted), when it ran. */
+const after = ref<string | null>(null)
+const deleteOnMerge = computed(() => deletesMergedBranch(ws.deleteMergedBranch, props.item.deleteBranchOnMerge))
 const confirmBtn = ref<{ $el: HTMLElement } | null>(null)
 const askId = `lv-ask-${useId()}`
 
@@ -129,15 +141,78 @@ async function merge() {
   if (busy.value) return
   busy.value = true
   error.value = null
+  after.value = null
+  const before = props.item
+  const follow = ws.updateBaseAfterMerge && !props.foreign && before.baseRef
+    ? {
+        base: before.baseRef,
+        head: before.headRef,
+        headSha: before.headSha,
+        deleteBranch: deletesMergedBranch(ws.deleteMergedBranch, before.deleteBranchOnMerge),
+      }
+    : null
   try {
     await links.merge(props.link, props.projectPath, method.value)
     asking.value = false
+    try {
+      // Only the item's own repository's checkout is ours to update.
+      const home = props.foreign ? null : forges.links[props.projectPath] ?? await forges.read(props.projectPath)
+      const own = !!home
+        && home.host.toLowerCase() === before.host.toLowerCase()
+        && home.owner.toLowerCase() === before.owner.toLowerCase()
+        && home.repo.toLowerCase() === before.repo.toLowerCase()
+      if (own) await afterOwnMerge(before, follow)
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : String(e)
+    }
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
     asking.value = false
   } finally {
     busy.value = false
   }
+}
+
+type FollowUp = { base: string; head: string | null; headSha: string | null; deleteBranch: boolean }
+/** Switch to the base, pull and delete the head branch, as After merging says. */
+async function runFollow(follow: FollowUp, deleteBranch: boolean) {
+  try {
+    const note = await useFiles().aroundChange([props.projectPath], () => call('git_after_merge', {
+      path: props.projectPath,
+      base: follow.base,
+      head: follow.head,
+      headSha: follow.headSha,
+      deleteBranch,
+    }))
+    if (note) after.value = note
+  } finally {
+    await useGit().refresh(props.projectPath).catch(() => {})
+  }
+}
+/**
+ * The merged branch may be checked out in a chat's worktree: git won't delete a branch a worktree has,
+ * and the worktree's work is done. Settings > After merging > "Remove the merged worktree" decides
+ * (removed, offered, or kept with the reason said); once it is gone, the follow-up runs as its own rows say.
+ * While the worktree stays, the follow-up still switches and pulls, and keeps the branch.
+ */
+async function afterOwnMerge(before: GhItem, follow: FollowUp | null) {
+  const tree = before.headRef ? await worktreeOn(props.projectPath, before.headRef) : null
+  if (tree) {
+    const outcome = await afterWorktreeMerged(props.projectPath, tree.path, 'pull-request', {
+      base: before.baseRef,
+      headSha: before.headSha,
+      // Taken later from the offer: the branch can go now.
+      then: follow?.deleteBranch ? () => runFollow(follow, true).catch((e: unknown) => { error.value = e instanceof Error ? e.message : String(e) }) : undefined,
+    })
+    // Removed now: its `then` ran the follow-up already.
+    if (outcome === 'removed' && follow?.deleteBranch) return
+    if (outcome !== 'removed' && follow) {
+      await runFollow(follow, false)
+      if (follow.deleteBranch && before.headRef) after.value = [after.value, t('worktrees.merged.branchKept', { branch: before.headRef })].filter(Boolean).join('\n')
+      return
+    }
+  }
+  if (follow) await runFollow(follow, follow.deleteBranch)
 }
 // The branch moved or the method changed under an open question: ask again with what is true now.
 watch(() => [props.item.headSha, method.value], () => { if (!busy.value) asking.value = false })
@@ -213,6 +288,8 @@ watch(() => [props.item.headSha, method.value], () => { if (!busy.value) asking.
       </span>
     </p>
 
+    <p v-if="after" class="lv__after selectable" role="status">{{ after }}</p>
+
     <div
       v-if="asking"
       class="lv__ask"
@@ -228,6 +305,15 @@ watch(() => [props.item.headSha, method.value], () => { if (!busy.value) asking.
         </i18n-t>
         <template v-if="failing.length">{{ ' ' }}{{ t('links.merge.notPassed', failing.length) }}</template>
       </p>
+      <i18n-t
+        v-if="ws.updateBaseAfterMerge && !foreign"
+        :keypath="deleteOnMerge ? 'links.merge.afterAskDelete' : 'links.merge.afterAsk'"
+        tag="p"
+        class="lv__ask-plan"
+        scope="global"
+      >
+        <template #base><code>{{ item.baseRef ?? t('links.merge.baseBranch') }}</code></template>
+      </i18n-t>
       <div class="lv__btns">
         <UiButton size="sm" variant="ghost" :disabled="busy || undefined" @click="asking = false">{{ t('common.actions.cancel') }}</UiButton>
         <UiButton ref="confirmBtn" size="sm" variant="primary" :loading="busy" @click="merge"><GitMerge v-if="!busy" aria-hidden="true" />{{ t(`links.merge.action.${method}`) }}</UiButton>
@@ -365,6 +451,7 @@ watch(() => [props.item.headSha, method.value], () => { if (!busy.value) asking.
 
 .lv__ask { padding: 10px 14px 12px; border-top: 1px solid var(--lv-edge); }
 .lv__ask p { margin: 0; font-size: var(--text-xs); line-height: var(--leading-normal); color: var(--fg-muted); overflow-wrap: anywhere; }
+.lv__ask p.lv__ask-plan { margin-top: 5px; color: var(--fg-subtle); }
 .lv__ask code {
   padding: 0 4px;
   border-radius: var(--radius-xs);
@@ -375,6 +462,16 @@ watch(() => [props.item.headSha, method.value], () => { if (!busy.value) asking.
 }
 .lv__btns { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-1); margin-top: var(--space-2); }
 .lv__btns :deep(svg) { width: 14px; height: 14px; stroke-width: 1.85; }
+.lv__after {
+  margin: 0;
+  padding: 8px 14px 10px;
+  border-top: 1px solid var(--lv-edge);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--fg-subtle);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
 .lv__note { margin: 0; padding: 0 14px 10px; font-size: var(--text-xs); line-height: 1.5; color: var(--fg-subtle); overflow-wrap: anywhere; }
 .lv__error { margin: 0; padding: 0 14px 10px; font-size: var(--text-xs); line-height: 1.5; color: var(--ripe-error-fg); overflow-wrap: anywhere; }
 

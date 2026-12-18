@@ -3,6 +3,7 @@ import { RefreshCw } from 'lucide-vue-next'
 import { useWorkspace } from '~/stores/workspace'
 import { useUsage, useUsageUpdated } from '~/stores/usage'
 import { remotePlace } from '~/composables/envProjects'
+import type { AgentId } from '~/types/chat'
 
 /**
  * Usage limits of every agent's plan: the 5-hour and weekly windows (and any per-model
@@ -22,9 +23,9 @@ const close = () => { if (ws.dialog === 'usage') ws.dialog = null }
 watch(open, (o) => { if (o) void usage.refreshReadable() }, { immediate: true })
 const refresh = () => usage.refreshReadable(true)
 
-function signIn() {
+function signIn(agent?: AgentId) {
   close()
-  ws.openSettings('agents')
+  ws.openSettings('agents', agent)
 }
 </script>
 

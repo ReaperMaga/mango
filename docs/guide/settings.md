@@ -13,6 +13,7 @@ Every page looks the same: a title and one sentence, then groups of settings, ea
 - **Interface language**: System, English, Deutsch or Русский. Agent replies and terminal output are not translated.
 - **Confirmations**: ask before a chat is archived (off by default) and before it is deleted (on by default).
 - **Open a project in**: when the window already has other projects open, ask each time, use this window, or open a new window.
+- **Sidebar view** defaults to **Single project**. Choose [Workspace](./chats#workspace-view) to group chats by project in each window. The choice applies to all desktop windows. To keep newly opened projects together, also set **Open a project in** to **This window**.
 
 ## Appearance
 
@@ -21,7 +22,7 @@ With a project open, choose **Settings > Appearance > Layout > Edit layout**. Se
 In **Status bar**, add widgets in the order you want them shown, then choose **Top** or **Bottom**. Click a selected widget again to remove it. Removing the last one hides the bar. **Usage** shows the active agent’s most-used limit or balance and opens usage details. **Context** shows how full the current chat is. **Changes** counts changed files in the current working copy and opens the Changes view. **Terminals** counts running terminals in this window. **Clock** shows local time.
 
 - **Theme**: Dark, Light or System (follows your computer's light or dark setting), each a small picture of the window. The sun / moon button in the titlebar switches theme too.
-- **Color scheme**: Mango, the gradient schemes Dusk, Fjord, Midnight, Iris, Ember, Fern, Ripen, Blush and Grove, then Blue, Teal, Green, Purple, Pink, Red, Slate, Uchiha (near-black with a crimson accent), Graphite, Ink, Cocoa, Neon or Solar, plus the ones plugins add; hover a swatch for its name. A scheme tints the background and sets the accent color; the gradient schemes paint the window, the islands and the accent fills with gradients; status colors stay the same.
+- **Color scheme**: a small preview of each scheme with its name, in three groups: Tinted (Mango, Graphite, Slate, Blue, Teal, Green, Purple, Pink, Red), Gradient (Dusk, Fjord, Midnight, Iris, Ember, Fern, Ripen, Blush, Grove) and Bold (Uchiha, near-black with a crimson accent, Ink, Cocoa, Neon, Solar), then a group for the ones plugins add. A scheme tints the background and sets the accent color; the gradient schemes paint the window, the islands and the accent fills with gradients; status colors stay the same.
 - **Layout**: Islands (each part of the window floats as a rounded island on a darker ground, set apart by space) or Classic (the parts sit edge to edge, divided by thin lines).
 - **Space between islands**: Tight, Regular or Roomy. Islands only.
 - **Interface font**: Inter, Geist, DM Sans, Manrope or your system font.
@@ -48,7 +49,7 @@ Every shortcut in the [shortcut list](./shortcuts) can be changed. Select a key,
 Mango can tell you about a chat while you are in another window, so you can leave an agent to work.
 
 - **Desktop notifications** is the master switch. Off, nothing below applies.
-- **Notify me when**: a chat **needs you** (an approval is waiting), **finishes**, or **fails**. A sub-agent's chat never sends its own; its parent speaks for it, and stopping a run yourself is not a failure.
+- **Notify me when**: a chat **needs you** (an approval is waiting), **finishes**, or **fails**. If the reply is ready while background tasks are still running, the finish notification gives their count. A new reply can trigger another notification. A sub-agent's chat never sends its own; its parent speaks for it, and stopping a run yourself is not a failure.
 - **Only when Mango is in the background** keeps quiet while the window is in front. Switched off, you still hear nothing about the chat you are looking at.
 - **Show the chat and its reply**: the notification carries the chat's title and the start of the agent's last reply or the command it wants to run. Off, it only says that a chat finished, which keeps your work off a shared screen.
 - **Play a sound** uses the system's notification sound.
@@ -83,7 +84,7 @@ A provider shows up in a chat's agent menu once its key is saved. Providers need
 - **New chats**: the **Agent** an empty chat starts with, and the [permission mode](./chats#permission-modes) every new chat starts with: Plan, Ask first, Accept edits or Full auto. You can still change both in any chat, and a project can set its own.
 - **[Approval rules](./chats#approval-rules)** apply to requests across all projects. Add, change or remove an allow or deny rule here. A deny takes priority, including over a project rule.
 - **Send with**: Enter sends and <kbd>Shift</kbd> <kbd>Enter</kbd> breaks the line (the default), or <kbd>Ctrl/⌘</kbd> <kbd>Enter</kbd> sends and Enter breaks the line.
-- **While the agent works**: what happens to a message you write while the agent works. **Queue** (the default) holds it until the turn ends; **Steer** hands it to the running turn, which reads it at its next step. The other key combination does the opposite for one message: <kbd>Ctrl/⌘</kbd> <kbd>Enter</kbd> with Enter as the send shortcut, or <kbd>Ctrl/⌘</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> with the other.
+- **While the agent works**: what happens to a message you write while the agent works. **Steer** (the default) hands it to the running turn, which reads it at its next step; **Queue** holds it until the turn ends; **Now** stops the turn and sends it at once. The other key combination sends one message with Queue instead (with Steer when Queue or Now is the setting): <kbd>Ctrl/⌘</kbd> <kbd>Enter</kbd> with Enter as the send shortcut, or <kbd>Ctrl/⌘</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> with the other. The arrow beside the send button offers all three for one message.
 - **Tool calls**: **Show all**, **Hide successful** (failures stay), **Hide all**, or **Zen** (only the final answers). Approvals, questions and errors always show.
 - **Long breaks**: after about an hour, a large Claude Code chat's next message has the whole conversation read again. Mango can ask to compact it first when you return, compact it by itself, or leave it (Off); **Above** sets how large a chat has to be.
 

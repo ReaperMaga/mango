@@ -553,6 +553,54 @@ export interface GitWorktree {
   prunable: boolean
 }
 
+/**
+ * A worktree `git_worktree_add` just made, with the env files (`.env`, `.env.*`, `*.env`) git does not track
+ * that were copied into it from the folder it was made from: relative paths with `/`, names only.
+ */
+export interface GitWorktreeAdded extends GitWorktree, WorktreeEnvCopy {}
+
+export interface WorktreeEnvCopy {
+  envCopied: string[]
+  /** Found, but not copied (unreadable, a link out of the project, could not be written). */
+  envNotCopied: string[]
+  /** The folder could not be looked through: nothing is known. */
+  envUnread: boolean
+}
+
+/** One working tree `git_worktree_states` is asked about. */
+export interface GitWorktreeAsk {
+  /** Its folder, as `git_worktrees` gives it. */
+  path: string
+  /** The branch checked out there; null when detached. */
+  branch: string | null
+  /** The branch it was made from (Mango keeps it); null: the branch checked out in the main folder. */
+  base: string | null
+}
+
+/** How one working tree stands. Unknown parts are null. */
+export interface GitWorktreeState {
+  /** The folder, as asked. */
+  path: string
+  /** Its folder is gone; pruning forgets it. */
+  gone: boolean
+  /** Files with uncommitted changes, untracked ones included. */
+  changed: number | null
+  /** Of those, files with unresolved conflicts. */
+  conflicts: number
+  /** The branch compared with; null for the main folder. */
+  base: string | null
+  /** Commits here that the base doesn't have. */
+  ahead: number | null
+  /** Commits on the base not here yet. */
+  behind: number | null
+  /**
+   * Everything committed here is in the base: the base has every commit (a branch never committed to, only
+   * made or brought up to date with its base, is new, not merged), or merging it would change nothing (a
+   * squash or rebase merge; needs git 2.38).
+   */
+  merged: boolean
+}
+
 /** A local branch and how it stands against its upstream. */
 export interface GitLocalBranch {
   name: string
@@ -766,6 +814,12 @@ export interface GhItem {
   defaultMergeMethod: GhMergeMethod | null
   /** The account gh is signed in with may merge (write access or more). */
   canMerge: boolean
+  /**
+   * The forge removes the head branch when this pull request merges: GitHub's repository setting
+   * "Automatically delete head branches" (`deleteBranchOnMerge`) or GitLab's "Remove source branch
+   * after merge" (`shouldRemoveSourceBranch`). False for issues and when the forge did not say.
+   */
+  deleteBranchOnMerge: boolean
 }
 
 export type GhMergeMethod = 'merge' | 'squash' | 'rebase'
@@ -1873,6 +1927,8 @@ export interface Commands {
   git_commit_show: [{ path: string; hash: string }, GitCommitDetail]
   /** Unified diff of one file of a commit against its first parent (a root commit: against nothing). `file` as in `GitCommitFile.path`. */
   git_commit_diff: [{ path: string; hash: string; file: string }, string]
+  /** Raw bytes of one file of a commit (a deleted file: its first parent's version), for the media viewer. Files over 25 MB are refused. */
+  git_commit_bytes: [{ path: string; hash: string; file: string }, FileBytes]
   git_branches: [{ path: string }, GitBranches]
   git_checkout: [{ path: string; branch: string; create: boolean }, void]
   /** Check out one commit as a detached HEAD (`git switch --detach`); git refuses if uncommitted changes would be overwritten. `hash`: 4–64 hex digits. Unity VCS: refused. */
@@ -1926,19 +1982,33 @@ export interface Commands {
    * worktree's folder, null when there was none.
    */
   git_branch_delete: [{ path: string; branch: string; force: boolean; withWorktree: boolean }, string | null]
+  /**
+   * After a forge merge: switch to `base`, pull the latest changes and optionally delete the local
+   * head branch. `headSha` is the commit the merged branch pointed at: a branch still at it may be
+   * force-deleted, since squash and rebase merges never make it an ancestor of the base. Returns
+   * the summary lines to show. Git only; fails for Unity VCS and Lore.
+   */
+  git_after_merge: [{ path: string; base: string; head: string | null; headSha: string | null; deleteBranch: boolean }, string]
   /** The repository's working trees, the main one first. Empty for Unity VCS or no repository. */
   git_worktrees: [{ path: string }, GitWorktree[]]
   /**
    * Add a linked worktree for `branch` in a folder the backend picks beside the repository
    * (`<parent>/<repo>.worktrees/<branch>`). `create`: a new branch from `from` (HEAD when null);
-   * otherwise an existing local branch that no other worktree has checked out.
+   * otherwise an existing local branch that no other worktree has checked out. Git copies the env files
+   * it does not track into it and names them (never their contents); Unity VCS copies nothing.
    */
-  git_worktree_add: [{ path: string; branch: string; from: string | null; create: boolean }, GitWorktree]
+  git_worktree_add: [{ path: string; branch: string; from: string | null; create: boolean }, GitWorktreeAdded]
   /**
    * Remove the linked worktree at `worktree` (its folder; a locked one is unlocked first); the branch is
    * kept. Refuses the main one, and one with uncommitted or untracked changes unless `force`.
    */
   git_worktree_remove: [{ path: string; worktree: string; force: boolean }, void]
+  /**
+   * How each of `worktrees` stands, in the order asked, read in one call (one round trip for a remote
+   * project). A folder that is not a worktree of the repository at `path` comes back unknown. Git only:
+   * Unity VCS and Lore answer with an empty list.
+   */
+  git_worktree_states: [{ path: string; worktrees: GitWorktreeAsk[] }, GitWorktreeState[]]
   /**
    * Commits on the branch at `path` that `base` doesn't have. Without `base`: compared with the branch
    * checked out in the repository's main working tree (what a linked worktree is merged into); fails when
@@ -2030,7 +2100,9 @@ export interface Commands {
   fs_list_dir: [{ root: string; dir: string; ahead?: boolean }, FsListing]
   /** `limit` (bytes) lowers the 5 MB limit, for reading a file ahead of opening it: a larger one comes back `tooLarge`. */
   fs_read_file: [{ root: string; file: string; limit?: number }, FileContent]
-  /** A file's raw bytes, for the image viewer. Files over 25 MB are refused. */
+  /** Base64 PNG saved in a local Blender file, or null when unavailable. */
+  fs_blend_thumbnail: [{ root: string; file: string }, string | null]
+  /** A file's raw bytes, for the image and media viewer. Files over 25 MB are refused. */
   fs_read_bytes: [{ root: string; file: string }, FileBytes]
   /**
    * Overwrite an existing file (never creates one). With `expectedHash` (or, without one,
@@ -2061,6 +2133,8 @@ export interface Commands {
   fs_delete: [{ root: string; path: string; isDir: boolean; permanent: boolean }, FsDeleted]
   /** Show an entry in the system's file manager ("" is the project folder). Not for remote projects. */
   fs_reveal: [{ root: string; path: string }, void]
+  /** Open a project file in the app the system has for its type; never a runnable one (`file_ops::RUNNABLE_EXTENSIONS`). Local projects only. */
+  fs_open_external: [{ root: string; path: string }, void]
   /**
    * Env files at the project root: names that are `.env`, start with `.env.`, or end in `.env`, except
    * example/template files (`.env.example`, `.env.sample`, `.env.template`, `example.env`, `sample.env`,
@@ -2114,8 +2188,8 @@ export interface Commands {
   /*
    * The browser. Each browser is a native webview, its own label `browser-<id>` (`id`: letters,
    * digits, `-`, `_`, up to 64), laid over the main window at `bounds` and kept until `browser_close`,
-   * hidden while its tab is not in a pane. Only http(s) pages and about:blank load in it (local HTML
-   * files are served read-only over a token-protected loopback server by `browser_local_file`); it
+   * hidden while its tab is not in a pane. Only http(s) pages and about:blank load in it (local files
+   * are served read-only over a token-protected loopback server by `browser_local_file`); it
    * has no access to Mango's commands. Page changes arrive as `browser://state`.
    */
   /**
@@ -2137,7 +2211,7 @@ export interface Commands {
   /** The page as a PNG, base64. Linux only for now; elsewhere it rejects with a message saying so. */
   browser_screenshot: [{ id: string }, string]
   /**
-   * Serve a local HTML file for this browser tab over a loopback HTTP server and return its URL.
+   * Serve a local file (HTML, picture, PDF, text or media) for this browser tab over a loopback HTTP server and return its URL.
    * `path` is relative to `projectPath` or an absolute local path outside it. The server stops
    * when the tab closes; remote projects (`env://…`) are refused.
    */

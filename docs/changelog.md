@@ -2,6 +2,78 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.45.0
+
+### New
+
+- View images, video and sound in diffs and the file tree.
+- Steer, queue or send now while the agent works.
+- Link OpenCode usage to settings and console.
+
+### Fixes
+
+- Allow force cleanup after worktree removal fails.
+- Follow a worktree the agent adds with git in its shell.
+
+## 0.44.0
+
+### New
+
+- Copy a project's untracked `.env` files into a new worktree.
+- Remove a worktree once its work is merged (Settings > Version control > After merging).
+- Pick the branch a new worktree starts from before the first send.
+- Manage worktrees from a dropdown beside the branch.
+- Use the Ripe mango logo throughout the desktop and mobile apps.
+
+## 0.43.0
+
+### New
+
+- Switch to the base branch and pull after merging.
+
+## 0.42.1
+
+### Fixes
+
+- Notify when a reply is ready while background tasks run.
+
+## 0.42.0
+
+### New
+
+- Show agent activity only for chats that need you.
+- Choose where each file type opens.
+
+### Fixes
+
+- Show the red Stop button while a chat runs.
+
+## 0.41.0
+
+### New
+
+- Show color schemes as named previews in groups.
+
+### Fixes
+
+- Keep stacked settings rows at their content's height.
+
+## 0.40.1
+
+### Fixes
+
+- Open local file links in the browser view.
+
+## 0.40.0
+
+### New
+
+- Add a layout builder and optional status bar widgets.
+
+### Fixes
+
+- Run Codex in full auto without a sandbox.
+
 ## 0.39.0
 
 ### New

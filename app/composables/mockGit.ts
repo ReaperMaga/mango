@@ -1,5 +1,5 @@
-import type { GitBranches, GitCommit, GitCommitDetail, GitCommitFile, GitConflictHistory, GitFile, GitGraph, GitOperation, GitRef, GitStatus, GitWorktree, LoreInitInfo, MergePreview, VcsKind, VcsLock, VcsShelve } from '~/types/ipc'
-import { mockSetFile } from '~/composables/mockFiles'
+import type { FileBytes, GitBranches, GitCommit, GitCommitDetail, GitCommitFile, GitConflictHistory, GitFile, GitGraph, GitOperation, GitRef, GitStatus, GitWorktree, GitWorktreeAsk, GitWorktreeState, LoreInitInfo, MergePreview, VcsKind, VcsLock, VcsShelve } from '~/types/ipc'
+import { mockFiles, mockSetFile } from '~/composables/mockFiles'
 
 /**
  * In-memory git for the browser preview (no Tauri). Implements the `git_*`
@@ -746,7 +746,7 @@ const linkedTrees = new Map<string, string>()
 /** The `mango` project comes with one linked worktree, a few commits ahead of main (start a chat in it from the sidebar's "Continue in" list). */
 const SEEDED = { leaf: 'fix-diff-wrap', branch: 'fix/diff-wrap' }
 const seededMain = (path: string) => {
-  const m = new RegExp(`^(.*)\\.worktrees/${SEEDED.leaf}$`).exec(path)
+  const m = new RegExp(`^(.*)\\.worktrees/(?:${SEEDED.leaf}|${SEEDED_DONE.leaf})$`).exec(path)
   return m && baseName(m[1]!) === 'mango' ? m[1]! : null
 }
 function seedWorktree(main: string, mainRepo: Repo) {
@@ -757,9 +757,23 @@ function seedWorktree(main: string, mainRepo: Repo) {
     commitOf('Keep the gutter fixed while a wrapped diff scrolls', 54 * MIN),
     commitOf('Diff: soft-wrap setting in Appearance', 2 * 60 * MIN),
   ]
+  // Its tip is the commit the mock pull request #178 (head fix/diff-wrap) reads as its head (mockGithub's HEAD).
+  work[0] = { ...work[0]!, hash: 'd013dd471daf6f6672ea035294ab4f01282f9c38', shortHash: 'd013dd4' }
+  treeStart.set(folder, mainRepo.log[0]?.hash ?? null)
   repos.set(folder, { ...cleanRepo(), branch: SEEDED.branch, branches: mainRepo.branches, log: [...work, ...mainRepo.log], incoming: [] })
   linkedTrees.set(folder, main)
+  // A second one whose work is already merged into main: what "Clean up finished…" offers to remove.
+  const doneFolder = `${main.replace(/\/+$/, '')}.worktrees/${SEEDED_DONE.leaf}`
+  mainRepo.branches[SEEDED_DONE.branch] = { upstream: null, ahead: 0, behind: 0 }
+  treeStart.set(doneFolder, mainRepo.log[0]?.hash ?? null)
+  const done = commitOf('Empty states: one line, no illustration', 3 * 60 * MIN)
+  mainRepo.log = [done, ...mainRepo.log]
+  repos.set(doneFolder, { ...cleanRepo(), branch: SEEDED_DONE.branch, branches: mainRepo.branches, log: [...mainRepo.log], incoming: [] })
+  linkedTrees.set(doneFolder, main)
 }
+/** Where each linked worktree's branch started (its head when made): one that never moved is new, not merged. */
+const treeStart = new Map<string, string | null>()
+const SEEDED_DONE = { leaf: 'quiet-empty-states', branch: 'quiet-empty-states' }
 function repoAt(path: string): Repo {
   let repo = repos.get(path)
   if (!repo) {
@@ -1160,6 +1174,9 @@ function worktreeList(path: string): GitWorktree[] {
   return [entry(main, true), ...[...linkedTrees].filter(([, m]) => m === main).map(([at]) => entry(at, false))]
 }
 
+/** The env files a new worktree gets in the browser preview. */
+const MOCK_ENV_COPIED = ['.env', '.env.local', 'apps/web/.env', 'services/api/.env.development']
+
 async function worktreeAdd(path: string, branch: string, from: string | null, create: boolean): Promise<GitWorktree> {
   await wait(350)
   const main = linkedTrees.get(path) ?? path
@@ -1174,10 +1191,11 @@ async function worktreeAdd(path: string, branch: string, from: string | null, cr
   const cut = main.replace(/[\\/]+$/, '').lastIndexOf(sep)
   const folder = `${main.slice(0, cut + 1)}${baseName(main)}.worktrees${sep}${name.replace(/\//g, '-')}`
   if (repos.has(folder)) throw new Error(`${folder} already exists; pick another branch name`)
-  // The mock has one history: a new branch starts where the project's does, whatever `from` says.
-  void from
   if (create) mainRepo.branches[name] = { upstream: null, ahead: 0, behind: 0 }
-  repos.set(folder, { ...cleanRepo(), branch: name, branches: mainRepo.branches, log: [...mainRepo.log], incoming: [] })
+  // The mock has one history per folder: a new branch starts at the base's head (another worktree's, or the project's).
+  const fromRepo = (from && list.map(w => repoAt(w.path)).find(x => x.branch === from)) || mainRepo
+  treeStart.set(folder, fromRepo.log[0]?.hash ?? null)
+  repos.set(folder, { ...cleanRepo(), branch: name, branches: mainRepo.branches, log: [...fromRepo.log], incoming: [] })
   linkedTrees.set(folder, main)
   return worktreeList(folder).find(w => w.path === folder)!
 }
@@ -1211,6 +1229,29 @@ async function worktreeRemove(path: string, folder: string, force: boolean) {
   }
   repos.delete(folder)
   linkedTrees.delete(folder)
+  treeStart.delete(folder)
+}
+
+/** `git_worktree_states` in the preview: the fake repositories' changes and commits, against each one's base. */
+async function worktreeStates(path: string, asks: GitWorktreeAsk[]): Promise<GitWorktreeState[]> {
+  await wait(140)
+  const list = worktreeList(path)
+  const mainRepo = repoAt(list[0]!.path)
+  return asks.map((ask) => {
+    const blank: GitWorktreeState = { path: ask.path, gone: false, changed: null, conflicts: 0, base: null, ahead: null, behind: null, merged: false }
+    const w = list.find(x => x.path === ask.path)
+    if (!w) return blank
+    const r = repoAt(w.path)
+    const own = { ...blank, changed: r.files.length, conflicts: r.files.filter(f => f.conflict).length }
+    if (w.isMain) return own
+    const base = ask.base || mainRepo.branch
+    const baseRepo = list.map(x => repoAt(x.path)).find(x => x.branch === base)
+    // A base no folder has checked out: the mock keeps no history for it.
+    if (!baseRepo) return { ...own, base }
+    const ahead = notIn(r, baseRepo).length
+    const moved = (r.log[0]?.hash ?? null) !== (treeStart.get(w.path) ?? null)
+    return { ...own, base, ahead, behind: notIn(baseRepo, r).length, merged: ahead === 0 && moved }
+  })
 }
 
 /* ---------- the history graph (`git_graph`, `git_commit_show`, `git_commit_diff`) ----------
@@ -1606,6 +1647,19 @@ async function gitCommitDiff(path: string, hash: unknown, file: unknown): Promis
   return f ? commitDiffText(n.hash, f) : ''
 }
 
+async function gitCommitBytes(path: string, hash: unknown, file: unknown): Promise<FileBytes> {
+  await wait(90)
+  const { n } = commitNode(path, hash)
+  const f = n.files.find(x => x.path === String(file ?? ''))
+  if (!f) throw new Error(`There is no file ${String(file ?? '')} in commit ${shortOf(n.hash)}`)
+  try {
+    return await mockFiles('fs_read_bytes', { root: path, file: f.path })
+  } catch {
+    // A seeded commit names files the demo tree does not keep on disk; show the demo picture.
+    return await mockFiles('fs_read_bytes', { root: path, file: 'public/changes-panel.png' })
+  }
+}
+
 const MOCK_IGNORE_CONF = ['Library', 'library', 'Temp', 'temp', 'Logs', 'logs', 'UserSettings', '*.csproj', '*.sln', '*.private', '^*.private.[0-9]+$', '# Generator projects are source', '!**/Generator~/**/*.csproj', '.DS_Store*'].join('\n')
 
 /** `lore_init_info` in the preview: what each seeded project looks like on disk. */
@@ -1646,10 +1700,12 @@ export async function mockGit(cmd: string, args: any): Promise<any> {
   const r = repoAt(path)
   if (cmd === 'git_worktrees') return r.isRepo ? worktreeList(path) : []
   if (cmd === 'git_worktree_add') {
-    if (r.vcs === 'plastic') return workspaceAdd(path, String(args.branch ?? ''), args.from ?? null, args.create !== false)
-    return worktreeAdd(path, String(args.branch ?? ''), args.from ?? null, args.create !== false)
+    // Unity VCS copies nothing; git copies the env files it does not track (a fixed pair here).
+    if (r.vcs === 'plastic') return { ...(await workspaceAdd(path, String(args.branch ?? ''), args.from ?? null, args.create !== false)), envCopied: [], envNotCopied: [], envUnread: false }
+    return { ...(await worktreeAdd(path, String(args.branch ?? ''), args.from ?? null, args.create !== false)), envCopied: [...MOCK_ENV_COPIED], envNotCopied: [], envUnread: false }
   }
   if (cmd === 'git_worktree_remove') return worktreeRemove(path, String(args.worktree ?? ''), !!args.force)
+  if (cmd === 'git_worktree_states') return r.isRepo && r.vcs === 'git' ? worktreeStates(path, args.worktrees ?? []) : []
   if (cmd === 'git_status') return statusOf(r, path)
   if (cmd.startsWith('vcs_')) {
     if (cmd === 'vcs_locks') {
@@ -1759,6 +1815,7 @@ export async function mockGit(cmd: string, args: any): Promise<any> {
     case 'git_graph': return gitGraph(path, args)
     case 'git_commit_show': return gitCommitShow(path, args.hash)
     case 'git_commit_diff': return gitCommitDiff(path, args.hash, args.file)
+    case 'git_commit_bytes': return gitCommitBytes(path, args.hash, args.file)
     case 'git_branches': return { current: r.branch, local: Object.keys(r.branches).sort() } satisfies GitBranches
     case 'git_checkout': return checkout(r, String(args.branch ?? ''), !!args.create)
     case 'git_checkout_commit': return checkoutCommit(path, r, String(args.hash ?? ''))
@@ -1825,6 +1882,30 @@ Resolve them in the Changes view, or abort from the bar at its top.`)
       return `Merged ${commits(fresh.length)} from ${branch} into ${r.branch}.\n${fresh.length + 2} files changed, +${fresh.length * 17} −${fresh.length * 4}`
     }
     case 'git_merge_preview': throw new Error('Merge previews are for Unity VCS workspaces.')
+    case 'git_after_merge': {
+      if (r.vcs !== 'git' || !r.isRepo) throw new Error('Updating the branch after a merge is for git repositories.')
+      const base = String(args.base ?? '').trim()
+      if (!base) throw new Error('Enter a branch name')
+      if (!r.branches[base]) throw new Error(`Couldn't switch to ${base}: fatal: invalid reference: ${base}`)
+      const lines: string[] = []
+      if (r.branch !== base) {
+        r.branch = base
+        r.detached = null
+        lines.push(`Switched to ${base}.`)
+      }
+      lines.push(await pull(r))
+      if (args.deleteBranch) {
+        const head = String(args.head ?? '').trim()
+        if (head && head !== base && r.branches[head]) {
+          const main = linkedTrees.get(path) ?? path
+          const tree = [...linkedTrees].find(([at, m]) => m === main && at !== path && repoAt(at).branch === head)?.[0]
+          if (tree) throw new Error(`Couldn't delete ${head}: error: cannot delete branch '${head}' used by worktree at '${tree}'`)
+          delete r.branches[head]
+          lines.push(`Deleted branch ${head}.`)
+        }
+      }
+      return lines.join('\n')
+    }
     case 'git_rebase': return `Rebased ${r.branch} onto ${String(args.onto)}.\nPicked up 2 commits from ${String(args.onto)}.`
     case 'git_branch_rename': {
       const from = String(args.from); const to = String(args.to).trim()

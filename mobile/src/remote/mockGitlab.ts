@@ -40,7 +40,7 @@ const BASE: Omit<GhDetail, 'kind' | 'number' | 'url' | 'title' | 'state' | 'body
   labels: [],
   comments: 0,
   headRef: null, baseRef: null, additions: null, deletions: null, changedFiles: null, reviewDecision: null,
-  checks: null, checkRuns: [], headSha: null, mergeable: null, mergeState: null, mergeMethods: [], defaultMergeMethod: null, canMerge: false,
+  checks: null, checkRuns: [], headSha: null, mergeable: null, mergeState: null, mergeMethods: [], defaultMergeMethod: null, canMerge: false, deleteBranchOnMerge: false,
 }
 
 function items(): GhDetail[] {

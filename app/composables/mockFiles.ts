@@ -37,7 +37,7 @@ const SEED: Record<string, string | null> = {
   'app/assets/css/tokens.css': ':root {\n  --font-ui: \'Inter Variable\', ui-sans-serif, system-ui, sans-serif;\n  --font-mono: \'JetBrains Mono Variable\', ui-monospace, monospace;\n  --radius-sm: 6px;\n}\n',
   'app/components/AppWorkspace.vue': '<template>\n  <div class="workspace">\n    <AppSidebar />\n    <ChatArea />\n  </div>\n</template>\n\n<style scoped>\n.workspace { display: flex; flex: 1; min-height: 0; }\n</style>\n',
   'mobile/modules/mango-ssh/index.ts': "export { default } from './src/MangoSshModule'\n",
-  'public/icon.svg': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">\n  <rect width="64" height="64" rx="14" fill="#f5a524"/>\n  <path d="M18 46V20l14 16 14-16v26" fill="none" stroke="#1d1a14" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>\n  <circle cx="48" cy="16" r="5" fill="#7fb24a"/>\n</svg>\n',
+  'public/icon.svg': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">\n  <path fill="#ff9d43" d="M61 30C80 23 99 37 97 59C95 84 77 104 52 106C31 108 15 98 15 83C15 69 29 63 34 49C39 37 48 32 61 30Z"/>\n  <path fill="#69b27a" d="M63 24C64 11 77 5 94 9C90 22 78 28 63 24Z"/>\n</svg>\n',
   'public/changes-panel.png': null,
   'scripts/try-agent.ts': "// Drive an agent adapter against the real CLI, outside the app.\nconst [agent, cwd, prompt] = process.argv.slice(2)\nconsole.log({ agent, cwd, prompt })\n",
   'src-tauri/Cargo.toml': '[package]\nname = "mango"\nversion = "0.1.1"\nedition = "2021"\n\n[dependencies]\ntauri = { version = "2", features = [] }\nserde = { version = "1", features = ["derive"] }\n',
@@ -63,6 +63,8 @@ const UNITY_SEED: Record<string, string | null> = (() => {
     'Assets/Resources/Crops.asset': '%YAML 1.1\n--- !u!114 &11400000\nMonoBehaviour:\n  m_Name: Crops\n',
     'Assets/Plugins/Native.dll': null,
     'Assets/StreamingAssets/levels.json': '{}\n',
+    'Assets/Art/Orchard.blend': null,
+    'Assets/Art/Orchard.gif': null,
     'Assets/Art/Crate.fbx': null,
     'Assets/Art/Crate.png': null,
     'Assets/Art/Leaves.shadergraph': '{}\n',
@@ -213,6 +215,29 @@ function picture(file: string): string {
   return data
 }
 
+/** A short soft tone as a WAV for the demo project's sound files, made once. */
+let wav: string | null = null
+function toneWav(): string {
+  if (wav) return wav
+  const rate = 8000
+  const count = Math.floor(rate * 0.5)
+  const buf = new ArrayBuffer(44 + count * 2)
+  const view = new DataView(buf)
+  const text = (at: number, s: string) => { for (let i = 0; i < s.length; i++) view.setUint8(at + i, s.charCodeAt(i)) }
+  text(0, 'RIFF'); view.setUint32(4, 36 + count * 2, true); text(8, 'WAVE'); text(12, 'fmt ')
+  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true)
+  view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true)
+  text(36, 'data'); view.setUint32(40, count * 2, true)
+  for (let i = 0; i < count; i++) {
+    const fade = Math.min(1, i / 200, (count - i) / 200)
+    view.setInt16(44 + i * 2, Math.sin((2 * Math.PI * 440 * i) / rate) * 0.2 * fade * 32767, true)
+  }
+  let bin = ''
+  for (const b of new Uint8Array(buf)) bin += String.fromCharCode(b)
+  wav = btoa(bin)
+  return wav
+}
+
 function readBytes(root: string, file: string): FileBytes {
   const f = filesOf(root).get(clean(file))
   if (!f) throw new Error(`${file} no longer exists`)
@@ -221,6 +246,10 @@ function readBytes(root: string, file: string): FileBytes {
     let bin = ''
     for (const b of bytes) bin += String.fromCharCode(b)
     return { data: btoa(bin), size: bytes.length, modifiedMs: f.modifiedMs }
+  }
+  if (/\.wave?$/i.test(file)) {
+    const data = toneWav()
+    return { data, size: Math.floor(data.length * 3 / 4), modifiedMs: f.modifiedMs }
   }
   const data = picture(file)
   return { data, size: Math.floor(data.length * 3 / 4), modifiedMs: f.modifiedMs }
@@ -381,6 +410,7 @@ export async function mockFiles(cmd: string, args: any): Promise<any> {
       return args.ahead ? listAhead(args.root, listing) : listing
     }
     case 'fs_read_file': return readFile(args.root, args.file, args.limit)
+    case 'fs_blend_thumbnail': return args.file === 'Assets/Art/Orchard.blend' ? picture(args.file) : null
     case 'fs_read_bytes': return readBytes(args.root, args.file)
     case 'fs_write_file': return writeFile(args.root, args.file, args.text, args.expectedModifiedMs, args.expectedHash)
     case 'fs_create_file': return createFile(args.root, args.file, args.text)
@@ -392,6 +422,7 @@ export async function mockFiles(cmd: string, args: any): Promise<any> {
     case 'fs_duplicate': return duplicate(args.root, args.file, args.name)
     case 'fs_delete': return deleteEntry(args.root, args.path, args.isDir, args.permanent)
     case 'fs_reveal': throw new Error('The browser preview has no file manager to open.')
+    case 'fs_open_external': throw new Error('The browser preview cannot open files in other apps.')
     case 'env_files': return envFiles(args.root, args.extra ?? [])
     case 'env_gitignore_add': return gitignoreAdd(args.root, args.name)
   }

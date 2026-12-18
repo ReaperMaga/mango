@@ -10,7 +10,9 @@ import { envPath, movedEnvPath, parseEnvPath } from '~/utils/envPath'
 import { useLanguageServers } from '~/lsp/store'
 import { fileTabId, isFileTab, parseFileTab } from '~/utils/fileTabs'
 import { NOT_SAVED, disposeEditorModel, editorModel, moveEditorModel } from '~/utils/editorModels'
-import { imageKind, imageMime } from '~/utils/imageFiles'
+import { mediaKind, mediaMime, mediaObjectUrl, revokeMediaUrl } from '~/utils/imageFiles'
+import { isArtwork, openerFor } from '~/utils/fileOpeners'
+import { useBrowser } from '~/stores/browser'
 import type { MarkdownView } from '~/utils/markdownPreview'
 import { isWithin, movedPath, nameOf, parentOf, pathIn } from '~/utils/fileOps'
 import { requiredSuffixes } from '~/plugin-host/fileHooks'
@@ -86,6 +88,8 @@ export interface OpenFile {
   closing: boolean
   /** A picture (PNG, JPEG, …) as a data URL, read instead of text; null for everything else. */
   image: string | null
+  /** A video or sound file as an object URL, read as bytes instead of text; null for everything else. */
+  media: string | null
   /** An SVG shows as a picture or as its source. */
   view: 'preview' | 'code'
   /** A Markdown file shows its editor, the editor with the preview beside it, or the preview alone; the editor alone when unset. */
@@ -140,6 +144,32 @@ const textState = (c: FileContent) => ({
   error: null, binary: c.binary, tooLarge: c.tooLarge, size: c.size, bom: c.bom,
   disk: c.text, modifiedMs: c.modifiedMs, hash: c.hash ?? null, dirty: false, conflict: false, saveError: null,
 })
+
+type BinaryKind = 'raster' | 'video' | 'audio'
+const binaryKind = (file: string): BinaryKind | null => {
+  const kind = mediaKind(file)
+  return kind === 'raster' || kind === 'video' || kind === 'audio' ? kind : null
+}
+/** How a file is read: its binary viewer kind (with MIME, which a rename can change) or as text. */
+const readMode = (file: string): string => {
+  const kind = binaryKind(file)
+  return kind ? `${kind}:${mediaMime(file)}` : 'text'
+}
+const sourceUrl = (kind: BinaryKind, file: string, data: string) => {
+  const mime = mediaMime(file)
+  return kind === 'raster' ? `data:${mime};base64,${data}` : mediaObjectUrl(data, mime)
+}
+/** Put a freshly read media source on `f`, releasing the object URL it replaces. */
+function setSource(f: OpenFile, kind: BinaryKind, file: string, data: string, size: number, modifiedMs: number) {
+  const url = sourceUrl(kind, file, data)
+  const old = f.media
+  Object.assign(f, {
+    error: null, binary: false, tooLarge: false, size, bom: false, disk: null,
+    image: kind === 'raster' ? url : null, media: kind === 'raster' ? null : url,
+    modifiedMs, hash: null, dirty: false, conflict: false, saveError: null,
+  })
+  if (old && old !== f.media) revokeMediaUrl(old)
+}
 
 /* ---------- saving ---------- */
 
@@ -561,10 +591,11 @@ export const useFiles = defineStore('files', {
         }
         if (this.preview[projectPath] === id) this.preview[projectPath] = next
         if (threads.tabs.includes(id)) threads.replaceTab(id, next)
-        const asPicture = imageKind(file) === 'raster'
-        // A read still under way asked for the old path; a picture and text are read differently.
-        if (!f.dirty && (f.loading || asPicture !== (imageKind(was) === 'raster'))) {
+        // A read still under way asked for the old path; a picture, media and text are read differently.
+        if (!f.dirty && (f.loading || readMode(file) !== readMode(was))) {
+          revokeMediaUrl(f.media)
           f.image = null
+          f.media = null
           f.disk = null
           disposeEditorModel(next)
           void this.read(next)
@@ -592,7 +623,7 @@ export const useFiles = defineStore('files', {
      */
     preload(projectPath: string, file: string) {
       const id = fileTabId(projectPath, file)
-      if (this.open[id] || imageKind(file) === 'raster') return
+      if (this.open[id] || readMode(file) !== 'text') return
       const had = preloads.get(id)
       if (had && Date.now() - had.at < PRELOAD_TTL) return
       const read = call('fs_read_file', { root: projectPath, file, limit: PRELOAD_LIMIT })
@@ -627,9 +658,27 @@ export const useFiles = defineStore('files', {
     /**
      * Show a file in the active pane. A single click (`pin` false) reuses the
      * project's preview tab when preview tabs are on (Settings > Editor); `pin`, or preview tabs
-     * off, opens a tab that stays.
+     * off, opens a tab that stays. A type set to open elsewhere (Settings > Editor > File types: the
+     * system's app, Mango's browser) goes there instead in a local project, and only when meant
+     * (`pin`). A single click previews artwork and otherwise just selects the file.
      */
     async openFile(projectPath: string, file: string, pin = false) {
+      const opener = parseEnvPath(projectPath) ? 'mango' : openerFor(useWorkspace().fileOpeners, file)
+      if (opener !== 'mango') {
+        this.treeOf(projectPath).selected = file
+        if (!pin) {
+          if (isArtwork(file)) this.openTab(projectPath, file)
+          return
+        }
+        if (opener === 'system') await this.openInSystemApp(projectPath, file)
+        else await useBrowser().openLocalFile(projectPath, file)
+        return
+      }
+      this.openTab(projectPath, file, pin)
+    },
+
+    /** Show a file in a Mango tab whatever its type's rule says (`openFile`'s tab part). */
+    openTab(projectPath: string, file: string, pin = false) {
       const threads = useThreads()
       const id = this.ensureOpen(projectPath, file)
       if (!previewTabs()) pin = true
@@ -642,6 +691,15 @@ export const useFiles = defineStore('files', {
       threads.show(id)
       if (pin) this.pin(id)
       else if (!wasOpen) this.preview[projectPath] = id
+    },
+
+    /** Open a project file in the app the system has for its type (never a runnable one: the backend refuses). */
+    async openInSystemApp(projectPath: string, file: string) {
+      try {
+        await call('fs_open_external', { root: projectPath, path: file })
+      } catch (e) {
+        useWorkspace().notice(t('files.openExternalFailed', { name: nameOf(file) }), reason(e))
+      }
     },
 
     /**
@@ -657,7 +715,7 @@ export const useFiles = defineStore('files', {
         this.open[id] = {
           projectPath, file, loading: true, error: null, binary: false, tooLarge: false, size: 0, bom: false,
           disk: null, modifiedMs: 0, hash: null, version: 0, dirty: false, saving: false, saveError: null, conflict: false, closing: false,
-          image: null, view: 'preview',
+          image: null, media: null, view: 'preview',
         }
         void this._firstRead(id)
       }
@@ -674,7 +732,7 @@ export const useFiles = defineStore('files', {
         this.open[id] = {
           projectPath, file, loading: true, error: null, binary: false, tooLarge: false, size: 0, bom: false,
           disk: null, modifiedMs: 0, hash: null, version: 0, dirty: false, saving: false, saveError: null, conflict: false, closing: false,
-          image: null, view: 'code',
+          image: null, media: null, view: 'code',
         }
         void this._firstRead(id)
       }
@@ -703,12 +761,15 @@ export const useFiles = defineStore('files', {
       f.loading = true
       nextRev(f)
       try {
-        if (imageKind(f.file) === 'raster') {
+        const kind = binaryKind(f.file)
+        if (kind) {
           const b = await call('fs_read_bytes', { root: f.projectPath, file: f.file })
-          Object.assign(f, {
-            error: null, binary: false, tooLarge: false, size: b.size, bom: false, disk: null,
-            image: `data:${imageMime(f.file)};base64,${b.data}`, modifiedMs: b.modifiedMs, dirty: false, conflict: false, saveError: null,
-          })
+          // The tab may have closed or moved while the bytes were read: release what it made.
+          if (this.open[tabId] !== f) {
+            if (kind !== 'raster') revokeMediaUrl(mediaObjectUrl(b.data, mediaMime(f.file)))
+            return
+          }
+          setSource(f, kind, f.file, b.data, b.size, b.modifiedMs)
           f.version++
           return
         }
@@ -725,15 +786,17 @@ export const useFiles = defineStore('files', {
     /** Has the file changed on disk? Reload a clean one; flag a dirty one. */
     async recheck(tabId: string) {
       const f = this.open[tabId]
-      if (!f || f.loading || f.saving || f.disk === null && !f.image && !f.error) return
-      if (imageKind(f.file) === 'raster') {
+      if (!f || f.loading || f.saving || f.disk === null && !f.image && !f.media && !f.error) return
+      const kind = binaryKind(f.file)
+      if (kind) {
         try {
           const b = await call('fs_read_bytes', { root: f.projectPath, file: f.file })
+          if (this.open[tabId] !== f) return
           if (b.modifiedMs === f.modifiedMs && !f.error) return
-          Object.assign(f, { error: null, size: b.size, modifiedMs: b.modifiedMs, image: `data:${imageMime(f.file)};base64,${b.data}` })
+          setSource(f, kind, f.file, b.data, b.size, b.modifiedMs)
           f.version++
         } catch (e) {
-          f.error = reason(e)
+          if (this.open[tabId] === f) f.error = reason(e)
         }
         return
       }
@@ -1017,6 +1080,8 @@ export const useFiles = defineStore('files', {
 
     /** A tab is closing: the editor model goes with it. */
     forget(tabId: string) {
+      const f = this.open[tabId]
+      if (f) revokeMediaUrl(f.media)
       delete this.open[tabId]
       disposeEditorModel(tabId)
       const p = parseFileTab(tabId)

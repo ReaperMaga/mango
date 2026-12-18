@@ -252,6 +252,13 @@ pub async fn git_commit_diff(app: AppHandle, path: String, hash: String, file: S
         lore(root) => lore::commit_diff(&root, &hash, &file))
 }
 
+/// Raw bytes of one file of a commit, for the media viewer.
+#[tauri::command]
+pub async fn git_commit_bytes(app: AppHandle, path: String, hash: String, file: String) -> Result<crate::files::FileBytes, String> {
+    dispatch!(app, path, git(at) => git::commit_bytes(&at, &hash, &file), plastic(_root) => Err(GRAPH_GIT_ONLY.into()),
+        lore(root) => lore::commit_bytes(&root, &hash, &file))
+}
+
 #[tauri::command]
 pub async fn git_branches(app: AppHandle, path: String) -> Result<GitBranches, String> {
     dispatch!(app, path, git(at) => git::branches(&at), plastic(root) => plastic::branches(&root), lore(root) => lore::branches(&root))
@@ -288,6 +295,23 @@ pub async fn git_branch_create(app: AppHandle, path: String, name: String, from:
 pub async fn git_checkout_remote(app: AppHandle, path: String, branch: String) -> Result<String, String> {
     dispatch!(app, path, git(at) => git::checkout_remote(&at, &branch), plastic(_root) => plastic::unsupported("Remote branches"),
         lore(root) => lore::checkout_remote(&root, &branch))
+}
+
+/// After a forge merge: switch to the base branch, pull it, and optionally delete the local head
+/// branch. Git only: pull requests and merge requests exist only on git projects.
+#[tauri::command]
+pub async fn git_after_merge(
+    app: AppHandle,
+    path: String,
+    base: String,
+    head: Option<String>,
+    head_sha: Option<String>,
+    delete_branch: bool,
+) -> Result<String, String> {
+    dispatch!(app, path,
+        git(at) => git::after_merge(&at, &base, head.as_deref(), head_sha.as_deref(), delete_branch),
+        plastic(_root) => Err("Updating the branch after a merge is for git repositories.".into()),
+        lore(_root) => Err("Updating the branch after a merge is for git repositories.".into()))
 }
 
 /// Git merge, a Unity VCS merge into the workspace (pending changes to check in), or a Lore merge
@@ -376,11 +400,14 @@ pub async fn git_worktrees(app: AppHandle, path: String) -> Result<Vec<GitWorktr
 }
 
 /// Add a linked worktree for `branch` beside the repository (`<parent>/<repo>.worktrees/<branch>`).
-/// Unity VCS: a new workspace of the same repository in that folder, switched to `branch`.
+/// Git copies the env files it does not track (`.env`, `apps/web/.env`, …) into the new worktree and names
+/// them in the answer (`git::copy_env_files`). Unity VCS: a new workspace of the same repository in that
+/// folder, switched to `branch`; nothing is copied into it.
 #[tauri::command]
-pub async fn git_worktree_add(app: AppHandle, path: String, branch: String, from: Option<String>, create: bool) -> Result<GitWorktree, String> {
-    dispatch!(app, path, git(at) => git::worktree_add(&at, &branch, from.as_deref(), create),
-        plastic(root) => plastic::workspaces::add(&root, &branch, from.as_deref(), create),
+pub async fn git_worktree_add(app: AppHandle, path: String, branch: String, from: Option<String>, create: bool) -> Result<git::GitWorktreeAdded, String> {
+    dispatch!(app, path, git(at) => git::worktree_add_with_env(&at, &branch, from.as_deref(), create),
+        plastic(root) => plastic::workspaces::add(&root, &branch, from.as_deref(), create)
+            .map(|worktree| git::GitWorktreeAdded { worktree, env: git::EnvCopy::default() }),
         lore(_root) => lore::unsupported("A working copy of its own for a chat"))
 }
 
@@ -390,6 +417,13 @@ pub async fn git_worktree_remove(app: AppHandle, path: String, worktree: String,
     dispatch!(app, path, git(at) => git::worktree_remove(&at, &worktree, force),
         plastic(root) => plastic::workspaces::remove(&root, &worktree, force),
         lore(_root) => lore::unsupported("A working copy of its own for a chat"))
+}
+
+/// How each asked-for working tree stands (uncommitted files, ahead of and behind its base, merged),
+/// read in one call. Git only: Unity VCS workspaces and Lore answer with nothing.
+#[tauri::command]
+pub async fn git_worktree_states(app: AppHandle, path: String, worktrees: Vec<git::WorktreeAsk>) -> Result<Vec<git::GitWorktreeState>, String> {
+    dispatch!(app, path, git(at) => git::worktree_states(&at, &worktrees), plastic(_root) => Ok(Vec::new()), lore(_root) => Ok(Vec::new()))
 }
 
 /// How many commits the folder's branch has that `base` doesn't. Without `base`: compared with the

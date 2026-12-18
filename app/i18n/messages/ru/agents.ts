@@ -30,6 +30,7 @@ export const agents: Messages['agents'] = {
     signInTerminal: 'Терминал входа в {name}',
     signInUnfinished: 'Вход не завершён',
     openSignInPage: 'Открыть страницу входа',
+    openConsole: 'Открыть консоль OpenCode',
     copyLink: 'Копировать ссылку',
     outputKept: 'Вывод сохранён ниже.',
     answerInstaller: 'Если установщик о чём-то спросит, ответьте здесь.',

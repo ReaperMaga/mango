@@ -1472,6 +1472,23 @@ pub(crate) fn commit_diff(root: &At, hash: &str, file: &str) -> Result<String, S
     Ok(cap_diff(parse::to_git_diff(&out.text())))
 }
 
+/// Raw bytes of `file` in a revision, for the media viewer.
+pub(crate) fn commit_bytes(root: &At, hash: &str, file: &str) -> Result<crate::files::FileBytes, String> {
+    use base64::Engine as _;
+    let sig = safe_signature(hash)?;
+    let file = clean_rel(file)?;
+    let cap = crate::files::MAX_MEDIA as usize;
+    let Some(bytes) = content_at(root, &file, Some(sig), cap)? else {
+        return Err(format!("{file} was not in that revision, or is too large to show here"));
+    };
+    let size = bytes.len() as u64;
+    Ok(crate::files::FileBytes {
+        data: base64::engine::general_purpose::STANDARD.encode(&bytes),
+        size,
+        modified_ms: 0,
+    })
+}
+
 // ---------------------------------------------------------------------------
 // Branches
 // ---------------------------------------------------------------------------

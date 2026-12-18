@@ -16,7 +16,7 @@ import { limitLabel } from '~/utils/usageSummary'
  * starts over, as the CLI reports them. Shown in the Usage dialog and in each agent's page in Settings > Agents.
  * Whoever shows it asks the store to read (`useUsage().refreshReadable()`).
  */
-const emit = defineEmits<{ 'sign-in': [] }>()
+const emit = defineEmits<{ 'sign-in': [agent?: AgentId] }>()
 
 const { t } = useI18n()
 const usage = useUsage()
@@ -29,8 +29,12 @@ const providers = useProviders()
  */
 const ids = computed(() => usage.shown)
 
-/** Where a provider's plan is managed or its balance topped up. */
-function manage(id: AgentId) {
+/** Where a provider's plan is managed, its balance topped up, or an agent's usage console opened. */
+function manage(id: AgentId): { url: string; site: string; topUp: boolean; label?: string } | null {
+  if (id === 'opencode') {
+    const url = usage.entries[id].usage?.url
+    return url ? { url, site: siteOf(url), topUp: false, label: t('agents.cli.openConsole') } : null
+  }
   const info = isProvider(id) ? providers.info(id) : null
   return info?.manageUrl ? { url: info.manageUrl, site: siteOf(info.manageUrl), topUp: info.billing === 'tokens' } : null
 }
@@ -61,9 +65,9 @@ function whenText(at: number): string {
 
 /** An environment's agents sign in on its page in Settings > Environments; this computer's where the parent says. */
 const envs = useEnvironments()
-function signIn() {
+function signIn(agent?: AgentId) {
   const loc = parseEnvPath(usage.place)
-  if (!loc) return emit('sign-in')
+  if (!loc) return emit('sign-in', agent)
   envs.select(loc.hostId, loc.instance)
   envs.openView()
 }
@@ -129,10 +133,13 @@ function signIn() {
         <p v-if="usage.entries[id].usage!.balance" class="use__balance" :class="{ 'is-low': usage.entries[id].usage!.balance!.low }">
           <span class="tabular">{{ usage.entries[id].usage!.balance!.text }}</span>
         </p>
-        <p v-if="usage.entries[id].usage!.note || manage(id)" class="use__note">
+        <p v-if="usage.entries[id].usage!.note || usage.entries[id].usage!.connect || manage(id)" class="use__note">
           {{ usage.entries[id].usage!.note }}
+          <button v-if="usage.entries[id].usage!.connect" type="button" class="use__link" @click="signIn(id)">
+            {{ t('shell.usage.connectInSettings') }}
+          </button>
           <button v-if="manage(id)" type="button" class="use__link" :title="manage(id)!.url" @click="openExternal(manage(id)!.url)">
-            {{ manage(id)!.topUp ? t('agents.providers.topUpOn', { site: manage(id)!.site }) : t('agents.subscription.manage', { site: manage(id)!.site }) }}<ExternalLink aria-hidden="true" />
+            {{ manage(id)!.label ?? (manage(id)!.topUp ? t('agents.providers.topUpOn', { site: manage(id)!.site }) : t('agents.subscription.manage', { site: manage(id)!.site })) }}<ExternalLink aria-hidden="true" />
           </button>
         </p>
       </template>

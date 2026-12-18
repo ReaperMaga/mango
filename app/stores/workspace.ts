@@ -19,6 +19,7 @@ import { editorTabOf, parseTerminalTab, placeBefore, terminalTabId } from '~/uti
 import { notifyPrefsOf, type NotifyPrefs } from '~/utils/notifications'
 import { DEFAULT_THRESHOLD, thresholdOf, type IdleCompaction } from '~/utils/idleCompaction'
 import { cleanOverrides, comboLabel, comboParts, resolveBindings } from '~/utils/shortcuts'
+import { sidebarFoldsOf } from '~/utils/sidebar'
 import { openProjectInOf, whereToOpen, type OpenProjectIn } from '~/utils/openWhere'
 import { filesViewOf, type FilesView } from '~/utils/fileTree'
 import {
@@ -29,6 +30,9 @@ import { isPluginSchemeRegistered, pluginShortcutDefs } from '~/plugin-host/regi
 import { allPanelTabs, findPanelTab, panelTabOffered, type PanelTab } from '~/composables/panelTabs'
 import { BUILT_IN_TABS, seedBuiltInTabs } from '~/utils/builtIns'
 import { cleanRules, MAX_RULES, sameRule, type ApprovalRule, type RuleScope, type RuleSets } from '~/utils/approvalRules'
+import { normalizeFileOpeners, type FileOpenerRule } from '~/utils/fileOpeners'
+import { deleteMergedBranchOf, removeMergedWorktreeOf } from '~/utils/afterMerge'
+import { worktreeBasesOf } from '~/utils/worktreeState'
 
 export type Theme = 'dark' | 'light' | 'system'
 /** Colour scheme: the tint of the grounds and the accent family (see tokens.css). */
@@ -118,8 +122,14 @@ export type UiFont = typeof UI_FONTS[number]
 export const MONO_FONTS = ['jetbrains-mono', 'fira-code', 'source-code-pro', 'geist-mono', 'system'] as const
 export type MonoFont = typeof MONO_FONTS[number]
 export type SendKey = 'enter' | 'mod-enter'
-/** A message written while the agent works: wait for the turn to end, or hand it to the running turn. */
-export type FollowUp = 'queue' | 'steer'
+/**
+ * A message written while the agent works: hand it to the running turn (steer), wait for the turn to end (queue),
+ * or stop the turn and send it at once (now).
+ */
+export type FollowUp = 'queue' | 'steer' | 'now'
+export const FOLLOW_UPS: readonly FollowUp[] = ['steer', 'queue', 'now']
+/** What the other send shortcut does for one message: steering's alternative is waiting, the others' is steering. */
+export const otherFollowUp = (f: FollowUp): FollowUp => (f === 'steer' ? 'queue' : 'steer')
 /** Tool calls in a chat: all, only the failed ones, none, or only the final answers (Zen). */
 export type ToolCalls = 'all' | 'hide-ok' | 'hide' | 'zen'
 export type CursorStyle = 'bar' | 'block' | 'underline'
@@ -315,7 +325,9 @@ function envExtraOf(v: unknown): Record<string, string[]> {
 }
 
 /** A plugin's tool window (`plugin:<pluginId>.<id>`) is kept while it is not loaded: the panel shows it once the plugin is back. */
-const toolView = (v: unknown): ToolView | null => (v === 'env' || v === 'files' || v === 'changes' || v === 'links' || v === 'releases' || v === 'actions' || isPluginRef(v) ? v : null)
+const toolView = (v: unknown): ToolView | null => (v === 'env' || v === 'files' || v === 'changes' || v === 'links' || v === 'releases' || v === 'actions' || isPluginRef(v) ? v
+  // The Worktrees tool window became the titlebar's popup: a window saved with it open shows Changes, with its worktree strip.
+  : v === 'worktrees' ? 'changes' : null)
 
 /** A remembered place for new projects: an environment, or null for this computer (and for anything unreadable). */
 const whereOf = (v: unknown): EnvRemote | null => {
@@ -332,10 +344,11 @@ let tabSeq = 0
  * storage; another window (`stores/windows.ts`) keeps its own in memory and leaves the stored ones
  * alone. Every other pref is shared: a change in one window reaches the others (`syncShared`).
  */
-const WINDOW_KEYS = ['workbench', 'openProjects', 'activeProjectPath', 'sidebarOpen', 'sidebarWidth', 'terminalOpen', 'terminalHeight', 'panelPluginTab', 'panelOrder', 'panelTabPlaces', 'toolPanel', 'toolWidth', 'lastToolPanel', 'lastForgeTool', 'focusMode'] as const
+const WINDOW_KEYS = ['workbench', 'openProjects', 'activeProjectPath', 'sidebarOpen', 'sidebarWidth', 'sidebarFolds', 'terminalOpen', 'terminalHeight', 'panelPluginTab', 'panelOrder', 'panelTabPlaces', 'toolPanel', 'toolWidth', 'lastToolPanel', 'lastForgeTool', 'focusMode'] as const
 const SHARED_KEYS = ['locale', 'theme', 'scheme', 'textSize', 'corners', 'motion', 'layout', 'islandGap', 'fontUi', 'fontMono', 'diffView', 'filesView', 'terminalProfileId', 'terminalFontSize', 'terminalCursorStyle',
   'terminalCursorBlink', 'defaultMode', 'approvalRules', 'envEditMode', 'envExtraFiles', 'projectPrefs', 'envPrefs', 'sendKey', 'followUp', 'toolCalls', 'idleCompaction', 'idleTokens', 'confirmArchive', 'confirmDelete', 'setupSeen', 'where',
-  'openProjectIn', 'gitLogWidth', 'editorAutoSave', 'editorSmoothCaret', 'editorLanguageServers', 'editorMinimap', 'editorPreviewTabs'] as const
+  'openProjectIn', 'sidebarMode', 'gitLogWidth', 'editorAutoSave', 'editorSmoothCaret', 'editorLanguageServers', 'editorMinimap', 'editorPreviewTabs', 'fileOpeners',
+  'updateBaseAfterMerge', 'deleteMergedBranch', 'removeMergedWorktree', 'worktreeBases'] as const
 /** Saved beside `panelTabPlaces` and, like it, per window: the built-in panel tabs those places know of. */
 const KNOWN_TABS_KEY = 'builtInTabs'
 
@@ -377,6 +390,9 @@ const initialState = () => {
       focusMode: prefs.focusMode === true,
       workbench: workbenchOf(prefs.workbench),
       layoutDraft: null as Workbench | null,
+      // sidebarView belonged to the old tool panel migration below.
+      sidebarMode: (prefs.sidebarMode === 'workspace' ? 'workspace' : 'project') as 'workspace' | 'project',
+      sidebarFolds: sidebarFoldsOf(prefs.sidebarFolds),
       sidebarOpen: prefs.sidebarOpen ?? true,
       sidebarWidth: (prefs.sidebarWidth ?? 264) as number,
 
@@ -387,6 +403,18 @@ const initialState = () => {
       gitLogWidth: gitLogWidthOf(prefs.gitLogWidth),
       /** The Changes view's commit button pushes after committing (chosen in its menu, kept). */
       commitAndPush: prefs.commitAndPush === true,
+      /** After a forge merge, switch the project to its base branch and pull (Settings > Version control). */
+      updateBaseAfterMerge: prefs.updateBaseAfterMerge === true,
+      /** Delete the local head branch after that: follow the repository's setting, always or never. */
+      deleteMergedBranch: deleteMergedBranchOf(prefs.deleteMergedBranch),
+      /** Remove a linked worktree once its work is merged (only when clean and idle): ask first, always or never. */
+      removeMergedWorktree: removeMergedWorktreeOf(prefs.removeMergedWorktree),
+      /**
+       * The branch each linked worktree was made from, by its folder: what its ahead/behind, "Update from" and
+       * "Merge into" compare with. Mango's own record, never written into the repository; a worktree made
+       * elsewhere has none and follows the main folder's branch.
+       */
+      worktreeBases: worktreeBasesOf(prefs.worktreeBases),
       terminalTabs: [] as TerminalTab[],
       activeTerminalId: null as string | null,
       /**
@@ -422,6 +450,8 @@ const initialState = () => {
       editorMinimap: prefs.editorMinimap !== false,
       /** Settings > Editor: a single click on a file reuses one preview tab; off (the default), every file opens a tab of its own. */
       editorPreviewTabs: prefs.editorPreviewTabs === true,
+      /** Settings > Editor > File types: the user's own rules for where files of a type open, over the built-in defaults (`utils/fileOpeners.ts`). */
+      fileOpeners: normalizeFileOpeners(prefs.fileOpeners),
       /** Settings > Editor: offer language servers at all; each project still has to allow them (`ProjectPrefs.languageServers`). */
       editorLanguageServers: prefs.editorLanguageServers !== false,
 
@@ -452,7 +482,7 @@ const initialState = () => {
       /** A rule to show lit in Settings, when a chat's line linked to it. Not persisted. */
       litRule: null as null | string,
       sendKey: (prefs.sendKey === 'mod-enter' ? 'mod-enter' : 'enter') as SendKey,
-      followUp: (prefs.followUp === 'steer' ? 'steer' : 'queue') as FollowUp,
+      followUp: (FOLLOW_UPS.includes(prefs.followUp) ? prefs.followUp : 'steer') as FollowUp,
       toolCalls: (['all', 'hide-ok', 'hide', 'zen'].includes(prefs.toolCalls) ? prefs.toolCalls : 'all') as ToolCalls,
       idleCompaction: (['ask', 'auto', 'off'].includes(prefs.idleCompaction) ? prefs.idleCompaction : 'ask') as IdleCompaction,
       /** How large a chat has to be for that, in tokens; a project can have its own. */
@@ -571,6 +601,8 @@ export const useWorkspace = defineStore('workspace', {
           fontUi: this.fontUi,
           fontMono: this.fontMono,
           workbench: this.workbench,
+          sidebarMode: this.sidebarMode,
+          sidebarFolds: this.sidebarFolds,
           sidebarOpen: this.sidebarOpen,
           sidebarWidth: this.sidebarWidth,
           terminalOpen: this.terminalOpen,
@@ -581,6 +613,10 @@ export const useWorkspace = defineStore('workspace', {
           [KNOWN_TABS_KEY]: BUILT_IN_TABS,
           gitLogWidth: this.gitLogWidth,
           commitAndPush: this.commitAndPush,
+          updateBaseAfterMerge: this.updateBaseAfterMerge,
+          deleteMergedBranch: this.deleteMergedBranch,
+          removeMergedWorktree: this.removeMergedWorktree,
+          worktreeBases: this.worktreeBases,
           toolPanel: this.toolPanel,
           toolWidth: this.toolWidth,
           lastToolPanel: this.lastToolPanel,
@@ -596,6 +632,7 @@ export const useWorkspace = defineStore('workspace', {
           editorMinimap: this.editorMinimap,
           editorPreviewTabs: this.editorPreviewTabs,
           editorLanguageServers: this.editorLanguageServers,
+          fileOpeners: this.fileOpeners,
           defaultMode: this.defaultMode,
           approvalRules: this.approvalRules,
           envEditMode: this.envEditMode,
@@ -688,6 +725,7 @@ export const useWorkspace = defineStore('workspace', {
     async _initWindow() {
       const win = useWindows()
       this.openProjects = []
+      this.sidebarFolds = {}
       this.activeProjectPath = null
       const path = win.spec.kind === 'main' ? null : win.spec.path
       if (!path) return
@@ -770,6 +808,7 @@ export const useWorkspace = defineStore('workspace', {
       if (i === -1) this.openProjects.push(info)
       else this.openProjects[i] = info
       this.activeProjectPath = info.path
+      this.revealProject(info.path)
       this.recent = [info, ...this.recent.filter(r => r.path !== info.path)]
       if (isEnvPath(info.path)) saveEnvProjects([info, ...loadEnvProjects().filter(r => r.path !== info.path)])
       this.dialog = null
@@ -922,6 +961,16 @@ export const useWorkspace = defineStore('workspace', {
       this.persist()
     },
 
+    /** Remember the branch a worktree folder was made from; null forgets it (the folder went). */
+    setWorktreeBase(folder: string, base: string | null) {
+      if ((this.worktreeBases[folder] ?? null) === base) return
+      const all = { ...this.worktreeBases }
+      if (base) all[folder] = base
+      else delete all[folder]
+      this.worktreeBases = all
+      this.persist()
+    },
+
     /** A removed project's remembered env file names go with it. */
     forgetEnvExtraFiles(root: string) {
       if (!(root in this.envExtraFiles)) return
@@ -949,9 +998,11 @@ export const useWorkspace = defineStore('workspace', {
       this.recent = this.recent.map(moveInfo)
       this.openProjects = this.openProjects.map(moveInfo)
       if (this.activeProjectPath) this.activeProjectPath = move(this.activeProjectPath)
+      this.sidebarFolds = moveKeys(this.sidebarFolds)
       this.projectPrefs = moveKeys(this.projectPrefs)
       this.envPrefs = moveKeys(this.envPrefs)
       this.envExtraFiles = moveKeys(this.envExtraFiles)
+      this.worktreeBases = moveKeys(this.worktreeBases)
       if (this.where?.hostId === hostId && this.where.instance === from) this.where = { hostId, instance: to }
       for (const t of this.terminalTabs) {
         const cwd = movedEnvPath(t.cwd, hostId, from, to)
@@ -1000,7 +1051,14 @@ export const useWorkspace = defineStore('workspace', {
       }
     },
 
+    revealProject(path: string) {
+      if (this.sidebarMode === 'workspace' && !this.sidebarFolds[path]?.open) {
+        this.sidebarFolds[path] = { ...this.sidebarFolds[path], open: true }
+      }
+    },
+
     setActiveProject(path: string) {
+      this.revealProject(path)
       this.activeProjectPath = path
       this.persist()
     },
@@ -1083,6 +1141,12 @@ export const useWorkspace = defineStore('workspace', {
       Object.assign(this, patch)
       // No more preview tabs: the one open now stays as a tab of its own.
       if (patch.editorPreviewTabs === false) useFiles().pinAll()
+      this.persist()
+    },
+
+    /** Settings > Editor > File types: the user's own rules, the whole list (empty: the built-in defaults alone). */
+    setFileOpeners(rules: FileOpenerRule[]) {
+      this.fileOpeners = normalizeFileOpeners(rules)
       this.persist()
     },
 

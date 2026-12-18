@@ -602,8 +602,13 @@ onBeforeUnmount(() => { clearTimeout(copiedTimer); clearTimeout(updatedTimer) })
             </div>
           </div>
         </div>
-        <div v-else-if="!entry.usage.note" class="umsg"><span class="umsg__text">{{ t('agents.usage.none') }}</span></div>
-        <div v-if="entry.usage.note" class="umsg"><span class="umsg__text">{{ entry.usage.note }}</span></div>
+        <div v-else-if="!entry.usage.note && !entry.usage.url" class="umsg"><span class="umsg__text">{{ t('agents.usage.none') }}</span></div>
+        <div v-if="entry.usage.note || entry.usage.url" class="umsg">
+          <span v-if="entry.usage.note" class="umsg__text">{{ entry.usage.note }}</span>
+          <UiButton v-if="entry.usage.url" variant="ghost" size="sm" :title="entry.usage.url" @click="openExternal(entry.usage.url)">
+            {{ t('agents.cli.openConsole') }}<ExternalLink aria-hidden="true" />
+          </UiButton>
+        </div>
       </template>
     </SettingsGroup>
   </SettingsSection>

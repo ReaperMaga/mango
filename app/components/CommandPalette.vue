@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {
-  CircleArrowUp, Columns2, Globe, Download, FlaskConical, Gauge, Folder, FolderOpen, FolderPlus, GitBranch, GitCommitHorizontal, GitFork, GitGraph, GitPullRequest, Laptop, Tag, Workflow, MessageSquarePlus, Settings, Settings2, Play, Cable,
+  CircleArrowUp, Columns2, Globe, Download, FlaskConical, Gauge, Folder, FolderOpen, FolderPlus, GitBranch, GitCommitHorizontal, GitFork, GitGraph, FolderTree, GitPullRequest, Laptop, Tag, Workflow, MessageSquarePlus, Settings, Settings2, Play, Cable,
   Bell, CornerDownLeft, Focus, Keyboard, FolderCog, FileKey, FilePen, FolderGit2, Files, Link2, Moon, PanelBottom, PanelLeft, PanelTop, Search, Plug, Puzzle, Server, SquareTerminal, Sun, History, AppWindow,
 } from 'lucide-vue-next'
 import type { Component } from 'vue'
@@ -17,7 +17,7 @@ import { AGENTS, hasUnreadResult } from '~/types/chat'
 import { openLocalFolder } from '~/composables/useShortcuts'
 import type { ThreadStatus } from '~/types/chat'
 import { useOverlay } from '~/composables/useOverlay'
-import { useWorktrees } from '~/composables/useWorktrees'
+import { toggleWorktreesPopup, useWorktrees } from '~/composables/useWorktrees'
 import { openPlugins } from '~/composables/pluginsView'
 import { parseTerminalTab } from '~/utils/terminalTabs'
 import { pluginNames, reg, setBuiltinCommands, shown } from '~/plugin-host/registry'
@@ -197,6 +197,7 @@ const actions = computed<Item[]>(() => {
       { id: 'toggle-env', group: 'Actions', label: ws.toolPanel === 'env' ? t('shell.palette.hideEnv') : t('shell.palette.showEnv'), keys: ws.keyParts('env'), detail: remotePlace(ws.activeProjectPath)?.where ?? t('shell.titlebar.thisComputer'), icon: remotePlace(ws.activeProjectPath) ? Server : Laptop, keywords: 'environment where runs remote local computer instance server shell desktop sign in components', run: () => ws.toggleEnv() },
       { id: 'toggle-files', group: 'Actions', label: ws.toolPanel === 'files' ? t('shell.palette.hideFiles') : t('shell.palette.showFiles'), icon: Files, keys: ws.keyParts('files'), keywords: 'files explorer tree folder browse open edit editor', run: () => ws.toggleFiles() },
       { id: 'toggle-git', group: 'Actions', label: ws.toolPanel === 'changes' ? t('shell.palette.hideChanges') : t('shell.palette.showChanges'), icon: GitBranch, keys: ws.keyParts('changes'), keywords: 'git source control changes diff commit push pull', run: () => ws.toggleGit() },
+      ...(!wts.supported.value ? [] : [{ id: 'toggle-worktrees', group: 'Actions' as const, label: wts.compares.value ? t('shell.palette.showWorktrees') : t('shell.palette.showWorkspaces'), icon: FolderTree, keys: ws.keyParts('worktrees'), keywords: 'worktrees workspaces parallel branches folders merge clean up remove prune', run: () => toggleWorktreesPopup(true) }]),
       { id: 'git-log.show', group: 'Actions', label: t('shell.palette.showGitLog'), icon: GitGraph, keys: ws.keyParts('git-log'), keywords: 'git log history commits graph branches', run: () => useGitLog().open() },
       { id: 'git-log.go-to-commit', group: 'Actions', label: t('shell.palette.goToCommit'), detail: t('shell.tools.gitLog'), icon: GitCommitHorizontal, keywords: 'git log hash sha revision branch tag', run: () => useGitLog().goToCommit() },
       ...(!vcsTerms(ws.activeProject?.vcs).forge ? [] : [{ id: 'toggle-links', group: 'Actions' as const, label: forge.providerOf(ws.activeProjectPath) === 'gitlab' ? (ws.toolPanel === 'links' ? t('shell.palette.hideMerges') : t('shell.palette.showMerges')) : (ws.toolPanel === 'links' ? t('shell.palette.hidePulls') : t('shell.palette.showPulls')), icon: GitPullRequest, keys: ws.keyParts('links'), keywords: 'pull request pr merge request mr issue github gitlab linked link', run: () => ws.toggleLinks() }]),

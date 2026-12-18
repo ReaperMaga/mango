@@ -6,6 +6,12 @@ import { chatImage, localImagePath } from '~/utils/chatImages'
 import { openImage } from '~/utils/imageViewer'
 import { baseName } from '~/utils/paths'
 import { useBrowser } from '~/stores/browser'
+import { useFiles } from '~/stores/files'
+import { useThreads } from '~/stores/threads'
+import { useWorkspace } from '~/stores/workspace'
+import { isEnvPath } from '~/utils/envPath'
+import { isBrowserFile } from '~/utils/fileIcons'
+import { localFileLink, projectLink, projectMarkdownFile } from '~/utils/browserTabs'
 import { copyText } from '~/utils/clipboard'
 import { reg as pluginReg, type Owned } from '~/plugin-host/registry'
 import type { PluginCodeBlockRenderer } from '~/plugin-host/types'
@@ -16,7 +22,8 @@ import PluginViewHost from '~/components/plugins/PluginViewHost.vue'
  * agent output is untrusted text. Pictures (`![alt](path)`) are shown only from
  * files on this computer, or inside the environment for a remote project, never fetched
  * from the web; `base` is the chat's project folder, for relative paths. A link to a dev server on this computer (localhost and the
- * like) opens in Mango's browser beside the chat; other links open as they always have.
+ * like) or a browser-readable local file opens in Mango's browser beside the chat.
+ * Project markdown follows the user's file type rule. Other project files open in a Mango tab.
  *
  * A fenced block in a language a plugin renders (`chat.codeBlocks`) becomes an empty placeholder;
  * once the reply has finished streaming the plugin's view is mounted into it and gets the code as
@@ -53,8 +60,12 @@ const md = new Marked({
       return `<div class="md__code"><pre><code${name ? ` class="language-${escape(name)}"` : ''}>${escape(text)}</code></pre><button type="button" class="md__copy" data-copy aria-label="${escape(t('chat.markdown.copyCode'))}" title="${escape(t('chat.markdown.copyCode'))}">${COPY_ICON}</button></div>\n`
     },
     link({ href, text }) {
-      const safe = /^(https?:|mailto:)/i.test(href) ? href : '#'
-      return `<a href="${escape(safe)}" target="_blank" rel="noopener noreferrer">${text}</a>`
+      if (/^(https?:|mailto:)/i.test(href)) {
+        return `<a href="${escape(href)}" target="_blank" rel="noopener noreferrer">${text}</a>`
+      }
+      const file = localFileLink(href)
+      if (file) return `<a href="#" data-local-file="${escape(file)}" title="${escape(file)}">${text}</a>`
+      return `<span>${text}</span>`
     },
     image({ href, text }) {
       const path = localImagePath(href)
@@ -172,6 +183,35 @@ onBeforeUnmount(() => {
   unmountBlocks()
 })
 
+function openChatFile(file: string) {
+  const threads = useThreads()
+  const roots = [threads.workdirFor(props.threadId), props.base].filter((r, i, all): r is string => !!r && all.indexOf(r) === i)
+  for (const root of roots) {
+    const markdown = projectMarkdownFile(root, file)
+    if (markdown) {
+      void useFiles().openFile(root, markdown, true)
+      return
+    }
+  }
+
+  const base = roots[0] ?? ''
+  if (!isEnvPath(base) && isBrowserFile(file)) {
+    void useBrowser().openLocalFile(base, file, { show: 'beside', beside: props.threadId ?? null })
+    return
+  }
+  // An agent's link can show a preview. Starting an external app takes a separate click.
+  for (const root of roots) {
+    const rel = projectLink(root, file)
+    if (!rel) continue
+    const files = useFiles()
+    const id = files.ensureOpen(root, rel)
+    files.pin(id)
+    threads.showBeside(id, props.threadId ?? null)
+    return
+  }
+  useWorkspace().notice(t('files.editor.couldNotOpen', { name: baseName(file) }), t('files.editor.projectOnly'))
+}
+
 function onClick(e: MouseEvent) {
   const copy = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-copy]')
   if (copy) {
@@ -190,6 +230,14 @@ function onClick(e: MouseEvent) {
   }
   const el = (e.target as HTMLElement).closest<HTMLElement>('[data-img]')
   if (el) { openImage(shown, Number(el.dataset.img)); return }
+  const local = (e.target as HTMLElement).closest<HTMLElement>('a[data-local-file]')
+  if (local && e.button === 0) {
+    e.preventDefault()
+    const file = local.dataset.localFile ?? ''
+    if (!file) return
+    openChatFile(file)
+    return
+  }
   const a = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[href]')
   if (a && e.button === 0 && useBrowser().openLink(a.href, props.base ?? null, props.threadId ?? null)) e.preventDefault()
 }

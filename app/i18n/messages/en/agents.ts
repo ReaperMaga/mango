@@ -29,6 +29,7 @@ export const agents = {
     signInTerminal: '{name} sign-in terminal',
     signInUnfinished: 'Sign-in didn\'t finish',
     openSignInPage: 'Open sign-in page',
+    openConsole: 'Open OpenCode Console',
     copyLink: 'Copy link',
     outputKept: 'The output is kept below.',
     answerInstaller: 'If the installer asks a question, answer it here.',

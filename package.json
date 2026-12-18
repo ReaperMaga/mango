@@ -3,7 +3,7 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "version": "0.39.0",
+  "version": "0.45.0",
   "scripts": {
     "dev": "nuxt dev",
     "build": "nuxt generate",
@@ -16,6 +16,7 @@
     "app:build": "tauri build",
     "bump": "node scripts/version.ts",
     "version:check": "node scripts/version.ts --check",
+    "icons:generate": "node scripts/icons.ts",
     "plugins:build": "node scripts/build-plugin.ts",
     "plugins:check": "vue-tsc --noEmit -p plugins/planner/tsconfig.json",
     "docs:dev": "vitepress dev docs",

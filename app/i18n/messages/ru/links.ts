@@ -133,6 +133,8 @@ export const links: Messages['links'] = {
       github: 'Обновите pull request перед слиянием.',
       gitlab: 'Обновите merge request перед слиянием.',
     },
+    afterAsk: 'Затем проект перейдёт на {base} и загрузит последние изменения.',
+    afterAskDelete: 'Затем проект перейдёт на {base}, загрузит последние изменения и удалит слитую ветку.',
   },
   chatGone: 'Этого чата больше нет.',
   panel: {

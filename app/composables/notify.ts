@@ -21,15 +21,16 @@ function kindOf(chat: Thread, before: ThreadStatus, now: ThreadStatus, outcome: 
  * is one of the moments Settings > Notifications asks for. A notification that cannot be shown must not
  * break the chat: the caller (threads._setStatus) catches anything this throws, and a refused one is dropped.
  */
-export function notifyChange(chat: Thread, before: ThreadStatus, outcome: Message['outcome'] | undefined) {
+export function notifyChange(chat: Thread, before: ThreadStatus, outcome: Message['outcome'] | undefined, runningTasks = 0) {
   const kind = kindOf(chat, before, chat.status, outcome)
   if (!kind) return
   const ws = useWorkspace()
   if (!ws.notify.enabled) return
   const threads = useThreads()
   // The next message in the queue starts at once: that is not a pause worth a ping.
-  if (kind === 'done' && (threads.queue[chat.id]?.length ?? 0) > 0) return
+  if (kind === 'done' && !runningTasks && (threads.queue[chat.id]?.length ?? 0) > 0) return
   const n = notificationFor(kind, chat, ws.notify, {
+    backgroundReply: runningTasks ? t('chat.tasks.answered', { n: runningTasks }) : undefined,
     windowFocused: document.hasFocus() && document.visibilityState === 'visible',
     chatVisible: threads.panes.some(p => p.threadId === chat.id),
   }, {

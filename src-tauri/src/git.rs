@@ -17,6 +17,7 @@ use crate::envs::ssh::{self, Mode};
 use crate::envs::{self, EnvHost};
 
 mod operation;
+mod worktree_cleanup;
 pub(crate) use operation::{GitConflict, GitConflictHistory, GitConflictSide, GitOperation};
 pub(crate) use operation::{abort as operation_abort, conflict_of, history as conflict_history, proceed as operation_continue, skip as operation_skip, take as conflict_take};
 
@@ -2408,6 +2409,43 @@ pub(crate) fn commit_diff(at: &At, hash: &str, file: &str) -> Result<String, Str
     Ok(text)
 }
 
+/// Raw bytes of `file` in `hash` (a commit's version), for the media viewer. A file the
+/// commit deleted is read from its first parent, so its last version still shows.
+pub(crate) fn commit_bytes(at: &At, hash: &str, file: &str) -> Result<crate::files::FileBytes, String> {
+    use base64::Engine as _;
+    let hash = safe_hash(hash)?;
+    let file = clean_rel(file)?.replace('\\', "/");
+    let root = require_root(at)?;
+    let cap = crate::files::MAX_MEDIA as usize;
+    let read = |rev: &str| {
+        git(&root)
+            .read_only()
+            .cap(cap + 1)
+            .args(["cat-file", "blob"])
+            .arg(format!("{rev}:{file}"))
+            .run()
+    };
+    let out = read(hash)?;
+    let out = if out.ok() || out.truncated {
+        out
+    } else {
+        let parent = read(&format!("{hash}^"))?;
+        if parent.ok() || parent.truncated { parent } else { out }
+    };
+    if !out.ok() {
+        return Err(commit_error(&out, hash, "git cat-file"));
+    }
+    if out.truncated || out.stdout.len() > cap {
+        return Err(crate::files::too_large_media(&file, out.stdout.len() as u64));
+    }
+    let size = out.stdout.len() as u64;
+    Ok(crate::files::FileBytes {
+        data: base64::engine::general_purpose::STANDARD.encode(&out.stdout),
+        size,
+        modified_ms: 0,
+    })
+}
+
 pub(crate) fn branches(at: &At) -> Result<GitBranches, String> {
     let root = require_root(at)?;
     let [head, out]: [Output; 2] = run_all(vec![
@@ -2609,6 +2647,59 @@ pub(crate) fn branch_rename(at: &At, from: &str, to: &str) -> Result<(), String>
     valid_new_branch(&root, to)?;
     git(&root).args(["branch", "-m"]).arg(from).arg(to).run_ok("git branch -m")?;
     Ok(())
+}
+
+/// After a pull request or merge request merged on a forge: switch to its base branch, pull the
+/// latest changes, and optionally delete the local head branch. `head_sha` is the commit the pull
+/// request's branch pointed at: a local branch still at it may be force-deleted, since a squash or
+/// rebase merge never makes it an ancestor of the base.
+pub(crate) fn after_merge(
+    at: &At,
+    base: &str,
+    head: Option<&str>,
+    head_sha: Option<&str>,
+    delete_branch: bool,
+) -> Result<String, String> {
+    let root = require_root(at)?;
+    let base = safe_ref(base)?;
+    let head = if delete_branch {
+        match head.map(str::trim).filter(|h| !h.is_empty()) {
+            Some(h) => Some(safe_ref(h)?.to_string()),
+            None => None,
+        }
+    } else {
+        None
+    };
+    let head_sha = match head_sha.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(s) => Some(safe_hash(s)?.to_string()),
+        None => None,
+    };
+    let before = read_status(&root, false)?;
+    let mut lines = Vec::new();
+    if before.branch.as_deref() != Some(base) {
+        let out = git(&root).arg("switch").arg(base).run()?;
+        if !out.ok() {
+            return Err(format!("Couldn't switch to {base}: {}", out.error("git switch")));
+        }
+        lines.push(format!("Switched to {base}."));
+    }
+    let pulled = pull(&root).map_err(|e| format!("Couldn't pull {base}: {e}"))?;
+    lines.push(pulled);
+    if let Some(head) = head {
+        if head != base {
+            let tip = git(&root)
+                .read_only()
+                .args(["rev-parse", "--verify", "--quiet"])
+                .arg(format!("refs/heads/{head}"))
+                .run()?;
+            if tip.ok() && !tip.line().is_empty() {
+                let force = head_sha.as_deref().is_some_and(|sha| tip.line().eq_ignore_ascii_case(sha));
+                branch_delete(&root, &head, force, false).map_err(|e| format!("Couldn't delete {head}: {e}"))?;
+                lines.push(format!("Deleted branch {head}."));
+            }
+        }
+    }
+    Ok(lines.join("\n"))
 }
 
 /// Delete a local branch. Without `force`, git refuses branches whose commits
@@ -2851,6 +2942,195 @@ pub(crate) fn worktree_add(at: &At, branch: &str, from: Option<&str>, create: bo
         .ok_or_else(|| format!("git added the worktree, but it is not in `git worktree list`; look in {folder}"))
 }
 
+/// A worktree just added, with the env files copied into it from the folder it was made from.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitWorktreeAdded {
+    #[serde(flatten)]
+    pub worktree: GitWorktree,
+    #[serde(flatten)]
+    pub env: EnvCopy,
+}
+
+/// What [`copy_env_files`] did. Names only (relative to the work tree, with `/`): never what the files hold.
+#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvCopy {
+    /// Copied into the new worktree.
+    pub env_copied: Vec<String>,
+    /// Found, but not copied (unreadable, a link out of the project, no room to write it).
+    pub env_not_copied: Vec<String>,
+    /// The folder could not be looked through at all, so nothing is known about its env files.
+    pub env_unread: bool,
+}
+
+/// [`worktree_add`], then [`copy_env_files`] from the work tree `at` is in into the new one. Copying
+/// never fails the worktree: what could not be copied is named in the answer.
+pub(crate) fn worktree_add_with_env(at: &At, branch: &str, from: Option<&str>, create: bool) -> Result<GitWorktreeAdded, String> {
+    let worktree = worktree_add(at, branch, from, create)?;
+    let env = match require_root(at) {
+        Ok(root) => {
+            let dest = match (&root, envs::parse_env_path(&worktree.path)) {
+                (At::Local(_), None) => Some(worktree.path.clone()),
+                (At::Env(_), Some(Ok(folder))) => Some(folder.dir),
+                _ => None,
+            };
+            match dest {
+                Some(dest) => copy_env_files(&root, &dest),
+                None => EnvCopy { env_unread: true, ..EnvCopy::default() },
+            }
+        }
+        Err(_) => EnvCopy { env_unread: true, ..EnvCopy::default() },
+    };
+    Ok(GitWorktreeAdded { worktree, env })
+}
+
+/// The env files of the work tree `root` that git does not track (untracked or ignored), anywhere in
+/// it: `.env`, `.env.*` and `*.env`, the names Settings > Projects > Environment variables lists
+/// (`env_files::is_env_name`). `--others` without `--exclude-standard` lists ignored files too, and
+/// `--directory` stops at a folder git tracks nothing in (`node_modules/`), so those are never walked.
+fn untracked_env_files(root: &At) -> Result<Vec<String>, String> {
+    let out = git(root).read_only().args(["ls-files", "-z", "--others", "--directory"]).run_ok("git ls-files")?;
+    Ok(out
+        .stdout
+        .split(|b| *b == 0)
+        .filter_map(|raw| std::str::from_utf8(raw).ok())
+        .filter(|rel| !rel.is_empty() && !rel.ends_with('/') && clean_rel(rel).is_ok())
+        .filter(|rel| crate::env_files::is_env_name(rel.rsplit('/').next().unwrap_or(rel)))
+        .map(str::to_string)
+        .collect())
+}
+
+/// Copy the env files git did not put into a new worktree (`dest`, in `root`'s own form: a local path or
+/// a folder inside the environment) from the work tree `root`, at the same relative paths. A file already
+/// there is left as it is; a link is followed only while it stays inside the project.
+pub(crate) fn copy_env_files(root: &At, dest: &str) -> EnvCopy {
+    match root {
+        At::Local(dir) => match untracked_env_files(root) {
+            Ok(names) => copy_env_local(dir, Path::new(dest), &names),
+            Err(_) => EnvCopy { env_unread: true, ..EnvCopy::default() },
+        },
+        At::Env(e) => copy_env_remote(e, dest),
+    }
+}
+
+fn copy_env_local(src_root: &Path, dest_root: &Path, names: &[String]) -> EnvCopy {
+    let mut done = EnvCopy::default();
+    let (Ok(src_top), Ok(dest_top)) = (fs::canonicalize(src_root), fs::canonicalize(dest_root)) else {
+        done.env_not_copied = names.to_vec();
+        return done;
+    };
+    for rel in names {
+        match copy_env_one(&src_top, &dest_top, rel) {
+            Ok(true) => done.env_copied.push(rel.clone()),
+            Ok(false) => {}
+            Err(()) => done.env_not_copied.push(rel.clone()),
+        }
+    }
+    done
+}
+
+/// One file: Ok(false) when the worktree has it already. Errors carry nothing: the name says enough,
+/// and nothing about the file's contents may reach a message.
+fn copy_env_one(src_top: &Path, dest_top: &Path, rel: &str) -> Result<bool, ()> {
+    let real = fs::canonicalize(src_top.join(rel)).map_err(drop)?;
+    if !real.starts_with(src_top) || !real.is_file() {
+        return Err(());
+    }
+    let dest = dest_top.join(rel);
+    if fs::symlink_metadata(&dest).is_ok() {
+        return Ok(false);
+    }
+    let (Some(parent), Some(leaf)) = (dest.parent(), dest.file_name()) else { return Err(()) };
+    // The folders on the way must stay inside the worktree (a link checked out there could lead out).
+    let mut existing = parent;
+    while fs::symlink_metadata(existing).is_err() {
+        existing = existing.parent().ok_or(())?;
+    }
+    if !fs::canonicalize(existing).map_err(drop)?.starts_with(dest_top) {
+        return Err(());
+    }
+    fs::create_dir_all(parent).map_err(drop)?;
+    let parent = fs::canonicalize(parent).map_err(drop)?;
+    if !parent.starts_with(dest_top) {
+        return Err(());
+    }
+    let target = parent.join(leaf);
+    let mut from = fs::File::open(&real).map_err(drop)?;
+    // `create_new`: never replaces a file, even one written since the check above.
+    let mut to = fs::OpenOptions::new().write(true).create_new(true).open(&target).map_err(drop)?;
+    let copied = std::io::copy(&mut from, &mut to).and_then(|_| to.sync_all());
+    drop(to);
+    if copied.is_err() {
+        let _ = fs::remove_file(&target);
+        return Err(());
+    }
+    // Secrets are often readable by their owner only: keep that.
+    if let Ok(meta) = from.metadata() {
+        let _ = fs::set_permissions(&target, meta.permissions());
+    }
+    Ok(true)
+}
+
+/// The same inside an environment, in one call: list, pick by name ([`untracked_env_files`]'s rule,
+/// templates left out) and copy, printing `c<name>` (copied) or `n<name>` (not copied), each ended by NUL.
+/// `$1` is the new worktree's folder; it runs in the work tree it was made from.
+const ENV_COPY_SCRIPT: &str = r#"dtop=$(cd -- "$1" 2>/dev/null && pwd -P) || exit 3
+top=$(pwd -P) || exit 3
+git ls-files -z --others --directory | xargs -0 sh -c '
+top=$1; dtop=$2; shift 2
+for rel do
+  case $rel in */|/*|../*|*/../*) continue;; esac
+  b=${rel##*/}
+  case $b in .env|.env.*|*.env) ;; *) continue;; esac
+  case $(printf "%s" "$b" | tr "[:upper:]" "[:lower:]") in .env.example|.env.sample|.env.template|example.env|sample.env|template.env) continue;; esac
+  d=$dtop/$rel
+  if [ -e "$d" ] || [ -L "$d" ]; then continue; fi
+  s=$(readlink -f -- "$top/$rel" 2>/dev/null) || s=
+  p=${d%/*}
+  q=$p
+  while [ ! -e "$q" ] && [ ! -L "$q" ]; do q=${q%/*}; done
+  qq=$(cd -- "$q" 2>/dev/null && pwd -P) || qq=
+  ok=
+  case $s in "$top"/*)
+    case $qq/ in "$dtop"/*)
+      if [ -f "$s" ] && mkdir -p -- "$p" 2>/dev/null; then
+        pp=$(cd -- "$p" 2>/dev/null && pwd -P) || pp=
+        case $pp/ in "$dtop"/*) cp -p -- "$s" "$d" 2>/dev/null && ok=1;; esac
+      fi;;
+    esac;;
+  esac
+  if [ -n "$ok" ]; then printf "c%s\000" "$rel"; else printf "n%s\000" "$rel"; fi
+done
+' sh "$top" "$dtop"
+"#;
+
+fn copy_env_remote(e: &EnvAt, dest: &str) -> EnvCopy {
+    let Ok(out) = e.sh(ENV_COPY_SCRIPT, &[dest]) else {
+        return EnvCopy { env_unread: true, ..EnvCopy::default() };
+    };
+    let mut done = parse_env_copy(&out.stdout);
+    // Nothing printed and a failure: the folders could not be entered or git listed nothing.
+    if !out.ok() && done.env_copied.is_empty() && done.env_not_copied.is_empty() {
+        done.env_unread = true;
+    }
+    done
+}
+
+/// The script's answer: `c<name>` / `n<name>` records, each ended by NUL.
+fn parse_env_copy(stdout: &[u8]) -> EnvCopy {
+    let mut done = EnvCopy::default();
+    for rec in stdout.split(|b| *b == 0).filter(|r| r.len() > 1) {
+        let name = lossy(&rec[1..]);
+        match rec[0] {
+            b'c' => done.env_copied.push(name),
+            b'n' => done.env_not_copied.push(name),
+            _ => {}
+        }
+    }
+    done
+}
+
 /// Remove the linked worktree whose folder is `worktree` (same form as [`worktrees`] gives);
 /// its branch is kept. Refuses the main one, and one with uncommitted or untracked
 /// changes unless `force`. A worktree whose folder is already gone is only pruned.
@@ -2867,6 +3147,18 @@ pub(crate) fn worktree_remove(at: &At, worktree: &str, force: bool) -> Result<()
     }
     let key = folder_key(&root, &dir);
     let list = worktree_list(&root)?;
+    let main_entry = list.first().ok_or("Git returned no worktrees")?;
+    let root_key = folder_key(&root, &main_entry.path);
+    if let At::Local(_) = &root {
+        if let Some(result) = worktree_cleanup::retry(&root_key, &key, force) {
+            result?;
+            let main = root.moved(list[0].path.clone());
+            if list.iter().skip(1).any(|w| w.locked && folder_key(&root, &w.path) == key) {
+                git(&main).args(["worktree", "unlock", "--"]).arg(&dir).run_ok("git worktree unlock")?;
+            }
+            return git(&main).args(["worktree", "prune"]).run_ok("git worktree prune").map(|_| ());
+        }
+    }
     let (index, entry) = list
         .iter()
         .enumerate()
@@ -2900,6 +3192,10 @@ pub(crate) fn worktree_remove(at: &At, worktree: &str, force: bool) -> Result<()
     if force {
         cmd = cmd.arg("--force");
     }
+    let receipt = match &root {
+        At::Local(_) => worktree_cleanup::Receipt::capture(Path::new(&list[0].path), Path::new(&entry.path)),
+        At::Env(_) => None,
+    };
     let out = cmd.arg("--").arg(&entry.path).run()?;
     if !out.ok() {
         if entry.locked {
@@ -2912,6 +3208,20 @@ pub(crate) fn worktree_remove(at: &At, worktree: &str, force: bool) -> Result<()
         }
         if detail.contains("locked working tree") {
             return Err(format!("{name} is locked (`git worktree lock`); unlock it first with `git worktree unlock`"));
+        }
+        if detail.contains("failed to delete") {
+            if let Some(receipt) = receipt {
+                worktree_cleanup::remember(&root_key, &key, receipt);
+                if let Some(result) = worktree_cleanup::retry(&root_key, &key, force) {
+                    result?;
+                    // A failed Git removal may have kept its registration, which we relocked above.
+                    if entry.locked {
+                        let _ = git(&main).args(["worktree", "unlock", "--"]).arg(&entry.path).run();
+                    }
+                    return prune();
+                }
+            }
+            return Err(format!("Git could not finish removing {worktree}. Close terminals, editors and running programs using that folder, then retry. Some files may already have been removed. {detail}"));
         }
         return Err(detail);
     }
@@ -2954,6 +3264,219 @@ pub(crate) fn ahead_of(at: &At, base: Option<&str>) -> Result<GitAhead, String> 
         return Err("The project's main folder is not on a branch (its HEAD is detached).".into());
     }
     Ok(GitAhead { base, ahead: parse(&ahead)? })
+}
+
+/// One working tree the Worktrees popup asks about: its folder (as [`worktrees`] gives it), the
+/// branch it has checked out, and the branch it was made from (Mango keeps that; None: the branch
+/// checked out in the main working tree).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeAsk {
+    pub path: String,
+    #[serde(default)]
+    pub branch: Option<String>,
+    #[serde(default)]
+    pub base: Option<String>,
+}
+
+/// How one working tree stands: what it holds that is not committed, and how far apart it and its
+/// base are. Unknown parts are None (a base that is gone, a folder that could not be read).
+#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitWorktreeState {
+    /// The folder, as asked.
+    pub path: String,
+    /// Its folder is gone (`git worktree prune` would forget it).
+    pub gone: bool,
+    /// Files with uncommitted changes, untracked ones included (a new folder counts once).
+    pub changed: Option<u32>,
+    /// Of those, files with unresolved conflicts.
+    pub conflicts: u32,
+    /// The branch compared with. None for the main working tree.
+    pub base: Option<String>,
+    /// Commits here that the base does not have.
+    pub ahead: Option<u32>,
+    /// Commits on the base that are not here.
+    pub behind: Option<u32>,
+    /// Everything committed here is in the base already. Either the base has every one of its commits
+    /// (a branch never committed to, only made or brought up to date with its base, is not merged, only
+    /// new: its reflog says which), or
+    /// it is ahead but merging it into the base would change nothing (a squash or rebase merge, even
+    /// when the base has moved on since). The second needs git 2.38; older git only knows the first.
+    pub merged: bool,
+}
+
+/// What a linked worktree is compared with when no base is known: the main working tree's branch.
+const MAIN_BRANCH: &str = "main-worktree/HEAD";
+
+/// Porcelain status codes of a file with unresolved conflicts.
+const CONFLICT_CODES: [&str; 7] = ["DD", "AU", "UD", "UA", "DU", "AA", "UU"];
+
+/// The state of each asked-for working tree of the repository `at` is in, in the order asked. Every
+/// read goes in one call ([`run_all`]): in an environment that is one round trip, with the worktree
+/// list read in the same call and answers about a folder that is not one of its worktrees dropped.
+/// On this computer the list is read first and only its folders are looked at.
+pub(crate) fn worktree_states(at: &At, asks: &[WorktreeAsk]) -> Result<Vec<GitWorktreeState>, String> {
+    const MOST: usize = 200;
+    if asks.len() > MOST {
+        return Err(format!("At most {MOST} worktrees can be read at once"));
+    }
+    let root = require_root(at)?;
+    let local = matches!(root, At::Local(_));
+    let mut out: Vec<GitWorktreeState> = asks.iter().map(|a| GitWorktreeState { path: a.path.clone(), ..Default::default() }).collect();
+    let listed = if local { Some(worktree_list(&root)?) } else { None };
+
+    /// The reads for one asked-for folder: indexes into the batch.
+    struct Plan {
+        ask: usize,
+        dir: String,
+        named_base: Option<String>,
+        status: usize,
+        counts: usize,
+        moved: usize,
+        /// `merge-tree` of the base and HEAD, and the base's own tree: equal trees mean nothing to merge.
+        merged_tree: usize,
+        base_tree: usize,
+    }
+    let mut cmds: Vec<Git<'_>> = Vec::new();
+    // Remote: the list rides along (the line form: `-z` needs git 2.36, and a batch can't fall back).
+    if !local {
+        cmds.push(git(&root).read_only().args(["worktree", "list", "--porcelain"]));
+    }
+    let default_base = cmds.len();
+    cmds.push(git(&root).read_only().args(["symbolic-ref", "-q", "--short", MAIN_BRANCH]));
+    let mut plans = Vec::new();
+    for (i, ask) in asks.iter().enumerate() {
+        let dir = match (&root, envs::parse_env_path(&ask.path)) {
+            (At::Local(_), None) => ask.path.trim().to_string(),
+            (At::Env(e), Some(Ok(folder))) if folder.host_id == e.host.id && folder.instance == e.instance => folder.dir,
+            _ => continue,
+        };
+        if dir.is_empty() {
+            continue;
+        }
+        if let Some(list) = &listed {
+            let key = folder_key(&root, &dir);
+            let Some(entry) = list.iter().find(|w| !w.bare && folder_key(&root, &w.path) == key) else { continue };
+            if entry.prunable || !Path::new(&entry.path).is_dir() {
+                out[i].gone = true;
+                continue;
+            }
+        }
+        // A name git would not take is never passed on: that folder is left unknown.
+        let named_base = match ask.base.as_deref().map(str::trim).filter(|b| !b.is_empty()) {
+            Some(b) => match safe_ref(b) {
+                Ok(b) => Some(b.to_string()),
+                Err(_) => continue,
+            },
+            None => None,
+        };
+        let tip = match ask.branch.as_deref().map(str::trim).filter(|b| !b.is_empty()) {
+            Some(b) => match safe_ref(b) {
+                Ok(b) => format!("refs/heads/{b}"),
+                Err(_) => continue,
+            },
+            None => "HEAD".to_string(),
+        };
+        let status = cmds.len();
+        cmds.push(git(&root).read_only().arg("-C").arg(&dir).args(["status", "--porcelain", "--untracked-files=normal"]).cap(4 << 20));
+        let counts = cmds.len();
+        cmds.push(
+            git(&root)
+                .read_only()
+                .arg("-C")
+                .arg(&dir)
+                .args(["rev-list", "--left-right", "--count"])
+                .arg(format!("{}...HEAD", named_base.as_deref().unwrap_or(MAIN_BRANCH)))
+                .arg("--"),
+        );
+        let moved = cmds.len();
+        // The branch's reflog subjects: what made each of its moves (`commit: …`, `merge main: Fast-forward`).
+        cmds.push(git(&root).read_only().arg("-C").arg(&dir).args(["log", "-g", "-n", "400", "--format=%gs"]).arg(tip).arg("--"));
+        let base_ref = named_base.as_deref().unwrap_or(MAIN_BRANCH).to_string();
+        // What merging HEAD into the base would give (git 2.38+; older git fails and nothing is called
+        // merged this way). It only writes the result's objects into the object store, as any git
+        // read may write loose objects: no ref, index or working tree changes, and no index lock, so
+        // it fits a read (`read_only`).
+        let merged_tree = cmds.len();
+        cmds.push(git(&root).read_only().arg("-C").arg(&dir).args(["merge-tree", "--write-tree", "--no-messages"]).arg(&base_ref).arg("HEAD"));
+        let base_tree = cmds.len();
+        cmds.push(git(&root).read_only().arg("-C").arg(&dir).args(["rev-parse", "--verify", "--quiet"]).arg(format!("{base_ref}^{{tree}}")));
+        plans.push(Plan { ask: i, dir, named_base, status, counts, moved, merged_tree, base_tree });
+    }
+    if plans.is_empty() {
+        return Ok(out);
+    }
+    let outs = run_all(cmds)?;
+    let list = match listed {
+        Some(list) => list,
+        None => {
+            let read = &outs[0];
+            if !read.ok() {
+                return Err(read.error("git worktree list"));
+            }
+            parse_worktrees(&read.text(), '\n')
+        }
+    };
+    let main_branch = Some(outs[default_base].line()).filter(|b| outs[default_base].ok() && !b.is_empty());
+    for plan in plans {
+        let key = folder_key(&root, &plan.dir);
+        let Some((index, entry)) = list.iter().enumerate().find(|(_, w)| !w.bare && folder_key(&root, &w.path) == key) else { continue };
+        let state = &mut out[plan.ask];
+        if entry.prunable {
+            state.gone = true;
+            continue;
+        }
+        let status = &outs[plan.status];
+        if !status.ok() {
+            // The folder went without git knowing yet (it says it can't change into it).
+            state.gone = lossy(&status.stderr).contains("cannot change to");
+            continue;
+        }
+        let text = status.text();
+        let lines: Vec<&str> = text.lines().filter(|l| !l.is_empty()).collect();
+        state.changed = Some(lines.len() as u32);
+        state.conflicts = lines.iter().filter(|l| l.get(..2).is_some_and(|code| CONFLICT_CODES.contains(&code))).count() as u32;
+        if index == 0 {
+            // The main working tree is what the others are compared with.
+            continue;
+        }
+        state.base = plan.named_base.clone().or_else(|| main_branch.clone());
+        let counts = &outs[plan.counts];
+        if counts.ok() {
+            let line = counts.line();
+            let mut n = line.split_whitespace().map(|n| n.parse::<u32>().ok());
+            if let (Some(Some(behind)), Some(Some(ahead))) = (n.next(), n.next()) {
+                state.behind = Some(behind);
+                state.ahead = Some(ahead);
+            }
+        }
+        let moved = &outs[plan.moved];
+        let has_moved = moved.ok() && moved.text().lines().any(made_own_commit);
+        // Ahead, but its changes are all in the base already (a squash merge): merging changes nothing.
+        let (merged_tree, base_tree) = (&outs[plan.merged_tree], &outs[plan.base_tree]);
+        let first = |o: &Output| o.text().lines().next().unwrap_or("").trim().to_string();
+        let nothing_to_merge = merged_tree.ok() && base_tree.ok() && !first(base_tree).is_empty() && first(merged_tree) == first(base_tree);
+        state.merged = state.base.is_some()
+            && match state.ahead {
+                Some(0) => has_moved,
+                Some(_) => nothing_to_merge,
+                None => false,
+            };
+    }
+    Ok(out)
+}
+
+/// Whether a reflog subject is a move that made a commit of the branch's own (`commit: …`,
+/// `commit (amend): …`, `cherry-pick: …`, `revert: …`, `am: …`). Being made, a fast-forward to its
+/// base, a rebase and a reset are not: a branch that only followed its base has nothing to be merged,
+/// and calling it merged would have its worktree offered for removal, or removed, right after an update.
+/// Anything unknown counts as no work, which only keeps a worktree.
+fn made_own_commit(subject: &str) -> bool {
+    let s = subject.trim_start();
+    ["commit", "cherry-pick", "revert", "am"]
+        .iter()
+        .any(|action| s.strip_prefix(action).is_some_and(|rest| rest.starts_with(':') || rest.starts_with(" (")))
 }
 
 /// What a pull request from the current branch into `base` is about.
@@ -3207,6 +3730,87 @@ mod tests {
         assert!(stopped.starts_with("Pull stopped: merge conflicts in 1 file.\n  a.txt\n"), "{stopped}");
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn after_merge_switches_pulls_and_deletes_branch() {
+        if !have_git() {
+            return;
+        }
+        let s = Scratch::repo();
+        s.write("a.txt", "one\n");
+        stage(&s.at(), &[]).unwrap();
+        commit(&s.at(), "base", false).unwrap();
+        let main = status_of(&s.at()).unwrap().branch.unwrap();
+
+        // A bare repository next door as the remote, and a second clone that moves main on.
+        let remote = Scratch::new();
+        git(&remote.at()).args(["init", "-q", "--bare", "-b", main.as_str()]).run_ok("init").unwrap();
+        s.git(&["remote", "add", "origin", remote.path()]);
+        push(&s.at()).unwrap();
+        let other = Scratch::new();
+        git(&other.at()).args(["clone", "-q", "-b", main.as_str(), remote.path(), "."]).run_ok("clone").unwrap();
+        for (k, v) in [("user.email", "o@example.com"), ("user.name", "Other"), ("commit.gpgsign", "false"), ("core.autocrlf", "false")] {
+            other.git(&["config", k, v]);
+        }
+
+        // A feature branch whose commits the forge merges; the main branch moves on elsewhere.
+        checkout(&s.at(), "feat/merged", true).unwrap();
+        s.write("b.txt", "two\n");
+        stage(&s.at(), &[]).unwrap();
+        commit(&s.at(), "feature", false).unwrap();
+        let head_sha = head_oid(&s.at()).unwrap();
+        other.write("c.txt", "three\n");
+        stage(&other.at(), &[]).unwrap();
+        commit(&other.at(), "elsewhere", false).unwrap();
+        push(&other.at()).unwrap();
+
+        let out = after_merge(&s.at(), &main, Some("feat/merged"), Some(&head_sha), true).unwrap();
+        assert_eq!(
+            out,
+            format!("Switched to {main}.\nPulled 1 commit into {main}.\n1 file changed, +1\nDeleted branch feat/merged.")
+        );
+        assert_eq!(status_of(&s.at()).unwrap().branch.as_deref(), Some(main.as_str()));
+        assert_eq!(s.read("c.txt").as_deref(), Some("three\n"));
+        assert!(!branches(&s.at()).unwrap().local.iter().any(|b| b == "feat/merged"));
+
+        // Squash and rebase merges leave the branch unmerged in git's eyes: deleting it is safe
+        // while the local branch still points at the merged commit.
+        checkout(&s.at(), "feat/squashed", true).unwrap();
+        s.write("d.txt", "four\n");
+        stage(&s.at(), &[]).unwrap();
+        commit(&s.at(), "squash work", false).unwrap();
+        let squash_sha = head_oid(&s.at()).unwrap();
+        let out = after_merge(&s.at(), &main, Some("feat/squashed"), Some(&squash_sha), true).unwrap();
+        assert_eq!(
+            out,
+            format!("Switched to {main}.\n{main} is already up to date with origin/main.\nDeleted branch feat/squashed.")
+        );
+        assert!(!branches(&s.at()).unwrap().local.iter().any(|b| b == "feat/squashed"));
+
+        // A branch that moved past the merged commit is left alone when git says it isn't merged.
+        checkout(&s.at(), "feat/ahead", true).unwrap();
+        s.write("e.txt", "five\n");
+        stage(&s.at(), &[]).unwrap();
+        commit(&s.at(), "ahead", false).unwrap();
+        let ahead_sha = head_oid(&s.at()).unwrap();
+        let stale = "0".repeat(40);
+        let err = after_merge(&s.at(), &main, Some("feat/ahead"), Some(&stale), true).unwrap_err();
+        assert!(err.contains("Couldn't delete feat/ahead") && err.contains("not fully merged"), "{err}");
+        assert_eq!(status_of(&s.at()).unwrap().branch.as_deref(), Some(main.as_str()));
+        assert!(branches(&s.at()).unwrap().local.iter().any(|b| b == "feat/ahead"));
+
+        // Keeping the branch, a branch that is already gone, and a missing base all answer plainly.
+        let out = after_merge(&s.at(), &main, Some("feat/ahead"), Some(&ahead_sha), false).unwrap();
+        assert_eq!(out, format!("{main} is already up to date with origin/main."));
+        assert!(branches(&s.at()).unwrap().local.iter().any(|b| b == "feat/ahead"));
+        assert_eq!(
+            after_merge(&s.at(), &main, Some("feat/gone"), None, true).unwrap(),
+            format!("{main} is already up to date with origin/main.")
+        );
+        assert!(after_merge(&s.at(), "-x", None, None, false).unwrap_err().contains("not a valid branch name"));
+        let err = after_merge(&s.at(), "nope", None, None, false).unwrap_err();
+        assert!(err.starts_with("Couldn't switch to nope:"), "{err}");
     }
 
     #[test]
@@ -3678,6 +4282,60 @@ worktree /r/app.worktrees/d y\0HEAD abcdef1abcdef1abcdef1abcdef1abcdef1abcde\0de
     }
 
     #[test]
+    fn worktree_add_copies_untracked_env_files() {
+        if !have_git() {
+            return;
+        }
+        let s = Scratch::repo();
+        struct Gone(PathBuf);
+        impl Drop for Gone {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let beside = Gone(PathBuf::from(format!("{}.worktrees", s.path())));
+        s.write(".gitignore", "node_modules/\n.env\n");
+        s.write(".env.example", "EXAMPLE=1\n");
+        s.write("apps/web/index.ts", "export {}\n");
+        stage(&s.at(), &[]).unwrap();
+        commit(&s.at(), "base", false).unwrap();
+        // Ignored at the root and in a sub-folder, untracked and not ignored, inside an ignored folder, not an env file.
+        s.write(".env", "ROOT=secret\n");
+        s.write("apps/web/.env", "WEB=secret\n");
+        s.write("prod.env", "PROD=secret\n");
+        s.write("node_modules/pkg/.env", "NO=1\n");
+        s.write("notes.txt", "not an env file\n");
+        // A tracked file changed here stays as checked out there.
+        s.write(".env.example", "EXAMPLE=changed\n");
+
+        let added = worktree_add_with_env(&s.at(), "feat/env", None, true).unwrap();
+        let folder = beside.0.join("feat-env");
+        assert_eq!(PathBuf::from(&added.worktree.path), folder);
+        let mut copied = added.env.env_copied.clone();
+        copied.sort();
+        assert_eq!(copied, vec![".env", "apps/web/.env", "prod.env"]);
+        assert!(added.env.env_not_copied.is_empty() && !added.env.env_unread);
+        assert_eq!(fs::read_to_string(folder.join(".env")).unwrap(), "ROOT=secret\n");
+        assert_eq!(fs::read_to_string(folder.join("apps/web/.env")).unwrap(), "WEB=secret\n");
+        assert_eq!(fs::read_to_string(folder.join(".env.example")).unwrap(), "EXAMPLE=1\n");
+        assert!(!folder.join("node_modules").exists());
+        assert!(!folder.join("notes.txt").exists());
+
+        // A file the worktree has already is never replaced.
+        fs::write(folder.join("apps/web/.env"), "MINE=1\n").unwrap();
+        fs::remove_file(folder.join("prod.env")).unwrap();
+        let again = copy_env_files(&s.at(), &added.worktree.path);
+        assert_eq!(again.env_copied, vec!["prod.env"]);
+        assert_eq!(fs::read_to_string(folder.join("apps/web/.env")).unwrap(), "MINE=1\n");
+
+        // The environment script's answer: names only, NUL-ended.
+        let parsed = parse_env_copy(b"c.env\0napps/web/.env\0");
+        assert_eq!(parsed.env_copied, vec![".env"]);
+        assert_eq!(parsed.env_not_copied, vec!["apps/web/.env"]);
+        drop(beside);
+    }
+
+    #[test]
     fn worktrees_add_list_and_remove() {
         if !have_git() {
             return;
@@ -3756,6 +4414,196 @@ worktree /r/app.worktrees/d y\0HEAD abcdef1abcdef1abcdef1abcdef1abcdef1abcde\0de
         fs::remove_dir_all(beside.0.join("other")).unwrap();
         worktree_remove(&s.at(), &other.path, false).unwrap();
         assert_eq!(worktrees(&s.at()).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn worktree_cleanup_refuses_replaced_folders() {
+        let s = Scratch::repo();
+        s.write("file.txt", "committed");
+        s.git(&["add", "."]);
+        s.git(&["commit", "-m", "initial"]);
+        let folder = s.0.join("linked");
+        s.git(&["worktree", "add", "-b", "cleanup-test", folder.to_str().unwrap()]);
+        let receipt = worktree_cleanup::Receipt::capture(&s.0, &folder).unwrap();
+        let key = folder_key(&s.at(), folder.to_str().unwrap());
+        let root_key = folder_key(&s.at(), s.path());
+        worktree_cleanup::remember(&root_key, &key, receipt);
+        let git_file = fs::read(folder.join(".git")).unwrap();
+        fs::write(folder.join(".git"), "gitdir: elsewhere").unwrap();
+        assert!(worktree_remove(&s.at(), folder.to_str().unwrap(), true).unwrap_err().contains("different repository"));
+        assert!(folder.join("file.txt").exists());
+        fs::write(folder.join(".git"), git_file).unwrap();
+        fs::rename(&folder, s.0.join("original")).unwrap();
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("keep.txt"), "not the worktree").unwrap();
+        assert!(worktree_remove(&s.at(), folder.to_str().unwrap(), true).unwrap_err().contains("changed"));
+        assert!(folder.join("keep.txt").exists());
+        assert!(worktree_cleanup::Receipt::capture(&s.0, &s.0).is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn worktree_cleanup_retries_after_windows_file_lock() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let s = Scratch::repo();
+        s.write("held.txt", "committed");
+        s.git(&["add", "."]);
+        s.git(&["commit", "-m", "initial"]);
+        let folder = s.0.join("linked");
+        s.git(&["worktree", "add", "-b", "cleanup-test", folder.to_str().unwrap()]);
+        // A real Windows handle prevents Git (and Mango) from deleting this tracked file.
+        let held = fs::OpenOptions::new().read(true).share_mode(1).open(folder.join("held.txt")).unwrap();
+        let error = worktree_remove(&s.at(), folder.to_str().unwrap(), false).unwrap_err();
+        assert!(error.starts_with(worktree_cleanup::PREFIX), "{error}");
+        assert!(folder.exists());
+        assert!(worktree_remove(&s.at(), folder.to_str().unwrap(), true).unwrap_err().starts_with(worktree_cleanup::PREFIX));
+        drop(held);
+        let held_path = folder.join("held.txt");
+        let mut permissions = fs::metadata(&held_path).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&held_path, permissions).unwrap();
+        // Still requires confirmation after the lock is released.
+        assert!(worktree_remove(&s.at(), folder.to_str().unwrap(), false).is_err());
+        worktree_remove(&s.at(), folder.to_str().unwrap(), true).unwrap();
+        assert!(!folder.exists());
+        assert!(branches(&s.at()).unwrap().local.contains(&"cleanup-test".to_string()));
+        assert_eq!(worktrees(&s.at()).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn worktree_states_count_changes_and_compare_with_the_base() {
+        if !have_git() {
+            return;
+        }
+        let s = Scratch::repo();
+        struct Gone(PathBuf);
+        impl Drop for Gone {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let beside = Gone(PathBuf::from(format!("{}.worktrees", s.path())));
+        s.write("a.txt", "base\n");
+        stage(&s.at(), &[]).unwrap();
+        commit(&s.at(), "base", false).unwrap();
+        let main_branch = status_of(&s.at()).unwrap().branch.unwrap();
+        let ask = |w: &GitWorktree, base: Option<&str>| WorktreeAsk { path: w.path.clone(), branch: w.branch.clone(), base: base.map(String::from) };
+
+        let feat = worktree_add(&s.at(), "feat/x", None, true).unwrap();
+        let fresh = worktree_add(&s.at(), "fresh", None, true).unwrap();
+        let gone = worktree_add(&s.at(), "gone", None, true).unwrap();
+        let feat_at = At::local(&feat.path);
+        fs::write(PathBuf::from(&feat.path).join("b.txt"), "b\n").unwrap();
+        stage(&feat_at, &[]).unwrap();
+        commit(&feat_at, "b", false).unwrap();
+        // The project folder moves on too: one commit the worktree doesn't have.
+        s.write("c.txt", "c\n");
+        stage(&s.at(), &[]).unwrap();
+        commit(&s.at(), "c", false).unwrap();
+        // Uncommitted work: a changed file and a new one.
+        fs::write(PathBuf::from(&feat.path).join("a.txt"), "changed\n").unwrap();
+        fs::write(PathBuf::from(&feat.path).join("new.txt"), "new\n").unwrap();
+        fs::remove_dir_all(&gone.path).unwrap();
+
+        let list = worktrees(&s.at()).unwrap();
+        let main = list.iter().find(|w| w.is_main).unwrap();
+        let asks = vec![
+            ask(main, None),
+            ask(&feat, None),
+            ask(&fresh, Some(&main_branch)),
+            ask(&gone, None),
+            WorktreeAsk { path: "/not/a/worktree".into(), branch: None, base: None },
+            WorktreeAsk { path: feat.path.clone(), branch: Some("bad..name".into()), base: None },
+        ];
+        let states = worktree_states(&s.at(), &asks).unwrap();
+        assert_eq!(states.len(), asks.len());
+        // The project folder: its own changes only, compared with nothing.
+        assert_eq!(states[0], GitWorktreeState { path: main.path.clone(), changed: Some(0), ..Default::default() });
+        let f = &states[1];
+        assert_eq!((f.changed, f.conflicts, f.ahead, f.behind, f.merged, f.gone), (Some(2), 0, Some(1), Some(1), false, false));
+        assert_eq!(f.base.as_deref(), Some(main_branch.as_str()));
+        // Never moved: new, not merged, even though the base has everything it has.
+        let n = &states[2];
+        assert_eq!((n.changed, n.ahead, n.behind, n.merged), (Some(0), Some(0), Some(1), false));
+        assert!(states[3].gone && states[3].changed.is_none());
+        assert_eq!(states[4], GitWorktreeState { path: "/not/a/worktree".into(), ..Default::default() });
+        assert_eq!(states[5].changed, None);
+
+        // Committed and merged into the project's branch: merged, once its changes are gone.
+        fs::remove_file(PathBuf::from(&feat.path).join("new.txt")).unwrap();
+        fs::write(PathBuf::from(&feat.path).join("a.txt"), "base\n").unwrap();
+        merge(&s.at(), "feat/x").unwrap();
+        let states = worktree_states(&s.at(), &[ask(&feat, None)]).unwrap();
+        assert_eq!((states[0].changed, states[0].ahead, states[0].merged), (Some(0), Some(0), true));
+        // Asked from inside a linked worktree, the answers are the same.
+        let states = worktree_states(&feat_at, &[ask(&feat, Some(&main_branch))]).unwrap();
+        assert!(states[0].merged);
+        // Only brought up to date with its base (a fast-forward), never committed to: still new, not merged.
+        merge(&At::local(&fresh.path), &main_branch).unwrap();
+        let states = worktree_states(&s.at(), &[ask(&fresh, Some(&main_branch))]).unwrap();
+        assert_eq!((states[0].changed, states[0].ahead, states[0].behind, states[0].merged), (Some(0), Some(0), Some(0), false));
+        drop(beside);
+    }
+
+    #[test]
+    fn squash_merged_worktrees_read_as_merged() {
+        if !have_git() {
+            return;
+        }
+        // `merge-tree --write-tree` came with git 2.38: older git never calls a squash merge merged.
+        let version = git(&At::local(std::env::temp_dir())).arg("--version").run().unwrap().line();
+        let numbers: Vec<u32> = version.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).take(2).collect();
+        if numbers.as_slice() < [2, 38].as_slice() {
+            return;
+        }
+        let s = Scratch::repo();
+        struct Gone(PathBuf);
+        impl Drop for Gone {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let _beside = Gone(PathBuf::from(format!("{}.worktrees", s.path())));
+        s.write("a.txt", "base\n");
+        stage(&s.at(), &[]).unwrap();
+        commit(&s.at(), "base", false).unwrap();
+        let main_branch = status_of(&s.at()).unwrap().branch.unwrap();
+        let ask = |w: &GitWorktree| WorktreeAsk { path: w.path.clone(), branch: w.branch.clone(), base: Some(main_branch.clone()) };
+        let work = |w: &GitWorktree, file: &str, text: &str| {
+            let at = At::local(&w.path);
+            fs::write(PathBuf::from(&w.path).join(file), text).unwrap();
+            stage(&at, &[]).unwrap();
+            commit(&at, file, false).unwrap();
+        };
+
+        let squashed = worktree_add(&s.at(), "squashed", None, true).unwrap();
+        work(&squashed, "b.txt", "b\n");
+        work(&squashed, "c.txt", "c\n");
+        let partly = worktree_add(&s.at(), "partly", None, true).unwrap();
+        work(&partly, "d.txt", "d\n");
+        work(&partly, "e.txt", "e\n");
+        let fresh = worktree_add(&s.at(), "fresh", None, true).unwrap();
+
+        // Squash `squashed` into the base, and only the first of `partly`'s two commits (by hand).
+        s.git(&["merge", "--squash", "squashed"]);
+        s.git(&["commit", "-q", "-m", "squashed"]);
+        s.write("d.txt", "d\n");
+        stage(&s.at(), &[]).unwrap();
+        commit(&s.at(), "part of partly", false).unwrap();
+
+        let read = || worktree_states(&s.at(), &[ask(&squashed), ask(&partly), ask(&fresh)]).unwrap();
+        let states = read();
+        assert_eq!((states[0].ahead, states[0].merged), (Some(2), true), "squash-merged");
+        assert_eq!((states[1].ahead, states[1].merged), (Some(2), false), "partly merged");
+        assert_eq!((states[2].ahead, states[2].merged), (Some(0), false), "brand new");
+
+        // The base moves on with something unrelated: still merged.
+        s.write("f.txt", "f\n");
+        stage(&s.at(), &[]).unwrap();
+        commit(&s.at(), "unrelated", false).unwrap();
+        let states = read();
+        assert!(states[0].merged);
+        assert!(!states[1].merged && !states[2].merged);
     }
 
     #[test]
@@ -4008,6 +4856,33 @@ worktree /r/app.worktrees/d y\0HEAD abcdef1abcdef1abcdef1abcdef1abcdef1abcde\0de
         assert!(d.len() > DIFF_CAP / 2);
 
         assert!(diff_of(&s.at(), "../escape", false).is_err());
+    }
+
+    #[test]
+    fn commit_bytes_use_the_commit_and_a_deleted_files_parent() {
+        if !have_git() {
+            return;
+        }
+        use base64::Engine as _;
+        let s = Scratch::repo();
+        fs::write(s.0.join("pic.bin"), [0u8, 1, 2]).unwrap();
+        stage(&s.at(), &[]).unwrap();
+        commit(&s.at(), "base", false).unwrap();
+        fs::write(s.0.join("pic.bin"), [0u8, 4, 5, 6]).unwrap();
+        stage(&s.at(), &[]).unwrap();
+        commit(&s.at(), "changed", false).unwrap();
+        let changed = head_oid(&s.at()).unwrap();
+        let got = commit_bytes(&s.at(), &changed, "pic.bin").unwrap();
+        assert_eq!(got.size, 4);
+        assert_eq!(base64::engine::general_purpose::STANDARD.decode(&got.data).unwrap(), vec![0u8, 4, 5, 6]);
+        assert!(commit_bytes(&s.at(), &changed, "../pic.bin").is_err());
+
+        fs::remove_file(s.0.join("pic.bin")).unwrap();
+        stage(&s.at(), &[]).unwrap();
+        commit(&s.at(), "deleted", false).unwrap();
+        let deleted = head_oid(&s.at()).unwrap();
+        let got = commit_bytes(&s.at(), &deleted, "pic.bin").unwrap();
+        assert_eq!(base64::engine::general_purpose::STANDARD.decode(&got.data).unwrap(), vec![0u8, 4, 5, 6]);
     }
 
     #[test]

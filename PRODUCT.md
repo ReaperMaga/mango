@@ -53,7 +53,7 @@ Undecided: persistence format for chat history, attachments, "always allow" appr
 
 ## Brand Commitments
 
-- Name: **Mango**. Existing mark: `assets/icon.svg` (rounded square, "M"). The teal in it is a placeholder, not a commitment.
+- Name: **Mango**. Approved mark: **Ripe**, a solid mango silhouette with a detached leaf. `assets/icon.svg` is the source for app icons; `pnpm icons:generate` rebuilds the desktop, web, docs and mobile assets. Desktop and mobile UI marks use the same geometry with existing theme colours.
 - Feel the user asked for: "similar to JetBrains Air: slick, smooth, good UI". Binding as a reference for quality and calm density, not as something to copy.
 
 ## Evidence on Hand

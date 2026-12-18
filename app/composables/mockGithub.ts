@@ -321,6 +321,7 @@ function glItem(path: string, reference: string): GhItem {
     checkRuns: base.checkRuns.map(c => ({ ...c, workflow: c.required ? 'build' : 'test', url: glJob(repo, c.url) })),
     mergeMethods: kind === 'pr' ? ['merge', 'squash'] : [],
     defaultMergeMethod: kind === 'pr' ? 'merge' : null,
+    deleteBranchOnMerge: kind === 'pr',
     bodyHtml: kind === 'pr'
       ? `<h2>What changes</h2>
 <ul>
@@ -432,12 +433,14 @@ function madeUpItem(path: string, reference: string): GhItem {
 <p><em>Simulated: the browser preview cannot ask GitHub. Inside the Mango app this is read with the GitHub CLI.</em></p>`,
       labels: [{ name: 'bug', color: 'd73a4a' }, { name: 'chat', color: '0e8a16' }],
       comments: 2,
-      headRef: number === 42 ? 'fix/pane-fallback' : 'feat/branch-counts', baseRef: 'main',
+      // #178 (the demo chats' pull request) comes from the mango project's seeded worktree, whose tip is HEAD: merging it shows After merging's worktree removal.
+      headRef: number === 42 ? 'fix/pane-fallback' : number === 178 ? 'fix/diff-wrap' : 'feat/branch-counts', baseRef: 'main',
       additions: 38, deletions: 11, changedFiles: 3,
       reviewDecision: 'review_required', checks, checkRuns, headSha: HEAD,
       mergeable: state === 'open' ? 'mergeable' : null,
       mergeState: state !== 'open' ? null : checks === 'success' ? 'clean' : 'unstable',
       mergeMethods: ['merge', 'squash', 'rebase'], defaultMergeMethod: 'squash', canMerge: true,
+      deleteBranchOnMerge: true,
     }
   }
   return {
@@ -456,5 +459,6 @@ function madeUpItem(path: string, reference: string): GhItem {
     comments: 0,
     headRef: null, baseRef: null, additions: null, deletions: null, changedFiles: null, reviewDecision: null, checks: null,
     checkRuns: [], headSha: null, mergeable: null, mergeState: null, mergeMethods: [], defaultMergeMethod: null, canMerge: false,
+    deleteBranchOnMerge: false,
   }
 }

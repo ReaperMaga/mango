@@ -19,8 +19,8 @@ use crate::git::{self, blocking, clean_rel, existing_dir, EnvAt, Vcs};
 
 /// Larger files are not opened in the editor.
 const MAX_OPEN: u64 = 5 * 1024 * 1024;
-/// Larger images are not shown in the image viewer.
-const MAX_IMAGE: u64 = 25 * 1024 * 1024;
+/// Larger images, videos and sound files are not shown in the media viewer.
+pub(crate) const MAX_MEDIA: u64 = 25 * 1024 * 1024;
 /// A folder with more entries than this is listed only up to here.
 const MAX_ENTRIES: usize = 5000;
 /// Reading ahead ([`list_dir_ahead`]): at most this many subfolders of a listed folder are
@@ -282,7 +282,7 @@ pub(crate) fn read_file_within(root: &str, file: &str, limit: u64) -> Result<Fil
     Ok(content(bytes, size, modified_ms))
 }
 
-/// The raw bytes of a file, for the image viewer. Refuses files over [`MAX_IMAGE`].
+/// The raw bytes of a file, for the image and media viewer. Refuses files over [`MAX_MEDIA`].
 pub(crate) fn read_bytes(root: &str, file: &str) -> Result<FileBytes, String> {
     use base64::Engine as _;
     let (_, target) = resolve(root, file)?;
@@ -291,8 +291,8 @@ pub(crate) fn read_bytes(root: &str, file: &str) -> Result<FileBytes, String> {
         return Err(format!("{file} is not a file"));
     }
     let size = meta.len();
-    if size > MAX_IMAGE {
-        return Err(too_large_image(file, size));
+    if size > MAX_MEDIA {
+        return Err(too_large_media(file, size));
     }
     let bytes = fs::read(&target).map_err(|e| format!("Could not read {file}: {e}"))?;
     Ok(FileBytes {
@@ -832,9 +832,9 @@ printf 'deleted\n'
         if rel.is_empty() {
             return Err("The project folder is not a file".into());
         }
-        let (size, modified_ms, bytes, too_large) = read_raw(env, &rel, MAX_IMAGE)?;
+        let (size, modified_ms, bytes, too_large) = read_raw(env, &rel, MAX_MEDIA)?;
         if too_large {
-            return Err(too_large_image(&rel, size));
+            return Err(too_large_media(&rel, size));
         }
         Ok(FileBytes { data: base64::engine::general_purpose::STANDARD.encode(&bytes), size, modified_ms })
     }
@@ -997,8 +997,8 @@ fn hash_of(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-fn too_large_image(file: &str, size: u64) -> String {
-    format!("{file} is {} MB; images up to {} MB are shown here", size / (1024 * 1024), MAX_IMAGE / (1024 * 1024))
+pub(crate) fn too_large_media(file: &str, size: u64) -> String {
+    format!("{file} is {} MB; pictures, video and sound up to {} MB are shown here", size / (1024 * 1024), MAX_MEDIA / (1024 * 1024))
 }
 
 fn with_bom(text: &str, bom: bool) -> Vec<u8> {
