@@ -6,7 +6,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isLocalDevUrl, localFileLink, normalizeAddress, projectMarkdownFile } from '../app/utils/browserTabs.ts'
+import { isLocalDevUrl, localFileLink, normalizeAddress, projectLink, projectMarkdownFile } from '../app/utils/browserTabs.ts'
 
 test('local dev pages open in Mango, but never Mango\'s own origins', () => {
   assert.equal(isLocalDevUrl('http://localhost:3000/'), true)
@@ -54,4 +54,19 @@ test('chat links to markdown files in the chat\'s folder open as project files',
   assert.equal(projectMarkdownFile('C:\\work\\mango', '../secrets/plan.md'), null)
   assert.equal(projectMarkdownFile('C:\\work\\mango', 'docs/page.html'), null)
   assert.equal(projectMarkdownFile('C:\\work\\mango', 'shot.png'), null)
+})
+
+test('file tabs from chat links use project-relative paths and decode only once', () => {
+  const link = (href: string, root = '/work/art') => projectLink(root, localFileLink(href) ?? '')
+  assert.equal(link('/home/agent/art/Scene.blend', 'env://h/dev/home/agent/art'), 'Scene.blend')
+  assert.equal(link('./models/a%20b.blend'), 'models/a b.blend')
+  assert.equal(link('/work/art/Model.BLEND'), 'Model.BLEND')
+  assert.equal(link('file:///work/art/100%2520.blend'), '100%20.blend')
+  assert.equal(link('file:///C:/Work/Orchard/Tree.blend', 'c:\\work\\orchard'), 'Tree.blend')
+  assert.equal(link('assets\\Tree.blend'), 'assets/Tree.blend')
+  for (const bad of ['/work/art2/out.blend', '../out.blend', 'file:///tmp/other.blend',
+    'art/%2e%2e/out.blend', 'x%01y.blend', 'x%00.blend', 'C:/outside.blend', 'asset:stream.blend', 'dir/']) {
+    assert.equal(link(bad), null, bad)
+  }
+  assert.equal(projectLink('', 'Tree.blend'), null)
 })

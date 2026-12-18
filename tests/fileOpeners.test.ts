@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
-  BROWSER_TYPES, DEFAULT_SYSTEM_GROUPS, RUNNABLE, cleanExt, defaultOpener, extOf, extProblem, isRunnable, newRuleOpener, normalizeFileOpeners, openerFor, openersFor,
+  BROWSER_TYPES, DEFAULT_SYSTEM_GROUPS, RUNNABLE, artworkPreview, cleanExt, defaultOpener, extOf, extProblem, isRunnable, newRuleOpener, normalizeFileOpeners, openerFor, openersFor,
 } from '../app/utils/fileOpeners.ts'
 
 test('a file has a type: its extension, lower case', () => {
@@ -99,4 +99,15 @@ test('the backend refuses the same runnable types', () => {
   const body = rust.match(/RUNNABLE_EXTENSIONS: &\[&str\] = &\[([\s\S]*?)\];/)?.[1] ?? ''
   const listed = [...body.matchAll(/"([^"]+)"/g)].map(m => m[1])
   assert.deepEqual(listed, [...RUNNABLE])
+})
+
+test('a model or artwork can open a matching render, preferring GIFs and explicit previews', () => {
+  const entries = ['art/Scene.png', 'art/Scene.Gif', 'art/Scene.preview.gif', 'other/Scene.gif', 'art/Scene.gif.exe']
+    .map(path => ({ path, isDir: false }))
+  assert.equal(artworkPreview('art/Scene.BLEND', entries), 'art/Scene.preview.gif')
+  assert.equal(artworkPreview('art/Scene.psd', entries.slice(0, 2)), 'art/Scene.Gif')
+  assert.equal(artworkPreview('art/Scene.fbx', entries.slice(0, 1)), 'art/Scene.png')
+  assert.equal(artworkPreview('art/Scene.blend', entries.slice(3)), null)
+  assert.equal(artworkPreview('art/Scene.blend', [{ path: 'art/Scene.gif', isDir: true }]), null)
+  assert.equal(artworkPreview('art/Scene.sh', entries), null)
 })

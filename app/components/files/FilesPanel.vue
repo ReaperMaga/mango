@@ -10,7 +10,7 @@ import { useFiles } from '~/stores/files'
 import { useGit } from '~/stores/git'
 import { useBrowser } from '~/stores/browser'
 import { isBrowserFile } from '~/utils/fileIcons'
-import { canOpenInSystem, openerFor } from '~/utils/fileOpeners'
+import { canOpenInSystem, isArtwork, openerFor } from '~/utils/fileOpeners'
 import { parseFileTab } from '~/utils/fileTabs'
 import { parseEnvPath } from '~/utils/envPath'
 import { sepOf, withTrailingSep } from '~/utils/paths'
@@ -198,12 +198,23 @@ function onAnimationEnd(e: AnimationEvent) {
 }
 watch(path, () => (revealing.value = null))
 
+// Give a double-click on artwork time to open the system app without also leaving a tab behind.
+let previewTimer: ReturnType<typeof setTimeout> | undefined
+onBeforeUnmount(() => clearTimeout(previewTimer))
 function activate(row: Row, pin: boolean) {
+  clearTimeout(previewTimer)
   if (dragJustEnded()) return // the click that ends a drag is not a click
   if (row.type !== 'entry' || !path.value || files.isDeleting(path.value, row.entry.path)) return
   select(row.key)
   if (row.entry.isDir) expand(row, !row.open)
-  else void files.openFile(path.value, row.entry.path, pin)
+  else if (!pin && isArtwork(row.entry.path) && !parseEnvPath(path.value) && openerFor(ws.fileOpeners, row.entry.path) === 'system') {
+    const project = path.value
+    previewTimer = setTimeout(() => {
+      if (path.value === project && tree.value?.selected === row.key && !files.isDeleting(project, row.entry.path)) {
+        void files.openFile(project, row.entry.path)
+      }
+    }, 300)
+  } else void files.openFile(path.value, row.entry.path, pin)
 }
 
 /** Press on a file's row: dragged out to the tab strip or a pane, it opens there. */

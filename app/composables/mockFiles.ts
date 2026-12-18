@@ -63,6 +63,8 @@ const UNITY_SEED: Record<string, string | null> = (() => {
     'Assets/Resources/Crops.asset': '%YAML 1.1\n--- !u!114 &11400000\nMonoBehaviour:\n  m_Name: Crops\n',
     'Assets/Plugins/Native.dll': null,
     'Assets/StreamingAssets/levels.json': '{}\n',
+    'Assets/Art/Orchard.blend': null,
+    'Assets/Art/Orchard.gif': null,
     'Assets/Art/Crate.fbx': null,
     'Assets/Art/Crate.png': null,
     'Assets/Art/Leaves.shadergraph': '{}\n',
@@ -408,6 +410,7 @@ export async function mockFiles(cmd: string, args: any): Promise<any> {
       return args.ahead ? listAhead(args.root, listing) : listing
     }
     case 'fs_read_file': return readFile(args.root, args.file, args.limit)
+    case 'fs_blend_thumbnail': return args.file === 'Assets/Art/Orchard.blend' ? picture(args.file) : null
     case 'fs_read_bytes': return readBytes(args.root, args.file)
     case 'fs_write_file': return writeFile(args.root, args.file, args.text, args.expectedModifiedMs, args.expectedHash)
     case 'fs_create_file': return createFile(args.root, args.file, args.text)

@@ -8,7 +8,10 @@ import { baseName } from '~/utils/paths'
 import { useBrowser } from '~/stores/browser'
 import { useFiles } from '~/stores/files'
 import { useThreads } from '~/stores/threads'
-import { localFileLink, projectMarkdownFile } from '~/utils/browserTabs'
+import { useWorkspace } from '~/stores/workspace'
+import { isEnvPath } from '~/utils/envPath'
+import { isBrowserFile } from '~/utils/fileIcons'
+import { localFileLink, projectLink, projectMarkdownFile } from '~/utils/browserTabs'
 import { copyText } from '~/utils/clipboard'
 import { reg as pluginReg, type Owned } from '~/plugin-host/registry'
 import type { PluginCodeBlockRenderer } from '~/plugin-host/types'
@@ -19,7 +22,8 @@ import PluginViewHost from '~/components/plugins/PluginViewHost.vue'
  * agent output is untrusted text. Pictures (`![alt](path)`) are shown only from
  * files on this computer, or inside the environment for a remote project, never fetched
  * from the web; `base` is the chat's project folder, for relative paths. A link to a dev server on this computer (localhost and the
- * like) or to a local file opens in Mango's browser beside the chat; other web links open as they always have.
+ * like) or a browser-readable local file opens in Mango's browser beside the chat.
+ * Project markdown follows the user's file type rule. Other project files open in a Mango tab.
  *
  * A fenced block in a language a plugin renders (`chat.codeBlocks`) becomes an empty placeholder;
  * once the reply has finished streaming the plugin's view is mounted into it and gets the code as
@@ -179,22 +183,33 @@ onBeforeUnmount(() => {
   unmountBlocks()
 })
 
-/**
- * A link to a markdown file in the chat's folder (its worktree, else the project) opens as that
- * project file, in Mango's editor with its preview (or wherever Settings > Editor > File types sends
- * markdown), like a click in the Files view. False for anything else: it opens in the browser.
- */
-function openMarkdown(file: string): boolean {
+function openChatFile(file: string) {
   const threads = useThreads()
   const roots = [threads.workdirFor(props.threadId), props.base].filter((r, i, all): r is string => !!r && all.indexOf(r) === i)
   for (const root of roots) {
-    const rel = projectMarkdownFile(root, file)
-    if (rel) {
-      void useFiles().openFile(root, rel, true)
-      return true
+    const markdown = projectMarkdownFile(root, file)
+    if (markdown) {
+      void useFiles().openFile(root, markdown, true)
+      return
     }
   }
-  return false
+
+  const base = roots[0] ?? ''
+  if (!isEnvPath(base) && isBrowserFile(file)) {
+    void useBrowser().openLocalFile(base, file, { show: 'beside', beside: props.threadId ?? null })
+    return
+  }
+  // An agent's link can show a preview. Starting an external app takes a separate click.
+  for (const root of roots) {
+    const rel = projectLink(root, file)
+    if (!rel) continue
+    const files = useFiles()
+    const id = files.ensureOpen(root, rel)
+    files.pin(id)
+    threads.showBeside(id, props.threadId ?? null)
+    return
+  }
+  useWorkspace().notice(t('files.editor.couldNotOpen', { name: baseName(file) }), t('files.editor.projectOnly'))
 }
 
 function onClick(e: MouseEvent) {
@@ -220,8 +235,7 @@ function onClick(e: MouseEvent) {
     e.preventDefault()
     const file = local.dataset.localFile ?? ''
     if (!file) return
-    if (openMarkdown(file)) return
-    void useBrowser().openLocalFile(props.base ?? '', file, { show: 'beside', beside: props.threadId ?? null })
+    openChatFile(file)
     return
   }
   const a = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[href]')

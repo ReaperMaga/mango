@@ -107,3 +107,22 @@ export function normalizeFileOpeners(saved: unknown): FileOpenerRule[] {
   }
   return out
 }
+
+/** Art and model files may have a separate render next to them. */
+const ARTWORK = new Set<string>([...DEFAULT_SYSTEM_GROUPS.models, ...DEFAULT_SYSTEM_GROUPS.art])
+export const isArtwork = (file: string) => ARTWORK.has(extOf(file))
+
+/** One matching render in the same folder. Prefer animation and explicit preview names. */
+export function artworkPreview(file: string, siblings: readonly { path: string; isDir: boolean }[]): string | null {
+  if (!isArtwork(file)) return null
+  const stem = file.slice(0, file.lastIndexOf('.'))
+  const names = new Map<string, string>()
+  for (const { path, isDir } of siblings) {
+    if (!isDir && path.startsWith(stem + '.')) names.set(path.slice(stem.length + 1).toLowerCase(), path)
+  }
+  for (const ext of ['gif', 'webp', 'png', 'jpg', 'jpeg']) {
+    const match = names.get('preview.' + ext) ?? names.get(ext)
+    if (match) return match
+  }
+  return null
+}
