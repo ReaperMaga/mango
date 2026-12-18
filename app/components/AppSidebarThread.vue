@@ -11,6 +11,7 @@ import { itemNumber } from '~/utils/forge'
 import type { MenuItem } from '~/types/ui'
 import { worktreeName } from '~/utils/worktrees'
 import { chatTitle, toolLabel } from '~/utils/chatTexts'
+import { activeResponse } from '~/utils/replies'
 import { baseName } from '~/utils/paths'
 import { vcsTerms } from '~/utils/vcs'
 import { useWindows } from '~/stores/windows'
@@ -79,8 +80,8 @@ const agentName = computed(() => {
 
 /** The tool the running turn is using now, said as its row in the chat says it: "Editing GitPanel.vue". */
 function currentTool(chat: Thread): string | null {
-  const last = chat.messages[chat.messages.length - 1]
-  if (last?.role !== 'agent') return null
+  const last = activeResponse(chat.messages, threads.live[chat.id]?.steeredFrom)
+  if (!last) return null
   for (let i = last.parts.length - 1; i >= 0; i--) {
     const p = last.parts[i]!
     if (p.type !== 'tool' || p.status !== 'running') continue

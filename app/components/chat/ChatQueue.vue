@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { Clock, CornerDownRight, Paperclip, X } from 'lucide-vue-next'
 import type { Thread } from '~/types/chat'
-import { isCommand, useThreads } from '~/stores/threads'
-import { canSteer } from '~/agents'
+import { useThreads } from '~/stores/threads'
+import { isCommand } from '~/utils/replies'
 import { formatLocale } from '~/i18n'
 
 /** Steer one queued message into the running turn. The rest keep their place. */
@@ -13,7 +13,7 @@ const threads = useThreads()
 /** A message that is already in the chat only waits for its turn: nothing to offer there. */
 const waiting = computed(() => (threads.queue[props.thread.id] ?? []).filter(q => !q.shown))
 
-const steerable = computed(() => canSteer(props.thread.id))
+const steerable = computed(() => !!threads.live[props.thread.id]?.steer)
 </script>
 
 <template>

@@ -4,7 +4,7 @@ import { AGENTS, awaitsUser, cliOf } from '~/types/chat'
 import type { WorktreeEnvCopy } from '~/types/ipc'
 import { normalizeWorktreeEnv } from '~/utils/worktreeState'
 import { localOnly } from '~/utils/providers'
-import { answerQuestion, approvalMode, canSteer, interruptRun, isRunning, readAgentContext, releaseAgents, respondApproval, ruleDecision, runAgentTurn, steerRun, stopTask } from '~/agents'
+import { answerQuestion, approvalMode, interruptRun, isRunning, readAgentContext, releaseAgents, respondApproval, ruleDecision, runAgentTurn, stopTask } from '~/agents'
 import { useWorkspace } from '~/stores/workspace'
 import { useModels } from '~/stores/models'
 import { isDiffTab, parseDiffTab } from '~/utils/diffTabs'
@@ -37,8 +37,9 @@ import { chatRefs, rootIds, type ChatRef } from '~/utils/windows'
 import { notifyChange } from '~/composables/notify'
 import { t } from '~/i18n'
 import { normalizeCache, normalizeContext } from '~/agents/context'
-import { attachmentDrafts, drafts } from '~/utils/drafts'
+import { attachmentDrafts, drafts, replyDrafts } from '~/utils/drafts'
 import { addedWorktree, comparable, removedWorktree, savedWorktree, type WorktreeCommand } from '~/agents/workdir'
+import { isCommand, replyPrompt, steerReply } from '~/utils/replies'
 import { transcript } from '~/utils/transcript'
 import { resolveChatDefaults } from '~/utils/chatDefaults'
 import { cleanAsk, cleanRuleRefs, draftProblem, ruleText, type RuleDraft, type RuleRef, type RuleScope } from '~/utils/approvalRules'
@@ -48,8 +49,6 @@ import { emitThreadCreated, emitTurnEnd, hooks as pluginHooks, pluginBeforeSend,
 /** Where builds before the chat history database kept chats: read once, to move them over. */
 const LS_KEY = 'mango.threads.v1'
 const uid = (p: string) => `${p}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
-/** A message that is a slash command (`/compact`, `/review …`): it runs as a turn of its own. */
-export const isCommand = (text: string) => /^\/[\w.:-]+(\s|$)/.test(text.trim())
 /** Mango's own `/clear`: handled here, never sent to the agent. */
 const isClear = (text: string) => /^\/clear\s*$/.test(text.trim())
 /** A turn waits this long for open files to save; a slower save still lands, checked against the disk. */
@@ -68,10 +67,17 @@ export interface QueuedMessage {
   shown?: boolean
   /** When the person wrote it. */
   queuedAt?: number
+  replyTo?: string
+  /** A steer sent during startup belongs to just this turn, even if the user later stops it. */
+  steerOnStart?: number
 }
 
 /** What a running chat has going on besides its reply. Not saved: it dies with the run. */
 export interface LiveState {
+  /** Available after the CLI has accepted its first prompt. Removed with the run. */
+  steer?: (text: string, files: Attachment[]) => Promise<boolean>
+  /** Index of the original prompt when additions have arrived in the same turn. */
+  steeredFrom?: number
   /** Background commands and sub-agents of the run, finished ones included until it ends. */
   tasks: BackgroundTask[]
   /** The agent has answered and only waits on background tasks. */
@@ -1080,8 +1086,8 @@ export const useThreads = defineStore('threads', {
       if (t) { t.mode = mode; this.persist(id) }
     },
 
-    /** While the agent works, sending only queues. The user can steer a specific message from its row. */
-    async send(id: string, text: string, attachments: Attachment[] = []) {
+    /** New messages wait while the agent works. An explicit reply adds context to that turn. */
+    async send(id: string, text: string, attachments: Attachment[] = [], replyTo?: string) {
       const t = this.byId(id)
       // A sub-agent's chat is written by its parent's run only.
       if (!t || t.parentId || (!text.trim() && !attachments.length)) return
@@ -1091,15 +1097,17 @@ export const useThreads = defineStore('threads', {
         if (!plugged || (!plugged.text.trim() && !plugged.attachments.length)) return
         ;({ text, attachments } = plugged)
       }
+      if (replyTo && (isCommand(text) || !t.messages.some(m => m.id === replyTo))) replyTo = undefined
       t.archived = false // writing in an archived chat brings it back
       if (isBusy(t)) {
-        const queued = { id: uid('q'), text: text.trim(), attachments, queuedAt: Date.now() }
+        const queued = { id: uid('q'), text: text.trim(), attachments, replyTo, queuedAt: Date.now() }
         ;(this.queue[id] ??= []).push(queued)
+        if (steerReply(t.agent, !!replyTo, queued.text)) await this.steer(id, queued.id)
         return
       }
       held.delete(id)
-      this._appendUser(t, text.trim(), attachments)
-      await this._runTurn(t.id, text.trim(), attachments)
+      this._appendUser(t, text.trim(), attachments, replyTo)
+      await this._runTurn(t.id, replyPrompt(t.messages, text.trim(), replyTo), attachments)
       await this._sendFollowUps(t.id)
     },
 
@@ -1119,6 +1127,18 @@ export const useThreads = defineStore('threads', {
       return pluginBeforeSend({ threadId: t.id, text, attachments, agent: t.agent, projectPath })
     },
 
+    /** Deliver early additions once the CLI can take them. Explicitly queued messages stay put. */
+    async _onSteerReady(id: string, steer: NonNullable<LiveState['steer']>) {
+      const turn = turns.get(id)
+      if (!turn || handingOff.has(id) || held.has(id)) return
+      this._liveFor(id).steer = steer
+      const early = this.queue[id]?.filter(q => q.steerOnStart === turn) ?? []
+      for (const q of early) {
+        if (turns.get(id) !== turn || this.live[id]?.steer !== steer) break
+        await this.steer(id, q.id)
+      }
+    },
+
     /**
      * Give a waiting message to the running turn now: the agent reads it at its next step. A turn
      * that cannot take it (or none running) answers it as the next turn.
@@ -1127,22 +1147,22 @@ export const useThreads = defineStore('threads', {
       const t = this.byId(id)
       const list = this.queue[id]
       const i = list?.findIndex(q => q.id === queuedId) ?? -1
-      if (!t || !list || i < 0) return
-      // Unsupported runs and slash commands stay visible in the queue.
-      if (!canSteer(id) || isCommand(list[i]!.text)) return
-      const [q] = list.splice(i, 1) as [QueuedMessage]
-      if (!list.length) delete this.queue[id]
-      held.delete(id)
-      this._appendUser(t, q.text, q.attachments, q.queuedAt)
-      if (!isBusy(t)) {
-        await this._runTurn(id, q.text, q.attachments)
-        await this._sendFollowUps(id)
+      if (!t || !list || i < 0 || !isBusy(t) || held.has(id) || handingOff.has(id) || isCommand(list[i]!.text)) return
+      const live = this.live[id]
+      const steer = live?.steer
+      if (!live || !steer) {
+        list[i]!.steerOnStart = turns.get(id)
         return
       }
+      const [q] = list.splice(i, 1) as [QueuedMessage]
+      if (!list.length) delete this.queue[id]
+      if (!live.idle) live.steeredFrom ??= t.messages.findLastIndex(m => m.role === 'user')
+      this._appendUser(t, q.text, q.attachments, q.replyTo, q.queuedAt)
+      const prompt = replyPrompt(t.messages, q.text, q.replyTo)
       const turn = turns.get(id)
       await this._saveFilesOf(id)
-      // If the turn stopped or changed while files saved, this message waits with the rest.
-      if (!held.has(id) && turns.get(id) === turn && await steerRun(id, q.text, q.attachments)) return
+      // A stop or turn change while files saved leaves the message with the queue.
+      if (!held.has(id) && turns.get(id) === turn && this.live[id]?.steer === steer && await steer(prompt, q.attachments)) return
       const waiting = this.queue[id] ?? (this.queue[id] = [])
       waiting.unshift({ ...q, shown: true })
       // The turn may have ended while the steer was being tried: nothing else would send it then.
@@ -1194,7 +1214,7 @@ export const useThreads = defineStore('threads', {
       if (!t || !old || old.role !== 'user' || t.parentId || isBusy(t) || (!text.trim() && !old.attachments?.length)) return
       const attachments = old.attachments ?? []
       this._cutBack(t, i)
-      await this.send(id, text, attachments)
+      await this.send(id, text, attachments, old.replyTo)
     },
 
     /** Ask again: an answer and everything after it make way, and the message before it runs once more. */
@@ -1219,12 +1239,16 @@ export const useThreads = defineStore('threads', {
       const i = src?.messages.findIndex(m => m.id === messageId) ?? -1
       if (!src || i < 0 || src.parentId) return null
       const now = Date.now()
+      const ids = new Map<string, string>()
       const kept = src.messages.slice(0, i + 1).map((m): Message => {
         const copy = JSON.parse(JSON.stringify(m)) as Message
         delete copy.pinned
         // A question or approval that was still open stays open only in the chat it was asked in.
         copy.parts = copy.parts.filter(p => !awaitsUser(p))
-        return { ...copy, id: uid('m') }
+        if (copy.replyTo) copy.replyTo = ids.get(copy.replyTo)
+        copy.id = uid('m')
+        ids.set(m.id, copy.id)
+        return copy
       }).filter(m => m.parts.length || m.attachments?.length)
       const t: Thread = {
         id: uid('t'),
@@ -1254,7 +1278,7 @@ export const useThreads = defineStore('threads', {
     },
 
     /** A user message into the chat (the title follows the first one). */
-    _appendUser(t: Thread, text: string, attachments: Attachment[], writtenAt?: number) {
+    _appendUser(t: Thread, text: string, attachments: Attachment[], replyTo?: string, writtenAt?: number) {
       const now = Date.now()
       const msg: Message = {
         id: uid('m'),
@@ -1264,6 +1288,7 @@ export const useThreads = defineStore('threads', {
         // Only worth a note when it waited a while for the turn before it.
         ...(writtenAt && now - writtenAt > 5000 ? { writtenAt } : {}),
       }
+      if (replyTo) msg.replyTo = replyTo
       if (attachments.length) msg.attachments = attachments.map(a => ({ ...a }))
       t.messages.push(msg)
       if (t.title === 'New chat' && !isClear(text) && !isHandoff(text)) t.title = createPrPrompt(text) ? (useForge().providerOf(t.projectPath) === 'gitlab' ? 'Create a merge request' : 'Create a pull request') : createReleasePrompt(text) ? 'Create a release' : titleFrom(text.trim() || attachments[0]!.name)
@@ -1276,21 +1301,22 @@ export const useThreads = defineStore('threads', {
      * (what was written) goes out once it worked, or back to the composer. 'idle': by itself, in a break. That
      * one is no news: nothing is said about it outside the chat, and one that fails leaves no trace.
      */
-    async compact(id: string, how: 'asked' | 'idle', then?: { text: string; attachments: Attachment[] }) {
+    async compact(id: string, how: 'asked' | 'idle', then?: { text: string; attachments: Attachment[]; replyTo?: string }) {
       const t = this.byId(id)
       if (!t || t.parentId || cliOf(t.agent) !== 'claude' || isBusy(t)) return
       held.delete(id)
       if (how === 'asked') {
         t.archived = false
         const queued = then && (then.text.trim() || then.attachments.length)
-          ? { id: uid('q'), text: then.text.trim(), attachments: then.attachments, queuedAt: Date.now() }
+          ? { id: uid('q'), text: then.text.trim(), attachments: then.attachments, replyTo: then.replyTo, queuedAt: Date.now() }
           : null
         if (queued) (this.queue[id] ??= []).push(queued)
         this._appendUser(t, '/compact', [])
         await this._runTurn(id, '/compact', [])
         // It did not work (or was stopped): the message would have the whole conversation read after all. Back to the composer with it.
-        if (this.byId(id)?.cache && queued && this.queue[id]?.some(q => q.id === queued.id) && !drafts.get(id) && !attachmentDrafts.get(id)?.length) {
+        if (this.byId(id)?.cache && queued && this.queue[id]?.some(q => q.id === queued.id) && !drafts.get(id) && !attachmentDrafts.get(id)?.length && !replyDrafts.has(id)) {
           this.dropQueued(id, queued.id)
+          if (queued.replyTo) replyDrafts.set(id, queued.replyTo)
           if (queued.text) drafts.set(id, queued.text)
           if (queued.attachments.length) attachmentDrafts.set(id, queued.attachments)
         } else if (this.byId(id)?.cache && this.queue[id]?.length) held.add(id)
@@ -1356,7 +1382,7 @@ export const useThreads = defineStore('threads', {
         // Nothing has run in this chat yet: a message kept from a failed try goes along with this one.
         const asked = t.messages.filter(m => m.role === 'user')
         if (asked.length > 1) {
-          text = asked.map(m => m.parts.map(p => (p.type === 'text' ? p.text : '')).join('')).filter(Boolean).join('\n\n')
+          text = asked.map(m => replyPrompt(t.messages, m.parts.map(p => (p.type === 'text' ? p.text : '')).join(''), m.replyTo)).filter(Boolean).join('\n\n')
           attachments = asked.flatMap(m => m.attachments ?? [])
         }
         try {
@@ -1386,7 +1412,9 @@ export const useThreads = defineStore('threads', {
       const prompt = createPrPrompt(text, forge) ?? createReleasePrompt(text, forge) ?? handoffPrompt(text) ?? text
       // A chat cut back or branched: the agent has no session to remember it by, so the earlier part goes along as text.
       const handOver = t.history && !t.sessionId
+      if (handoff) handingOff.add(id)
       const started = await runAgentTurn(this, id, handOver ? `${t.history}\n\n${prompt}` : prompt, attachments, idle)
+        .finally(() => { if (handoff) handingOff.delete(id) })
       // Never started: the history still has to go along next time, and no turn finished.
       if (!started) return this._standDown(id)
       if (t.history && (t.sessionId || this.byId(id)?.status !== 'error')) delete t.history
@@ -1445,7 +1473,8 @@ export const useThreads = defineStore('threads', {
       const waiting = this.queue[src.id]
       if (waiting?.length) {
         delete this.queue[src.id]
-        this.queue[t.id] = waiting.map(q => ({ ...q, shown: false }))
+        // The new chat has no original to jump to. Carry the quoted text across the handoff.
+        this.queue[t.id] = waiting.map(q => ({ ...q, text: replyPrompt(src.messages, q.text, q.replyTo), replyTo: undefined, shown: false }))
         void this._sendFollowUps(t.id)
       }
       return this.byId(t.id) ?? t
@@ -1476,8 +1505,8 @@ export const useThreads = defineStore('threads', {
         if (!isCommand(waiting[0]!.text)) while (n < waiting.length && !isCommand(waiting[n]!.text)) n++
         const batch = waiting.splice(0, n)
         if (!waiting.length) delete this.queue[id]
-        for (const w of batch) if (!w.shown) this._appendUser(t, w.text, w.attachments, w.queuedAt)
-        await this._runTurn(id, batch.map(w => w.text).filter(Boolean).join('\n\n'), batch.flatMap(w => w.attachments))
+        for (const w of batch) if (!w.shown) this._appendUser(t, w.text, w.attachments, w.replyTo, w.queuedAt)
+        await this._runTurn(id, batch.map(w => replyPrompt(t.messages, w.text, w.replyTo)).filter(Boolean).join('\n\n'), batch.flatMap(w => w.attachments))
       }
     },
 
@@ -1559,6 +1588,8 @@ export const useThreads = defineStore('threads', {
       // Stop holds the queue until the user sends another message.
       held.add(id)
       turns.delete(id)
+      const live = this.live[id]
+      if (live) delete live.steer
       // A real run winds down by itself and reports 'stopped'; the simulated one is just flagged.
       if (interruptRun(id)) return
       stopFlags.add(id)
@@ -1683,6 +1714,7 @@ export const useThreads = defineStore('threads', {
       const live = this._liveFor(id)
       live.idle = idle
       if (!idle) return
+      delete live.steeredFrom
       const chat = this.byId(id)
       const running = live.tasks.filter(task => task.status === 'running').length
       if (!chat || chat.status !== 'running' || chat.messages.at(-1)?.idle || !running) return
@@ -1713,6 +1745,7 @@ export const useThreads = defineStore('threads', {
       if (!t) return
       // If the agent resumed, _setIdle(false) made its new reply eligible for a notification.
       const alreadyAnswered = outcome === 'done' && this.live[id]?.idle
+      const original = this.live[id]?.steeredFrom
       if (outcome) this._clearLive(id)
       // A run just ended: note on its message how long the whole turn took.
       const wasBusy = isBusy(t)
@@ -1721,7 +1754,7 @@ export const useThreads = defineStore('threads', {
       if (wasBusy && !isBusy(t)) {
         const last = t.messages[t.messages.length - 1]
         if (last?.role === 'agent' && last.elapsedMs === undefined) {
-          const asked = last.idle ? last : [...t.messages].reverse().find(m => m.role === 'user')
+          const asked = last.idle ? last : t.messages[original ?? -1] ?? t.messages.findLast(m => m.role === 'user')
           last.elapsedMs = Date.now() - (asked?.createdAt ?? last.createdAt)
           last.outcome = outcome ?? (status === 'error' ? 'error' : 'stopped')
         }
@@ -1770,6 +1803,8 @@ export const approvalWaiters = new Map<string, (allow: boolean) => void>()
 /** Chats whose queue waits for the user: the run was stopped, so nothing goes out by itself. */
 const held = new Set<string>()
 export const stopFlags = new Set<string>()
+/** Chats whose `/handoff` runs: messages written meanwhile wait for the chat that follows. */
+const handingOff = new Set<string>()
 /** Each chat's latest turn, until it is stopped: one that waited (files saving, a worktree) starts only as that. */
 const turns = new Map<string, number>()
 let lastTurn = 0

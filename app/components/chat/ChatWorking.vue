@@ -6,6 +6,7 @@ import { useWorkspace } from '~/stores/workspace'
 import { vcsTerms } from '~/utils/vcs'
 import { parseEnvPath } from '~/utils/envPath'
 import { toolLabel } from '~/utils/chatTexts'
+import { activeResponse } from '~/utils/replies'
 import { stripCd } from '~/utils/toolRows'
 import { useChatFolders } from '~/composables/chatRows'
 
@@ -25,6 +26,8 @@ const ws = useWorkspace()
 /** Answered already, and only background tasks keep the run open: the button says the rest. */
 const idle = computed(() => !!threads.live[props.thread.id]?.idle)
 const tasks = computed(() => threads.live[props.thread.id]?.tasks.length ?? 0)
+const steeredFrom = computed(() => threads.live[props.thread.id]?.steeredFrom)
+const response = computed(() => activeResponse(props.thread.messages, steeredFrom.value))
 const turn = computed(() => props.busy && !idle.value)
 
 /** The run's environment lost its connection: the agent goes on there while Mango reconnects. */
@@ -60,10 +63,10 @@ const activity = computed<{ label: string; detail?: string }>(() => {
   }
   if (chat.status === 'queued') return { label: t('chat.working.starting', { agent: agent.value }) }
   if (chat.status === 'waiting') return { label: t(`chat.working.waitingFor.${waitingFor(chat)}`) }
-  const last = chat.messages[chat.messages.length - 1]
   if (compacting.value) return { label: t('chat.working.compacting') }
-  const part = last?.role === 'agent' ? last.parts[last.parts.length - 1] : undefined
-  if (!part) return { label: t('chat.working.startingUp', { agent: agent.value }) }
+  const part = response.value?.parts.at(-1)
+  if (!part && steeredFrom.value === undefined) return { label: t('chat.working.startingUp', { agent: agent.value }) }
+  if (!part) return { label: t('chat.working.working') }
   if (part.type === 'thinking' && part.seconds === 0) return { label: t('chat.working.thinking') }
   if (part.type === 'text') return { label: t('chat.working.writing') }
   if (part.type === 'tool' && part.status === 'running') return step(part)
@@ -73,8 +76,8 @@ const activity = computed<{ label: string; detail?: string }>(() => {
 /** Other steps running beside the one named (parallel tool calls): only counted, they join the list when they end. */
 const alsoRunning = computed(() => {
   if (props.thread.status !== 'running') return 0
-  const last = props.thread.messages.at(-1)
-  if (last?.role !== 'agent') return 0
+  const last = response.value
+  if (!last) return 0
   return Math.max(0, last.parts.filter(p => p.type === 'tool' && p.status === 'running' && !p.childId).length - 1)
 })
 
@@ -91,6 +94,8 @@ function step(part: ToolPart): { label: string; detail?: string } {
 /** The turn started when the user's message was sent. */
 const startedAt = computed(() => {
   const msgs = props.thread.messages
+  const original = msgs[steeredFrom.value ?? -1]
+  if (original) return original.createdAt
   if (msgs.at(-1)?.idle) return msgs.at(-1)!.createdAt
   for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i]!.role === 'user') return msgs[i]!.createdAt
   return props.thread.updatedAt

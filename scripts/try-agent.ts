@@ -3,7 +3,7 @@
  *
  *   node scripts/try-agent.ts <claude|codex|opencode> <cwd> "<prompt>" [--mode ask|plan|edits|auto]
  *        [--model id] [--effort level] [--session id] [--image file.png] [--deny] [--dismiss] [--interrupt-after ms]
- *        [--steer "<text>" [--steer-after ms]] [--then "<text>" [--then-after ms] [--no-keep] [--between "<text>"] [--then-model id] [--then-effort level] [--then-file path]] [--task-output-after ms] [--stop-task-after ms] [--mcp servers.json] [--raw]
+ *        [--steer "<text>" [--steer-after ms|ready]] [--then "<text>" [--then-after ms] [--no-keep] [--between "<text>"] [--then-model id] [--then-effort level] [--then-file path]] [--task-output-after ms] [--stop-task-after ms] [--mcp servers.json] [--raw]
  *   node scripts/try-agent.ts <claude|codex|opencode> <cwd> --models [--raw]
  *   node scripts/try-agent.ts <claude|codex|opencode> <cwd> --usage [--raw]
  *   node scripts/try-agent.ts <claude|codex|opencode> <cwd> --commands [--raw]
@@ -18,6 +18,7 @@
  * conversation's own folder; Claude Code only).
  * --image attaches a PNG, JPEG, GIF or WebP the way the app does (inline for Claude, by path for Codex).
  * --steer sends another message while the turn runs (after --steer-after ms, default 3000), as typing during a run does.
+ * --steer-after ready sends it as soon as the adapter can take it, even on a slow start.
  * --then sends a second turn --then-after ms (default 1000) after the first, in the process kept from it, as the app
  *  does for a chat's next message; with --no-keep a new process resumes the session instead. --between first sends
  *  a message to the same session from a `claude -p --resume` of its own, as someone in a terminal would (Claude Code only).
@@ -134,6 +135,9 @@ const turn = (prompt: string, second = false) => adapter.run({
   ...(kept ? { keeper: kept.keeperFor({ chat: 'try', agent: agentId, folder: cwd }, '', () => ''), readTranscript } : {}),
   ...(flag('mcp') ? { mcpServers: JSON.parse(readFileSync(resolve(flag('mcp')!), 'utf8')) } : {}),
   spawn: spawnCli,
+  onSteerReady() {
+    if (!second && flag('steer-after') === 'ready') void sendSteer()
+  },
   emit(event: any) {
     if (event.type === 'text-delta') { pendingText += event.text; return }
     flush()
@@ -169,15 +173,14 @@ const turn = (prompt: string, second = false) => adapter.run({
     }
   },
 })
-let run = turn(prompt)
-
 const steer = flag('steer')
-if (steer) {
-  setTimeout(async () => {
-    if (!run.steer) return console.log('-- steer: this adapter cannot steer')
-    console.log(`-- steer: ${await run.steer({ prompt: steer, images: [], readDirs: [] }) ? 'taken' : 'refused (would be the next turn)'}`)
-  }, Number(flag('steer-after')) || 3000)
+async function sendSteer() {
+  if (!steer) return
+  if (!run.steer) return console.log('-- steer: this adapter cannot steer')
+  console.log(`-- steer: ${await run.steer({ prompt: steer, images: [], readDirs: [] }) ? 'taken' : 'refused (would be the next turn)'}`)
 }
+let run = turn(prompt)
+if (steer && flag('steer-after') !== 'ready') setTimeout(sendSteer, Number(flag('steer-after')) || 3000)
 
 const after = Number(flag('interrupt-after'))
 if (after) setTimeout(() => { console.log('-- interrupt'); run.interrupt() }, after)

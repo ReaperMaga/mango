@@ -1518,6 +1518,7 @@ function run(options: AgentRunOptions): AgentRun {
     if (ended) return
     if (!main.turnId && started?.turn?.id) main.turnId = String(started.turn.id)
     if (stopRequested) sendInterrupt()
+    else if (main.turnId && builtin !== 'compact' && builtin !== 'review') options.onSteerReady?.()
   }
 
   const startNew = async () => {

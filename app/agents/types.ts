@@ -289,6 +289,8 @@ export interface AgentRunOptions {
    */
   provider?: string
   spawn: SpawnFn
+  /** The initial prompt is in and this turn can now take steering messages. */
+  onSteerReady?(): void
   emit(event: AgentEvent): void
 }
 

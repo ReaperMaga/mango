@@ -11,7 +11,8 @@ import { worktreeName } from '~/utils/worktrees'
 import { isEnvPath, placeKey } from '~/utils/envPath'
 import { resolveChatDefaults } from '~/utils/chatDefaults'
 import { vcsTerms } from '~/utils/vcs'
-import { attachmentDrafts, drafts } from '~/utils/drafts'
+import { attachmentDrafts, drafts, replyDrafts } from '~/utils/drafts'
+import { isCommand } from '~/utils/replies'
 import { DUR, EASE_OUT, motionMs } from '~/utils/motion'
 import { findRequest } from '~/utils/chatFind'
 import { dayLabel, sameDay, shortAgo, useNow } from '~/utils/time'
@@ -89,6 +90,31 @@ const files = computed({
   set: (v: Attachment[]) => { if (thread.value) v.length ? attachmentDrafts.set(thread.value.id, v) : attachmentDrafts.delete(thread.value.id) },
 })
 
+const messagesById = computed(() => new Map(thread.value?.messages.map(m => [m.id, m])))
+const replyingTo = computed(() => {
+  const id = thread.value && replyDrafts.get(thread.value.id)
+  return id ? messagesById.value.get(id) : undefined
+})
+
+function selectReply(messageId?: string) {
+  if (!thread.value) return
+  if (messageId) replyDrafts.set(thread.value.id, messageId)
+  else replyDrafts.delete(thread.value.id)
+  composer.value?.focus()
+}
+
+function takeReply(value: string) {
+  if (!thread.value || isCommand(value) || (!value.trim() && !files.value.length)) return
+  const id = replyingTo.value?.id
+  replyDrafts.delete(thread.value.id)
+  if (id) pinned.value = true
+  return id
+}
+
+function send(value: string, attachments: Attachment[]) {
+  if (thread.value) void threads.send(thread.value.id, value, attachments, takeReply(value))
+}
+
 /**
  * The agent's last reply ends in a yes/no question and nothing else waits on the user (no run, no approval,
  * no question of its own): the answer row offers No / Yes over the composer. Only a reply that finished
@@ -96,7 +122,7 @@ const files = computed({
  */
 const yesNo = computed(() => {
   const chat = thread.value
-  if (!chat || chat.parentId || busy.value || chat.status === 'error') return null
+  if (!chat || replyingTo.value || chat.parentId || busy.value || chat.status === 'error') return null
   const last = chat.messages.at(-1)
   if (!last || last.role !== 'agent' || last.idle || (last.outcome && last.outcome !== 'done')) return null
   if (chat.messages.some(m => m.parts.some(awaitsUser))) return null
@@ -112,7 +138,7 @@ function answer(word: string) {
 function compactFirst() {
   const chat = thread.value
   if (!chat) return
-  const then = { text: text.value, attachments: files.value }
+  const then = { text: text.value, attachments: files.value, replyTo: takeReply(text.value) }
   text.value = ''
   files.value = []
   void threads.compact(chat.id, 'asked', then)
@@ -309,6 +335,11 @@ watch(() => thread.value?.id, (id, was) => {
 
 function onKey(e: KeyboardEvent) {
   if (e.key === 'Escape' && listOpen.value) { listOpen.value = false; return }
+  if (e.key === 'Escape' && replyingTo.value && !e.isComposing) {
+    e.preventDefault()
+    selectReply()
+    return
+  }
   if (e.key === 'Escape' && busy.value && thread.value) threads.stop(thread.value.id)
 }
 
@@ -526,6 +557,10 @@ onBeforeUnmount(unpaint)
               :message="m"
               :thread="thread"
               :last="i === thread.messages.length - 1"
+              :source="m.replyTo ? messagesById.get(m.replyTo) : undefined"
+              :replying="m.id === replyingTo?.id"
+              @reply="selectReply"
+              @jump="jumpTo"
             />
           </template>
         </div>
@@ -572,15 +607,20 @@ onBeforeUnmount(unpaint)
           :context-pending="!!threads.contextReading[thread.id]"
           :started="thread.messages.length > 0"
           :history="history"
+          :replying="!!replyingTo"
           :placeholder="yesNo ? t('chat.composer.answerPlaceholder') : undefined"
-          @send="(text, attachments) => threads.send(thread!.id, text, attachments)"
+          @send="send"
           @compact="threads.send(thread!.id, '/compact')"
           @stop="threads.stop(thread!.id)"
           @update:model="m => threads.setModel(thread!.id, m)"
           @update:agent="(a, m) => threads.setAgent(thread!.id, a, m)"
           @update:mode="m => threads.setMode(thread!.id, m)"
           @update:effort="e => threads.setEffort(thread!.id, e)"
-        />
+        >
+          <template #reply>
+            <ChatReply v-if="replyingTo" :source="replyingTo" draft @jump="jumpTo" @cancel="selectReply()" />
+          </template>
+        </ChatComposer>
       </div>
     </template>
 

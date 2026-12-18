@@ -10,6 +10,7 @@ import { isMod, modLabel } from '~/composables/useShortcuts'
 import { AGENTS, EFFORT_LABELS, type AgentId, type Attachment, type ContextUsage, type Thread } from '~/types/chat'
 import { call, isTauri, pickFiles } from '~/composables/useBackend'
 import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, blobToBase64, formatSize, makeThumb, pastedName } from '~/utils/attachments'
+import { steerReply } from '~/utils/replies'
 import { baseName } from '~/utils/paths'
 import { openImage } from '~/utils/imageViewer'
 import ChatCommandMenu, { type CommandMatch } from '~/components/chat/ChatCommandMenu.vue'
@@ -29,6 +30,7 @@ const props = withDefaults(defineProps<{
   /** null: the CLI's default effort */
   effort?: string | null
   busy?: boolean
+  replying?: boolean
   autofocus?: boolean
   placeholder?: string
   large?: boolean
@@ -546,12 +548,13 @@ const contextLabel = computed(() => {
   return t('chat.context.labelFull', { pct: contextPct.value, total: c.max ? t('chat.context.of', { used: formatTokens(c.used), max: formatTokens(c.max) }) : formatTokens(c.used) })
 })
 
+const steer = computed(() => props.busy && steerReply(props.agent, !!props.replying, text.value))
 const ph = computed(() => props.placeholder ?? (props.busy
-  ? t('chat.composer.queuePlaceholder', { agent: AGENTS[props.agent].name })
+  ? t(steer.value ? 'chat.composer.steerPlaceholder' : 'chat.composer.queuePlaceholder', { agent: AGENTS[props.agent].name })
   : t('chat.composer.placeholder', { agent: AGENTS[props.agent].name })))
 const sendKeyName = computed(() => (ws.sendKey === 'enter' ? 'Enter' : `${modLabel()}+Enter`))
 const sendTitle = computed(() => (props.busy
-  ? t('chat.composer.queueTitle', { agent: AGENTS[props.agent].name, key: sendKeyName.value })
+  ? t(steer.value ? 'chat.composer.steerTitle' : 'chat.composer.queueTitle', { agent: AGENTS[props.agent].name, key: sendKeyName.value })
   : t('chat.composer.sendTitle', { key: sendKeyName.value })))
 </script>
 
@@ -563,6 +566,7 @@ const sendTitle = computed(() => (props.busy
     @submit.prevent="submit()"
     @click.self="ta?.focus()"
   >
+    <slot name="reply" />
     <Transition :css="false" @enter="(el, done) => slideFiles(el, true, done)" @leave="(el, done) => slideFiles(el, false, done)">
       <ul v-if="attachments.length || pending.length" class="cp__files" :aria-label="t('chat.attachments')">
         <li
@@ -737,7 +741,7 @@ const sendTitle = computed(() => (props.busy
         type="submit"
         class="cp__send"
         :disabled="!canSend"
-        :aria-label="busy ? t('chat.composer.queue') : t('chat.composer.send')"
+        :aria-label="steer ? t('chat.queue.steer') : busy ? t('chat.composer.queue') : t('chat.composer.send')"
         :title="sendTitle"
       >
         <ArrowUp />

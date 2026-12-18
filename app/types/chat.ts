@@ -110,6 +110,8 @@ export interface Message {
   id: string
   role: 'user' | 'agent'
   parts: Part[]
+  /** The earlier message in this chat that the user replied to. */
+  replyTo?: string
   /** User messages: files sent along. */
   attachments?: Attachment[]
   createdAt: number

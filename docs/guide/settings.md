@@ -83,7 +83,7 @@ A provider shows up in a chat's agent menu once its key is saved. Providers need
 
 - **New chats**: the **Agent** an empty chat starts with, and the [permission mode](./chats#permission-modes) every new chat starts with: Plan, Ask first, Accept edits or Full auto. You can still change both in any chat, and a project can set its own.
 - **[Approval rules](./chats#approval-rules)** apply to requests across all projects. Add, change or remove an allow or deny rule here. A deny takes priority, including over a project rule.
-- **Send with**: Enter sends and <kbd>Shift</kbd> <kbd>Enter</kbd> breaks the line (the default), or <kbd>Ctrl/⌘</kbd> <kbd>Enter</kbd> sends and Enter breaks the line. During a reply the same key [queues the message](./chats#queueing-messages).
+- **Send with**: Enter sends and <kbd>Shift</kbd> <kbd>Enter</kbd> breaks the line (the default), or <kbd>Ctrl/⌘</kbd> <kbd>Enter</kbd> sends and Enter breaks the line. While the agent works, the same key [queues ordinary messages](./chats#queueing-messages) and sends [quoted replies](./chats#reply-to-a-message) directly when supported.
 - **Tool calls**: **Show all**, **Hide successful** (failures stay), **Hide all**, or **Zen** (only the final answers). Approvals, questions and errors always show.
 - **Long breaks**: after about an hour, a large Claude Code chat's next message has the whole conversation read again. Mango can ask to compact it first when you return, compact it by itself, or leave it (Off); **Above** sets how large a chat has to be.
 

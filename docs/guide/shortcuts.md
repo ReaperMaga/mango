@@ -54,9 +54,9 @@ The palette (<kbd>Ctrl</kbd> <kbd>K</kbd>, or the search field in the titlebar) 
 
 | Keys | Action |
 | --- | --- |
-| <kbd>Enter</kbd> | Send the message, or [queue it](./chats#queueing-messages) during a reply |
+| <kbd>Enter</kbd> | While the agent works, [queue a message](./chats#queueing-messages) or [send a quoted reply](./chats#reply-to-a-message) directly when supported. Otherwise, send the message. |
 | <kbd>Shift</kbd> <kbd>Enter</kbd> | New line |
-| <kbd>Esc</kbd> | Stop the running turn |
+| <kbd>Esc</kbd> | Cancel a reply and keep the draft. Otherwise, stop the running turn. |
 | Middle click on a tab | Close the tab |
 
 In the menu of the run button under the message box (agent, model, effort, permissions, context):
