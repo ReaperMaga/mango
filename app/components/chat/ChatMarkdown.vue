@@ -49,7 +49,7 @@ const md = new Marked({
   breaks: false,
   renderer: {
     html({ text }) { return escape(text) },
-    // A code block carries its own copy button; the click is handled once for the whole reply (see onClick).
+    // Both ends of a long block use the same delegated copy action (see onClick).
     code({ text, lang }) {
       const name = (lang ?? '').trim().split(/\s+/)[0] ?? ''
       const renderer = name && !props.streaming ? pluginReg.codeBlocks.find(r => r.languages.includes(name.toLowerCase())) : undefined
@@ -57,7 +57,10 @@ const md = new Marked({
         const i = blocks.push({ code: text, language: name.toLowerCase(), renderer }) - 1
         return `<div class="md__plugin" data-plugin-block="${i}"></div>\n`
       }
-      return `<div class="md__code"><pre><code${name ? ` class="language-${escape(name)}"` : ''}>${escape(text)}</code></pre><button type="button" class="md__copy" data-copy aria-label="${escape(t('chat.markdown.copyCode'))}" title="${escape(t('chat.markdown.copyCode'))}">${COPY_ICON}</button></div>\n`
+      const label = escape(t('chat.markdown.copyCode'))
+      const copy = `<button type="button" class="md__copy" data-copy aria-label="${label}" title="${label}">${COPY_ICON}</button>`
+      const long = text.split('\n', 12).length === 12
+      return `<div class="md__code"><pre><code${name ? ` class="language-${escape(name)}"` : ''}>${escape(text)}</code></pre>${copy}${long ? copy : ''}</div>\n`
     },
     link({ href, text }) {
       if (/^(https?:|mailto:)/i.test(href)) {
@@ -268,34 +271,40 @@ function onClick(e: MouseEvent) {
 }
 .md :deep(.md__code) { position: relative; margin: 0 0 0.8em; }
 .md :deep(.md__plugin) { margin: 0 0 0.8em; min-width: 0; }
-.md :deep(.md__code pre) { margin: 0; padding-right: 44px; }
-/* A code block's copy button: always there, quiet, in its top right corner. */
+/* Keep the copy buttons outside the horizontal scroll area. */
 .md :deep(.md__copy) {
   position: absolute;
   top: 6px;
   right: 6px;
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: var(--space-6);
+  height: var(--space-6);
   border-radius: var(--radius-xs);
   color: var(--fg-faint);
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
+.md :deep(.md__copy + .md__copy) { top: auto; bottom: 6px; }
 .md :deep(.md__copy svg) { width: 14px; height: 14px; }
 .md :deep(.md__copy:hover) { background: var(--bg-hover); color: var(--fg); }
 .md :deep(.md__copy:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .md :deep(pre) {
-  margin: 0 0 0.8em;
-  padding: var(--space-3) var(--space-4);
+  margin: 0;
+  padding-right: var(--space-8);
   background: var(--bg-inset);
   border-radius: var(--radius-md);
   box-shadow: inset 0 0 0 1px var(--line-soft);
-  overflow-x: auto;
   font-size: var(--text-sm);
   line-height: 1.55;
 }
-.md :deep(pre code) { padding: 0; border: 0; background: none; color: var(--fg-muted); font-size: inherit; }
+.md :deep(pre code) {
+  display: block;
+  overflow-x: auto;
+  padding: var(--space-3) var(--space-4);
+  background: none;
+  color: var(--fg-muted);
+  font-size: inherit;
+}
 .md :deep(blockquote) { margin: 0 0 0.8em; padding-left: var(--space-3); border-left: 1px solid var(--line-strong); color: var(--fg-muted); }
 .md :deep(a) { color: var(--accent-ink); }
 .md :deep(hr) { border: 0; height: 1px; background: var(--line-soft); margin: 1.2em 0; }

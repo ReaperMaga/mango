@@ -2,6 +2,8 @@
 
 A chat is one conversation with one agent in one project. You can run as many as you like at the same time.
 
+Use **Copy code** at the top right of a code block to copy it without the surrounding reply. For blocks of 12 lines or more, the same button also appears at the bottom right.
+
 ## Agents
 
 Mango drives three agent CLIs:
