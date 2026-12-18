@@ -28,6 +28,21 @@ While a chat or a project's list is open, the phone looks at the environment eve
 
 Runs reattach after a dropped connection, a switch between Wi-Fi and cellular, or a return from the background, and the app says when it has no internet connection.
 
+## Mission Control
+
+Turn on **Mission Control** in **Settings > Plugins**, then tap **Open Mission Control** or the radar icon on Home. The plugin comes with the phone app and starts off. It shows chats from the remote environments you connected on this device. Projects that live only on your computer stay there.
+
+Tap **All projects** to pick a project, search your chats, or tap a status count to filter the list. Tap the same count again to show every group.
+
+- **Needs you** includes waiting sub-agents. For runs started on this phone, answer questions and allow or deny requests right in the list. If another computer is running the chat, answer there.
+- **Finished** holds unread results. Tap **Review** to see your prompt, the latest reply and any file changes the agent reported. **Open chat** takes you to the full conversation.
+- **Running** includes queued chats. The oldest request comes first. **Failed** shows chats that ended with an error.
+- **Last used** shows the five most recently active idle chats. Expand **Idle** or **Settled** to see the rest.
+
+Review starts with the result you tapped and goes through the other results that match your filters. **Mark read** clears the unread flag. **Settle** also moves the chat to **Settled**. **Reply** uses the same draft as the chat and sends it only when you tap **Send reply**. Each action moves to the next result. **Skip** and closing the review leave the current result unread.
+
+Tap a chat to open it. Each row shows activity, the project, environment and agent, plus the branch, file changes, token counts, costs and context usage when available. While the board is open in the foreground, it checks running environments for updates every few seconds. Pull down to refresh the list of environments and chats.
+
 ## Changes, pull requests and releases
 
 - **Changes:** review, commit and push. Changes can also open a pull request for the branch (push, then `gh pr create --fill`) and link it to the chat.
@@ -44,6 +59,7 @@ A list of categories, as on the desktop:
 - **Confirmations:** whether archiving and deleting ask first.
 - **Appearance:** theme, ten colour schemes, interface and code fonts, text size, corners and animations, with a live preview.
 - **Notifications:** when a chat needs you, finishes or fails, while iOS keeps the app awake.
+- **Plugins** lets you turn [Mission Control](#mission-control) on or off on this device.
 - **Voice**, **Environments**, **Archive** (restore or delete archived chats) and **About**.
 - **Agents:** each agent's sign-in and plan usage in an environment, read from the CLIs; nothing is spent.
 
