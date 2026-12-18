@@ -550,41 +550,52 @@ function run(options: AgentRunOptions): AgentRun {
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
   }
 
-  const shutdown = (p: CodexKept) => {
+  const shutdown = async (p: CodexKept) => {
     // Nothing will answer now: settle what is still asked (a steer in flight falls back to the next turn).
     clearWaiting(p, 'Codex closed.')
-    if (p.exited) return
+    if (p.exited || p.transport === NO_TRANSPORT) return
+    const exited = new Promise<void>((resolve) => {
+      p.handlers = { onLine() {}, onExit: () => resolve() }
+    })
     // Closing stdin lets the server flush the session file and exit by itself.
-    p.transport.closeStdin().catch(() => {})
-    const timer = setTimeout(() => { if (!p.exited) p.transport.kill().catch(() => {}) }, 2000)
-    ;(timer as { unref?: () => void }).unref?.()
+    void p.transport.closeStdin().catch(() => {})
+    await waitAtMost([exited], 2000)
+    if (p.exited) return
+    void p.transport.kill().catch(() => {})
+    // A disconnected remote may never report an exit. Don't hold the queue forever.
+    await waitAtMost([exited], 2000)
   }
 
   const allThreads = (): ThreadState[] => [main, ...[...childThreads.values()].map(c => c.ctx)]
 
-  const finishNow = (status: 'done' | 'error' | 'stopped', error?: string) => {
+  const finishNow = async (status: 'done' | 'error' | 'stopped', error?: string) => {
     if (ended) return
     for (const ctx of allThreads()) {
       for (const id of ctx.thinking.keys()) endThinking(ctx, id, null)
       for (const id of ctx.openTools) emit({ type: 'tool-end', id, status: 'error', summary: status === 'error' ? 'did not finish' : 'stopped', ...scoped(ctx.scope) })
       ctx.openTools.clear()
     }
-    emit(status === 'error' ? { type: 'turn-end', status, error: error ?? 'Codex failed.' } : { type: 'turn-end', status })
     ended = true
     closing = null
     stopTimers()
     const p = proc
-    if (!p) return
     const tid = threadId
     // Only a finished turn with nothing left running leaves an app-server worth keeping.
-    const keep = status === 'done' && !wentOn && !!options.keeper && !remote && !!tid && !p.exited && liveTasks() === 0
+    const keep = p && status === 'done' && !wentOn && !!options.keeper && !remote && !!tid && !p.exited && liveTasks() === 0
+    if (p && !keep) {
+      // A manual stop can be followed by an immediate send. The old server owns the
+      // thread until it exits, even after turn/completed and a successful closeStdin.
+      const closed = shutdown(p)
+      if (status === 'stopped') await closed
+    }
+    options.emit(status === 'error' ? { type: 'turn-end', status, error: error ?? 'Codex failed.' } : { type: 'turn-end', status })
     if (keep) {
       clearWaiting(p, 'Codex turn finished.')
       p.threadId = tid
       p.activeModel = activeModel
       p.activeEffort = activeEffort
       options.keeper!.keep(processKey(tid), p)
-    } else shutdown(p)
+    }
   }
 
   const waitAtMost = (promises: Promise<unknown>[], ms: number) => new Promise<void>((resolve) => {
@@ -1604,7 +1615,20 @@ function run(options: AgentRunOptions): AgentRun {
               return { model, effort }
             })
         try {
-          opened = await request('thread/resume', { threadId: options.sessionId, excludeTurns: true, ...settings }, 90_000)
+          // A replaced idle server or a slow remote can still be releasing the writer.
+          // Retry only an explicitly refused resume, never a turn that may have started.
+          const resume = { threadId: options.sessionId, excludeTurns: true, ...settings }
+          for (const delay of [0, 200, 500, 1000, 2000]) {
+            if (delay) await new Promise(resolve => setTimeout(resolve, delay))
+            if (ended || stopRequested) return
+            try {
+              opened = await request('thread/resume', resume, 90_000)
+              break
+            } catch (e: Json) {
+              if (!/already has an active writer/i.test(e?.message ?? '')) throw e
+            }
+          }
+          if (!opened) return finish('error', 'Another Codex process is still using this conversation. Wait for it to finish, then send your message again.')
           const defaults = await configured
           if (!turnModel && defaults?.model && defaults.model !== opened.model) turnModel = defaults.model
           if (!turnEffort && defaults?.effort) turnEffort = defaults.effort
