@@ -35,6 +35,14 @@ export const fileManager = () => (onPlatform(/Win/) ? 'explorer' : onPlatform(/M
 
 const reason = (e: unknown) => (typeof e === 'string' ? e : e instanceof Error ? e.message : String(e))
 
+export async function revealLocalFile(root: string, path: string) {
+  try {
+    await call('fs_reveal', { root, path })
+  } catch (err) {
+    useWorkspace().notice(t(`files.showIn.${fileManager()}`), reason(err))
+  }
+}
+
 let editSeq = 0
 
 /**
@@ -242,13 +250,8 @@ export function useFileActions(path: Ref<string | null>, focus: (key: string) =>
     asked()
   }
 
-  async function showInFileManager(rel: string) {
-    if (!path.value) return
-    try {
-      await call('fs_reveal', { root: path.value, path: rel })
-    } catch (err) {
-      ws.notice(t(`files.showInFailed.${fileManager()}`), reason(err))
-    }
+  function showInFileManager(rel: string) {
+    if (path.value) return revealLocalFile(path.value, rel)
   }
 
   function openTerminal(dir: string) {

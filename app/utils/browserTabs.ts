@@ -1,3 +1,4 @@
+import { relativeTo } from '../lsp/uri.ts'
 import { localImagePath } from './imagePaths.ts'
 import { parseEnvPath } from './envPath.ts'
 
@@ -84,24 +85,11 @@ const MARKDOWN = /\.(md|markdown|mdx)$/i
  * project), as the path inside it the Files view uses (`/`-separated). `file` is what
  * `localFileLink` gave: relative to the folder, or absolute. A `#section` or `:line` after the
  * name is dropped. Null for other types and for anything outside the folder (or climbing out
- * of it with `..`): those open in Mango's browser as before.
+ * of it with `..`).
  */
 export function projectMarkdownFile(root: string, file: string): string | null {
   const path = file.replace(/#[^/\\]*$/, '').replace(/(?::\d+){1,2}$/, '').trim()
-  if (!MARKDOWN.test(path)) return null
-  const dir = (parseEnvPath(root)?.dir ?? root).replace(/\\/g, '/').replace(/\/+$/, '')
-  let p = path.replace(/\\/g, '/')
-  if (/^[a-z]:\//i.test(p) || p.startsWith('/')) {
-    if (!dir) return null
-    // Windows paths compare without case, as the file system does.
-    const drive = /^[a-z]:\//i.test(dir)
-    const head = p.slice(0, dir.length + 1)
-    if ((drive ? head.toLowerCase() : head) !== (drive ? `${dir}/`.toLowerCase() : `${dir}/`)) return null
-    p = p.slice(dir.length + 1)
-  }
-  const parts = p.split('/').filter(s => s && s !== '.')
-  if (!parts.length || parts.includes('..')) return null
-  return parts.join('/')
+  return MARKDOWN.test(path) ? projectLink(root, path) : null
 }
 
 /** A short name for a page with no title yet: its host (and port), or the URL. */
@@ -115,3 +103,14 @@ export function hostOf(url: string): string {
 }
 
 export const isBlank = (url: string | null | undefined) => !url || url === 'about:blank'
+
+/** Convert an already decoded chat link to a file-tab path. Only the backend
+ * can determine where symlinks lead, so it checks the file again on every read. */
+export function projectLink(root: string, path: string): string | null {
+  const folder = parseEnvPath(root)?.dir ?? root
+  if (!folder || /[\x00-\x1f]/.test(path)) return null
+  const file = path.replace(/\\/g, '/')
+  const rel = /^(?:\/|[a-z]:)/i.test(file) ? relativeTo(folder, file) : file.replace(/^(?:\.\/)+/, '')
+  if (!rel || rel.includes(':') || rel.split(/\//).some(part => !part || part === '.' || part === '..')) return null
+  return rel
+}

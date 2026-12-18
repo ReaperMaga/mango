@@ -11,7 +11,7 @@ import { useLanguageServers } from '~/lsp/store'
 import { fileTabId, isFileTab, parseFileTab } from '~/utils/fileTabs'
 import { NOT_SAVED, disposeEditorModel, editorModel, moveEditorModel } from '~/utils/editorModels'
 import { mediaKind, mediaMime, mediaObjectUrl, revokeMediaUrl } from '~/utils/imageFiles'
-import { openerFor } from '~/utils/fileOpeners'
+import { isArtwork, openerFor } from '~/utils/fileOpeners'
 import { useBrowser } from '~/stores/browser'
 import type { MarkdownView } from '~/utils/markdownPreview'
 import { isWithin, movedPath, nameOf, parentOf, pathIn } from '~/utils/fileOps'
@@ -660,13 +660,16 @@ export const useFiles = defineStore('files', {
      * project's preview tab when preview tabs are on (Settings > Editor); `pin`, or preview tabs
      * off, opens a tab that stays. A type set to open elsewhere (Settings > Editor > File types: the
      * system's app, Mango's browser) goes there instead in a local project, and only when meant
-     * (`pin`): a single click just selects it.
+     * (`pin`). A single click previews artwork and otherwise just selects the file.
      */
     async openFile(projectPath: string, file: string, pin = false) {
       const opener = parseEnvPath(projectPath) ? 'mango' : openerFor(useWorkspace().fileOpeners, file)
       if (opener !== 'mango') {
         this.treeOf(projectPath).selected = file
-        if (!pin) return
+        if (!pin) {
+          if (isArtwork(file)) this.openTab(projectPath, file)
+          return
+        }
         if (opener === 'system') await this.openInSystemApp(projectPath, file)
         else await useBrowser().openLocalFile(projectPath, file)
         return

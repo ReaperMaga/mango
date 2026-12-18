@@ -298,7 +298,7 @@ fn system_app_target(root: &str, path: &str) -> Result<PathBuf, String> {
     if !opens_in_system_app(&at) {
         return Err(format!("Mango does not hand {path} to another app: files of this type could run as programs."));
     }
-    let real = at.canonicalize().map_err(|e| format!("Could not read {path}: {e}"))?;
+    let (_, real) = resolve(root, path)?;
     if !real.is_file() || !opens_in_system_app(&real) {
         return Err(format!("{path} is not a file Mango can open in another app."));
     }
@@ -777,6 +777,8 @@ mod tests {
             // A link counts by where it leads.
             std::os::unix::fs::symlink(root.join("src/run.sh"), root.join("src/sneaky.blend")).unwrap();
             assert!(system_app_target(&r, "src/sneaky.blend").is_err());
+            std::os::unix::fs::symlink(dir.join("outside/away.blend"), root.join("src/out.blend")).unwrap();
+            assert!(system_app_target(&r, "src/out.blend").is_err());
         }
         fs::remove_dir_all(&dir).ok();
     }

@@ -2100,6 +2100,8 @@ export interface Commands {
   fs_list_dir: [{ root: string; dir: string; ahead?: boolean }, FsListing]
   /** `limit` (bytes) lowers the 5 MB limit, for reading a file ahead of opening it: a larger one comes back `tooLarge`. */
   fs_read_file: [{ root: string; file: string; limit?: number }, FileContent]
+  /** Base64 PNG saved in a local Blender file, or null when unavailable. */
+  fs_blend_thumbnail: [{ root: string; file: string }, string | null]
   /** A file's raw bytes, for the image and media viewer. Files over 25 MB are refused. */
   fs_read_bytes: [{ root: string; file: string }, FileBytes]
   /**

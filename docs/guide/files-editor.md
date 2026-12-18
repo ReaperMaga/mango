@@ -36,8 +36,11 @@ A click opens a file in a tab of its own. If you'd rather have single clicks reu
 
 - **Pictures** (PNG, JPEG, GIF, WebP, AVIF, BMP, ICO) open in a viewer that fits them to the pane and zooms (buttons, <kbd>Ctrl</kbd> + wheel, <kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd>).
 - **SVG** files open as a picture with a Preview / Code switch; the preview follows unsaved edits.
-- **Video and sound** (MP4, M4V, WebM, OGV, MOV, MKV; MP3, WAV, OGG, Opus, FLAC, AAC, M4A) open in a media viewer that plays them with the webview's controls; the footer shows length, size and video dimensions.
-- Other binary files, and text files over 5 MB, are not opened. Pictures, video and sound up to 25 MB are read.
+- **Video and sound** (MP4, M4V, WebM, OGV, MOV, MKV; MP3, WAV, OGG, Opus, FLAC, AAC, M4A) open in a media viewer that plays them with the webview's controls; the footer shows length, size and video dimensions. Mango reads pictures, video and sound up to 25 MB.
+- **3D models and artwork** such as `.blend`, `.fbx` and `.psd` open in a Mango tab on a single click. Double-click or press <kbd>Enter</kbd> to use the app configured in **Settings > Editor > File types**.
+- **Binary files and files over 5 MB** show their size and available actions. In a local project, choose **Open in default app** for supported types, or show the file in your file manager. Programs and scripts stay in Mango.
+
+A local Blender file shows its saved thumbnail when available, even if the scene is larger than 5 MB. To offer an animated preview, save `Scene.gif` or `Scene.preview.gif` next to `Scene.blend`. Choose **View GIF preview** to open it in the image viewer. WebP, PNG and JPEG files work too. Mango reads existing previews without starting Blender.
 
 Files are highlighted by their language. `.env` files (`.env`, `.env.*` and `*.env`) read as dotenv: keys and `export` stand apart, `#` comments fade back, quoted values show their escapes, and `${VAR}` references are coloured inside the value.
 

@@ -713,14 +713,14 @@ function answerConsent(on: boolean) {
           <p class="fe__note-sub selectable">{{ f.error }}</p>
           <UiButton size="sm" @click="files.read(tabId)">{{ t('common.actions.retry') }}</UiButton>
         </div>
-        <div v-else-if="f.tooLarge" class="fe__note">
-          <p class="fe__note-title">{{ t('files.editor.tooLarge', { name: tab?.name }) }}</p>
-          <p class="fe__note-sub">{{ t('files.editor.tooLargeHint', { size: formatSize(f.size) }) }}</p>
-        </div>
-        <div v-else-if="f.binary" class="fe__note">
-          <p class="fe__note-title">{{ t('files.editor.binary', { name: tab?.name }) }}</p>
-          <p class="fe__note-sub">{{ t('files.editor.binaryHint', { size: formatSize(f.size) }) }}</p>
-        </div>
+        <FilesBinaryView
+          v-else-if="tab && (f.binary || f.tooLarge)"
+          :key="tabId"
+          :root="tab.projectPath"
+          :file="tab.file"
+          :size="formatSize(f.size)"
+          :too-large="f.tooLarge"
+        />
       </template>
     </div>
   </section>

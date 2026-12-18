@@ -305,7 +305,7 @@ export const settings = {
     serversHint: 'Smarter completion, errors and go to definition. Each project asks first, as a language server can run the project\'s code.',
     fileTypes: {
       title: 'File types',
-      note: 'A double-click or Enter in Files opens a file where its type says; a single click only selects files that open outside Mango. Add a type to override where it opens. Programs and scripts never open in another app; remote projects open everything in Mango.',
+      note: 'Click a 3D model or artwork file in Files to preview it. Double-click or press Enter to use the app set for its type. Add a type to change where it opens. Programs, scripts and remote files stay in Mango.',
       restore: 'Restore defaults',
       restoreTitle: 'Remove your file type rules?',
       restoreBody: 'Every type opens where its built-in default says again.',

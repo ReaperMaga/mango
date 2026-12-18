@@ -4,6 +4,7 @@ mod attachments;
 mod agents;
 mod auth;
 mod bin;
+mod blend;
 mod browser;
 mod browser_mcp;
 mod browser_remote;
@@ -246,6 +247,7 @@ pub fn run() {
             files::fs_list_dir,
             files::fs_read_file,
             files::fs_read_bytes,
+            blend::fs_blend_thumbnail,
             files::fs_write_file,
             files::fs_create_file,
             files::fs_delete_file,

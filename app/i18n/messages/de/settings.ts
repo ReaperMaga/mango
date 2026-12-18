@@ -307,7 +307,7 @@ export const settings: Messages['settings'] = {
     serversHint: 'Bessere Vervollständigung, Fehleranzeige und Sprung zur Definition. Jedes Projekt fragt zuerst, da ein Language Server Code des Projekts ausführen kann.',
     fileTypes: {
       title: 'Dateitypen',
-      note: 'Ein Doppelklick oder Enter in Dateien öffnet eine Datei dort, wo ihr Typ es sagt; ein einfacher Klick markiert Dateien, die außerhalb von Mango aufgehen, nur. Füge einen Typ hinzu, um zu ändern, wo er sich öffnet. Programme und Skripte öffnen sich nie in einer anderen App; Remote-Projekte öffnen alles in Mango.',
+      note: 'Klicke in „Dateien“ auf ein 3D-Modell oder eine Grafikdatei, um die Vorschau zu sehen. Ein Doppelklick oder Enter öffnet die zugeordnete App. Füge einen Dateityp hinzu, um die Zuordnung zu ändern. Programme, Skripte und Remote-Dateien bleiben in Mango.',
       restore: 'Standard wiederherstellen',
       restoreTitle: 'Deine Dateityp-Regeln entfernen?',
       restoreBody: 'Jeder Typ öffnet sich wieder dort, wo sein Standard es sagt.',
