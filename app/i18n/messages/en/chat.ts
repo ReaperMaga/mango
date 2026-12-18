@@ -328,6 +328,8 @@ export const chat = {
     prevMatch: 'Previous match (Shift+Enter)',
     nextMatch: 'Next match (Enter)',
     closeFind: 'Close find (Esc)',
+    jumpToPrompt: 'Jump to a prompt',
+    promptOf: 'Prompt {at} of {total}',
     messageList: 'Message list',
     messages: 'Messages in this chat',
     asked: 'Asked',

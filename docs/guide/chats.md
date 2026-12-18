@@ -4,6 +4,12 @@ A chat is one conversation with one agent in one project. You can run as many as
 
 Use **Copy code** at the top right of a code block to copy it without the surrounding reply. For blocks of 12 lines or more, the same button also appears at the bottom right.
 
+## Jump to a prompt
+
+Each dot in the left margin represents one of your prompts, with the oldest at the top. Hover over a dot to preview the prompt, then click to jump to its start. The larger dot follows your place as you scroll. If the dots fill the margin, scroll over them to see more.
+
+With a dot focused, use <kbd>↑</kbd> and <kbd>↓</kbd> to preview nearby prompts or <kbd>Home</kbd> and <kbd>End</kbd> to reach the first and last. Press <kbd>Enter</kbd> to jump.
+
 ## Agents
 
 Mango drives three agent CLIs:

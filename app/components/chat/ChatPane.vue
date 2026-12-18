@@ -359,7 +359,8 @@ function newDay(i: number) {
 /** Brings a message into view and marks it for a moment; the view stops following new output. */
 function reveal(el: Element | null | undefined, block: ScrollLogicalPosition = 'start') {
   if (!el) return
-  pinned.value = false
+  const view = scroller.value
+  if (view && view.scrollHeight > view.clientHeight) pinned.value = false
   el.scrollIntoView({ block, behavior: glide() })
 }
 function jumpTo(messageId: string) {
@@ -383,6 +384,10 @@ const pins = computed(() => (thread.value?.messages ?? []).filter(m => m.pinned)
 /** Pinned messages of either side; otherwise your questions. */
 const listed = computed(() => (onlyPinned.value ? pins.value : asks.value))
 const preview = (m: Message) => m.parts.map(p => (p.type === 'text' ? p.text : '')).join(' ').replace(/\s+/g, ' ').trim() || m.attachments?.[0]?.name || t('chat.attachment')
+const prompts = computed(() => asks.value.map(m => {
+  const text = preview(m)
+  return { id: m.id, text: text.length > 200 ? text.slice(0, 199) + '…' : text }
+}))
 const clock = (ts: number) => new Date(ts).toLocaleTimeString(formatLocale(), { hour: '2-digit', minute: '2-digit' })
 watch(() => thread.value?.id, () => { listOpen.value = false; onlyPinned.value = false; closeFind() })
 
@@ -530,6 +535,13 @@ onBeforeUnmount(unpaint)
           </template>
         </div>
       </div>
+      <ChatPromptJumper
+        v-if="scroller && prompts.length"
+        :key="thread.id"
+        :scroller="scroller"
+        :prompts="prompts"
+        @jump="jumpTo"
+      />
       <Transition name="latest">
         <button v-if="!pinned && thread.messages.length" type="button" class="pane__latest" @click="toLatest">
           <ArrowDown aria-hidden="true" /> {{ busy ? t('chat.pane.follow') : t('chat.pane.jump') }}
@@ -696,6 +708,7 @@ onBeforeUnmount(unpaint)
 
 .pane__stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .pane__scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; }
+.pane__col :deep(.msg--user) { scroll-margin-top: var(--space-3); }
 
 /* Find: a floating bar at the top right of the conversation while it is open (its button sits in the tab strip). */
 .find {
