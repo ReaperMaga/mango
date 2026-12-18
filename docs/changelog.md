@@ -2,6 +2,20 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.46.0
+
+### New
+
+- Open markdown links in the editor.
+- Group chats by open project in workspace view.
+- Save approval rules for one or all projects.
+- Jump to earlier prompts and copy long code blocks from either end.
+- Reply to earlier messages and steer the active turn.
+
+### Fixes
+
+- Preview Blender files and offer to open binary files in their default app.
+
 ## 0.45.0
 
 ### New
