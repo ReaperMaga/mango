@@ -165,6 +165,14 @@ Beside **+** (a new chat in a new worktree) and Refresh, the **…** in the popu
 
 In a [Unity Version Control](./unity-vcs#a-workspace-per-chat) project the same commands give a chat its own workspace instead of a worktree.
 
+## Queueing messages
+
+While the agent works, press <kbd>Enter</kbd> or click the send arrow to queue a message above the input. Repeat to add more. They wait until the current turn finishes.
+
+- Click **Steer now** on a message to give the agent that extra context at its next step. The current reply continues and the other messages stay in order. This option appears when the agent supports live input. Slash commands wait for their own turn.
+- Click **×** to remove a message from the queue.
+- **Stop** or <kbd>Esc</kbd> interrupts the reply and holds the queue until you send another message.
+
 ## Drafts
 
 Text you have typed but not sent is kept per chat, so switching tabs or panes never loses it. Drafts live in memory: they do not survive quitting Mango.

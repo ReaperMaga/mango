@@ -17,12 +17,6 @@ export const behavior = {
     label: 'Send with',
     hint: 'The other one inserts a new line.',
   },
-  followUp: {
-    label: 'While the agent works',
-    hint: 'Steer adds your message to the current reply at the next step. Queue waits until the reply is finished. Use {shortcut} for “{other}”.',
-    queue: 'Queue',
-    steer: 'Steer',
-  },
   activity: 'Activity',
   toolCalls: {
     label: 'Tool calls',

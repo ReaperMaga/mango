@@ -54,13 +54,10 @@ The palette (<kbd>Ctrl</kbd> <kbd>K</kbd>, or the search field in the titlebar) 
 
 | Keys | Action |
 | --- | --- |
-| <kbd>Enter</kbd> | Send the message. During a reply, use the action set in Settings > Chats (Steer by default) |
-| <kbd>Ctrl</kbd> / <kbd>⌘</kbd> <kbd>Enter</kbd> | During a reply, use the other action (Queue by default) |
+| <kbd>Enter</kbd> | Send the message, or [queue it](./chats#queueing-messages) during a reply |
 | <kbd>Shift</kbd> <kbd>Enter</kbd> | New line |
 | <kbd>Esc</kbd> | Stop the running turn |
 | Middle click on a tab | Close the tab |
-
-If you set Send to <kbd>Ctrl</kbd> / <kbd>⌘</kbd> <kbd>Enter</kbd>, use <kbd>Ctrl</kbd> / <kbd>⌘</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> for the other action. <kbd>Enter</kbd> then inserts a new line.
 
 In the menu of the run button under the message box (agent, model, effort, permissions, context):
 

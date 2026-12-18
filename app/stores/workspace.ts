@@ -122,10 +122,6 @@ export type UiFont = typeof UI_FONTS[number]
 export const MONO_FONTS = ['jetbrains-mono', 'fira-code', 'source-code-pro', 'geist-mono', 'system'] as const
 export type MonoFont = typeof MONO_FONTS[number]
 export type SendKey = 'enter' | 'mod-enter'
-/** A follow-up adds context to the running turn or waits for it to finish. */
-export type FollowUp = 'queue' | 'steer'
-export const FOLLOW_UPS: readonly FollowUp[] = ['steer', 'queue']
-export const otherFollowUp = (f: FollowUp): FollowUp => (f === 'steer' ? 'queue' : 'steer')
 /** Tool calls in a chat: all, only the failed ones, none, or only the final answers (Zen). */
 export type ToolCalls = 'all' | 'hide-ok' | 'hide' | 'zen'
 export type CursorStyle = 'bar' | 'block' | 'underline'
@@ -342,7 +338,7 @@ let tabSeq = 0
  */
 const WINDOW_KEYS = ['workbench', 'openProjects', 'activeProjectPath', 'sidebarOpen', 'sidebarWidth', 'sidebarFolds', 'terminalOpen', 'terminalHeight', 'panelPluginTab', 'panelOrder', 'panelTabPlaces', 'toolPanel', 'toolWidth', 'lastToolPanel', 'lastForgeTool', 'focusMode'] as const
 const SHARED_KEYS = ['locale', 'theme', 'scheme', 'textSize', 'corners', 'motion', 'layout', 'islandGap', 'fontUi', 'fontMono', 'diffView', 'filesView', 'terminalProfileId', 'terminalFontSize', 'terminalCursorStyle',
-  'terminalCursorBlink', 'defaultMode', 'approvalRules', 'envEditMode', 'envExtraFiles', 'projectPrefs', 'envPrefs', 'sendKey', 'followUp', 'toolCalls', 'idleCompaction', 'idleTokens', 'confirmArchive', 'confirmDelete', 'setupSeen', 'where',
+  'terminalCursorBlink', 'defaultMode', 'approvalRules', 'envEditMode', 'envExtraFiles', 'projectPrefs', 'envPrefs', 'sendKey', 'toolCalls', 'idleCompaction', 'idleTokens', 'confirmArchive', 'confirmDelete', 'setupSeen', 'where',
   'openProjectIn', 'sidebarMode', 'gitLogWidth', 'editorAutoSave', 'editorSmoothCaret', 'editorLanguageServers', 'editorMinimap', 'editorPreviewTabs', 'fileOpeners',
   'updateBaseAfterMerge', 'deleteMergedBranch', 'removeMergedWorktree', 'worktreeBases'] as const
 /** Saved beside `panelTabPlaces` and, like it, per window: the built-in panel tabs those places know of. */
@@ -478,8 +474,6 @@ const initialState = () => {
       /** A rule to show lit in Settings, when a chat's line linked to it. Not persisted. */
       litRule: null as null | string,
       sendKey: (prefs.sendKey === 'mod-enter' ? 'mod-enter' : 'enter') as SendKey,
-      // The former 'now' preference also steers. Sending a message never stops the turn.
-      followUp: (prefs.followUp === 'queue' ? 'queue' : 'steer') as FollowUp,
       toolCalls: (['all', 'hide-ok', 'hide', 'zen'].includes(prefs.toolCalls) ? prefs.toolCalls : 'all') as ToolCalls,
       idleCompaction: (['ask', 'auto', 'off'].includes(prefs.idleCompaction) ? prefs.idleCompaction : 'ask') as IdleCompaction,
       /** How large a chat has to be for that, in tokens; a project can have its own. */
@@ -637,7 +631,6 @@ export const useWorkspace = defineStore('workspace', {
           projectPrefs: this.projectPrefs,
           envPrefs: this.envPrefs,
           sendKey: this.sendKey,
-          followUp: this.followUp,
           toolCalls: this.toolCalls,
           idleCompaction: this.idleCompaction,
           idleTokens: this.idleTokens,

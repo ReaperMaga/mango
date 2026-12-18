@@ -19,12 +19,6 @@ export const behavior: Messages['behavior'] = {
     label: 'Senden mit',
     hint: 'Die andere Kombination fügt eine neue Zeile ein.',
   },
-  followUp: {
-    label: 'Während der Agent arbeitet',
-    hint: 'Mit „Ergänzen“ liest der Agent deine Nachricht beim nächsten Schritt. „Einreihen“ wartet auf das Ende der Antwort. Mit {shortcut} wählst du „{other}“.',
-    queue: 'Einreihen',
-    steer: 'Ergänzen',
-  },
   activity: 'Aktivität',
   toolCalls: {
     label: 'Werkzeugaufrufe',

@@ -5,7 +5,7 @@ import type { WorktreeEnvCopy } from '~/types/ipc'
 import { normalizeWorktreeEnv } from '~/utils/worktreeState'
 import { localOnly } from '~/utils/providers'
 import { answerQuestion, approvalMode, canSteer, interruptRun, isRunning, readAgentContext, releaseAgents, respondApproval, ruleDecision, runAgentTurn, steerRun, stopTask } from '~/agents'
-import { useWorkspace, type FollowUp } from '~/stores/workspace'
+import { useWorkspace } from '~/stores/workspace'
 import { useModels } from '~/stores/models'
 import { isDiffTab, parseDiffTab } from '~/utils/diffTabs'
 import { isMergeTab, mergeResultTab, parseMergeTab } from '~/utils/mergeTabs'
@@ -1080,12 +1080,8 @@ export const useThreads = defineStore('threads', {
       if (t) { t.mode = mode; this.persist(id) }
     },
 
-    /**
-     * Append a user message (text, attachments or both) and start the agent. While the agent
-     * is working, `how` (else the setting) says what becomes of it: `steer` hands it to the running turn,
-     * `queue` keeps it in the chat's queue until the turn ends.
-     */
-    async send(id: string, text: string, attachments: Attachment[] = [], how?: FollowUp) {
+    /** While the agent works, sending only queues. The user can steer a specific message from its row. */
+    async send(id: string, text: string, attachments: Attachment[] = []) {
       const t = this.byId(id)
       // A sub-agent's chat is written by its parent's run only.
       if (!t || t.parentId || (!text.trim() && !attachments.length)) return
@@ -1099,13 +1095,6 @@ export const useThreads = defineStore('threads', {
       if (isBusy(t)) {
         const queued = { id: uid('q'), text: text.trim(), attachments, queuedAt: Date.now() }
         ;(this.queue[id] ??= []).push(queued)
-        // Not into a handoff: what is written then is for the chat that follows it.
-        if (handingOff.has(id)) return
-        const mode = how ?? useWorkspace().followUp
-        // When the agent has answered and only background tasks (a dev server) keep the run open there is nothing
-        // to disturb, so it goes straight in unless queueing was asked for.
-        const idle = this.live[id]?.idle && how !== 'queue'
-        if (mode === 'steer' || idle) await this.steer(id, queued.id)
         return
       }
       held.delete(id)
@@ -1397,9 +1386,7 @@ export const useThreads = defineStore('threads', {
       const prompt = createPrPrompt(text, forge) ?? createReleasePrompt(text, forge) ?? handoffPrompt(text) ?? text
       // A chat cut back or branched: the agent has no session to remember it by, so the earlier part goes along as text.
       const handOver = t.history && !t.sessionId
-      if (handoff) handingOff.add(id)
       const started = await runAgentTurn(this, id, handOver ? `${t.history}\n\n${prompt}` : prompt, attachments, idle)
-        .finally(() => { if (handoff) handingOff.delete(id) })
       // Never started: the history still has to go along next time, and no turn finished.
       if (!started) return this._standDown(id)
       if (t.history && (t.sessionId || this.byId(id)?.status !== 'error')) delete t.history
@@ -1783,8 +1770,6 @@ export const approvalWaiters = new Map<string, (allow: boolean) => void>()
 /** Chats whose queue waits for the user: the run was stopped, so nothing goes out by itself. */
 const held = new Set<string>()
 export const stopFlags = new Set<string>()
-/** Chats whose `/handoff` runs: messages written meanwhile wait for the chat that follows. */
-const handingOff = new Set<string>()
 /** Each chat's latest turn, until it is stopped: one that waited (files saving, a worktree) starts only as that. */
 const turns = new Map<string, number>()
 let lastTurn = 0
