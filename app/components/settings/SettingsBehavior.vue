@@ -13,6 +13,7 @@ import SettingsGroup from './SettingsGroup.vue'
 import SettingsRow from './SettingsRow.vue'
 import SettingsSegmented from './SettingsSegmented.vue'
 import SettingsSelect from './SettingsSelect.vue'
+import ApprovalRules from './ApprovalRules.vue'
 
 /**
  * Settings > Chats: what new chats start with (agent, permissions), how the composer sends, what happens to
@@ -146,6 +147,8 @@ function persist<K extends 'sendKey' | 'followUp' | 'toolCalls' | 'idleCompactio
         </i18n-t>
       </template>
     </SettingsGroup>
+
+    <ApprovalRules :project="null" />
 
     <SettingsGroup :title="t('behavior.composer')">
       <SettingsRow :label="t('behavior.sendKey.label')" :hint="t('behavior.sendKey.hint')">

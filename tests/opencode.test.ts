@@ -448,6 +448,7 @@ test('an edit asks: tool row with diff, approval, allow answers "once" (never "a
   assert.deepEqual(upd.diff, [{ kind: 'hunk', text: '@@ -0,0 +1,1 @@' }, { kind: 'add', text: 'x' }])
   const approval = t.events.find(e => e.type === 'approval') as any
   assert.deepEqual({ title: approval.title, command: approval.command, toolId: approval.toolId }, { title: 'Change files', command: 'a.txt', toolId: 'call_1' })
+  assert.deepEqual(approval.ask, { kind: 'write', files: [{ path: '/p/a.txt', create: true }] })
   const answer = t.fake.sent.find(m => m.id === 0 && m.result)!
   assert.deepEqual(answer.result, { outcome: { outcome: 'selected', optionId: 'once' } })
   assert.equal((t.events.find(e => e.type === 'tool-end') as any).status, 'ok')

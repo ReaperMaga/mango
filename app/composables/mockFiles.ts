@@ -415,6 +415,8 @@ export async function mockFiles(cmd: string, args: any): Promise<any> {
     case 'fs_write_file': return writeFile(args.root, args.file, args.text, args.expectedModifiedMs, args.expectedHash)
     case 'fs_create_file': return createFile(args.root, args.file, args.text)
     case 'fs_delete_file': return deleteFile(args.root, args.file)
+    // The preview has no links: where a path leads is where it says.
+    case 'fs_inside': return (args.paths as string[]).map(p => !filesOf(args.root).has(clean(p)))
     case 'fs_create_dir': return createDir(args.root, args.dir)
     case 'fs_rename': return rename(args.root, args.path, args.name)
     case 'fs_duplicate': return duplicate(args.root, args.file, args.name)

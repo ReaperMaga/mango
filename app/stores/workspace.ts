@@ -29,6 +29,7 @@ import {
 import { isPluginSchemeRegistered, pluginShortcutDefs } from '~/plugin-host/registry'
 import { allPanelTabs, findPanelTab, panelTabOffered, type PanelTab } from '~/composables/panelTabs'
 import { BUILT_IN_TABS, seedBuiltInTabs } from '~/utils/builtIns'
+import { cleanRules, MAX_RULES, sameRule, type ApprovalRule, type RuleScope, type RuleSets } from '~/utils/approvalRules'
 import { normalizeFileOpeners, type FileOpenerRule } from '~/utils/fileOpeners'
 import { deleteMergedBranchOf, removeMergedWorktreeOf } from '~/utils/afterMerge'
 import { worktreeBasesOf } from '~/utils/worktreeState'
@@ -170,8 +171,20 @@ export interface ProjectPrefs {
    * takes its project's yes, not another put at its path.
    */
   languageServersWorktree?: string
+  /** Approval rules of this project's chats (its worktrees' too), before the global ones (`utils/approvalRules.ts`). */
+  approvalRules?: ApprovalRule[]
 }
-const projectPrefsOf = (): Record<string, ProjectPrefs> => loadPrefs().projectPrefs ?? {}
+/** Project prefs as stored; approval rules only in a shape this build reads. */
+function projectPrefsOf(): Record<string, ProjectPrefs> {
+  const all: Record<string, ProjectPrefs> = loadPrefs().projectPrefs ?? {}
+  for (const prefs of Object.values(all)) {
+    if (!prefs || typeof prefs !== 'object' || !('approvalRules' in prefs)) continue
+    const rules = cleanRules(prefs.approvalRules)
+    if (rules.length) prefs.approvalRules = rules
+    else delete prefs.approvalRules
+  }
+  return all
+}
 
 /**
  * What one environment's new chats start with, by place (`env://<hostId>/<instance>`, see
@@ -333,7 +346,7 @@ let tabSeq = 0
  */
 const WINDOW_KEYS = ['workbench', 'openProjects', 'activeProjectPath', 'sidebarOpen', 'sidebarWidth', 'sidebarFolds', 'terminalOpen', 'terminalHeight', 'panelPluginTab', 'panelOrder', 'panelTabPlaces', 'toolPanel', 'toolWidth', 'lastToolPanel', 'lastForgeTool', 'focusMode'] as const
 const SHARED_KEYS = ['locale', 'theme', 'scheme', 'textSize', 'corners', 'motion', 'layout', 'islandGap', 'fontUi', 'fontMono', 'diffView', 'filesView', 'terminalProfileId', 'terminalFontSize', 'terminalCursorStyle',
-  'terminalCursorBlink', 'defaultMode', 'envEditMode', 'envExtraFiles', 'projectPrefs', 'envPrefs', 'sendKey', 'followUp', 'toolCalls', 'idleCompaction', 'idleTokens', 'confirmArchive', 'confirmDelete', 'setupSeen', 'where',
+  'terminalCursorBlink', 'defaultMode', 'approvalRules', 'envEditMode', 'envExtraFiles', 'projectPrefs', 'envPrefs', 'sendKey', 'followUp', 'toolCalls', 'idleCompaction', 'idleTokens', 'confirmArchive', 'confirmDelete', 'setupSeen', 'where',
   'openProjectIn', 'sidebarMode', 'gitLogWidth', 'editorAutoSave', 'editorSmoothCaret', 'editorLanguageServers', 'editorMinimap', 'editorPreviewTabs', 'fileOpeners',
   'updateBaseAfterMerge', 'deleteMergedBranch', 'removeMergedWorktree', 'worktreeBases'] as const
 /** Saved beside `panelTabPlaces` and, like it, per window: the built-in panel tabs those places know of. */
@@ -464,6 +477,10 @@ const initialState = () => {
 
       /** Permission mode new chats start in. */
       defaultMode: (prefs.defaultMode ?? 'ask') as PermissionMode,
+      /** Approval rules for every project's chats (Settings > Chats); a project's own come first. */
+      approvalRules: cleanRules(prefs.approvalRules),
+      /** A rule to show lit in Settings, when a chat's line linked to it. Not persisted. */
+      litRule: null as null | string,
       sendKey: (prefs.sendKey === 'mod-enter' ? 'mod-enter' : 'enter') as SendKey,
       followUp: (FOLLOW_UPS.includes(prefs.followUp) ? prefs.followUp : 'steer') as FollowUp,
       toolCalls: (['all', 'hide-ok', 'hide', 'zen'].includes(prefs.toolCalls) ? prefs.toolCalls : 'all') as ToolCalls,
@@ -497,7 +514,7 @@ const initialState = () => {
        */
       settingsPage: null as null | string,
       /** A block of the section to scroll to once it shows (Projects > Environment variables). Not persisted. */
-      settingsAnchor: null as null | 'project-env' | 'project-mcp' | `vcs-${VcsPart}`,
+      settingsAnchor: null as null | 'project-env' | 'project-mcp' | 'project-rules' | 'approval-rules' | `vcs-${VcsPart}`,
 
       paletteOpen: false,
       /**
@@ -617,6 +634,7 @@ export const useWorkspace = defineStore('workspace', {
           editorLanguageServers: this.editorLanguageServers,
           fileOpeners: this.fileOpeners,
           defaultMode: this.defaultMode,
+          approvalRules: this.approvalRules,
           envEditMode: this.envEditMode,
           envExtraFiles: this.envExtraFiles,
           projectPrefs: this.projectPrefs,
@@ -1283,6 +1301,55 @@ export const useWorkspace = defineStore('workspace', {
       this.settingsAnchor = 'project-mcp'
       this.openSettings('projects', this.activeProjectPath ?? undefined)
     },
+    /**
+     * Settings where an approval rule lives, scrolled to its list with the rule lit: Chats for a global
+     * one, the project's page for a project's (`projectPath`).
+     */
+    openApprovalRule(scope: RuleScope, projectPath: string | null, id: string | null = null) {
+      this.litRule = id
+      if (scope === 'project' && projectPath) {
+        this.settingsAnchor = 'project-rules'
+        this.openSettings('projects', projectPath)
+      }
+      else {
+        this.settingsAnchor = 'approval-rules'
+        this.openSettings('behavior')
+      }
+    },
+
+    /* ---------- approval rules ---------- */
+
+    /** The rules a chat of `projectPath` is decided by: its project's, then the global ones. */
+    rulesFor(projectPath: string | null | undefined): RuleSets {
+      return { project: (projectPath && this.projectPrefs[projectPath]?.approvalRules) || [], global: this.approvalRules }
+    },
+    /** Replace one list of rules: the global one, or a project's. */
+    setRules(scope: RuleScope, projectPath: string | null, rules: ApprovalRule[]) {
+      const list = cleanRules(rules).slice(0, MAX_RULES)
+      if (scope === 'global') {
+        this.approvalRules = list
+        this.persist()
+      }
+      else if (projectPath) this.setProjectPref(projectPath, { approvalRules: list.length ? list : null })
+    },
+    /** Add a rule (one that is already there is not added twice). Returns the rule kept. */
+    addRule(scope: RuleScope, projectPath: string | null, rule: Omit<ApprovalRule, 'id'>): ApprovalRule {
+      const list = scope === 'global' ? this.approvalRules : (projectPath && this.projectPrefs[projectPath]?.approvalRules) || []
+      const there = list.find(r => sameRule(r, rule))
+      if (there) return there
+      const added: ApprovalRule = { ...rule, id: `rule-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}` }
+      this.setRules(scope, projectPath, [...list, added])
+      return added
+    },
+    removeRule(scope: RuleScope, projectPath: string | null, id: string) {
+      const list = scope === 'global' ? this.approvalRules : (projectPath && this.projectPrefs[projectPath]?.approvalRules) || []
+      this.setRules(scope, projectPath, list.filter(r => r.id !== id))
+    },
+    updateRule(scope: RuleScope, projectPath: string | null, rule: ApprovalRule) {
+      const list = scope === 'global' ? this.approvalRules : (projectPath && this.projectPrefs[projectPath]?.approvalRules) || []
+      this.setRules(scope, projectPath, list.map(r => (r.id === rule.id ? rule : r)))
+    },
+
     openUsage() {
       this.dialog = 'usage'
       this.paletteOpen = false

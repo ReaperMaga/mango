@@ -46,7 +46,7 @@ describe('applying agent events (desktop parity)', () => {
       { type: 'tool-start', id: 'edit1', tool: 'edit', target: 'src/index.ts' },
       { type: 'tool-update', id: 'edit1', summary: '+1 −1', diff: [{ kind: 'del', text: 'a' }, { kind: 'add', text: 'b' }] },
       { type: 'text-delta', id: 'm1:2', text: 'After the edit.' },
-      { type: 'approval', id: 'perm1', title: 'Edit file', command: 'src/index.ts', reason: '', toolId: 'edit1' },
+      { type: 'approval', id: 'perm1', title: 'Edit file', command: 'src/index.ts', reason: '', toolId: 'edit1', ask: { kind: 'write', files: [{ path: 'src/index.ts', create: false }] } },
     ])
     expect(thread().status).toBe('waiting')
     const reply = thread().messages[1]!
@@ -116,7 +116,7 @@ describe('applying agent events (desktop parity)', () => {
     play(turn.emit, [
       { type: 'thinking-delta', id: 't', text: '' },
       { type: 'thinking-end', id: 't' },
-      { type: 'approval', id: 'p', title: 'Run', command: 'ls', reason: '' },
+      { type: 'approval', id: 'p', title: 'Run', command: 'ls', reason: '', ask: { kind: 'command', command: 'ls' } },
       { type: 'turn-end', status: 'stopped' },
     ])
     await turn.finished

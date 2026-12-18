@@ -21,6 +21,7 @@ import SettingsSwitch from './SettingsSwitch.vue'
 import ProjectEnv from './ProjectEnv.vue'
 import McpServerList from './McpServerList.vue'
 import McpServerForm from './McpServerForm.vue'
+import ApprovalRules from './ApprovalRules.vue'
 
 /**
  * Settings > Projects: the projects (open ones, then recent ones), each with its own page
@@ -85,10 +86,15 @@ watchEffect(() => {
 async function place() {
   await nextTick()
   const anchor = ws.settingsAnchor
-  if (anchor === 'project-env' || anchor === 'project-mcp') {
+  if (anchor === 'project-env' || anchor === 'project-mcp' || anchor === 'project-rules') {
     if (!project.value || serverName.value) return
     ws.settingsAnchor = null
-    const reveal = () => document.querySelector(`[data-anchor="${anchor}"]`)?.scrollIntoView({ block: 'start' })
+    const reveal = () => {
+      const group = document.querySelector(`[data-anchor="${anchor}"]`)
+      const rule = group?.querySelector('.rules__row.is-lit')
+      if (rule) rule.scrollIntoView({ block: 'center' })
+      else group?.scrollIntoView({ block: 'start' })
+    }
     requestAnimationFrame(reveal)
     // Again once the blocks above have read their files and taken their height.
     setTimeout(reveal, 400)
@@ -97,8 +103,9 @@ async function place() {
   document.querySelector('.settings__scroll')?.scrollTo({ top: 0 })
 }
 watch(() => ws.settingsPage, place)
-watch(() => ws.settingsAnchor, (a) => { if (a === 'project-env' || a === 'project-mcp') void place() })
-onMounted(() => { if (ws.settingsAnchor === 'project-env' || ws.settingsAnchor === 'project-mcp') void place() })
+const ANCHORS = ['project-env', 'project-mcp', 'project-rules']
+watch(() => ws.settingsAnchor, (a) => { if (a && ANCHORS.includes(a)) void place() })
+onMounted(() => { if (ws.settingsAnchor && ANCHORS.includes(ws.settingsAnchor)) void place() })
 
 /* ---------- the list ---------- */
 
@@ -199,7 +206,7 @@ function askRemove() {
       for (const thread of threads.threads.filter(x => x.projectPath === p.path && !x.parentId)) threads.remove(thread.id)
       ws.closeProject(p.path)
       await ws.forgetProject(p.path)
-      ws.setProjectPref(p.path, { name: null, pinned: null, agent: null, mode: null, model: null, effort: null, idleTokens: null, color: null, archived: null, excluded: null, languageServers: null })
+      ws.setProjectPref(p.path, { name: null, pinned: null, agent: null, mode: null, model: null, effort: null, idleTokens: null, color: null, archived: null, excluded: null, languageServers: null, approvalRules: null })
       ws.forgetEnvExtraFiles(p.path)
       await useMcp().forgetProject(p.path).catch(() => {})
       if (ws.settingsPage === p.path || ws.settingsPage?.startsWith(p.path + MCP_MARK)) ws.settingsPage = null
@@ -318,6 +325,8 @@ function askRemove() {
     <ProjectEnv :key="project.path" :root="project.path" :name="project.name" class="pp__anchor" data-anchor="project-env" />
 
     <McpServerList :key="project.path" :project="project.path" class="pp__anchor" data-anchor="project-mcp" @open="openServer" />
+
+    <ApprovalRules :key="project.path" :project="project.path" class="pp__anchor" />
 
     <SettingsGroup :title="t('settings.projects.removeGroup')">
       <SettingsRow :label="prefs.archived ? t('settings.projects.unarchive') : t('settings.projects.archive')" :hint="prefs.archived ? t('settings.projects.unarchiveHint') : t('settings.projects.archiveHint')">

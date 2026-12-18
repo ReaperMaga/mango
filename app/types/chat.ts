@@ -1,6 +1,7 @@
-import type { AgentQuestion, ContextUsage, PermissionMode, PromptCache, QuestionAnswers } from '~/agents/types'
+import type { AgentQuestion, ApprovalAsk, ContextUsage, PermissionMode, PromptCache, QuestionAnswers } from '~/agents/types'
+import type { RuleRef } from '~/utils/approvalRules'
 
-export type { AgentQuestion, ContextUsage, PermissionMode, QuestionAnswers }
+export type { AgentQuestion, ApprovalAsk, ContextUsage, PermissionMode, QuestionAnswers }
 /** The agent CLIs Mango runs. */
 export type CliAgentId = 'claude' | 'codex' | 'opencode'
 /**
@@ -56,7 +57,12 @@ export type Part =
       /** The sub-agent this call started: its own chat (a child thread). */
       childId?: string
     }
-  | { type: 'approval'; id?: string; title?: string; command: string; reason: string; state: 'pending' | 'allowed' | 'denied' | 'cancelled' }
+  /**
+   * `ask`: what was asked, as data (absent in older chats): "Always allow" proposes a rule from it.
+   * `rules`: the approval rules that decided it (`utils/approvalRules.ts`); with `added`, the user allowed it
+   * and saved those rules with "Always allow".
+   */
+  | { type: 'approval'; id?: string; title?: string; command: string; reason: string; state: 'pending' | 'allowed' | 'denied' | 'cancelled'; ask?: ApprovalAsk; rules?: RuleRef[]; added?: true }
   /**
    * Questions from the agent or an MCP server, answered in the chat. `title` names who asks when
    * it is not the agent itself; `message` is what they say first. `answers` holds one entry per

@@ -1,7 +1,7 @@
 import type { AgentId, ContextUsage, Part } from '~/types/chat'
 import { isProvider } from '~/types/chat'
 import { approvalWaiters, stopFlags, type useThreads } from '~/stores/threads'
-import { simulatedTasks } from '~/agents'
+import { ruleDecision, simulatedTasks } from '~/agents'
 import { formatTokens } from '~/agents/context'
 import { baseName } from '~/utils/paths'
 import { HANDOFF_LEAD } from '~/utils/handoff'
@@ -164,14 +164,22 @@ export async function runMockAgent(store: Store, threadId: string, prompt: strin
 
   if (thread()?.mode === 'ask') {
     const index = msg.parts.length
+    const ask = { kind: 'command' as const, command: 'pnpm vitest run app/stores' }
+    // The user's approval rules answer it as they would a real agent's request.
+    const decided = await ruleDecision(store, threadId, ask)
     store._pushPart(threadId, msg, {
       type: 'approval',
-      command: 'pnpm vitest run app/stores',
+      title: 'Claude Code wants to run a command',
+      command: ask.command,
       reason: 'Run the store tests before changing them',
-      state: 'pending',
+      ask,
+      state: decided ? (decided.action === 'allow' ? 'allowed' : 'denied') : 'pending',
+      ...(decided ? { rules: decided.rules } : {}),
     })
-    store._setStatus(threadId, 'waiting')
-    const allowed = await new Promise<boolean>(resolve => approvalWaiters.set(`${threadId}:${msg.id}:${index}`, resolve))
+    if (!decided) store._setStatus(threadId, 'waiting')
+    const allowed = decided
+      ? decided.action === 'allow'
+      : await new Promise<boolean>(resolve => approvalWaiters.set(`${threadId}:${msg.id}:${index}`, resolve))
     approvalWaiters.delete(`${threadId}:${msg.id}:${index}`)
     if (stopped()) return
     store._setStatus(threadId, 'running')

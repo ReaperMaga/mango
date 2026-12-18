@@ -60,6 +60,25 @@ export interface TranscriptTail {
   whole: boolean
 }
 
+/**
+ * What an approval asks for, by kind (the CLI's own words go in the title). Paths are as the CLI sent
+ * them, absolute or relative to the run's folder. Only some kinds can be decided by a rule; `plan`
+ * (start carrying out a plan), `permissions` (wider sandbox access) and `other` (anything else, MCP
+ * forms included) always ask.
+ */
+export type ApprovalAsk =
+  /** `cwd`: where the command runs, when the CLI says and it is not the run's folder. */
+  | { kind: 'command'; command: string; cwd?: string; redirectCreates?: boolean[] }
+  /** Files to write: `create` for a new file (or one written whole), otherwise an edit of an existing one. */
+  | { kind: 'write'; files: Array<{ path: string; create: boolean }> }
+  /** Reading or searching outside the project. */
+  | { kind: 'read'; paths: string[] }
+  /** A web page or network access to a host (`url` when there is one). */
+  | { kind: 'fetch'; host: string; url?: string }
+  | { kind: 'search'; query: string }
+  | { kind: 'mcp'; server: string; tool: string }
+  | { kind: 'plan' | 'permissions' | 'other' }
+
 export type PermissionMode =
   | 'plan'   // read-only: explore and propose, change nothing
   | 'ask'    // ask before edits and commands
@@ -164,9 +183,13 @@ export type AgentEvent =
    * finished and it reacts to that). What follows belongs in a new reply; `reason` says why.
    */
   | { type: 'resume'; reason: string }
-  /** The agent needs a yes/no from the user. Answer with `AgentRun.respondApproval(id, allow)`. */
-  /** `toolId` (optional) is the tool-start id this request is about, so the UI can show it next to that row. */
-  | { type: 'approval'; id: string; title: string; command: string; reason: string; toolId?: string }
+  /**
+   * The agent needs a yes/no from the user. Answer with `AgentRun.respondApproval(id, allow)`.
+   * `toolId` (optional) is the tool-start id this request is about, so the UI can show it next to that row.
+   * `ask` is what it asks for, as data: the user's approval rules (`utils/approvalRules.ts`) are matched
+   * against it, never against the title.
+   */
+  | { type: 'approval'; id: string; title: string; command: string; reason: string; toolId?: string; ask: ApprovalAsk }
   /**
    * The agent asks the user to pick from options (one card, several questions). Answer with
    * `AgentRun.answerQuestion(id, answers)`. `toolId` is the tool call it belongs to.

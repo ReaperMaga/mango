@@ -1,4 +1,4 @@
-import type { AgentAdapter, AgentEvent, AgentRun, AgentRunOptions, AgentTransport, AgentUsage, PermissionMode, SpawnFn, UsageWindow } from '~/agents/types'
+import type { AgentAdapter, AgentEvent, ApprovalAsk, AgentRun, AgentRunOptions, AgentTransport, AgentUsage, PermissionMode, SpawnFn, UsageWindow } from '~/agents/types'
 import type { AgentCommand, AgentModel, DiffLine, ToolKind } from '~/types/chat'
 import { opencodeMcp } from './mcp.ts'
 
@@ -232,6 +232,42 @@ function toolTarget(kind: string, call: Json, cwd: string): string {
       const first = ['description', 'command', 'query', 'url', 'prompt', 'path'].map(k => str(input[k])).find(Boolean) ?? ''
       return first.length > 120 ? `${first.slice(0, 119)}…` : first
     }
+  }
+}
+
+/**
+ * What a permission request asks for, for the approval rules. Only what it names for certain: a command,
+ * the files of an edit, a page's host. Deleting and moving, and anything else, is never left to a rule.
+ */
+function permissionAsk(kind: string, call: Json): ApprovalAsk {
+  const input: Json = call.rawInput ?? {}
+  switch (kind) {
+    case 'execute': {
+      const command = str(input.command)
+      return command ? { kind: 'command', command, ...(str(input.workdir) ? { cwd: str(input.workdir) } : {}) } : { kind: 'other' }
+    }
+    case 'edit': {
+      const paths = [...new Set([
+        str(input.filePath) || str(input.filepath) || str(input.path),
+        ...(Array.isArray(call.locations) ? call.locations.map((l: Json) => str(l?.path)) : []),
+      ].filter(Boolean))]
+      // A patch may add, change or delete several files: only a plain edit or write of known files.
+      if (!paths.length || 'patch' in input || 'patchText' in input) return { kind: 'other' }
+      const create = 'content' in input && !('oldString' in input) && !('edits' in input)
+      return { kind: 'write', files: paths.map(path => ({ path, create })) }
+    }
+    case 'read': {
+      const path = str(input.filePath) || str(input.path) || str(call.locations?.[0]?.path)
+      return { kind: 'read', paths: path ? [path] : [] }
+    }
+    case 'fetch': {
+      const url = str(input.url)
+      let host = ''
+      try { host = url ? new URL(url).hostname : '' } catch { /* not a URL */ }
+      return host ? { kind: 'fetch', host, url } : { kind: 'other' }
+    }
+    default:
+      return { kind: 'other' }
   }
 }
 
@@ -851,19 +887,22 @@ function run(options: AgentRunOptions): AgentRun {
     const options: Json[] = Array.isArray(params?.options) ? params.options : []
     const toolId = str(call.toolCallId)
     const tool = tools.get(toolId)
+    // An ACP permission can carry only the diff while the original call has the write or patch input.
+    const input = { ...tool?.call.rawInput, ...call.rawInput }
+    const request = { ...call, rawInput: input, locations: call.locations?.length ? call.locations : tool?.call.locations }
     if (tool) {
       for (const k of ['name', 'title', 'kind', 'locations', 'rawInput']) if (call[k] !== undefined && !(k === 'locations' && !call[k].length)) tool.call[k] = call[k]
       applyDiffs(tool, call.content)
     }
     const kind = str(call.kind) || tool?.kind || 'other'
-    const input: Json = call.rawInput ?? {}
     const title = kind === 'execute' ? 'Run command' : kind === 'edit' || kind === 'delete' || kind === 'move' ? 'Change files' : kind === 'read' ? 'Read outside the project' : kind === 'fetch' ? 'Fetch from the web' : 'Permission needed'
-    const target = toolTarget(kind, { ...call, rawInput: { ...input, ...(tool?.call.rawInput ?? {}) } }, cwd)
+    const target = toolTarget(kind, request, cwd)
     const command = target || str(call.title)
     const reason = kind === 'other' && str(call.title) && str(call.title) !== command ? str(call.title) : ''
     const id = `perm-${rpcId}`
     approvals.set(id, { rpcId, options })
-    emit({ type: 'approval', id, title, command, reason, ...(tool?.started ? { toolId } : {}) })
+    const ask = permissionAsk(kind, request)
+    emit({ type: 'approval', id, title, command, reason, ask, ...(tool?.started ? { toolId } : {}) })
   }
 
   const onRequest = (m: Json) => {
