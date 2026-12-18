@@ -330,6 +330,8 @@ export const chat: Messages['chat'] = {
     prevMatch: 'Vorheriger Treffer (Shift+Enter)',
     nextMatch: 'Nächster Treffer (Enter)',
     closeFind: 'Suche schließen (Esc)',
+    jumpToPrompt: 'Zu einem Prompt springen',
+    promptOf: 'Prompt {at} von {total}',
     messageList: 'Nachrichtenliste',
     messages: 'Nachrichten in diesem Chat',
     asked: 'Gefragt',
