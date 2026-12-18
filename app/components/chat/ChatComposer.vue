@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowUp, ChevronDown, Clock, CornerDownRight, FileText, Mic, Paperclip, Square, X, Zap } from 'lucide-vue-next'
+import { ArrowUp, ChevronDown, Clock, CornerDownRight, FileText, Mic, Paperclip, Square, X } from 'lucide-vue-next'
 import type { UnlistenFn } from '@tauri-apps/api/event'
 import { FOLLOW_UPS, otherFollowUp, useWorkspace, type FollowUp } from '~/stores/workspace'
 import type { MenuItem } from '~/types/ui'
@@ -71,7 +71,7 @@ watch(text, () => nextTick(autosize))
 
 const canSend = computed(() => !!(text.value.trim() || attachments.value.length) && !pending.value.length)
 
-/** While the agent works, `how` (else the setting) steers it into the turn, queues it (see ChatQueue) or stops the turn for it. */
+/** While the agent works, `how` (else the setting) steers it into the current turn or queues it. */
 function submit(how?: FollowUp) {
   if (!canSend.value) return
   emit('send', text.value, attachments.value, how)
@@ -562,12 +562,12 @@ const sendTitle = computed(() => (props.busy
   : t('chat.composer.sendTitle', { key: sendKeyName.value })))
 
 /** While the agent works, the arrow beside Send offers every way to send this one message, with its keys. */
-const FOLLOW_UP_ICONS = { steer: CornerDownRight, queue: Clock, now: Zap } as const
+const FOLLOW_UP_ICONS = { steer: CornerDownRight, queue: Clock } as const
 const followUpItems = computed<MenuItem[]>(() => FOLLOW_UPS.map(f => ({
   label: t(`chat.composer.followUp.${f}`),
   hint: t(`chat.composer.followUp.${f}Hint`, { agent: AGENTS[props.agent].name }),
   icon: FOLLOW_UP_ICONS[f],
-  kbd: f === ws.followUp ? sendKeyName.value : f === otherFollowUp(ws.followUp) ? otherKeyName.value : undefined,
+  kbd: f === ws.followUp ? sendKeyName.value : otherKeyName.value,
   onSelect: () => submit(f),
 })))
 </script>

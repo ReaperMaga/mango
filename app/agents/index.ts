@@ -1,3 +1,4 @@
+import { shallowReactive } from 'vue'
 import type { AgentCommand, AgentId, AgentModel, Attachment, CliAgentId, Message, Part, QuestionAnswers, Thread } from '~/types/chat'
 import { AGENTS, awaitsUser, cliOf, isProvider } from '~/types/chat'
 import type { AgentAdapter, AgentEvent, AgentRun, ApprovalAsk, AgentUsage, ContextUsage, SpawnFn, SpawnHandlers, ToolImage, TurnUsage } from '~/agents/types'
@@ -76,7 +77,11 @@ export async function ruleDecision(store: Store, threadId: string, ask: Approval
 interface LiveRun { mode: Thread['mode']; run: AgentRun; steer(text: string, attachments: Attachment[]): Promise<boolean> }
 
 /** Live runs by thread id (not persisted: a run dies with the app). */
-const runs = new Map<string, LiveRun>()
+const runs = shallowReactive(new Map<string, LiveRun>())
+
+/** The queue can appear before the adapter starts. Only offer live input once the run supports it. */
+export const canSteer = (threadId: string) => !!runs.get(threadId)?.run.steer
+
 /** Turns still getting ready to start their CLI, by thread id: stopping one, or a newer one, takes it out. */
 const starting = new Map<string, symbol>()
 

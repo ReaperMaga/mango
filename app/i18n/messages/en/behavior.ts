@@ -19,10 +19,9 @@ export const behavior = {
   },
   followUp: {
     label: 'While the agent works',
-    hint: 'Steer goes into the running turn at its next step, Queue waits for the turn to end, Now stops it and sends at once. {shortcut} sends one message with {other} instead; the arrow beside Send offers all three.',
+    hint: 'Steer adds your message to the current reply at the next step. Queue waits until the reply is finished. Use {shortcut} for “{other}”.',
     queue: 'Queue',
     steer: 'Steer',
-    now: 'Now',
   },
   activity: 'Activity',
   toolCalls: {

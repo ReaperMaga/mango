@@ -122,13 +122,9 @@ export type UiFont = typeof UI_FONTS[number]
 export const MONO_FONTS = ['jetbrains-mono', 'fira-code', 'source-code-pro', 'geist-mono', 'system'] as const
 export type MonoFont = typeof MONO_FONTS[number]
 export type SendKey = 'enter' | 'mod-enter'
-/**
- * A message written while the agent works: hand it to the running turn (steer), wait for the turn to end (queue),
- * or stop the turn and send it at once (now).
- */
-export type FollowUp = 'queue' | 'steer' | 'now'
-export const FOLLOW_UPS: readonly FollowUp[] = ['steer', 'queue', 'now']
-/** What the other send shortcut does for one message: steering's alternative is waiting, the others' is steering. */
+/** A follow-up adds context to the running turn or waits for it to finish. */
+export type FollowUp = 'queue' | 'steer'
+export const FOLLOW_UPS: readonly FollowUp[] = ['steer', 'queue']
 export const otherFollowUp = (f: FollowUp): FollowUp => (f === 'steer' ? 'queue' : 'steer')
 /** Tool calls in a chat: all, only the failed ones, none, or only the final answers (Zen). */
 export type ToolCalls = 'all' | 'hide-ok' | 'hide' | 'zen'
@@ -482,7 +478,8 @@ const initialState = () => {
       /** A rule to show lit in Settings, when a chat's line linked to it. Not persisted. */
       litRule: null as null | string,
       sendKey: (prefs.sendKey === 'mod-enter' ? 'mod-enter' : 'enter') as SendKey,
-      followUp: (FOLLOW_UPS.includes(prefs.followUp) ? prefs.followUp : 'steer') as FollowUp,
+      // The former 'now' preference also steers. Sending a message never stops the turn.
+      followUp: (prefs.followUp === 'queue' ? 'queue' : 'steer') as FollowUp,
       toolCalls: (['all', 'hide-ok', 'hide', 'zen'].includes(prefs.toolCalls) ? prefs.toolCalls : 'all') as ToolCalls,
       idleCompaction: (['ask', 'auto', 'off'].includes(prefs.idleCompaction) ? prefs.idleCompaction : 'ask') as IdleCompaction,
       /** How large a chat has to be for that, in tokens; a project can have its own. */

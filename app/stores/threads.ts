@@ -4,7 +4,7 @@ import { AGENTS, awaitsUser, cliOf } from '~/types/chat'
 import type { WorktreeEnvCopy } from '~/types/ipc'
 import { normalizeWorktreeEnv } from '~/utils/worktreeState'
 import { localOnly } from '~/utils/providers'
-import { answerQuestion, approvalMode, interruptRun, isRunning, readAgentContext, releaseAgents, respondApproval, ruleDecision, runAgentTurn, steerRun, stopTask } from '~/agents'
+import { answerQuestion, approvalMode, canSteer, interruptRun, isRunning, readAgentContext, releaseAgents, respondApproval, ruleDecision, runAgentTurn, steerRun, stopTask } from '~/agents'
 import { useWorkspace, type FollowUp } from '~/stores/workspace'
 import { useModels } from '~/stores/models'
 import { isDiffTab, parseDiffTab } from '~/utils/diffTabs'
@@ -49,7 +49,7 @@ import { emitThreadCreated, emitTurnEnd, hooks as pluginHooks, pluginBeforeSend,
 const LS_KEY = 'mango.threads.v1'
 const uid = (p: string) => `${p}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 /** A message that is a slash command (`/compact`, `/review …`): it runs as a turn of its own. */
-const isCommand = (text: string) => /^\/[\w.:-]+(\s|$)/.test(text.trim())
+export const isCommand = (text: string) => /^\/[\w.:-]+(\s|$)/.test(text.trim())
 /** Mango's own `/clear`: handled here, never sent to the agent. */
 const isClear = (text: string) => /^\/clear\s*$/.test(text.trim())
 /** A turn waits this long for open files to save; a slower save still lands, checked against the disk. */
@@ -1083,7 +1083,7 @@ export const useThreads = defineStore('threads', {
     /**
      * Append a user message (text, attachments or both) and start the agent. While the agent
      * is working, `how` (else the setting) says what becomes of it: `steer` hands it to the running turn,
-     * `queue` keeps it in the chat's queue until the turn ends, `now` stops the turn and sends it at once.
+     * `queue` keeps it in the chat's queue until the turn ends.
      */
     async send(id: string, text: string, attachments: Attachment[] = [], how?: FollowUp) {
       const t = this.byId(id)
@@ -1103,11 +1103,9 @@ export const useThreads = defineStore('threads', {
         if (handingOff.has(id)) return
         const mode = how ?? useWorkspace().followUp
         // When the agent has answered and only background tasks (a dev server) keep the run open there is nothing
-        // to disturb (and nothing to stop for), so it goes straight in unless queueing was asked for.
+        // to disturb, so it goes straight in unless queueing was asked for.
         const idle = this.live[id]?.idle && how !== 'queue'
-        // A command waits for the turn to end and then runs on its own: it cannot steer.
-        if ((mode === 'steer' || idle) && !isCommand(queued.text)) await this.steer(id, queued.id)
-        else if (mode === 'now') this.interrupt(id)
+        if (mode === 'steer' || idle) await this.steer(id, queued.id)
         return
       }
       held.delete(id)
@@ -1141,8 +1139,8 @@ export const useThreads = defineStore('threads', {
       const list = this.queue[id]
       const i = list?.findIndex(q => q.id === queuedId) ?? -1
       if (!t || !list || i < 0) return
-      // No run to hand it to (between turns, or the simulated agent of the browser preview): it stays queued.
-      if (!isRunning(id)) return
+      // Unsupported runs and slash commands stay visible in the queue.
+      if (!canSteer(id) || isCommand(list[i]!.text)) return
       const [q] = list.splice(i, 1) as [QueuedMessage]
       if (!list.length) delete this.queue[id]
       held.delete(id)
@@ -1152,13 +1150,10 @@ export const useThreads = defineStore('threads', {
         await this._sendFollowUps(id)
         return
       }
-      // A command waits for the turn to end and then runs on its own; anything else steers.
-      if (!isCommand(q.text)) {
-        const turn = turns.get(id)
-        await this._saveFilesOf(id)
-        // Not when that turn was stopped while the files saved, nor into one started since: it waits with the rest.
-        if (!held.has(id) && turns.get(id) === turn && await steerRun(id, q.text, q.attachments)) return
-      }
+      const turn = turns.get(id)
+      await this._saveFilesOf(id)
+      // If the turn stopped or changed while files saved, this message waits with the rest.
+      if (!held.has(id) && turns.get(id) === turn && await steerRun(id, q.text, q.attachments)) return
       const waiting = this.queue[id] ?? (this.queue[id] = [])
       waiting.unshift({ ...q, shown: true })
       // The turn may have ended while the steer was being tried: nothing else would send it then.
@@ -1565,12 +1560,7 @@ export const useThreads = defineStore('threads', {
       if (part.id) answerQuestion(threadId, part.id, answers)
     },
 
-    /** Stop the running turn and send what waits in the queue at once, as the next turn ("Send now"). */
-    interrupt(id: string) {
-      this.stop(id, true)
-    },
-
-    stop(id: string, sendQueued = false) {
+    stop(id: string) {
       const t = this.byId(id)
       if (!t || (t.status !== 'running' && t.status !== 'queued' && t.status !== 'waiting')) return
       // A sub-agent stops on its own; the run it belongs to goes on.
@@ -1579,10 +1569,8 @@ export const useThreads = defineStore('threads', {
         if (root && t.toolId) stopTask(root.id, t.toolId)
         return
       }
-      // Stop means stop: messages waiting for the next turn stay in the queue but are not sent. Send now
-      // stops so they go: the turn that ends sends them (every caller of `_runTurn` goes on to `_sendFollowUps`).
-      if (sendQueued) held.delete(id)
-      else held.add(id)
+      // Stop holds the queue until the user sends another message.
+      held.add(id)
       turns.delete(id)
       // A real run winds down by itself and reports 'stopped'; the simulated one is just flagged.
       if (interruptRun(id)) return
