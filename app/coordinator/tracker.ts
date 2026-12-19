@@ -42,8 +42,8 @@ export function ghTracker(repoText: string | undefined, gh: GhExec): TrackerDeps
     return n
   }
   return {
-    async create(title, body): Promise<IssueRef> {
-      const v = await api('', 'POST', { title: cut(title.trim(), TITLE_MAX), body: cut(body, BODY_MAX) })
+    async create(title, body, labels): Promise<IssueRef> {
+      const v = await api('', 'POST', { title: cut(title.trim(), TITLE_MAX), body: cut(body, BODY_MAX), labels })
       const n = typeof v.number === 'number' && v.number > 0 ? v.number : 0
       const url = str(v.html_url)
       if (!n || !url.startsWith('https://')) throw new Error('GitHub did not say which issue it made.')

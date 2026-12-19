@@ -14,13 +14,13 @@
  */
 
 import type { IssueRef, Orchestration, Phase } from '../types/orchestration.ts'
-import { findingsOf, titleOf } from './orchestration.ts'
+import { ISSUE_PREFIX, findingsOf, phaseChecks, titleOf } from './orchestration.ts'
 
 export { normalizeIssueRef, parseRepo, repoText as repoName } from './orchestration.ts'
 
 /** What the engine needs to write and read issues (the store's `gh_issue_*` commands; a fake in tests). */
 export interface TrackerDeps {
-  create(title: string, body: string): Promise<IssueRef>
+  create(title: string, body: string, labels: string[]): Promise<IssueRef>
   comment(number: number, body: string): Promise<void>
   /** `notPlanned`: closed as not planned (a phase a revised plan dropped), not as completed. */
   close(number: number, notPlanned?: boolean): Promise<void>
@@ -53,30 +53,68 @@ export const MARKER = '<!-- mango-orchestrator -->'
 /** Who may steer a phase through its issue's comments: people with write access to the repository. */
 const TRUSTED = new Set(['OWNER', 'MEMBER', 'COLLABORATOR'])
 
-const LEN = { title: 120, goal: 1500, comment: 1500, notes: 4000, issueTitle: 250, body: 60_000, author: 40 }
+const LEN = { title: 120, goal: 1500, comment: 1500, notes: 4000, author: 40 }
 
 /** Mango wrote this (an issue body or a comment): it carries the marker. */
 export const isMine = (text: string) => typeof text === 'string' && text.includes(MARKER)
 
 /** The footer under what Mango writes: who wrote it, for which run, and the marker. */
 function footer(o: Orchestration): string {
-  const name = titleOf(o) || 'Untitled'
+  const name = o.title.trim() || o.tracker?.issueTitle || titleOf(o) || 'Untitled'
   return `---\n<sub>Written by Mango's Orchestrator for the run “${oneLine(name, 120)}”.</sub>\n${MARKER}`
 }
 
 const sign = (o: Orchestration, text: string) => `${text.trim()}\n\n${footer(o)}`
 
-/** A phase's issue: its goal, then the footer. */
-export function phaseIssue(o: Orchestration, i: number): { title: string; body: string } {
+const TYPE_LABELS: Record<string, string> = { feat: 'enhancement', fix: 'bug', docs: 'documentation' }
+
+/** Older plans and free-form replies can lack a prefix. Never use a pasted URL as the subject. */
+function issueTitle(candidates: string[], fallback: string): string {
+  let host = ''
+  for (const candidate of candidates) {
+    const line = candidate.trim().replace(/^#{1,6}\s+/, '')
+    const prefix = ISSUE_PREFIX.exec(line)
+    const subject = line.slice(prefix?.[0].length ?? 0).replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/gi, '$1').replace(/https?:\/\/\S+/gi, url => {
+      try { host ||= new URL(url).hostname } catch { /* incomplete link */ }
+      return ''
+    }).replace(/\s+/g, ' ').trim().replace(/[.。]+$/, '').trimEnd()
+    if (!/[\p{L}\p{N}]/u.test(subject)) continue
+    const type = prefix ? prefix[1]!.toLowerCase() + (prefix[2] ?? '') + prefix[3] : 'feat'
+    return cut(`${type}: ${subject.replace(/^\p{Lu}(?=\p{Ll})/u, c => c.toLowerCase())}`, LEN.title)
+  }
+  return cut(`chore: ${fallback}${host ? ` for ${host}` : ''}`, LEN.title)
+}
+
+function phaseTitle(p: Phase): string {
+  return issueTitle([p.issueTitle ?? '', p.title, ...p.goal.split('\n')], 'complete the planned work')
+}
+
+/** Labels are derived from a fixed vocabulary, never free-form strings supplied by the agent. */
+function labelsFor(title: string, kind: 'phase' | 'plan'): string[] {
+  const type = ISSUE_PREFIX.exec(title)![1]!
+  return [`orchestrator: ${kind}`, TYPE_LABELS[type] ?? type]
+}
+
+const GOAL = '## Goal'
+const CRITERIA = '## Acceptance criteria'
+
+/** A phase's editable goal and the same checks the team uses to verify it. */
+export function phaseIssue(o: Orchestration, i: number) {
   const p = o.phases[i]!
-  return { title: oneLine(p.title, LEN.issueTitle) || `Phase ${i + 1}`, body: sign(o, p.goal || p.title) }
+  const title = phaseTitle(p)
+  const checks = p.checks?.length ? `\n\n${CRITERIA}\n\n${p.checks.map(c => `- [ ] ${c}`).join('\n')}` : ''
+  return { title, body: sign(o, `${GOAL}\n\n${p.goal || p.title}${checks}`), labels: labelsFor(title, 'phase') }
 }
 
 /** The run's issue: the goal and the phases as a task list GitHub ticks as their issues close. */
-export function runIssue(o: Orchestration): { title: string; body: string } {
+export function runIssue(o: Orchestration) {
+  const named = o.title.trim()
+  const proposed = o.tracker?.issueTitle ?? ''
+  const titles = ISSUE_PREFIX.test(named) ? [named, proposed] : [proposed, named]
+  const title = issueTitle([...titles, ...o.goal.split('\n')], 'complete the project plan')
   const lines = o.phases.flatMap(p => (p.issue ? [`- [${p.issueClosed || p.skipped || p.status === 'done' ? 'x' : ' '}] #${p.issue.number}`] : []))
-  const body = [cut(o.goal.trim(), 20_000), lines.length ? `### Phases\n\n${lines.join('\n')}` : ''].filter(Boolean).join('\n\n')
-  return { title: oneLine(titleOf(o), LEN.issueTitle) || 'Orchestrator run', body: sign(o, body) }
+  const body = [`${GOAL}\n\n${cut(o.goal.trim(), 20_000)}`, lines.length ? `## Phases\n\n${lines.join('\n')}` : ''].filter(Boolean).join('\n\n')
+  return { title, body: sign(o, body), labels: labelsFor(title, 'plan') }
 }
 
 /** The comment that closes a phase's issue: the lead's summary, the review rounds, what was left open. */
@@ -146,7 +184,9 @@ export function notesFrom(comments: IssueComment[]): string | null {
 /** What reading a phase's issue changes in the phase, before it starts. */
 export interface PhaseIssueChange {
   title?: string
+  issueTitle?: string
   goal?: string
+  checks?: string[]
   /** The person closed the issue: the phase is skipped. */
   skip?: true
   /** The people's notes (replacing earlier ones), or null to clear them. */
@@ -156,8 +196,27 @@ export interface PhaseIssueChange {
 export function readPhaseIssue(p: Phase, issue: IssueThread): PhaseIssueChange {
   const out: PhaseIssueChange = { notes: notesFrom(issue.comments) }
   const title = oneLine(String(issue.title ?? ''), LEN.title)
-  if (title && title !== p.title) out.title = title
-  const goal = cut(bodyText(issue.body), LEN.goal)
+  const published = phaseTitle(p)
+  if (title && title !== published) {
+    // Keep the original phase name on a prefix-only edit. A renamed issue still steers the phase.
+    const subject = title.replace(ISSUE_PREFIX, '').trim()
+    if (subject && subject !== p.title && subject !== published.replace(ISSUE_PREFIX, '')) out.title = subject
+    if (ISSUE_PREFIX.test(title)) out.issueTitle = title
+    else if (p.issueTitle) out.issueTitle = ''
+  }
+  // Only unpack our own layout. Older issues and fully replaced bodies are plain goals.
+  let text = bodyText(issue.body)
+  if (text && text !== p.goal.trim()) {
+    let checks: string[] = []
+    if (text.startsWith(GOAL + '\n')) {
+      const lines = text.split('\n').slice(1)
+      const at = lines.lastIndexOf(CRITERIA)
+      if (at >= 0) checks = phaseChecks(lines.splice(at).slice(1).filter(row => row.trim())).checks ?? []
+      text = lines.join('\n').trim()
+    }
+    if (checks.join('\n') !== (p.checks ?? []).join('\n')) out.checks = checks
+  }
+  const goal = cut(text, LEN.goal)
   if (goal && goal !== p.goal.trim()) out.goal = goal
   if (issue.state === 'closed') out.skip = true
   return out
@@ -171,7 +230,11 @@ export function applyPhaseIssue(o: Orchestration, i: number, change: PhaseIssueC
   const p = o.phases[i]
   if (!p || p.status !== 'pending') return
   if (change.title) p.title = change.title
+  if (change.issueTitle) p.issueTitle = change.issueTitle
+  else if (change.issueTitle === '') delete p.issueTitle
   if (change.goal) p.goal = change.goal
+  if (change.checks?.length) p.checks = change.checks
+  else if (change.checks) delete p.checks
   if (change.notes) p.notes = change.notes
   else delete p.notes
   if (change.skip) {

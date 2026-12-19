@@ -92,6 +92,7 @@ const tick = (ms = 5) => new Promise(r => setTimeout(r, ms))
 test('a whole run in the environment: the run and its chats are written as a desktop would, with rising revisions', async () => {
   const h = home()
   const o = team()
+  o.settings.reviewRounds = 2
   handOver(h, o)
   const revs: number[] = []
   const folders = new SharedFolders(h)
@@ -107,6 +108,13 @@ test('a whole run in the environment: the run and its chats are written as a des
   const back = normalizeOrchestration(env.run)!
   assert.equal(back.status, 'done')
   assert.equal(back.projectPath, PATH)
+  for (const phase of back.phases) {
+    const fix = phase.tasks!.find(t => t.fix?.round === 0)!
+    assert.equal(fix.persona, 'w0')
+    assert.equal(fix.status, 'done')
+    assert.ok(phase.rounds[0]!.delegated && phase.rounds[0]!.fixed)
+    assert.equal(phase.rounds[1]!.reviews[0]!.verdict, 'approve')
+  }
   assert.ok(revs.length > 3 && revs.every((r, i) => i === 0 || r > revs[i - 1]!), String(revs))
   // Each persona's chat, as the desktop keeps them.
   for (const p of back.personas) {
@@ -376,7 +384,7 @@ test('GitHub from the environment: gh gets arrays and stdin, and its answers are
     return input?.includes('"title"') ? JSON.stringify({ number: ++n, html_url: `https://github.com/you/shop/issues/${n}` }) : ''
   }
   const t = ghTracker('you/shop', gh)
-  assert.deepEqual(await t.create('A title; rm -rf /', 'body'), { number: 41, url: 'https://github.com/you/shop/issues/41' })
+  assert.deepEqual(await t.create('A title; rm -rf /', 'body', ['orchestrator: phase', 'bug']), { number: 41, url: 'https://github.com/you/shop/issues/41' })
   await t.comment(41, 'hello')
   await t.close(41)
   await t.edit(41, 'new body')
@@ -384,7 +392,7 @@ test('GitHub from the environment: gh gets arrays and stdin, and its answers are
   assert.equal(read.state, 'closed')
   assert.equal(read.comments[0]!.association, 'COLLABORATOR')
   assert.deepEqual(calls[0]!.args, ['api', 'repos/you/shop/issues', '--method', 'POST', '--input', '-'])
-  assert.deepEqual(JSON.parse(calls[0]!.input!), { title: 'A title; rm -rf /', body: 'body' })
+  assert.deepEqual(JSON.parse(calls[0]!.input!), { title: 'A title; rm -rf /', body: 'body', labels: ['orchestrator: phase', 'bug'] })
   assert.deepEqual(calls[1]!.args.slice(1, 2), ['repos/you/shop/issues/41/comments'])
   assert.deepEqual(JSON.parse(calls[2]!.input!), { state: 'closed', state_reason: 'completed' })
   assert.ok(calls[4]!.args.includes('number=41'))

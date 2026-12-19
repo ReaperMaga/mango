@@ -27,7 +27,7 @@ function team(workers = 0, reviewers = 0): Orchestration {
 function planned(workers = 0, reviewers = 0): Orchestration {
   const o = team(workers, reviewers)
   startRun(o, 2000)
-  applyPlan(o, ['A', 'B', 'C', 'D'].map(t => ({ title: t, goal: `${t} goal` })), 2100)
+  applyPlan(o, { phases: ['A', 'B', 'C', 'D'].map(t => ({ title: t, goal: `${t} goal` })) }, 2100)
   return o
 }
 
@@ -69,7 +69,7 @@ test('a message given before the plan goes into the plan and is answered by it',
   const job = nextJob(o)
   assert.deepEqual(job, { kind: 'plan', messages: [m.id] })
   assert.match(promptFor(o, job, o.personas[0]!), /also wrote[^\n]*\n- Keep it to one page/)
-  applyPlan(o, [{ title: 'A', goal: 'a' }], 3, { messages: [m.id], answer: 'One page it is.' })
+  applyPlan(o, { phases: [{ title: 'A', goal: 'a' }] }, 3, { messages: [m.id], answer: 'One page it is.' })
   assert.equal(o.messages![0]!.answered, 3)
   assert.equal(o.messages![0]!.answer, 'One page it is.')
   assert.equal(nextJob(o).kind, 'build')
@@ -144,6 +144,22 @@ test('applySteer revises what is not started: match by title, then in order; the
   assert.equal(o.tracker.stale, true)
   assert.deepEqual(phasesToRewrite(o), [0, 3])
   assert.match(o.events.at(-1)!.text!, /plan revised: 2 phases changed, 1 added$/)
+})
+
+test('a change to checks alone rewrites the phase, a title alone preserves them', () => {
+  const o = planned()
+  o.tracker = { kind: 'github', repo: 'me/p' }
+  o.phases[0]!.issue = { number: 10, url: 'https://github.com/me/p/issues/10' }
+  for (const p of o.phases) p.checks = ['First check']
+  addMessage(o, 'Test the empty state too', {}, 3100)
+  const revision = parseSteer(block('mango-steer', { change: true, phases: [
+    { title: 'A', checks: ['First check', 'Empty state'] }, 'B', { title: 'C', goal: 'Different work' }, 'D',
+  ] }))!
+  applySteer(o, steerOf(o), revision, 'Added.', 3200)
+  assert.deepEqual(phasesToRewrite(o), [0])
+  assert.deepEqual(o.phases[0]!.checks, ['First check', 'Empty state'])
+  assert.deepEqual(o.phases[1]!.checks, ['First check'])
+  assert.equal(o.phases[2]!.checks, undefined)
 })
 
 test('applySteer drops the phases not started that the lead leaves out, and their open issues close', () => {
@@ -299,7 +315,7 @@ test('the engine: after a revised plan, changed issues are rewritten, dropped on
   assert.deepEqual(o.phases.map(p => p.title), ['A', 'C2'])
   // B (#102) and C (#103) were matched in order: C2 took B's issue, which was rewritten with its new title; C's closed.
   const after = calls.slice(calls.findIndex(c => c.startsWith('edit 102')))
-  assert.equal(after[0], 'edit 102 "C2"')
+  assert.equal(after[0], 'edit 102 "feat: C2"')
   assert.ok(calls.includes('comment 103 dropped'))
   assert.ok(calls.includes('close 103 not-planned'))
   assert.ok(calls.indexOf('edit 104') > calls.indexOf('close 103 not-planned'), 'the run issue is rewritten after')

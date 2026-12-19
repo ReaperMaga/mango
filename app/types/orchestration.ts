@@ -83,6 +83,8 @@ export interface Review {
 
 export interface ReviewRound {
   reviews: Review[]
+  /** The lead has used this round's one handoff. Even an empty handoff goes back to it for integration. */
+  delegated?: true
   /** The lead's answer to this round's findings, once it fixed them. */
   fixed?: string
 }
@@ -93,6 +95,8 @@ export interface PhaseTask {
   persona: string
   title: string
   brief: string
+  /** A review fix uses the same worker queue and chat as an implementation task. */
+  fix?: { round: number; findings: string[]; files: string[] }
   status: 'pending' | 'working' | 'done' | 'failed'
   /** The worker's report (its reply), or why it failed. */
   report?: string
@@ -102,6 +106,10 @@ export interface Phase {
   id: string
   title: string
   goal: string
+  /** Conventional GitHub subject, independent of the short name shown in Mango. */
+  issueTitle?: string
+  /** Observable acceptance criteria from the plan or the phase's issue. */
+  checks?: string[]
   status: 'pending' | 'working' | 'reviewing' | 'fixing' | 'done'
   /** Undefined: not assigned yet (or the team has no workers). Empty: the lead assigned nothing. */
   tasks?: PhaseTask[]
@@ -140,6 +148,8 @@ export interface IssueRef {
  */
 export interface OrchestrationTracker {
   kind: 'github'
+  /** The lead's proposed issue title, separate from the person's run name. */
+  issueTitle?: string
   /** `owner/repo` on its host, read from the project's remotes when the run starts. */
   repo?: string
   /** The run's own issue. */

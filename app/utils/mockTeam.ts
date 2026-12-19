@@ -31,7 +31,9 @@ const fence = (tag: string, v: unknown) => `\`\`\`${tag}\n${JSON.stringify(v, nu
 /** The block alone, for the tag a repair prompt names. */
 function blockFor(tag: string, prompt: string): string {
   switch (tag) {
-    case 'mango-plan': return fence(tag, { phases: PHASES })
+    case 'mango-plan': return fence(tag, prompt.includes('"issueTitle"')
+      ? { issueTitle: 'feat(app): build the first working release', phases: PHASES }
+      : { phases: PHASES.map(({ title, goal }) => ({ title, goal })) })
     case 'mango-tasks': return fence(tag, { tasks: tasksFor(prompt) })
     case 'mango-review': return fence(tag, { verdict: 'approve', summary: 'Looks right now.', findings: [], fixed: [] })
     case 'mango-check': return fence(tag, { complete: true, phases: [] })
@@ -42,10 +44,10 @@ function blockFor(tag: string, prompt: string): string {
 }
 
 const PHASES = [
-  { title: 'Foundation', goal: 'Project skeleton, data model and storage, with the first screen showing real data.' },
-  { title: 'Core features', goal: 'The main workflows of the goal, end to end, with validation and error states.' },
-  { title: 'Polish and edge cases', goal: 'Empty, loading and error states, keyboard use, and the less common paths.' },
-  { title: 'Release readiness', goal: 'Tests for the important logic, a clean build, and a README on how to run it.' },
+  { title: 'Foundation', goal: 'Project skeleton, data model and storage, with the first screen showing real data.', issueTitle: 'feat(data): show stored records', checks: ['A saved record survives a reload.'] },
+  { title: 'Core features', goal: 'The main workflows of the goal, end to end, with validation and error states.', issueTitle: 'feat(editor): validate changes before saving', checks: ['Invalid input shows a field error.', 'Saving valid changes updates the list.'] },
+  { title: 'Polish and edge cases', goal: 'Empty, loading and error states, keyboard use, and the less common paths.', issueTitle: 'fix(ui): handle empty and error states', checks: ['Tab reaches the retry button after a failed load.'] },
+  { title: 'Release readiness', goal: 'Tests for the important logic, a clean build, and a README on how to run it.', issueTitle: 'test: verify the release build', checks: ['The documented commands build and test a fresh checkout.'] },
 ]
 
 /** The answer to the person's messages: the plan as it is, plus a phase for them when they mention one. */
@@ -54,7 +56,8 @@ function steerFor(prompt: string): { change: boolean; phases?: Array<{ title: st
   if (!/phase/i.test(said)) return { change: false }
   const open = [...prompt.matchAll(/^- \d+\. (.+) \((now|next|open)\)$/gm)].map(m => ({ title: m[1]! }))
   const words = said.replace(/\s+/g, ' ').slice(0, 60)
-  return { change: true, phases: [...open, { title: 'What you asked for', goal: `As the person asked: ${words}` }] }
+  const github = prompt.includes('"issueTitle"') ? { issueTitle: 'feat: add the requested change', checks: ['The added workflow works end to end.'] } : {}
+  return { change: true, phases: [...open, { ...github, title: 'What you asked for', goal: `As the person asked: ${words}` }] }
 }
 
 /** The workers a task split prompt lists ("- Name: focus"), each given one task. */
@@ -133,6 +136,11 @@ export function mockTeamReply(prompt: string): string | null {
       })}`
     }
     case 'fix': {
+      const owner = /^Available workers and their work:\n- ([^:]+):/m.exec(prompt)?.[1]
+      const save = /^- \[([\w-]+)\] major \(must fix\): No error state when saving fails/m.exec(prompt)?.[1]
+      if (owner && save) return fence('mango-fixes', { tasks: [
+        { persona: owner, findings: [save], files: ['src/forms/save.ts'], title: 'Fix failed saves', brief: 'Show the save error, preserve input and test a failed request.' },
+      ] })
       const ids = [...prompt.matchAll(/^- \[([\w-]+)\] (\w+)(?: \(([\w ]+)\))?: (.+)$/gm)].map(m => `${m[1]}: ${m[3] === 'optional' ? 'done, it was cheap' : 'fixed, with a test'}.`)
       return `${ids.join('\n') || 'Nothing open to fix.'}\n\nThe build and the tests pass again. ${mock}`
     }

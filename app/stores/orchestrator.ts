@@ -1124,8 +1124,8 @@ export const useOrchestrator = defineStore('orchestrator', {
         return { path: o.projectPath, repo: o.tracker?.repo ?? null }
       }
       return {
-        create: async (title, body) => {
-          const made = await call('gh_issue_create', { ...at(), title, body })
+        create: async (title, body, labels) => {
+          const made = await call('gh_issue_create', { ...at(), title, body, labels })
           this._linkIssue(runId, made, title)
           return made
         },
