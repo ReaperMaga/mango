@@ -327,6 +327,8 @@ export const orchestrator = {
     phases: 'Phases',
     goal: 'Goal',
     tasks: 'Tasks',
+    report: 'Report',
+    taskReports: 'Task reports',
     leadSummary: 'What the lead built',
     results: 'Results',
     phaseResults: 'Phase {n} results',

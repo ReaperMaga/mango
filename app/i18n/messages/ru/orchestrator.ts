@@ -320,6 +320,8 @@ export const orchestrator = {
     phases: 'Фазы',
     goal: 'Цель',
     tasks: 'Задачи',
+    report: 'Отчёт',
+    taskReports: 'Отчёты по задачам',
     leadSummary: 'Что построил лид',
     results: 'Итоги',
     phaseResults: 'Итоги фазы {n}',

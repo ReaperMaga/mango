@@ -34,7 +34,7 @@ import type { AgentId, Attachment, Message, PermissionMode, Thread } from '../ty
 import { attachmentNote, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES } from './attachments/shared.ts'
 import type {
   CheckOutcome, Finding, FindingSeverity, IssueRef, Orchestration, OrchestrationEvent, OrchestrationEventKind, OrchestrationNote, OrchestrationTracker,
-  OrchestrationNoteCode, OrchestrationSettings, Persona, PersonaRole, Phase, PhaseTask, Review, ReviewRound, TeamMessage,
+  OrchestrationNoteCode, OrchestrationSettings, Persona, PersonaRole, Phase, PhaseTask, ReportScreenshot, Review, ReviewRound, TeamMessage,
 } from '../types/orchestration.ts'
 
 // ---------------------------------------------------------------------------------------------------------
@@ -757,11 +757,12 @@ export function startTask(o: Orchestration, phase: number, id: string, now = Dat
 }
 
 /** A task's worker answered: its reply is the report. */
-export function applyTaskReport(o: Orchestration, phase: number, id: string, reply: string, now = Date.now()) {
+export function applyTaskReport(o: Orchestration, phase: number, id: string, reply: string, now = Date.now(), screenshot?: ReportScreenshot) {
   const t = taskOf(o, phase, id)
   if (!t) return
   t.status = 'done'
   t.report = clean(proseOf(reply), LEN.report, true) || 'Done.'
+  if (screenshot) t.screenshot = screenshot
   log(o, 'task-done', now, { phase, persona: t.persona, text: t.title })
 }
 
@@ -1159,8 +1160,8 @@ function findingLine(f: Finding, mark?: string): string {
 }
 
 const SCREENSHOT_PROMPT = [
-  'For a visible change, if capture tools are available, save one fresh screenshot of the working result as a temporary PNG or JPEG outside the repo. Use sample data, exclude secrets and private information, and never upload it.',
-  'Only if captured, append this block with the actual local path (forward slashes) and a short caption. Mango keeps a copy for this phase.',
+  'For a visible change, if capture tools are available, save one fresh screenshot of your working result as a uniquely named temporary PNG or JPEG outside the repo. Use sample data, exclude secrets and private information, and never upload it.',
+  'Only if captured, append this block to your text report with the actual local path (forward slashes) and a short caption. Mango keeps a copy with the report.',
   '```mango-screenshot\n{"path":"/absolute/path/to/screenshot.png","caption":"What the screenshot shows"}\n```',
 ].join('\n')
 
@@ -1219,6 +1220,7 @@ export function promptFor(o: Orchestration, job: Job, persona: Persona, opts: { 
         issueNotes(o.phases[job.phase]!),
         `Split this phase into tasks for the workers:\n${workers.map(w => `- ${w.name}${w.focus ? `: ${w.focus}` : ''}`).join('\n')}`,
         `Up to ${clampParallel(o.settings.parallel)} tasks run at the same time in this same folder, so give tasks that touch different files where you can, and say in each brief which files or areas it owns. Each brief must stand on its own: the worker sees only it and the project. Say what to build, where, which conventions to follow and how to tell it is done.`,
+        'For a visible change, name the screen and state to demonstrate in the brief. Mango asks each worker for a text report and a screenshot when possible.',
         `Use at most ${MAX_TASKS} tasks. You integrate and finish the phase yourself afterwards, so leave the glue to yourself. If the phase is better done by you alone, reply with an empty task list. Do not change files in this turn.`,
         `Reply with the block:\n\n${REPLY_FORMATS['mango-tasks']}`,
       ].filter(Boolean).join('\n\n')
@@ -1239,7 +1241,8 @@ export function promptFor(o: Orchestration, job: Job, persona: Persona, opts: { 
         messageLines(o),
         others.length ? `Working at the same time (stay out of their way):\n${others.map(t => `- ${personaOf(o, t.persona)?.name ?? 'someone'}: ${t.title}`).join('\n')}` : '',
         'Do the whole task: no stubs, placeholders or TODOs. Follow the conventions already in the code. Run the relevant checks (build, tests, linter) and fix what fails in your area. Do not commit.',
-        'Reply with a short report: what you changed (files), how you checked it, and anything not done or that the lead must know. A few lines, no block.',
+        'Always write a short text report for the user and lead. Say what changed (files), how you checked it, what you observed (such as test results, command output or UI behavior), and anything missing or unverified. Omit sensitive data.',
+        SCREENSHOT_PROMPT,
       ].filter(Boolean).join('\n\n')
     }
     case 'build': {
@@ -1827,6 +1830,13 @@ function normalizeFinding(v: unknown): Finding | null {
   return f
 }
 
+function normalizeScreenshot(value: Record<string, unknown>, remote: boolean): ReportScreenshot {
+  const [image] = storedFiles([value.file], remote)
+  const shot: ReportScreenshot = { caption: clean(str(value.caption), 160) }
+  if (image?.kind === 'image' && /^(image\/png|image\/jpeg)$/.test(image.mime)) shot.file = image
+  return shot
+}
+
 function normalizePhase(v: unknown, personas: Set<string>, lead: string | undefined, workers: Set<string>, remote: boolean): Phase | null {
   if (!isObject(v)) return null
   const p: Phase = {
@@ -1860,16 +1870,15 @@ function normalizePhase(v: unknown, personas: Set<string>, lead: string | undefi
       if (n >= MAX_TASKS) return null
       counts.set(batch, n + 1)
       if (typeof t.report === 'string') task.report = clean(t.report, LEN.report, true)
+      if (task.status === 'done' && isObject(t.screenshot)) task.screenshot = normalizeScreenshot(t.screenshot, remote)
       return task
     }).filter((t): t is PhaseTask => !!t)
   }
   if (typeof v.summary === 'string') p.summary = clean(v.summary, LEN.summary, true)
   if (isObject(v.screenshot)) {
-    const { round, caption, file } = v.screenshot
-    const [image] = storedFiles([file], remote)
+    const { round } = v.screenshot
     if (typeof round === 'number' && Number.isInteger(round) && round >= 0 && round <= MAX_REVIEW_ROUNDS) {
-      p.screenshot = { caption: clean(str(caption), 160), round }
-      if (image?.kind === 'image' && /^(image\/png|image\/jpeg)$/.test(image.mime)) p.screenshot.file = image
+      p.screenshot = { ...normalizeScreenshot(v.screenshot, remote), round }
     }
   }
   if (Array.isArray(v.rounds)) {

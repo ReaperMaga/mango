@@ -59,7 +59,11 @@ Task reports, review summaries and finding details start collapsed. Click a row 
 
 ### Phase results
 
+Open **Report** on a task as soon as the worker finishes. The report shows what changed, the checks the worker ran and a screenshot when available. The lead can specify which screen to show in the task brief. Mango also asks each worker directly, including workers handling review fixes.
+
 Choose **Results** beside a completed phase to see what the lead built, when the phase finished, what changed after review and which findings the team deferred. Open several results to compare phases. Select the phase title to return to its tasks and reviews.
+
+Under **Task reports**, open the workers' reports alongside the lead's summary. Each worker's screenshot shows its own task at the time it finished. The lead can capture a separate picture after integrating the work.
 
 The lead reports what it checked, such as a command and its output, an API response or a test result. For visible changes, Mango also asks for a screenshot when the lead has a capture tool. Click the picture to enlarge it. Mango keeps the latest successful capture for each phase and marks it if further fixes followed. If capture fails, the text is still available.
 

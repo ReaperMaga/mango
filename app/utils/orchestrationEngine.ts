@@ -37,7 +37,7 @@
  */
 
 import type { Attachment } from '../types/chat.ts'
-import type { Orchestration, OrchestrationNote, Phase } from '../types/orchestration.ts'
+import type { Orchestration, OrchestrationNote, ReportScreenshot } from '../types/orchestration.ts'
 import {
   applyBuild, applyCheck, applyFix, applyPlan, applyReview, applySteer, applyTaskReport, applyTasks, applyWrap, beginJob,
   closePhase, fail, failTask, finishRun, isFixHandoff, leadOf, nextJob, noteStoppedWork, noteTalk, parseCheck, parsePlan, parseReview, parseSteer, parseTasks,
@@ -626,21 +626,17 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
     }
     // First, so the cap on a report's length never cuts it off.
     const report = stopped.length ? `${backgroundStoppedNote(stopped)}\n\n${text}` : text
-    let screenshot: Phase['screenshot']
-    if (!deps.control.stopping && (job.kind === 'build' || (job.kind === 'fix' && !isFixHandoff(text)))) {
+    let screenshot: ReportScreenshot | undefined
+    if (!deps.control.stopping && (job.kind === 'work' || job.kind === 'build' || (job.kind === 'fix' && !isFixHandoff(text)))) {
       const request = phaseScreenshot(text)
       if (request) {
-        screenshot = { caption: request.caption, round: job.kind === 'fix' ? job.round + 1 : 0 }
+        screenshot = { caption: request.caption }
         try { screenshot.file = await deps.saveScreenshot?.(request.path) } catch { /* the text still stands */ }
       }
     }
     return { apply: () => {
       noteStopped()
-      applyProse(o, job, unit, report, now())
-      if (screenshot && (job.kind === 'build' || job.kind === 'fix')) {
-        const phase = o.phases[job.phase]!
-        if (screenshot.file || !phase.screenshot?.file) phase.screenshot = screenshot
-      }
+      applyProse(o, job, unit, report, now(), screenshot)
     } }
   }
   let parsed = parse(o, tag, r)
@@ -684,13 +680,17 @@ function applyTagged(o: Orchestration, job: Job, unit: Unit, v: Parsed, answer: 
   }
 }
 
-function applyProse(o: Orchestration, job: Job, unit: Unit, text: string, now: number) {
+function applyProse(o: Orchestration, job: Job, unit: Unit, text: string, now: number, screenshot?: ReportScreenshot) {
   switch (job.kind) {
-    case 'work': if (unit.task) applyTaskReport(o, job.phase, unit.task, text, now); break
+    case 'work': if (unit.task) applyTaskReport(o, job.phase, unit.task, text, now, screenshot); break
     case 'build': applyBuild(o, job.phase, text, now); break
     case 'fix': applyFix(o, job.phase, job.round, text, now); break
     case 'wrap': applyWrap(o, text, now); break
     default: break
+  }
+  if (screenshot && (job.kind === 'build' || job.kind === 'fix')) {
+    const phase = o.phases[job.phase]!
+    if (screenshot.file || !phase.screenshot?.file) phase.screenshot = { ...screenshot, round: job.kind === 'fix' ? job.round + 1 : 0 }
   }
 }
 

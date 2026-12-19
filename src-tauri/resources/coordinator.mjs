@@ -1,4 +1,4 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. f961c9b4d00db797b6781033f436cd66
+// Built from app/ by `pnpm coordinator:build`. Do not edit. 4d93648cc1a6c7d5ca38071df6c0e7f4
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationTracker.ts
 import { execFile, spawn } from "node:child_process";
 import { chmodSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
@@ -6718,11 +6718,12 @@ function startTask(o, phase, id, now = Date.now()) {
 	});
 }
 /** A task's worker answered: its reply is the report. */
-function applyTaskReport(o, phase, id, reply, now = Date.now()) {
+function applyTaskReport(o, phase, id, reply, now = Date.now(), screenshot) {
 	const t = taskOf(o, phase, id);
 	if (!t) return;
 	t.status = "done";
 	t.report = clean(proseOf(reply), LEN$1.report, true) || "Done.";
+	if (screenshot) t.screenshot = screenshot;
 	log(o, "task-done", now, {
 		phase,
 		persona: t.persona,
@@ -7125,8 +7126,8 @@ function findingLine(f, mark) {
 	return `- [${f.id}] ${f.severity}${mark ? ` (${mark})` : ""}: ${f.title}${f.where ? ` (${f.where})` : ""}${f.detail ? `\n  ${f.detail.replace(/\n/g, "\n  ")}` : ""}`;
 }
 var SCREENSHOT_PROMPT = [
-	"For a visible change, if capture tools are available, save one fresh screenshot of the working result as a temporary PNG or JPEG outside the repo. Use sample data, exclude secrets and private information, and never upload it.",
-	"Only if captured, append this block with the actual local path (forward slashes) and a short caption. Mango keeps a copy for this phase.",
+	"For a visible change, if capture tools are available, save one fresh screenshot of your working result as a uniquely named temporary PNG or JPEG outside the repo. Use sample data, exclude secrets and private information, and never upload it.",
+	"Only if captured, append this block to your text report with the actual local path (forward slashes) and a short caption. Mango keeps a copy with the report.",
 	"```mango-screenshot\n{\"path\":\"/absolute/path/to/screenshot.png\",\"caption\":\"What the screenshot shows\"}\n```"
 ].join("\n");
 function fixOptions(o, p, round) {
@@ -7174,6 +7175,7 @@ function promptFor(o, job, persona, opts = {}) {
 			issueNotes(o.phases[job.phase]),
 			`Split this phase into tasks for the workers:\n${workers.map((w) => `- ${w.name}${w.focus ? `: ${w.focus}` : ""}`).join("\n")}`,
 			`Up to ${clampParallel(o.settings.parallel)} tasks run at the same time in this same folder, so give tasks that touch different files where you can, and say in each brief which files or areas it owns. Each brief must stand on its own: the worker sees only it and the project. Say what to build, where, which conventions to follow and how to tell it is done.`,
+			"For a visible change, name the screen and state to demonstrate in the brief. Mango asks each worker for a text report and a screenshot when possible.",
 			`Use at most 8 tasks. You integrate and finish the phase yourself afterwards, so leave the glue to yourself. If the phase is better done by you alone, reply with an empty task list. Do not change files in this turn.`,
 			`Reply with the block:\n\n${REPLY_FORMATS["mango-tasks"]}`
 		].filter(Boolean).join("\n\n");
@@ -7192,7 +7194,8 @@ function promptFor(o, job, persona, opts = {}) {
 				messageLines(o),
 				others.length ? `Working at the same time (stay out of their way):\n${others.map((t) => `- ${personaOf(o, t.persona)?.name ?? "someone"}: ${t.title}`).join("\n")}` : "",
 				"Do the whole task: no stubs, placeholders or TODOs. Follow the conventions already in the code. Run the relevant checks (build, tests, linter) and fix what fails in your area. Do not commit.",
-				"Reply with a short report: what you changed (files), how you checked it, and anything not done or that the lead must know. A few lines, no block."
+				"Always write a short text report for the user and lead. Say what changed (files), how you checked it, what you observed (such as test results, command output or UI behavior), and anything missing or unverified. Omit sensitive data.",
+				SCREENSHOT_PROMPT
 			].filter(Boolean).join("\n\n");
 		}
 		case "build": {
@@ -7806,6 +7809,12 @@ function normalizeFinding(v) {
 	if (typeof v.where === "string" && v.where) f.where = clean(v.where, LEN$1.where);
 	return f;
 }
+function normalizeScreenshot(value, remote) {
+	const [image] = storedFiles([value.file], remote);
+	const shot = { caption: clean(str$1(value.caption), 160) };
+	if (image?.kind === "image" && /^(image\/png|image\/jpeg)$/.test(image.mime)) shot.file = image;
+	return shot;
+}
 function normalizePhase(v, personas, lead, workers, remote) {
 	if (!isObject(v)) return null;
 	const p = {
@@ -7848,20 +7857,17 @@ function normalizePhase(v, personas, lead, workers, remote) {
 			if (n >= 8) return null;
 			counts.set(batch, n + 1);
 			if (typeof t.report === "string") task.report = clean(t.report, LEN$1.report, true);
+			if (task.status === "done" && isObject(t.screenshot)) task.screenshot = normalizeScreenshot(t.screenshot, remote);
 			return task;
 		}).filter((t) => !!t);
 	}
 	if (typeof v.summary === "string") p.summary = clean(v.summary, LEN$1.summary, true);
 	if (isObject(v.screenshot)) {
-		const { round, caption, file } = v.screenshot;
-		const [image] = storedFiles([file], remote);
-		if (typeof round === "number" && Number.isInteger(round) && round >= 0 && round <= 5) {
-			p.screenshot = {
-				caption: clean(str$1(caption), 160),
-				round
-			};
-			if (image?.kind === "image" && /^(image\/png|image\/jpeg)$/.test(image.mime)) p.screenshot.file = image;
-		}
+		const { round } = v.screenshot;
+		if (typeof round === "number" && Number.isInteger(round) && round >= 0 && round <= 5) p.screenshot = {
+			...normalizeScreenshot(v.screenshot, remote),
+			round
+		};
 	}
 	if (Array.isArray(v.rounds)) p.rounds = v.rounds.filter(isObject).slice(0, 6).map((r) => {
 		const round = { reviews: (Array.isArray(r.reviews) ? r.reviews : []).filter(isObject).filter((x) => personas.has(str$1(x.persona))).map((x) => ({
@@ -8882,13 +8888,10 @@ async function runUnit(o, unit, deps, problemOf) {
 		}) };
 		const report = stopped.length ? `${backgroundStoppedNote(stopped)}\n\n${text}` : text;
 		let screenshot;
-		if (!deps.control.stopping && (job.kind === "build" || job.kind === "fix" && !isFixHandoff(text))) {
+		if (!deps.control.stopping && (job.kind === "work" || job.kind === "build" || job.kind === "fix" && !isFixHandoff(text))) {
 			const request = phaseScreenshot(text);
 			if (request) {
-				screenshot = {
-					caption: request.caption,
-					round: job.kind === "fix" ? job.round + 1 : 0
-				};
+				screenshot = { caption: request.caption };
 				try {
 					screenshot.file = await deps.saveScreenshot?.(request.path);
 				} catch {}
@@ -8896,11 +8899,7 @@ async function runUnit(o, unit, deps, problemOf) {
 		}
 		return { apply: () => {
 			noteStopped();
-			applyProse(o, job, unit, report, now());
-			if (screenshot && (job.kind === "build" || job.kind === "fix")) {
-				const phase = o.phases[job.phase];
-				if (screenshot.file || !phase.screenshot?.file) phase.screenshot = screenshot;
-			}
+			applyProse(o, job, unit, report, now(), screenshot);
 		} };
 	}
 	let parsed = parse(o, tag, r);
@@ -8954,10 +8953,10 @@ function applyTagged(o, job, unit, v, answer, now) {
 		case "check": applyCheck(o, v, now);
 	}
 }
-function applyProse(o, job, unit, text, now) {
+function applyProse(o, job, unit, text, now, screenshot) {
 	switch (job.kind) {
 		case "work":
-			if (unit.task) applyTaskReport(o, job.phase, unit.task, text, now);
+			if (unit.task) applyTaskReport(o, job.phase, unit.task, text, now, screenshot);
 			break;
 		case "build":
 			applyBuild(o, job.phase, text, now);
@@ -8966,6 +8965,13 @@ function applyProse(o, job, unit, text, now) {
 			applyFix(o, job.phase, job.round, text, now);
 			break;
 		case "wrap": applyWrap(o, text, now);
+	}
+	if (screenshot && (job.kind === "build" || job.kind === "fix")) {
+		const phase = o.phases[job.phase];
+		if (screenshot.file || !phase.screenshot?.file) phase.screenshot = {
+			...screenshot,
+			round: job.kind === "fix" ? job.round + 1 : 0
+		};
 	}
 }
 function errorText(e) {
