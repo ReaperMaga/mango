@@ -1,13 +1,20 @@
 <script setup lang="ts">
-import { PanelLeftOpen, Plus } from 'lucide-vue-next'
+import { Network, PanelLeftOpen, Plus } from 'lucide-vue-next'
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 import { displayStatus, hasUnreadResult, type Thread } from '~/types/chat'
+import { useOrchestrator } from '~/stores/orchestrator'
+import { orchestratorTabId } from '~/utils/orchestratorTabs'
+import { runRipeness, runState } from '~/utils/orchestratorView'
+import { openOrchestrator, useOrchestratorWords } from '~/composables/orchestratorWords'
 
 /**
  * Focus mode's rail (AppWorkspace): on the window's ground at the left, in place of the sidebar. A button
  * that leaves focus mode and shows the sidebar, then one ripeness dot per chat of the active project that
  * is in play (what the sidebar's top section lists, plus the chat on screen), then New chat.
+ * A project with the Orchestrator on gets its button first, with the run's state as a small fruit in its
+ * corner. The team's chats stay off the rail (they would crowd it): only the one on screen sits under that
+ * button, so the rail still marks where you are.
  */
 const { t } = useI18n()
 const ws = useWorkspace()
@@ -19,6 +26,21 @@ const chats = computed(() => {
   if (!path) return []
   return threads.forProject(path).filter(c => c.status !== 'done' || c.id === current.value)
 })
+
+const orch = useOrchestrator()
+const { stateText, personaName } = useOrchestratorWords()
+const run = computed(() => (ws.activeProjectPath ? orch.current(ws.activeProjectPath) : null))
+const runMark = computed(() => (run.value ? runState(run.value, orch.statsOf(run.value.id), !!orch.pausing[run.value.id]) : null))
+const orchCurrent = computed(() => !!ws.activeProjectPath && current.value === orchestratorTabId(ws.activeProjectPath))
+/** The team chat on screen, if any. */
+const teamChat = computed(() => {
+  const c = threads.byId(current.value)
+  return c?.team && run.value && c.team.run === run.value.id ? c : null
+})
+function teamLabel(c: Thread) {
+  const p = run.value?.personas.find(x => x.id === c.team?.persona)
+  return t('shell.focusRail.chat', { title: personaName(p), status: t(`shell.status.${displayStatus(c)}`) })
+}
 
 function label(c: Thread) {
   return t('shell.focusRail.chat', { title: c.title, status: t(`shell.status.${displayStatus(c)}`) })
@@ -41,6 +63,32 @@ function newChat() {
       <PanelLeftOpen aria-hidden="true" />
     </button>
     <span class="focus-rail__sep" aria-hidden="true" />
+    <template v-if="run && runMark">
+      <button
+        type="button"
+        class="focus-rail__btn focus-rail__chat focus-rail__orc"
+        :class="{ 'is-current': orchCurrent }"
+        :aria-label="t('orchestrator.rail.button', { state: stateText(runMark) })"
+        :aria-current="orchCurrent ? 'page' : undefined"
+        :title="t('orchestrator.rail.button', { state: stateText(runMark) })"
+        @click="openOrchestrator()"
+      >
+        <Network aria-hidden="true" />
+        <UiRipenessDot class="focus-rail__mark" :status="runRipeness(runMark)" :size="9" />
+      </button>
+      <button
+        v-if="teamChat"
+        type="button"
+        class="focus-rail__btn focus-rail__chat is-current"
+        :aria-label="teamLabel(teamChat)"
+        aria-current="page"
+        :title="teamLabel(teamChat)"
+        @click="threads.show(teamChat.id)"
+      >
+        <UiRipenessDot :status="teamChat.status" />
+      </button>
+      <span class="focus-rail__sep" aria-hidden="true" />
+    </template>
     <div class="focus-rail__chats">
       <button
         v-for="c in chats"
@@ -108,6 +156,9 @@ function newChat() {
 .focus-rail__chat.is-current { background: var(--paint-island); box-shadow: var(--island-edge); }
 /* The button carries the title and the name: the dot's own tooltip (its status alone) stays out of the way. */
 .focus-rail__chat :deep(.ripe) { pointer-events: none; }
+/* The Orchestrator: its icon, the run's state as a small fruit in the lower right corner. */
+.focus-rail__orc { position: relative; }
+.focus-rail__mark { position: absolute; right: 3px; bottom: 3px; }
 .focus-rail__sep {
   flex: none;
   width: 18px;

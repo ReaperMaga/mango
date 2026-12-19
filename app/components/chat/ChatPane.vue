@@ -510,6 +510,8 @@ onBeforeUnmount(unpaint)
     <!-- A chat under way -->
     <template v-if="thread && !fresh">
       <!-- Find and the message list: two buttons in the pane's tab strip (ChatArea), their layers float over the top right. -->
+      <!-- A team chat says whose it is (the persona) and leads to its Orchestrator. -->
+      <Teleport v-if="thread.team" defer :to="`#ca-pane-tools-${pane.id}`"><OrchestratorChatChip :thread="thread" /></Teleport>
       <Teleport v-if="thread.messages.length" defer :to="`#ca-pane-tools-${pane.id}`">
         <UiIconButton size="sm" :label="t('chat.pane.find')" :active="findOpen" @click="findOpen ? closeFind() : openFind()"><Search /></UiIconButton>
         <UiIconButton size="sm" :label="t('chat.pane.messageList')" :active="listOpen" @click="listOpen = !listOpen"><List /></UiIconButton>

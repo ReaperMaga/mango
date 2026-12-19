@@ -6,7 +6,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { AgentMcpServer, BrowserMcpServer } from '../app/agents/types.ts'
-import { claudeMcp, codexMcp, mcpNameProblem, tomlString } from '../app/agents/mcp.ts'
+import { claudeMcp, codexMcp, mcpNameProblem, opencodeMcp, tomlString } from '../app/agents/mcp.ts'
 
 const browser: BrowserMcpServer = { name: 'mango-browser', url: 'http://127.0.0.1:4100/t0k/mcp', readOnlyTools: ['snapshot', 'screenshot'] }
 const stdio: AgentMcpServer = { name: 'unity', transport: 'stdio', command: 'npx', args: ['-y', '@acme/unity-mcp', '--port=6400'], env: { API_KEY: 's3cret', EMPTY: '' } }
@@ -94,4 +94,28 @@ test('codex: a variable that would change how Codex runs goes inline', () => {
 test('codex: nothing to add', () => {
   assert.deepEqual(codexMcp([]), { args: [], env: {} })
   assert.deepEqual(codexMcp([], browser).args, ['-c', `mcp_servers.mango-browser.url="${browser.url}"`])
+})
+
+/** Mango's `mango-agents` server, as `agents/index.ts` adds it to a run. */
+const agentsServer: AgentMcpServer = { name: 'mango-agents', transport: 'http', url: 'http://127.0.0.1:4200/mcp/t0k', headers: {}, timeoutSec: 600, readOnlyTools: ['list_agents', 'wait_agent'] }
+
+test('claude: mango-agents with its tool timeout, and its read-only tools allowed beside the browser\'s', () => {
+  const { args } = claudeMcp([agentsServer, http], browser)
+  const config = JSON.parse(argAfter(args, '--mcp-config'))
+  assert.deepEqual(config.mcpServers['mango-agents'], { type: 'http', url: agentsServer.url, timeout: 600_000 })
+  assert.equal(config.mcpServers.github.timeout, undefined)
+  assert.equal(argAfter(args, '--allowedTools'), 'mcp__mango-browser__snapshot,mcp__mango-browser__screenshot,mcp__mango-agents__list_agents,mcp__mango-agents__wait_agent')
+  // ask_agent spends another agent's quota: it is asked about like any tool.
+  assert.ok(!argAfter(args, '--allowedTools').includes('ask_agent'))
+  assert.equal(argAfter(claudeMcp([agentsServer]).args, '--allowedTools'), 'mcp__mango-agents__list_agents,mcp__mango-agents__wait_agent')
+})
+
+test('codex: mango-agents gets tool_timeout_sec', () => {
+  const { args } = codexMcp([agentsServer])
+  assert.deepEqual(args, ['-c', `mcp_servers.mango-agents={ url = "${agentsServer.url}", tool_timeout_sec = 600 }`])
+  assert.ok(!codexMcp([http]).args.join(' ').includes('tool_timeout_sec'))
+})
+
+test('opencode: mango-agents as a plain http server (ACP has no timeout field)', () => {
+  assert.deepEqual(opencodeMcp([agentsServer]), [{ type: 'http', name: 'mango-agents', url: agentsServer.url, headers: [] }])
 })

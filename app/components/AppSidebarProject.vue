@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { Check, ChevronRight, FolderCog, FolderGit2, MoreHorizontal, Plus, X } from 'lucide-vue-next'
+import { Check, ChevronRight, FolderCog, FolderGit2, MoreHorizontal, Network, Plus, X } from 'lucide-vue-next'
+import { openOrchestrator } from '~/composables/orchestratorWords'
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 import { vcsTerms } from '~/utils/vcs'
@@ -39,6 +40,7 @@ const items = computed<MenuItem[]>(() => {
       threads.createAwaitingWorktree(path)
     },
   })
+  actions.push({ label: t('orchestrator.name'), hint: t('orchestrator.newHint'), icon: Network, onSelect: () => openOrchestrator(path, { enable: true }) })
   return [
     ...actions,
     { divider: true, label: t('shell.titlebar.projectSettings'), icon: FolderCog, onSelect: () => ws.openSettings('projects', path) },

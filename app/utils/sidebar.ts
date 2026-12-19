@@ -54,13 +54,19 @@ function byListOrder(a: Thread, b: Thread) {
   return a.order - b.order
 }
 
-/** Index once, keeping forks under their original while both are in the same list. */
-export function chatsByProject(threads: Thread[]) {
+/**
+ * Index once, keeping forks under their original, and called chats under their caller, while both are in the same list.
+ * `teamRuns`: the Orchestrator runs that exist; their team chats are listed under the run instead (a run that is
+ * gone leaves ordinary chats).
+ */
+export function chatsByProject(threads: Thread[], teamRuns?: ReadonlySet<string>) {
   const index = new Map<string, { live: Thread[]; archived: Thread[] }>()
   const byId = new Map(threads.map(t => [t.id, t]))
   for (const chat of threads) {
     if (chat.parentId) continue
-    const original = chat.forkOf && byId.get(chat.forkOf)
+    if (chat.team && teamRuns?.has(chat.team.run)) continue
+    const above = chat.forkOf ?? chat.callOf
+    const original = above && byId.get(above)
     if (original && !!original.archived === !!chat.archived) continue
     const lists = index.get(chat.projectPath) ?? { live: [], archived: [] }
     if (chat.archived) lists.archived.push(chat)

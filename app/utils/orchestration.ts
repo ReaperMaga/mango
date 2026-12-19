@@ -1,0 +1,1600 @@
+/**
+ * The Orchestrator's logic: a team of personas builds a piece of software from a goal. Plain TypeScript,
+ * runnable in Node (`tests/orchestration.test.ts`); the engine that sends the prompts and waits for the turns
+ * is in `stores/orchestrator.ts`.
+ *
+ * What is next is always derived from the saved record alone (`nextJob`), so a run paused at any point (a
+ * failed turn, the app closed) goes on with Resume by asking again. The state machine:
+ *
+ * 1. Not `planned`: `plan`. The lead writes the phases (`applyPlan`).
+ * 2. The first phase that is not `done` is the current one:
+ *    a. The team has workers and the phase has no task list yet: `assign`. The lead splits it (`applyTasks`).
+ *    b. Tasks pending or working: `work`, with the pending ones that may start now: at most `settings.parallel`
+ *       working at once, and one at a time per persona (each has one chat). The list may be empty: wait for the
+ *       working ones. Each ends with `applyTaskReport` (or `failTask`: a failed task never blocks the phase).
+ *    c. No summary yet: `build`. The lead integrates (or, with no workers or no tasks, builds the phase alone),
+ *       runs the checks, commits when `settings.commit`, and writes the summary (`applyBuild`).
+ *    d. Reviews, when `settings.reviewRounds` > 0 and the team has reviewers. Round 0 is every reviewer; round
+ *       r > 0 only those whose review in round r - 1 asked for changes. `review` lists who still owes one this
+ *       round (`applyReview`). A complete round needs a fix when a review in it asks for changes and that reviewer
+ *       still has an open blocker or major. The fix (`fix`, `applyFix`) happens only when another round can look at
+ *       it (r + 1 < reviewRounds); then round r + 1 re-checks. Otherwise the phase closes.
+ *    e. Closing (`closePhase`) defers whatever is still open and marks the phase done. The apply functions close a
+ *       finished phase themselves (`settle`); `close` is the job only when settings changed under a paused run.
+ * 3. Every phase done: `check` while no check ran yet, or the last one added phases and fewer than `MAX_CHECKS`
+ *    ran. The lead says whether the goal is met or which phases to add (`applyCheck`, at most `MAX_ADDED_PHASES`
+ *    added in a run).
+ * 4. `wrap`: the lead writes the final summary (`applyWrap`), and the run is `done`.
+ *
+ * Persona chats run one job at a time; the record keeps no in-flight state but task statuses, which `resume`
+ * puts back to pending (their turns were stopped with the pause).
+ */
+
+import type { AgentId, Message, PermissionMode, Thread } from '../types/chat.ts'
+import type {
+  CheckOutcome, Finding, FindingSeverity, Orchestration, OrchestrationEvent, OrchestrationEventKind, OrchestrationNote,
+  OrchestrationNoteCode, OrchestrationSettings, Persona, PersonaRole, Phase, PhaseTask, Review, ReviewRound,
+} from '../types/orchestration.ts'
+
+// ---------------------------------------------------------------------------------------------------------
+// Limits
+
+export const MAX_EVENTS = 200
+export const MAX_PHASES = 12
+export const MAX_TASKS = 8
+export const MAX_FINDINGS = 20
+/** A team the user builds by hand. */
+export const MAX_TEAM = 12
+/** A team an agent generates. */
+export const MAX_GENERATED = 8
+/** Completion checks in a run. */
+export const MAX_CHECKS = 2
+/** Phases completion checks may add in a run, in total. */
+export const MAX_ADDED_PHASES = 3
+export const MAX_REVIEW_ROUNDS = 5
+export const MAX_PARALLEL = 4
+
+const LEN = { name: 40, focus: 160, brief: 4000, title: 120, goal: 1500, taskBrief: 3000, findingTitle: 160, detail: 1200, where: 200, summary: 4000, report: 6000, note: 500, event: 300 }
+
+export const DEFAULT_SETTINGS: OrchestrationSettings = { mode: 'auto', reviewRounds: 2, parallel: 2, commit: true }
+
+const uid = (p: string) => `${p}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+
+// ---------------------------------------------------------------------------------------------------------
+// Templates
+
+/** What a new persona runs on: the project's defaults for a chat, or the user's pick. */
+export interface PersonaDefaults { agent: AgentId; model: string; effort?: string | null }
+
+/** A starting point the user may pick when adding a persona. Never added by itself. */
+export interface PersonaTemplate {
+  /** Stable: the interface translates the name and focus by it. */
+  id: string
+  role: PersonaRole
+  /** English fallbacks. */
+  name: string
+  focus: string
+  brief: string
+}
+
+export const PERSONA_TEMPLATES: readonly PersonaTemplate[] = [
+  {
+    id: 'lead',
+    role: 'lead',
+    name: 'Lead',
+    focus: 'Plans the work, integrates it and owns the result',
+    brief: 'You lead the team and own the result. Plan in phases that each leave the project working, brief the workers precisely, and integrate their work yourself. Before you call a phase done, build it, run the tests and try the feature the way a user would. Fix review findings properly instead of arguing them away, unless a finding is wrong, in which case say why.',
+  },
+  {
+    id: 'builder',
+    role: 'worker',
+    name: 'Builder',
+    focus: 'Implements the tasks the lead hands out',
+    brief: 'You implement the task the lead gives you, completely: no stubs, no placeholders, no TODOs left for later. Follow the conventions already in the code and keep to your task, since others work in the same folder at the same time. Run the relevant checks before you report, and say plainly what is not done.',
+  },
+  {
+    id: 'ui-ux',
+    role: 'reviewer',
+    name: 'UI and UX',
+    focus: 'Whether the interface is clear, consistent and pleasant to use',
+    brief: 'You review the user interface and the experience of using it. Check that flows make sense from a user\'s point of view, that states such as empty, loading and error are handled, that layout, spacing and wording are consistent, and that nothing looks unfinished. Run the app and look when you can. Raise a blocker only for something a user cannot get past.',
+  },
+  {
+    id: 'security',
+    role: 'reviewer',
+    name: 'Security',
+    focus: 'Vulnerabilities, unsafe input handling and secrets',
+    brief: 'You review for security. Look for injection, missing authentication or authorization checks, unsafe handling of user input and files, secrets in code or logs, and risky dependencies. Point to the exact place and say how it could be exploited. Anything exploitable is a blocker; hardening ideas are minor.',
+  },
+  {
+    id: 'code-quality',
+    role: 'reviewer',
+    name: 'Code quality',
+    focus: 'Correctness, structure and maintainability of the code',
+    brief: 'You review the code itself. Look for bugs, unhandled errors, dead or duplicated code, unclear names and structure that will be hard to change. Read the diff of the phase and the code around it, and run the build and the linter. Be strict about correctness and moderate about style: style alone is never more than minor.',
+  },
+  {
+    id: 'qa',
+    role: 'reviewer',
+    name: 'QA and testing',
+    focus: 'Whether it works and is tested',
+    brief: 'You check that the phase really works. Run the tests and the app, try the main paths and the edge cases, and check that new behaviour has tests that would catch a regression. A feature of the phase that does not work is a blocker; missing tests for important logic are major.',
+  },
+  {
+    id: 'performance',
+    role: 'reviewer',
+    name: 'Performance',
+    focus: 'Speed, resource use and scaling',
+    brief: 'You review for performance. Look for needless work in hot paths, queries or requests made in loops, unbounded memory or lists, and slow start-up. Measure when you can rather than guess. Only raise what matters at the scale the goal implies.',
+  },
+  {
+    id: 'accessibility',
+    role: 'reviewer',
+    name: 'Accessibility',
+    focus: 'Keyboard use, screen readers, contrast and focus',
+    brief: 'You review accessibility. Check that everything works with the keyboard alone, that focus is visible and in a sensible order, that controls have accessible names and roles, and that text has enough contrast. Something a keyboard or screen reader user cannot do at all is a blocker.',
+  },
+]
+
+/** A reviewer who knows a field (accounting, medicine, games): the user names the field. */
+export function domainExpert(field: string): PersonaTemplate {
+  const f = clean(field, 60) || 'Domain'
+  return {
+    id: 'domain-expert',
+    role: 'reviewer',
+    name: clean(`${f} expert`, LEN.name),
+    focus: `Whether the software is right for ${f.toLowerCase()}`,
+    brief: `You are an expert in ${f.toLowerCase()} and review the software as one. Check that the rules, terms, calculations and workflows of the field are correct and complete, and that a professional in it would trust the result. Say what is wrong and what the correct behaviour is. Wrong results are blockers; missing common workflows are major.`,
+  }
+}
+
+export const templateById = (id: string | undefined): PersonaTemplate | undefined =>
+  id ? PERSONA_TEMPLATES.find(t => t.id === id) : undefined
+
+/** A new persona: from a template when given one, else blank but for the role. */
+export function newPersona(role: PersonaRole, defaults: PersonaDefaults, template?: string | PersonaTemplate): Persona {
+  const t = typeof template === 'string' ? templateById(template) : template
+  return {
+    id: uid('p'),
+    name: t?.name ?? '',
+    role,
+    focus: t?.focus ?? '',
+    brief: t?.brief ?? '',
+    agent: defaults.agent,
+    model: defaults.model,
+    effort: defaults.effort ?? null,
+    ...(t ? { template: t.id } : {}),
+  }
+}
+
+/** A draft whose team is only the lead (a run needs one); the user builds the rest. */
+export function newOrchestration(projectPath: string, defaults: PersonaDefaults & { mode?: PermissionMode }, now = Date.now()): Orchestration {
+  return {
+    id: uid('o'),
+    projectPath,
+    title: '',
+    goal: '',
+    status: 'draft',
+    personas: [newPersona('lead', defaults, 'lead')],
+    settings: { ...DEFAULT_SETTINGS, ...(defaults.mode ? { mode: defaults.mode } : {}) },
+    phases: [],
+    checks: 0,
+    chats: {},
+    events: [],
+    createdAt: now,
+    updatedAt: now,
+    activeMs: 0,
+  }
+}
+
+/** What the run is called: its title, else the goal's first line. Empty when neither is written. */
+export function titleOf(o: Pick<Orchestration, 'title' | 'goal'>): string {
+  return o.title.trim() || clean(o.goal.split('\n').find(l => l.trim()) ?? '', 80)
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// The team
+
+export const leadOf = (o: Orchestration): Persona | undefined => o.personas.find(p => p.role === 'lead')
+export const workersOf = (o: Orchestration) => o.personas.filter(p => p.role === 'worker')
+export const reviewersOf = (o: Orchestration) => o.personas.filter(p => p.role === 'reviewer')
+export const personaOf = (o: Orchestration, id: string | undefined): Persona | undefined =>
+  id ? o.personas.find(p => p.id === id) : undefined
+
+export type TeamProblemCode =
+  | 'no-goal' | 'no-lead' | 'many-leads' | 'unnamed' | 'duplicate-name' | 'no-model' | 'too-many' | 'provider-remote'
+
+/** Something that stops a start. `persona`: the one it is about, when it is about one. */
+export interface TeamProblem { code: TeamProblemCode; persona?: string }
+
+const PROVIDERS = ['deepseek', 'zai', 'kimi', 'minimax', 'custom']
+
+/** What stops a start, as stable codes for the interface to translate. A team of only the lead is fine. */
+export function teamProblems(o: Orchestration): TeamProblem[] {
+  const out: TeamProblem[] = []
+  if (!o.goal.trim()) out.push({ code: 'no-goal' })
+  const leads = o.personas.filter(p => p.role === 'lead')
+  if (!leads.length) out.push({ code: 'no-lead' })
+  else if (leads.length > 1) for (const p of leads.slice(1)) out.push({ code: 'many-leads', persona: p.id })
+  if (o.personas.length > MAX_TEAM) out.push({ code: 'too-many' })
+  const seen = new Set<string>()
+  for (const p of o.personas) {
+    const name = p.name.trim().toLowerCase()
+    if (!name) out.push({ code: 'unnamed', persona: p.id })
+    else if (seen.has(name)) out.push({ code: 'duplicate-name', persona: p.id })
+    seen.add(name)
+    if (!p.model.trim()) out.push({ code: 'no-model', persona: p.id })
+    // Providers run only on this computer.
+    if (o.projectPath.startsWith('env://') && PROVIDERS.includes(p.agent)) out.push({ code: 'provider-remote', persona: p.id })
+  }
+  return out
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// What is next
+
+export type Job =
+  | { kind: 'plan' }
+  | { kind: 'assign'; phase: number }
+  /** `tasks`: the ids to start now; empty means wait for the working ones. */
+  | { kind: 'work'; phase: number; tasks: string[] }
+  | { kind: 'build'; phase: number }
+  /** `personas`: the reviewers who still owe a review in this round. */
+  | { kind: 'review'; phase: number; round: number; personas: string[] }
+  | { kind: 'fix'; phase: number; round: number }
+  /** No turn: the engine calls `closePhase`. Only after settings changed under a paused run. */
+  | { kind: 'close'; phase: number }
+  | { kind: 'check' }
+  | { kind: 'wrap' }
+  | { kind: 'done' }
+
+export const clampParallel = (n: unknown) => clampInt(n, 1, MAX_PARALLEL, DEFAULT_SETTINGS.parallel)
+export const clampRounds = (n: unknown) => clampInt(n, 0, MAX_REVIEW_ROUNDS, DEFAULT_SETTINGS.reviewRounds)
+
+/** What the run does next, from the record alone. */
+export function nextJob(o: Orchestration): Job {
+  if (!o.planned) return { kind: 'plan' }
+  const i = o.phases.findIndex(p => p.status !== 'done')
+  if (i >= 0) return phaseJob(o, i)
+  if (o.checks === 0 || (o.lastCheck === 'added' && o.checks < MAX_CHECKS)) return { kind: 'check' }
+  if (o.summary === undefined) return { kind: 'wrap' }
+  return { kind: 'done' }
+}
+
+function phaseJob(o: Orchestration, i: number): Job {
+  const p = o.phases[i]!
+  if (p.summary === undefined) {
+    if (p.tasks === undefined && workersOf(o).length) return { kind: 'assign', phase: i }
+    if (p.tasks?.some(t => t.status === 'pending' || t.status === 'working')) return { kind: 'work', phase: i, tasks: startable(o, p) }
+    return { kind: 'build', phase: i }
+  }
+  const max = clampRounds(o.settings.reviewRounds)
+  if (!max || !reviewersOf(o).length) return { kind: 'close', phase: i }
+  const r = p.rounds.length - 1
+  if (r < 0) return { kind: 'review', phase: i, round: 0, personas: dueReviewers(o, p, 0) }
+  if (r >= max) return { kind: 'close', phase: i }
+  const owed = owedReviews(o, p, r)
+  if (owed.length) return { kind: 'review', phase: i, round: r, personas: owed }
+  if (!roundNeedsFix(p, r)) return { kind: 'close', phase: i }
+  const more = r + 1 < max
+  if (p.rounds[r]!.fixed === undefined) return more ? { kind: 'fix', phase: i, round: r } : { kind: 'close', phase: i }
+  if (!more) return { kind: 'close', phase: i }
+  const due = dueReviewers(o, p, r + 1)
+  return due.length ? { kind: 'review', phase: i, round: r + 1, personas: due } : { kind: 'close', phase: i }
+}
+
+/** Pending tasks that may start now: within `parallel`, one per persona at a time. */
+function startable(o: Orchestration, p: Phase): string[] {
+  const tasks = p.tasks ?? []
+  const working = tasks.filter(t => t.status === 'working')
+  const busy = new Set(working.map(t => t.persona))
+  const out: string[] = []
+  let room = clampParallel(o.settings.parallel) - working.length
+  for (const t of tasks) {
+    if (room <= 0) break
+    if (t.status !== 'pending' || busy.has(t.persona)) continue
+    out.push(t.id)
+    busy.add(t.persona)
+    room--
+  }
+  return out
+}
+
+/** Who reviews in round `r`: everyone in round 0, then those who asked for changes in the round before. */
+export function dueReviewers(o: Orchestration, p: Phase, r: number): string[] {
+  const reviewers = reviewersOf(o).map(x => x.id)
+  if (r === 0) return reviewers
+  const before = p.rounds[r - 1]
+  if (!before) return []
+  return reviewers.filter(id => before.reviews.some(v => v.persona === id && v.verdict === 'changes'))
+}
+
+function owedReviews(o: Orchestration, p: Phase, r: number): string[] {
+  const done = new Set((p.rounds[r]?.reviews ?? []).map(v => v.persona))
+  return dueReviewers(o, p, r).filter(id => !done.has(id))
+}
+
+/** A reviewer's findings in a phase, every round. */
+export const findingsOf = (p: Phase, persona?: string): Finding[] =>
+  p.rounds.flatMap(r => r.reviews.filter(v => !persona || v.persona === persona).flatMap(v => v.findings))
+
+/** Round `r` needs the lead: a review in it asks for changes and that reviewer still has an open blocker or major. */
+export function roundNeedsFix(p: Phase, r: number): boolean {
+  return (p.rounds[r]?.reviews ?? []).some(v =>
+    v.verdict === 'changes' && findingsOf(p, v.persona).some(f => f.status === 'open' && f.severity !== 'minor'))
+}
+
+/** The personas a job runs in. */
+export function jobPersonas(o: Orchestration, job: Job): string[] {
+  const lead = leadOf(o)?.id
+  switch (job.kind) {
+    case 'work': {
+      const tasks = o.phases[job.phase]?.tasks ?? []
+      return job.tasks.map(id => tasks.find(t => t.id === id)?.persona).filter((x): x is string => !!x)
+    }
+    case 'review': return job.personas
+    case 'close': case 'done': return []
+    default: return lead ? [lead] : []
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Applying results. Each mutates the record in place (the store holds reactive objects) and logs an event.
+
+/** Adds an event, keeping the newest `MAX_EVENTS`. */
+export function pushEvent(o: Orchestration, e: Omit<OrchestrationEvent, 'at'> & { at?: number }) {
+  const at = e.at ?? Date.now()
+  const event: OrchestrationEvent = { at, kind: e.kind }
+  if (e.persona) event.persona = e.persona
+  if (e.phase !== undefined) event.phase = e.phase
+  if (e.text) event.text = clean(e.text, LEN.event)
+  o.events.push(event)
+  if (o.events.length > MAX_EVENTS) o.events.splice(0, o.events.length - MAX_EVENTS)
+  o.updatedAt = Math.max(o.updatedAt, at)
+}
+
+const log = (o: Orchestration, kind: OrchestrationEventKind, now: number, rest: Omit<OrchestrationEvent, 'at' | 'kind'> = {}) =>
+  pushEvent(o, { ...rest, kind, at: now })
+
+/** Marks the job begun: the phase's status and start, and a work job's tasks working. Call before sending its prompts. */
+export function beginJob(o: Orchestration, job: Job, now = Date.now()) {
+  if (!('phase' in job)) return
+  const p = o.phases[job.phase]
+  if (!p) return
+  if (p.status === 'pending' && job.kind !== 'close') {
+    p.startedAt ??= now
+    log(o, 'phase-started', now, { phase: job.phase, text: p.title })
+  }
+  if (job.kind === 'assign' || job.kind === 'work' || job.kind === 'build') p.status = 'working'
+  else if (job.kind === 'review') p.status = 'reviewing'
+  else if (job.kind === 'fix') p.status = 'fixing'
+  if (job.kind === 'work') for (const id of job.tasks) startTask(o, job.phase, id, now)
+  o.updatedAt = now
+}
+
+export function applyPlan(o: Orchestration, phases: ParsedPhase[], now = Date.now()) {
+  o.phases = phases.slice(0, MAX_PHASES).map(newPhase)
+  o.planned = true
+  log(o, 'planned', now, { persona: leadOf(o)?.id, text: counted(o.phases.length, 'phase') })
+}
+
+const newPhase = (x: ParsedPhase): Phase => ({ id: uid('ph'), title: x.title, goal: x.goal, status: 'pending', rounds: [] })
+
+export function applyTasks(o: Orchestration, phase: number, tasks: ParsedTask[], now = Date.now()) {
+  const p = o.phases[phase]
+  if (!p) return
+  p.tasks = tasks.slice(0, MAX_TASKS).map(t => ({ id: uid('k'), persona: t.persona, title: t.title, brief: t.brief, status: 'pending' }))
+  log(o, 'assigned', now, { phase, persona: leadOf(o)?.id, text: counted(p.tasks.length, 'task') })
+}
+
+const taskOf = (o: Orchestration, phase: number, id: string): PhaseTask | undefined =>
+  o.phases[phase]?.tasks?.find(t => t.id === id)
+
+export function startTask(o: Orchestration, phase: number, id: string, now = Date.now()) {
+  const t = taskOf(o, phase, id)
+  if (!t || t.status === 'working') return
+  t.status = 'working'
+  log(o, 'task-started', now, { phase, persona: t.persona, text: t.title })
+}
+
+/** A task's worker answered: its reply is the report. */
+export function applyTaskReport(o: Orchestration, phase: number, id: string, reply: string, now = Date.now()) {
+  const t = taskOf(o, phase, id)
+  if (!t) return
+  t.status = 'done'
+  t.report = clean(proseOf(reply), LEN.report, true) || 'Done.'
+  log(o, 'task-done', now, { phase, persona: t.persona, text: t.title })
+}
+
+/** A task that could not be done: the build tells the lead. */
+export function failTask(o: Orchestration, phase: number, id: string, note: string, now = Date.now()) {
+  const t = taskOf(o, phase, id)
+  if (!t) return
+  t.status = 'failed'
+  t.report = clean(note, LEN.report, true)
+  log(o, 'task-failed', now, { phase, persona: t.persona, text: `${t.title}: ${firstLine(t.report)}` })
+}
+
+export function applyBuild(o: Orchestration, phase: number, reply: string, now = Date.now()) {
+  const p = o.phases[phase]
+  if (!p) return
+  p.summary = clean(proseOf(reply), LEN.summary, true) || 'Built.'
+  log(o, 'built', now, { phase, persona: leadOf(o)?.id, text: firstLine(p.summary) })
+  settle(o, now)
+}
+
+/**
+ * A reviewer's review for round `round`. In a later round, its earlier open findings that it reports fixed, or
+ * no longer lists, become fixed; those it lists again by id stay open (and are not counted twice).
+ */
+export function applyReview(o: Orchestration, phase: number, round: number, persona: string, parsed: ParsedReview, now = Date.now()) {
+  const p = o.phases[phase]
+  if (!p || round < 0) return
+  while (p.rounds.length <= round) p.rounds.push({ reviews: [] })
+  const earlier = p.rounds.slice(0, round).flatMap(r => r.reviews.filter(v => v.persona === persona).flatMap(v => v.findings))
+    .filter(f => f.status === 'open')
+  const still = new Set<string>()
+  const raised: Finding[] = []
+  for (const f of parsed.findings) {
+    const old = f.ref ? earlier.find(e => e.id === f.ref) : undefined
+    if (old) {
+      still.add(old.id)
+      old.severity = f.severity
+      if (f.detail) old.detail = f.detail
+      continue
+    }
+    raised.push({ id: uid('f'), severity: f.severity, title: f.title, detail: f.detail, ...(f.where ? { where: f.where } : {}), status: 'open' })
+  }
+  let fixed = 0
+  for (const e of earlier) {
+    if (still.has(e.id)) continue
+    e.status = 'fixed'
+    fixed++
+  }
+  const blocked = raised.some(f => f.severity === 'blocker') || earlier.some(f => still.has(f.id) && f.severity === 'blocker')
+  const review: Review = { persona, verdict: blocked ? 'changes' : parsed.verdict, summary: parsed.summary, findings: raised, at: now }
+  const reviews = p.rounds[round]!.reviews
+  const at = reviews.findIndex(v => v.persona === persona)
+  if (at >= 0) reviews[at] = review
+  else reviews.push(review)
+  const parts = [review.verdict === 'approve' ? 'approved' : 'asked for changes', counted(raised.length, 'new finding')]
+  if (still.size) parts.push(`${still.size} still open`)
+  if (fixed) parts.push(`${fixed} fixed`)
+  log(o, 'reviewed', now, { phase, persona, text: parts.join(', ') })
+  settle(o, now)
+}
+
+/** The lead fixed round `round`'s findings: its reply is the answer the next round reads. */
+export function applyFix(o: Orchestration, phase: number, round: number, reply: string, now = Date.now()) {
+  const p = o.phases[phase]
+  const r = p?.rounds[round]
+  if (!p || !r) return
+  // What the fix was for: the findings still open from the reviews that asked for changes (the log counts them; the
+  // reply itself names them by id, which the interface shows as their titles).
+  const addressed = r.reviews.filter(v => v.verdict === 'changes')
+    .flatMap(v => findingsOf(p, v.persona)).filter(f => f.status === 'open').length
+  r.fixed = clean(proseOf(reply), LEN.summary, true) || 'Fixed.'
+  p.status = 'reviewing'
+  log(o, 'fixed', now, { phase, persona: leadOf(o)?.id, ...(addressed ? { text: `${counted(addressed, 'finding')} addressed` } : {}) })
+  settle(o, now)
+}
+
+/** Closes a phase: whatever is still open is deferred. */
+export function closePhase(o: Orchestration, phase: number, now = Date.now()) {
+  const p = o.phases[phase]
+  if (!p || p.status === 'done') return
+  const open = findingsOf(p).filter(f => f.status === 'open')
+  for (const f of open) f.status = 'deferred'
+  if (open.length) log(o, 'deferred', now, { phase, text: `${counted(open.length, 'finding')} deferred` })
+  p.status = 'done'
+  p.startedAt ??= now
+  p.endedAt = now
+  log(o, 'phase-done', now, { phase, text: p.title })
+}
+
+/** Closes every phase whose work is over (after an apply, or settings changed while paused). */
+export function settle(o: Orchestration, now = Date.now()) {
+  for (let guard = 0; guard <= o.phases.length; guard++) {
+    const job = nextJob(o)
+    if (job.kind !== 'close') return
+    closePhase(o, job.phase, now)
+  }
+}
+
+export function applyCheck(o: Orchestration, parsed: ParsedCheck, now = Date.now()) {
+  o.checks++
+  let outcome: CheckOutcome = 'complete'
+  let added = 0
+  if (!parsed.complete) {
+    const room = Math.max(0, Math.min(MAX_ADDED_PHASES - o.phases.filter(p => p.added).length, MAX_PHASES * 2 - o.phases.length))
+    const phases = parsed.phases.slice(0, room)
+    for (const x of phases) o.phases.push({ ...newPhase(x), added: true })
+    added = phases.length
+    outcome = added ? 'added' : 'stuck'
+  }
+  o.lastCheck = outcome
+  const text = outcome === 'complete' ? 'goal met' : outcome === 'added' ? `${counted(added, 'phase')} added` : 'not complete, no phases left to add'
+  log(o, 'checked', now, { persona: leadOf(o)?.id, text })
+}
+
+/** The final summary: the run is done. */
+export function applyWrap(o: Orchestration, reply: string, now = Date.now()) {
+  o.summary = clean(proseOf(reply), LEN.summary, true) || 'Done.'
+  stopClock(o, now)
+  o.status = 'done'
+  o.endedAt = now
+  delete o.note
+  delete o.noteCode
+  log(o, 'done', now, { persona: leadOf(o)?.id })
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// The run's life and its clock
+
+/** Time spent running so far, pauses excluded. */
+export const activeMsOf = (o: Orchestration, now = Date.now()) =>
+  o.activeMs + (o.status === 'running' && o.runningSince ? Math.max(0, now - o.runningSince) : 0)
+
+function stopClock(o: Orchestration, now: number) {
+  if (o.runningSince) o.activeMs += Math.max(0, now - o.runningSince)
+  delete o.runningSince
+}
+
+/** Starts a draft. */
+export function startRun(o: Orchestration, now = Date.now()) {
+  o.status = 'running'
+  o.startedAt ??= now
+  o.runningSince = now
+  delete o.note
+  delete o.noteCode
+  log(o, 'started', now)
+}
+
+/** Pauses (a failed or stopped turn, or the person). `stopped`: the person stopped it. `code`: the note as a code (`noteCode`). */
+export function pause(o: Orchestration, note?: string, now = Date.now(), stopped = false, code?: OrchestrationNote) {
+  stopClock(o, now)
+  o.status = 'paused'
+  setNote(o, note, code)
+  log(o, stopped ? 'stopped' : 'paused', now, { text: o.note })
+}
+
+/** The note and its code, set (or cleared) together. */
+function setNote(o: Orchestration, note: string | undefined, code: OrchestrationNote | undefined) {
+  if (note?.trim()) o.note = clean(note, LEN.note)
+  else delete o.note
+  const c = o.note ? normalizeNote(code) : null
+  if (c) o.noteCode = c
+  else delete o.noteCode
+}
+
+/** Goes on after a pause (or a failure): tasks that were working start again. */
+export function resume(o: Orchestration, now = Date.now()) {
+  for (const p of o.phases) for (const t of p.tasks ?? []) if (t.status === 'working') t.status = 'pending'
+  o.status = 'running'
+  o.runningSince = now
+  delete o.note
+  delete o.noteCode
+  delete o.endedAt
+  log(o, 'resumed', now)
+  settle(o, now)
+}
+
+/** Something the run cannot get past by itself. Resume may still try again. */
+export function fail(o: Orchestration, note: string, now = Date.now(), code?: OrchestrationNote) {
+  stopClock(o, now)
+  o.status = 'failed'
+  setNote(o, clean(note, LEN.note) || 'Failed.', code)
+  log(o, 'failed', now, { text: o.note })
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Prompts
+
+const ROLE_WORD: Record<PersonaRole, string> = { lead: 'lead', worker: 'worker', reviewer: 'reviewer' }
+
+function teamLines(o: Orchestration, me?: Persona): string[] {
+  // One short line each: with a full team these are a good part of the standing instructions.
+  return o.personas.map(p => `- ${p.name || 'Unnamed'} (${ROLE_WORD[p.role]}${p.id === me?.id ? ', you' : ''})${p.focus ? `: ${clean(p.focus, 90)}` : ''}`)
+}
+
+/**
+ * How much of a brief and of the goal the standing instructions carry. They travel on the CLI's command line, which
+ * is short where the CLI is a Windows batch file (8191 characters for everything), so a longer text is cut there
+ * and goes out whole with the persona's first job instead (`firstJobLead`).
+ */
+const SYSTEM_BRIEF = 2000
+const SYSTEM_GOAL = 1500
+const CUT_NOTE = '(Cut here: the whole text came with your first job.)'
+const shortened = (text: string, max: number) => {
+  const whole = text.trim()
+  return whole.length > max ? `${whole.slice(0, max).trimEnd()}…\n${CUT_NOTE}` : whole
+}
+
+/**
+ * What goes ahead of a persona's first job in a conversation (a new chat, or one whose agent changed): its brief and
+ * the goal in full, when the standing instructions had to cut either. Empty when both fit there.
+ */
+export function firstJobLead(o: Orchestration, persona: Persona): string {
+  const brief = persona.brief.trim()
+  const goal = o.goal.trim()
+  return [
+    brief.length > SYSTEM_BRIEF ? `Your brief, in full:\n${brief}` : '',
+    goal.length > SYSTEM_GOAL ? `The team's goal, in full:\n${goal}` : '',
+  ].filter(Boolean).join('\n\n')
+}
+
+/** Who the persona is and how the team works: sent once, as the chat's standing instructions. */
+export function systemPromptFor(o: Orchestration, persona: Persona): string {
+  const hasWorkers = workersOf(o).length > 0
+  const hasReviewers = reviewersOf(o).length > 0
+  const flow = [
+    'The lead plans the work in phases.',
+    hasWorkers ? 'In each phase the lead splits the work into tasks for the workers, then integrates and finishes it.' : 'The lead builds each phase.',
+    hasReviewers ? 'Then the reviewers inspect the phase and the lead fixes what they find.' : '',
+  ].filter(Boolean).join(' ')
+  const rules: string[] = []
+  if (persona.role === 'lead') {
+    rules.push('- You own the plan, the integration and the result. A phase is done when it works, not when the code is written.')
+    rules.push(o.settings.commit
+      ? '- At the end of each phase, and after each round of fixes, commit the work with a Conventional Commit message (feat: ..., fix: ...). You are the only one who commits.'
+      : '- Do not commit: the person commits. Nobody else on the team commits either.')
+  } else if (persona.role === 'worker') {
+    rules.push('- Do the task you are given and only that. Other workers may be changing other files in this folder at the same time: do not touch their area and never revert changes you did not make.')
+    rules.push('- Do not commit, stash or switch branches: the lead commits.')
+  } else {
+    rules.push('- Never change, create or delete files, and never commit, stash or switch branches. You may read anything and run the project\'s builds, tests and the app.')
+    rules.push('- Judge from your focus and your brief. Report real problems with the exact place, not general advice.')
+  }
+  rules.push('- Work in the real project: read the code before you judge or change it, and run the checks it has (build, tests, linter).')
+  rules.push('- Nobody watches this chat and nobody answers questions. When something is unclear, choose the sensible option and say what you chose.')
+  rules.push('- Keep replies brief. When a job asks for a fenced block, put it at the end of your reply exactly in the format shown, with valid JSON.')
+  return [
+    `You are ${persona.name || 'a team member'}, the ${ROLE_WORD[persona.role]} in a team of AI agents building software together in this project. Mango coordinates the team: every message in this chat is a job from it.`,
+    persona.focus ? `Your focus: ${persona.focus}` : '',
+    persona.brief.trim() ? `Your brief:\n${shortened(persona.brief, SYSTEM_BRIEF)}` : '',
+    `The team's goal:\n${shortened(o.goal, SYSTEM_GOAL)}`,
+    `The team:\n${teamLines(o, persona).join('\n')}`,
+    `How the team works: ${flow}`,
+    `Rules:\n${rules.join('\n')}`,
+  ].filter(Boolean).join('\n\n')
+}
+
+/** The reply formats, by tag: shown in prompts and repair prompts. */
+export const REPLY_FORMATS: Record<ReplyTag, string> = {
+  'mango-plan': '```mango-plan\n{"phases": [{"title": "Short title", "goal": "What this phase delivers and how to tell it works"}]}\n```',
+  'mango-tasks': '```mango-tasks\n{"tasks": [{"persona": "Worker name", "title": "Short title", "brief": "What to do, where, and how to tell it is done"}]}\n```',
+  'mango-review': '```mango-review\n{"verdict": "approve or changes", "summary": "One or two sentences", "findings": [{"severity": "blocker, major or minor", "title": "Short title", "detail": "What is wrong and what right looks like", "where": "path/to/file:line"}], "fixed": []}\n```',
+  'mango-check': '```mango-check\n{"complete": false, "phases": [{"title": "Short title", "goal": "What this phase delivers"}]}\n```',
+  'mango-team': '```mango-team\n{"personas": [{"name": "Name", "role": "lead, worker or reviewer", "focus": "One line", "brief": "Its instructions"}]}\n```',
+}
+
+export type ReplyTag = 'mango-plan' | 'mango-tasks' | 'mango-review' | 'mango-check' | 'mango-team'
+
+/** The tag a job's reply must carry; null for replies that are prose (work, build, fix, wrap). */
+export function replyTagOf(job: Job): ReplyTag | null {
+  switch (job.kind) {
+    case 'plan': return 'mango-plan'
+    case 'assign': return 'mango-tasks'
+    case 'review': return 'mango-review'
+    case 'check': return 'mango-check'
+    default: return null
+  }
+}
+
+function phaseHeader(o: Orchestration, i: number): string {
+  const p = o.phases[i]!
+  return `Phase ${i + 1} of ${o.phases.length}: ${p.title}\nGoal of the phase: ${p.goal}`
+}
+
+function earlierPhases(o: Orchestration, i: number): string {
+  const done = o.phases.slice(0, i).filter(p => p.status === 'done')
+  if (!done.length) return ''
+  return `Done so far:\n${done.map((p, n) => `- ${n + 1}. ${p.title}${p.summary ? `: ${firstLine(p.summary)}` : ''}`).join('\n')}`
+}
+
+function findingLine(f: Finding): string {
+  return `- [${f.id}] ${f.severity}: ${f.title}${f.where ? ` (${f.where})` : ''}${f.detail ? `\n  ${f.detail.replace(/\n/g, '\n  ')}` : ''}`
+}
+
+/**
+ * The message for a job, written for `persona`. For a work job, `task` names the task (default: the job's first
+ * task for this persona).
+ */
+export function promptFor(o: Orchestration, job: Job, persona: Persona, opts: { task?: string } = {}): string {
+  const workers = workersOf(o)
+  switch (job.kind) {
+    case 'plan':
+      return [
+        'Plan the work for the team\'s goal.',
+        'First look at the project as it is: its files, stack, conventions and what already exists. Do not change any files in this turn.',
+        'Then split the goal into phases, usually 2 to 8. Each phase delivers a working, testable increment that builds on the last one; the first lays the foundation. Phases are done one after another, each one reviewed before the next starts, so order them by dependency and keep each one a meaningful step, neither a single small edit nor half the project.',
+        'Write a goal for each phase that says concretely what it delivers and how to tell it works.',
+        `Reply with a few lines on your approach, then this block:\n\n${REPLY_FORMATS['mango-plan']}`,
+      ].join('\n\n')
+    case 'assign': {
+      return [
+        phaseHeader(o, job.phase),
+        earlierPhases(o, job.phase),
+        `Split this phase into tasks for the workers:\n${workers.map(w => `- ${w.name}${w.focus ? `: ${w.focus}` : ''}`).join('\n')}`,
+        `Up to ${clampParallel(o.settings.parallel)} tasks run at the same time in this same folder, so give tasks that touch different files where you can, and say in each brief which files or areas it owns. Each brief must stand on its own: the worker sees only it and the project. Say what to build, where, which conventions to follow and how to tell it is done.`,
+        `Use at most ${MAX_TASKS} tasks. You integrate and finish the phase yourself afterwards, so leave the glue to yourself. If the phase is better done by you alone, reply with an empty task list. Do not change files in this turn.`,
+        `Reply with the block:\n\n${REPLY_FORMATS['mango-tasks']}`,
+      ].filter(Boolean).join('\n\n')
+    }
+    case 'work': {
+      const tasks = o.phases[job.phase]?.tasks ?? []
+      const task = tasks.find(t => t.id === opts.task) ?? tasks.find(t => job.tasks.includes(t.id) && t.persona === persona.id)
+        ?? tasks.find(t => t.persona === persona.id)
+      const others = tasks.filter(t => t !== task && (t.status === 'working' || job.tasks.includes(t.id)))
+      return [
+        phaseHeader(o, job.phase),
+        `Your task: ${task?.title ?? 'the task below'}\n${task?.brief ?? ''}`.trim(),
+        others.length ? `Working at the same time (stay out of their way):\n${others.map(t => `- ${personaOf(o, t.persona)?.name ?? 'someone'}: ${t.title}`).join('\n')}` : '',
+        'Do the whole task: no stubs, placeholders or TODOs. Follow the conventions already in the code. Run the relevant checks (build, tests, linter) and fix what fails in your area. Do not commit.',
+        'Reply with a short report: what you changed (files), how you checked it, and anything not done or that the lead must know. A few lines, no block.',
+      ].filter(Boolean).join('\n\n')
+    }
+    case 'build': {
+      const tasks = o.phases[job.phase]?.tasks ?? []
+      const reports = tasks.map(t => {
+        const who = personaOf(o, t.persona)?.name ?? 'Someone'
+        // The report keeps its own lines, indented under its heading; reports are a blank line apart.
+        const body = (t.report ?? (t.status === 'failed' ? '' : 'no report')).split('\n').map(l => (l.trim() ? `  ${l}` : '')).join('\n')
+        return t.status === 'failed'
+          ? `- ${who}, "${t.title}": FAILED.${body ? `\n${body}` : ''}`
+          : `- ${who}, "${t.title}":\n${body}`
+      })
+      return [
+        phaseHeader(o, job.phase),
+        earlierPhases(o, job.phase),
+        reports.length
+          ? `The workers finished their tasks. Their reports:\n\n${reports.join('\n\n')}\n\nCheck their work in the code (do not trust the reports alone), integrate it, do what failed or is missing, and finish the phase.`
+          : 'Build this phase yourself.',
+        'Finish the whole phase: no stubs or placeholders. Run the build and the tests, start the app if it has one and try what the phase delivers, and fix what fails.',
+        o.settings.commit ? 'When it works, commit the phase with a Conventional Commit message.' : 'Do not commit.',
+        'Reply with a short summary for the reviewers (under 150 words): what the phase built, where, how to try it, and what is known to be missing. No block.',
+      ].filter(Boolean).join('\n\n')
+    }
+    case 'review': {
+      const p = o.phases[job.phase]!
+      const mine = job.round > 0 ? findingsOf(p, persona.id).filter(f => f.status === 'open') : []
+      const answer = job.round > 0 ? p.rounds[job.round - 1]?.fixed : undefined
+      return [
+        `Review ${phaseHeader(o, job.phase).replace(/^Phase/, 'phase')}`,
+        `The lead's summary:\n${p.summary ?? '(none)'}`,
+        job.round > 0
+          ? [
+              `This is round ${job.round + 1}. The lead answered your earlier findings:\n${answer ?? '(no answer)'}`,
+              mine.length ? `Your findings still open:\n${mine.map(findingLine).join('\n')}` : '',
+              'Check each of them in the code. Put the ids of those now fixed in "fixed". List one that still stands again in "findings" with its "id" set to the same id. Add new findings only for real problems the fixes caused or you missed.',
+            ].filter(Boolean).join('\n\n')
+          : 'Look at what this phase changed (git diff and git log help) and at the code around it, within your focus. Run the tests and the app where that helps.',
+        'Do not change any files. Severity: blocker = broken, insecure or missing a core part of the phase goal; major = a real bug or gap that should be fixed now; minor = polish, which never needs a fix round. Approve when nothing blocker or major is left. At most 20 findings, most important first.',
+        `Reply with a short note, then the block:\n\n${REPLY_FORMATS['mango-review']}`,
+      ].filter(Boolean).join('\n\n')
+    }
+    case 'fix': {
+      const p = o.phases[job.phase]!
+      const round = p.rounds[job.round]
+      const groups = (round?.reviews ?? []).filter(v => v.verdict === 'changes').map(v => {
+        const open = findingsOf(p, v.persona).filter(f => f.status === 'open')
+        return open.length ? `${personaOf(o, v.persona)?.name ?? 'A reviewer'} (${personaOf(o, v.persona)?.focus ?? 'review'}): ${v.summary}\n${open.map(findingLine).join('\n')}` : ''
+      }).filter(Boolean)
+      return [
+        `The reviewers asked for changes in ${phaseHeader(o, job.phase).replace(/^Phase/, 'phase')}`,
+        `Open findings, by reviewer:\n\n${groups.join('\n\n')}`,
+        'Fix every blocker and major properly, and the minors that are cheap. If a finding is wrong, do not change the code for it: say why. Run the build and the tests again afterwards.',
+        o.settings.commit ? 'Commit the fixes with a Conventional Commit message.' : 'Do not commit.',
+        'Reply with one line per finding id: what you did, or why not. The reviewers read this. No block.',
+      ].join('\n\n')
+    }
+    case 'check': {
+      const deferred = o.phases.flatMap(p => findingsOf(p).filter(f => f.status === 'deferred'))
+      const room = Math.max(0, MAX_ADDED_PHASES - o.phases.filter(p => p.added).length)
+      return [
+        'Every planned phase is done. Check whether the team\'s goal is really met.',
+        `The phases:\n${o.phases.map((p, n) => `- ${n + 1}. ${p.title}${p.summary ? `: ${firstLine(p.summary)}` : ''}`).join('\n')}`,
+        deferred.length ? `Review findings left open:\n${deferred.slice(0, 30).map(findingLine).join('\n')}` : '',
+        'Look at the real project, not the summaries: build it, run the tests, start it and try the main things the goal asks for. Do not change files in this turn.',
+        room
+          ? `If the goal is met, reply "complete": true. If something important is missing or broken, reply "complete": false with up to ${room} phases that finish it (only what the goal needs, not nice-to-haves).`
+          : 'If the goal is met, reply "complete": true; otherwise "complete": false with no phases, and say in a line what is missing.',
+        `Reply with a few lines, then the block:\n\n${REPLY_FORMATS['mango-check']}`,
+      ].filter(Boolean).join('\n\n')
+    }
+    case 'wrap': {
+      const deferred = o.phases.flatMap(p => findingsOf(p).filter(f => f.status === 'deferred'))
+      return [
+        'The work is finished. Write the final summary for the person who set the goal.',
+        deferred.length ? `Findings that were left open:\n${deferred.slice(0, 30).map(findingLine).join('\n')}` : '',
+        o.settings.commit ? 'Commit anything still uncommitted first.' : '',
+        'Cover what was built, how to run and try it, what was checked, and what is left or known to be weak. Under 250 words, plain prose or short lists. Do not change files otherwise. No block.',
+      ].filter(Boolean).join('\n\n')
+    }
+    case 'close': case 'done':
+      return ''
+  }
+}
+
+/** Asks again for only the block, when a reply had none that could be read. The engine asks once. */
+export function repairPrompt(tag: ReplyTag): string {
+  return [
+    `Your last reply had no \`${tag}\` block Mango could read. Do not redo the work and do not change files.`,
+    `Reply with only that block, valid JSON, exactly in this format:\n\n${REPLY_FORMATS[tag]}`,
+  ].join('\n\n')
+}
+
+/** Asks an agent for a team fitted to what the user described. */
+export function teamPrompt(description: string, count: number): string {
+  const n = clampInt(count, 1, MAX_GENERATED, 4)
+  return [
+    'Design a team of AI agents that will build the software described below together. Do not change any files and do not run anything that changes the project.',
+    `What to build:\n${description.trim()}`,
+    `Make ${n} persona${n === 1 ? '' : 's'}. Exactly one is the "lead": it plans in phases, briefs the others, integrates and fixes. "worker"s implement the tasks the lead hands out. "reviewer"s inspect each phase and never change files; each looks after one concern that matters for THIS product (its domain, its users, its risks), so think about what could go wrong with it and who would catch it. Do not fall back on a stock list of roles: invent the personas this product needs.`,
+    'For each: a short name (a role name, not a person\'s), a one-line focus, and a brief of 3 to 5 sentences in the second person ("You ...") saying what it looks after, what it checks or builds, and how strict it is. Write plain sentences.',
+    `Reply with only the block:\n\n${REPLY_FORMATS['mango-team']}`,
+  ].join('\n\n')
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Reading replies
+
+interface Block { info: string; body: string }
+
+/** Fenced blocks in order. An unclosed last fence runs to the end. */
+function fencedBlocks(text: string): Block[] {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n')
+  const out: Block[] = []
+  let open: { fence: string; info: string; body: string[] } | null = null
+  for (const line of lines) {
+    if (!open) {
+      const m = /^\s*(`{3,}|~{3,})\s*([^\s`]*)/.exec(line)
+      if (m) open = { fence: m[1]!, info: m[2]!.toLowerCase(), body: [] }
+      continue
+    }
+    const close = /^\s*(`{3,}|~{3,})\s*$/.exec(line)
+    if (close && close[1]![0] === open.fence[0] && close[1]!.length >= open.fence.length) {
+      out.push({ info: open.info, body: open.body.join('\n') })
+      open = null
+    } else open.body.push(line)
+  }
+  if (open) out.push({ info: open.info, body: open.body.join('\n') })
+  return out
+}
+
+/** JSON that forgives trailing commas, a BOM, comments and smart quotes around keys. Null when it is not JSON. */
+export function looseJson(src: string): unknown {
+  const text = src.replace(/^﻿/, '').trim()
+  if (!text) return null
+  try { return JSON.parse(text) } catch { /* try harder */ }
+  // Outside strings: comments go, smart quotes become plain ones; then trailing commas go.
+  const pass = (src: string, outside: (c: string, i: number, src: string) => [string, number]) => {
+    let out = ''
+    let inString = false
+    for (let i = 0; i < src.length; i++) {
+      const c = src[i]!
+      if (inString) {
+        if (c === '\\') { out += c + (src[++i] ?? ''); continue }
+        if (c === '"' || c === '”') { inString = false; out += '"'; continue }
+        out += c
+        continue
+      }
+      if (c === '"' || c === '“') { inString = true; out += '"'; continue }
+      const [add, next] = outside(c, i, src)
+      out += add
+      i = next
+    }
+    return out
+  }
+  const uncommented = pass(text, (c, i, src) => {
+    if (c === '/' && src[i + 1] === '/') { const end = src.indexOf('\n', i); return ['', end < 0 ? src.length : end - 1] }
+    if (c === '/' && src[i + 1] === '*') { const end = src.indexOf('*/', i + 2); return ['', end < 0 ? src.length : end + 1] }
+    return [c, i]
+  })
+  const out = pass(uncommented, (c, i, src) => {
+    if (c !== ',') return [c, i]
+    let j = i + 1
+    while (j < src.length && /\s/.test(src[j]!)) j++
+    return src[j] === '}' || src[j] === ']' ? ['', i] : [c, i]
+  })
+  try { return JSON.parse(out) } catch { return null }
+}
+
+/** Top-level `{...}` spans in prose, in order (braces inside strings ignored). */
+function bareObjects(text: string): string[] {
+  const out: string[] = []
+  let depth = 0
+  let start = -1
+  let inString = false
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!
+    if (depth > 0 && inString) {
+      if (c === '\\') i++
+      else if (c === '"') inString = false
+      continue
+    }
+    if (depth > 0 && c === '"') { inString = true; continue }
+    if (c === '{') { if (depth++ === 0) start = i }
+    else if (c === '}' && depth > 0 && --depth === 0) out.push(text.slice(start, i + 1))
+  }
+  return out
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+
+/**
+ * The JSON in a reply's last ```` ```tag ```` block that reads, else in its last ```` ```json ```` (or untagged)
+ * block, else the last bare top-level object in the text. Null when there is none; never throws.
+ */
+export function taggedJson(text: string, tag: string): Record<string, unknown> | null {
+  if (typeof text !== 'string' || !text) return null
+  const blocks = fencedBlocks(text)
+  const want = tag.toLowerCase()
+  const tries = [
+    ...blocks.filter(b => b.info === want).reverse(),
+    ...blocks.filter(b => b.info === 'json' || b.info === '' || b.info === 'jsonc' || b.info === 'json5').reverse(),
+  ]
+  for (const b of tries) {
+    const v = looseJson(b.body)
+    if (isObject(v)) return v
+  }
+  for (const s of bareObjects(text).reverse()) {
+    const v = looseJson(s)
+    if (isObject(v)) return v
+  }
+  return null
+}
+
+/** A reply without its `mango-*` blocks: the prose a summary or report is made of. */
+export function proseOf(text: string): string {
+  if (typeof text !== 'string') return ''
+  const lines = text.replace(/\r\n?/g, '\n').split('\n')
+  const out: string[] = []
+  let skipping: string | null = null
+  for (const line of lines) {
+    if (skipping) {
+      const close = /^\s*(`{3,}|~{3,})\s*$/.exec(line)
+      if (close && close[1]![0] === skipping[0] && close[1]!.length >= skipping.length) skipping = null
+      continue
+    }
+    const m = /^\s*(`{3,}|~{3,})\s*(mango-[\w-]+)/i.exec(line)
+    if (m) { skipping = m[1]!; continue }
+    out.push(line)
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+}
+
+export interface ParsedPhase { title: string; goal: string }
+/** `persona`: a persona id (a worker or the lead). */
+export interface ParsedTask { persona: string; title: string; brief: string }
+export interface ParsedFinding { severity: FindingSeverity; title: string; detail: string; where?: string; /** An earlier finding this one repeats. */ ref?: string }
+export interface ParsedReview { verdict: 'approve' | 'changes'; summary: string; findings: ParsedFinding[]; fixed: string[] }
+export interface ParsedCheck { complete: boolean; phases: ParsedPhase[] }
+
+function phasesFrom(v: unknown, max: number): ParsedPhase[] {
+  if (!Array.isArray(v)) return []
+  const out: ParsedPhase[] = []
+  for (const x of v) {
+    if (out.length >= max) break
+    if (typeof x === 'string' && x.trim()) { out.push({ title: clean(x, LEN.title), goal: clean(x, LEN.goal) }); continue }
+    if (!isObject(x)) continue
+    const title = clean(str(x.title ?? x.name), LEN.title)
+    const goal = clean(str(x.goal ?? x.description ?? x.summary), LEN.goal, true)
+    if (!title && !goal) continue
+    out.push({ title: title || clean(goal, LEN.title), goal: goal || title })
+  }
+  return out
+}
+
+/** The lead's plan: up to `MAX_PHASES`; null when no phase could be read. */
+export function parsePlan(text: string): ParsedPhase[] | null {
+  const v = taggedJson(text, 'mango-plan')
+  const phases = phasesFrom(v?.phases, MAX_PHASES)
+  return phases.length ? phases : null
+}
+
+/**
+ * The lead's tasks for a phase. Each persona is resolved by id or name (any case) among the workers and the lead;
+ * one nobody matches goes to the lead. An empty list is an answer (the lead builds alone); null is none.
+ */
+export function parseTasks(text: string, o: Orchestration): ParsedTask[] | null {
+  const v = taggedJson(text, 'mango-tasks')
+  const list = v ? v.tasks : undefined
+  if (!Array.isArray(list)) return null
+  const lead = leadOf(o)
+  const eligible = o.personas.filter(p => p.role === 'worker' || p.role === 'lead')
+  const out: ParsedTask[] = []
+  for (const x of list) {
+    if (out.length >= MAX_TASKS) break
+    if (!isObject(x)) continue
+    const title = clean(str(x.title), LEN.title)
+    const brief = clean(str(x.brief ?? x.description ?? x.task), LEN.taskBrief, true)
+    if (!title && !brief) continue
+    const who = str(x.persona ?? x.worker ?? x.assignee).trim().toLowerCase()
+    const persona = eligible.find(p => p.id.toLowerCase() === who) ?? eligible.find(p => p.name.trim().toLowerCase() === who) ?? lead
+    if (!persona) continue
+    out.push({ persona: persona.id, title: title || clean(brief, LEN.title), brief: brief || title })
+  }
+  return out
+}
+
+const SEVERITY: Record<string, FindingSeverity> = {
+  blocker: 'blocker', critical: 'blocker', blocking: 'blocker',
+  major: 'major', high: 'major', important: 'major',
+  minor: 'minor', low: 'minor', nit: 'minor', trivial: 'minor', medium: 'major',
+}
+
+/** A reviewer's review; null when the reply has no review object. */
+export function parseReview(text: string): ParsedReview | null {
+  const v = taggedJson(text, 'mango-review')
+  if (!v || !('verdict' in v || 'findings' in v)) return null
+  const findings: ParsedFinding[] = []
+  for (const x of Array.isArray(v.findings) ? v.findings : []) {
+    if (findings.length >= MAX_FINDINGS) break
+    if (!isObject(x)) continue
+    const title = clean(str(x.title ?? x.issue), LEN.findingTitle)
+    const detail = clean(str(x.detail ?? x.details ?? x.description), LEN.detail, true)
+    if (!title && !detail) continue
+    const where = clean(str(x.where ?? x.location ?? x.file), LEN.where)
+    const ref = clean(str(x.id), 40)
+    findings.push({
+      severity: SEVERITY[str(x.severity).trim().toLowerCase()] ?? 'major',
+      title: title || clean(detail, LEN.findingTitle),
+      detail,
+      ...(where ? { where } : {}),
+      ...(ref ? { ref } : {}),
+    })
+  }
+  const said = str(v.verdict).trim().toLowerCase()
+  const asked = /change|reject|request|fail|block/.test(said) ? 'changes' : /approve|accept|pass|ok|lgtm/.test(said) ? 'approve' : null
+  const verdict = findings.some(f => f.severity === 'blocker')
+    ? 'changes'
+    : asked ?? (findings.some(f => f.severity === 'major') ? 'changes' : 'approve')
+  const fixed = (Array.isArray(v.fixed) ? v.fixed : []).filter((x): x is string => typeof x === 'string').map(x => x.trim()).filter(Boolean).slice(0, 50)
+  return { verdict, summary: clean(str(v.summary), 600, true), findings, fixed }
+}
+
+/** The completion check; null when there is none. A "not complete" without phases is still an answer. */
+export function parseCheck(text: string): ParsedCheck | null {
+  const v = taggedJson(text, 'mango-check')
+  if (!v || !('complete' in v || 'phases' in v)) return null
+  const phases = phasesFrom(v.phases, MAX_ADDED_PHASES)
+  const complete = v.complete === true || v.complete === 'true' || (v.complete === undefined && !phases.length)
+  return { complete, phases: complete ? [] : phases }
+}
+
+/**
+ * A generated team: up to `MAX_GENERATED` personas on the given agent and model, with exactly one lead (the first
+ * one named, else a lead from the template is added in front). Null when no persona could be read.
+ */
+export function parseTeam(text: string, defaults: PersonaDefaults): Persona[] | null {
+  const v = taggedJson(text, 'mango-team')
+  const list = v ? (v.personas ?? v.team) : undefined
+  if (!Array.isArray(list)) return null
+  const out: Persona[] = []
+  const names = new Set<string>()
+  for (const x of list) {
+    if (out.length >= MAX_GENERATED) break
+    if (!isObject(x)) continue
+    let name = clean(str(x.name), LEN.name)
+    const brief = clean(str(x.brief ?? x.instructions), LEN.brief, true)
+    if (!name && !brief) continue
+    const r = str(x.role).trim().toLowerCase()
+    const role: PersonaRole = r === 'lead' ? 'lead' : r === 'reviewer' || r === 'review' ? 'reviewer' : 'worker'
+    name ||= role === 'reviewer' ? 'Reviewer' : 'Worker'
+    for (let n = 2; names.has(name.toLowerCase()); n++) name = clean(`${name.replace(/ \d+$/, '')} ${n}`, LEN.name)
+    names.add(name.toLowerCase())
+    out.push({ ...newPersona(role, defaults), name, focus: clean(str(x.focus), LEN.focus), brief })
+  }
+  if (!out.length) return null
+  const leads = out.filter(p => p.role === 'lead')
+  for (const p of leads.slice(1)) p.role = 'worker'
+  if (!leads.length) {
+    const lead = newPersona('lead', defaults, 'lead')
+    if (names.has(lead.name.toLowerCase())) lead.name = 'Team lead'
+    out.unshift(lead)
+    if (out.length > MAX_GENERATED) out.pop()
+  } else {
+    // The lead first.
+    out.splice(out.indexOf(leads[0]!), 1)
+    out.unshift(leads[0]!)
+  }
+  return out
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Loading
+
+const ROLES: PersonaRole[] = ['lead', 'worker', 'reviewer']
+const MODES: PermissionMode[] = ['plan', 'ask', 'edits', 'auto']
+const STATUSES = ['draft', 'running', 'paused', 'done', 'failed'] as const
+const PHASE_STATUSES = ['pending', 'working', 'reviewing', 'fixing', 'done'] as const
+const TASK_STATUSES = ['pending', 'working', 'done', 'failed'] as const
+const FINDING_STATUSES = ['open', 'fixed', 'deferred'] as const
+const EVENT_KINDS: OrchestrationEventKind[] = ['started', 'planned', 'phase-started', 'assigned', 'task-started', 'task-done', 'task-failed',
+  'built', 'reviewed', 'fixed', 'deferred', 'phase-done', 'checked', 'paused', 'resumed', 'stopped', 'done', 'failed']
+const AGENT_IDS = ['claude', 'codex', 'opencode', ...PROVIDERS]
+
+const NOTE_CODES: OrchestrationNoteCode[] = ['closed', 'stopped', 'turnError', 'turnStopped', 'unreadable', 'noLead']
+
+/** A note's code as saved, or null when it is not one this build knows. */
+function normalizeNote(v: unknown): OrchestrationNote | null {
+  if (!isObject(v) || !NOTE_CODES.includes(v.code as OrchestrationNoteCode)) return null
+  const n: OrchestrationNote = { code: v.code as OrchestrationNoteCode }
+  if (typeof v.persona === 'string' && v.persona) n.persona = clean(v.persona, 80)
+  if (typeof v.tag === 'string' && v.tag) n.tag = clean(v.tag, 40)
+  if (typeof v.detail === 'string' && v.detail.trim()) n.detail = clean(v.detail, LEN.note)
+  return n
+}
+
+/** The persona id of the chat that generates a team (`stores/orchestrator.ts`): kept in `chats` though it is no persona. */
+export const CASTING = 'casting'
+
+const oneOf = <T extends string>(v: unknown, list: readonly T[], fallback: T): T =>
+  (list as readonly unknown[]).includes(v) ? v as T : fallback
+const time = (v: unknown): number | undefined => typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined
+
+function normalizePersona(v: unknown): Persona | null {
+  if (!isObject(v)) return null
+  const id = str(v.id)
+  if (!id) return null
+  const p: Persona = {
+    id,
+    name: clean(str(v.name), LEN.name),
+    role: oneOf(v.role, ROLES, 'worker'),
+    focus: clean(str(v.focus), LEN.focus),
+    brief: clean(str(v.brief), LEN.brief, true),
+    agent: oneOf(v.agent, AGENT_IDS, 'claude') as AgentId,
+    model: str(v.model) || 'default',
+  }
+  if (typeof v.effort === 'string' || v.effort === null) p.effort = v.effort
+  if (typeof v.template === 'string' && v.template) p.template = v.template
+  return p
+}
+
+function normalizeFinding(v: unknown): Finding | null {
+  if (!isObject(v) || !str(v.id)) return null
+  const f: Finding = {
+    id: str(v.id),
+    severity: oneOf(v.severity, ['blocker', 'major', 'minor'] as const, 'major'),
+    title: clean(str(v.title), LEN.findingTitle),
+    detail: clean(str(v.detail), LEN.detail, true),
+    status: oneOf(v.status, FINDING_STATUSES, 'open'),
+  }
+  if (typeof v.where === 'string' && v.where) f.where = clean(v.where, LEN.where)
+  return f
+}
+
+function normalizePhase(v: unknown, personas: Set<string>, lead: string | undefined): Phase | null {
+  if (!isObject(v)) return null
+  const p: Phase = {
+    id: str(v.id) || uid('ph'),
+    title: clean(str(v.title), LEN.title) || 'Phase',
+    goal: clean(str(v.goal), LEN.goal, true),
+    status: oneOf(v.status, PHASE_STATUSES, 'pending'),
+    rounds: [],
+  }
+  if (Array.isArray(v.tasks)) {
+    p.tasks = v.tasks.filter(isObject).map((t): PhaseTask | null => {
+      const id = str(t.id)
+      if (!id) return null
+      const persona = personas.has(str(t.persona)) ? str(t.persona) : lead
+      if (!persona) return null
+      const task: PhaseTask = { id, persona, title: clean(str(t.title), LEN.title), brief: clean(str(t.brief), LEN.taskBrief, true), status: oneOf(t.status, TASK_STATUSES, 'pending') }
+      if (typeof t.report === 'string') task.report = clean(t.report, LEN.report, true)
+      return task
+    }).filter((t): t is PhaseTask => !!t).slice(0, MAX_TASKS)
+  }
+  if (typeof v.summary === 'string') p.summary = clean(v.summary, LEN.summary, true)
+  if (Array.isArray(v.rounds)) {
+    p.rounds = v.rounds.filter(isObject).slice(0, MAX_REVIEW_ROUNDS + 1).map((r): ReviewRound => {
+      const round: ReviewRound = {
+        reviews: (Array.isArray(r.reviews) ? r.reviews : []).filter(isObject).filter(x => personas.has(str(x.persona))).map(x => ({
+          persona: str(x.persona),
+          verdict: oneOf(x.verdict, ['approve', 'changes'] as const, 'changes'),
+          summary: clean(str(x.summary), 600, true),
+          findings: (Array.isArray(x.findings) ? x.findings : []).map(normalizeFinding).filter((f): f is Finding => !!f).slice(0, MAX_FINDINGS),
+          at: time(x.at) ?? 0,
+        })),
+      }
+      if (typeof r.fixed === 'string') round.fixed = clean(r.fixed, LEN.summary, true)
+      return round
+    })
+  }
+  if (v.added === true) p.added = true
+  const s = time(v.startedAt); if (s) p.startedAt = s
+  const e = time(v.endedAt); if (e) p.endedAt = e
+  return p
+}
+
+/**
+ * A saved orchestration, read defensively: older or damaged data never throws. Settings are clamped, and a run
+ * saved while running loads paused (its turns ended with the app). Null when it is not one at all.
+ */
+export function normalizeOrchestration(value: unknown): Orchestration | null {
+  try {
+    if (!isObject(value)) return null
+    const id = str(value.id)
+    const projectPath = str(value.projectPath)
+    if (!id || !projectPath) return null
+    const personas = (Array.isArray(value.personas) ? value.personas : []).map(normalizePersona).filter((p): p is Persona => !!p)
+    const ids = new Set(personas.map(p => p.id))
+    const lead = personas.find(p => p.role === 'lead')?.id
+    const s = isObject(value.settings) ? value.settings : {}
+    const now = Date.now()
+    const o: Orchestration = {
+      id,
+      projectPath,
+      title: clean(str(value.title), 200),
+      goal: clean(str(value.goal), 20000, true),
+      status: oneOf(value.status, STATUSES, 'draft'),
+      personas,
+      settings: {
+        mode: oneOf(s.mode, MODES, DEFAULT_SETTINGS.mode),
+        reviewRounds: clampRounds(s.reviewRounds),
+        parallel: clampParallel(s.parallel),
+        commit: typeof s.commit === 'boolean' ? s.commit : DEFAULT_SETTINGS.commit,
+      },
+      phases: (Array.isArray(value.phases) ? value.phases : []).map(p => normalizePhase(p, ids, lead)).filter((p): p is Phase => !!p).slice(0, MAX_PHASES * 2),
+      checks: clampInt(value.checks, 0, MAX_CHECKS, 0),
+      chats: {},
+      events: (Array.isArray(value.events) ? value.events : []).filter(isObject).map((e): OrchestrationEvent | null => {
+        const kind = e.kind as OrchestrationEventKind
+        if (!EVENT_KINDS.includes(kind)) return null
+        const ev: OrchestrationEvent = { at: time(e.at) ?? 0, kind }
+        if (typeof e.persona === 'string') ev.persona = e.persona
+        if (typeof e.phase === 'number' && Number.isInteger(e.phase)) ev.phase = e.phase
+        if (typeof e.text === 'string') ev.text = clean(e.text, LEN.event)
+        return ev
+      }).filter((e): e is OrchestrationEvent => !!e).slice(-MAX_EVENTS),
+      createdAt: time(value.createdAt) ?? now,
+      updatedAt: time(value.updatedAt) ?? time(value.createdAt) ?? now,
+      activeMs: typeof value.activeMs === 'number' && Number.isFinite(value.activeMs) && value.activeMs > 0 ? value.activeMs : 0,
+    }
+    if (typeof value.note === 'string' && value.note.trim()) {
+      o.note = clean(value.note, LEN.note)
+      const code = normalizeNote(value.noteCode)
+      if (code) o.noteCode = code
+    }
+    if (value.planned === true || o.phases.length) o.planned = true
+    if (o.planned && !o.phases.length && o.status === 'draft') delete o.planned
+    const check = oneOf(value.lastCheck, ['complete', 'added', 'stuck'] as const, 'complete')
+    if (value.lastCheck !== undefined) o.lastCheck = check
+    if (typeof value.summary === 'string') o.summary = clean(value.summary, LEN.summary, true)
+    if (isObject(value.chats)) for (const [k, c] of Object.entries(value.chats)) if ((ids.has(k) || k === CASTING) && typeof c === 'string' && c) o.chats[k] = c
+    if (value.archived === true) o.archived = true
+    const started = time(value.startedAt); if (started) o.startedAt = started
+    const ended = time(value.endedAt); if (ended) o.endedAt = ended
+    if (o.status === 'running') {
+      // The app went while it ran: it is counted up to its last save, since what it ran after that is unknown.
+      const since = time(value.runningSince)
+      if (since && o.updatedAt > since) o.activeMs += o.updatedAt - since
+      o.status = 'paused'
+      if (!o.note) {
+        o.note = 'Mango closed while the team was working. Resume to go on.'
+        o.noteCode = { code: 'closed' }
+      }
+    }
+    return o
+  } catch {
+    return null
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Statistics
+
+export type PersonaState = 'idle' | 'working' | 'waiting' | 'failed'
+
+export interface PersonaStats {
+  id: string
+  name: string
+  role: PersonaRole
+  agent: AgentId
+  model: string
+  /** Its chat, once it has one. */
+  chat: string | null
+  state: PersonaState
+  turns: number
+  tokensIn: number
+  tokensOut: number
+  /** Null when no turn reported a cost. */
+  costUsd: number | null
+  /** Findings it raised (reviewers). */
+  findings: number
+}
+
+export interface FindingCounts { total: number; open: number; fixed: number; deferred: number; blocker: number; major: number; minor: number }
+
+export interface OrchestrationStats {
+  phasesDone: number
+  phasesTotal: number
+  /** 0..1, moving within a phase too. */
+  progress: number
+  job: Job
+  /** The phase being worked on (index), if any. */
+  phase: number | null
+  turns: number
+  tokensIn: number
+  tokensOut: number
+  costUsd: number | null
+  /** Agents' time in turns, summed over the team (parallel turns add up). */
+  busyMs: number
+  /** The run's wall time spent running, pauses excluded. */
+  activeMs: number
+  tasks: { total: number; done: number; failed: number }
+  findings: FindingCounts
+  /** Per reviewer id. */
+  findingsBy: Record<string, FindingCounts>
+  /** Review rounds held, all phases. */
+  rounds: number
+  personas: PersonaStats[]
+}
+
+const emptyCounts = (): FindingCounts => ({ total: 0, open: 0, fixed: 0, deferred: 0, blocker: 0, major: 0, minor: 0 })
+
+function count(c: FindingCounts, f: Finding) {
+  c.total++
+  c[f.status]++
+  c[f.severity]++
+}
+
+function stateOf(t: Thread | undefined): PersonaState {
+  switch (t?.status) {
+    case 'running': case 'queued': return 'working'
+    case 'waiting': return 'waiting'
+    case 'error': return 'failed'
+    default: return 'idle'
+  }
+}
+
+/** How far a phase is, 0..1. */
+function phaseFraction(o: Orchestration, p: Phase): number {
+  if (p.status === 'done') return 1
+  if (p.summary === undefined) {
+    if (p.tasks?.length) return 0.1 + 0.5 * p.tasks.filter(t => t.status === 'done' || t.status === 'failed').length / p.tasks.length
+    return p.status === 'pending' ? 0 : 0.2
+  }
+  const max = clampRounds(o.settings.reviewRounds)
+  if (!max || !reviewersOf(o).length) return 0.9
+  return Math.min(0.95, 0.7 + 0.25 * p.rounds.length / max)
+}
+
+/** Progress, cost and findings of a run, from its record and its team's chats. */
+export function statsOf(o: Orchestration, chats: Thread[], now = Date.now()): OrchestrationStats {
+  const job = nextJob(o)
+  const total = o.phases.length
+  const done = o.phases.filter(p => p.status === 'done').length
+  const current = o.phases.findIndex(p => p.status !== 'done')
+  let progress: number
+  if (o.status === 'done' || job.kind === 'done') progress = 1
+  else if (!o.planned || !total) progress = 0
+  else {
+    const within = current >= 0 ? phaseFraction(o, o.phases[current]!) : 0
+    progress = 0.92 * (done + within) / total + (current < 0 ? 0.04 * Math.min(1, o.checks) : 0)
+  }
+
+  const findings = emptyCounts()
+  const findingsBy: Record<string, FindingCounts> = {}
+  let rounds = 0
+  const tasks = { total: 0, done: 0, failed: 0 }
+  for (const p of o.phases) {
+    rounds += p.rounds.length
+    for (const t of p.tasks ?? []) {
+      tasks.total++
+      if (t.status === 'done') tasks.done++
+      if (t.status === 'failed') tasks.failed++
+    }
+    for (const r of p.rounds) for (const v of r.reviews) for (const f of v.findings) {
+      count(findings, f)
+      count(findingsBy[v.persona] ??= emptyCounts(), f)
+    }
+  }
+
+  const byId = new Map(chats.map(c => [c.id, c]))
+  let turns = 0, tokensIn = 0, tokensOut = 0, cost = 0, costSeen = false, busyMs = 0
+  const personas = o.personas.map((p): PersonaStats => {
+    const chat = byId.get(o.chats[p.id] ?? '') ?? chats.find(c => c.team?.run === o.id && c.team.persona === p.id)
+    let pt = 0, pin = 0, pout = 0, pc = 0, pcSeen = false
+    for (const m of chat?.messages ?? [] as Message[]) {
+      if (m.role !== 'agent') continue
+      pt++
+      busyMs += m.elapsedMs ?? 0
+      if (m.usage) {
+        pin += m.usage.input || 0
+        pout += m.usage.output || 0
+        if (typeof m.usage.costUsd === 'number') { pc += m.usage.costUsd; pcSeen = true }
+      }
+    }
+    turns += pt; tokensIn += pin; tokensOut += pout
+    if (pcSeen) { cost += pc; costSeen = true }
+    return {
+      id: p.id, name: p.name, role: p.role, agent: p.agent, model: p.model,
+      chat: chat?.id ?? o.chats[p.id] ?? null,
+      state: stateOf(chat),
+      turns: pt, tokensIn: pin, tokensOut: pout, costUsd: pcSeen ? pc : null,
+      findings: findingsBy[p.id]?.total ?? 0,
+    }
+  })
+
+  return {
+    phasesDone: done,
+    phasesTotal: total,
+    progress: Math.max(0, Math.min(1, progress)),
+    job,
+    phase: current >= 0 ? current : null,
+    turns, tokensIn, tokensOut,
+    costUsd: costSeen ? cost : null,
+    busyMs,
+    activeMs: activeMsOf(o, now),
+    tasks,
+    findings,
+    findingsBy,
+    rounds,
+    personas,
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Demo data, for the browser preview and tests
+
+/** A draft with a goal and a small team, nothing run yet. */
+export function demoDraft(projectPath: string, now = Date.now()): Orchestration {
+  const d: PersonaDefaults = { agent: 'claude', model: 'opus', effort: 'high' }
+  const o = newOrchestration(projectPath, { ...d, mode: 'auto' }, now)
+  o.title = 'Invoicing app'
+  o.goal = 'A small invoicing app for freelancers: clients, invoices with line items and VAT, PDF export, and a dashboard of what is unpaid.'
+  o.personas.push(
+    { ...newPersona('worker', { agent: 'codex', model: 'default', effort: 'medium' }, 'builder') },
+    { ...newPersona('reviewer', { agent: 'claude', model: 'sonnet' }, 'ui-ux') },
+    { ...newPersona('reviewer', d, domainExpert('Accounting')) },
+  )
+  return o
+}
+
+/** A run in the middle of its third phase of five: two done, the third in its second review round. */
+export function demoOrchestration(projectPath: string, now = Date.now()): Orchestration {
+  const H = 3_600_000, M = 60_000
+  const t0 = now - 5 * H
+  const lead: Persona = { id: 'p-lead', name: 'Lead', role: 'lead', focus: 'Plans the work, integrates it and owns the result', brief: templateById('lead')!.brief, agent: 'claude', model: 'opus', effort: 'high', template: 'lead' }
+  const api: Persona = { id: 'p-api', name: 'API builder', role: 'worker', focus: 'Server, data model and storage', brief: 'You build the server side: the data model, migrations and the HTTP API. Keep handlers thin and validate every input.', agent: 'codex', model: 'gpt-5.5', effort: 'medium' }
+  const web: Persona = { id: 'p-web', name: 'Web builder', role: 'worker', focus: 'The web interface', brief: 'You build the web interface with the components already in the project. Every screen handles loading, empty and error states.', agent: 'opencode', model: 'default' }
+  const ux: Persona = { id: 'p-ux', name: 'UI and UX', role: 'reviewer', focus: 'Whether the interface is clear, consistent and pleasant to use', brief: templateById('ui-ux')!.brief, agent: 'claude', model: 'sonnet', template: 'ui-ux' }
+  const sec: Persona = { id: 'p-sec', name: 'Security', role: 'reviewer', focus: 'Vulnerabilities, unsafe input handling and secrets', brief: templateById('security')!.brief, agent: 'codex', model: 'gpt-5.5', effort: 'high', template: 'security' }
+  const acc: Persona = { id: 'p-acc', name: 'Accounting expert', role: 'reviewer', focus: 'Whether the software is right for accounting', brief: domainExpert('Accounting').brief, agent: 'deepseek', model: 'deepseek-v4-pro[1m]', template: 'domain-expert' }
+  const f = (id: string, severity: FindingSeverity, title: string, detail: string, status: Finding['status'], where?: string): Finding =>
+    ({ id, severity, title, detail, status, ...(where ? { where } : {}) })
+  const task = (id: string, persona: string, title: string, status: PhaseTask['status'], report?: string): PhaseTask =>
+    ({ id, persona, title, brief: `${title}. Follow the existing conventions and add tests.`, status, ...(report ? { report } : {}) })
+
+  const phases: Phase[] = [
+    {
+      id: 'ph-1', title: 'Foundation', goal: 'Project skeleton, database with migrations, clients CRUD over the API and a client list page.',
+      status: 'done', startedAt: t0 + 5 * M, endedAt: t0 + 70 * M,
+      tasks: [
+        task('k-1', 'p-api', 'Data model and clients API', 'done', 'Added the clients table, migrations and REST handlers with validation; 14 tests pass.'),
+        task('k-2', 'p-web', 'Client list and form', 'done', 'Client list with search and a create/edit form; empty and error states handled.'),
+      ],
+      summary: 'Set up the server, the database with migrations and the clients API, and the client list and form in the web app. Try it with `pnpm dev` and add a client.',
+      rounds: [{ reviews: [
+        { persona: 'p-ux', verdict: 'approve', summary: 'Clean and consistent.', findings: [f('f-1', 'minor', 'Form has no autofocus', 'The first field should take focus when the form opens.', 'deferred', 'web/src/ClientForm.vue:12')], at: t0 + 60 * M },
+        { persona: 'p-sec', verdict: 'approve', summary: 'Inputs are validated.', findings: [], at: t0 + 62 * M },
+        { persona: 'p-acc', verdict: 'approve', summary: 'Client fields cover what invoices need.', findings: [], at: t0 + 63 * M },
+      ] }],
+    },
+    {
+      id: 'ph-2', title: 'Invoices', goal: 'Invoices with line items, VAT rates per line and totals, numbered without gaps.',
+      status: 'done', startedAt: t0 + 72 * M, endedAt: t0 + 170 * M,
+      tasks: [
+        task('k-3', 'p-api', 'Invoice model, numbering and totals', 'done', 'Invoices and lines with per-line VAT; numbers come from a sequence per year.'),
+        task('k-4', 'p-web', 'Invoice editor', 'done', 'Editor with line items and live totals.'),
+      ],
+      summary: 'Invoices with line items, VAT per line and totals, numbered per year without gaps. The editor updates totals as you type.',
+      rounds: [
+        { reviews: [
+          { persona: 'p-ux', verdict: 'approve', summary: 'Editor works well.', findings: [], at: t0 + 130 * M },
+          { persona: 'p-sec', verdict: 'approve', summary: 'No issues.', findings: [], at: t0 + 131 * M },
+          { persona: 'p-acc', verdict: 'changes', summary: 'Rounding is wrong.', findings: [f('f-2', 'blocker', 'VAT rounded per invoice, not per line', 'Round VAT per line to cents and sum the rounded amounts, as invoices must show.', 'fixed', 'server/invoices/totals.ts:41')], at: t0 + 133 * M },
+        ], fixed: 'f-2: VAT is now rounded per line and summed; tests cover the cases from the review.' },
+        { reviews: [
+          { persona: 'p-acc', verdict: 'approve', summary: 'Rounding is right now.', findings: [], at: t0 + 160 * M },
+        ] },
+      ],
+    },
+    {
+      id: 'ph-3', title: 'PDF export', goal: 'Export an invoice as a PDF with the legally required fields.',
+      status: 'reviewing', startedAt: t0 + 172 * M,
+      tasks: [
+        task('k-5', 'p-api', 'PDF rendering endpoint', 'done', 'GET /invoices/:id/pdf renders with the template; fonts embedded.'),
+        task('k-6', 'p-web', 'Export button and preview', 'failed', 'The preview needed a PDF viewer package that is not installed; left the button only.'),
+      ],
+      summary: 'Invoices export as PDF through GET /invoices/:id/pdf, with the export button in the editor. The preview was dropped: it opens the PDF in a new tab instead.',
+      rounds: [
+        { reviews: [
+          { persona: 'p-ux', verdict: 'approve', summary: 'Fine without the preview.', findings: [f('f-3', 'minor', 'No feedback while the PDF renders', 'Show a busy state on the button.', 'open')], at: t0 + 230 * M },
+          { persona: 'p-sec', verdict: 'changes', summary: 'Other users\' invoices are reachable.', findings: [f('f-4', 'blocker', 'PDF endpoint skips the owner check', 'Any signed-in user can fetch any invoice by id.', 'fixed', 'server/invoices/pdf.ts:18')], at: t0 + 232 * M },
+          { persona: 'p-acc', verdict: 'changes', summary: 'Required fields are missing.', findings: [
+            f('f-5', 'major', 'Seller VAT number missing', 'Invoices must show the seller\'s VAT number.', 'open', 'server/pdf/invoice.html:30'),
+            f('f-6', 'major', 'No supply date', 'The date of supply must be on the invoice when it differs from the issue date.', 'open'),
+          ], at: t0 + 235 * M },
+        ], fixed: 'f-4: added the owner check and a test. f-5 and f-6: added the VAT number and the supply date to the template.' },
+        { reviews: [
+          { persona: 'p-sec', verdict: 'approve', summary: 'Owner check is in place.', findings: [], at: now - 6 * M },
+        ] },
+      ],
+    },
+    { id: 'ph-4', title: 'Payments and reminders', goal: 'Mark invoices paid, partial payments, and reminders for overdue ones.', status: 'pending', rounds: [] },
+    { id: 'ph-5', title: 'Dashboard', goal: 'A dashboard of unpaid and overdue totals per client and month.', status: 'pending', rounds: [] },
+  ]
+
+  const ev = (min: number, kind: OrchestrationEventKind, rest: Omit<OrchestrationEvent, 'at' | 'kind'> = {}): OrchestrationEvent => ({ at: t0 + min * M, kind, ...rest })
+  const events: OrchestrationEvent[] = [
+    ev(0, 'started'),
+    ev(4, 'planned', { persona: 'p-lead', text: '5 phases' }),
+    ev(5, 'phase-started', { phase: 0, text: 'Foundation' }),
+    ev(8, 'assigned', { phase: 0, persona: 'p-lead', text: '2 tasks' }),
+    ev(35, 'task-done', { phase: 0, persona: 'p-api', text: 'Data model and clients API' }),
+    ev(40, 'task-done', { phase: 0, persona: 'p-web', text: 'Client list and form' }),
+    ev(55, 'built', { phase: 0, persona: 'p-lead', text: 'Set up the server, the database with migrations and the clients API' }),
+    ev(63, 'reviewed', { phase: 0, persona: 'p-acc', text: 'approved, 0 new findings' }),
+    ev(70, 'deferred', { phase: 0, text: '1 finding deferred' }),
+    ev(70, 'phase-done', { phase: 0, text: 'Foundation' }),
+    ev(72, 'phase-started', { phase: 1, text: 'Invoices' }),
+    ev(120, 'built', { phase: 1, persona: 'p-lead', text: 'Invoices with line items, VAT per line and totals' }),
+    ev(133, 'reviewed', { phase: 1, persona: 'p-acc', text: 'asked for changes, 1 new finding' }),
+    ev(150, 'fixed', { phase: 1, persona: 'p-lead', text: '1 finding addressed' }),
+    ev(160, 'reviewed', { phase: 1, persona: 'p-acc', text: 'approved, 0 new findings, 1 fixed' }),
+    ev(170, 'phase-done', { phase: 1, text: 'Invoices' }),
+    ev(172, 'phase-started', { phase: 2, text: 'PDF export' }),
+    ev(200, 'task-failed', { phase: 2, persona: 'p-web', text: 'Export button and preview: no PDF viewer package' }),
+    ev(220, 'built', { phase: 2, persona: 'p-lead', text: 'Invoices export as PDF' }),
+    ev(235, 'reviewed', { phase: 2, persona: 'p-acc', text: 'asked for changes, 2 new findings' }),
+    ev(270, 'fixed', { phase: 2, persona: 'p-lead', text: '3 findings addressed' }),
+    { at: now - 6 * M, kind: 'reviewed', phase: 2, persona: 'p-sec', text: 'approved, 0 new findings, 1 fixed' },
+  ]
+
+  return {
+    id: 'o-demo',
+    projectPath,
+    title: 'Invoicing app',
+    goal: 'A small invoicing app for freelancers: clients, invoices with line items and VAT, PDF export, payments with reminders, and a dashboard of what is unpaid.',
+    status: 'running',
+    personas: [lead, api, web, ux, sec, acc],
+    settings: { mode: 'auto', reviewRounds: 3, parallel: 2, commit: true },
+    phases,
+    planned: true,
+    checks: 0,
+    chats: Object.fromEntries([lead, api, web, ux, sec, acc].map(p => [p.id, `t-demo-${p.id}`])),
+    events,
+    createdAt: t0 - 10 * M,
+    updatedAt: now - 6 * M,
+    startedAt: t0,
+    activeMs: 4 * H + 20 * M,
+    runningSince: now - 6 * M,
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Small helpers
+
+function str(v: unknown): string {
+  return typeof v === 'string' ? v : typeof v === 'number' ? String(v) : ''
+}
+
+/** Trimmed and cut to `max`; one line unless `multiline`. */
+function clean(v: string, max: number, multiline = false): string {
+  let s = v.replace(/\r\n?/g, '\n')
+  s = multiline ? s.replace(/\n{3,}/g, '\n\n') : s.replace(/\s*\n\s*/g, ' ')
+  s = s.trim()
+  return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s
+}
+
+function clampInt(v: unknown, min: number, max: number, fallback: number): number {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback
+}
+
+const firstLine = (s: string) => clean(s.split('\n').find(l => l.trim()) ?? '', 160)
+
+/** "1 task", "3 tasks": the log's English counts. */
+const counted = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`

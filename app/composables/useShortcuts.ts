@@ -16,6 +16,7 @@ import { SHORTCUTS, eventCombo, ownsKey } from '~/utils/shortcuts'
 import { reg as pluginReg, report as reportPlugin } from '~/plugin-host/registry'
 import { vcsTerms } from '~/utils/vcs'
 import { toggleWorktreesPopup, worktreesOffered } from '~/composables/useWorktrees'
+import { openOrchestrator } from '~/composables/orchestratorWords'
 
 /** True when the platform's primary modifier is held (Cmd on macOS, Ctrl elsewhere). */
 export const isMod = (e: KeyboardEvent | MouseEvent) =>
@@ -118,6 +119,8 @@ export function useShortcuts() {
     env: () => { if (ws.hasProject) ws.toggleEnv() },
     // Leaving it is this key again, or showing any part it put away (never Escape, which belongs to everything else).
     'focus-mode': () => { if (ws.hasProject) ws.toggleFocusMode() },
+    // The project's Orchestrator tab (it offers to set up a team when there is none).
+    orchestrator: () => { if (ws.hasProject && !inChatWindow()) openOrchestrator() },
     // Never the browser's "save page"; only a file tab has something to save.
     'save-file': () => {
       const id = threads.activePane.threadId

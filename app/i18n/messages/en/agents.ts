@@ -86,6 +86,11 @@ export const agents = {
     noReset: 'No early reset noticed. If a limit is reset before its time, a note appears here, and a dot on the gauge in the title bar.',
     none: 'The agent reports no limits.',
   },
+  calls: {
+    title: 'Agents asking agents',
+    label: 'Let agents ask other agents',
+    hint: 'A chat\'s agent can ask another agent or provider something, with any of its models, and get its reply. Each call runs in a chat of its own under the one that asked, and uses that agent\'s account. Takes effect with the next message.',
+  },
   providers: {
     title: 'Other providers',
     aside: 'Claude Code with another vendor\'s models',

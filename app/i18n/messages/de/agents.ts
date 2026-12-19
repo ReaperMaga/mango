@@ -87,6 +87,11 @@ export const agents: Messages['agents'] = {
     noReset: 'Keine vorzeitige Zurücksetzung bemerkt. Wird ein Limit vorzeitig zurückgesetzt, erscheint hier ein Hinweis und ein Punkt an der Anzeige in der Titelleiste.',
     none: 'Der Agent meldet keine Limits.',
   },
+  calls: {
+    title: 'Agenten fragen Agenten',
+    label: 'Agenten dürfen andere Agenten fragen',
+    hint: 'Der Agent eines Chats kann einen anderen Agenten oder Anbieter etwas fragen, mit jedem seiner Modelle, und bekommt dessen Antwort. Jeder Aufruf läuft in einem eigenen Chat unter dem, der gefragt hat, und nutzt das Konto dieses Agenten. Gilt ab der nächsten Nachricht.',
+  },
   providers: {
     title: 'Weitere Anbieter',
     aside: 'Claude Code mit Modellen anderer Anbieter',

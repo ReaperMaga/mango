@@ -29,6 +29,7 @@ Mango is built to be driven from the keyboard. On macOS, <kbd>⌘</kbd> replaces
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>A</kbd> | Show the GitHub (GitLab) window at its Actions tab, or hide it |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>H</kbd> | Show or hide the Environment tool window: where the project runs |
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>9</kbd> | Show the Git log |
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>O</kbd> | Open the project's [Orchestrator](./orchestrator) |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>F12</kbd> | Focus mode: the chat alone, with a rail of the chats in play (again, or <kbd>Ctrl</kbd> <kbd>B</kbd>, to leave) |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>U</kbd> | Usage limits |
 | <kbd>Ctrl</kbd> <kbd>,</kbd> | Open or close Settings |

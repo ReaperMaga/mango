@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AppWindow, Archive, ArrowDownToLine, ArrowRightToLine, CircleCheck, Columns2, Copy, ExternalLink, FileCode, FileDiff, FolderGit2, GitCommitHorizontal, GitMerge, Globe, ListX, Minimize2, Pin, Play, Plus, RotateCw, Route, Server, SquareTerminal, X, XCircle, PanelRightClose } from 'lucide-vue-next'
+import { AppWindow, Archive, ArrowDownToLine, ArrowRightToLine, CircleCheck, Columns2, Copy, ExternalLink, FileCode, FileDiff, FolderGit2, GitCommitHorizontal, GitMerge, Globe, ListX, Minimize2, Network, Pin, Play, Plus, RotateCw, Route, Server, SquareTerminal, X, XCircle, PanelRightClose } from 'lucide-vue-next'
 import { useWorkspace, type TerminalTab } from '~/stores/workspace'
 import { vcsTerms } from '~/utils/vcs'
 import { useThreads } from '~/stores/threads'
@@ -19,6 +19,11 @@ import { useFiles } from '~/stores/files'
 import { browserTitle, useBrowser, type Browser } from '~/stores/browser'
 import { isBrowserTab, isBlank } from '~/utils/browserTabs'
 import { isTerminalTab, parseTerminalTab } from '~/utils/terminalTabs'
+import { isOrchestratorTab, parseOrchestratorTab } from '~/utils/orchestratorTabs'
+import { titleOf } from '~/utils/orchestration'
+import { runState } from '~/utils/orchestratorView'
+import { useOrchestrator } from '~/stores/orchestrator'
+import { useOrchestratorWords } from '~/composables/orchestratorWords'
 import { dragJustEnded, pressChatTab, pressOtherTab, pressPanelTab, pressTerminalTab, tabDrag, type TabLook } from '~/composables/useTabDrag'
 import { useWindows } from '~/stores/windows'
 import { isEnvPath } from '~/utils/envPath'
@@ -43,6 +48,8 @@ const threads = useThreads()
 const files = useFiles()
 const browsers = useBrowser()
 const win = useWindows()
+const orch = useOrchestrator()
+const { stateText: orchState } = useOrchestratorWords()
 const mod = ref('Ctrl')
 onMounted(() => (mod.value = modLabel()))
 
@@ -60,6 +67,8 @@ type Tab =
   | { id: string; kind: 'plugin'; title: string; icon: PluginIconValue | null; plugin: string }
   /** A panel tab moved out of the bottom panel (`plugin`: whose it is, null for Mango's own). */
   | { id: string; kind: 'panel'; title: string; icon: PluginIconValue | null; plugin: string | null; ref: string }
+  /** The project's Orchestrator (one per project). */
+  | { id: string; kind: 'orchestrator'; title: string; projectPath: string }
 
 /** Tabs belonging to the active project (chats, diffs, files); other projects' tabs stay open but hidden. */
 const tabs = computed<Tab[]>(() => {
@@ -102,6 +111,8 @@ const tabs = computed<Tab[]>(() => {
       if (tab) out.push({ id, kind: 'terminal', title: tab.title, term: tab })
       continue
     }
+    const orchestrator = parseOrchestratorTab(id)
+    if (orchestrator) { out.push({ id, kind: 'orchestrator', title: t('orchestrator.name'), projectPath: orchestrator.projectPath }); continue }
     const chat = threads.byId(id)
     if (chat) out.push({ id, kind: 'chat', title: chatTitle(chat.title), thread: chat })
   }
@@ -137,6 +148,12 @@ const wtTerm = (projectPath: string) => vcsTerms(ws.openProjects.find(p => p.pat
 /** Tabs named after a file, whose whole name is shown (chats, pages and terminals stay capped). */
 const namesFile = (tab: Tab) => ['file', 'diff', 'merge', 'commit', 'decompiled'].includes(tab.kind)
 
+/** A project's Orchestrator in words ("Phase 2 of 5: reviewing"), or '' with no run. */
+function orchStateOf(projectPath: string) {
+  const run = orch.current(projectPath)
+  return run ? orchState(runState(run, orch.statsOf(run.id), !!orch.pausing[run.id])) : ''
+}
+
 function tabTitle(tab: Tab, i: number) {
   const keys = i < 9 ? ` (${mod.value}+${i + 1})` : ''
   if (tab.kind === 'diff') return `${t('shell.tabs.changesIn', { file: tab.file })}${keys}`
@@ -145,6 +162,10 @@ function tabTitle(tab: Tab, i: number) {
   if (tab.kind === 'commit') return `${t('shell.tabs.changesAt', { file: tab.file, commit: tab.short })}${keys}`
   if (tab.kind === 'decompiled') return `${tab.symbol}${keys}
 ${tab.assembly ? t('shell.tabs.decompiledFrom', { assembly: tab.assembly }) : t('shell.tabs.decompiledReadOnly')}`
+  if (tab.kind === 'orchestrator') {
+    const run = orch.current(tab.projectPath)
+    return `${tab.title}${run ? `: ${titleOf(run) || t('orchestrator.untitled')}\n${orchStateOf(tab.projectPath)}` : ''}${keys}`
+  }
   if (tab.kind === 'plugin' || tab.kind === 'panel') return `${tab.title}${tab.plugin ? `\n${t('shell.tabs.from', { plugin: tab.plugin })}` : ''}${keys}`
   if (tab.kind === 'terminal') {
     const where = [tab.term.shell, tab.term.cwd].filter(Boolean).join(' — ')
@@ -256,6 +277,7 @@ function dragLook(t: Exclude<Tab, { kind: 'chat' | 'terminal' | 'panel' }>): Tab
     case 'commit': return { icon: markRaw(GitCommitHorizontal) }
     case 'decompiled': return { icon: markRaw(FileCode) }
     case 'browser': return { icon: markRaw(Globe) }
+    case 'orchestrator': return { icon: markRaw(Network) }
     // A plugin's icon may be a component: kept out of the drag state's reactivity, like the others.
     case 'plugin': return { plugin: t.icon && typeof t.icon === 'object' ? markRaw(t.icon) : t.icon }
     case 'file': {
@@ -352,7 +374,7 @@ const tabMenuItems = computed<MenuItem[]>(() => {
     return items
   }
 
-  if (tab.kind === 'plugin') {
+  if (tab.kind === 'plugin' || tab.kind === 'orchestrator') {
     items.push(splitItem)
     return items
   }
@@ -450,6 +472,11 @@ function lookOf(tab: { id: string, kind: string, file: string }) {
                   <span class="ca__title-text" :title="tab.title">{{ tab.title }}</span>
                   <span class="ca__title-status" :class="`is-${tab.thread.status}`">{{ t(`shell.status.${tab.thread.status}`) }}</span>
                 </template>
+                <template v-else-if="tab.kind === 'orchestrator'">
+                  <Network class="ca__tab-icon" aria-hidden="true" />
+                  <span class="ca__title-text" :title="tab.title">{{ tab.title }}</span>
+                  <span v-if="orchStateOf(tab.projectPath)" class="ca__title-status">{{ orchStateOf(tab.projectPath) }}</span>
+                </template>
                 <span v-else class="ca__title-text" :title="tab.title">{{ tab.title }}</span>
               </template>
             </div>
@@ -513,6 +540,10 @@ function lookOf(tab: { id: string, kind: string, file: string }) {
                   <component :is="tab.term.run ? Play : isEnvPath(tab.term.cwd) ? Server : SquareTerminal" class="ca__tab-icon" :class="{ 'is-exited': tab.term.exited }" aria-hidden="true" />
                   <span class="ca__tab-title">{{ tab.title }}</span>
                   <span v-if="tab.term.shell" class="ca__tab-note">{{ tab.term.shell }}</span>
+                </template>
+                <template v-else-if="tab.kind === 'orchestrator'">
+                  <Network class="ca__tab-icon" aria-hidden="true" />
+                  <span class="ca__tab-title">{{ tab.title }}</span>
                 </template>
                 <template v-else-if="tab.kind === 'plugin' || tab.kind === 'panel'">
                   <PluginIcon :icon="tab.icon" class="ca__tab-icon" />
@@ -636,6 +667,17 @@ function lookOf(tab: { id: string, kind: string, file: string }) {
           />
           <FilesDecompiledPane
             v-else-if="isDecompiledTab(strip.pane.threadId)"
+            :tab-id="strip.pane.threadId"
+            :pane-id="strip.pane.id"
+            :split="threads.isSplit"
+            :active="threads.activePaneId === strip.pane.id"
+            data-tab-drop="pane"
+            :data-pane-id="strip.pane.id"
+            @mousedown="threads.focusPane(strip.pane.id)"
+            @focusin="threads.focusPane(strip.pane.id)"
+          />
+          <OrchestratorPane
+            v-else-if="isOrchestratorTab(strip.pane.threadId)"
             :tab-id="strip.pane.threadId"
             :pane-id="strip.pane.id"
             :split="threads.isSplit"

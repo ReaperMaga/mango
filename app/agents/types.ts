@@ -302,10 +302,14 @@ export interface BrowserMcpServer {
   readOnlyTools: string[]
 }
 
-/** An MCP server the user added, as an agent run gets it. */
+/**
+ * An MCP server the user added (or one of Mango's own, `mango-agents`), as an agent run gets it.
+ * Mango's own may say more: `timeoutSec`, how long a tool call may take (Claude Code's `timeout`, Codex's
+ * `tool_timeout_sec`; ACP has no field for it), and `readOnlyTools`, which may run without asking (Claude Code).
+ */
 export type AgentMcpServer =
   | { name: string; transport: 'stdio'; command: string; args: string[]; env: Record<string, string> }
-  | { name: string; transport: 'http'; url: string; headers: Record<string, string> }
+  | { name: string; transport: 'http'; url: string; headers: Record<string, string>; timeoutSec?: number; readOnlyTools?: string[] }
 
 /** A message sent while a turn runs. Same shape as the turn's own prompt. */
 export type SteerInput = Pick<AgentRunOptions, 'prompt' | 'images' | 'readDirs'>

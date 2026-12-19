@@ -3,9 +3,13 @@ import type { Messages } from '../en/index.ts'
 export const shell: Messages['shell'] = {
   ok: 'OK',
   status: {
+    /** Nothing to do right now (an Orchestrator persona between jobs). */
+    idle: 'Bereit',
     archived: 'Archiviert',
     queued: 'In Warteschlange',
     working: 'Arbeitet',
+    /** An agent's turn under way (the ripeness dot's label). */
+    running: 'Arbeitet',
     waiting: 'Braucht dich',
     done: 'Erledigt',
     error: 'Fehlgeschlagen',
@@ -38,6 +42,7 @@ export const shell: Messages['shell'] = {
     subActions: 'Aktionen für den Chat des Unteragenten',
     fork: 'Fork',
     subAgent: 'Unteragent',
+    called: 'Aufgerufener Agent',
     stateWorking: 'arbeitet',
     stateFailed: 'fehlgeschlagen',
     stateStopped: 'gestoppt',
@@ -131,6 +136,7 @@ export const shell: Messages['shell'] = {
     inBackground: 'Arbeitet … · {n} im Hintergrund',
     forks: '{n} Fork | {n} Forks',
     subAgents: '{n} Unteragent | {n} Unteragenten',
+    calls: '{n} aufgerufener Agent | {n} aufgerufene Agenten',
     subsWorking: '· {n} aktiv',
     chatTitle: 'Chat-Titel',
     ownTerm: 'Arbeitet in einem eigenen {term}: {path}',
@@ -474,6 +480,7 @@ export const shell: Messages['shell'] = {
       'save-file': 'Datei speichern',
       'markdown-preview': 'Markdown-Vorschau neben dem Editor',
       'focus-mode': 'Fokusmodus',
+      orchestrator: 'Orchestrator öffnen',
     },
   },
   notify: {

@@ -6,7 +6,7 @@
  */
 
 import type { TranscriptTail } from '~/agents/types'
-import type { AgentId, Attachment, ProviderId } from '~/types/chat'
+import type { AgentId, Attachment, CliAgentId, ProviderId } from '~/types/chat'
 
 /** A stored attachment as the backend reports it (the preview is made in the webview). */
 export type AttachmentInfo = Omit<Attachment, 'thumb'>
@@ -1045,6 +1045,33 @@ export interface BrowserMcp {
   /** Tools that only read the page (snapshot, screenshot, console logs), safe to allow without asking. */
   readOnlyTools: string[]
 }
+
+/** `mango-agents`: the MCP server through which a chat's agent asks other agents (`src-tauri/src/agents_mcp.rs`). */
+export interface AgentsMcp {
+  /** Streamable-HTTP MCP endpoint on 127.0.0.1; the secret token in its path ties it to the chat. */
+  url: string
+  name: string
+  /** Tools that change nothing and spend nothing (list_agents, wait_agent). */
+  readOnlyTools: string[]
+  /** The tool-call timeout to set for the server where the CLI lets Mango (seconds). */
+  timeoutSec: number
+}
+
+/** A tool call of `mango-agents` for the window that holds the chat (`agents://call`). */
+export interface AgentCallRequest {
+  callId: string
+  /** The calling chat. */
+  threadId: string
+  /** 'list': say which agents can be called; 'ask': run `prompt` in a new called chat. */
+  op: 'list' | 'ask'
+  agent: string | null
+  model: string | null
+  prompt: string | null
+  title: string | null
+}
+
+/** A window's word on a call it took: taken, still working (also a heartbeat), or how it ended. */
+export type AgentCallState = 'started' | 'working' | 'done' | 'error' | 'stopped'
 
 /** A name and value of an MCP server: an environment variable of its command, or an HTTP header. Values are secrets. */
 export interface McpPair {
@@ -2176,6 +2203,10 @@ export interface Commands {
   chats_load: [Record<string, never>, ChatSnapshot]
   /** Save the chats that changed and delete the removed ones, in one transaction; `ui` only when it changed. */
   chats_save: [{ upsert: ChatRow[]; remove: string[]; ui: string | null }, void]
+  /** Every saved Orchestrator run's JSON (`stores/orchestrator.ts`), from the chat history database. */
+  orchestrations_load: [Record<string, never>, string[]]
+  /** Save the runs that changed and delete the removed ones, in one transaction (rows as `ChatRow`, the run as JSON). */
+  orchestrations_save: [{ upsert: ChatRow[]; remove: string[] }, void]
   /** The chats a remote project's environment keeps (`chats_remote.rs`), so every computer sees them. */
   chats_remote_list: [EnvRemote, RemoteChatEntry[]]
   /** These chats' JSON from the environment (missing ones left out). */
@@ -2222,6 +2253,17 @@ export interface Commands {
    * For a remote environment the URL is one that works inside it (a reverse SSH forward back to Mango).
    */
   browser_mcp: [{ threadId: string; projectPath: string }, BrowserMcp]
+  /**
+   * The `mango-agents` server for a local run of `client` (the CLI) in the top-level chat `threadId`. Starts it on
+   * first use; the URL stays the same for the chat while Mango runs. How long a tool call is held open depends on `client`.
+   */
+  agents_mcp: [{ threadId: string; client: CliAgentId }, AgentsMcp]
+  /**
+   * The answer to an `agents://call`: `started` once taken, `working` with what the other agent does now (at least
+   * every 30 s, or the call counts as lost), then `done` with the reply, or `error` / `stopped` with the reason.
+   * `label` names who was asked ("Codex (gpt-5.5)"). Rejects when the call is unknown or over.
+   */
+  agent_call_answer: [{ callId: string; state: AgentCallState; text?: string | null; activity?: string | null; label?: string | null }, void]
 
   /**
    * The Anthropic-compatible providers (DeepSeek, coding plans, a custom endpoint), each run as Claude Code
@@ -2498,6 +2540,8 @@ export interface Events {
   'browser://state': BrowserState
   /** An agent wants a browser for its chat: open a tab with this id (see BrowserAgentOpen). */
   'browser://agent-open': BrowserAgentOpen
+  /** A chat's agent called a `mango-agents` tool: the window holding that chat answers (`stores/agentCalls.ts`). */
+  'agents://call': AgentCallRequest
   /** A `mango://join/…` link was opened (deep link): show the join dialog for it. */
   'envs://join': { link: string }
   /** One of Mango's windows is gone (closed, or crashed): what it held goes back (`stores/windows.ts`). */

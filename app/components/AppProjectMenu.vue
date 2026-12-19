@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { AppWindow, FolderCog, FolderGit2, FolderOpen, FolderPlus, GitFork, MapPin, Server } from 'lucide-vue-next'
+import { AppWindow, FolderCog, FolderGit2, FolderOpen, FolderPlus, GitFork, MapPin, Network, Server } from 'lucide-vue-next'
+import { openOrchestrator } from '~/composables/orchestratorWords'
 import { pluginMenuItems } from '~/plugin-host/menus'
 import { useWorkspace } from '~/stores/workspace'
 import { useEnvironments } from '~/stores/environments'
@@ -87,6 +88,7 @@ const projectItems = computed<MenuItem[]>(() => [
     : []),
   ...(ws.activeProject
     ? [
+        { foot: true, label: t('orchestrator.name'), icon: Network, kbd: ws.keyLabel('orchestrator'), onSelect: () => openOrchestrator(ws.activeProject?.path, { enable: true }) },
         { foot: true, label: t('shell.titlebar.projectSettings'), icon: FolderCog, onSelect: () => ws.openSettings('projects', ws.activeProject?.path) },
         ...(!isEnvPath(ws.activeProject.path) && ws.activeProject.vcs !== 'lore'
           ? [{ foot: true, label: t('shell.titlebar.loreInit'), icon: FolderGit2, onSelect: () => { const p = ws.activeProject; if (p) useLore().initFor = { path: p.path, name: p.name } } }]

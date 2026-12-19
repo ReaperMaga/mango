@@ -25,6 +25,8 @@ import SettingsSection from './SettingsSection.vue'
 import SettingsGroup from './SettingsGroup.vue'
 import SettingsItem from './SettingsItem.vue'
 import SettingsStatus from './SettingsStatus.vue'
+import SettingsRow from './SettingsRow.vue'
+import SettingsSwitch from './SettingsSwitch.vue'
 import SettingsAgentRow, { authView } from './SettingsAgentRow.vue'
 import SettingsProviderRow from './SettingsProviderRow.vue'
 
@@ -223,6 +225,15 @@ const providerRows = computed(() => providers.list.map((p) => {
       </SettingsGroup>
       <SettingsGroup v-else-if="providers.loadError" :title="t('agents.providers.title')" bare>
         <p class="error selectable" role="alert">{{ providers.loadError }}</p>
+      </SettingsGroup>
+
+      <!-- The `mango-agents` tools: off until chosen, since calls spend the other agent's quota. -->
+      <SettingsGroup :title="t('agents.calls.title')">
+        <SettingsRow :label="t('agents.calls.label')" :hint="t('agents.calls.hint')" keywords="mcp ask_agent mango-agents">
+          <template #default="{ labelId }">
+            <SettingsSwitch :model-value="ws.agentCalls" :labelledby="labelId" @update:model-value="v => ws.setAgentCalls(v)" />
+          </template>
+        </SettingsRow>
       </SettingsGroup>
     </SettingsSection>
 

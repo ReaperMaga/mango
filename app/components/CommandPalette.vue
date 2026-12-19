@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   CircleArrowUp, Columns2, Globe, Download, FlaskConical, Gauge, Folder, FolderOpen, FolderPlus, GitBranch, GitCommitHorizontal, GitFork, GitGraph, FolderTree, GitPullRequest, Laptop, Tag, Workflow, MessageSquarePlus, Settings, Settings2, Play, Cable,
+  Network, Pause,
   Bell, CornerDownLeft, Focus, Keyboard, FolderCog, FileKey, FilePen, FolderGit2, Files, Link2, Moon, PanelBottom, PanelLeft, PanelTop, Search, Plug, Puzzle, Server, SquareTerminal, Sun, History, AppWindow,
 } from 'lucide-vue-next'
 import type { Component } from 'vue'
@@ -13,6 +14,9 @@ import { useGitLog } from '~/stores/gitLog'
 import { useRunConfigs } from '~/stores/run'
 import { useWindows } from '~/stores/windows'
 import { useForge } from '~/stores/forge'
+import { useOrchestrator } from '~/stores/orchestrator'
+import { openOrchestrator, useOrchestratorWords } from '~/composables/orchestratorWords'
+import { titleOf } from '~/utils/orchestration'
 import { AGENTS, hasUnreadResult } from '~/types/chat'
 import { openLocalFolder } from '~/composables/useShortcuts'
 import type { ThreadStatus } from '~/types/chat'
@@ -38,6 +42,8 @@ const envs = useEnvironments()
 const forge = useForge()
 const wts = useWorktrees()
 const win = useWindows()
+const orch = useOrchestrator()
+const { personaName } = useOrchestratorWords()
 useOverlay(() => ws.paletteOpen)
 
 /** Environments known to be usable right now (from what the store already has). */
@@ -218,6 +224,20 @@ const actions = computed<Item[]>(() => {
       { id: 'project-mcp', group: 'Actions', label: t('shell.palette.projectMcp'), detail: ws.activeProject.name, icon: Plug, keywords: 'mcp model context protocol servers tools project unity', run: () => ws.openProjectMcp() },
     )
     const p = ws.activeProject
+    // The Orchestrator: open it (turning it on), and the controls that apply to its run now.
+    const run = orch.current(p.path)
+    const runName = run ? titleOf(run) || t('orchestrator.untitled') : p.name
+    const orchWords = 'orchestrator team personas agents phases goal lead worker reviewer review'
+    items.push({ id: 'orchestrator', group: 'Actions', label: t('orchestrator.open'), detail: runName, icon: Network, keys: ws.keyParts('orchestrator'), keywords: orchWords, run: () => openOrchestrator(p.path, { enable: true }) })
+    if (run?.status === 'draft' && !orch.problemsOf(run.id).length) {
+      items.push({ id: 'orchestrator-start', group: 'Actions', label: t('orchestrator.palette.start'), detail: runName, icon: Play, keywords: `${orchWords} start run`, run: () => { openOrchestrator(p.path); void orch.start(run.id) } })
+    }
+    if (run?.status === 'running' && !orch.pausing[run.id]) {
+      items.push({ id: 'orchestrator-pause', group: 'Actions', label: t('orchestrator.palette.pause'), detail: runName, icon: Pause, keywords: `${orchWords} pause hold`, run: () => void orch.pause(run.id) })
+    }
+    if (run?.status === 'paused' || run?.status === 'failed') {
+      items.push({ id: 'orchestrator-resume', group: 'Actions', label: t('orchestrator.palette.resume'), detail: runName, icon: Play, keywords: `${orchWords} resume continue go on`, run: () => void orch.resume(run.id) })
+    }
     if (!isEnvPath(p.path) && p.vcs !== 'lore') {
       items.push({ id: 'lore-init', group: 'Actions', label: t('shell.palette.loreInit'), detail: p.name, icon: FolderGit2, keywords: 'lore epic repository create init version control unity loreignore', run: () => { useLore().initFor = { path: p.path, name: p.name } } })
     }
@@ -246,7 +266,7 @@ const actions = computed<Item[]>(() => {
     run: () => ws.cycleTheme(),
   })
   if (project) {
-    items.push({ id: 'demo', group: 'Actions', label: t('shell.palette.demo'), detail: ws.activeProject?.name, icon: FlaskConical, keywords: 'sample example seed', run: () => threads.loadDemo(project) })
+    items.push({ id: 'demo', group: 'Actions', label: t('shell.palette.demo'), detail: ws.activeProject?.name, icon: FlaskConical, keywords: 'sample example seed', run: () => { threads.loadDemo(project); orch.loadDemo(project) } })
   }
   return items.map((it, i) => ({ ...it, rank: i }))
 })
@@ -270,16 +290,26 @@ const pluginItems = computed<Item[]>(() =>
     }
   }))
 
+/** A project's Orchestrator team chats: listed under the run in the sidebar, found here like any chat. */
+const teamChats = (path: string) => {
+  const run = orch.current(path)
+  return run ? orch.chatsOf(run.id) : []
+}
+function teamDetail(chat: { id: string }) {
+  const of = orch.runOfChat(chat.id)
+  return of ? t('orchestrator.palette.teamChat', { name: personaName(of.persona) }) : ''
+}
+
 const threadItems = computed<Item[]>(() => {
   const many = ws.openProjects.length > 1
   return ws.openProjects
-    .flatMap(p => threads.forProject(p.path).map(chat => ({ chat, p })))
+    .flatMap(p => [...threads.forProject(p.path), ...teamChats(p.path)].map(chat => ({ chat, p })))
     .sort((a, b) => b.chat.updatedAt - a.chat.updatedAt)
     .map(({ chat, p }, i) => ({
       id: `thread:${chat.id}`,
       group: 'Threads' as const,
       label: chatTitle(chat.title),
-      detail: many ? `${AGENTS[chat.agent].name} · ${p.name}` : AGENTS[chat.agent].name,
+      detail: [chat.team ? teamDetail(chat) : AGENTS[chat.agent].name, many ? p.name : ''].filter(Boolean).join(' · '),
       status: chat.status,
       unseen: chat.status === 'waiting' || hasUnreadResult(chat),
       keywords: `${AGENTS[chat.agent].name} ${p.name} ${chat.model}`,

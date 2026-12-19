@@ -3,9 +3,13 @@ import type { Messages } from '../en/index.ts'
 export const shell: Messages['shell'] = {
   ok: 'ОК',
   status: {
+    /** Nothing to do right now (an Orchestrator persona between jobs). */
+    idle: 'Свободен',
     archived: 'В архиве',
     queued: 'В очереди',
     working: 'Работает',
+    /** An agent's turn under way (the ripeness dot's label). */
+    running: 'Работает',
     waiting: 'Нужны вы',
     done: 'Завершён',
     error: 'Сбой',
@@ -38,6 +42,7 @@ export const shell: Messages['shell'] = {
     subActions: 'Действия с чатом субагента',
     fork: 'Форк',
     subAgent: 'Субагент',
+    called: 'Вызванный агент',
     stateWorking: 'работает',
     stateFailed: 'сбой',
     stateStopped: 'остановлен',
@@ -131,6 +136,7 @@ export const shell: Messages['shell'] = {
     inBackground: 'Работает… · {n} в фоне',
     forks: '{n} форк | {n} форка | {n} форков',
     subAgents: '{n} субагент | {n} субагента | {n} субагентов',
+    calls: '{n} вызванный агент | {n} вызванных агента | {n} вызванных агентов',
     subsWorking: '· {n} в работе',
     chatTitle: 'Название чата',
     ownTerm: 'Работает в своём {term}: {path}',
@@ -474,6 +480,7 @@ export const shell: Messages['shell'] = {
       'save-file': 'Сохранить файл',
       'markdown-preview': 'Просмотр Markdown рядом с редактором',
       'focus-mode': 'Режим фокуса',
+      orchestrator: 'Открыть оркестратор',
     },
   },
   notify: {
