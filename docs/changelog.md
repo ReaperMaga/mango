@@ -2,6 +2,18 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.53.0
+
+### New
+
+- Open **Messages** in the Orchestrator run header to see the team conversation across all phases. Tags show goal changes and the status of each message. You can close the dialog and switch phases without losing your draft.
+
+### Fixes
+
+- Long run titles now stay compact in the header and sidebar. Expand **Goal** to read the full text and see attachments.
+- Each team member’s edit button now lines up with their name.
+- Dropdown arrows now sit farther from the edge of the field.
+
 ## 0.52.0
 
 ### New
