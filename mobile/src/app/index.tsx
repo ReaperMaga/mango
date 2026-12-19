@@ -1,3 +1,4 @@
+import { useStrings } from '@/state/strings'
 import { useState } from 'react'
 import { View } from 'react-native'
 import { Stack, useRouter } from 'expo-router'
@@ -37,6 +38,7 @@ import { OFFLINE, placeOf, reconnectingText } from '@/screens/names'
  */
 export default function Home() {
   const s = useStyles()
+  const tr = useStrings()
   const t = useTheme()
   const router = useRouter()
   const now = useNow()
@@ -90,8 +92,8 @@ export default function Home() {
           : null,
         headerRight: () => (
           <View style={s.headerButtons}>
-            {envs.length ? <IconButton icon={SquarePen} label="New chat" onPress={() => setNewChat(true)} /> : null}
-            <IconButton icon={Settings} label="Settings" onPress={() => router.push('/settings')} />
+            {envs.length ? <IconButton icon={SquarePen} label={tr('New chat')} onPress={() => setNewChat(true)} /> : null}
+            <IconButton icon={Settings} label={tr('Settings')} onPress={() => router.push('/settings')} />
           </View>
         ),
       }}
@@ -135,7 +137,7 @@ export default function Home() {
               tone="error"
               title={broken.length === 1 ? `Can't reach ${broken[0]!.name}` : `Can't reach ${broken.length} environments`}
               message={broken.length === 1 ? (status[broken[0]!.id]?.message ?? 'It did not answer.') : broken.map(e => e.name).join(', ')}
-              action={<Button label="Settings" size="sm" onPress={() => router.push('/settings')} />}
+              action={<Button label={tr('Settings')} size="sm" onPress={() => router.push('/settings')} />}
             />
           )
         : null}
@@ -155,7 +157,7 @@ export default function Home() {
             <Segmented
               label="Home list"
               style={s.switch}
-              options={[{ value: 'latest', label: 'Chats', icon: MessagesSquare }, { value: 'projects', label: 'Projects', icon: Folders }]}
+              options={[{ value: 'latest', label: tr('Chats'), icon: MessagesSquare }, { value: 'projects', label: tr('Projects'), icon: Folders }]}
               value={homeView}
               onChange={v => usePrefs.getState().set('homeView', v)}
             />
@@ -163,13 +165,13 @@ export default function Home() {
         : null}
 
       {envs.length > 0 && chats.length > 0
-        ? <SearchField label="Search chats" value={query} onChangeText={setQuery} />
+        ? <SearchField label={tr('Search chats')} value={query} onChangeText={setQuery} />
         : null}
 
       {searching
         ? (results.length
             ? <ThreadSections chats={results} elsewhere={elsewhere} now={now} withProject searching onOpen={open} onLongPress={setActionsFor} />
-            : <EmptyState icon={SearchX} title="No chats match" body={`Nothing in your chats has “${query.trim()}”. Search reads titles, projects and what was said.`} />)
+            : <EmptyState icon={SearchX} title={tr('No chats match')} body={`Nothing in your chats has “${query.trim()}”. Search reads titles, projects and what was said.`} />)
         : null}
 
       {!searching && homeView === 'projects' && needs.length
@@ -178,7 +180,7 @@ export default function Home() {
 
       {!searching && homeView === 'projects' && folders.length
         ? (
-            <ListSection title="Projects" aside={backend.real ? undefined : <Badge label="Simulated" dashed />}>
+            <ListSection title={tr('Projects')} aside={backend.real ? undefined : <Badge label={tr('Simulated')} dashed />}>
               {folders.map((g) => {
                 const env = envs.find(e => e.id === envOf(g.path)?.hostId) ?? null
                 const unseen = !!g.top && (hasUnreadResult(g.top) || g.top.status === 'waiting')
@@ -200,16 +202,16 @@ export default function Home() {
         : null}
 
       {!searching && homeView === 'latest' && chats.length
-        ? <ThreadSections chats={chats} elsewhere={elsewhere} now={now} withProject firstAside={backend.real ? undefined : <Badge label="Simulated" dashed />} onOpen={open} onLongPress={setActionsFor} />
+        ? <ThreadSections chats={chats} elsewhere={elsewhere} now={now} withProject firstAside={backend.real ? undefined : <Badge label={tr('Simulated')} dashed />} onOpen={open} onLongPress={setActionsFor} />
         : null}
 
       {!chats.length
         ? (
             <EmptyState
               icon={MessagesSquare}
-              title="No chats yet"
+              title={tr('No chats yet')}
               body="Start one in any project of your environments. Chats started on your computer show up here too."
-              action={<Button label="New chat" variant="primary" icon={Plus} onPress={() => setNewChat(true)} />}
+              action={<Button label={tr('New chat')} variant="primary" icon={Plus} onPress={() => setNewChat(true)} />}
             />
           )
         : null}

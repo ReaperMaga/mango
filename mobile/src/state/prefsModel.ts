@@ -1,3 +1,4 @@
+import { cleanRules, type ApprovalRule } from '~/utils/approvalRules'
 import { enabledPlugins, type PluginId } from '@/plugins/catalog'
 import type { PermissionMode } from '~/agents/types'
 import { AGENTS, isProvider, type AgentId } from '~/types/chat'
@@ -21,6 +22,9 @@ export type SectionKey = 'needs' | 'working' | 'unsettled' | 'settled'
 export const SECTION_KEYS: readonly SectionKey[] = ['needs', 'working', 'unsettled', 'settled']
 
 export interface AppPrefs {
+  locale: 'system' | 'en' | 'de' | 'ru'
+  rules: ApprovalRule[]
+  projectRules: Record<string, ApprovalRule[]>
   plugins: PluginId[]
   homeView: HomeView
   /** The app version whose "What's new" the person has seen or dismissed; null before any. */
@@ -62,6 +66,9 @@ export const HOME_VIEWS: ReadonlyArray<{ value: HomeView; label: string; hint: s
 ]
 
 export const DEFAULT_PREFS: AppPrefs = {
+  locale: 'system',
+  rules: [],
+  projectRules: {},
   plugins: [],
   homeView: 'latest',
   // Settled is the quietest group: it starts folded, and keeps what the person chose after that.
@@ -116,6 +123,10 @@ export function normalizePrefs(raw: unknown): AppPrefs {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const notify = (o.notify && typeof o.notify === 'object' ? o.notify : {}) as Record<string, unknown>
   return {
+    locale: o.locale === 'de' || o.locale === 'ru' || o.locale === 'en' ? o.locale : 'system',
+    rules: cleanRules(o.rules),
+    projectRules: Object.fromEntries(Object.entries(o.projectRules && typeof o.projectRules === 'object' ? o.projectRules : {})
+      .filter(([path]) => path.startsWith('env://')).map(([path, value]) => [path, cleanRules(value)])),
     plugins: enabledPlugins(o.plugins),
     homeView: oneOf(o.homeView, HOME_VIEWS.map(v => v.value), DEFAULT_PREFS.homeView),
     foldedSections: foldedOf(o.foldedSections),

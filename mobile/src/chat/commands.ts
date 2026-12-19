@@ -12,7 +12,7 @@ export const MANGO_COMMANDS: readonly AgentCommand[] = [
   { name: 'ask', description: 'Ask another agent with this conversation as context', argumentHint: 'codex, claude or opencode, then your question', mango: true },
   { name: 'clear', description: 'Start a new conversation in this chat. The agent forgets the messages above.', mango: true },
   { name: 'create-pr', description: 'Commit, check, push and open a pull request (on GitLab a merge request) for this branch', argumentHint: '[notes, e.g. draft]', mango: true },
-{ name: 'create-release', description: 'Version, tag, push and publish a GitHub or GitLab release from the default branch', argumentHint: '[notes, e.g. minor]', mango: true },
+  { name: 'create-release', description: 'Version, tag, push and publish a GitHub or GitLab release from the default branch', argumentHint: '[notes, e.g. minor]', mango: true },
 ]
 
 /** Stand-ins until the agent's CLI has listed its own (the desktop's fallback list). */

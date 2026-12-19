@@ -260,8 +260,8 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
   followUp: 'queue',
 
   byId: id => (id ? get().threads[id] ?? null : null),
-  byProject: path => Object.values(get().threads).filter(t => t.projectPath === path && !t.archived && !t.parentId).sort(byListOrder),
-  archivedFor: path => Object.values(get().threads).filter(t => t.projectPath === path && t.archived && !t.parentId).sort((a, b) => b.updatedAt - a.updatedAt),
+  byProject: path => Object.values(get().threads).filter(t => (t.projectPath === path || t.worktree === path) && !t.archived && !t.parentId).sort(byListOrder),
+  archivedFor: path => Object.values(get().threads).filter(t => (t.projectPath === path || t.worktree === path) && t.archived && !t.parentId).sort((a, b) => b.updatedAt - a.updatedAt),
   childrenOf: id => Object.values(get().threads).filter(t => t.parentId === id).sort((a, b) => a.createdAt - b.createdAt),
   rootOf(id) {
     let t = get().byId(id)
@@ -756,6 +756,7 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
         get()._pushPart(id, row.id, { type: 'notice', level: 'error', text: why })
         get()._setStatus(id, 'error', 'error')
       }
+      if (t.callOf || t.parentId) return fail('Only a top-level chat can ask another agent.')
       if (!ask.ok || attachments.length || /^\//.test(ask.question) || (ask.model && !/^[a-zA-Z0-9][a-zA-Z0-9_./:+-]{0,127}$/.test(ask.model))) {
         return fail('Use /ask codex <question> with a plain text question and no attachments.')
       }

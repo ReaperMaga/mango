@@ -1,5 +1,6 @@
 import type { Attachment, Message, Part, Thread } from '~/types/chat'
 import { awaitsUser } from '~/types/chat'
+import { decideApproval, writtenPaths, type ApprovalRule } from '~/utils/approvalRules'
 import type { AgentEvent, ToolImage } from '~/agents/types'
 import { mergeCache, mergeContext } from '~/agents/context'
 import { cacheOwner } from '~/utils/idleCompaction'
@@ -99,9 +100,17 @@ const MAX_TOOL_IMAGES = 8
  */
 export type ToolPreviews = (images: ToolImage[]) => Promise<Attachment[]>
 
-export function createTurn(store: Store, threadId: string, first: Message, workdir: string, onEnd: () => void = () => {}, previews?: ToolPreviews): Turn {
+let rules: ApprovalRule[] = []
+let byProject: Record<string, ApprovalRule[]> = {}
+export function setApprovalRules(value: ApprovalRule[], projects: typeof byProject = {}) {
+  rules = value
+  byProject = projects
+}
+
+export function createTurn(store: Store, threadId: string, first: Message, workdir: string, onEnd: () => void = () => {}, previews?: ToolPreviews, respond?: (id: string, allow: boolean) => void): Turn {
   const main: Target = { threadId, msgIds: [first.id], msgId: first.id }
   const place = placeOf(workdir)
+  const mode = store.byId(threadId)?.mode
   /** Sub-agents' chats, by the id of the tool call that started each. */
   const subs = new Map<string, Target>()
   const targetFor = (agent: string | undefined) => (agent ? subs.get(agent) : main)
@@ -319,7 +328,13 @@ export function createTurn(store: Store, threadId: string, first: Message, workd
         break
       }
       case 'approval': {
-        const part: Part = { type: 'approval', id: e.id, title: e.title, command: e.command, reason: e.reason, state: 'pending' }
+        const project = byProject[store.byId(threadId)?.projectPath ?? ''] ?? []
+        const decision = respond && mode && e.ask && (rules.length || project.length)
+          ? decideApproval(e.ask, { project, global: rules }, place.cwd, mode) : null
+        // Never allow redirects or writes automatically without checking symlinks in the environment.
+        const automatic = decision && (decision.action === 'deny' || !writtenPaths(e.ask, place.cwd).length) ? decision : null
+        const part: Part = { type: 'approval', id: e.id, title: e.title, command: e.command, reason: e.reason,
+          ...(automatic ? { rules: automatic.rules } : {}), state: automatic ? automatic.action === 'allow' ? 'allowed' : 'denied' : 'pending' }
         editIn(main, (d) => {
           // Sit right under the tool row the request is about, not after later rows.
           const mine = main.msgIds.map(id => msgOf(d, id)).filter((m): m is Message => !!m)
@@ -329,7 +344,10 @@ export function createTurn(store: Store, threadId: string, first: Message, workd
           if (at >= 0) owner.parts.splice(at + 1, 0, part)
           else owner.parts.push(part)
         })
-        store._setStatus(threadId, 'waiting')
+        if (automatic) {
+          store.persist(threadId)
+          respond?.(e.id, automatic.action === 'allow')
+        } else store._setStatus(threadId, 'waiting')
         break
       }
       case 'question': {

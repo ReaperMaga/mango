@@ -1,3 +1,4 @@
+import { AskPicker } from './AskPicker'
 import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { Animated, Image, Linking, Platform, Pressable, ScrollView, TextInput, View, type TextInputInstance } from 'react-native'
 import { settingsHref } from '@/screens/settings/sections'
@@ -84,7 +85,7 @@ export function ChatComposer(props: ChatComposerProps) {
   const t = useTheme()
   const s = useStyles()
   const [focused, setFocused] = useState(false)
-  const [sheet, setSheet] = useState<'model' | 'mode' | null>(null)
+  const [sheet, setSheet] = useState<'model' | 'mode' | 'ask' | null>(null)
   const [narrow, setNarrow] = useState(false)
   const router = useRouter()
   const selection = useRef<{ start: number; end: number } | null>(null)
@@ -98,6 +99,7 @@ export function ChatComposer(props: ChatComposerProps) {
   const matches = useMemo(() => (query === null ? [] : matchCommands(commandsFor(agent, live), query)), [agent, live, query])
   const pickCommand = (m: CommandMatch) => {
     haptic('select')
+    if (m.command.name === 'ask' && props.workdir) { setSheet('ask'); return }
     onChangeText(pickedText(m.command))
     input.current?.focus()
   }
@@ -131,6 +133,7 @@ export function ChatComposer(props: ChatComposerProps) {
 
   return (
     <>
+      {sheet === 'ask' && props.workdir ? <AskPicker path={props.workdir} close={() => setSheet(null)} choose={v => { onChangeText(v); setSheet(null); input.current?.focus() }} /> : null}
       {query !== null ? <ChatCommandMenu matches={matches} query={query} agentName={AGENTS[agent].name} onPick={pickCommand} /> : null}
       <View style={[s.box, focused && s.focused]} onLayout={e => setNarrow(e.nativeEvent.layout.width < NARROW)}>
       {files.length

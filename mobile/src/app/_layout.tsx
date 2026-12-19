@@ -1,5 +1,6 @@
 // First: loading the envs store hands `backend` its env lookup, which every `env://` path needs.
 import '@/state/envs'
+import { useStrings } from '@/state/strings'
 import { useCallback, useEffect } from 'react'
 import { Stack, ThemeProvider as NavigationThemeProvider, useRouter } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
@@ -34,6 +35,7 @@ export default function RootLayout() {
 }
 
 function Root() {
+  const tr = useStrings()
   const t = useTheme()
   const { ready } = useAppearance()
   const go = ready
@@ -71,7 +73,7 @@ function Root() {
         <Stack.Screen name="join/index" options={{ ...modal, title: 'Join an environment' }} />
         <Stack.Screen name="join/[payload]" options={{ ...modal, title: 'Join an environment' }} />
         <Stack.Screen name="add-server" options={{ ...modal, title: 'Add a server' }} />
-        <Stack.Screen name="settings/index" options={{ title: 'Settings' }} />
+        <Stack.Screen name="settings/index" options={{ title: tr('Settings') }} />
       </Stack>
       <UndoHost />
     </NavigationThemeProvider>
