@@ -28,6 +28,12 @@ While a chat or a project's list is open, the phone looks at the environment eve
 
 Runs reattach after a dropped connection, a switch between Wi-Fi and cellular, or a return from the background, and the app says when it has no internet connection.
 
+Long press a message to reply with a quote. Tap the quote to return to the original message. **Find in chat** lists your prompts below any pins when the search is empty.
+
+Choose **/ask** in the command menu to pick an installed agent and a model. For example, `/ask codex Check this change` opens a separate chat in the same folder and shares the current conversation as context. The answer appears in the original chat and goes to its agent with your next message. This uses the other agent’s quota. Stop the call from the original chat. A called chat cannot call another agent.
+
+Chats from desktop-only providers such as Kimi and DeepSeek keep their provider and model. Continue those chats on the desktop. The phone stores no provider keys.
+
 ### Models and effort
 
 Tap the model name beside the message box to see the models and effort levels the agent offers in this environment. **Default** follows the agent’s configuration. Mango also lists built-in choices that an older CLI may omit. Your account determines which models you can use.
@@ -51,13 +57,31 @@ Review starts with the result you tapped and goes through the other results that
 
 Tap a chat to open it. From a chat opened here or in Review, tap the back arrow to return to Mission Control with your filters. Each row shows activity, the project, environment and agent, plus the branch, file changes, token counts, costs and context usage when available. While the board is open in the foreground, it checks running environments for updates every few seconds. Pull down to refresh the list of environments and chats.
 
+Open the board settings to group chats by project, agent, model, team or status. You can save the current filters and search on the device. Usage totals cover today, seven days or thirty days and include only reported figures. **Focus** hides idle, settled and recent groups. The summary after a break links to matching chats without marking them read.
+
+Tap **…** on a row to preview recent messages, set a reminder for an hour from now, pin a chat, assign a priority, add tags or keep a local note. These settings and saved prompt templates stay on the device. A reminder appears on the board. It does not send a push notification. The board can flag files reported by multiple active chats in one working folder. Open a linked check to inspect failures. Review also opens the changes attached to an answer.
+
+From the same menu, stop an active phone run or retry a failed text prompt. To run a series of prompts, separate them with `---` on its own line and confirm. Each successful turn starts the next and uses quota. Keep the app open.
+
+## Project tools
+
+Open the project from Home and scroll to **Project**.
+
+- **Orchestrator** lists the project’s teams. Choose a lead, builder and reviewer, select their CLI models and enter a goal. Confirming starts a full-auto run inside the environment. It can change files and run commands without asking, spends quota and continues when the phone disconnects. New teams start with automatic commits off. The environment needs Node 20 or newer, the selected CLIs and standard Linux tools including `flock`. Follow phases and tasks, send an instruction, pause after the current turns, resume or stop. Mission Control links to active teams. A team driven by another computer is view-only. A team member’s chat is always read-only.
+- **Command rules** saves allow or deny prefixes for this project. **Settings > Confirmations** manages rules for all projects on this phone. Rules apply in Ask first and Accept edits. A prefix can match additional arguments, so use narrow rules. A deny wins. Remove a rule by tapping it. Ordinary one-time approvals do not create rules.
+- **Branches and history** offers fetch, fast-forward pull, branch creation and switching. Select a worktree to open its chats. Hold a linked worktree to request removal and confirm. Git refuses dirty worktrees. Search the last 100 commits, tap a commit and choose a file to see its diff. After a merge, **Update target branch** offers to switch to the target and pull.
+- **Actions** lists recent workflow runs or GitLab pipelines across branches or on the current branch. Open a run for jobs, logs and available retry or cancel actions.
+- **Files** lists folders and filters their entries by name. Edit UTF-8 files up to 512 KiB, including project `.env` files. Drafts stay in memory while the editor is open. If the file changed on disk, copy your draft before reloading. The editor skips symbolic links and `.git`. Markdown has a preview. Supported audio and video files up to 8 MiB use the phone’s player and a temporary cache file.
+- **Terminal** starts a shell in the project through SSH. Send lines and use Ctrl+C to interrupt the foreground command. Save individual commands on the phone and tap one to edit it before sending. Keep secrets out of saved commands. This is a text console with a remote pseudo-terminal. Full-screen terminal applications may not display correctly.
+- **Browser** previews an HTTP development server on the environment’s loopback interface. Enter a port from 1024 to 65535 or pick a port detected in terminal output. Mango forwards the port over SSH while the preview is open. Other apps on the phone can reach this local port, so only open trusted development servers. Closing the preview or backgrounding the app ends the tunnel. Files, terminal and preview require Python 3 in the environment.
+
 ## Changes, pull requests and releases
 
 - **Changes:** review, commit and push. Changes can also open a pull request for the branch (push, then `gh pr create --fill`) and link it to the chat.
 - **Pull requests and issues** linked to a chat (the ones an agent opened, or any you link with a link, `owner/repo#12` or `#12`) open on their own screen: state, branches, size, review, labels, the description and each check. A GitHub Actions job opens its log step by step, failures first. An open pull request merges from there, after a confirmation.
 - **Releases** open from a project's screen: builds under way on top, then every release with its tag, commit, workflow run and jobs, files by platform and notes. Re-run a failed build's failed jobs, or cancel a running one (tapped twice). The project's row says what is building, what failed, or the latest release.
 
-All of it goes through the GitHub CLI signed in inside the environment, and only github.com.
+GitHub operations use the environment’s signed-in GitHub CLI. GitLab projects use `glab` in the same environment.
 
 ## Settings
 
@@ -69,7 +93,8 @@ A list of categories, as on the desktop:
 - **Notifications:** when a chat needs you, finishes or fails, while iOS keeps the app awake.
 - **Plugins** lets you turn [Mission Control](#mission-control) on or off on this device.
 - **Voice**, **Environments**, **Archive** (restore or delete archived chats) and **About**.
-- **Agents:** each agent's sign-in and plan usage in an environment, read from the CLIs; nothing is spent.
+- **Agents** shows CLI sign-in and plan usage. Choose an environment, then use **Manage agents** to start a CLI sign-in. Owners can also run the vendor’s installer or updater. In the environment list, hold an Incus instance to start or stop it. Open a running instance to install or update Node.js, Java, GitHub CLI or GitLab CLI. Confirming runs the desktop installation script as root in that instance. A shared connection has no instance controls.
+- **Language** follows the system or selects English, German or Russian. Translation coverage is partial. Some screens and errors are still in English.
 
 ## Android
 
