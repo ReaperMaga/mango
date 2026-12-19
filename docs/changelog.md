@@ -2,6 +2,18 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.52.0
+
+### New
+
+- Select a phase in the Orchestrator to see its tasks, reports, reviews and findings together. Use the up and down arrow keys to switch phases, or select the active phase to follow progress again.
+- Use **Compare results** to read reports from completed phases together. Open **Run usage** to see token counts and reported costs for each persona.
+
+### Fixes
+
+- Each review round now groups likely duplicates and shows both the number of unique issues and the total reports. Expand a finding to compare reviewers’ evidence.
+- Turn on **Continue after blocked reviews** to let a run proceed when Codex blocks a review. Mango marks the review incomplete. Runs still pause by default.
+
 ## 0.51.0
 
 ### New
