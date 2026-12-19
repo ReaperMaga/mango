@@ -440,6 +440,7 @@ export const orchestrator = {
   messages: {
     label: 'Цель и сообщения команде',
     title: 'Сообщения команде',
+    button: 'Сообщения',
     placeholder: 'Напишите команде…',
     send: 'Отправить',
     steer: 'Направить сейчас',

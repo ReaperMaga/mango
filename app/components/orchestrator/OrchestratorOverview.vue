@@ -156,14 +156,13 @@ function move(e: KeyboardEvent, index: number) {
       </div>
     </nav>
 
-    <OrchestratorMessages :run="run" :phase-id="selected?.phase.id">
-      <OrchestratorDisclosure v-if="run.summary" :key="`summary-${selected?.phase.id}`" heading="h3" class="ov__summary" :default-open="!chosen && run.status === 'done'">
+    <div :key="selected?.phase.id" class="ov__detail island">
+      <OrchestratorDisclosure v-if="run.summary" heading="h3" class="ov__summary" :default-open="!chosen && run.status === 'done'">
         <template #label>{{ t('orchestrator.overview.summary') }}</template>
         <ChatMarkdown class="ov__md selectable" :text="run.summary" />
       </OrchestratorDisclosure>
       <OrchestratorPhase
         v-if="selected"
-        :key="selected.phase.id"
         :run="run"
         :phase="selected.phase"
         :rounds="selected.rounds"
@@ -185,7 +184,7 @@ function move(e: KeyboardEvent, index: number) {
         </OrchestratorDisclosure>
       </section>
       <p v-if="job" class="ov__job"><b>{{ running ? t('orchestrator.overview.now') : t('orchestrator.overview.next') }}</b> {{ job }}</p>
-    </OrchestratorMessages>
+    </div>
 
     <aside class="ov__side island">
       <OrchestratorRunTeam :run="run" :stats="stats" :editable="editable" @chat="openChat" @edit="edit" />
@@ -221,6 +220,7 @@ function move(e: KeyboardEvent, index: number) {
   gap: var(--island-gap);
 }
 .ov__nav, .ov__side { padding: var(--orc-pad) var(--space-4); overflow: auto; }
+.ov__detail { padding: var(--orc-pad); overflow: auto; }
 .ov__nav { display: flex; flex-direction: column; gap: var(--space-3); }
 .ov__progress, .ov__usage-button { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1); }
 h3, .ov__summary, .ov__usage-button { margin: 0; font-size: var(--text-lg); color: var(--fg); font-weight: 620; }

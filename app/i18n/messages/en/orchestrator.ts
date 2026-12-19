@@ -447,6 +447,7 @@ export const orchestrator = {
   messages: {
     label: 'Goal and messages to the team',
     title: 'Messages to the team',
+    button: 'Messages',
     placeholder: 'Message the team…',
     send: 'Send',
     steer: 'Steer now',

@@ -78,7 +78,7 @@ To revisit a previous run, open **Earlier runs**, choose **View**, then select *
 
 ### Steering a run
 
-After you start a run, use **Messages to the team** to ask a question or change priorities. The newest message appears first. Click the heading to fold the conversation. The composer stays visible and keeps your draft. Use its messages button to return to the conversation.
+Select **Messages** in the run header to ask a question or change priorities. The count covers the whole run. The newest message appears first, with the lead’s reply beneath it. Tags mark goal changes and show which messages are waiting, in progress or answered. Press <kbd>Esc</kbd> to return to the phase. Your draft stays in the dialog while you switch phases.
 
 You can still write when the run says **Done**. Sending a message or saving a changed goal resumes the same run. The lead can answer without repeating any work. If it adds phases, the team runs those phases, checks the result and writes a new summary. For an archived run, restore it from **Earlier runs** first.
 

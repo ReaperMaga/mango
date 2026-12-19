@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowUp, ChevronRight, MessagesSquare } from 'lucide-vue-next'
+import { ArrowUp, Check, Clock3, CornerDownRight, MessagesSquare, Send, Target, Zap } from 'lucide-vue-next'
 import type { Orchestration } from '~/types/orchestration'
 import { leadOf } from '~/utils/orchestration'
 import { comboLabel } from '~/utils/shortcuts'
@@ -12,7 +12,7 @@ import { useOrchestratorWords } from '~/composables/orchestratorWords'
  * and what the lead answered, and a field to say more. A message waits for the turns in flight, then the lead takes it
  * and may revise the plan (Send); Steer now also hands it to the lead's turn going at the moment.
  */
-const props = defineProps<{ run: Orchestration; phaseId?: string }>()
+const props = defineProps<{ run: Orchestration }>()
 
 const orch = useOrchestrator()
 const { t, personaName } = useOrchestratorWords()
@@ -24,16 +24,16 @@ const leadWorking = computed(() => orch.leadWorking(props.run.id))
 const lead = computed(() => personaName(leadOf(props.run)))
 const inEnvironment = computed(() => orch.drivenByEnvironment(props.run.id))
 
-const scroller = ref<HTMLElement | null>(null)
+const open = ref(false)
+const trigger = ref<HTMLButtonElement | null>(null)
 const conversation = ref<HTMLElement | null>(null)
-const expanded = ref(true)
-watch(() => props.phaseId, () => scroller.value?.scrollTo({ top: 0 }))
-async function showMessages() {
-  expanded.value = true
-  await nextTick()
-  const area = scroller.value
-  const talk = conversation.value
-  if (area && talk) area.scrollTop += talk.getBoundingClientRect().top - area.getBoundingClientRect().top - 12
+function show(event: MouseEvent) {
+  trigger.value = event.currentTarget as HTMLButtonElement
+  open.value = true
+}
+function close() {
+  open.value = false
+  trigger.value?.focus()
 }
 
 const text = ref('')
@@ -77,7 +77,8 @@ async function send(how: 'send' | 'steer') {
       return
     }
     if (text.value === body) text.value = ''
-    showMessages()
+    await nextTick()
+    conversation.value?.scrollIntoView({ block: 'start' })
     said.value = r.ok === 'steered'
       ? t('orchestrator.messages.saidSteered', { lead: lead.value })
       : how === 'steer' && !inEnvironment.value
@@ -97,88 +98,100 @@ function onKey(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="msgs island">
-    <div ref="scroller" class="msgs__scroll">
-      <slot />
-      <section v-if="list.length" ref="conversation" class="msgs__talk">
-        <h3 class="msgs__head">
-          <button type="button" :aria-expanded="expanded" @click="expanded = !expanded">
-            <ChevronRight aria-hidden="true" />
-            {{ t('orchestrator.messages.title') }}
-            <span class="msgs__count tabular">{{ list.length }}</span>
-          </button>
-        </h3>
-        <ol v-if="expanded" class="msgs__list" role="list">
-          <li v-for="m in list" :key="m.id" class="msgs__item">
-            <div class="msgs__meta">
-              <span class="msgs__who">{{ m.goal ? t('orchestrator.messages.goalChanged') : t('orchestrator.messages.you') }}</span>
-              <time class="msgs__when tabular" :datetime="new Date(m.at).toISOString()" :title="new Date(m.at).toLocaleString()">{{ shortAgo(m.at, now) }}</time>
-              <span class="msgs__state" :class="{ 'is-waiting': !m.answered && !m.sending, 'is-done': m.answered }">{{ stateOf(m) }}</span>
-            </div>
-            <p class="msgs__text selectable" :class="{ 'is-goal': m.goal }">{{ m.text }}</p>
-            <!-- The lead's words: agent output, so through ChatMarkdown (raw HTML escaped). -->
-            <div v-if="m.answer" class="msgs__answer">
-              <span class="msgs__answer-who">{{ lead }}</span>
-              <ChatMarkdown class="msgs__answer-md selectable" :text="m.answer" />
-            </div>
-          </li>
-        </ol>
-      </section>
-    </div>
-    <div v-if="canSend" class="msgs__compose">
-      <textarea
-        v-model="text"
-        class="msgs__field"
-        rows="2"
-        :placeholder="t('orchestrator.messages.placeholder')"
-        :aria-label="t('orchestrator.messages.title')"
-        @keydown="onKey"
-      />
-      <div class="msgs__actions">
-        <UiIconButton v-if="list.length" size="sm" :label="t('orchestrator.messages.title')" @click="showMessages"><MessagesSquare /></UiIconButton>
-        <p class="msgs__hint" :title="waitingHint">{{ waitingHint }}</p>
-        <UiButton
-          v-if="leadWorking"
-          size="sm"
-          :disabled="!text.trim()"
-          :loading="sending === 'steer'"
-          :title="t('orchestrator.messages.steerTitle', { lead, key: steerKey })"
-          :kbd="steerKey"
-          @click="send('steer')"
-        >
-          {{ t('orchestrator.messages.steer') }}
-        </UiButton>
-        <UiButton size="sm" variant="primary" :disabled="!text.trim()" :loading="sending === 'send'" :title="comboLabel('Enter')" @click="send('send')"><ArrowUp /> {{ t('orchestrator.messages.send') }}</UiButton>
+  <UiButton
+    v-if="canSend || list.length"
+    size="sm"
+    variant="ghost"
+    aria-haspopup="dialog"
+    :title="t('orchestrator.messages.title')"
+    @click="show"
+  >
+    <MessagesSquare /> {{ t('orchestrator.messages.button') }}
+    <span v-if="list.length" class="msgs__count tabular">{{ list.length }}</span>
+  </UiButton>
+  <UiDialog :open="open" :title="t('orchestrator.messages.title')" :width="660" @close="close">
+    <ol v-if="list.length" ref="conversation" class="msgs__list" role="list">
+      <li v-for="m in list" :key="m.id" class="msgs__item">
+        <div class="msgs__meta">
+          <span v-if="m.goal" class="msgs__tag msgs__goal"><Target aria-hidden="true" />{{ t('orchestrator.messages.goalChanged') }}</span>
+          <strong v-else>{{ t('orchestrator.messages.you') }}</strong>
+          <time class="msgs__when tabular" :datetime="new Date(m.at).toISOString()" :title="new Date(m.at).toLocaleString()">{{ shortAgo(m.at, now) }}</time>
+          <span class="msgs__tag msgs__state" :class="{ 'is-done': m.answered, 'is-active': !m.answered && (m.steered || m.sending) }">
+            <Send v-if="m.sending" aria-hidden="true" />
+            <Check v-else-if="m.answered" aria-hidden="true" />
+            <Zap v-else-if="m.steered" aria-hidden="true" />
+            <Clock3 v-else aria-hidden="true" />
+            {{ stateOf(m) }}
+          </span>
+        </div>
+        <p class="msgs__text selectable">{{ m.text }}</p>
+        <div v-if="m.answer" class="msgs__answer">
+          <CornerDownRight aria-hidden="true" />
+          <ChatMarkdown class="msgs__answer-md selectable" :text="m.answer" />
+        </div>
+      </li>
+    </ol>
+    <template v-if="canSend" #footer>
+      <div class="msgs__compose">
+        <textarea
+          v-model="text"
+          class="msgs__field"
+          rows="2"
+          :placeholder="t('orchestrator.messages.placeholder')"
+          :aria-label="t('orchestrator.messages.title')"
+          @keydown="onKey"
+        />
+        <div class="msgs__actions">
+          <p class="msgs__hint" :title="waitingHint">{{ waitingHint }}</p>
+          <UiButton
+            v-if="leadWorking"
+            size="sm"
+            :disabled="!text.trim()"
+            :loading="sending === 'steer'"
+            :title="t('orchestrator.messages.steerTitle', { lead, key: steerKey })"
+            :kbd="steerKey"
+            @click="send('steer')"
+          >
+            {{ t('orchestrator.messages.steer') }}
+          </UiButton>
+          <UiButton size="sm" variant="primary" :disabled="!text.trim()" :loading="sending === 'send'" :title="comboLabel('Enter')" @click="send('send')"><ArrowUp /> {{ t('orchestrator.messages.send') }}</UiButton>
+        </div>
+        <p v-if="error" class="msgs__error" role="alert">{{ error }}</p>
+        <p v-else-if="said" class="msgs__said" role="status">{{ said }}</p>
       </div>
-      <p v-if="error" class="msgs__error" role="alert">{{ error }}</p>
-      <p v-else-if="said" class="msgs__said" role="status">{{ said }}</p>
-    </div>
-  </div>
+    </template>
+  </UiDialog>
 </template>
 
 <style scoped>
-.msgs { display: flex; flex-direction: column; padding: 0 var(--orc-pad); }
-.msgs__scroll { flex: 1; min-height: 120px; overflow: auto; padding: var(--orc-pad) var(--space-1); }
-.msgs__talk { margin-top: var(--space-6); }
-.msgs__head { margin: 0 0 var(--space-2); }
-.msgs__head button { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-lg); font-weight: 620; }
-.msgs__head svg { width: 14px; height: 14px; color: var(--fg-subtle); }
-.msgs__head [aria-expanded="true"] svg { transform: rotate(90deg); }
-.msgs__count { font-size: var(--text-sm); color: var(--fg-subtle); }
-.msgs__list { list-style: none; margin: 0; padding: 0; display: grid; border-top: 1px solid var(--line-soft); }
-.msgs__item { display: grid; gap: 2px; padding: var(--space-2) 0; border-bottom: 1px solid var(--line-soft); }
-.msgs__meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); font-size: var(--text-xs); }
-.msgs__who { font-weight: 600; color: var(--fg); }
-.msgs__when { color: var(--fg-faint); }
-.msgs__state { margin-left: auto; font-weight: 560; color: var(--fg-subtle); }
-/* Waiting is the lead's to do, not the person's: no "needs you" tone. */
-.msgs__state.is-waiting { color: var(--fg-muted); }
-.msgs__state.is-done { color: var(--ripe-done-fg); }
-.msgs__text { margin: 0; font-size: var(--text-md); line-height: var(--leading-chat); color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; max-width: 75ch; }
-.msgs__text.is-goal { color: var(--fg-muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.msgs__answer { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-2); margin-top: 2px; max-width: 75ch; }
-.msgs__answer-who { font-size: var(--text-sm); line-height: var(--leading-normal); font-weight: 600; color: var(--fg-subtle); }
-.msgs__answer-md { font-size: var(--text-md); color: var(--fg-muted); min-width: 0; }
+.msgs__count, .msgs__tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  border-radius: var(--radius-pill);
+  padding: 2px var(--space-2);
+  background: var(--bg-active);
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+  font-weight: 560;
+}
+.msgs__count { min-width: 20px; padding: 1px 6px; }
+.msgs__list { list-style: none; margin: 0; padding: 0; }
+.msgs__item { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); overflow-wrap: anywhere; }
+.msgs__item + .msgs__item { margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--line); }
+.msgs__meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }
+.msgs__meta strong { font-weight: 600; }
+.msgs__when { font-size: var(--text-xs); color: var(--fg-subtle); }
+.msgs__tag svg { flex: none; width: 13px; height: 13px; }
+.msgs__goal { background: var(--accent-soft); color: var(--accent-ink); }
+.msgs__state { margin-left: auto; }
+.msgs__state.is-active { background: color-mix(in oklch, var(--ripe-running) 12%, transparent); color: var(--ripe-running-fg); }
+.msgs__state.is-done { background: color-mix(in oklch, var(--ripe-done) 12%, transparent); color: var(--ripe-done-fg); }
+.msgs__text { margin: 0; font-size: var(--text-md); line-height: var(--leading-chat); white-space: pre-wrap; }
+.msgs__answer { display: flex; gap: var(--space-2); color: var(--fg-muted); }
+.msgs__answer > svg { flex: none; width: 15px; height: 15px; margin-top: var(--space-1); color: var(--fg-subtle); }
+.msgs__answer-md { font-size: var(--text-md); min-width: 0; }
 .msgs__answer-md :deep(p) { margin: 0; }
 .msgs__answer-md :deep(p + p) { margin-top: var(--space-1); }
 
@@ -189,10 +202,9 @@ function onKey(e: KeyboardEvent) {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
   padding: var(--space-3);
-  margin: var(--space-2) 0 var(--orc-pad);
-  max-height: 45%;
+  width: 100%;
+  max-height: 36vh;
   overflow: auto;
-  flex: none;
 }
 .msgs__compose:focus-within { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
 .msgs__field { width: 100%; padding: 0; border: 0; background: none; font: inherit; color: var(--fg); resize: vertical; min-height: 1.5em; }
@@ -200,10 +212,6 @@ function onKey(e: KeyboardEvent) {
 .msgs__field:focus { outline: none; }
 .msgs__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
 .msgs__hint { flex: 1; min-width: 90px; margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); overflow-wrap: anywhere; }
-@container orc (max-height: 620px) {
-  .msgs__compose { padding: var(--space-2); margin-bottom: var(--space-2); }
-  .msgs__field { height: 1.5em; }
-}
 .msgs__error { margin: 0; font-size: var(--text-xs); color: var(--ripe-error-fg); }
 .msgs__said { margin: 0; font-size: var(--text-xs); color: var(--fg-muted); }
 </style>

@@ -114,6 +114,7 @@ function setUp() {
               </span>
             </p>
           </div>
+          <OrchestratorMessages :key="run.id" :run="run" />
           <OrchestratorHistory :project-path="projectPath" :viewing="viewing" @view="viewing = $event" />
           <OrchestratorControls v-if="!archived && (!elsewhere || inEnvironment)" :run="run" :settings-open="showSettings" @settings="showSettings = !showSettings" />
         </div>

@@ -440,6 +440,7 @@ export const orchestrator = {
   messages: {
     label: 'Ziel und Nachrichten an das Team',
     title: 'Nachrichten an das Team',
+    button: 'Nachrichten',
     placeholder: 'Nachricht an das Team…',
     send: 'Senden',
     steer: 'Jetzt lenken',
