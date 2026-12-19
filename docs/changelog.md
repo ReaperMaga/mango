@@ -2,6 +2,13 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.51.0
+
+### New
+
+- Send a follow-up or change the goal to resume a finished Orchestrator run. Collapse **Messages to the team** without losing your draft.
+- Open **Report** as soon as a worker finishes a task, or use **Results** to compare completed phases. Both show screenshots when available.
+
 ## 0.50.1
 
 ### Fixes
