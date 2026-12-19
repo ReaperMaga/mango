@@ -50,6 +50,26 @@ test('a draft whose build failed stays on top; a published one with a failed re-
   assert.equal(entryState(s.releases[0]!).word, 'Published')
 })
 
+test('a newer successful release clears the cross but keeps failed drafts visible', () => {
+  const failed = release('v1', { draft: true, publishedAt: null })
+  const failure = run({ headBranch: 'v1', state: 'failure' })
+  const next = release('v2', { createdAt: '2026-11-21T10:00:00Z', publishedAt: '2026-11-21T10:11:00Z' })
+  const build = run({ headBranch: 'v2', createdAt: next.createdAt })
+  const sorted = sortReleases([next, failed], [failure, build])
+  assert.equal(stripeMark(sorted), null)
+  assert.deepEqual(sorted.inProgress.map(e => e.key), ['tag:v1'])
+  assert.equal(stripeMark(sortReleases([next, failed], [failure])), null)
+  assert.equal(stripeMark(sortReleases([next, failed], [failure, { ...build, state: 'pending' }])), 'running')
+})
+
+test('a newer failed or cancelled draft still counts after a successful release', () => {
+  const releases = [release('v2', { draft: true, publishedAt: null }), release('v1')]
+  for (const state of ['failure', 'cancelled'] as const) {
+    const runs = [run({ headBranch: 'v1' }), run({ headBranch: 'v2', state, createdAt: '2026-11-21T10:00:00Z' })]
+    assert.equal(stripeMark(sortReleases(releases, runs)), 'failed')
+  }
+})
+
 test('the release workflow started by hand is a trial build; a new version tag shows before its release', () => {
   const releases = [release('v1')]
   const runs = [

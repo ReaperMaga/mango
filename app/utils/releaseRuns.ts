@@ -86,12 +86,18 @@ export function latestRelease(releases: GhRelease[]): GhRelease | null {
   return best
 }
 
-/** What the tool stripe's button shows in its corner: a build running, or one that failed. */
+/** Active builds take priority. A newer success clears the cross without hiding failed drafts. */
 export function stripeMark(sorted: SortedReleases): 'running' | 'failed' | null {
   const runs = sorted.inProgress.map(e => e.run).filter((r): r is GhRun => !!r)
   if (runs.some(r => isActive(r.state))) return 'running'
-  if (runs.some(r => isBad(r.state))) return 'failed'
-  return null
+  const failed = runs.find(r => isBad(r.state)) // newest first
+  if (!failed) return null
+  const recovered = sorted.releases.some(e => {
+    if (e.run) return e.run.state === 'success' && newestFirst(e.run, failed) < 0
+    // The release may be published even when its run is outside the forge's recent runs.
+    return e.kind === 'release' && !e.release.draft && e.release.publishedAt && e.release.publishedAt > failed.createdAt
+  })
+  return recovered ? null : 'failed'
 }
 
 /* ---------- jobs ---------- */

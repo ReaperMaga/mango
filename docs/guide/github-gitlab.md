@@ -69,14 +69,14 @@ Merge requests work the same way, with GitLab's numbering:
 <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>R</kbd> shows the project's releases, newest first, and the GitHub Actions runs (on GitLab, the tag pipelines) that build them.
 
 - **A build that is running** sits on top with its jobs as a row of steps. So does a draft whose build failed, and a run of the release workflow started by hand (a trial build).
-- **The tool stripe button** shows a turning ring while a release builds and a red cross when its build failed, also with the window closed.
+- **The Releases tab and the tool stripe button** show a turning ring while a release builds. A failed or cancelled draft build shows a red cross until a newer release succeeds. The draft stays in the list.
 - **A release** opens to its tag and commit, the workflow run with each job (running and failed ones first, with times, and an estimate for a running build from how long the last ones took), its files grouped by platform, and its notes. Each `.sig` signature is folded into the file it signs; click a file to download it in your browser.
 - **A job** opens its log, as in Pull requests.
 - **Re-run** a failed build's failed jobs, or **cancel** a running one; Mango asks first. On GitLab, **Retry** runs a pipeline's failed jobs again and **Run again** starts a new pipeline on the tag.
 
 A GitLab release set for a later date shows as Upcoming. File sizes and downloads show only where the forge reports them.
 
-Mango refreshes every 15 seconds while a release builds and the window is open (30 seconds while it is closed), every two minutes otherwise, and never while the app is hidden.
+Mango refreshes every 15 seconds during a build (30 seconds with the Releases tab closed). Otherwise it refreshes every two minutes while the tab is open or the release failure mark is visible. Refreshes pause while the app is hidden.
 
 ## Actions
 
