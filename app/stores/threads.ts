@@ -4,7 +4,7 @@ import { AGENTS, PROVIDER_IDS, awaitsUser, cliOf } from '~/types/chat'
 import type { WorktreeEnvCopy } from '~/types/ipc'
 import { normalizeWorktreeEnv } from '~/utils/worktreeState'
 import { useProviders } from '~/stores/providers'
-import { answerQuestion, approvalMode, interruptRun, isRunning, readAgentContext, releaseAgents, respondApproval, ruleDecision, runAgentTurn, stopTask } from '~/agents'
+import { answerQuestion, approvalMode, interruptRun, isRunning, readAgentContext, releaseAgents, respondApproval, ruleDecision, runAgentTurn, stopTask, wrapUpRun } from '~/agents'
 import { useWorkspace } from '~/stores/workspace'
 import { useModels } from '~/stores/models'
 import { isDiffTab, parseDiffTab } from '~/utils/diffTabs'
@@ -47,7 +47,7 @@ import { transcript, transcriptBody } from '~/utils/transcript'
 import { addCarry, calledHistory, callLabel, carryEntry, carryLead, failureOf, finalReply, findAgent, agentPromptLead, isAsk, parseAsk } from '~/utils/callAgent'
 import { useAgentCalls } from '~/stores/agentCalls'
 import { resolveChatDefaults } from '~/utils/chatDefaults'
-import { drivenRuns, type TurnResult } from '~/utils/orchestrationEngine'
+import { JOB_BACKGROUND_NOTICE, JOB_BACKGROUND_WAIT_MS, drivenRuns, type TurnResult } from '~/utils/orchestrationEngine'
 import { cleanAsk, cleanRuleRefs, draftProblem, ruleText, type RuleDraft, type RuleRef, type RuleScope } from '~/utils/approvalRules'
 import { isPanelEditorTab, isPluginTab, normalizePluginTabs, parsePanelEditorTab, savedPluginTabs } from '~/plugin-host/ids'
 import { emitThreadCreated, emitTurnEnd, hooks as pluginHooks, pluginBeforeSend, pluginTabs, reg as pluginReg, restorePluginTabs, runPluginSlash } from '~/plugin-host/registry'
@@ -61,6 +61,13 @@ const isClear = (text: string) => /^\/clear\s*$/.test(text.trim())
 const AGENT_SAVE_MS = 10_000
 /** While a chat runs, its `updatedAt` moves at most this often (see `_touch`). */
 const TOUCH_EVERY_MS = 5000
+/** Chats running an Orchestrator job now (`runJob`), and the timer that ends one left waiting on background work. */
+const jobChats = new Set<string>()
+const jobWaits = new Map<string, ReturnType<typeof setTimeout>>()
+const stopJobWait = (id: string) => {
+  clearTimeout(jobWaits.get(id))
+  jobWaits.delete(id)
+}
 
 export interface Pane { id: string; threadId: string | null }
 
@@ -1960,7 +1967,13 @@ export const useThreads = defineStore('threads', {
       job.fromAgent = true
       this.persist(id)
       opts.onStart?.()
-      await this._runTurn(id, prompt, [])
+      jobChats.add(id)
+      try {
+        await this._runTurn(id, prompt, [])
+      } finally {
+        jobChats.delete(id)
+        stopJobWait(id)
+      }
       const after = this.byId(id)
       if (!after) return { status: 'error', text: '', error: 'Its chat was deleted' }
       const at = after.messages.findIndex(m => m.id === job.id)
@@ -2035,6 +2048,9 @@ export const useThreads = defineStore('threads', {
       if (!!this.live[id]?.idle === idle) return
       const live = this._liveFor(id)
       live.idle = idle
+      stopJobWait(id)
+      // A job's reply is in but background work keeps its turn open: bounded, the run must go on.
+      if (idle && jobChats.has(id)) jobWaits.set(id, setTimeout(() => this._wrapUpJob(id), JOB_BACKGROUND_WAIT_MS))
       if (!idle) return
       delete live.steeredFrom
       const chat = this.byId(id)
@@ -2042,11 +2058,22 @@ export const useThreads = defineStore('threads', {
       if (!chat || chat.status !== 'running' || chat.messages.at(-1)?.idle || !running) return
       try { notifyChange(chat, chat.status, 'done', running) } catch { /* keep the run going */ }
     },
+    /** A job's chat still waits on background work after its reply: say so in the chat, stop it, take the reply. */
+    _wrapUpJob(id: string) {
+      jobWaits.delete(id)
+      if (!jobChats.has(id) || !this.live[id]?.idle || !isRunning(id)) return
+      const t = this.byId(id)
+      const reply = t?.messages.findLast(m => m.role === 'agent')
+      if (reply) this._pushPart(id, reply, { type: 'notice', level: 'info', text: JOB_BACKGROUND_NOTICE })
+      this.persist(id)
+      wrapUpRun(id)
+    },
     _setReconnecting(id: string, reconnecting: boolean) {
       if (reconnecting || this.live[id]) this._liveFor(id).reconnecting = reconnecting
     },
     /** The run ended: its background work is over. */
     _clearLive(id: string) {
+      stopJobWait(id)
       delete this.live[id]
     },
     _pushAgentMessage(id: string): Message | null {

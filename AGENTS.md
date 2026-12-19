@@ -335,7 +335,7 @@ mobile/              the iOS app (Expo SDK 58, React Native, expo-router): its o
   workers, reviewers; nothing but the lead is ever added for them) builds from a goal in phases. What happens next is derived from the saved record alone
   (`nextJob`), so a pause, a stop or a restart resumes by asking again; keep it that way: no engine state outside the record. Each persona works in an
   ordinary chat (`Thread.team`, made by `threads.createTeamChat`, driven by `threads.runJob`), so approvals, steering and the person writing in it work as
-  in any chat. Everything is bounded (review rounds, completion checks, added phases, one repair ask) and nothing retries by itself: a failed or stopped
+  in any chat. Everything is bounded (review rounds, completion checks, added phases, one repair ask, a job's wait on background work after its reply: `JOB_BACKGROUND_WAIT_MS`, then `AgentRun.wrapUp`) and nothing retries by itself: a failed or stopped
   turn pauses the run (a worker's failed task goes to the lead instead). Replies are untrusted text: parsers never throw, and the interface shows them
   through `ChatMarkdown` or as plain text. A persona's standing instructions (`systemPromptFor`) go on the CLI's command line: they stay short and on one
   line for Claude Code, and a brief or goal too long for them goes with the first job (`firstJobLead`). Only the window that holds a run's project drives

@@ -24,7 +24,7 @@ import type { Message, Thread } from '../types/chat.ts'
 import { cliOf, isProvider } from '../types/chat.ts'
 import type { Orchestration, Persona } from '../types/orchestration.ts'
 import { AFTER_PHASES, firstJobLead, normalizeOrchestration, pause as pauseRun, personaOf, resume as resumeRun, startRun, systemPromptFor, titleOf } from '../utils/orchestration.ts'
-import { createControl, drive, type DriveEnd, type TurnResult } from '../utils/orchestrationEngine.ts'
+import { JOB_BACKGROUND_NOTICE, JOB_BACKGROUND_WAIT_MS, createControl, drive, type DriveEnd, type TurnResult } from '../utils/orchestrationEngine.ts'
 import { finalReply, failureOf } from '../utils/callAgent.ts'
 import type { TrackerDeps } from '../utils/orchestrationTracker.ts'
 import type { Handoff, HandoffProvider } from './providers.ts'
@@ -55,6 +55,8 @@ export interface CoordinatorOptions {
   aliveMs?: number
   beatMs?: number
   chatSaveMs?: number
+  /** How long a turn waits on background work after the agent answered (`JOB_BACKGROUND_WAIT_MS`). */
+  backgroundWaitMs?: number
 }
 
 /** How the coordinator ended: exit code 0 after a truthful save, 2 when there was nothing it could drive. */
@@ -249,6 +251,20 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
       approval: id => agentRun?.respondApproval(id, false),
       question: id => agentRun?.answerQuestion?.(id, null),
     }, now)
+    // The agent answered and only background work keeps the turn open: bounded, since nobody here can stop it.
+    let waiting: ReturnType<typeof setTimeout> | undefined
+    const emit: typeof turn.emit = (e) => {
+      if (e.type === 'answered') {
+        clearTimeout(waiting)
+        waiting = setTimeout(() => {
+          if (turn.ended || !agentRun?.wrapUp) return
+          turn.messages.at(-1)?.parts.push({ type: 'notice', level: 'info', text: JOB_BACKGROUND_NOTICE })
+          log(`${p.name || p.id}: background work still running after the reply; stopping it.`)
+          agentRun.wrapUp()
+        }, opts.backgroundWaitMs ?? JOB_BACKGROUND_WAIT_MS)
+      } else if (e.type === 'resume' || e.type === 'turn-end') clearTimeout(waiting)
+      turn.emit(e)
+    }
     log(`${p.name || p.id}: ${prompt.split('\n', 1)[0]!.slice(0, 80)}`)
     try {
       agentRun = adapter.run({
@@ -257,14 +273,15 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
         ...(sys ? { appendSystemPrompt: cli === 'claude' ? sys.replace(/\s*\n\s*/g, ' ') : sys } : {}),
         ...(provider ? { provider: provider.name } : {}),
         spawn: opts.spawnFor(cli, provider),
-        emit: turn.emit,
+        emit,
       })
       active.add(agentRun)
       if (control.stopping) agentRun.interrupt()
     } catch (e) {
-      turn.emit({ type: 'turn-end', status: 'error', error: e instanceof Error ? e.message : String(e) })
+      emit({ type: 'turn-end', status: 'error', error: e instanceof Error ? e.message : String(e) })
     }
     const how = await turn.finished
+    clearTimeout(waiting)
     if (agentRun) active.delete(agentRun)
     saveChat(t)
     log(`${p.name || p.id}: ${how.status}`)

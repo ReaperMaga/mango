@@ -202,3 +202,23 @@ test('OpenCode: stopTask cancels a background shell, reports it stopped and keep
   assert.equal(await t.run.taskOutput('sh_stop'), 'partial')
   assert.deepEqual(t.events.at(-1), { type: 'turn-end', status: 'stopped' })
 })
+
+test('OpenCode: wrapUp after the answer ends the turn done and stops what still runs; it does nothing before', async () => {
+  const t = turn(agent((m) => [
+    update({ sessionUpdate: 'tool_call', toolCallId: 'call_sh', name: 'shell', title: 'shell', kind: 'execute', status: 'pending', locations: [], rawInput: {} }),
+    update({ sessionUpdate: 'tool_call_update', toolCallId: 'call_sh', status: 'in_progress', kind: 'execute', title: 'npm run dev', rawInput: { command: 'npm run dev', background: true } }),
+    update({
+      sessionUpdate: 'tool_call_update', toolCallId: 'call_sh', status: 'completed',
+      rawOutput: { metadata: { status: 'running', shellID: 'sh_dev', pid: 7 }, output: 'ready on :5173' },
+    }),
+    update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Done.' } }),
+    result(m.id!, { stopReason: 'end_turn' }),
+  ]))
+  t.run.wrapUp!()
+  await until(() => t.events.some(e => e.type === 'answered'))
+  assert.equal(t.events.some(e => e.type === 'turn-end'), false)
+  t.run.wrapUp!()
+  await t.finished
+  assert.deepEqual(t.events.find(e => e.type === 'task-end'), { type: 'task-end', id: 'sh_dev', status: 'stopped' })
+  assert.deepEqual(t.events.at(-1), { type: 'turn-end', status: 'done' })
+})

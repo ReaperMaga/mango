@@ -49,6 +49,17 @@ import {
  */
 export const drivenRuns = new Set<string>()
 
+/**
+ * How long a job's turn stays open after the agent answered while background work it started still runs (a command
+ * it put in the background, a sub-agent): long enough for a build or a test run, which the agent then takes up by
+ * itself. After that the work is stopped and the reply stands (`AgentRun.wrapUp`), since a dev server or a watcher
+ * never ends and nobody is there to stop it. The desktop (`threads.runJob`) and the coordinator both hold to it.
+ */
+export const JOB_BACKGROUND_WAIT_MS = 5 * 60_000
+
+/** What the persona's chat says when that happened. */
+export const JOB_BACKGROUND_NOTICE = 'Background work was still running 5 minutes after this reply, so it was stopped and the run went on with the reply as it is.'
+
 /** How one turn in a persona's chat went. */
 export interface TurnResult {
   status: 'done' | 'error' | 'stopped'

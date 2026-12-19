@@ -71,7 +71,7 @@ In focus mode the rail has an Orchestrator button with the run's state in its co
 ## Good to know
 
 - A run uses each persona's own account, for every turn. Nothing retries by itself: a turn that fails or is stopped pauses the run with the reason, and **Resume** sends that job again. A worker's failed task is the exception: the lead finishes it when it builds the phase.
-- The work is bounded: review rounds per phase are what you set, the lead may add at most three phases when it checks the goal, and it checks at most twice.
+- The work is bounded: review rounds per phase are what you set, the lead may add at most three phases when it checks the goal, and it checks at most twice. A persona that replies while something it started still runs in the background (a dev server, a watcher) gets 5 minutes for it to finish, which a build or a test run usually does; after that Mango stops it, the chat says so, and the run goes on with the reply.
 - The whole team works in the project folder, on the branch it is on. Workers running at once are told to keep to their own files; set **Workers at once** to 1 if their tasks tend to overlap.
 - Reviewers are told never to change files; nothing stops an agent that ignores it, so with **Commit after each phase** on, each phase is one commit you can look at or revert.
 - **New conversation each phase** keeps a long run cheaper: each persona starts the phase with a summary of what the earlier phases built instead of its whole history, so its context stays small and costs fewer tokens. The cost is that it re-reads code it would otherwise remember. Switch it off and each persona keeps one conversation for the whole run.

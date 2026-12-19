@@ -112,6 +112,11 @@ export function interruptRun(threadId: string): boolean {
   return !!live
 }
 
+/** End a run that has answered and only waits on background work: that work stops, the turn ends done (`AgentRun.wrapUp`). */
+export function wrapUpRun(threadId: string) {
+  runs.get(threadId)?.run.wrapUp?.()
+}
+
 /** How the simulated agent (browser preview) answers for its own background tasks. */
 export const simulatedTasks = new Map<string, { stop(id: string): void; output(id: string): Promise<string | null> }>()
 

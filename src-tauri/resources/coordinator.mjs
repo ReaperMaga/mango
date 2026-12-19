@@ -1,4 +1,4 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. 55c9be35caee7f0fdde81a902ff3838a
+// Built from app/ by `pnpm coordinator:build`. Do not edit. 757d09ae434a39997f801753f4ef4971
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/types/chat.ts app/utils/callAgent.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationTracker.ts
 import { execFile, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
@@ -2087,6 +2087,17 @@ function run$3(options) {
 				end("stopped");
 			}, 4e3);
 		},
+		wrapUp() {
+			if (ended || closing || interrupted || !idle) return;
+			for (const [id, task] of tasks) {
+				if (!task.shown || task.ended) continue;
+				stopTaskById(id);
+				finishTask(id, "stopped");
+			}
+			end("done");
+			const t = transport;
+			setTimeout(() => t?.kill().catch(() => {}), 5e3);
+		},
 		stopTask(id) {
 			if (ended) return;
 			const taskId = tasks.has(id) ? id : subagents.get(id)?.taskId;
@@ -3021,7 +3032,8 @@ function run$2(options) {
 		for (const task of terminalTasks.values()) if (!task.ended) endTerminalTask(task, "stopped");
 		for (const child of childThreads.values()) if (!child.taskEnded) endChildTask(child, "stopped");
 	};
-	const finish = (status, error) => {
+	/** `stopTasks`: stop what runs in the background first (always, unless the turn ended `done` by itself). */
+	const finish = (status, error, stopTasks = status !== "done") => {
 		if (ended || closing) return;
 		awaitingAnswer = false;
 		for (const id of approvals.keys()) emit({
@@ -3039,14 +3051,14 @@ function run$2(options) {
 		}
 		const reqs = [];
 		if (threadId && proc && !proc.exited) {
-			if (status === "done") reqs.push(request("thread/backgroundTerminals/clean", { threadId }, 2e3).catch(() => {}));
+			if (!stopTasks) reqs.push(request("thread/backgroundTerminals/clean", { threadId }, 2e3).catch(() => {}));
 			else reqs.push(...stopAllTasks());
 		}
 		closing = {
 			status,
 			...error ? { error } : {}
 		};
-		if (status !== "done") endLiveTasks();
+		if (stopTasks) endLiveTasks();
 		if (!reqs.length) return finishNow(status, error);
 		waitAtMost(reqs, 2e3).then(() => {
 			const c = closing;
@@ -4346,6 +4358,10 @@ function run$2(options) {
 				return;
 			}
 			if (!turnRequested) finish("stopped");
+		},
+		wrapUp() {
+			if (ended || closing || stopRequested || !idle || main.active || main.turnId) return;
+			finish("done", void 0, true);
 		},
 		stopTask(id) {
 			if (ended) return;
@@ -5810,6 +5826,10 @@ function run$1(options) {
 				}
 			}, 5e3);
 			if (!promptSent && !transport) finish("stopped");
+		},
+		wrapUp() {
+			if (ended || stopRequested || !promptDone || !idle) return;
+			finish("done");
 		},
 		stopTask(id) {
 			if (ended) return;
@@ -7667,7 +7687,8 @@ function oneLine(s, max) {
 function cut$1(s, max) {
 	return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s;
 }
-// app/utils/orchestrationEngine.ts
+/** What the persona's chat says when that happened. */
+var JOB_BACKGROUND_NOTICE = "Background work was still running 5 minutes after this reply, so it was stopped and the run went on with the reply as it is.";
 function createControl() {
 	let pausing = false;
 	let stopping = false;
@@ -8709,6 +8730,23 @@ async function run(opts, control, active, stopNow) {
 			approval: (id) => agentRun?.respondApproval(id, false),
 			question: (id) => agentRun?.answerQuestion?.(id, null)
 		}, now);
+		let waiting;
+		const emit = (e) => {
+			if (e.type === "answered") {
+				clearTimeout(waiting);
+				waiting = setTimeout(() => {
+					if (turn.ended || !agentRun?.wrapUp) return;
+					turn.messages.at(-1)?.parts.push({
+						type: "notice",
+						level: "info",
+						text: JOB_BACKGROUND_NOTICE
+					});
+					log(`${p.name || p.id}: background work still running after the reply; stopping it.`);
+					agentRun.wrapUp();
+				}, opts.backgroundWaitMs ?? 3e5);
+			} else if (e.type === "resume" || e.type === "turn-end") clearTimeout(waiting);
+			turn.emit(e);
+		};
 		log(`${p.name || p.id}: ${prompt.split("\n", 1)[0].slice(0, 80)}`);
 		try {
 			agentRun = adapter.run({
@@ -8724,18 +8762,19 @@ async function run(opts, control, active, stopNow) {
 				...sys ? { appendSystemPrompt: cli === "claude" ? sys.replace(/\s*\n\s*/g, " ") : sys } : {},
 				...provider ? { provider: provider.name } : {},
 				spawn: opts.spawnFor(cli, provider),
-				emit: turn.emit
+				emit
 			});
 			active.add(agentRun);
 			if (control.stopping) agentRun.interrupt();
 		} catch (e) {
-			turn.emit({
+			emit({
 				type: "turn-end",
 				status: "error",
 				error: e instanceof Error ? e.message : String(e)
 			});
 		}
 		const how = await turn.finished;
+		clearTimeout(waiting);
 		if (agentRun) active.delete(agentRun);
 		saveChat(t);
 		log(`${p.name || p.id}: ${how.status}`);

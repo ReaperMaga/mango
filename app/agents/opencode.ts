@@ -1084,6 +1084,12 @@ function run(options: AgentRunOptions): AgentRun {
       // Not asked yet: the turn ends as soon as the session is known.
       if (!promptSent && !transport) finish('stopped')
     },
+    wrapUp() {
+      // Only while the answer is in and the run merely waits on background work. Ending the process (which
+      // `finish` does) ends what is left of it: OpenCode has no stop per task.
+      if (ended || stopRequested || !promptDone || !idle) return
+      finish('done')
+    },
     stopTask(id) {
       if (ended) return
       const child = childByTask.get(id) ?? subagentByScope.get(id)
