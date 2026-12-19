@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { ChevronRight, Network } from 'lucide-vue-next'
 import { AGENTS, hasUnreadResult, type Thread } from '~/types/chat'
-import { titleOf } from '~/utils/orchestration'
 import { isOrchestratorTab, orchestratorTabId } from '~/utils/orchestratorTabs'
-import { personaRipeness, runMatches, runState, runTone } from '~/utils/orchestratorView'
+import { personaRipeness, runHeader, runMatches, runState, runTone } from '~/utils/orchestratorView'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { useThreads } from '~/stores/threads'
 import { useWorkspace } from '~/stores/workspace'
@@ -23,6 +22,7 @@ const ws = useWorkspace()
 const { t, stateText, personaName, roleText, roleShown } = useOrchestratorWords()
 
 const run = computed(() => orch.current(props.projectPath))
+const title = computed(() => run.value && runHeader(run.value).title)
 const stats = computed(() => (run.value ? orch.statsOf(run.value.id) : null))
 const state = computed(() => (run.value ? runState(run.value, stats.value, !!orch.pausing[run.value.id]) : null))
 const tabId = computed(() => orchestratorTabId(props.projectPath))
@@ -83,7 +83,7 @@ function openChat(chat: Thread) {
       role="button"
       tabindex="0"
       :aria-current="current || undefined"
-      :title="t('orchestrator.sidebar.open', { title: titleOf(run) || t('orchestrator.untitled') })"
+      :title="t('orchestrator.sidebar.open', { title: title || t('orchestrator.untitled') })"
       @click="openOrchestrator(projectPath)"
       @keydown.enter.prevent="openOrchestrator(projectPath)"
     >
@@ -102,7 +102,7 @@ function openChat(chat: Thread) {
       <Network v-else class="sbo__icon" aria-hidden="true" />
       <span class="sbo__titleline">
         <Network v-if="team.length" class="sbo__icon sbo__icon--inline" aria-hidden="true" />
-        <span class="sbo__title">{{ titleOf(run) || t('orchestrator.name') }}</span>
+        <span class="sbo__title">{{ title || t('orchestrator.name') }}</span>
       </span>
       <span class="sbo__subline">
         <span class="sbo__state" :class="runTone(state) && `is-${runTone(state)}`">{{ stateText(state) }}</span>

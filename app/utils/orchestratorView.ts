@@ -7,6 +7,18 @@
 import type { ThreadStatus } from '../types/chat.ts'
 import type { Finding, Orchestration, OrchestrationStatus, Phase } from '../types/orchestration.ts'
 import type { EnvironmentCheck, Job, OrchestrationStats, PersonaState } from './orchestration.ts'
+import { ISSUE_PREFIX } from './orchestration.ts'
+import { baseName } from './paths.ts'
+
+/** The header has room for a name and a one-line preview, without repeating the goal as both. */
+export function runHeader(run: Pick<Orchestration, 'title' | 'goal' | 'tracker' | 'projectPath'>) {
+  const goal = run.goal.trim()
+  const first = goal.split('\n', 1)[0]!.trim()
+  const subject = run.tracker?.issueTitle?.replace(ISSUE_PREFIX, '').trim()
+  const title = run.title.trim() || (first.length <= 48 ? first : subject || baseName(run.projectPath))
+  const preview = first === title ? goal.slice(first.length).trim() : goal
+  return { title, preview: preview.replace(/\s+/g, ' ') }
+}
 
 /** What a phase is busy with, by the job that runs in it. */
 export type PhaseDoing = 'assigning' | 'working' | 'building' | 'reviewing' | 'fixing' | 'closing'
@@ -126,7 +138,7 @@ export function formatCost(usd: number | null): string | null {
 export function runMatches(o: Orchestration, chats: readonly { title: string }[], query: string, names: readonly string[] = []): boolean {
   if (!query) return true
   const has = (s: string) => s.toLocaleLowerCase().includes(query)
-  return has(o.title) || has(o.goal.split('\n')[0] ?? '') || o.personas.some(p => has(p.name)) || names.some(has) || chats.some(c => has(c.title))
+  return has(runHeader(o).title) || has(o.goal.split('\n')[0] ?? '') || o.personas.some(p => has(p.name)) || names.some(has) || chats.some(c => has(c.title))
 }
 
 /** What a persona's dot shows: `idle` is the quiet hollow mark (`RipenessDot`'s own `idle`). */

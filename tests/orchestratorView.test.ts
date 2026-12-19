@@ -6,12 +6,31 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { isOrchestratorTab, orchestratorTabId, parseOrchestratorTab } from '../app/utils/orchestratorTabs.ts'
-import { formatCost, meterSegments, personaRipeness, phaseState, selectedPhaseIndex, repoNameFrom, repoNameProblem, whereChecks, plainLine, runIds, runMatches, runRipeness, runState, runTone, withFindingTitles } from '../app/utils/orchestratorView.ts'
+import { formatCost, meterSegments, personaRipeness, phaseState, selectedPhaseIndex, repoNameFrom, repoNameProblem, whereChecks, plainLine, runHeader, runIds, runMatches, runRipeness, runState, runTone, withFindingTitles } from '../app/utils/orchestratorView.ts'
 import { demoDraft, demoOrchestration, pushEvent, statsOf } from '../app/utils/orchestration.ts'
 import type { Thread } from '../app/types/chat.ts'
 
 const project = 'C:\\work\\invoices'
 const remote = 'env://host/dev/home/agent/app'
+
+test('the run header shows a short goal once and previews the remaining lines', () => {
+  const run = { title: '', projectPath: project, goal: 'Build invoices' }
+  assert.deepEqual(runHeader(run), { title: run.goal, preview: '' })
+  assert.deepEqual(runHeader({ ...run, goal: '\n Build invoices\r\n\nAdd VAT.\nExport PDFs.' }),
+    { title: run.goal, preview: 'Add VAT. Export PDFs.' })
+})
+
+test('long goals stay out of the heading and explicit names take priority', () => {
+  const goal = 'Build an invoicing application with offline storage and PDF export.'
+  const run = { title: '', projectPath: project, goal }
+  assert.deepEqual(runHeader(run), { title: 'invoices', preview: goal })
+  assert.equal(runHeader({ ...run, projectPath: remote }).title, 'app')
+  const tracked = { ...run, tracker: { kind: 'github' as const, issueTitle: 'feat(pdf): export invoices' } }
+  assert.deepEqual(runHeader(tracked), { title: 'export invoices', preview: goal })
+  assert.ok(runMatches({ ...demoOrchestration(project), ...tracked }, [], 'export invoices'))
+  const title = 'Our offline invoice editor with support for multiple currencies'
+  assert.deepEqual(runHeader({ ...tracked, title }), { title, preview: goal })
+})
 
 test('an orchestrator tab carries its project, Windows and remote paths alike', () => {
   for (const path of [project, remote, '/home/me/app']) {

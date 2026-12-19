@@ -49,7 +49,9 @@ The lead can fix the findings directly or give workers one batch of independent 
 
 You can follow each delegated fix in the phase's task list. The lead checks the actual changes, finishes failed or unassigned fixes, runs the build and tests, then commits if enabled. Only the lead's final report goes to the reviewers. Delegation adds worker turns and a final integration turn without using another review round.
 
-The header keeps the goal, run state and controls in view while you read a report.
+The header keeps the run name, state and controls in view while you read a report. Select **Goal** to expand the full text and see attachments. Select it again to return to the one-line preview.
+
+Click the run name to rename it. For unnamed runs, Mango uses a short first line from the goal. If that line is long, the header and sidebar use the GitHub plan title when available, or the project folder name.
 
 - **Phases** shows progress through the plan. Select a phase or use the up and down arrow keys in the list. Mango follows the active phase until you choose another. Select the active phase to follow it again.
 - The center shows the selected phase’s tasks, reports, reviews and findings. The message field stays at the bottom.

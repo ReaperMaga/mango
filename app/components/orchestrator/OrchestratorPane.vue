@@ -2,9 +2,8 @@
 import { ArrowLeft, Network, TriangleAlert } from 'lucide-vue-next'
 import { openExternal } from '~/composables/useBackend'
 import { isEnvPath } from '~/utils/envPath'
-import { titleOf } from '~/utils/orchestration'
 import { parseOrchestratorTab } from '~/utils/orchestratorTabs'
-import { runRipeness, runState, runTone } from '~/utils/orchestratorView'
+import { runHeader, runRipeness, runState, runTone } from '~/utils/orchestratorView'
 import { formatDuration, useNow } from '~/utils/time'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
@@ -31,6 +30,7 @@ watch(() => orch.archivedFor(projectPath.value).map(o => o.id).join(), () => {
   if (viewing.value && !archived.value) viewing.value = null
 })
 const run = computed(() => archived.value ?? current.value)
+const header = computed(() => run.value && runHeader(run.value))
 
 /* Time running and relative times move on by themselves. */
 const now = useNow(10_000)
@@ -78,7 +78,7 @@ function setUp() {
     <OrchestratorSetup v-if="run?.status === 'draft' && !archived" :key="run.id" :run="run">
       <OrchestratorHistory :project-path="projectPath" :viewing="viewing" @view="viewing = $event" />
     </OrchestratorSetup>
-    <div v-else-if="run && state" class="orc__col">
+    <div v-else-if="run && state && header" class="orc__col">
       <header class="orc__head island">
         <div class="orc__line">
           <div class="orc__titles">
@@ -87,9 +87,9 @@ function setUp() {
               type="text"
               maxlength="200"
               :value="run.title"
-              :placeholder="titleOf(run) || t('orchestrator.untitled')"
+              :placeholder="header.title"
               :aria-label="t('orchestrator.titleLabel')"
-              :title="titleOf(run) || t('orchestrator.titleLabel')"
+              :title="header.title"
               :readonly="elsewhere || !!archived"
               spellcheck="false"
               autocomplete="off"
@@ -118,7 +118,7 @@ function setUp() {
           <OrchestratorHistory :project-path="projectPath" :viewing="viewing" @view="viewing = $event" />
           <OrchestratorControls v-if="!archived && (!elsewhere || inEnvironment)" :run="run" :settings-open="showSettings" @settings="showSettings = !showSettings" />
         </div>
-        <OrchestratorGoal :key="run.id" :run="run" />
+        <OrchestratorGoal :key="run.id" :run="run" :preview="header.preview" />
 
         <div v-if="archived" class="orc__archived" role="note">
           <span>{{ t('orchestrator.history.viewing') }}</span>
@@ -166,7 +166,7 @@ function setUp() {
 .orc__title {
   width: fit-content;
   field-sizing: content;
-  max-width: 100%;
+  max-width: min(100%, 36ch);
   min-width: 8ch;
   height: 32px;
   margin-left: calc(var(--space-2) * -1);
@@ -218,8 +218,5 @@ function setUp() {
 
 @container orc (max-width: 900px) or (max-height: 620px) {
   .orc__head { padding: var(--space-2) var(--space-3); gap: var(--space-1); }
-}
-@container orc (min-width: 1050px) and (min-height: 700px) {
-  .orc__title { font-size: var(--text-2xl); height: 38px; }
 }
 </style>
