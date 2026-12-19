@@ -12,6 +12,8 @@
  *   nothing else is in flight.
  * - A reply that needs a tagged block (`replyTagOf`) and has none that reads is asked for once more in the same
  *   chat (`repairPrompt`); a second miss pauses the run with a note naming the persona and the block.
+ * - A Codex Daybreak refusal pauses even a worker. For reviews only the user can opt into recording an
+ *   incomplete verdict and continuing. The blocked turn is never delegated or repaired.
  * - A turn that ends in `error` or `stopped` pauses the run with a note: nothing is retried by itself, so nothing
  *   spends quota in a loop. The exception is a worker's failed task: `failTask` records it with the error and the
  *   lead handles it during build or fix integration (the state machine's own path; a worker's error is usually its
@@ -38,9 +40,10 @@
 
 import type { Attachment } from '../types/chat.ts'
 import type { Orchestration, OrchestrationNote, ReportScreenshot } from '../types/orchestration.ts'
+import { isDaybreakError } from '../agents/codexErrors.ts'
 import {
   applyBuild, applyCheck, applyFix, applyPlan, applyReview, applySteer, applyTaskReport, applyTasks, applyWrap, beginJob,
-  closePhase, fail, failTask, finishRun, isFixHandoff, leadOf, nextJob, noteStoppedWork, noteTalk, parseCheck, parsePlan, parseReview, parseSteer, parseTasks,
+  closePhase, fail, failTask, finishRun, incompleteReview, isFixHandoff, leadOf, nextJob, noteStoppedWork, noteTalk, parseCheck, parsePlan, parseReview, parseSteer, parseTasks,
   pause, personaOf, phaseScreenshot, promptFor, proseOf, repairPrompt, replyTagOf, startsFresh, startsTalk, talkKey, type Job, type ReplyTag,
 } from './orchestration.ts'
 import {
@@ -256,6 +259,7 @@ export function noteText(code: OrchestrationNote, name: (persona: string | undef
   switch (code.code) {
     case 'closed': return 'Mango closed while the team was working. Resume to go on.'
     case 'stopped': return 'Stopped. Resume to go on from where it was.'
+    case 'daybreak': return `Codex blocked a turn for ${who} due to possible cybersecurity risk. See the Daybreak guidance in the chat before resuming.`
     case 'turnError': return `${who}'s turn failed${code.detail ? `: ${code.detail.replace(/\.$/, '')}` : ''}. Resume to send the job again.`
     case 'turnStopped': return `${who}'s turn was stopped in its chat. Resume to send the job again.`
     case 'unreadable': return `${who} replied twice without a readable ${code.tag ?? 'result'} block. Look at its chat, then resume to ask again.`
@@ -284,7 +288,14 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
       (out) => {
         // Stopped: whatever came back is dropped.
         if (ctl.stopping) return
-        if ('problem' in out) { problem ??= out.problem; return }
+        if ('problem' in out) {
+          // A run shows the first error, but remember every blocked reviewer for an opt-in on Resume.
+          if (problem && unit.job.kind === 'review' && out.problem.code.code === 'daybreak') {
+            (problem.code.blockedReviewers ??= []).push(unit.persona)
+          }
+          problem ??= out.problem
+          return
+        }
         out.apply()
         // A job landed: closes and rewrites that failed are worth another try.
         closeTried.clear()
@@ -596,9 +607,20 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
   if (!persona) return { problem: problemOf({ code: 'noLead' }) }
   const { job } = unit
   const now = () => deps.now?.() ?? Date.now()
-  const turnProblem = (r: TurnResult): Problem => r.status === 'stopped'
-    ? problemOf({ code: 'turnStopped', persona: unit.persona })
-    : problemOf({ code: 'turnError', persona: unit.persona, ...(r.error?.trim() ? { detail: r.error.trim() } : {}) })
+  const interrupted = (r: TurnResult): Outcome => {
+    if (r.status === 'stopped') return { problem: problemOf({ code: 'turnStopped', persona: unit.persona }) }
+    if (persona.agent === 'codex' && isDaybreakError(r.error)) {
+      if (job.kind === 'review' && o.settings.continueBlockedReviews) {
+        return { apply: () => incompleteReview(o, job.phase, job.round, unit.persona, now()) }
+      }
+      return { problem: problemOf({ code: 'daybreak', persona: unit.persona }) }
+    }
+    if (job.kind === 'work' && unit.task) {
+      const why = r.error?.trim() || 'the agent stopped unexpectedly'
+      return { apply: () => failTask(o, job.phase, unit.task!, `The worker's turn failed: ${why}`, now()) }
+    }
+    return { problem: problemOf({ code: 'turnError', persona: unit.persona, ...(r.error?.trim() ? { detail: r.error.trim() } : {}) }) }
+  }
 
   // A new conversation for this part of the run (`freshPhases`); noted as the job starts, so a resume goes on in it.
   const fresh = startsFresh(o, job, unit.persona)
@@ -606,14 +628,7 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
   noteTalk(o, job, unit.persona)
   deps.save()
   let r = await deps.runTurn(unit.persona, promptFor(o, job, persona, { ...(unit.task ? { task: unit.task } : {}), fresh: anew }), fresh ? { fresh, part: talkKey(job) ?? undefined } : undefined)
-  if (r.status !== 'done') {
-    // A worker's failed task goes to the lead during integration (see the top of the file).
-    if (job.kind === 'work' && unit.task && r.status === 'error') {
-      const why = r.error?.trim() || 'the agent stopped unexpectedly'
-      return { apply: () => failTask(o, job.phase, unit.task!, `The worker's turn failed: ${why}`, now()) }
-    }
-    return { problem: turnProblem(r) }
-  }
+  if (r.status !== 'done') return interrupted(r)
 
   // Background work stopped at the limit: the log says so, and a report carries the note for the lead.
   const stopped = [...(r.stoppedWork ?? [])]
@@ -641,9 +656,9 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
   }
   let parsed = parse(o, tag, r)
   if (parsed === null) {
-    if (deps.control.stopping) return { problem: turnProblem({ status: 'stopped', text: '' }) }
+    if (deps.control.stopping) return interrupted({ status: 'stopped', text: '' })
     r = await deps.runTurn(unit.persona, repairPrompt(tag, !!o.tracker))
-    if (r.status !== 'done') return { problem: turnProblem(r) }
+    if (r.status !== 'done') return interrupted(r)
     stopped.push(...(r.stoppedWork ?? []))
     parsed = parse(o, tag, r)
     if (parsed === null) return { problem: problemOf({ code: 'unreadable', persona: unit.persona, tag }) }

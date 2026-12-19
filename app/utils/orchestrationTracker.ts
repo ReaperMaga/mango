@@ -122,7 +122,10 @@ export function phaseDoneComment(o: Orchestration, i: number): string {
   const p = o.phases[i]!
   const name = (id: string) => o.personas.find(x => x.id === id)?.name || 'A reviewer'
   const rounds = p.rounds.map((r, k) => {
-    const said = r.reviews.map(v => `${name(v.persona)} ${v.verdict === 'approve' ? 'approved' : `asked for changes (${v.findings.length} finding${v.findings.length === 1 ? '' : 's'})`}`)
+    const said = r.reviews.map(v => {
+      if (v.verdict === 'incomplete') return `${name(v.persona)} could not complete the review (Codex Daybreak)`
+      return `${name(v.persona)} ${v.verdict === 'approve' ? 'approved' : `asked for changes (${v.findings.length} finding${v.findings.length === 1 ? '' : 's'})`}`
+    })
     return `- Round ${k + 1}: ${said.join('; ') || 'no reviews'}${r.fixed !== undefined ? '; the lead fixed them' : ''}`
   })
   const deferred = findingsOf(p).filter(f => f.status === 'deferred')

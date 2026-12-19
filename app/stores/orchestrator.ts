@@ -10,7 +10,7 @@ import { useForge } from '~/stores/forge'
 import { useProviders } from '~/stores/providers'
 import {
   type EnvironmentCheck, AFTER_PHASES, CASTING, MAX_TEAM, addMessage, canMessage, clampParallel, leadOf, liveMessagePrompt, clampRounds, clampStrictness, demoOrchestration, newOrchestration, newPersona, normalizeOrchestration, repoText,
-  type TrackerState,
+  type TrackerState, daybreakPause,
   parseTeam, pause as pauseRun, personaOf, repairPrompt, resume as resumeRun, settle, startRun, statsOf as statsOfRun,
   jobInput, withGoalAttachments, systemPromptFor, teamPrompt, teamProblems, titleOf, type OrchestrationStats, type PersonaTemplate, type TeamProblem,
 } from '~/utils/orchestration'
@@ -260,7 +260,14 @@ export const useOrchestrator = defineStore('orchestrator', {
         const c = o.noteCode
         if (!c) return o.note
         const persona = personaOf(o, c.persona)?.name || t('orchestrator.engine.someone')
+        if (daybreakPause(o)) {
+          const review = personaOf(o, c.persona)?.role === 'reviewer'
+          return t('orchestrator.engine.notes.daybreak', { persona }) + (review
+            ? ' ' + t(o.settings.continueBlockedReviews ? 'orchestrator.engine.notes.daybreakContinue' : 'orchestrator.engine.notes.daybreakOption')
+            : '')
+        }
         switch (c.code) {
+          case 'daybreak': return t('orchestrator.engine.notes.daybreak', { persona })
           case 'turnError': return c.detail
             ? t('orchestrator.engine.notes.turnError', { persona, detail: c.detail.replace(/\.$/, '') })
             : t('orchestrator.engine.notes.turnErrorPlain', { persona })
@@ -345,6 +352,7 @@ export const useOrchestrator = defineStore('orchestrator', {
         const s = patch.settings
         if (s.mode !== undefined) o.settings.mode = s.mode
         if (s.reviewRounds !== undefined) o.settings.reviewRounds = clampRounds(s.reviewRounds)
+        if (s.continueBlockedReviews !== undefined) o.settings.continueBlockedReviews = s.continueBlockedReviews
         if (s.parallel !== undefined) o.settings.parallel = clampParallel(s.parallel)
         if (s.commit !== undefined) o.settings.commit = s.commit
         if (!o.settings.commit && o.tracker) {

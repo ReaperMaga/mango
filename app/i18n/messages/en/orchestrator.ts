@@ -4,6 +4,9 @@ export const orchestrator = {
   engine: {
     /** Why a run paused or failed (`Orchestration.noteCode`); `{persona}` is the persona's current name. */
     notes: {
+      daybreak: 'Codex blocked a turn for {persona} due to possible cybersecurity risk. See the Daybreak guidance in the chat.',
+      daybreakOption: 'To continue without this review, enable “Continue after blocked reviews” in Settings and resume.',
+      daybreakContinue: 'Resume to mark this review incomplete and continue.',
       closed: 'Mango closed while the team was working. Resume to go on.',
       stopped: 'Stopped. Resume to go on from where it was.',
       turnError: '{persona}’s turn failed: {detail}. Resume to send the job again.',
@@ -110,7 +113,7 @@ export const orchestrator = {
       'fair': { name: 'Fair', what: 'Raises real defects and a few useful minors. Blockers and majors hold the phase for a fix.' },
       'strict': { name: 'Strict', what: 'Raises everything wrong in its focus, edge cases included, and runs the build, tests and app. Blockers and majors hold the phase for a fix.' },
       'very-strict': { name: 'Very strict', what: 'As strict, and every finding of its own holds the phase, minors too: it does not approve while one is open.' },
-      'relentless': { name: 'Relentless', what: 'Very strict, and it tries to break the work: hostile input, failures, limits. Anything it cannot verify is a finding.' },
+      'relentless': { name: 'Relentless', what: 'Very strict. Checks invalid input, failures, concurrency and limits in isolated tests. Anything it cannot verify is a finding.' },
     },
   },
   /** Where a remote project's run runs (`settings.where`), and what running in the environment needs. */
@@ -192,6 +195,8 @@ export const orchestrator = {
     mode: 'Permissions',
     askNote: 'In Ask first, every approval waits for you: the persona stops until you answer in its chat.',
     rounds: 'Review rounds',
+    continueBlocked: 'Continue after blocked reviews',
+    continueBlockedHint: 'For this run, mark reviews blocked by Codex Daybreak as incomplete and continue without retrying. Earlier findings stay unresolved.',
     roundsHint: 'Per phase. 0 skips reviews.',
     parallel: 'Workers at once',
     parallelHint: 'Tasks running at the same time in the project folder.',
@@ -361,7 +366,9 @@ export const orchestrator = {
       done: 'Done',
       failed: 'Failed',
     },
+    incompleteReview: 'Review incomplete',
     verdict: {
+      incomplete: 'Incomplete (Daybreak)',
       approve: 'Approved',
       changes: 'Asked for changes',
     },

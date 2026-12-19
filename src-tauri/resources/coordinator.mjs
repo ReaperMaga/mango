@@ -1,5 +1,5 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. 4d93648cc1a6c7d5ca38071df6c0e7f4
-// Sources: app/agents/claude.ts app/agents/codex.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationTracker.ts
+// Built from app/ by `pnpm coordinator:build`. Do not edit. 8c575805b5ed2cecd8afd52b5cd23c04
+// Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationTracker.ts
 import { execFile, spawn } from "node:child_process";
 import { chmodSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -2490,6 +2490,11 @@ var claudeAdapter = {
 	readContext,
 	listCommands: listCommands$2
 };
+// app/agents/codexErrors.ts
+/** Match the specific provider refusal, including older chats where Mango cut off the access link. */
+function isDaybreakError(message) {
+	return /^(?:Codex error:\s*)?This content was flagged for possible cybersecurity risk\b/i.test(message?.trim() ?? "");
+}
 // app/agents/codex.ts
 /** What one of Mango's browser tools does, for its row: `navigate http://localhost:3000`. */
 function browserTarget(tool, input) {
@@ -2722,7 +2727,8 @@ function errorInfoKey(info) {
 /** A Codex error (turn error, `error` notification or JSON-RPC error) → one short sentence naming the problem and the fix. */
 function describeError$1(error, model) {
 	const message = String((typeof error === "string" ? error : error?.message) ?? "").trim();
-	const short = message.length > 300 ? `${message.slice(0, 300)}…` : message;
+	const limit = isDaybreakError(message) ? 1200 : 300;
+	const short = message.length > limit ? `${message.slice(0, limit)}…` : message;
 	const key = errorInfoKey(error?.codexErrorInfo);
 	const has = (re) => re.test(message);
 	const modelName = model === "default" ? "The configured model" : `The model "${model}"`;
@@ -6247,7 +6253,7 @@ var STRICTNESS_BAR = {
 	2: "Your bar is fair: raise real defects that a user or the next phase would hit, and at most a few of the most useful minors. Blockers and majors hold the phase for a fix.",
 	3: `Your bar is strict. ${STRICT_STRICT} Blockers and majors hold the phase for a fix.`,
 	4: `Your bar is very strict. ${STRICT_STRICT} ${STRICT_VERY}`,
-	5: `Your bar is relentless. ${STRICT_STRICT} ${STRICT_VERY} Try actively to break the work: unusual and hostile input, failing dependencies, concurrency, limits. Re-check the behaviour of earlier phases your focus depends on. Anything you cannot verify is a finding.`
+	5: `Your bar is relentless. ${STRICT_STRICT} ${STRICT_VERY} Use isolated tests for invalid input, simulated dependency failures, concurrency and boundary values. Re-check the behaviour of earlier phases your focus depends on. Anything you cannot verify is a finding.`
 };
 /** What the run is called: its title, else the goal's first line. Empty when neither is written. */
 function titleOf(o) {
@@ -6402,6 +6408,35 @@ function owedReviews(o, p, r) {
 }
 /** A reviewer's findings in a phase, every round. */
 var findingsOf = (p, persona) => p.rounds.flatMap((r) => r.reviews.filter((v) => !persona || v.persona === persona).flatMap((v) => v.findings));
+/** Unlike applyReview, a missing verdict must never resolve earlier findings by omission. */
+function incompleteReview(o, phase, round, persona, now) {
+	const p = o.phases[phase];
+	const r = p.rounds[round] ??= { reviews: [] };
+	if (r.reviews.some((v) => v.persona === persona)) return;
+	r.reviews.push({
+		persona,
+		verdict: "incomplete",
+		findings: [],
+		summary: "",
+		at: now
+	});
+	log(o, "reviewed", now, {
+		phase,
+		persona,
+		text: "Review incomplete. Codex blocked this turn (Daybreak)."
+	});
+	settle(o, now);
+}
+/** Includes runs paused by builds that only recorded the generic turn error. */
+function daybreakPause(o) {
+	const c = o.noteCode;
+	if (o.status !== "paused" || !c?.persona || personaOf(o, c.persona)?.agent !== "codex") return;
+	if (c.code === "daybreak" || c.code === "turnError" && isDaybreakError(c.detail)) return c.persona;
+}
+function incompleteNotice(o) {
+	const phases = o.phases.flatMap((p, i) => p.rounds.some((r) => r.reviews.some((v) => v.verdict === "incomplete")) ? [i + 1] : []);
+	return phases.length ? `Disclose incomplete reviews in phases ${phases.join(", ")}. These reviews gave no approval. Do not retry them.` : "";
+}
 /**
 * Round `r` needs the lead: a review in it asks for changes and that reviewer still has an open finding that holds the
 * phase at its strictness (`blocksAt`: level 1 a blocker; 2 and 3 a blocker or major; 4 and 5 any). Without the run,
@@ -6937,6 +6972,14 @@ function setNote(o, note, code) {
 }
 /** Goes on after a pause (or a failure): tasks that were working start again. */
 function resume(o, now = Date.now()) {
+	if (o.status === "paused" && o.settings.continueBlockedReviews) {
+		const blocked = /* @__PURE__ */ new Set([daybreakPause(o), ...o.noteCode?.blockedReviewers ?? []]);
+		const phase = o.phases.findIndex((p) => p.status !== "done");
+		const job = phase >= 0 ? phaseJob(o, phase) : null;
+		if (job?.kind === "review") {
+			for (const id of job.personas) if (blocked.has(id) && personaOf(o, id)?.agent === "codex") incompleteReview(o, phase, job.round, id, now);
+		}
+	}
 	for (const p of o.phases) for (const t of p.tasks ?? []) if (t.status === "working") t.status = "pending";
 	o.status = "running";
 	o.runningSince = now;
@@ -7017,7 +7060,7 @@ function systemPromptFor(o, persona) {
 		rules.push("- Do the task you are given and only that. Other workers may be changing other files in this folder at the same time: do not touch their area and never revert changes you did not make.");
 		rules.push("- Do not commit, stash or switch branches: the lead commits.");
 	} else {
-		rules.push("- Never change, create or delete files, and never commit, stash or switch branches. You may read anything and run the project's builds, tests and the app.");
+		rules.push("- Never change, create or delete files, and never commit, stash or switch branches. Review project files and run only isolated local builds, tests and app checks with synthetic data.");
 		rules.push("- Judge from your focus and your brief. Report real problems with the exact place, not general advice.");
 	}
 	if (o.tracker?.push) rules.push("- Mango pushes the current branch after each phase and at the end. Do not push yourself.");
@@ -7229,6 +7272,7 @@ function promptFor(o, job, persona, opts = {}) {
 					"Check each of them in the code. Put the ids of those now fixed in \"fixed\". List one that still stands again in \"findings\" with its \"id\" set to the same id. Add new findings only for real problems the fixes caused or you missed."
 				].filter(Boolean).join("\n\n") : "Look at what this phase changed (git diff and git log help) and at the code around it, within your focus. Run the tests and the app where that helps.",
 				job.round > 0 ? "Verify each earlier finding yourself, in the code and by running it: never take the lead's word for a fix." : "",
+				"Limit verification to the project code and isolated local tests with synthetic data. Do not probe live services, use real credentials or perform destructive tests. Report any checks outside this scope as unverified.",
 				STRICTNESS_BAR[strictnessOf(persona)],
 				`Do not change any files. Severity: blocker = broken, insecure or missing a core part of the phase goal; major = a real bug or gap that should be fixed now; minor = polish. ${strictnessOf(persona) >= 4 ? "Approve only when no finding of yours is left open." : strictnessOf(persona) <= 1 ? "Approve when no blocker is left." : "Approve when nothing blocker or major is left."} At most 20 findings, most important first.`,
 				`Reply with a short note, then the block:\n\n${REPLY_FORMATS["mango-review"]}`
@@ -7258,6 +7302,7 @@ function promptFor(o, job, persona, opts = {}) {
 			const room = Math.max(0, 3 - o.phases.filter((p) => p.added).length);
 			return [
 				"Every planned phase is done. Check whether the team's goal is really met.",
+				incompleteNotice(o),
 				opts.fresh ? orientation(o, o.phases.length) : `The phases:\n${o.phases.map((p, n) => `- ${n + 1}. ${p.title}${p.skipped ? " (skipped: the person closed its issue)" : p.summary ? `: ${firstLine$1(p.summary)}` : ""}`).join("\n")}`,
 				deferred.length ? `Review findings left open:\n${deferred.slice(0, 30).map((f) => findingLine(f)).join("\n")}` : "",
 				opts.fresh ? "" : messageLines(o),
@@ -7271,6 +7316,7 @@ function promptFor(o, job, persona, opts = {}) {
 			const deferred = o.phases.flatMap((p) => findingsOf(p).filter((f) => f.status === "deferred"));
 			return [
 				"The work is finished. Write the final summary for the person who set the goal.",
+				incompleteNotice(o),
 				opts.fresh ? orientation(o, o.phases.length).replace(/\n\nReview findings left open so far:[\s\S]*$/, "") : "",
 				deferred.length ? `Findings that were left open:\n${deferred.slice(0, 30).map((f) => findingLine(f)).join("\n")}` : "",
 				o.settings.commit ? "Commit anything still uncommitted first." : "",
@@ -7755,6 +7801,7 @@ var AGENT_IDS = [
 var NOTE_CODES = [
 	"closed",
 	"stopped",
+	"daybreak",
 	"turnError",
 	"turnStopped",
 	"unreadable",
@@ -7770,6 +7817,7 @@ function normalizeNote(v) {
 	if (typeof v.persona === "string" && v.persona) n.persona = clean(v.persona, 80);
 	if (typeof v.tag === "string" && v.tag) n.tag = clean(v.tag, 40);
 	if (typeof v.detail === "string" && v.detail.trim()) n.detail = clean(v.detail, LEN$1.note);
+	if (Array.isArray(v.blockedReviewers)) n.blockedReviewers = v.blockedReviewers.slice(0, 12).filter((id) => typeof id === "string" && id.length <= 80);
 	return n;
 }
 var oneOf = (v, list, fallback) => list.includes(v) ? v : fallback;
@@ -7872,7 +7920,11 @@ function normalizePhase(v, personas, lead, workers, remote) {
 	if (Array.isArray(v.rounds)) p.rounds = v.rounds.filter(isObject).slice(0, 6).map((r) => {
 		const round = { reviews: (Array.isArray(r.reviews) ? r.reviews : []).filter(isObject).filter((x) => personas.has(str$1(x.persona))).map((x) => ({
 			persona: str$1(x.persona),
-			verdict: oneOf(x.verdict, ["approve", "changes"], "changes"),
+			verdict: oneOf(x.verdict, [
+				"approve",
+				"changes",
+				"incomplete"
+			], "changes"),
 			summary: clean(str$1(x.summary), 600, true),
 			findings: (Array.isArray(x.findings) ? x.findings : []).map(normalizeFinding).filter((f) => !!f).slice(0, 20),
 			at: time(x.at) ?? 0
@@ -8012,6 +8064,7 @@ function normalizeOrchestration(value) {
 			settings: {
 				mode: oneOf(s.mode, MODES, DEFAULT_SETTINGS.mode),
 				reviewRounds: clampRounds(s.reviewRounds),
+				...s.continueBlockedReviews === true ? { continueBlockedReviews: true } : {},
 				parallel: clampParallel(s.parallel),
 				commit: typeof s.commit === "boolean" ? s.commit : DEFAULT_SETTINGS.commit,
 				freshPhases: typeof s.freshPhases === "boolean" ? s.freshPhases : oneOf(value.status, STATUSES, "draft") === "draft",
@@ -8220,7 +8273,10 @@ function phaseDoneComment(o, i) {
 	const p = o.phases[i];
 	const name = (id) => o.personas.find((x) => x.id === id)?.name || "A reviewer";
 	const rounds = p.rounds.map((r, k) => {
-		const said = r.reviews.map((v) => `${name(v.persona)} ${v.verdict === "approve" ? "approved" : `asked for changes (${v.findings.length} finding${v.findings.length === 1 ? "" : "s"})`}`);
+		const said = r.reviews.map((v) => {
+			if (v.verdict === "incomplete") return `${name(v.persona)} could not complete the review (Codex Daybreak)`;
+			return `${name(v.persona)} ${v.verdict === "approve" ? "approved" : `asked for changes (${v.findings.length} finding${v.findings.length === 1 ? "" : "s"})`}`;
+		});
 		return `- Round ${k + 1}: ${said.join("; ") || "no reviews"}${r.fixed !== void 0 ? "; the lead fixed them" : ""}`;
 	});
 	const deferred = findingsOf(p).filter((f) => f.status === "deferred");
@@ -8472,6 +8528,7 @@ function noteText(code, name) {
 	switch (code.code) {
 		case "closed": return "Mango closed while the team was working. Resume to go on.";
 		case "stopped": return "Stopped. Resume to go on from where it was.";
+		case "daybreak": return `Codex blocked a turn for ${who} due to possible cybersecurity risk. See the Daybreak guidance in the chat before resuming.`;
 		case "turnError": return `${who}'s turn failed${code.detail ? `: ${code.detail.replace(/\.$/, "")}` : ""}. Resume to send the job again.`;
 		case "turnStopped": return `${who}'s turn was stopped in its chat. Resume to send the job again.`;
 		case "unreadable": return `${who} replied twice without a readable ${code.tag ?? "result"} block. Look at its chat, then resume to ask again.`;
@@ -8501,6 +8558,7 @@ async function drive(o, deps) {
 		const done = runUnit(o, unit, deps, problemOf).then((out) => {
 			if (ctl.stopping) return;
 			if ("problem" in out) {
+				if (problem && unit.job.kind === "review" && out.problem.code.code === "daybreak") (problem.code.blockedReviewers ??= []).push(unit.persona);
 				problem ??= out.problem;
 				return;
 			}
@@ -8848,14 +8906,28 @@ async function runUnit(o, unit, deps, problemOf) {
 	if (!persona) return { problem: problemOf({ code: "noLead" }) };
 	const { job } = unit;
 	const now = () => deps.now?.() ?? Date.now();
-	const turnProblem = (r) => r.status === "stopped" ? problemOf({
-		code: "turnStopped",
-		persona: unit.persona
-	}) : problemOf({
-		code: "turnError",
-		persona: unit.persona,
-		...r.error?.trim() ? { detail: r.error.trim() } : {}
-	});
+	const interrupted = (r) => {
+		if (r.status === "stopped") return { problem: problemOf({
+			code: "turnStopped",
+			persona: unit.persona
+		}) };
+		if (persona.agent === "codex" && isDaybreakError(r.error)) {
+			if (job.kind === "review" && o.settings.continueBlockedReviews) return { apply: () => incompleteReview(o, job.phase, job.round, unit.persona, now()) };
+			return { problem: problemOf({
+				code: "daybreak",
+				persona: unit.persona
+			}) };
+		}
+		if (job.kind === "work" && unit.task) {
+			const why = r.error?.trim() || "the agent stopped unexpectedly";
+			return { apply: () => failTask(o, job.phase, unit.task, `The worker's turn failed: ${why}`, now()) };
+		}
+		return { problem: problemOf({
+			code: "turnError",
+			persona: unit.persona,
+			...r.error?.trim() ? { detail: r.error.trim() } : {}
+		}) };
+	};
 	const fresh = startsFresh(o, job, unit.persona);
 	const anew = startsTalk(o, job, unit.persona);
 	noteTalk(o, job, unit.persona);
@@ -8867,13 +8939,7 @@ async function runUnit(o, unit, deps, problemOf) {
 		fresh,
 		part: talkKey(job) ?? void 0
 	} : void 0);
-	if (r.status !== "done") {
-		if (job.kind === "work" && unit.task && r.status === "error") {
-			const why = r.error?.trim() || "the agent stopped unexpectedly";
-			return { apply: () => failTask(o, job.phase, unit.task, `The worker's turn failed: ${why}`, now()) };
-		}
-		return { problem: turnProblem(r) };
-	}
+	if (r.status !== "done") return interrupted(r);
 	const stopped = [...r.stoppedWork ?? []];
 	const noteStopped = () => {
 		if (stopped.length) noteStoppedWork(o, job, unit.persona, stopped, now());
@@ -8904,12 +8970,12 @@ async function runUnit(o, unit, deps, problemOf) {
 	}
 	let parsed = parse(o, tag, r);
 	if (parsed === null) {
-		if (deps.control.stopping) return { problem: turnProblem({
+		if (deps.control.stopping) return interrupted({
 			status: "stopped",
 			text: ""
-		}) };
+		});
 		r = await deps.runTurn(unit.persona, repairPrompt(tag, !!o.tracker));
-		if (r.status !== "done") return { problem: turnProblem(r) };
+		if (r.status !== "done") return interrupted(r);
 		stopped.push(...r.stoppedWork ?? []);
 		parsed = parse(o, tag, r);
 		if (parsed === null) return { problem: problemOf({

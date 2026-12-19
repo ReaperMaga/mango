@@ -90,6 +90,17 @@ const completed = (threadId: string, turnId: string, status = 'completed') => ({
 const itemStarted = (threadId: string, turnId: string, item: any) => ({ method: 'item/started', params: { threadId, turnId, item, startedAtMs: 1 } })
 const itemCompleted = (threadId: string, turnId: string, item: any) => ({ method: 'item/completed', params: { threadId, turnId, item, completedAtMs: 2 } })
 
+test('a Daybreak refusal keeps the full access guidance and ends the turn once', async () => {
+  const message = 'This content was flagged for possible cybersecurity risk. ' + 'Guidance. '.repeat(28) + 'Daybreak access details.'
+  const t = turn(agent((m, fake) => {
+    fake.reply(m.id!, { turn: { id: 'turn_1' } })
+    fake.emit('turn/started', started(MAIN, 'turn_1').params)
+    fake.emit('turn/completed', { threadId: MAIN, turn: { id: 'turn_1', status: 'failed', error: { message } } })
+  }))
+  await t.finished
+  assert.deepEqual(t.events.filter(e => e.type === 'turn-end'), [{ type: 'turn-end', status: 'error', error: `Codex error: ${message}` }])
+})
+
 test('Codex accepts an early addition on the original turn as soon as its id is available', async () => {
   const script = agent((m, fake) => {
     fake.reply(m.id!, { turn: { id: 'turn_1' } })

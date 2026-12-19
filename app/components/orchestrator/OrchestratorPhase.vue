@@ -28,6 +28,7 @@ function toggleDetails() {
 const persona = (id: string) => props.run.personas.find(p => p.id === id)
 const findings = computed(() => findingsOf(props.phase))
 const groups = computed(() => props.rounds.flatMap(r => r.groups))
+const incomplete = computed(() => props.rounds.some(({ round }) => round.reviews.some(v => v.verdict === 'incomplete')))
 const openCount = computed(() => groups.value.filter(f => f.status === 'open').length)
 const tasks = computed(() => props.phase.tasks ?? [])
 const reports = computed(() => tasks.value.filter(task => task.report || task.screenshot))
@@ -50,7 +51,10 @@ const id = useId()
     <button type="button" class="ph__row" :aria-expanded="open" :aria-controls="id" @click="toggleDetails">
       <ChevronRight class="ph__caret" :class="{ 'is-open': open }" aria-hidden="true" />
       <span class="ph__n tabular">{{ index + 1 }}</span>
-      <span class="ph__title" :title="phase.title">{{ phase.title }}</span>
+      <span class="ph__title" :title="phase.title">
+        {{ phase.title }}
+        <span v-if="incomplete" class="ph__incomplete">{{ t('orchestrator.overview.incompleteReview') }}</span>
+      </span>
       <span v-if="phase.added" class="ph__tag">{{ t('orchestrator.overview.added') }}</span>
       <span class="ph__meta tabular">
         <span v-if="tasks.length">{{ t('orchestrator.overview.tasksDone', { done: tasksDone, total: tasks.length }, tasks.length) }}</span>
@@ -181,6 +185,7 @@ const id = useId()
 .ph__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: 560; color: var(--fg-muted); }
 .ph.is-current .ph__title, .ph__head:hover .ph__title { color: var(--fg); }
 .ph.is-skipped .ph__title { color: var(--fg-subtle); }
+.ph__incomplete { display: block; white-space: normal; font-size: var(--text-xs); color: var(--ripe-waiting-fg); }
 /* The phase's issue: a quiet number that opens it on GitHub. */
 .ph__issue { font-size: var(--text-xs); color: var(--fg-subtle); text-decoration: none; padding: 1px 4px; border-radius: var(--radius-xs); }
 .ph__issue:hover { color: var(--accent-ink); background: var(--bg-hover); }

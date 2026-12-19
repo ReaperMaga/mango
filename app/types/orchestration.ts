@@ -40,6 +40,8 @@ export interface OrchestrationSettings {
   mode: PermissionMode
   /** Review rounds per phase, 0..5 (0: no reviews). A fix happens only when another round can look at it. */
   reviewRounds: number
+  /** Opt in per run. A Codex Daybreak refusal leaves that review incomplete, never approved. */
+  continueBlockedReviews?: boolean
   /** Tasks running at once, 1..4. */
   parallel: number
   /** The lead commits at the end of each phase. */
@@ -74,7 +76,7 @@ export interface Finding {
 export interface Review {
   /** The reviewer's persona id. */
   persona: string
-  verdict: 'approve' | 'changes'
+  verdict: 'approve' | 'changes' | 'incomplete'
   summary: string
   /** The findings this review raised. Earlier ones it re-checked stay in their own round, with their status updated. */
   findings: Finding[]
@@ -223,6 +225,7 @@ export interface OrchestrationEvent {
  * Why the engine paused or failed a run, as a code (translated as `orchestrator.engine.notes.<code>`):
  * - `closed`: Mango closed while the team worked.
  * - `stopped`: the person stopped the run.
+ * - `daybreak`: Codex blocked this turn for possible cybersecurity risk.
  * - `turnError`: `persona`'s turn failed; `detail` is the agent's error, in its words.
  * - `turnStopped`: `persona`'s turn was stopped in its chat.
  * - `unreadable`: `persona` twice replied without a readable `tag` block.
@@ -230,7 +233,7 @@ export interface OrchestrationEvent {
  * - `trackerFailed`: writing the plan's issues on GitHub failed; `detail` is why (`gh`'s words).
  * - `coordinatorGone`: the run was driven in its environment and the coordinator there is no longer running.
  */
-export type OrchestrationNoteCode = 'closed' | 'stopped' | 'turnError' | 'turnStopped' | 'unreadable' | 'noLead' | 'trackerFailed' | 'pushFailed' | 'coordinatorGone'
+export type OrchestrationNoteCode = 'closed' | 'stopped' | 'daybreak' | 'turnError' | 'turnStopped' | 'unreadable' | 'noLead' | 'trackerFailed' | 'pushFailed' | 'coordinatorGone'
 
 export interface OrchestrationNote {
   code: OrchestrationNoteCode
@@ -240,6 +243,8 @@ export interface OrchestrationNote {
   tag?: string
   /** An agent's error message, untranslated. */
   detail?: string
+  /** Other Codex reviews blocked in the same parallel batch. */
+  blockedReviewers?: string[]
 }
 
 /** How the last completion check ended: the goal is met, it added phases, or it wanted more and no room was left. */

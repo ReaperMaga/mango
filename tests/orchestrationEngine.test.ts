@@ -374,6 +374,73 @@ test('a failed turn pauses the run with a note naming the persona; resume sends 
   assert.equal(o.noteCode, undefined)
 })
 
+const blocked: TurnResult = { status: 'error', text: 'Partial review', error: 'Codex error: This content was flagged for possible cybersecurity risk. See Daybreak access…' }
+
+test('a blocked recheck pauses by default, then opt-in resumes without repeating it or clearing earlier findings', async () => {
+  const o = team(0, 2)
+  o.personas[1]!.agent = 'codex'
+  startRun(o)
+  const f = fakeTeam(o, (who, prompt) => who === 'r0' && prompt.includes('This is round 2.') ? blocked : null)
+  assert.deepEqual(await drive(o, deps(f)), { kind: 'paused', by: 'engine' })
+  assert.deepEqual(o.noteCode, { code: 'daybreak', persona: 'r0' })
+  assert.match(o.note!, /Daybreak/)
+  const retry = normalizeOrchestration(o)!
+  resume(retry)
+  assert.deepEqual(nextJob(retry), { kind: 'review', phase: 0, round: 1, personas: ['r0'] })
+  for (const noteCode of [o.noteCode, { code: 'turnError', persona: 'r0', detail: blocked.error }]) {
+    const saved = normalizeOrchestration({ ...o, noteCode, settings: { ...o.settings, continueBlockedReviews: true } })!
+    resume(saved)
+    const p = saved.phases[0]!
+    assert.equal(p.status, 'done')
+    assert.equal(p.rounds[1]!.reviews.find(v => v.persona === 'r0')?.verdict, 'incomplete')
+    assert.equal(p.rounds[1]!.reviews.find(v => v.persona === 'r1')?.verdict, 'approve')
+    assert.ok(p.rounds[0]!.reviews.find(v => v.persona === 'r0')!.findings.every(f => f.status === 'deferred'))
+    assert.match(phaseDoneComment(saved, 0), /Reviewer 0 could not complete/)
+    assert.equal(normalizeOrchestration(saved)!.phases[0]!.rounds[1]!.reviews.length, 2)
+  }
+})
+
+test('opting in on resume also covers parallel Daybreak refusals but leaves other errors pending', async () => {
+  const o = team(0, 3)
+  for (const p of o.personas) p.agent = 'codex'
+  startRun(o)
+  const f = fakeTeam(o, who => who === 'lead' ? null : who === 'r2' ? { ...blocked, error: 'Network error' } : blocked)
+  assert.deepEqual(await drive(o, deps(f)), { kind: 'paused', by: 'engine' })
+  const saved = normalizeOrchestration(o)!
+  saved.settings.continueBlockedReviews = true
+  resume(saved)
+  assert.deepEqual(nextJob(saved), { kind: 'review', phase: 0, round: 0, personas: ['r2'] })
+  assert.deepEqual(saved.phases[0]!.rounds[0]!.reviews.map(r => r.verdict), ['incomplete', 'incomplete'])
+})
+
+test('opt-in continues a blocked review or repair without resubmitting, and tells the lead about missing checks', async () => {
+  for (const repair of [false, true]) {
+    const o = team(0, 1, { continueBlockedReviews: true })
+    o.personas[1]!.agent = 'codex'
+    startRun(o)
+    const f = fakeTeam(o, (who, prompt) => {
+      if (who !== 'r0') return null
+      return repair && mockJobOf(prompt) === 'review' ? { status: 'done', text: 'missing block' } : blocked
+    })
+    assert.deepEqual(await drive(o, deps(f)), { kind: 'done' })
+    assert.equal(f.log.filter(l => l.persona === 'r0').length, o.phases.length * (repair ? 2 : 1))
+    assert.ok(normalizeOrchestration(o)!.phases.every(p => p.rounds[0]!.reviews[0]!.verdict === 'incomplete'))
+    assert.match(f.log.at(-1)!.prompt, /incomplete reviews in phases 1, 2, 3, 4/)
+  }
+})
+
+test('the option never skips blocked workers or leads, other errors, or another provider', async () => {
+  for (const who of ['lead', 'w0', 'r0', 'r1']) {
+    const o = team(1, 2, { continueBlockedReviews: true })
+    if (who !== 'r1') o.personas.find(p => p.id === who)!.agent = 'codex'
+    startRun(o)
+    const f = fakeTeam(o, p => p === who ? (p === 'r0' ? { ...blocked, error: 'Daybreak test failed' } : blocked) : null)
+    assert.deepEqual(await drive(o, deps(f)), { kind: 'paused', by: 'engine' })
+    assert.equal(o.noteCode?.code, who.startsWith('r') ? 'turnError' : 'daybreak')
+    if (who === 'w0') assert.equal(f.log.some(l => l.job === 'build'), false)
+  }
+})
+
 test('a turn stopped in its chat pauses; another turn going at the time still lands', async () => {
   const o = team(2, 0, { parallel: 2 })
   startRun(o, 1)
@@ -874,7 +941,8 @@ test('strictness levels, prompts, templates, parsing and loading', () => {
   assert.match(review(1), /bar is relaxed: raise only what breaks/)
   assert.match(review(3), /bar is strict[\s\S]*Run what can be run/)
   assert.match(review(4), /Do not approve while any finding of yours is open/)
-  assert.match(review(5), /Try actively to break the work/)
+  assert.match(review(5), /isolated tests for invalid input, simulated dependency failures, concurrency and boundary values/)
+  assert.match(review(3), /isolated local tests with synthetic data/)
   assert.match(review(1, 1), /Verify each earlier finding yourself/)
   for (const l of [1, 2, 3, 4, 5] as const) assert.ok(!/—/.test(review(l)))
   const team1 = parseTeam('```mango-team\n{"personas":[{"name":"L","role":"lead","strictness":5},{"name":"Sec","role":"reviewer","strictness":9},{"name":"UX","role":"reviewer"},{"name":"Money","role":"reviewer","strictness":"4"}]}\n```', D)!
