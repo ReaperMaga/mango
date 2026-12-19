@@ -36,6 +36,19 @@ defineProps<{ label: string; hint?: string; error?: string | null; for?: string 
   font-size: var(--text-sm);
   transition: box-shadow var(--dur-fast) var(--ease-out);
 }
+/* A select draws its own chevron, inset like the text: the native one sits against the edge. */
+.field :deep(select.input) {
+  appearance: none;
+  padding-right: 30px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--fg-subtle) 50%),
+    linear-gradient(135deg, var(--fg-subtle) 50%, transparent 50%);
+  background-position: right 15px center, right 11px center;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+.field :deep(select.input:disabled) { cursor: default; opacity: 0.6; }
 .field :deep(.input::placeholder) { color: var(--fg-faint); }
 .field :deep(.input:hover:not(:disabled):not(:focus)) { box-shadow: inset 0 0 0 1px var(--line); }
 .field :deep(.input:focus-visible) { outline: none; }
