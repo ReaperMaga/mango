@@ -153,7 +153,7 @@ export interface OrchestrationDefaults {
 }
 
 export type OrchestrationEventKind =
-  | 'started' | 'planned' | 'phase-started' | 'assigned' | 'task-started' | 'task-done' | 'task-failed'
+  | 'started' | 'planned' | 'phase-started' | 'assigned' | 'task-started' | 'task-done' | 'task-failed' | 'work-stopped'
   | 'built' | 'reviewed' | 'fixed' | 'deferred' | 'phase-done' | 'checked'
   | 'paused' | 'resumed' | 'stopped' | 'done' | 'failed'
 

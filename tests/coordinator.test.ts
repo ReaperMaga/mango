@@ -227,60 +227,102 @@ test('a failing turn pauses the run with its note; the run never stays running',
   rmSync(h, { recursive: true })
 })
 
-test('a reply that leaves a dev server running ends after the wait: the server is stopped and the run goes on', async () => {
-  const h = home()
-  const o = team(1, 0)
-  handOver(h, o)
-  let wrapped = 0
-  // Answers every job, then waits on a background task that never ends, as a CLI with a dev server left running does.
-  const serving: AgentAdapter = {
+/** A CLI that answers every job and leaves `command` running in the background; `onSteer`: what it does when reminded. */
+function leavesRunning(command: string, seen: { wrapped: number; steered: string[] }, onSteer?: (r: AgentRunOptions) => void): AgentAdapter {
+  return {
     id: 'claude',
     run(r) {
       let over = false
-      const end = () => { if (over) return; over = true; r.emit({ type: 'task-end', id: 'dev', status: 'stopped' }); r.emit({ type: 'turn-end', status: 'done' }) }
+      const end = () => { if (over) return; over = true; r.emit({ type: 'task-end', id: 'bg', status: 'stopped' }); r.emit({ type: 'turn-end', status: 'done' }) }
       setTimeout(() => {
         r.emit({ type: 'session', sessionId: 's-1' })
-        r.emit({ type: 'task-start', id: 'dev', kind: 'command', title: 'npm run dev' })
+        r.emit({ type: 'tool-start', id: 'tu', tool: 'bash', target: command })
+        r.emit({ type: 'tool-end', id: 'tu', status: 'ok', summary: 'in background' })
+        r.emit({ type: 'task-start', id: 'bg', kind: 'command', title: 'Background work', toolId: 'tu' })
         r.emit({ type: 'text', id: 'x', text: mockTeamReply(r.prompt) ?? 'ok' })
         r.emit({ type: 'answered' })
       }, 1)
-      return { respondApproval() {}, interrupt() { if (!over) { over = true; r.emit({ type: 'turn-end', status: 'stopped' }) } }, wrapUp() { wrapped++; end() } }
+      return {
+        respondApproval() {},
+        interrupt() { if (!over) { over = true; r.emit({ type: 'turn-end', status: 'stopped' }) } },
+        wrapUp() { seen.wrapped++; end() },
+        async steer(input) { seen.steered.push(input.prompt); setTimeout(() => onSteer?.(r), 1); return !!onSteer },
+      }
     },
   }
-  const opts = options(h, o, serving, { backgroundWaitMs: 15 })
+}
+
+const chatOf = (h: string, run: any, persona: string) => JSON.parse(readFileSync(join(h, '.local/share/mango/chats', `${run.chats[persona]}.json`), 'utf8'))
+const SLOW = { backgroundGraceMs: 5, backgroundRemindMs: 60_000, backgroundLimitMs: 60_000 }
+
+test('a dev server left running after a reply is stopped at once; the reply stands, not marked unverified', async () => {
+  const h = home()
+  const o = team(1, 0)
+  handOver(h, o)
+  const seen = { wrapped: 0, steered: [] as string[] }
+  const opts = options(h, o, leavesRunning('npm run dev -- --port 5173', seen), SLOW)
   const end = await startCoordinator(opts).done
   assert.deepEqual(end, { code: 0, end: 'done' })
-  assert.equal(normalizeOrchestration(readRun(h, o.id).run)!.status, 'done')
-  assert.ok(wrapped >= 3, String(wrapped))
-  assert.ok(opts.lines.some(l => /background work still running after the reply; stopping it/.test(l)))
-  const worker = JSON.parse(readFileSync(join(h, '.local/share/mango/chats', `${readRun(h, o.id).run.chats.w0}.json`), 'utf8'))
-  const reply = worker.messages.find((m: any) => m.role === 'agent' && m.outcome === 'done')
-  assert.ok(reply.parts.some((x: any) => x.type === 'notice' && /Background work was still running/.test(x.text)))
-  assert.ok(reply.parts.some((x: any) => x.type === 'text'))
+  const run = readRun(h, o.id).run
+  assert.equal(normalizeOrchestration(run)!.status, 'done')
+  assert.ok(seen.wrapped >= 3, String(seen.wrapped))
+  assert.deepEqual(seen.steered, [])
+  assert.ok(opts.lines.some(l => /a server or watcher was left running after the reply; stopping it/.test(l)))
+  const reply = chatOf(h, run, 'w0').messages.find((m: any) => m.role === 'agent' && m.outcome === 'done')
+  assert.ok(reply.parts.some((x: any) => x.type === 'notice' && /a server or watcher never ends by itself/.test(x.text)))
+  assert.ok(!run.events.some((e: any) => e.kind === 'work-stopped'))
+  assert.ok(!/unverified/.test(run.phases[0].tasks[0].report))
   rmSync(h, { recursive: true })
 })
 
-test('a reply whose background work ends by itself is never wrapped up', async () => {
+test('a long build gets one reminder in the chat, and at the limit is stopped with the reply marked unverified', async () => {
+  const h = home()
+  const o = team(1, 0)
+  handOver(h, o)
+  const seen = { wrapped: 0, steered: [] as string[] }
+  // Reminded, it says it still waits for the build, and answers again with the build still running.
+  const opts = options(h, o, leavesRunning('npm run build', seen, (r) => {
+    r.emit({ type: 'text', id: 'y', text: 'Still waiting on the build. Report: built the header.' })
+    r.emit({ type: 'answered' })
+  }), { backgroundGraceMs: 5, backgroundRemindMs: 10, backgroundLimitMs: 60 })
+  const end = await startCoordinator(opts).done
+  assert.deepEqual(end, { code: 0, end: 'done' })
+  const run = readRun(h, o.id).run
+  assert.ok(seen.steered.length >= 3 && seen.steered.every(s => /still running: `Background work`/.test(s)), seen.steered.join('\n'))
+  const chat = chatOf(h, run, 'w0')
+  const reminder = chat.messages.find((m: any) => m.role === 'user' && m.fromAgent && /nobody is watching this job/.test(m.parts[0].text))
+  assert.ok(reminder)
+  const reply = chat.messages.find((m: any) => m.role === 'agent' && m.outcome === 'done')
+  assert.ok(chat.messages.indexOf(reply) > chat.messages.indexOf(reminder))
+  assert.ok(reply.parts.some((x: any) => x.type === 'notice' && /unverified/.test(x.text)))
+  const task = run.phases[0].tasks[0]
+  assert.match(task.report, /^Mango: background work was still running \d+ minutes? after this reply and was stopped \(`Background work`\)/)
+  assert.ok(run.events.some((e: any) => e.kind === 'work-stopped' && e.persona === 'w0'))
+  rmSync(h, { recursive: true })
+})
+
+test('a reply whose background work ends by itself is never stopped or reminded', async () => {
   const h = home()
   const o = team(0, 0)
   handOver(h, o)
   let wrapped = 0
+  let steered = 0
   const building: AgentAdapter = {
     id: 'claude',
     run(r) {
       setTimeout(() => {
         r.emit({ type: 'text', id: 'x', text: mockTeamReply(r.prompt) ?? 'ok' })
         r.emit({ type: 'answered' })
-        // The build finishes and the agent takes it up before the wait is over.
+        // The build finishes and the agent takes it up before any wait is over.
         setTimeout(() => { r.emit({ type: 'resume', reason: 'Background command finished: build' }); r.emit({ type: 'turn-end', status: 'done' }) }, 5)
       }, 1)
-      return { respondApproval() {}, interrupt() {}, wrapUp() { wrapped++ } }
+      return { respondApproval() {}, interrupt() {}, wrapUp() { wrapped++ }, async steer() { steered++; return true } }
     },
   }
-  const end = await startCoordinator(options(h, o, building, { backgroundWaitMs: 60 })).done
+  const end = await startCoordinator(options(h, o, building, { backgroundGraceMs: 30, backgroundRemindMs: 40, backgroundLimitMs: 60 })).done
   assert.deepEqual(end, { code: 0, end: 'done' })
   await tick(80)
-  assert.equal(wrapped, 0)
+  assert.deepEqual([wrapped, steered], [0, 0])
   rmSync(h, { recursive: true })
 })
 

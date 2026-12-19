@@ -402,6 +402,7 @@ export const orchestrator = {
     'task-started': 'Task started',
     'task-done': 'Task done',
     'task-failed': 'Task failed',
+    'work-stopped': 'Background work stopped, unverified',
     'built': 'Built',
     'reviewed': 'Reviewed',
     'fixed': 'Fixed',

@@ -47,7 +47,8 @@ import { transcript, transcriptBody } from '~/utils/transcript'
 import { addCarry, calledHistory, callLabel, carryEntry, carryLead, failureOf, finalReply, findAgent, agentPromptLead, isAsk, parseAsk } from '~/utils/callAgent'
 import { useAgentCalls } from '~/stores/agentCalls'
 import { resolveChatDefaults } from '~/utils/chatDefaults'
-import { JOB_BACKGROUND_NOTICE, JOB_BACKGROUND_WAIT_MS, drivenRuns, type TurnResult } from '~/utils/orchestrationEngine'
+import { allEndless } from '~/utils/backgroundWork'
+import { backgroundReminder, backgroundStoppedNotice, drivenRuns, watchBackground, type BackgroundWatch, type TurnResult } from '~/utils/orchestrationEngine'
 import { cleanAsk, cleanRuleRefs, draftProblem, ruleText, type RuleDraft, type RuleRef, type RuleScope } from '~/utils/approvalRules'
 import { isPanelEditorTab, isPluginTab, normalizePluginTabs, parsePanelEditorTab, savedPluginTabs } from '~/plugin-host/ids'
 import { emitThreadCreated, emitTurnEnd, hooks as pluginHooks, pluginBeforeSend, pluginTabs, reg as pluginReg, restorePluginTabs, runPluginSlash } from '~/plugin-host/registry'
@@ -61,13 +62,8 @@ const isClear = (text: string) => /^\/clear\s*$/.test(text.trim())
 const AGENT_SAVE_MS = 10_000
 /** While a chat runs, its `updatedAt` moves at most this often (see `_touch`). */
 const TOUCH_EVERY_MS = 5000
-/** Chats running an Orchestrator job now (`runJob`), and the timer that ends one left waiting on background work. */
-const jobChats = new Set<string>()
-const jobWaits = new Map<string, ReturnType<typeof setTimeout>>()
-const stopJobWait = (id: string) => {
-  clearTimeout(jobWaits.get(id))
-  jobWaits.delete(id)
-}
+/** Chats running an Orchestrator job now (`runJob`): the bounded wait on background work after a reply, and what it stopped. */
+const jobs = new Map<string, { watch: BackgroundWatch; stopped?: string[] }>()
 
 export interface Pane { id: string; threadId: string | null }
 
@@ -1967,13 +1963,16 @@ export const useThreads = defineStore('threads', {
       job.fromAgent = true
       this.persist(id)
       opts.onStart?.()
-      jobChats.add(id)
+      const watch = watchBackground({ endless: () => this._jobWorkEndless(id), remind: leftMs => this._remindJob(id, leftMs), wrapUp: why => this._wrapUpJob(id, why) })
+      const jobState: { watch: BackgroundWatch; stopped?: string[] } = { watch }
+      jobs.set(id, jobState)
       try {
         await this._runTurn(id, prompt, [])
       } finally {
-        jobChats.delete(id)
-        stopJobWait(id)
+        watch.end()
+        if (jobs.get(id) === jobState) jobs.delete(id)
       }
+      const stoppedWork = jobState.stopped
       const after = this.byId(id)
       if (!after) return { status: 'error', text: '', error: 'Its chat was deleted' }
       const at = after.messages.findIndex(m => m.id === job.id)
@@ -1987,7 +1986,7 @@ export const useThreads = defineStore('threads', {
       const text = finalReply(turn, at)
       const full = turn.slice(at + 1).filter(m => m.role === 'agent').flatMap(m => m.parts)
         .flatMap(p => (p.type === 'text' && p.text.trim() ? [p.text.trim()] : [])).join('\n\n')
-      return { status: 'done', text, ...(full && full !== text ? { full } : {}) }
+      return { status: 'done', text, ...(full && full !== text ? { full } : {}), ...(stoppedWork ? { stoppedWork } : {}) }
     },
 
     /* -------- low-level mutations used by the agent driver -------- */
@@ -2048,9 +2047,9 @@ export const useThreads = defineStore('threads', {
       if (!!this.live[id]?.idle === idle) return
       const live = this._liveFor(id)
       live.idle = idle
-      stopJobWait(id)
       // A job's reply is in but background work keeps its turn open: bounded, the run must go on.
-      if (idle && jobChats.has(id)) jobWaits.set(id, setTimeout(() => this._wrapUpJob(id), JOB_BACKGROUND_WAIT_MS))
+      if (idle) jobs.get(id)?.watch.answered()
+      else jobs.get(id)?.watch.resumed()
       if (!idle) return
       delete live.steeredFrom
       const chat = this.byId(id)
@@ -2058,13 +2057,47 @@ export const useThreads = defineStore('threads', {
       if (!chat || chat.status !== 'running' || chat.messages.at(-1)?.idle || !running) return
       try { notifyChange(chat, chat.status, 'done', running) } catch { /* keep the run going */ }
     },
-    /** A job's chat still waits on background work after its reply: say so in the chat, stop it, take the reply. */
-    _wrapUpJob(id: string) {
-      jobWaits.delete(id)
-      if (!jobChats.has(id) || !this.live[id]?.idle || !isRunning(id)) return
+    /** A job's chat still waits on background work a while after its reply: remind its agent once, as Mango's message in the turn. */
+    async _remindJob(id: string, leftMs: number): Promise<boolean> {
       const t = this.byId(id)
-      const reply = t?.messages.findLast(m => m.role === 'agent')
-      if (reply) this._pushPart(id, reply, { type: 'notice', level: 'info', text: JOB_BACKGROUND_NOTICE })
+      const live = this.live[id]
+      const steer = live?.steer
+      if (!t || !live?.idle || !steer || !isRunning(id)) return false
+      const text = backgroundReminder(live.tasks.filter(x => x.status === 'running').map(x => x.title), leftMs)
+      this._appendUser(t, text, [])
+      const asked = t.messages[t.messages.length - 1]!
+      asked.fromAgent = true
+      this.persist(id)
+      if (await steer(text, []).catch(() => false)) return true
+      const at = t.messages.indexOf(asked)
+      if (at >= 0) t.messages.splice(at, 1)
+      this.persist(id)
+      return false
+    },
+    /** Whether everything a job's chat still runs in the background looks like a server or watcher (its command and title). */
+    _jobWorkEndless(id: string): boolean {
+      const t = this.byId(id)
+      const tasks = this.live[id]?.tasks.filter(x => x.status === 'running') ?? []
+      const commandOf = (toolId?: string) => {
+        if (!t || !toolId) return undefined
+        for (let i = t.messages.length - 1; i >= 0; i--) {
+          const part = t.messages[i]!.parts.find(p => p.type === 'tool' && p.id === toolId)
+          if (part?.type === 'tool') return part.target
+        }
+        return undefined
+      }
+      return allEndless(tasks.map(x => [commandOf(x.toolId), x.title]))
+    },
+    /** A job's chat still waits on background work: a server or watcher, or anything at the limit. Say so, stop it, take the reply. */
+    _wrapUpJob(id: string, why: 'endless' | 'limit') {
+      const job = jobs.get(id)
+      const live = this.live[id]
+      if (!job || !live?.idle || !isRunning(id)) return
+      const what = live.tasks.filter(x => x.status === 'running').map(x => x.title)
+      // A server or watcher proves nothing: only work stopped at the limit leaves the reply unverified.
+      if (why === 'limit') job.stopped = what
+      const reply = this.byId(id)?.messages.findLast(m => m.role === 'agent')
+      if (reply) this._pushPart(id, reply, { type: 'notice', level: 'info', text: backgroundStoppedNotice(what, why) })
       this.persist(id)
       wrapUpRun(id)
     },
@@ -2073,7 +2106,6 @@ export const useThreads = defineStore('threads', {
     },
     /** The run ended: its background work is over. */
     _clearLive(id: string) {
-      stopJobWait(id)
       delete this.live[id]
     },
     _pushAgentMessage(id: string): Message | null {

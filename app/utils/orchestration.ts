@@ -555,6 +555,11 @@ export function applyTaskReport(o: Orchestration, phase: number, id: string, rep
   log(o, 'task-done', now, { phase, persona: t.persona, text: t.title })
 }
 
+/** A persona's background work was stopped at the limit (`watchBackground`): the log says what, its result unverified. */
+export function noteStoppedWork(o: Orchestration, job: Job, persona: string, titles: string[], now = Date.now()) {
+  log(o, 'work-stopped', now, { ...('phase' in job ? { phase: job.phase } : {}), persona, text: clean(titles.join(', '), LEN.event) || 'background work' })
+}
+
 /** A task that could not be done: the build tells the lead. */
 export function failTask(o: Orchestration, phase: number, id: string, note: string, now = Date.now()) {
   const t = taskOf(o, phase, id)
@@ -1318,7 +1323,7 @@ const STATUSES = ['draft', 'running', 'paused', 'done', 'failed'] as const
 const PHASE_STATUSES = ['pending', 'working', 'reviewing', 'fixing', 'done'] as const
 const TASK_STATUSES = ['pending', 'working', 'done', 'failed'] as const
 const FINDING_STATUSES = ['open', 'fixed', 'deferred'] as const
-const EVENT_KINDS: OrchestrationEventKind[] = ['started', 'planned', 'phase-started', 'assigned', 'task-started', 'task-done', 'task-failed',
+const EVENT_KINDS: OrchestrationEventKind[] = ['started', 'planned', 'phase-started', 'assigned', 'task-started', 'task-done', 'task-failed', 'work-stopped',
   'built', 'reviewed', 'fixed', 'deferred', 'phase-done', 'checked', 'paused', 'resumed', 'stopped', 'done', 'failed']
 const AGENT_IDS = ['claude', 'codex', 'opencode', ...PROVIDERS]
 

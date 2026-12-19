@@ -45,6 +45,11 @@ export interface CoordinatorTurn {
   readonly ended: boolean
   /** The turn's agent messages, in order. */
   readonly messages: Message[]
+  /**
+   * Mango sends `text` into the running turn (as the desktop's steer does): it goes in the chat as Mango's message, and
+   * what the agent does next as a reply below it. Returns how to take both out again, when the agent did not take it.
+   */
+  steered(text: string): () => void
 }
 
 /** Starts applying a turn's events to `t`, whose job message is already its last. */
@@ -199,9 +204,29 @@ export function startTurn(t: Thread, hooks: TurnHooks, now: () => number = Date.
     hooks.changed()
   }
 
+  const steered = (text: string) => {
+    const asked: Message = { id: msgId(), role: 'user', parts: [{ type: 'text', text }], createdAt: now(), fromAgent: true }
+    const next: Message = { id: msgId(), role: 'agent', parts: [], createdAt: now() }
+    const before = current
+    t.messages.push(asked, next)
+    msgs.push(next)
+    current = next
+    t.updatedAt = now()
+    hooks.changed()
+    return () => {
+      for (const m of [asked, next]) if (t.messages.includes(m) && (m === asked || !m.parts.length)) t.messages.splice(t.messages.indexOf(m), 1)
+      if (!next.parts.length) {
+        msgs.splice(msgs.indexOf(next), 1)
+        if (current === next) current = before
+      }
+      hooks.changed()
+    }
+  }
+
   return {
     emit,
     finished,
+    steered,
     get ended() { return ended },
     get messages() { return msgs.filter(m => t.messages.includes(m)) },
   }
