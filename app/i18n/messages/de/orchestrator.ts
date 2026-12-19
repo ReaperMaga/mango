@@ -427,6 +427,7 @@ export const orchestrator = {
     steerIdle: '{lead} hat gerade keinen Zug: Senden, dann nimmt {lead} die Nachricht vor der nächsten Aufgabe auf',
     hint: '{lead} nimmt sie auf, sobald die laufenden Züge vorbei sind, bevor etwas Neues beginnt, und passt den Plan vielleicht an.',
     hintPaused: '{lead} nimmt sie auf, wenn der Lauf weitergeht, vor allem anderen, und passt den Plan vielleicht an.',
+    hintDone: 'Senden setzt diesen Lauf fort. {lead} kann antworten oder Phasen hinzufügen.',
     saidSteered: '{lead} hat sie im laufenden Zug bekommen und wird danach zum Plan gefragt.',
     saidNotSteered: 'Der Zug von {lead} konnte sie gerade nicht annehmen: sie wartet auf den nächsten Zug von {lead}.',
     you: 'Du',

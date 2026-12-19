@@ -8,7 +8,7 @@ import { useOrchestrator } from '~/stores/orchestrator'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
 
 /**
- * A run's goal and the person's messages to its team, under way: the goal (changeable while it runs), what was said
+ * A run's goal and the person's messages to its team, including follow-ups after completion: what was said
  * and what the lead answered, and a field to say more. A message waits for the turns in flight, then the lead takes it
  * and may revise the plan (Send); Steer now also hands it to the lead's turn going at the moment.
  */
@@ -51,7 +51,7 @@ const list = computed(() => {
     id: m.id, text: m.text, at: m.at, goal: !!m.goal, steered: !!m.steered, answered: m.answered !== undefined, answer: m.answer ?? '', sending: false,
   }))
   const pending = orch.outboxOf(props.run.id).map(m => ({ id: m.id, text: m.text, at: m.at, goal: !!m.goal, steered: false, answered: false, answer: '', sending: true }))
-  return [...saved, ...pending]
+  return [...saved, ...pending].reverse()
 })
 
 /** A message's state, in words. */
@@ -63,6 +63,7 @@ function stateOf(m: (typeof list.value)[number]): string {
 }
 
 const waitingHint = computed(() => {
+  if (props.run.status === 'done') return t('orchestrator.messages.hintDone', { lead: lead.value })
   if (props.run.status !== 'running') return t('orchestrator.messages.hintPaused', { lead: lead.value })
   return t('orchestrator.messages.hint', { lead: lead.value })
 })
@@ -80,7 +81,7 @@ async function send(how: 'send' | 'steer' | 'goal') {
       return
     }
     if (how === 'goal') editingGoal.value = false
-    else text.value = ''
+    else if (text.value === body) text.value = ''
     said.value = r.ok === 'steered'
       ? t('orchestrator.messages.saidSteered', { lead: lead.value })
       : how === 'steer' && !inEnvironment.value
@@ -120,7 +121,7 @@ watch(() => props.run.id, () => { text.value = ''; editingGoal.value = false; er
           :aria-label="t('orchestrator.overview.goal')"
           @keydown="onGoalKey"
         />
-        <p class="msgs__hint">{{ t('orchestrator.messages.goalHint', { lead }) }}</p>
+        <p class="msgs__hint">{{ run.status === 'done' ? waitingHint : t('orchestrator.messages.goalHint', { lead }) }}</p>
         <div class="msgs__actions">
           <UiButton size="sm" variant="ghost" kbd="Esc" @click="editingGoal = false">{{ t('common.actions.cancel') }}</UiButton>
           <UiButton size="sm" variant="primary" :loading="sending === 'goal'" :disabled="!goalChanged" :kbd="comboLabel('Mod+Enter')" @click="send('goal')">{{ t('orchestrator.messages.saveGoal') }}</UiButton>
@@ -135,57 +136,64 @@ watch(() => props.run.id, () => { text.value = ''; editingGoal.value = false; er
       <ChatAttachmentList v-if="run.goalAttachments?.length" :attachments="run.goalAttachments" />
     </div>
 
-    <div v-if="list.length || canSend" class="msgs__talk">
-      <h3 class="msgs__head">{{ t('orchestrator.messages.title') }}</h3>
-      <ol v-if="list.length" class="msgs__list" role="list">
-        <li v-for="m in list" :key="m.id" class="msgs__item">
-          <div class="msgs__meta">
-            <span class="msgs__who">{{ m.goal ? t('orchestrator.messages.goalChanged') : t('orchestrator.messages.you') }}</span>
-            <time class="msgs__when tabular" :datetime="new Date(m.at).toISOString()" :title="new Date(m.at).toLocaleString()">{{ shortAgo(m.at, now) }}</time>
-            <span class="msgs__state" :class="{ 'is-waiting': !m.answered && !m.sending, 'is-done': m.answered }">{{ stateOf(m) }}</span>
+    <OrchestratorDisclosure v-if="list.length || canSend" :key="run.id" heading="h3" default-open>
+      <template #label>
+        <span class="msgs__head">{{ t('orchestrator.messages.title') }}</span>
+        <span v-if="list.length" class="msgs__count tabular">{{ list.length }}</span>
+      </template>
+      <div class="msgs__talk">
+        <div v-if="canSend" class="msgs__compose">
+          <textarea
+            v-model="text"
+            class="msgs__field"
+            rows="2"
+            :placeholder="t('orchestrator.messages.placeholder')"
+            :aria-label="t('orchestrator.messages.title')"
+            @keydown="onKey"
+          />
+          <div class="msgs__actions">
+            <p class="msgs__hint">{{ waitingHint }}</p>
+            <UiButton
+              v-if="run.status !== 'done'"
+              size="sm"
+              :disabled="!leadWorking || !text.trim()"
+              :loading="sending === 'steer'"
+              :title="leadWorking ? t('orchestrator.messages.steerTitle', { lead, key: steerKey }) : t('orchestrator.messages.steerIdle', { lead })"
+              :kbd="leadWorking ? steerKey : undefined"
+              @click="send('steer')"
+            >
+              {{ t('orchestrator.messages.steer') }}
+            </UiButton>
+            <UiButton size="sm" variant="primary" :disabled="!text.trim()" :loading="sending === 'send'" kbd="Enter" @click="send('send')">{{ t('orchestrator.messages.send') }}</UiButton>
           </div>
-          <p class="msgs__text selectable" :class="{ 'is-goal': m.goal }">{{ m.text }}</p>
-          <!-- The lead's words: agent output, so through ChatMarkdown (raw HTML escaped). -->
-          <div v-if="m.answer" class="msgs__answer">
-            <span class="msgs__answer-who">{{ lead }}</span>
-            <ChatMarkdown class="msgs__answer-md selectable" :text="m.answer" />
-          </div>
-        </li>
-      </ol>
-
-      <div v-if="canSend" class="msgs__compose">
-        <textarea
-          v-model="text"
-          class="msgs__field"
-          rows="2"
-          :placeholder="t('orchestrator.messages.placeholder')"
-          :aria-label="t('orchestrator.messages.title')"
-          @keydown="onKey"
-        />
-        <div class="msgs__actions">
-          <p class="msgs__hint">{{ waitingHint }}</p>
-          <UiButton
-            size="sm"
-            :disabled="!leadWorking || !text.trim()"
-            :loading="sending === 'steer'"
-            :title="leadWorking ? t('orchestrator.messages.steerTitle', { lead, key: steerKey }) : t('orchestrator.messages.steerIdle', { lead })"
-            :kbd="leadWorking ? steerKey : undefined"
-            @click="send('steer')"
-          >
-            {{ t('orchestrator.messages.steer') }}
-          </UiButton>
-          <UiButton size="sm" variant="primary" :disabled="!text.trim()" :loading="sending === 'send'" kbd="Enter" @click="send('send')">{{ t('orchestrator.messages.send') }}</UiButton>
+          <p v-if="error" class="msgs__error" role="alert">{{ error }}</p>
+          <p v-else-if="said" class="msgs__said" role="status">{{ said }}</p>
         </div>
-        <p v-if="error" class="msgs__error" role="alert">{{ error }}</p>
-        <p v-else-if="said" class="msgs__said" role="status">{{ said }}</p>
+
+        <ol v-if="list.length" class="msgs__list" role="list">
+          <li v-for="m in list" :key="m.id" class="msgs__item">
+            <div class="msgs__meta">
+              <span class="msgs__who">{{ m.goal ? t('orchestrator.messages.goalChanged') : t('orchestrator.messages.you') }}</span>
+              <time class="msgs__when tabular" :datetime="new Date(m.at).toISOString()" :title="new Date(m.at).toLocaleString()">{{ shortAgo(m.at, now) }}</time>
+              <span class="msgs__state" :class="{ 'is-waiting': !m.answered && !m.sending, 'is-done': m.answered }">{{ stateOf(m) }}</span>
+            </div>
+            <p class="msgs__text selectable" :class="{ 'is-goal': m.goal }">{{ m.text }}</p>
+            <!-- The lead's words: agent output, so through ChatMarkdown (raw HTML escaped). -->
+            <div v-if="m.answer" class="msgs__answer">
+              <span class="msgs__answer-who">{{ lead }}</span>
+              <ChatMarkdown class="msgs__answer-md selectable" :text="m.answer" />
+            </div>
+          </li>
+        </ol>
       </div>
-    </div>
+    </OrchestratorDisclosure>
   </section>
 </template>
 
 <style scoped>
 .msgs { display: grid; gap: var(--space-5); }
 .msgs__head { margin: 0; font-size: var(--text-md); font-weight: 620; color: var(--fg); }
+.msgs__count { font-size: var(--text-xs); color: var(--fg-subtle); }
 .msgs__goal, .msgs__talk { display: grid; gap: var(--space-2); }
 .msgs__goal-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: 26px; }
 .msgs__goal-text { margin: 0; font-size: var(--text-md); line-height: var(--leading-chat); color: var(--fg-muted); white-space: pre-wrap; overflow-wrap: anywhere; max-width: 75ch; }

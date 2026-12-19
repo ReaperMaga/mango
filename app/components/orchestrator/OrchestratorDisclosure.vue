@@ -2,8 +2,8 @@
 import { ChevronRight } from 'lucide-vue-next'
 
 /** Mount long reports only when requested. A row without details is just a label. */
-defineProps<{ heading?: 'h3' | 'h4' | 'h5'; empty?: boolean }>()
-const open = ref(false)
+const props = defineProps<{ heading?: 'h3' | 'h4' | 'h5'; empty?: boolean; defaultOpen?: boolean }>()
+const open = ref(!!props.defaultOpen)
 const id = useId()
 </script>
 

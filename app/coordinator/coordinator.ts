@@ -328,6 +328,8 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     live.delete(personaId)
     if (agentRun) active.delete(agentRun)
     saveChat(t)
+    // The last turn can finish between inbox polls. Pick up follow-ups before the engine wraps up.
+    takeInbox()
     log(`${p.name || p.id}: ${how.status}`)
     const end = t.messages.findIndex((m, i) => i > askedAt && m.role === 'agent' && !!m.outcome)
     const mine = end >= 0 ? t.messages.slice(0, end + 1) : t.messages

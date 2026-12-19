@@ -4,7 +4,7 @@ import type { Orchestration } from '../app/types/orchestration.ts'
 import {
   AFTER_PHASES, MAX_MESSAGES, MAX_PHASES, addMessage, applyPlan, applySteer, beginJob, canMessage, closePhase, liveMessagePrompt,
   messageLines, newOrchestration, newPersona, nextJob, normalizeOrchestration, parseSteer, promptFor, replyTagOf, startRun,
-  talkKey, waitingMessages,
+  resume, talkKey, waitingMessages,
 } from '../app/utils/orchestration.ts'
 import { phaseToRead, phasesToRewrite } from '../app/utils/orchestrationTracker.ts'
 import { createControl, drive, type TurnResult } from '../app/utils/orchestrationEngine.ts'
@@ -37,7 +37,7 @@ const steerOf = (o: Orchestration) => {
   return j as Extract<ReturnType<typeof nextJob>, { kind: 'steer' }>
 }
 
-test('messages are taken only once a run has started and until it is over', () => {
+test('messages are taken once a run has started and until it is archived', () => {
   const o = team()
   assert.equal(canMessage(o), false)
   assert.equal(addMessage(o, 'hi'), null)
@@ -49,6 +49,8 @@ test('messages are taken only once a run has started and until it is over', () =
   assert.deepEqual(waitingMessages(o), [m.id])
   assert.equal(o.events.at(-1)!.kind, 'message')
   o.status = 'done'
+  assert.equal(canMessage(o), true)
+  o.archived = true
   assert.equal(addMessage(o, 'too late'), null)
 })
 
@@ -90,9 +92,9 @@ test('a waiting message comes before the next job, but after closing a phase', (
   // Every phase done: the steer belongs after them.
   for (const p of o.phases) p.status = 'done'
   assert.equal(steerOf(o).at, AFTER_PHASES)
-  // A wrapped-up run asks the lead nothing more.
+  // A summary cannot hide a waiting message.
   o.summary = 'done'
-  assert.notEqual(nextJob(o).kind, 'steer')
+  assert.equal(steerOf(o).at, AFTER_PHASES)
 })
 
 test('parseSteer reads a kept plan, a change, titles alone, and refuses no block', () => {
@@ -251,6 +253,50 @@ test('addMessage keeps an id given from another computer, unless it is unusable 
 })
 
 // -- the engine -------------------------------------------------------------------------------------------
+
+test('follow-ups during wrap-up and after completion only repeat work when the lead adds a phase', async () => {
+  let o = planned()
+  for (const p of o.phases) p.status = 'done'
+  o.checks = 1
+  o.lastCheck = 'complete'
+  const jobs: Array<string | null> = []
+  const runTurn = async (_persona: string, prompt: string): Promise<TurnResult> => {
+    const job = mockJobOf(prompt)
+    jobs.push(job)
+    if (job === 'wrap' && !o.messages?.length) {
+      addMessage(o, 'How do I run the tests?')
+      return { status: 'done', text: 'Original summary' }
+    }
+    return { status: 'done', text: mockTeamReply(prompt) ?? 'ok' }
+  }
+  const run = () => drive(o, { runTurn, save() {}, control: createControl() })
+  assert.equal((await run()).kind, 'done')
+  assert.deepEqual(jobs.splice(0), ['wrap', 'steer'])
+  assert.ok(o.messages![0]!.answered)
+  assert.equal(addMessage(o, '  '), null)
+  assert.equal(addMessage(o, o.goal, { goal: true }), null)
+  assert.equal(o.status, 'done')
+
+  const question = addMessage(o, 'What did you verify?')!
+  assert.equal(o.status, 'paused')
+  assert.equal(o.endedAt, undefined)
+  o = normalizeOrchestration(JSON.parse(JSON.stringify(o)))!
+  assert.deepEqual(waitingMessages(o), [question.id])
+  resume(o)
+  assert.equal((await run()).kind, 'done')
+  assert.deepEqual(jobs.splice(0), ['steer'])
+  assert.equal(o.summary, 'Original summary')
+
+  const built = structuredClone(o.phases)
+  addMessage(o, 'Add a phase for CSV export')
+  resume(o)
+  assert.equal((await run()).kind, 'done')
+  assert.deepEqual(jobs, ['steer', 'build', 'check', 'wrap'])
+  assert.deepEqual(o.phases.slice(0, built.length), built)
+  assert.equal(o.phases.length, built.length + 1)
+  assert.notEqual(o.summary, 'Original summary')
+  assert.deepEqual(waitingMessages(o), [])
+})
 
 test('the engine: a message sent while a task runs waits for it, then the lead revises the plan, and the run goes on', async () => {
   const o = team(1, 0)

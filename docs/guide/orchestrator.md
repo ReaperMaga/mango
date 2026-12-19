@@ -59,7 +59,11 @@ Task reports, review summaries and finding details start collapsed. Click a row 
 
 ### Steering a run
 
-Once a run has started, and until it is done, you can tell the team something under **Messages to the team**: a correction, a new priority, something to leave out. **Send** (<kbd>Enter</kbd>) queues it: the turns under way finish, nothing new starts, and the lead takes your message in a turn of its own. It answers in a few lines, shown under your message, and may revise the plan: reword the phase under way, and keep, reword, reorder, drop or add the phases not started yet. Your messages then go with the later jobs (to the workers, the reviewers, and the lead in a new conversation), and they outrank the original goal where the two differ. A message sent while the run is paused waits until **Resume**. One sent before the plan goes into the plan.
+After you start a run, use **Messages to the team** to ask a question or change priorities. The newest message appears first. Click the heading to collapse the composer and all messages and replies together. Your draft stays in the field when you expand it again.
+
+You can still write when the run says **Done**. Sending a message or saving a changed goal resumes the same run. The lead can answer without repeating any work. If it adds phases, the team runs those phases, checks the result and writes a new summary. For an archived run, restore it from **Earlier runs** first.
+
+**Send** (<kbd>Enter</kbd>) queues your message. Once the current turns finish, the lead answers under your message before any new work starts. It can reword the current phase and revise, reorder, drop or add upcoming phases. Your messages then go with the later jobs (to the workers, the reviewers, and the lead in a new conversation), and they outrank the original goal where the two differ. A message sent while the run is paused waits until **Resume**. One sent before the plan goes into the plan.
 
 **Steer now** (<kbd>Ctrl</kbd> <kbd>Enter</kbd>) also hands the message to the lead's turn under way, without stopping it, so the lead can act on it at once. The lead is still asked about the plan once that turn ends. When the lead has no turn going, or its turn cannot take a message, the message just waits as with **Send**.
 
