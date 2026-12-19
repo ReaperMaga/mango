@@ -58,8 +58,10 @@ export async function buildCoordinator(): Promise<string> {
   const output = (Array.isArray(result) ? result : [result]).flatMap(r => ('output' in r ? r.output : []))
   const chunk = output.find(o => o.type === 'chunk')
   if (chunk?.type !== 'chunk') throw new Error('The coordinator: nothing was built')
+  // Vite names modules with forward slashes, on Windows too.
+  const root = ROOT.replaceAll('\\', '/')
   const files = chunk.moduleIds
-    .filter(id => id.startsWith(ROOT) && !id.includes('node_modules') && !id.includes('\0'))
+    .filter(id => id.replaceAll('\\', '/').startsWith(root) &&!id.includes('node_modules') && !id.includes('\0'))
     .map(id => relative(ROOT, id.split('?')[0]!).replaceAll('\\', '/'))
     .filter((f, i, a) => a.indexOf(f) === i)
     .sort()
