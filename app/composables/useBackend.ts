@@ -653,7 +653,11 @@ const mock = (() => {
         const [id, name] = args.path.split('/').slice(-2)
         return `/home/agent/.local/share/mango/attachments/${id}/${name}`
       }
-      case 'chat_image': return mockChatImage(args.path, args.base)
+      case 'chat_image': {
+        // A simulated phase saves the seed project's picture under a fresh attachment id.
+        if (/\/attachments\/[\w-]+\/phase\.png$/.test(args.path)) return mockChatImage('public/changes-panel.png', args.base)
+        return mockChatImage(args.path, args.base)
+      }
       case 'notify': {
         // No system service in the browser preview: the page's own notifications stand in.
         if (typeof Notification === 'undefined') throw new Error('This browser cannot show notifications.')

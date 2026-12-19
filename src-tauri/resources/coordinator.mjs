@@ -1,9 +1,11 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. a942b5af130ef6eec9107dec9fcd4cc6
+// Built from app/ by `pnpm coordinator:build`. Do not edit. f30da35f913d17466b978384e2290055
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationTracker.ts
 import { execFile, spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, join, resolve } from "node:path";
+import { mkdir, open, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 // app/agents/questions.ts
 var YES = "Yes";
 var NO = "No";
@@ -7117,6 +7119,11 @@ function commitLine(o, p, what) {
 function findingLine(f, mark) {
 	return `- [${f.id}] ${f.severity}${mark ? ` (${mark})` : ""}: ${f.title}${f.where ? ` (${f.where})` : ""}${f.detail ? `\n  ${f.detail.replace(/\n/g, "\n  ")}` : ""}`;
 }
+var SCREENSHOT_PROMPT = [
+	"For a visible change, if capture tools are available, save one fresh screenshot of the working result as a temporary PNG or JPEG outside the repo. Use sample data, exclude secrets and private information, and never upload it.",
+	"Only if captured, append this block with the actual local path (forward slashes) and a short caption. Mango keeps a copy for this phase.",
+	"```mango-screenshot\n{\"path\":\"/absolute/path/to/screenshot.png\",\"caption\":\"What the screenshot shows\"}\n```"
+].join("\n");
 function fixOptions(o, p, round) {
 	if (p.rounds[round]?.delegated) {
 		const reports = (p.tasks?.filter((t) => t.fix?.round === round) ?? []).map((t) => {
@@ -7196,7 +7203,8 @@ function promptFor(o, job, persona, opts = {}) {
 				reports.length ? `The workers finished their tasks. Their reports:\n\n${reports.join("\n\n")}\n\nCheck their work in the code (do not trust the reports alone), integrate it, do what failed or is missing, and finish the phase.` : "Build this phase yourself.",
 				"Finish the whole phase: no stubs or placeholders. Run the build and the tests, start the app if it has one and try what the phase delivers, and fix what fails.",
 				commitLine(o, o.phases[job.phase], "When it works, commit the phase"),
-				"Reply with a short summary for the reviewers (under 150 words): what the phase built, where, how to try it, and what is known to be missing. No block."
+				"Write the phase results for the user and reviewers (under 150 words). Say what changed, where, how to try it, and what remains missing or unverified. Include concrete evidence appropriate to the project, such as a command and its actual output, an API response, a test result or observed UI behavior. Omit sensitive data.",
+				SCREENSHOT_PROMPT
 			].filter(Boolean).join("\n\n");
 		}
 		case "review": {
@@ -7233,7 +7241,8 @@ function promptFor(o, job, persona, opts = {}) {
 				fixOptions(o, p, job.round),
 				"Fix every finding marked \"must fix\" properly, whatever its severity: those hold the phase. Fix the optional ones when they are cheap. If a finding is wrong, do not change the code for it: say why. Run the build and the tests again afterwards.",
 				commitLine(o, p, "Commit the fixes"),
-				"Reply with one line per finding id: what you did, or why not. The reviewers read this. No block."
+				"Reply with one line per finding id: what you did, or why not. Include the observed result of checking the fixes. The reviewers read this.",
+				SCREENSHOT_PROMPT
 			].filter(Boolean).join("\n\n");
 		}
 		case "check": {
@@ -7422,6 +7431,21 @@ function taggedJson(text, tag) {
 		if (isObject(v)) return v;
 	}
 	return null;
+}
+/** Only an explicit screenshot block can request a copy. Never interpret example JSON or web links as files. */
+function phaseScreenshot(text) {
+	if (typeof text !== "string" || !/mango-screenshot/i.test(text)) return null;
+	const block = fencedBlocks(text).reverse().find((b) => b.info === "mango-screenshot");
+	if (!block) return null;
+	const v = looseJson(block.body);
+	if (!isObject(v)) return null;
+	const path = str$1(v.path).trim().replaceAll("\\", "/");
+	if (!path || path.length > 2048 || path.startsWith("//") || /[\x00-\x1f:]/.test(path.replace(/^[a-z]:\//i, ""))) return null;
+	if (!/\.(png|jpe?g)$/i.test(path)) return null;
+	return {
+		path,
+		caption: clean(str$1(v.caption), 160)
+	};
 }
 /** A reply without its `mango-*` blocks: the prose a summary or report is made of. */
 function proseOf(text) {
@@ -7777,7 +7801,7 @@ function normalizeFinding(v) {
 	if (typeof v.where === "string" && v.where) f.where = clean(v.where, LEN$1.where);
 	return f;
 }
-function normalizePhase(v, personas, lead, workers) {
+function normalizePhase(v, personas, lead, workers, remote) {
 	if (!isObject(v)) return null;
 	const p = {
 		id: str$1(v.id) || uid("ph"),
@@ -7823,6 +7847,17 @@ function normalizePhase(v, personas, lead, workers) {
 		}).filter((t) => !!t);
 	}
 	if (typeof v.summary === "string") p.summary = clean(v.summary, LEN$1.summary, true);
+	if (isObject(v.screenshot)) {
+		const { round, caption, file } = v.screenshot;
+		const [image] = storedFiles([file], remote);
+		if (typeof round === "number" && Number.isInteger(round) && round >= 0 && round <= 5) {
+			p.screenshot = {
+				caption: clean(str$1(caption), 160),
+				round
+			};
+			if (image?.kind === "image" && /^(image\/png|image\/jpeg)$/.test(image.mime)) p.screenshot.file = image;
+		}
+	}
 	if (Array.isArray(v.rounds)) p.rounds = v.rounds.filter(isObject).slice(0, 6).map((r) => {
 		const round = { reviews: (Array.isArray(r.reviews) ? r.reviews : []).filter(isObject).filter((x) => personas.has(str$1(x.persona))).map((x) => ({
 			persona: str$1(x.persona),
@@ -7906,7 +7941,7 @@ function normalizeIssueRef(v) {
 	};
 }
 /** Accept only stored copies and embedded previews. Shared runs may come from another computer. */
-function goalFiles(value, remote) {
+function storedFiles(value, remote) {
 	if (!Array.isArray(value)) return [];
 	const files = [];
 	for (const a of value.slice(0, 10)) {
@@ -7949,6 +7984,7 @@ function normalizeOrchestration(value) {
 		const id = str$1(value.id);
 		const projectPath = str$1(value.projectPath);
 		if (!id || !projectPath) return null;
+		const remote = projectPath.startsWith("env://");
 		const personas = (Array.isArray(value.personas) ? value.personas : []).map(normalizePersona).filter((p) => !!p);
 		const ids = new Set(personas.map((p) => p.id));
 		const workers = new Set(personas.filter((p) => p.role === "worker").map((p) => p.id));
@@ -7968,9 +8004,9 @@ function normalizeOrchestration(value) {
 				parallel: clampParallel(s.parallel),
 				commit: typeof s.commit === "boolean" ? s.commit : DEFAULT_SETTINGS.commit,
 				freshPhases: typeof s.freshPhases === "boolean" ? s.freshPhases : oneOf(value.status, STATUSES, "draft") === "draft",
-				where: s.where === "environment" && projectPath.startsWith("env://") ? "environment" : "here"
+				where: s.where === "environment" && remote ? "environment" : "here"
 			},
-			phases: (Array.isArray(value.phases) ? value.phases : []).map((p) => normalizePhase(p, ids, lead, workers)).filter((p) => !!p).slice(0, 24),
+			phases: (Array.isArray(value.phases) ? value.phases : []).map((p) => normalizePhase(p, ids, lead, workers, remote)).filter((p) => !!p).slice(0, 24),
 			checks: clampInt(value.checks, 0, 2, 0),
 			chats: {},
 			events: (Array.isArray(value.events) ? value.events : []).filter(isObject).map((e) => {
@@ -7989,7 +8025,7 @@ function normalizeOrchestration(value) {
 			updatedAt: time(value.updatedAt) ?? time(value.createdAt) ?? now,
 			activeMs: typeof value.activeMs === "number" && Number.isFinite(value.activeMs) && value.activeMs > 0 ? value.activeMs : 0
 		};
-		const files = goalFiles(value.goalAttachments, projectPath.startsWith("env://"));
+		const files = storedFiles(value.goalAttachments, remote);
 		if (files.length) o.goalAttachments = files;
 		if (typeof value.note === "string" && value.note.trim()) {
 			o.note = clean(value.note, LEN$1.note);
@@ -8840,9 +8876,26 @@ async function runUnit(o, unit, deps, problemOf) {
 			detail: "The lead tried to delegate twice in one review round instead of integrating the fixes."
 		}) };
 		const report = stopped.length ? `${backgroundStoppedNote(stopped)}\n\n${text}` : text;
+		let screenshot;
+		if (!deps.control.stopping && (job.kind === "build" || job.kind === "fix" && !isFixHandoff(text))) {
+			const request = phaseScreenshot(text);
+			if (request) {
+				screenshot = {
+					caption: request.caption,
+					round: job.kind === "fix" ? job.round + 1 : 0
+				};
+				try {
+					screenshot.file = await deps.saveScreenshot?.(request.path);
+				} catch {}
+			}
+		}
 		return { apply: () => {
 			noteStopped();
 			applyProse(o, job, unit, report, now());
+			if (screenshot && (job.kind === "build" || job.kind === "fix")) {
+				const phase = o.phases[job.phase];
+				if (screenshot.file || !phase.screenshot?.file) phase.screenshot = screenshot;
+			}
 		} };
 	}
 	let parsed = parse(o, tag, r);
@@ -9822,7 +9875,8 @@ async function run(opts, control, active, stopNow) {
 			runTurn,
 			now,
 			push: opts.push,
-			...tracker ? { tracker } : {}
+			tracker,
+			saveScreenshot: folders.saveScreenshot?.bind(folders, dir)
 		});
 	} catch (e) {
 		log(`The engine stopped on an error: ${e instanceof Error ? e.message : String(e)}`);
@@ -9946,6 +10000,43 @@ function diskStore(home, runId) {
 	const control = join(own, `${runId}.control`);
 	const inbox = join(own, `${runId}.inbox`);
 	return {
+		async saveScreenshot(dir, path) {
+			const source = await open(resolve(dir, path), constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+			try {
+				const stat = await source.stat();
+				if (!stat.isFile() || !stat.size || stat.size > 26214400) throw new Error("Invalid screenshot size");
+				const bytes = Buffer.alloc(stat.size);
+				for (let offset = 0; offset < bytes.length;) {
+					const { bytesRead } = await source.read(bytes, offset, bytes.length - offset, offset);
+					if (!bytesRead) throw new Error("Incomplete screenshot");
+					offset += bytesRead;
+				}
+				const png = bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a";
+				if (!png && bytes.subarray(0, 3).toString("hex") !== "ffd8ff") throw new Error("Invalid screenshot");
+				const id = randomUUID();
+				const folder = join(home, ".local", "share", "mango", "attachments", id);
+				const name = png ? "phase.png" : "phase.jpg";
+				const target = join(folder, name);
+				await mkdir(folder, {
+					recursive: true,
+					mode: 448
+				});
+				await writeFile(target, bytes, {
+					flag: "wx",
+					mode: 384
+				});
+				return {
+					id,
+					path: target,
+					name,
+					size: bytes.length,
+					kind: "image",
+					mime: png ? "image/png" : "image/jpeg"
+				};
+			} finally {
+				await source.close();
+			}
+		},
 		read: (k, id) => folders.read(k, id),
 		rev: (k, id) => folders.rev(k, id),
 		put: (k, id, base, rev, data) => folders.put(k, id, base, rev, data),

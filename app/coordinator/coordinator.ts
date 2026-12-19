@@ -383,7 +383,10 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
   saveRun()
   let end: DriveEnd | null = null
   try {
-    end = await drive(o, { control, save: saveRun, runTurn, now, push: opts.push, ...(tracker ? { tracker } : {}) })
+    end = await drive(o, {
+      control, save: saveRun, runTurn, now, push: opts.push, tracker,
+      saveScreenshot: folders.saveScreenshot?.bind(folders, dir),
+    })
   } catch (e) {
     log(`The engine stopped on an error: ${e instanceof Error ? e.message : String(e)}`)
   } finally {

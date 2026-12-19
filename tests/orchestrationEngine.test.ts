@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Orchestration } from '../app/types/orchestration.ts'
-import { applyPlan, applyReview, newOrchestration, newPersona, nextJob, normalizeOrchestration, resume, startRun } from '../app/utils/orchestration.ts'
+import { applyPlan, applyReview, newOrchestration, newPersona, nextJob, normalizeOrchestration, phaseScreenshot, resume, startRun } from '../app/utils/orchestration.ts'
+import { phaseDoneComment } from '../app/utils/orchestrationTracker.ts'
 import { backgroundReminder, createControl, drive, watchBackground, type Control, type TurnResult } from '../app/utils/orchestrationEngine.ts'
 import { mockJobOf, mockTeamReply } from '../app/utils/mockTeam.ts'
 
@@ -77,6 +78,58 @@ test('a whole run with workers and reviewers ends done, in parallel within its l
   // Workers' tasks went to workers, and reviewers only reviewed.
   assert.ok(f.log.filter(l => l.job === 'review').every(l => l.persona.startsWith('r')))
   assert.ok(f.log.filter(l => l.job === 'work').every(l => l.persona.startsWith('w')))
+})
+
+const screenshot = (path: string, caption = 'Preview') => '\n\n```mango-screenshot\n' + JSON.stringify({ path, caption }) + '\n```'
+
+test('only explicit local screenshot requests are accepted', () => {
+  for (const path of ['https://site/a.png', 'file:///a.png', '//server/a.png', '\\\\server\\a.png', 'a.svg', 'x\n.png', 'data:image/png;base64,abc.png']) {
+    assert.equal(phaseScreenshot(screenshot(path)), null)
+  }
+  assert.equal(phaseScreenshot('{"path":"file.png"}'), null)
+  assert.equal(phaseScreenshot('```mango-screenshot\ninvalid\n```'), null)
+  assert.deepEqual(phaseScreenshot(screenshot('C:\\work dir\\screen.png')), { path: 'C:/work dir/screen.png', caption: 'Preview' })
+})
+
+test('each phase keeps a separate snapshot of a reused file, including the latest fixes, after reload', async () => {
+  const o = team(0, 1)
+  startRun(o)
+  const f = fakeTeam(o, (_, prompt) => {
+    const job = mockJobOf(prompt)
+    if (job === 'build' || job === 'fix') {
+      assert.match(prompt, /mango-screenshot/)
+      return { status: 'done', text: (job === 'build' ? 'Saved 3 invoices.' : 'Verified rounding.') + screenshot('/tmp/result.png', job) }
+    }
+    return null
+  })
+  let copies = 0
+  const end = await drive(o, { ...deps(f), async saveScreenshot(path) {
+    assert.equal(path, '/tmp/result.png')
+    const id = String(++copies)
+    if (copies === 4) throw new Error('Already removed')
+    return { id, path: `/data/attachments/${id}/phase.png`, name: 'phase.png', mime: 'image/png', kind: 'image', size: 12 }
+  } })
+  assert.equal(end.kind, 'done')
+  const saved = normalizeOrchestration(JSON.parse(JSON.stringify(o)))!
+  assert.deepEqual(saved.phases.map(p => p.screenshot?.file?.id), ['2', '3', '6', '8'])
+  assert.equal(saved.phases[0]!.screenshot?.round, 1)
+  assert.equal(saved.phases[1]!.screenshot?.round, 0)
+  assert.equal(saved.phases[0]!.rounds[0]!.fixed, 'Verified rounding.')
+  assert.equal(saved.phases[0]!.summary, 'Saved 3 invoices.')
+  assert.doesNotMatch(phaseDoneComment(saved, 0), /mango-screenshot|result\.png|attachments/)
+  saved.projectPath = 'env://host/dev/home/agent/app'
+  assert.equal(normalizeOrchestration(saved)!.phases[0]!.screenshot?.file, undefined)
+})
+
+test('a missing screenshot cannot block a run or erase its text results', async () => {
+  const o = team(0, 0)
+  startRun(o)
+  const f = fakeTeam(o)
+  assert.equal((await drive(o, { ...deps(f), async saveScreenshot() { throw new Error('Missing') } })).kind, 'done')
+  assert.equal(o.phases[0]!.screenshot?.file, undefined)
+  assert.match(o.phases[0]!.summary!, /Foundation/)
+  assert.equal(o.phases[1]!.screenshot, undefined)
+  assert.equal(f.log.length, 7)
 })
 
 function reviewedTeam() {

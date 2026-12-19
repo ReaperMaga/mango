@@ -115,6 +115,8 @@ export interface Phase {
   tasks?: PhaseTask[]
   /** The lead's summary of what it built (its build reply, without the structured block). */
   summary?: string
+  /** Latest screenshot copied into Mango's attachment store. Round 0 is the build, before fixes. */
+  screenshot?: { file?: Attachment; caption: string; round: number }
   rounds: ReviewRound[]
   /** Added by a completion check. */
   added?: true

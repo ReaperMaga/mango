@@ -57,6 +57,16 @@ Task reports, review summaries and finding details start collapsed. Click a row 
 
 **Pause** lets the turns under way finish, then stops. **Stop** ends them now (asked twice). **Resume** goes on from where it was, also after a failure or a restart of Mango. While a run is paused (or failed), **Settings** in its header opens the same settings as the setup, and you can change them and edit the personas' names, focus, briefs and models; the team's make-up stays as it was planned.
 
+### Phase results
+
+Choose **Results** beside a completed phase to see what the lead built, when the phase finished, what changed after review and which findings the team deferred. Open several results to compare phases. Select the phase title to return to its tasks and reviews.
+
+The lead reports what it checked, such as a command and its output, an API response or a test result. For visible changes, Mango also asks for a screenshot when the lead has a capture tool. Click the picture to enlarge it. Mango keeps the latest successful capture for each phase and marks it if further fixes followed. If capture fails, the text is still available.
+
+Mango copies the image into its attachment storage, so reusing the original filename in the next phase keeps the earlier picture intact. Remote projects keep a copy in the environment. Mango leaves screenshots out of GitHub issue comments.
+
+To revisit a previous run, open **Earlier runs**, choose **View**, then select **Results** on a phase. Older runs show the reports they already saved.
+
 ### Steering a run
 
 Once a run has started, and until it is done, you can tell the team something under **Messages to the team**: a correction, a new priority, something to leave out. **Send** (<kbd>Enter</kbd>) queues it: the turns under way finish, nothing new starts, and the lead takes your message in a turn of its own. It answers in a few lines, shown under your message, and may revise the plan: reword the phase under way, and keep, reword, reorder, drop or add the phases not started yet. Your messages then go with the later jobs (to the workers, the reviewers, and the lead in a new conversation), and they outrank the original goal where the two differ. A message sent while the run is paused waits until **Resume**. One sent before the plan goes into the plan.

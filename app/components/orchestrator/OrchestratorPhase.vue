@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronRight, CircleCheck, CircleDashed, CircleX, LoaderCircle } from 'lucide-vue-next'
+import { ChevronRight, CircleCheck, CircleDashed, CircleX, FileText, Image as Picture, LoaderCircle } from 'lucide-vue-next'
 import type { Orchestration, Phase } from '~/types/orchestration'
 import { findingsOf } from '~/utils/orchestration'
 import { phaseState, withFindingTitles } from '~/utils/orchestratorView'
@@ -15,8 +15,14 @@ import { useOrchestratorWords } from '~/composables/orchestratorWords'
 const props = defineProps<{ run: Orchestration; phase: Phase; index: number; current: boolean }>()
 
 const { t, personaName } = useOrchestratorWords()
-const open = ref(props.current)
-watch(() => props.current, (now) => { if (now) open.value = true })
+const view = ref<'details' | 'results' | null>(props.current ? 'details' : null)
+const open = computed(() => view.value === 'details')
+const hasResults = computed(() => props.phase.status === 'done' && !props.phase.skipped && !!(props.phase.summary || props.phase.screenshot || props.phase.rounds.some(r => r.fixed)))
+const resultLabel = computed(() => t('orchestrator.overview.phaseResults', { n: props.index + 1 }))
+watch(() => props.current, (now) => { if (now) view.value = 'details' })
+function toggleDetails() {
+  view.value = open.value ? null : 'details'
+}
 
 const persona = (id: string) => props.run.personas.find(p => p.id === id)
 const findings = computed(() => findingsOf(props.phase))
@@ -38,11 +44,11 @@ const id = useId()
 <template>
   <li class="ph" :class="{ 'is-open': open, 'is-current': current, 'is-skipped': phase.skipped }">
     <!-- The row: the toggle, then the issue link and the state beside it (a link cannot sit inside the button). -->
-    <div class="ph__head" @click.self="open = !open">
-    <button type="button" class="ph__row" :aria-expanded="open" :aria-controls="id" @click="open = !open">
+    <div class="ph__head" @click.self="toggleDetails">
+    <button type="button" class="ph__row" :aria-expanded="open" :aria-controls="id" @click="toggleDetails">
       <ChevronRight class="ph__caret" :class="{ 'is-open': open }" aria-hidden="true" />
       <span class="ph__n tabular">{{ index + 1 }}</span>
-      <span class="ph__title">{{ phase.title }}</span>
+      <span class="ph__title" :title="phase.title">{{ phase.title }}</span>
       <span v-if="phase.added" class="ph__tag">{{ t('orchestrator.overview.added') }}</span>
       <span class="ph__meta tabular">
         <span v-if="tasks.length">{{ t('orchestrator.overview.tasksDone', { done: tasksDone, total: tasks.length }, tasks.length) }}</span>
@@ -57,9 +63,29 @@ const id = useId()
       :title="t('orchestrator.overview.issue', { n: phase.issue.number })"
       @click.prevent="openIssue"
     >#{{ phase.issue.number }}</a>
-    <span class="ph__state" :class="tone && `is-${tone}`" @click="open = !open">{{ t(`orchestrator.overview.phaseState.${state}`) }}</span>
+    <button
+      v-if="hasResults"
+      type="button"
+      class="ph__results"
+      :aria-label="resultLabel"
+      :aria-expanded="view === 'results'"
+      :aria-controls="id + '-results'"
+      @click="view = view === 'results' ? null : 'results'"
+    >
+      <component :is="phase.screenshot?.file ? Picture : FileText" aria-hidden="true" />
+      {{ t('orchestrator.overview.results') }}
+    </button>
+    <span class="ph__state" :class="tone && `is-${tone}`" @click="toggleDetails">{{ t(`orchestrator.overview.phaseState.${state}`) }}</span>
     </div>
 
+    <OrchestratorPhaseResults
+      v-if="hasResults && view === 'results'"
+      :id="id + '-results'"
+      class="ph__body"
+      :label="resultLabel"
+      :phase="phase"
+      :base="run.projectPath"
+    />
     <div v-if="open" :id="id" class="ph__body">
       <p v-if="phase.skipped" class="ph__skipped">{{ t('orchestrator.overview.skippedNote') }}</p>
       <OrchestratorDisclosure v-if="longGoal" heading="h4">
@@ -92,7 +118,7 @@ const id = useId()
 
       <OrchestratorDisclosure v-if="phase.summary" heading="h4">
         <template #label><span class="ph__sub">{{ t('orchestrator.overview.leadSummary') }}</span></template>
-        <ChatMarkdown class="ph__md" :text="phase.summary" />
+        <ChatMarkdown class="ph__md" :text="phase.summary" :base="run.projectPath" />
       </OrchestratorDisclosure>
 
       <section v-for="(round, r) in phase.rounds" :key="r" class="ph__section ph__round">
@@ -123,7 +149,7 @@ const id = useId()
         <OrchestratorDisclosure v-if="round.fixed" heading="h5">
           <template #label><span class="ph__sub">{{ t('orchestrator.overview.leadAnswer') }}</span></template>
           <!-- The lead answers by finding id (for the reviewers); here each id reads as its finding's title. -->
-          <ChatMarkdown class="ph__md" :text="withFindingTitles(round.fixed, findings)" />
+          <ChatMarkdown class="ph__md" :text="withFindingTitles(round.fixed, findings)" :base="run.projectPath" />
         </OrchestratorDisclosure>
       </section>
     </div>
@@ -134,7 +160,8 @@ const id = useId()
 .ph { border-bottom: 1px solid var(--line-soft); }
 .ph__head {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
   align-items: center;
   column-gap: var(--space-2);
   padding-right: var(--space-2);
@@ -143,6 +170,20 @@ const id = useId()
   transition: background var(--dur-fast) var(--ease-out);
 }
 .ph__head:hover { background: var(--bg-hover); }
+.ph__results {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-xs);
+  font-size: var(--text-xs);
+  font-weight: 560;
+  color: var(--fg-muted);
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.ph__results svg { width: 14px; height: 14px; }
+.ph__results:hover { background: var(--bg-active); color: var(--fg); }
+.ph__results[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent-ink); }
 .ph__row {
   display: grid;
   grid-template-columns: 14px 2ch minmax(0, 1fr) auto auto;

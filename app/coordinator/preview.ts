@@ -6,6 +6,7 @@
  */
 
 import type { AgentAdapter } from '../agents/types.ts'
+import { mockChatImage } from '../composables/mockFiles'
 import { mockJobOf, mockTeamReply } from '../utils/mockTeam.ts'
 import { startCoordinator, type CoordinatorHandle } from './coordinator.ts'
 import type { CoordinatorStore, Kind, PutResult } from './store.ts'
@@ -20,6 +21,11 @@ function envStore(env: { hostId: string; instance: string }, runId: string, cont
   }
   const get = (kind: Kind, id: string) => all(kind)[key]?.[id]
   return {
+    async saveScreenshot(dir, path) {
+      const { mime, size } = await mockChatImage(path, dir)
+      const id = crypto.randomUUID()
+      return { id, path: `/home/agent/.local/share/mango/attachments/${id}/phase.png`, name: 'phase.png', kind: 'image', mime, size }
+    },
     read(kind, id) {
       const e = get(kind, id)
       return e && !('gone' in e) ? { text: e.data, rev: e.at } : null
