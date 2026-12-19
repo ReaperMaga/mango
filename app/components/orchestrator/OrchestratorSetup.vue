@@ -10,13 +10,15 @@ import { useOrchestratorWords } from '~/composables/orchestratorWords'
 
 /**
  * A draft: the goal, the team and how it runs, then Start. What stops a start is said where it belongs
- * (a persona's in its row) and listed beside Start.
+ * (a persona's in its row) and listed above the settings.
  */
 const props = defineProps<{ run: Orchestration }>()
 
 const orch = useOrchestrator()
 const { t, personaName } = useOrchestratorWords()
 
+const nameId = useId()
+const goalId = useId()
 const problems = computed(() => orch.problemsOf(props.run.id))
 const listed = computed(() => problems.value.map((p) => {
   const text = t(`orchestrator.problems.${p.code}`)
@@ -54,12 +56,27 @@ async function start() {
 
 <template>
   <div class="setup">
-    <div class="setup__main">
+    <header class="island setup__header">
+      <h2>{{ t('orchestrator.overview.newRun') }}</h2>
+      <slot />
+      <UiButton variant="primary" :loading="starting" :disabled="!!problems.length || !!pending.length" @click="start"><Play /> {{ t('orchestrator.setup.start') }}</UiButton>
+    </header>
+    <div class="island setup__main">
+      <UiField :for="nameId" :label="t('orchestrator.titleLabel')">
+        <input
+          :id="nameId"
+          class="input setup__name"
+          maxlength="200"
+          autocomplete="off"
+          :value="run.title"
+          :placeholder="t('orchestrator.untitled')"
+          @change="orch.update(run.id, { title: ($event.target as HTMLInputElement).value })"
+        >
+      </UiField>
       <section ref="goalZone" class="setup__goal">
         <UiField
-          for="orc-goal"
+          :for="goalId"
           :label="t('orchestrator.setup.goal')"
-          :hint="remote ? undefined : t('orchestrator.setup.goalHint')"
           :error="attachError || (showProblems && goalMissing ? t('orchestrator.problems.no-goal') : null)"
         >
           <template #action>
@@ -69,12 +86,13 @@ async function start() {
           </template>
           <input ref="fileInput" type="file" multiple hidden @change="onFileInput">
           <textarea
-            id="orc-goal"
+            :id="goalId"
             ref="goalField"
             class="setup__goal-field"
             :value="run.goal"
-            rows="6"
+            rows="4"
             :placeholder="t('orchestrator.setup.goalPlaceholder')"
+            :title="t('orchestrator.setup.goalHint')"
             @paste="onPaste"
             @input="orch.update(run.id, { goal: ($event.target as HTMLTextAreaElement).value })"
             @blur="showProblems = true"
@@ -93,20 +111,17 @@ async function start() {
       <OrchestratorTeam :run="run" :problems="problems" :attaching="!!pending.length" @generate="generating = true" />
     </div>
 
-    <aside class="setup__side">
+    <aside class="island setup__side">
       <h3 class="setup__head">{{ t('orchestrator.setup.settings') }}</h3>
-      <OrchestratorSettings :run="run" />
 
-      <div class="setup__start">
-        <UiButton variant="primary" block :loading="starting" :disabled="!!problems.length || !!pending.length" @click="start"><Play /> {{ t('orchestrator.setup.start') }}</UiButton>
-        <div v-if="listed.length" class="setup__problems">
-          <p class="setup__problems-head">{{ t('orchestrator.setup.toFix') }}</p>
-          <ul role="list">
-            <li v-for="p in listed" :key="p.key">{{ p.text }}</li>
-          </ul>
-        </div>
-        <p v-else class="setup__hint">{{ pending.length ? t('chat.composer.attaching') : t('orchestrator.setup.ready') }}</p>
+      <div v-if="listed.length" class="setup__problems" role="status">
+        <p class="setup__problems-head">{{ t('orchestrator.setup.toFix') }}</p>
+        <ul role="list">
+          <li v-for="p in listed" :key="p.key">{{ p.text }}</li>
+        </ul>
       </div>
+      <p v-else-if="pending.length" class="setup__hint" role="status">{{ t('chat.composer.attaching') }}</p>
+      <OrchestratorSettings :run="run" />
     </aside>
 
     <OrchestratorGenerateDialog :open="generating" :run="run" @close="generating = false" />
@@ -114,9 +129,16 @@ async function start() {
 </template>
 
 <style scoped>
-/* Two columns where there is room: the goal and team, then the settings and Start; one column below that. */
-.setup { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--space-8); align-items: start; }
-.setup__main { display: grid; gap: var(--space-6); min-width: 0; }
+.setup {
+  display: grid;
+  height: 100%;
+  grid-template-columns: minmax(0, 1fr) clamp(292px, 32%, 440px);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: var(--island-gap);
+}
+.setup__header { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-3) var(--orc-pad); }
+.setup__header h2 { margin: 0 auto 0 0; font-size: var(--text-xl); font-weight: 620; }
+.setup__main, .setup__side { display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); overflow: auto; padding: var(--orc-pad); }
 .setup__goal { position: relative; min-width: 0; }
 .setup__drop {
   position: absolute;
@@ -132,7 +154,7 @@ async function start() {
 }
 .setup__goal-field {
   width: 100%;
-  min-height: 132px;
+  min-height: 112px;
   padding: var(--space-3);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
@@ -148,17 +170,17 @@ async function start() {
 .setup__goal-field:focus { outline: none; border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
 :deep(.field.has-error) .setup__goal-field { border-color: color-mix(in oklch, var(--ripe-error) 60%, transparent); }
 
-.setup__side { position: sticky; top: 0; display: grid; gap: var(--space-3); min-width: 0; }
+.setup__side { gap: var(--space-3); }
 .setup__side :deep(.field + .field) { margin-top: 0; }
-.setup__head { margin: 0; font-size: var(--text-md); font-weight: 620; color: var(--fg); min-height: 28px; display: flex; align-items: center; }
+.setup__head { margin: 0; font-size: var(--text-lg); font-weight: 620; color: var(--fg); min-height: 28px; display: flex; align-items: center; }
 .setup__hint { margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); }
-.setup__start { display: grid; gap: var(--space-2); padding-top: var(--space-4); border-top: 1px solid var(--line-soft); }
 .setup__problems { font-size: var(--text-xs); color: var(--ripe-error-fg); }
 .setup__problems-head { margin: 0 0 2px; font-weight: 560; }
 .setup__problems ul { margin: 0; padding-left: 16px; display: grid; gap: 2px; }
 
-@container orc (max-width: 820px) {
-  .setup { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
-  .setup__side { position: static; }
+@container orc (max-width: 790px) {
+  .setup { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto; height: auto; }
+  .setup__header { position: sticky; top: 0; z-index: 1; }
+  .setup__main, .setup__side { padding: var(--space-3); }
 }
 </style>

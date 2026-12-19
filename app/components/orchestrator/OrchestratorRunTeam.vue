@@ -1,0 +1,126 @@
+<script setup lang="ts">
+import { Activity, CircleCheck, CircleX, MessageSquare, Pencil, Play } from 'lucide-vue-next'
+import { AGENTS } from '~/types/chat'
+import type { Orchestration, OrchestrationEventKind } from '~/types/orchestration'
+import { findingsOf, type OrchestrationStats } from '~/utils/orchestration'
+import { personaRipeness, plainLine, withFindingTitles } from '~/utils/orchestratorView'
+import { shortAgo, useNow } from '~/utils/time'
+import { useThreads } from '~/stores/threads'
+import { useOrchestratorWords } from '~/composables/orchestratorWords'
+
+const props = defineProps<{ run: Orchestration; stats: OrchestrationStats | null; editable: boolean }>()
+const emit = defineEmits<{ chat: [id: string]; edit: [id: string] }>()
+const threads = useThreads()
+const now = useNow(15_000)
+const { t, personaName, roleShown, strictnessText, modelText, eventText } = useOrchestratorWords()
+const persona = (id: string) => props.run.personas.find(p => p.id === id)
+const people = computed(() => (props.stats?.personas ?? []).map(s => {
+  const chat = s.chat && threads.byId(s.chat)
+  const p = persona(s.id)
+  return {
+    ...s,
+    name: personaName(p),
+    role: [roleShown(p), strictnessText(p)].filter(Boolean).join(' · '),
+    model: modelText(s.agent, s.model, props.run.projectPath),
+    chat: chat ? chat.id : null,
+    dot: personaRipeness(s.state, props.run.status, chat ? chat.status : null),
+  }
+}))
+
+const LOG = 12
+const allEvents = ref(false)
+const events = computed(() => props.run.events.slice(allEvents.value ? 0 : -LOG).reverse())
+const allFindings = computed(() => props.run.phases.flatMap(p => findingsOf(p)))
+const eventLine = (text: string) => plainLine(withFindingTitles(text, allFindings.value))
+function eventIcon(kind: OrchestrationEventKind) {
+  switch (kind) {
+    case 'failed': case 'task-failed': case 'work-stopped': return CircleX
+    case 'task-done': case 'phase-done': case 'done': return CircleCheck
+    case 'task-started': case 'phase-started': case 'started': return Play
+    case 'message': case 'steered': return MessageSquare
+    default: return Activity
+  }
+}
+</script>
+
+<template>
+  <div class="team">
+    <h3>{{ t('orchestrator.overview.team') }}</h3>
+    <ul class="people" role="list">
+      <li v-for="s in people" :key="s.id" class="person">
+        <button
+          type="button"
+          class="person__row"
+          :disabled="!s.chat"
+          :title="s.chat ? t('orchestrator.overview.openChat', { name: s.name }) : t('orchestrator.overview.noChat')"
+          @click="s.chat && emit('chat', s.chat)"
+        >
+          <UiRipenessDot :status="s.dot" :size="13" />
+          <span class="person__info">
+            <span class="person__name" :title="s.name">{{ s.name }}</span>
+            <span class="person__model" :title="[AGENTS[s.agent].name, s.model, s.role].filter(Boolean).join(' · ')">
+              <UiAgentIcon :agent="s.agent" />
+              <span>{{ s.model }}<template v-if="s.role"> · {{ s.role }}</template></span>
+            </span>
+          </span>
+          <span class="person__state" :class="`is-${s.dot}`">{{ run.status === 'done' ? t('orchestrator.state.done') : t(`orchestrator.overview.personaState.${s.state}`) }}</span>
+        </button>
+        <UiIconButton v-if="editable" size="sm" :label="t('orchestrator.setup.edit', { name: s.name })" @click="emit('edit', s.id)"><Pencil /></UiIconButton>
+      </li>
+    </ul>
+
+    <h3 class="activity">{{ t('orchestrator.overview.activity') }}</h3>
+    <ol v-if="events.length" class="log selectable" role="list">
+      <li v-for="(e, i) in events" :key="`${e.at}-${i}`">
+        <component :is="eventIcon(e.kind)" :class="`is-${e.kind}`" aria-hidden="true" />
+        <div>
+          <b>{{ eventText(e) }}</b>
+          <span v-if="e.persona && persona(e.persona)"> · {{ personaName(persona(e.persona)) }}</span>
+          <div v-if="e.phase !== undefined && e.text !== run.phases[e.phase]?.title">{{ run.phases[e.phase]?.title }}</div>
+          <div v-if="e.text">{{ eventLine(e.text) }}</div>
+        </div>
+        <time class="tabular" :datetime="new Date(e.at).toISOString()" :title="new Date(e.at).toLocaleString()">{{ shortAgo(e.at, now) }}</time>
+      </li>
+    </ol>
+    <p v-else>{{ t('orchestrator.overview.noActivity') }}</p>
+    <UiButton v-if="!allEvents && run.events.length > LOG" size="sm" variant="ghost" @click="allEvents = true">{{ t('orchestrator.overview.showAll', { n: run.events.length }) }}</UiButton>
+  </div>
+</template>
+
+<style scoped>
+.team { color: var(--fg-subtle); font-size: var(--text-sm); }
+h3 { margin: 0 0 var(--space-3); font-size: var(--text-lg); color: var(--fg); font-weight: 620; }
+.people, .log { list-style: none; margin: 0; padding: 0; }
+.person { display: flex; align-items: center; }
+.person__row {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-1);
+  border-radius: var(--radius-sm);
+  text-align: left;
+  color: inherit;
+}
+.person__row:disabled { opacity: 1; cursor: default; }
+.person__row:enabled:hover { background: var(--bg-hover); }
+.person__info { display: grid; flex: 1; min-width: 0; gap: 2px; font-size: var(--text-xs); }
+.person__name, .person__model span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.person__name { font-size: var(--text-md); font-weight: 560; color: var(--fg); }
+.person__model { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
+.person__model svg { width: 13px; height: 13px; flex: none; }
+.person__state { font-size: var(--text-xs); font-weight: 520; }
+.is-running { color: var(--ripe-running-fg); }
+.is-waiting { color: var(--ripe-waiting-fg); }
+.is-error { color: var(--ripe-error-fg); }
+.is-done { color: var(--ripe-done-fg); }
+.activity { margin-top: var(--space-5); padding-top: var(--space-4); border-top: 1px solid var(--line-soft); }
+.log li { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: var(--space-2); position: relative; padding-bottom: var(--space-4); overflow-wrap: anywhere; }
+.log li:not(:last-child)::after { content: ''; position: absolute; left: 8px; top: 24px; bottom: var(--space-1); width: 1px; background: var(--line); }
+.log b { font-weight: 540; color: var(--fg); }
+.log svg { width: 15px; height: 15px; margin-top: 2px; }
+.log time { font-size: var(--text-xs); }
+.log .is-failed, .log .is-task-failed, .log .is-work-stopped { color: var(--ripe-error); }
+.log .is-done, .log .is-task-done, .log .is-phase-done { color: var(--ripe-done); }
+</style>

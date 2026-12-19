@@ -98,6 +98,14 @@ export function meterSegments(o: Orchestration, stats: Pick<OrchestrationStats, 
   })
 }
 
+/** Follow the live phase unless a specific phase is being inspected. A lead can revise the plan
+ * between jobs, so an explicit selection follows the phase id, never its position. */
+export function selectedPhaseIndex(phases: Pick<Phase, 'id'>[], current: number | null, chosen: string | null): number {
+  const match = chosen === null ? -1 : phases.findIndex(phase => phase.id === chosen)
+  if (match >= 0) return match
+  return current !== null && phases[current] ? current : phases.length - 1
+}
+
 /** What a phase reads as: its status, or `skipped` when the person closed its issue before it started. */
 export const phaseState = (p: Pick<Phase, 'status' | 'skipped'>): Phase['status'] | 'skipped' => (p.skipped ? 'skipped' : p.status)
 

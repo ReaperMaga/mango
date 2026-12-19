@@ -44,17 +44,17 @@ const counts = computed(() => findingCounts(props.issues))
 <style scoped>
 .counts { margin: var(--space-3) 0 var(--space-1); font-size: var(--text-xs); font-weight: 560; color: var(--fg-subtle); }
 ul { list-style: none; margin: 0; padding: 0; }
-.severity, .state, .badge { font-size: var(--text-2xs); font-weight: 560; color: var(--fg-subtle); }
+.severity, .state, .badge { font-size: var(--text-xs); font-weight: 560; color: var(--fg-subtle); }
 .severity { flex: 0 0 8ch; }
 .state { flex: none; margin-left: auto; }
 .blocker { color: var(--ripe-error-fg); }
 .major, .open { color: var(--ripe-waiting-fg); }
 .fixed { color: var(--ripe-done-fg); }
 .subject, .byline { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1); min-width: 0; }
-.title { font-size: var(--text-sm); font-weight: 520; color: var(--fg); margin-right: var(--space-1); }
+.title { font-size: var(--text-md); font-weight: 520; color: var(--fg); margin-right: var(--space-1); }
 .title.fixed { color: var(--fg-subtle); }
 .badge { border-radius: var(--radius-xs); padding: 0 var(--space-1); background: var(--bg-hover); }
-.report { max-width: 75ch; font-size: var(--text-xs); color: var(--fg-muted); }
+.report { max-width: 75ch; font-size: var(--text-sm); color: var(--fg-muted); }
 .report + .report { margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--line-soft); }
 .byline { gap: var(--space-2); color: var(--fg); }
 p { margin: 0; white-space: pre-line; }

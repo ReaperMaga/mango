@@ -17,7 +17,7 @@ const props = defineProps<{ run: Orchestration; problems: TeamProblem[]; attachi
 const emit = defineEmits<{ generate: [] }>()
 
 const orch = useOrchestrator()
-const { t, personaName, personaFocus, roleText, strictnessText, modelText } = useOrchestratorWords()
+const { t, personaName, personaFocus, roleText, roleShown, strictnessText, modelText } = useOrchestratorWords()
 
 const editing = ref<string | null>(null)
 const hasLead = computed(() => props.run.personas.some(p => p.role === 'lead'))
@@ -121,25 +121,26 @@ function remove(p: Persona) {
         </UiMenu>
       </div>
     </div>
-    <p class="team__hint">{{ t('orchestrator.setup.teamHint') }}</p>
-    <div class="team__defaults">
-      <span id="orc-defaults" class="team__defaults-label" :title="t('orchestrator.setup.defaultsHint')">{{ t('orchestrator.setup.defaults') }}</span>
-      <OrchestratorRunPicker
-        :project-path="run.projectPath"
-        :agent="defaults.agent"
-        :model="defaults.model"
-        :effort="defaults.effort"
-        aria-labelledby="orc-defaults"
-        @change="v => orch.setDefaults(run.id, v)"
-      />
-      <UiButton
-        size="sm"
-        :variant="confirming ? 'secondary' : 'ghost'"
-        class="team__apply"
-        :disabled="!differing"
-        @click="applyAll"
-      >{{ confirming ? t('orchestrator.setup.applyConfirm', differing) : t('orchestrator.setup.applyAll') }}</UiButton>
-    </div>
+    <OrchestratorDisclosure heading="h4" class="team__defaults">
+      <template #label>{{ t('orchestrator.setup.defaults') }}</template>
+      <div class="team__picks">
+        <OrchestratorRunPicker
+          :project-path="run.projectPath"
+          :agent="defaults.agent"
+          :model="defaults.model"
+          :effort="defaults.effort"
+          :aria-label="t('orchestrator.setup.defaults')"
+          @change="v => orch.setDefaults(run.id, v)"
+        />
+        <UiButton
+          size="sm"
+          :variant="confirming ? 'secondary' : 'ghost'"
+          class="team__apply"
+          :disabled="!differing"
+          @click="applyAll"
+        >{{ confirming ? t('orchestrator.setup.applyConfirm', differing) : t('orchestrator.setup.applyAll') }}</UiButton>
+      </div>
+    </OrchestratorDisclosure>
 
     <ul class="team__list" role="list">
       <li v-for="(p, i) in run.personas" :key="p.id" class="team__item" :class="{ 'is-open': editing === p.id }">
@@ -151,21 +152,22 @@ function remove(p: Persona) {
           :aria-expanded="editing === p.id"
           :aria-label="t('orchestrator.setup.edit', { name: personaName(p) })"
           @click="editing = editing === p.id ? null : p.id"
+          @keydown.space.self.prevent="editing = editing === p.id ? null : p.id"
           @keydown.enter.self.prevent="editing = editing === p.id ? null : p.id"
           @keydown="onRowKey($event, p)"
         >
           <ChevronRight class="team__caret" :class="{ 'is-open': editing === p.id }" aria-hidden="true" />
-          <span class="team__role" :class="`is-${p.role}`">{{ roleText(p.role) }}</span>
+          <UiAgentIcon :agent="p.agent" class="team__agent" />
           <span class="team__who">
             <span class="team__nameline">
-              <span class="team__name" :class="{ 'is-unnamed': !p.name.trim() && !p.template }">{{ personaName(p) }}</span>
+              <span class="team__name" :title="personaName(p)" :class="{ 'is-unnamed': !p.name.trim() && !p.template }">{{ personaName(p) }}</span>
+              <span v-if="roleShown(p)" class="team__role">{{ roleShown(p) }}</span>
               <span v-if="strictnessText(p)" class="team__level">{{ strictnessText(p) }}</span>
             </span>
             <span v-if="problemsOf(p).length" class="team__problem" role="note">{{ t(`orchestrator.problems.${problemsOf(p)[0]!.code}`) }}</span>
-            <span v-else-if="personaFocus(p)" class="team__focus">{{ personaFocus(p) }}</span>
+            <span v-else-if="personaFocus(p)" class="team__focus" :title="personaFocus(p)">{{ personaFocus(p) }}</span>
           </span>
           <span class="team__runs" :title="`${AGENTS[p.agent].name} · ${modelText(p.agent, p.model, run.projectPath)}`">
-            <UiAgentIcon :agent="p.agent" class="team__agent" />
             <span class="team__model">{{ modelText(p.agent, p.model, run.projectPath) }}</span>
           </span>
           <span class="team__tools" @click.stop>
@@ -197,14 +199,12 @@ function remove(p: Persona) {
 </template>
 
 <style scoped>
-.team__head { display: flex; align-items: center; gap: var(--space-2); min-height: 28px; }
-.team__title { flex: 1; min-width: 0; margin: 0; font-size: var(--text-md); font-weight: 620; color: var(--fg); }
+.team__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-height: 28px; }
+.team__title { flex: 1 1 90px; min-width: 0; margin: 0; font-size: var(--text-lg); font-weight: 620; color: var(--fg); }
 .team__count { margin-left: 4px; font-weight: 500; color: var(--fg-faint); }
-.team__actions { display: flex; align-items: center; gap: var(--space-1); }
-.team__hint { margin: 2px 0 var(--space-2); font-size: var(--text-xs); color: var(--fg-subtle); max-width: 70ch; }
-/* The team's defaults: one quiet line between the hint and the list. */
-.team__defaults { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin-bottom: var(--space-3); }
-.team__defaults-label { font-size: var(--text-xs); font-weight: 560; color: var(--fg-subtle); }
+.team__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.team__defaults { font-size: var(--text-sm); color: var(--fg-subtle); margin-block: var(--space-1) var(--space-2); }
+.team__picks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
 .team__apply { margin-left: auto; }
 
 .team__list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line-soft); }
@@ -212,10 +212,10 @@ function remove(p: Persona) {
 .team__item.is-open { background: color-mix(in oklab, var(--bg-panel) 60%, transparent); }
 .team__row {
   display: grid;
-  grid-template-columns: 14px 64px minmax(0, 1fr) minmax(0, max-content) auto;
+  grid-template-columns: 14px 18px minmax(0, 1fr) minmax(0, max-content) auto;
   align-items: center;
   column-gap: var(--space-2);
-  min-height: 44px;
+  min-height: 58px;
   padding: 4px var(--space-1) 4px var(--space-2);
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -226,19 +226,18 @@ function remove(p: Persona) {
 .team__caret { width: 13px; height: 13px; color: var(--fg-faint); transition: transform var(--dur-fast) var(--ease-out); }
 .team__caret.is-open { transform: rotate(90deg); }
 .team__role { font-size: var(--text-xs); font-weight: 560; color: var(--fg-subtle); }
-.team__role.is-lead { color: var(--accent-ink); }
 .team__who { display: grid; min-width: 0; }
 .team__name, .team__focus, .team__problem { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.team__name { font-size: var(--text-sm); font-weight: 560; color: var(--fg); }
+.team__name { font-size: var(--text-md); font-weight: 560; color: var(--fg); }
 /* A reviewer's strictness, quiet beside its name like the role is in its column. */
 .team__nameline { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
 .team__nameline .team__name { min-width: 0; }
 .team__level { flex: none; font-size: var(--text-xs); color: var(--fg-subtle); }
 .team__name.is-unnamed { color: var(--fg-faint); font-style: italic; font-weight: 400; }
-.team__focus { font-size: var(--text-xs); color: var(--fg-subtle); }
+.team__focus { font-size: var(--text-sm); color: var(--fg-subtle); }
 .team__problem { font-size: var(--text-xs); color: var(--ripe-error-fg); }
 .team__runs { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-xs); color: var(--fg-subtle); }
-.team__agent { width: 13px; height: 13px; flex: none; }
+.team__agent { width: 17px; height: 17px; flex: none; }
 .team__model { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Move and remove: quiet until the row is under the pointer or has the keyboard. */
 .team__tools { display: flex; gap: 1px; opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
@@ -261,7 +260,8 @@ function remove(p: Persona) {
 .team__expert-field:focus { outline: none; border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
 
 @container orc (max-width: 560px) {
-  .team__row { grid-template-columns: 14px 56px minmax(0, 1fr) auto; }
+  .team__row { grid-template-columns: 14px 18px minmax(0, 1fr) auto; }
   .team__runs { display: none; }
+  .team__nameline { flex-wrap: wrap; }
 }
 </style>
