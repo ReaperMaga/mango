@@ -92,6 +92,7 @@ const tick = (ms = 5) => new Promise(r => setTimeout(r, ms))
 test('a whole run in the environment: the run and its chats are written as a desktop would, with rising revisions', async () => {
   const h = home()
   const o = team()
+  o.settings.reviewRounds = 2
   handOver(h, o)
   const revs: number[] = []
   const folders = new SharedFolders(h)
@@ -107,6 +108,13 @@ test('a whole run in the environment: the run and its chats are written as a des
   const back = normalizeOrchestration(env.run)!
   assert.equal(back.status, 'done')
   assert.equal(back.projectPath, PATH)
+  for (const phase of back.phases) {
+    const fix = phase.tasks!.find(t => t.fix?.round === 0)!
+    assert.equal(fix.persona, 'w0')
+    assert.equal(fix.status, 'done')
+    assert.ok(phase.rounds[0]!.delegated && phase.rounds[0]!.fixed)
+    assert.equal(phase.rounds[1]!.reviews[0]!.verdict, 'approve')
+  }
   assert.ok(revs.length > 3 && revs.every((r, i) => i === 0 || r > revs[i - 1]!), String(revs))
   // Each persona's chat, as the desktop keeps them.
   for (const p of back.personas) {

@@ -136,6 +136,11 @@ export function mockTeamReply(prompt: string): string | null {
       })}`
     }
     case 'fix': {
+      const owner = /^Available workers and their work:\n- ([^:]+):/m.exec(prompt)?.[1]
+      const save = /^- \[([\w-]+)\] major \(must fix\): No error state when saving fails/m.exec(prompt)?.[1]
+      if (owner && save) return fence('mango-fixes', { tasks: [
+        { persona: owner, findings: [save], files: ['src/forms/save.ts'], title: 'Fix failed saves', brief: 'Show the save error, preserve input and test a failed request.' },
+      ] })
       const ids = [...prompt.matchAll(/^- \[([\w-]+)\] (\w+)(?: \(([\w ]+)\))?: (.+)$/gm)].map(m => `${m[1]}: ${m[3] === 'optional' ? 'done, it was cheap' : 'fixed, with a test'}.`)
       return `${ids.join('\n') || 'Nothing open to fix.'}\n\nThe build and the tests pass again. ${mock}`
     }

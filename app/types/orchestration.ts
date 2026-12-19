@@ -83,6 +83,8 @@ export interface Review {
 
 export interface ReviewRound {
   reviews: Review[]
+  /** The lead has used this round's one handoff. Even an empty handoff goes back to it for integration. */
+  delegated?: true
   /** The lead's answer to this round's findings, once it fixed them. */
   fixed?: string
 }
@@ -93,6 +95,8 @@ export interface PhaseTask {
   persona: string
   title: string
   brief: string
+  /** A review fix uses the same worker queue and chat as an implementation task. */
+  fix?: { round: number; findings: string[]; files: string[] }
   status: 'pending' | 'working' | 'done' | 'failed'
   /** The worker's report (its reply), or why it failed. */
   report?: string

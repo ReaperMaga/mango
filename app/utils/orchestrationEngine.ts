@@ -14,7 +14,7 @@
  *   chat (`repairPrompt`); a second miss pauses the run with a note naming the persona and the block.
  * - A turn that ends in `error` or `stopped` pauses the run with a note: nothing is retried by itself, so nothing
  *   spends quota in a loop. The exception is a worker's failed task: `failTask` records it with the error and the
- *   lead does or finishes it in the phase's build (the state machine's own path; a worker's error is usually its
+ *   lead handles it during build or fix integration (the state machine's own path; a worker's error is usually its
  *   task or its CLI, and the lead, often on another agent, can still finish the phase). A task is never sent twice
  *   by the engine, so this spends nothing extra. A stopped turn always pauses: someone stopped it on purpose.
  * - After a problem, a pause or a stop nothing new starts. Pause and problems let the turns still going end and
@@ -39,7 +39,7 @@
 import type { Orchestration, OrchestrationNote } from '../types/orchestration.ts'
 import {
   applyBuild, applyCheck, applyFix, applyPlan, applyReview, applySteer, applyTaskReport, applyTasks, applyWrap, beginJob,
-  closePhase, fail, failTask, leadOf, nextJob, noteStoppedWork, noteTalk, parseCheck, parsePlan, parseReview, parseSteer, parseTasks,
+  closePhase, fail, failTask, isFixHandoff, leadOf, nextJob, noteStoppedWork, noteTalk, parseCheck, parsePlan, parseReview, parseSteer, parseTasks,
   pause, personaOf, promptFor, proseOf, repairPrompt, replyTagOf, startsFresh, startsTalk, talkKey, type Job, type ReplyTag,
 } from './orchestration.ts'
 import {
@@ -307,7 +307,7 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
           continue
         case 'work': {
           const tasks = o.phases[job.phase]?.tasks ?? []
-          // A task for someone no longer in the team goes to the lead's build, as a failed one.
+          // A task for someone no longer in the team goes to the lead as a failed one.
           const orphans = job.tasks.filter(id => !personaOf(o, tasks.find(t => t.id === id)?.persona))
           for (const id of orphans) failTask(o, job.phase, id, 'Nobody in the team could take this task.', now())
           if (orphans.length) { deps.save(); continue }
@@ -585,7 +585,7 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
   deps.save()
   let r = await deps.runTurn(unit.persona, promptFor(o, job, persona, { ...(unit.task ? { task: unit.task } : {}), fresh: anew }), fresh ? { fresh, part: talkKey(job) ?? undefined } : undefined)
   if (r.status !== 'done') {
-    // A worker's task that failed goes to the lead's build instead (see the top of the file).
+    // A worker's failed task goes to the lead during integration (see the top of the file).
     if (job.kind === 'work' && unit.task && r.status === 'error') {
       const why = r.error?.trim() || 'the agent stopped unexpectedly'
       return { apply: () => failTask(o, job.phase, unit.task!, `The worker's turn failed: ${why}`, now()) }
@@ -598,7 +598,10 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
   const noteStopped = () => { if (stopped.length) noteStoppedWork(o, job, unit.persona, stopped, now()) }
   const tag = replyTagOf(job)
   if (!tag) {
-    const text = r.text || r.full || ''
+    const text = job.kind === 'fix' && r.full && isFixHandoff(r.full) ? r.full : r.text || r.full || ''
+    if (job.kind === 'fix' && o.phases[job.phase]?.rounds[job.round]?.delegated && isFixHandoff(text)) {
+      return { problem: problemOf({ code: 'turnError', persona: unit.persona, detail: 'The lead tried to delegate twice in one review round instead of integrating the fixes.' }) }
+    }
     // First, so the cap on a report's length never cuts it off.
     const report = stopped.length ? `${backgroundStoppedNote(stopped)}\n\n${text}` : text
     return { apply: () => { noteStopped(); applyProse(o, job, unit, report, now()) } }

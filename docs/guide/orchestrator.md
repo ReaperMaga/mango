@@ -4,7 +4,7 @@ A team of agents builds a piece of software from a goal you write. The team is y
 
 ## The team
 
-Every team has one **lead**. It plans the work in phases, briefs the others, builds what is left, fixes what the reviewers find and commits. Beside it you can add:
+Every team has one **lead**. It plans the work in phases, briefs the others, builds what is left, oversees review fixes and commits. Beside it you can add:
 
 - **Workers**, who take the tasks the lead hands out in each phase.
 - **Reviewers**, who inspect each phase and never change files. Each looks after one concern: security, the interface, the accounting rules of an invoicing app, whatever matters for this product.
@@ -33,7 +33,11 @@ Open the Orchestrator from **New chat ▾ > Orchestrator** in the sidebar, the p
 
 ## While it runs
 
-The lead plans the phases first. Then, phase by phase: the lead splits the phase into tasks, the workers do them (several at once, in the same folder), the lead integrates and builds the rest, and the reviewers check it. When a reviewer asks for changes and another round is left, the lead fixes the findings and the reviewers who asked look again. What is still open when the rounds run out is deferred, and the next phase starts. Once every phase is done, the lead checks the goal is met (and may add a few phases), then writes a final summary.
+The lead plans the phases first. Then, phase by phase: the lead splits the phase into tasks, the workers do them (several at once, in the same folder), the lead integrates and builds the rest, and the reviewers check it. When findings require changes and another round is left, the lead decides how to fix them. The reviewers who asked for changes check the result again. What is still open when the rounds run out is deferred, and the next phase starts. Once every phase is done, the lead checks the goal is met (and may add a few phases), then writes a final summary.
+
+The lead can fix the findings directly or give workers one batch of independent fixes per round. It groups duplicate findings and favors the worker who built the affected part or a specialist. Small changes and fixes that span several areas stay with the lead. Workers get specific findings and files, work in their existing phase chats, and follow the same parallel task limit. Mango checks for overlapping file assignments. Workers share a folder and must follow their file assignments. Mango does not lock the files.
+
+You can follow each delegated fix in the phase's task list. The lead checks the actual changes, finishes failed or unassigned fixes, runs the build and tests, then commits if enabled. Only the lead's final report goes to the reviewers. Delegation adds worker turns and a final integration turn without using another review round.
 
 The Orchestrator tab shows:
 
@@ -83,7 +87,7 @@ In focus mode the rail has an Orchestrator button with the run's state in its co
 
 ## Good to know
 
-- A run uses each persona's own account, for every turn. Nothing retries by itself: a turn that fails or is stopped pauses the run with the reason, and **Resume** sends that job again. A worker's failed task is the exception: the lead finishes it when it builds the phase.
+- A run uses each persona's own account, for every turn. Nothing retries by itself: a turn that fails or is stopped pauses the run with the reason, and **Resume** sends that job again. A worker's failed task is the exception: the lead finishes it when it integrates the phase or its fixes.
 - The work is bounded: review rounds per phase are what you set, the lead may add at most three phases when it checks the goal, and it checks at most twice. A persona that replies while something it started still runs in the background never holds the run up for long: a dev server or a watcher is stopped a few seconds after the reply, since it never ends by itself. Anything else, such as a long build, gets one reminder after 5 minutes asking the agent to stop what it doesn't need and wait for what its report needs; whatever still runs 30 minutes after the reply is stopped, and the report the lead reads says its result is unverified.
 - The whole team works in the project folder, on the branch it is on. Workers running at once are told to keep to their own files; set **Workers at once** to 1 if their tasks tend to overlap.
 - Reviewers are told never to change files; nothing stops an agent that ignores it, so with **Commit after each phase** on, each phase is one commit you can look at or revert.

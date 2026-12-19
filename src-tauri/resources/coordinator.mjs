@@ -1,4 +1,4 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. af746453831bae63ef03073bce191908
+// Built from app/ by `pnpm coordinator:build`. Do not edit. 3768acfbfc171d2c821243a3b87cd448
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/types/chat.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationTracker.ts
 import { execFile, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
@@ -6289,14 +6289,29 @@ function phaseJob(o, i) {
 			kind: "assign",
 			phase: i
 		};
-		if (p.tasks?.some((t) => t.status === "pending" || t.status === "working")) return {
+		const tasks = p.tasks?.filter((t) => !t.fix) ?? [];
+		if (tasks.some(unfinished)) return {
 			kind: "work",
 			phase: i,
-			tasks: startable(o, p)
+			tasks: startable(o, tasks)
 		};
 		return {
 			kind: "build",
 			phase: i
+		};
+	}
+	const r = p.rounds.length - 1;
+	const round = p.rounds[r];
+	if (round?.delegated && round.fixed === void 0) {
+		const tasks = p.tasks?.filter((t) => t.fix?.round === r) ?? [];
+		return tasks.some(unfinished) ? {
+			kind: "work",
+			phase: i,
+			tasks: startable(o, tasks)
+		} : {
+			kind: "fix",
+			phase: i,
+			round: r
 		};
 	}
 	const max = clampRounds(o.settings.reviewRounds);
@@ -6304,7 +6319,6 @@ function phaseJob(o, i) {
 		kind: "close",
 		phase: i
 	};
-	const r = p.rounds.length - 1;
 	if (r < 0) return {
 		kind: "review",
 		phase: i,
@@ -6350,9 +6364,9 @@ function phaseJob(o, i) {
 		phase: i
 	};
 }
+var unfinished = (t) => t.status === "pending" || t.status === "working";
 /** Pending tasks that may start now: within `parallel`, one per persona at a time. */
-function startable(o, p) {
-	const tasks = p.tasks ?? [];
+function startable(o, tasks) {
 	const working = tasks.filter((t) => t.status === "working");
 	const busy = new Set(working.map((t) => t.persona));
 	const out = [];
@@ -6454,7 +6468,8 @@ function beginJob(o, job, now = Date.now()) {
 			text: p.title
 		});
 	}
-	if (job.kind === "assign" || job.kind === "work" || job.kind === "build") p.status = "working";
+	if (job.kind === "work" && p.summary !== void 0) p.status = "fixing";
+	else if (job.kind === "assign" || job.kind === "work" || job.kind === "build") p.status = "working";
 	else if (job.kind === "review") p.status = "reviewing";
 	else if (job.kind === "fix") p.status = "fixing";
 	if (job.kind === "work") for (const id of job.tasks) startTask(o, job.phase, id, now);
@@ -6709,7 +6724,7 @@ function noteStoppedWork(o, job, persona, titles, now = Date.now()) {
 		text: clean(titles.join(", "), LEN$1.event) || "background work"
 	});
 }
-/** A task that could not be done: the build tells the lead. */
+/** A task that could not be done: the lead gets the failure at integration. */
 function failTask(o, phase, id, note, now = Date.now()) {
 	const t = taskOf(o, phase, id);
 	if (!t) return;
@@ -6788,11 +6803,24 @@ function applyReview(o, phase, round, persona, parsed, now = Date.now()) {
 	});
 	settle(o, now);
 }
-/** The lead fixed round `round`'s findings: its reply is the answer the next round reads. */
+/** A handoff is one batch per round. Only the lead's final answer goes to the reviewers. */
 function applyFix(o, phase, round, reply, now = Date.now()) {
 	const p = o.phases[phase];
 	const r = p?.rounds[round];
 	if (!p || !r) return;
+	if (!r.delegated && workersOf(o).length) {
+		const tasks = parseFixTasks(reply, o, p, round);
+		if (tasks) {
+			r.delegated = true;
+			(p.tasks ??= []).push(...tasks);
+			log(o, "assigned", now, {
+				phase,
+				persona: leadOf(o)?.id,
+				text: counted(tasks.length, "fix task")
+			});
+			return;
+		}
+	}
 	const addressed = r.reviews.filter((v) => v.verdict === "changes").flatMap((v) => findingsOf(p, v.persona)).filter((f) => f.status === "open").length;
 	r.fixed = clean(proseOf(reply), LEN$1.summary, true) || "Fixed.";
 	p.status = "reviewing";
@@ -6942,7 +6970,7 @@ function systemPromptFor(o, persona) {
 	const flow = [
 		"The lead plans the work in phases.",
 		hasWorkers ? "In each phase the lead splits the work into tasks for the workers, then integrates and finishes it." : "The lead builds each phase.",
-		hasReviewers ? "Then the reviewers inspect the phase and the lead fixes what they find." : ""
+		hasReviewers ? hasWorkers ? "The lead may delegate independent review fixes to workers, then verifies and integrates all fixes." : "Then the reviewers inspect the phase and the lead fixes what they find." : ""
 	].filter(Boolean).join(" ");
 	const rules = [];
 	if (persona.role === "lead") {
@@ -7059,6 +7087,26 @@ function commitLine(o, p, what) {
 function findingLine(f, mark) {
 	return `- [${f.id}] ${f.severity}${mark ? ` (${mark})` : ""}: ${f.title}${f.where ? ` (${f.where})` : ""}${f.detail ? `\n  ${f.detail.replace(/\n/g, "\n  ")}` : ""}`;
 }
+function fixOptions(o, p, round) {
+	if (p.rounds[round]?.delegated) {
+		const reports = (p.tasks?.filter((t) => t.fix?.round === round) ?? []).map((t) => {
+			return `- ${personaOf(o, t.persona)?.name || "Worker"} [${t.fix.findings.join(", ")}] ${t.title} (${t.status === "failed" ? "FAILED" : "reported"}):\n  ${clean(t.report ?? "No report", 1500, true).replace(/\n/g, "\n  ")}`;
+		});
+		return [reports.length ? `Worker fix reports:\n${reports.join("\n")}` : "No valid worker assignments were accepted.", "Finish this round yourself. Verify the actual changes against each finding, integrate the fixes and handle everything failed, missing or unassigned. Do not delegate again."].join("\n\n");
+	}
+	const workers = workersOf(o);
+	if (!workers.length) return "";
+	return [
+		"First group duplicate findings. Choose whether to fix everything yourself now or hand off independent fixes. Keep small, cross-cutting or tightly coupled changes yourself. Prefer the original worker for substantial fixes in their area, otherwise a specialist.",
+		`Available workers and their work:\n${workers.map((w) => {
+			const work = (p.tasks ?? []).filter((t) => t.persona === w.id && t.status === "done").map((t) => `${t.title} (${clean(t.report || t.brief, 240)})`);
+			return `- ${w.id}: ${w.name} / ${w.focus}${work.length ? ` | completed: ${work.join(", ")}` : ""}`;
+		}).join("\n")}`,
+		`To delegate, do not edit or commit yet. Return ONLY the block below. Assign at most 8 tasks, one per worker, using exact worker and finding IDs. Give each a self-contained brief, verification steps and exclusive project-relative files. Up to ${clampParallel(o.settings.parallel)} tasks run together. Group overlapping fixes together. You will handle the rest, verify and commit after the workers finish.`,
+		"```mango-fixes\n{\"tasks\":[{\"persona\":\"worker ID\",\"findings\":[\"finding ID\"],\"files\":[\"path/to/file\"],\"title\":\"Short fix title\",\"brief\":\"What to fix and how to verify it\"}]}\n```",
+		"The remaining instructions apply only if you choose to fix directly."
+	].join("\n\n");
+}
 /**
 * The message for a job, written for `persona`. For a work job, `task` names the task (default: the job's first
 * task for this persona).
@@ -7091,11 +7139,14 @@ function promptFor(o, job, persona, opts = {}) {
 			const tasks = o.phases[job.phase]?.tasks ?? [];
 			const task = tasks.find((t) => t.id === opts.task) ?? tasks.find((t) => job.tasks.includes(t.id) && t.persona === persona.id) ?? tasks.find((t) => t.persona === persona.id);
 			const others = tasks.filter((t) => t !== task && (t.status === "working" || job.tasks.includes(t.id)));
+			const fix = task?.fix;
+			const findings = fix ? findingsOf(o.phases[job.phase]).filter((f) => fix.findings.includes(f.id)) : [];
 			const before = o.phases.slice(0, job.phase).filter((p) => p.status === "done" && !p.skipped);
 			return [
 				phaseHeader(o, job.phase),
 				opts.fresh && before.length ? `Done before this phase: ${before.map((p) => p.title).join(", ")}. Read the code for how it was built.` : "",
 				`Your task: ${task?.title ?? "the task below"}\n${task?.brief ?? ""}`.trim(),
+				fix ? `Fix these review findings from round ${fix.round + 1}:\n${findings.map((f) => findingLine(f)).join("\n")}\nEdit only these files: ${fix.files.join(", ")}. If the fix needs other files, leave that part to the lead. Report the result and checks for each finding ID.` : "",
 				messageLines(o),
 				others.length ? `Working at the same time (stay out of their way):\n${others.map((t) => `- ${personaOf(o, t.persona)?.name ?? "someone"}: ${t.title}`).join("\n")}` : "",
 				"Do the whole task: no stubs, placeholders or TODOs. Follow the conventions already in the code. Run the relevant checks (build, tests, linter) and fix what fails in your area. Do not commit.",
@@ -7149,6 +7200,7 @@ function promptFor(o, job, persona, opts = {}) {
 				`The reviewers asked for changes in ${phaseHeader(o, job.phase).replace(/^Phase/, "phase")}`,
 				opts.fresh && p.summary ? `${orient(job.phase)}\n\nWhat this phase built so far (your summary):\n${p.summary}` : "",
 				`Open findings, by reviewer:\n\n${groups.join("\n\n")}`,
+				fixOptions(o, p, job.round),
 				"Fix every finding marked \"must fix\" properly, whatever its severity: those hold the phase. Fix the optional ones when they are cheap. If a finding is wrong, do not change the code for it: say why. Run the build and the tests again afterwards.",
 				commitLine(o, p, "Commit the fixes"),
 				"Reply with one line per finding id: what you did, or why not. The reviewers read this. No block."
@@ -7437,6 +7489,62 @@ function parseTasks(text, o) {
 	}
 	return out;
 }
+/** Only explicit handoffs interrupt a normal prose fix report. A broken block falls back to the lead. */
+function isFixHandoff(text) {
+	return /^\s*(?:`{3,}|~{3,})\s*mango-fixes\b/im.test(text);
+}
+function fixFiles(value) {
+	if (!Array.isArray(value) || !value.length || value.length > 20) return [];
+	const files = [];
+	for (const raw of value) {
+		if (typeof raw !== "string" || /[\0\r\n:*?]/.test(raw)) return [];
+		const path = raw.trim().replace(/\\/g, "/").replace(/^\.\//, "");
+		if (!path || path.length > 300 || /^\/|\/\/|\/$|(?:^|\/)\.{1,2}(?:\/|$)/.test(path)) return [];
+		files.push(path);
+	}
+	return files;
+}
+/** Leave unknown, duplicate or overlapping assignments with the lead. No fallback to a reviewer or the lead's chat. */
+function parseFixTasks(text, o, p, round) {
+	if (!isFixHandoff(text)) return null;
+	const block = fencedBlocks(text).reverse().find((b) => b.info === "mango-fixes");
+	const value = block && looseJson(block.body);
+	const list = isObject(value) ? value.tasks : null;
+	if (!Array.isArray(list)) return [];
+	const workers = workersOf(o);
+	const open = p.rounds[round].reviews.filter((v) => v.verdict === "changes").flatMap((v) => findingsOf(p, v.persona)).filter((f) => f.status === "open");
+	const assigned = /* @__PURE__ */ new Set();
+	const claimed = /* @__PURE__ */ new Set();
+	const tasks = [];
+	for (const x of list.slice(0, 8)) {
+		if (!isObject(x) || !Array.isArray(x.findings)) continue;
+		const worker = workers.find((w) => w.id === str$1(x.persona).trim());
+		if (!worker || tasks.some((t) => t.persona === worker.id)) continue;
+		if (x.findings.length > 20) continue;
+		const ids = new Set(x.findings.map((id) => str$1(id).trim()));
+		const chosen = open.filter((f) => ids.has(f.id));
+		const files = fixFiles(x.files);
+		const brief = clean(str$1(x.brief), LEN$1.taskBrief, true);
+		if (!brief || !files.length || !chosen.length || chosen.length !== ids.size || chosen.some((f) => assigned.has(f.id))) continue;
+		const paths = [...files, ...chosen.flatMap((f) => f.where ? [f.where.replace(/:\d+(?::\d+)?$/, "")] : [])].map((path) => path.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase());
+		if (paths.some((path) => claimed.has(path))) continue;
+		for (const path of paths) claimed.add(path);
+		for (const id of ids) assigned.add(id);
+		tasks.push({
+			id: uid("k"),
+			persona: worker.id,
+			title: clean(str$1(x.title).trim() || chosen[0].title, LEN$1.title),
+			brief,
+			fix: {
+				round,
+				findings: [...ids],
+				files
+			},
+			status: "pending"
+		});
+	}
+	return tasks;
+}
 var SEVERITY = {
 	blocker: "blocker",
 	critical: "blocker",
@@ -7638,7 +7746,7 @@ function normalizeFinding(v) {
 	if (typeof v.where === "string" && v.where) f.where = clean(v.where, LEN$1.where);
 	return f;
 }
-function normalizePhase(v, personas, lead) {
+function normalizePhase(v, personas, lead, workers) {
 	if (!isObject(v)) return null;
 	const p = {
 		id: str$1(v.id) || uid("ph"),
@@ -7648,21 +7756,41 @@ function normalizePhase(v, personas, lead) {
 		status: oneOf(v.status, PHASE_STATUSES, "pending"),
 		rounds: []
 	};
-	if (Array.isArray(v.tasks)) p.tasks = v.tasks.filter(isObject).map((t) => {
-		const id = str$1(t.id);
-		if (!id) return null;
-		const persona = personas.has(str$1(t.persona)) ? str$1(t.persona) : lead;
-		if (!persona) return null;
-		const task = {
-			id,
-			persona,
-			title: clean(str$1(t.title), LEN$1.title),
-			brief: clean(str$1(t.brief), LEN$1.taskBrief, true),
-			status: oneOf(t.status, TASK_STATUSES, "pending")
-		};
-		if (typeof t.report === "string") task.report = clean(t.report, LEN$1.report, true);
-		return task;
-	}).filter((t) => !!t).slice(0, 8);
+	if (Array.isArray(v.tasks)) {
+		const counts = /* @__PURE__ */ new Map();
+		p.tasks = v.tasks.filter(isObject).map((t) => {
+			const id = str$1(t.id);
+			if (!id) return null;
+			const persona = personas.has(str$1(t.persona)) ? str$1(t.persona) : lead;
+			if (!persona) return null;
+			const task = {
+				id,
+				persona,
+				title: clean(str$1(t.title), LEN$1.title),
+				brief: clean(str$1(t.brief), LEN$1.taskBrief, true),
+				status: oneOf(t.status, TASK_STATUSES, "pending")
+			};
+			if (t.fix !== void 0) {
+				if (!isObject(t.fix) || !workers.has(persona)) return null;
+				const { round, findings } = t.fix;
+				if (typeof round !== "number" || !Number.isInteger(round) || round < 0 || round >= 4) return null;
+				const files = fixFiles(t.fix.files);
+				const refs = Array.isArray(findings) ? findings.slice(0, 20).map((x) => clean(str$1(x), 40)).filter(Boolean) : [];
+				if (!files.length || !refs.length) return null;
+				task.fix = {
+					round,
+					findings: refs,
+					files
+				};
+			}
+			const batch = task.fix?.round ?? -1;
+			const n = counts.get(batch) ?? 0;
+			if (n >= 8) return null;
+			counts.set(batch, n + 1);
+			if (typeof t.report === "string") task.report = clean(t.report, LEN$1.report, true);
+			return task;
+		}).filter((t) => !!t);
+	}
 	if (typeof v.summary === "string") p.summary = clean(v.summary, LEN$1.summary, true);
 	if (Array.isArray(v.rounds)) p.rounds = v.rounds.filter(isObject).slice(0, 6).map((r) => {
 		const round = { reviews: (Array.isArray(r.reviews) ? r.reviews : []).filter(isObject).filter((x) => personas.has(str$1(x.persona))).map((x) => ({
@@ -7672,6 +7800,7 @@ function normalizePhase(v, personas, lead) {
 			findings: (Array.isArray(x.findings) ? x.findings : []).map(normalizeFinding).filter((f) => !!f).slice(0, 20),
 			at: time(x.at) ?? 0
 		})) };
+		if (r.delegated === true) round.delegated = true;
 		if (typeof r.fixed === "string") round.fixed = clean(r.fixed, LEN$1.summary, true);
 		return round;
 	});
@@ -7758,6 +7887,7 @@ function normalizeOrchestration(value) {
 		if (!id || !projectPath) return null;
 		const personas = (Array.isArray(value.personas) ? value.personas : []).map(normalizePersona).filter((p) => !!p);
 		const ids = new Set(personas.map((p) => p.id));
+		const workers = new Set(personas.filter((p) => p.role === "worker").map((p) => p.id));
 		const lead = personas.find((p) => p.role === "lead")?.id;
 		const s = isObject(value.settings) ? value.settings : {};
 		const now = Date.now();
@@ -7776,7 +7906,7 @@ function normalizeOrchestration(value) {
 				freshPhases: typeof s.freshPhases === "boolean" ? s.freshPhases : oneOf(value.status, STATUSES, "draft") === "draft",
 				where: s.where === "environment" && projectPath.startsWith("env://") ? "environment" : "here"
 			},
-			phases: (Array.isArray(value.phases) ? value.phases : []).map((p) => normalizePhase(p, ids, lead)).filter((p) => !!p).slice(0, 24),
+			phases: (Array.isArray(value.phases) ? value.phases : []).map((p) => normalizePhase(p, ids, lead, workers)).filter((p) => !!p).slice(0, 24),
 			checks: clampInt(value.checks, 0, 2, 0),
 			chats: {},
 			events: (Array.isArray(value.events) ? value.events : []).filter(isObject).map((e) => {
@@ -8615,7 +8745,12 @@ async function runUnit(o, unit, deps, problemOf) {
 	};
 	const tag = replyTagOf(job);
 	if (!tag) {
-		const text = r.text || r.full || "";
+		const text = job.kind === "fix" && r.full && isFixHandoff(r.full) ? r.full : r.text || r.full || "";
+		if (job.kind === "fix" && o.phases[job.phase]?.rounds[job.round]?.delegated && isFixHandoff(text)) return { problem: problemOf({
+			code: "turnError",
+			persona: unit.persona,
+			detail: "The lead tried to delegate twice in one review round instead of integrating the fixes."
+		}) };
 		const report = stopped.length ? `${backgroundStoppedNote(stopped)}\n\n${text}` : text;
 		return { apply: () => {
 			noteStopped();
