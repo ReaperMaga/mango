@@ -2,6 +2,16 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.49.0
+
+### New
+
+- Format GitHub plans, delegate review fixes and collapse long reports.
+
+### Fixes
+
+- Clear the failure mark after a newer release succeeds.
+
 ## 0.48.0
 
 ### New
