@@ -2,6 +2,16 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.50.0
+
+### New
+
+- Attach files or paste screenshots into an Orchestrator goal to share them with the team.
+
+### Fixes
+
+- The Orchestrator now pushes commits after each phase when **Push to GitHub** is enabled. If a push fails, **Resume** retries it without repeating the team's work.
+
 ## 0.49.0
 
 ### New
