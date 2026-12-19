@@ -1,13 +1,11 @@
 import type { AgentId, Attachment, ContextUsage, QuestionAnswers } from '~/types/chat'
 import { AGENTS } from '~/types/chat'
-import type { AgentAdapter, AgentRun, SpawnFn } from '~/agents/types'
-import { claudeAdapter } from '~/agents/claude'
-import { codexAdapter } from '~/agents/codex'
-import { opencodeAdapter } from '~/agents/opencode'
+import type { AgentRun, SpawnFn } from '~/agents/types'
 import { backend } from '@/remote'
 import { useThreads } from '@/state/threads'
 import { createTurn, type ToolPreviews } from '@/agents/turn'
 import { agentInput, inlineFor } from '@/attachments/input'
+import { adapters } from './adapters'
 
 /** Previews of a tool's pictures, made with the image manipulator (loaded only when a tool has pictures). */
 const toolPreviews: ToolPreviews = images => import('@/attachments').then(m => m.toolPreviews(images))
@@ -23,13 +21,6 @@ const toolPreviews: ToolPreviews = images => import('@/attachments').then(m => m
  * (`_addWorktreeFor`) before its first turn runs here. Attachments go further than on the desktop: they are put into the environment
  * when picked (`@/attachments`), so every file reaches the agent, not only pictures.
  */
-
-/** The phone runs the agent CLIs only: a provider (Claude Code against another endpoint) never runs in an environment. */
-const adapters: Partial<Record<AgentId, AgentAdapter>> = {
-  claude: claudeAdapter,
-  codex: codexAdapter,
-  opencode: opencodeAdapter,
-}
 
 /** A live run, and how to hand it a message mid-turn. */
 interface LiveRun { run: AgentRun; steer(text: string, attachments: Attachment[]): Promise<boolean> }

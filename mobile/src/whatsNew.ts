@@ -73,6 +73,7 @@ export const RELEASES: readonly PhoneRelease[] = [
  * the new version (and empty this). Never shown to anyone from here.
  */
 export const UNRELEASED: readonly WhatsNewItem[] = [
+  { kind: 'new', text: 'Choose models and effort levels from Claude Code, Codex or OpenCode in each environment and see the Opus version Claude Code reports.' },
   { kind: 'new', text: 'Choose from nine desktop gradients in Settings > Appearance > Color scheme, in light or dark mode.' },
   { kind: 'new', text: 'Turn on Mission Control in Settings > Plugins to follow agents across projects, review results and reply from Home.' },
 ]

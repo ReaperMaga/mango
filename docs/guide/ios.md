@@ -17,7 +17,7 @@ Under **Settings** on the phone, either:
 
 In a chat you can:
 
-- read and continue it with Claude Code or Codex: approvals, questions, permission mode, model and slash commands,
+- read and continue it with Claude Code, Codex or OpenCode: approvals, questions, permission mode, model and slash commands,
 - mark it Working, Settled or Archived,
 - attach photos, camera shots and files. They are put into the environment, so the agent reads every kind, and pictures are shown to it directly,
 - dictate with the microphone. iOS recognises the speech on the phone where it can; the language and "send after dictation" are under **Settings > Voice**,
@@ -27,6 +27,14 @@ In a chat you can:
 While a chat or a project's list is open, the phone looks at the environment every few seconds. A chat the desktop is running shows as **Working on another computer**, and its new messages appear without a pull to refresh. It only watches: no notification, and nothing is sent to that run.
 
 Runs reattach after a dropped connection, a switch between Wi-Fi and cellular, or a return from the background, and the app says when it has no internet connection.
+
+### Models and effort
+
+Tap the model name beside the message box to see the models and effort levels the agent offers in this environment. **Default** follows the agent’s configuration. Mango also lists built-in choices that an older CLI may omit. Your account determines which models you can use.
+
+Mango checks the list without sending a message. Chats in the same environment share the result for 30 minutes. Tap **Refresh models** to check sooner, for example after updating the CLI. If the check fails, you can still use the last list from this session or the built-in choices.
+
+When Claude Code reports a version for **Opus** or another alias, the chat and Mission Control show it. This is the alias’s current meaning in that environment. An earlier reply may have used a different version.
 
 ## Mission Control
 
