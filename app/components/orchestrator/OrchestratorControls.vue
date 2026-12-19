@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Archive, Pause, Play, Plus, Square } from 'lucide-vue-next'
+import { Archive, Pause, Play, Plus, Settings2, Square } from 'lucide-vue-next'
 import type { Orchestration } from '~/types/orchestration'
 import { useOrchestrator } from '~/stores/orchestrator'
 
@@ -8,7 +8,9 @@ import { useOrchestrator } from '~/stores/orchestrator'
  * runs; Resume, New run and Archive once it is paused or failed; New run and Archive when it is done.
  * New run puts this one away under Earlier runs first, so a project shows one run at a time.
  */
-const props = defineProps<{ run: Orchestration }>()
+const props = defineProps<{ run: Orchestration; settingsOpen?: boolean }>()
+/** A paused or failed run's settings, shown in place by the pane. */
+const emit = defineEmits<{ settings: [] }>()
 
 const orch = useOrchestrator()
 const { t } = useI18n()
@@ -54,6 +56,7 @@ function newRun() {
       </UiButton>
     </template>
     <template v-else-if="run.status === 'paused' || run.status === 'failed'">
+      <UiButton size="sm" variant="ghost" :aria-expanded="!!settingsOpen" @click="emit('settings')"><Settings2 /> {{ t('orchestrator.setup.settings') }}</UiButton>
       <UiButton size="sm" variant="primary" :loading="busy" @click="act(() => orch.resume(run.id))"><Play /> {{ t('orchestrator.overview.resume') }}</UiButton>
       <UiButton size="sm" :title="t('orchestrator.overview.newRunHint')" @click="newRun"><Plus /> {{ t('orchestrator.overview.newRun') }}</UiButton>
       <UiButton size="sm" variant="ghost" @click="orch.archive(run.id)"><Archive /> {{ t('orchestrator.overview.archive') }}</UiButton>

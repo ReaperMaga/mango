@@ -5,7 +5,7 @@ import type { CustomProvider, ProviderBalance, ProviderInfo } from '~/types/ipc'
 import { call, onWindows, postWindows } from '~/composables/useBackend'
 import { releaseAgents } from '~/agents'
 import { isEnvPath } from '~/utils/envPath'
-import { offeredAgents, providerReady } from '~/utils/providers'
+import { offeredAgents, providerReady, runsRemotely } from '~/utils/providers'
 
 /**
  * Anthropic-compatible providers (DeepSeek, the coding plans, a custom endpoint): each is Claude Code run
@@ -42,9 +42,20 @@ export const useProviders = defineStore('providers', {
     readyIds(): ProviderId[] {
       return this.list.filter(p => providerReady(p)).map(p => p.id)
     },
+    /** The providers the user lets run in remote environments ("Use in remote environments"). */
+    remoteIds(): ProviderId[] {
+      return this.list.filter(p => p.remote).map(p => p.id)
+    },
+    /**
+     * Whether `agent` may run in the project at `projectPath` (null: this computer): anywhere here; in a remote
+     * project a CLI always, a provider only when allowed there. Every "can it run there" question asks this.
+     */
+    canRunIn(): (agent: AgentId, projectPath: string | null | undefined) => boolean {
+      return (agent, projectPath) => !isEnvPath(projectPath ?? '') || runsRemotely(agent, this.remoteIds)
+    },
     /** The agents to offer in the project at `where` (null: this computer); `current` stays listed. */
     offered(): (where: string | null, current?: AgentId | null) => AgentId[] {
-      return (where, current) => offeredAgents(this.readyIds, isEnvPath(where ?? ''), current)
+      return (where, current) => offeredAgents(this.readyIds, isEnvPath(where ?? ''), current, this.remoteIds)
     },
   },
 
@@ -77,6 +88,16 @@ export const useProviders = defineStore('providers', {
     async clearKey(provider: ProviderId) {
       await releaseAgents(p => p.agent === provider)
       await call('provider_key_clear', { provider })
+      this._announce(provider)
+      await this.load(true)
+    },
+
+    /**
+     * Lets `provider` run in remote environments, or not ("Use in remote environments", off by default): its key then
+     * goes to the environment with each run there, over SSH, for that run's process only. Rejects with the backend's message.
+     */
+    async setRemote(provider: ProviderId, allowed: boolean) {
+      await call('provider_remote_set', { provider, allowed })
       this._announce(provider)
       await this.load(true)
     },

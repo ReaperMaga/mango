@@ -1,0 +1,351 @@
+import { call } from '~/composables/useBackend'
+import type { EnvRemote } from '~/types/ipc'
+import type { Orchestration } from '~/types/orchestration'
+import { envKey, envOf } from '~/utils/envShared'
+import { normalizeOrchestration } from '~/utils/orchestration'
+import {
+  ENVIRONMENT, RUN_BEAT_MS, asRunningElsewhere, drivenElsewhere, lostTo, nextSeen, unwrapRun, wrapRun,
+  type RunMeta, type Seen, type SharedRun,
+} from '~/utils/sharedRuns'
+
+/**
+ * Orchestrator runs of remote projects, kept inside their environment too (`runs_remote_*`), so every computer that
+ * opens it sees them: the same design as the chats' mirror (`remoteChats.ts`). This computer's saved runs
+ * (`orchestrations_save`) stay the working copy; what the store saves there for a remote project is sent here
+ * (`noteRunsSaved`, debounced), and the environment is read when its projects are looked at (`syncRunsEnv`, with the
+ * chats): only runs whose revision is newer than the one this computer last saw are fetched, and deleted ones dropped.
+ *
+ * Who may drive a run, across computers, is decided in `sharedRuns.ts` (read its header): in short, a run another
+ * computer drives and was heard from within `RUN_STALE_MS` shows as running elsewhere and is left alone here; after
+ * that it loads paused and Resume here takes it over; everything else is last writer wins by revision.
+ *
+ * What this window remembers (localStorage, beside the chats' state): the revisions seen, sends and deletes not done
+ * yet, where each run lives, and each copy's driver and when its revision last moved. One window drives and saves a
+ * run (the one that owns its project), so the entries written are that window's; others only read.
+ */
+
+const DEBOUNCE_MS = 3000
+const MAX_WAIT_MS = 15000
+const RETRY_MS = 30000
+const FETCH_CHUNK = 20
+const LS_KEY = 'mango.envRuns'
+const ME_KEY = 'mango.computerId'
+
+export interface RunSource {
+  byId(id: string): Orchestration | null
+  runs(): Orchestration[]
+  /** This computer drives the run now. */
+  drivenHere(id: string): boolean
+  /** The run is handed to its environment's coordinator: the copy sent names it (`ENVIRONMENT`) as the driver. */
+  handedToEnvironment?(id: string): boolean
+  /**
+   * Take these copies from the environment; `elsewhere`: another computer (or the environment's coordinator) drives it;
+   * `driver`: who the copy names. Returns them as kept here.
+   */
+  adopt(items: { run: Orchestration; elsewhere: boolean; driver?: string | null }[]): Orchestration[]
+  /** Another computer drives the run (or no longer does, or the bound passed). */
+  setElsewhere(id: string, on: boolean): void
+  /** Runs deleted in the environment. */
+  drop(ids: string[]): void
+  /** Another computer took over a run this one drives: stop driving it here. */
+  lost(id: string): void
+}
+
+interface State {
+  known: Record<string, number>
+  put: string[]
+  remove: Record<string, EnvRemote>
+  where: Record<string, EnvRemote>
+  meta: Record<string, RunMeta>
+  seen: Record<string, Seen>
+}
+
+let source: RunSource | null = null
+let state: State = read()
+/** Each run's envelope as the environment last got it from here or gave it (this session only). */
+const sent = new Map<string, string>()
+let timer: ReturnType<typeof setTimeout> | null = null
+let firstChangeAt = 0
+let flushing: Promise<void> | null = null
+const syncing = new Map<string, Promise<void>>()
+const reported = new Set<string>()
+let beat: ReturnType<typeof setInterval> | null = null
+
+function read(): State {
+  const empty: State = { known: {}, put: [], remove: {}, where: {}, meta: {}, seen: {} }
+  try {
+    const raw = JSON.parse(globalThis.localStorage?.getItem(LS_KEY) || 'null')
+    if (!raw || typeof raw !== 'object') return empty
+    const obj = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, never> : {})
+    return {
+      known: obj(raw.known),
+      put: Array.isArray(raw.put) ? raw.put.filter((x: unknown) => typeof x === 'string') : [],
+      remove: obj(raw.remove),
+      where: obj(raw.where),
+      meta: obj(raw.meta),
+      seen: obj(raw.seen),
+    }
+  } catch {
+    return empty
+  }
+}
+
+function write() {
+  try { localStorage.setItem(LS_KEY, JSON.stringify(state)) } catch { /* storage unavailable */ }
+}
+
+/** This computer's id among those that open an environment (every window of it shares it). */
+export function computerId(): string {
+  try {
+    let id = localStorage.getItem(ME_KEY)
+    if (!id || !/^[a-z0-9]{8,40}$/.test(id)) {
+      id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`
+      localStorage.setItem(ME_KEY, id)
+    }
+    return id
+  } catch {
+    return 'this-computer'
+  }
+}
+
+function report(e: EnvRemote, what: string, err: unknown) {
+  const key = `${envKey(e)} ${what}`
+  if (reported.has(key)) return
+  reported.add(key)
+  console.warn(`Mango could not ${what} the Orchestrator runs kept in ${e.instance}:`, err)
+}
+
+/** Start mirroring: what was left to send goes soon, and runs driven here keep their copy there alive. */
+export function attachRemoteRuns(s: RunSource) {
+  source = s
+  if (state.put.length || Object.keys(state.remove).length) schedule()
+  beat ??= setInterval(() => {
+    let any = false
+    for (const o of source?.runs() ?? []) {
+      if (!envOf(o.projectPath) || !source?.drivenHere(o.id)) continue
+      // The same record again, as a new revision: other computers see this one is still at it.
+      sent.delete(o.id)
+      if (!state.put.includes(o.id)) state.put.push(o.id)
+      any = true
+    }
+    if (any) { write(); schedule() }
+  }, RUN_BEAT_MS)
+}
+
+/** Runs the store just saved here (`changed`, with their JSON) or deleted: the remote projects' ones go to their environment. */
+export function noteRunsSaved(changed: { id: string; projectPath: string }[], removed: string[]) {
+  let any = false
+  for (const r of changed) {
+    const env = envOf(r.projectPath)
+    if (!env) continue
+    state.where[r.id] = env
+    if (!state.put.includes(r.id)) state.put.push(r.id)
+    any = true
+  }
+  for (const id of removed) {
+    const env = state.where[id]
+    if (!env) continue
+    state.remove[id] = env
+    state.put = state.put.filter(x => x !== id)
+    sent.delete(id)
+    any = true
+  }
+  if (any) { write(); schedule() }
+}
+
+function schedule(wait?: number) {
+  const now = Date.now()
+  if (!timer) firstChangeAt = now
+  else clearTimeout(timer)
+  const delay = wait ?? Math.max(0, Math.min(DEBOUNCE_MS, firstChangeAt + MAX_WAIT_MS - now))
+  timer = setTimeout(() => { timer = null; void flushRemoteRuns() }, delay)
+}
+
+let lastRev = 0
+function nextRev(base: number) {
+  lastRev = Math.max(Date.now(), base + 1, lastRev + 1)
+  return lastRev
+}
+
+/** Send what is pending now: deletes first, then changed runs, one at a time. */
+export function flushRemoteRuns(): Promise<void> {
+  if (timer) { clearTimeout(timer); timer = null }
+  if (flushing) return flushing
+  flushing = (async () => {
+    let failed = false
+    const byEnv = new Map<string, { env: EnvRemote; ids: string[] }>()
+    for (const [id, env] of Object.entries(state.remove)) {
+      const key = envKey(env)
+      if (!byEnv.has(key)) byEnv.set(key, { env, ids: [] })
+      byEnv.get(key)!.ids.push(id)
+    }
+    for (const { env, ids } of byEnv.values()) {
+      try {
+        await call('runs_remote_remove', { ...env, ids })
+        for (const id of ids) { delete state.remove[id]; delete state.known[id]; delete state.where[id]; delete state.meta[id]; delete state.seen[id] }
+        write()
+      } catch (e) { failed = true; report(env, 'delete', e) }
+    }
+    const me = computerId()
+    const stale = new Map<string, EnvRemote>()
+    for (const id of [...state.put]) {
+      const o = source?.byId(id)
+      const env = envOf(o?.projectPath)
+      const done = () => { state.put = state.put.filter(x => x !== id); write() }
+      if (!o || !env) { done(); continue }
+      const driving = !!source?.drivenHere(id)
+      const driver = source?.handedToEnvironment?.(id) ? ENVIRONMENT : driving ? me : null
+      const json = JSON.stringify(o)
+      const data = wrapRun(json, driver, env)
+      if (sent.get(id) === data) { done(); continue }
+      const base = state.known[id] ?? 0
+      const rev = nextRev(base)
+      try {
+        const answer = await call('runs_remote_put', { ...env, id, base, rev, data })
+        if (JSON.stringify(source?.byId(id)) === json) done()
+        if (answer === 'ok') {
+          state.known[id] = rev
+          state.meta[id] = { driver, running: o.status === 'running' }
+          state.seen[id] = { rev, at: Date.now() }
+          sent.set(id, data)
+          write()
+        } else if (answer === 'gone') {
+          if (!driving) source?.drop([id])
+        } else {
+          // Another computer saved it since: read that copy (which may mean it took the run over).
+          stale.set(envKey(env), env)
+        }
+      } catch (e) {
+        failed = true
+        report(env, 'save', e)
+      }
+    }
+    for (const env of stale.values()) void syncRunsEnv(env)
+    if (failed) schedule(RETRY_MS)
+    else if (state.put.length) schedule()
+  })().finally(() => { flushing = null })
+  return flushing
+}
+
+/** The connection to `hostId` is back: send what waits now. */
+export function runsConnectionBack(hostId: string): Promise<void> {
+  for (const key of [...reported]) if (key.startsWith(`${hostId}/`)) reported.delete(key)
+  return flushRemoteRuns()
+}
+
+/** The copy as this computer keeps it: paused when it said running (`normalizeOrchestration`), or running elsewhere. */
+function copyOf(shared: SharedRun, elsewhere: boolean): Orchestration | null {
+  const o = normalizeOrchestration(shared.raw)
+  if (!o) return null
+  return elsewhere ? asRunningElsewhere(o, shared.raw) : o
+}
+
+/** Bring a remote project's runs up to date with the environment, for the project at `projectPath` (none for a local one). */
+export function syncRunsOf(projectPath: string): Promise<void> {
+  const env = envOf(projectPath)
+  return env ? syncRunsEnv(env) : Promise.resolve()
+}
+
+/**
+ * Read the runs an environment keeps: newer copies are fetched, deleted ones dropped, which runs are driven elsewhere
+ * is worked out again (the bound may have passed), and what the environment lacks is sent. Calls for the same
+ * environment share one run.
+ */
+export function syncRunsEnv(env: EnvRemote): Promise<void> {
+  const key = envKey(env)
+  const running = syncing.get(key)
+  if (running) return running
+  const run = (async () => {
+    const s = source
+    if (!s) return
+    let list
+    try {
+      list = await call('runs_remote_list', env)
+    } catch (e) {
+      report(env, 'read', e)
+      return
+    }
+    const me = computerId()
+    const now = Date.now()
+    const there = new Map(list.map(x => [x.id, x.rev]))
+    const drop: string[] = []
+    const fetch: string[] = []
+    for (const { id, rev } of list) {
+      if (state.remove[id]) continue
+      const local = s.byId(id)
+      if (rev === null) {
+        if (local && !s.drivenHere(id)) drop.push(id)
+        delete state.known[id]; delete state.meta[id]; delete state.seen[id]
+        continue
+      }
+      state.where[id] = env
+      state.seen[id] = nextSeen(state.seen[id], rev, now)
+      const elsewhere = drivenElsewhere(state.meta[id], state.seen[id], me, now)
+      if (!local || rev > (state.known[id] ?? 0)) fetch.push(id)
+      // After a restart the copy here was loaded paused: read again what the driving computer has.
+      else if (elsewhere && local.status !== 'running') fetch.push(id)
+      else if (!elsewhere && local.status === 'running' && !s.drivenHere(id)) {
+        // The computer driving it went quiet past the bound: it is paused here, and Resume takes it over.
+        // Not sent back: the copy there stays the other computer's until a Resume here takes the run over.
+        const o = normalizeOrchestration(JSON.parse(JSON.stringify(local)))
+        s.setElsewhere(id, false)
+        for (const kept of o ? s.adopt([{ run: o, elsewhere: false }]) : []) sent.set(id, wrapRun(JSON.stringify(kept), null, env))
+      } else s.setElsewhere(id, elsewhere)
+    }
+    if (drop.length) {
+      state.put = state.put.filter(id => !drop.includes(id))
+      for (const id of drop) sent.delete(id)
+      s.drop(drop)
+    }
+    for (let i = 0; i < fetch.length; i += FETCH_CHUNK) {
+      let texts: string[]
+      try {
+        texts = await call('runs_remote_fetch', { ...env, ids: fetch.slice(i, i + FETCH_CHUNK) })
+      } catch (e) {
+        report(env, 'read', e)
+        break
+      }
+      const incoming: { run: Orchestration; elsewhere: boolean; driver: string | null }[] = []
+      for (const text of texts) {
+        const shared = unwrapRun(text, env)
+        if (!shared) continue
+        const id = shared.raw.id as string
+        if (state.remove[id]) continue
+        state.meta[id] = { driver: shared.driver, running: shared.raw.status === 'running' }
+        if (s.drivenHere(id)) {
+          // Driven here: this copy wins and is sent again, unless another computer has taken the run over since.
+          if (lostTo(shared, me)) {
+            s.lost(id)
+            continue
+          }
+          state.known[id] = Math.max(there.get(id) ?? 0, state.known[id] ?? 0)
+          sent.delete(id)
+          if (!state.put.includes(id)) state.put.push(id)
+          continue
+        }
+        const elsewhere = drivenElsewhere(state.meta[id], state.seen[id], me, now)
+        const o = copyOf(shared, elsewhere)
+        if (o) incoming.push({ run: o, elsewhere, driver: shared.driver })
+      }
+      for (const o of s.adopt(incoming)) {
+        const at = state.where[o.id]
+        if (at) sent.set(o.id, wrapRun(JSON.stringify(o), null, at))
+        state.known[o.id] = there.get(o.id) ?? 0
+        state.put = state.put.filter(id => id !== o.id)
+      }
+    }
+    // What the environment lacks: runs made here (or before this mirror existed).
+    for (const o of s.runs()) {
+      const at = envOf(o.projectPath)
+      if (!at || envKey(at) !== key || state.remove[o.id] || there.has(o.id)) continue
+      state.where[o.id] = at
+      delete state.known[o.id]
+      sent.delete(o.id)
+      if (!state.put.includes(o.id)) state.put.push(o.id)
+    }
+    write()
+    if (state.put.length || Object.keys(state.remove).length) schedule()
+  })().finally(() => { syncing.delete(key) })
+  syncing.set(key, run)
+  return run
+}

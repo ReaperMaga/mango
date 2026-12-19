@@ -104,18 +104,24 @@ export function mockTeamReply(prompt: string): string | null {
         return `Checked the fixes in the code: they hold.\n\n${fence('mango-review', { verdict: 'approve', summary: 'The fixes are in and work.', findings: [], fixed })}`
       }
       const where = /^Phase \d+ of \d+: (.+)$/m.exec(prompt)?.[1] ?? 'phase'
-      return `Two things to fix before this phase is done.\n\n${fence('mango-review', {
-        verdict: 'changes',
+      // The stricter the reviewer (its bar is in the prompt), the more it finds.
+      const level = /Your bar is relaxed/.test(prompt) ? 1 : /Your bar is fair/.test(prompt) ? 2 : /Your bar is very strict/.test(prompt) ? 4 : /Your bar is relentless/.test(prompt) ? 5 : 3
+      const all = [
+        { severity: 'blocker', title: 'Input over 10,000 rows crashes the import', detail: 'The import reads everything into memory. Stream it and cap what one request takes.', where: 'src/import/read.ts:17' },
+        { severity: 'major', title: 'No error state when saving fails', detail: 'A failed save leaves the form as if it worked. Show the error and keep the input.', where: 'src/forms/save.ts:42' },
+        { severity: 'minor', title: 'Button label is vague', detail: '"Submit" should say what it does.', where: 'src/forms/Form.vue:18' },
+        { severity: 'minor', title: 'No test for the empty list', detail: 'The empty state has no test that would catch a regression.', where: 'tests/list.test.ts' },
+      ]
+      const findings = level === 1 ? all.slice(2, 3) : level === 2 ? all.slice(1, 2) : level === 3 ? all.slice(1, 3) : level === 4 ? all.slice(1) : all
+      return `${findings.length} thing${findings.length === 1 ? '' : 's'} to look at in this phase.\n\n${fence('mango-review', {
+        verdict: level === 1 ? 'approve' : 'changes',
         summary: `Mostly right; ${where.toLowerCase()} misses an error state.`,
-        findings: [
-          { severity: 'major', title: 'No error state when saving fails', detail: 'A failed save leaves the form as if it worked. Show the error and keep the input.', where: 'src/forms/save.ts:42' },
-          { severity: 'minor', title: 'Button label is vague', detail: '"Submit" should say what it does.', where: 'src/forms/Form.vue:18' },
-        ],
+        findings,
         fixed: [],
       })}`
     }
     case 'fix': {
-      const ids = [...prompt.matchAll(/^- \[([\w-]+)\] (\w+): (.+)$/gm)].map(m => `${m[1]}: ${m[2] === 'minor' ? 'done, it was cheap' : 'fixed, with a test'}.`)
+      const ids = [...prompt.matchAll(/^- \[([\w-]+)\] (\w+)(?: \(([\w ]+)\))?: (.+)$/gm)].map(m => `${m[1]}: ${m[3] === 'optional' ? 'done, it was cheap' : 'fixed, with a test'}.`)
       return `${ids.join('\n') || 'Nothing open to fix.'}\n\nThe build and the tests pass again. ${mock}`
     }
     case 'check':

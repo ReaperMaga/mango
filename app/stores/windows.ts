@@ -9,6 +9,7 @@ import { onWindowClose, tellUnsaved } from '~/composables/windowClose'
 import { pluginsBeforeClose } from '~/plugin-host/registry'
 import { flushHistory } from '~/utils/chatHistory'
 import { flushRemoteChats } from '~/utils/remoteChats'
+import { flushRemoteRuns } from '~/utils/remoteRuns'
 import { useFiles } from '~/stores/files'
 import { useThreads } from '~/stores/threads'
 import { useWorkspace } from '~/stores/workspace'
@@ -478,7 +479,7 @@ export const useWindows = defineStore('windows', {
       // What was typed while it got this far.
       await useFiles().saveAll(1000)
       await flushHistory()
-      await Promise.race([flushRemoteChats(), new Promise(r => setTimeout(r, 1500))])
+      await Promise.race([Promise.all([flushRemoteChats(), flushRemoteRuns()]), new Promise(r => setTimeout(r, 1500))])
     },
 
     /**

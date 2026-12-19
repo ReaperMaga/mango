@@ -79,7 +79,7 @@ async function generate() {
           />
         </UiField>
       </div>
-      <UiField :label="t('orchestrator.generate.writer')">
+      <UiField :label="t('orchestrator.generate.writer')" :hint="t('orchestrator.generate.writerHint')">
         <OrchestratorRunPicker :project-path="run.projectPath" :agent="pick.agent" :model="pick.model" :effort="pick.effort" :disabled="busy" @change="v => (pick = v)" />
       </UiField>
       <p v-if="busy" class="gen__status" role="status"><span class="gen__spin" aria-hidden="true" />{{ t('orchestrator.generate.running') }} <span class="gen__quiet">{{ t('orchestrator.generate.runningHint') }}</span></p>

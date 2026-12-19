@@ -6,7 +6,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { isOrchestratorTab, orchestratorTabId, parseOrchestratorTab } from '../app/utils/orchestratorTabs.ts'
-import { formatCost, meterSegments, personaRipeness, plainLine, runIds, runMatches, runRipeness, runState, runTone, withFindingTitles } from '../app/utils/orchestratorView.ts'
+import { formatCost, meterSegments, personaRipeness, phaseState, repoNameFrom, repoNameProblem, whereChecks, plainLine, runIds, runMatches, runRipeness, runState, runTone, withFindingTitles } from '../app/utils/orchestratorView.ts'
 import { demoDraft, demoOrchestration, pushEvent, statsOf } from '../app/utils/orchestration.ts'
 import type { Thread } from '../app/types/chat.ts'
 
@@ -108,4 +108,48 @@ test('finding ids read as their titles, and log lines lose their markdown', () =
   assert.equal(plainLine('**Done**: `pnpm test` passes, see [the docs](http://x)'), 'Done: pnpm test passes, see the docs')
   assert.equal(plainLine('## Built the *editor*\n- and more'), 'Built the editor - and more')
   assert.equal(plainLine('snake_case_name stays'), 'snake_case_name stays')
+})
+
+test('a phase the person skipped reads as skipped, in words and in the meter', () => {
+  const o = demoOrchestration(project)
+  o.phases[3]!.skipped = true
+  o.phases[3]!.status = 'done'
+  assert.equal(phaseState(o.phases[3]!), 'skipped')
+  assert.equal(phaseState(o.phases[0]!), 'done')
+  const segs = meterSegments(o, statsOf(o, []))
+  assert.equal(segs[3]!.state, 'skipped')
+  assert.equal(segs[3]!.fill, 1)
+  assert.equal(segs[0]!.state, 'done')
+})
+
+test('a GitHub repository name is checked as the backend does, and made from the folder\'s name', () => {
+  assert.equal(repoNameProblem(''), 'empty')
+  assert.equal(repoNameProblem('  '), 'empty')
+  assert.equal(repoNameProblem('fruit-stand'), null)
+  assert.equal(repoNameProblem('my.app_2'), null)
+  assert.equal(repoNameProblem('has space'), 'chars')
+  assert.equal(repoNameProblem('thing.git'), 'chars')
+  assert.equal(repoNameProblem('..'), 'chars')
+  assert.equal(repoNameProblem('x'.repeat(101)), 'chars')
+  assert.equal(repoNameFrom('/home/me/Projects/fruit-stand'), 'fruit-stand')
+  assert.equal(repoNameFrom('C:\\work\\Mein Café Projekt\\'), 'Mein-Cafe-Projekt')
+  assert.equal(repoNameFrom('env://host/dev/home/agent/app.git'), 'app')
+  assert.equal(repoNameFrom('/tmp/!!!'), 'project')
+  assert.equal(repoNameProblem(repoNameFrom('/a/' + 'é'.repeat(300))), null)
+})
+
+test('a run in the environment lists what it needs there: Node, each team CLI once, gh when it plans on GitHub, Full auto', () => {
+  const o = demoOrchestration(remote)
+  delete o.tracker
+  o.settings.mode = 'ask'
+  const fine = { node: '22.11.0', nodeOk: true, clis: { claude: true, codex: true, opencode: true }, gh: 'ready' as const }
+  assert.deepEqual(whereChecks(o, null), [{ id: 'mode', ok: false }])
+  const all = whereChecks(o, fine)
+  assert.deepEqual(all.map(c => c.id === 'cli' ? `cli:${c.cli}` : c.id), ['node', 'cli:claude', 'cli:codex', 'cli:opencode', 'mode'])
+  assert.ok(all.slice(0, -1).every(c => c.ok))
+  o.tracker = { kind: 'github' }
+  o.settings.mode = 'auto'
+  const bad = whereChecks(o, { node: '18.19.0', nodeOk: false, clis: { claude: true, codex: false, opencode: true }, gh: 'signed-out' })
+  assert.deepEqual(bad.filter(c => !c.ok).map(c => c.id === 'cli' ? `cli:${c.cli}` : c.id), ['node', 'cli:codex', 'gh'])
+  assert.deepEqual(whereChecks(o, { ...fine, node: null, nodeOk: false })[0], { id: 'node', ok: false, version: null })
 })

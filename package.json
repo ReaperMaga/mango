@@ -19,6 +19,8 @@
     "icons:generate": "node scripts/icons.ts",
     "plugins:build": "node scripts/build-plugin.ts",
     "plugins:check": "vue-tsc --noEmit -p plugins/planner/tsconfig.json",
+    "coordinator:build": "node scripts/build-coordinator.ts",
+    "coordinator:check": "tsc --noEmit -p app/coordinator/tsconfig.json",
     "docs:dev": "vitepress dev docs",
     "docs:build": "vitepress build docs",
     "docs:preview": "vitepress preview docs"
@@ -70,6 +72,7 @@
     "@tiptap/extension-text": "3.35.0",
     "@tiptap/extensions": "3.35.0",
     "@tiptap/pm": "3.35.0",
+    "@types/node": "^24.19.4",
     "@vitejs/plugin-vue": "6.0.11",
     "typescript": "^5.9.3",
     "vite": "8.3.8",

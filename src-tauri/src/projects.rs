@@ -396,19 +396,18 @@ pub async fn create_project(
             }
         } else if git_init {
             // Best effort: without git the project is still created, just not a repo.
-            let mut init = Command::new(crate::bin::git());
-            crate::bin::hide_console(&mut init);
-            let _ = init
-                .arg("init")
-                .current_dir(&dir)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
+            let _ = git_init_at(&dir);
         }
         open_dir(&app, &dir)
     })
     .await
+}
+
+/// `git init` in `dir`, as a new project gets it (also used when a GitHub repository is made for a folder that has none).
+pub(crate) fn git_init_at(dir: &Path) -> std::io::Result<std::process::ExitStatus> {
+    let mut init = Command::new(crate::bin::git());
+    crate::bin::hide_console(&mut init);
+    init.arg("init").current_dir(dir).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status()
 }
 
 // ---------------------------------------------------------------------------

@@ -1,5 +1,7 @@
+import type { Component } from 'vue'
+import { Accessibility, Braces, Compass, FlaskConical, Gauge, GraduationCap, Hammer, PanelsTopLeft, ShieldCheck, UserRound } from 'lucide-vue-next'
 import type { Orchestration, OrchestrationEvent, Persona, PersonaRole } from '~/types/orchestration'
-import { templateById, type Job } from '~/utils/orchestration'
+import { STRICTNESS_LEVELS, strictnessOf, templateById, type Job } from '~/utils/orchestration'
 import type { RunState } from '~/utils/orchestratorView'
 import { useThreads } from '~/stores/threads'
 import { useWorkspace } from '~/stores/workspace'
@@ -42,6 +44,13 @@ export function useOrchestratorWords() {
     return personaName(p).trim().toLocaleLowerCase() === role.toLocaleLowerCase() ? '' : role
   }
 
+  /** A reviewer's strictness in a word ("Strict"); '' for the lead and workers, who have none. */
+  function strictnessText(p: Pick<Persona, 'role' | 'strictness'> | undefined): string {
+    if (p?.role !== 'reviewer') return ''
+    const id = STRICTNESS_LEVELS.find(l => l.level === strictnessOf(p))?.id
+    return id ? t(`orchestrator.strictness.levels.${id}.name`) : ''
+  }
+
   /** A model as every Orchestrator view names it: the CLI's choice reads "Default" for every agent. */
   const models = useModels()
   const modelText = (agent: AgentId, model: string, where: string | null) =>
@@ -72,8 +81,24 @@ export function useOrchestratorWords() {
 
   const eventText = (e: OrchestrationEvent) => t(`orchestrator.events.${e.kind}`)
 
-  return { t, stateText, personaName, personaFocus, roleText, roleShown, modelText, jobText, eventText }
+  return { t, stateText, personaName, personaFocus, roleText, roleShown, strictnessText, modelText, jobText, eventText }
 }
+
+/** Each ready-made persona's icon, by template id (`PERSONA_TEMPLATES`, and `domain-expert`). */
+const TEMPLATE_ICONS: Record<string, Component> = {
+  'lead': Compass,
+  'builder': Hammer,
+  'ui-ux': PanelsTopLeft,
+  'security': ShieldCheck,
+  'code-quality': Braces,
+  'qa': FlaskConical,
+  'performance': Gauge,
+  'accessibility': Accessibility,
+  'domain-expert': GraduationCap,
+}
+
+/** A template's icon; a template added later without one gets the plain persona mark, never none. */
+export const templateIcon = (id: string | undefined): Component => (id && TEMPLATE_ICONS[id]) || UserRound
 
 /**
  * Show a project's Orchestrator tab. `enable`: turn it on as well (its current run, or a new draft).

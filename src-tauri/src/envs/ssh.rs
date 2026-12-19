@@ -382,9 +382,26 @@ pub fn run_alone(host: &EnvHost, remote: &[String], timeout: Duration) -> Result
 }
 
 pub(crate) fn run_argv(host: &EnvHost, argv: Vec<String>, timeout: Duration) -> Result<String, String> {
+    run_argv_input(host, argv, None, timeout)
+}
+
+/// [`run`] with `input` on the remote command's standard input (then end of input): how secrets reach the
+/// environment, never on the command line. Over a connection of its own.
+pub fn run_input(host: &EnvHost, remote: &[String], input: Vec<u8>, timeout: Duration) -> Result<String, String> {
+    run_argv_input(host, argv(host, Mode::Batch, remote)?, Some(input), timeout)
+}
+
+fn run_argv_input(host: &EnvHost, argv: Vec<String>, input: Option<Vec<u8>>, timeout: Duration) -> Result<String, String> {
     let mut cmd = command(&argv);
-    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| format!("Could not start ssh: {e}"))?;
+    if let (Some(bytes), Some(mut stdin)) = (input, child.stdin.take()) {
+        // Written from a thread: a remote side that does not read must not hold up the timeout. Dropped after: end of input.
+        std::thread::spawn(move || {
+            use std::io::Write;
+            let _ = stdin.write_all(&bytes).and_then(|_| stdin.flush());
+        });
+    }
     let mut stdout = child.stdout.take().ok_or("No output from ssh")?;
     let mut stderr = child.stderr.take().ok_or("No output from ssh")?;
     let out = std::thread::spawn(move || {

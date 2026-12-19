@@ -443,7 +443,7 @@ export const chat = {
     ambiguous: '“{word}” could be {list}: type more of the name.',
     noModel: '{agent} has no model “{model}”. Its models: {list}.',
     noChains: 'A chat started by a call cannot call another agent itself.',
-    providerRemote: '{agent} runs only on this computer, where its key is: it cannot be asked in a remote project.',
+    providerRemote: '{agent} is not turned on for remote environments, so it cannot be asked in a remote project. Turn it on in Settings > Agents, on its page.',
     gone: 'The chat that asked is gone.',
     deleted: 'The called chat was deleted before it replied.',
     failed: '{agent} stopped without a reply.',
@@ -451,7 +451,7 @@ export const chat = {
   },
   errors: {
     usage: '{agent} cannot report its usage.',
-    providerRemote: '{agent} runs only in projects on this computer, where its key is. Pick another agent for this chat.',
+    providerRemote: '{agent} is not turned on for remote environments. Turn on “Use in remote environments” for it in Settings > Agents, or pick another agent for this chat.',
     worktreeBusy: 'A chat is still working in this {term}. Stop it first.',
     generic: 'Something went wrong',
   },

@@ -123,6 +123,31 @@ async function removeKey() {
   }
 }
 
+/* ---------- remote environments: the key sent over SSH when an agent starts there; off until chosen ---------- */
+const remoteOn = computed(() => !!props.info.remote)
+const remoteConfirming = ref(false)
+const remoteSaving = ref(false)
+const remoteError = ref<string | null>(null)
+/** Turning it on asks once (what it means for the key); turning it off does not. */
+function askRemote() {
+  remoteError.value = null
+  remoteConfirming.value = true
+}
+async function setRemote(on: boolean) {
+  if (remoteSaving.value) return
+  remoteSaving.value = true
+  remoteError.value = null
+  try {
+    await providers.setRemote(id.value, on)
+    remoteConfirming.value = false
+  } catch (err) {
+    remoteError.value = err instanceof Error ? err.message : String(err)
+    remoteConfirming.value = false
+  } finally {
+    remoteSaving.value = false
+  }
+}
+
 /* ---------- the custom endpoint ---------- */
 
 const form = ref(customDraft(props.info.custom))
@@ -292,6 +317,30 @@ async function saveForm() {
           </UiButton>
         </SettingsRow>
       </template>
+    </SettingsGroup>
+
+    <!-- remote environments: off until chosen, asked once, said plainly what it means for the key -->
+    <SettingsGroup v-if="info.keySet" :title="t('agents.providers.remote.title')">
+      <SettingsRow
+        v-if="remoteConfirming"
+        :label="t('agents.providers.remote.confirm', { name })"
+        :hint="t('agents.providers.remote.confirmNote')"
+        role="group"
+        :aria-label="t('agents.providers.remote.label')"
+        @keydown.esc.stop.prevent="remoteConfirming = false"
+      >
+        <UiButton variant="ghost" size="sm" :disabled="remoteSaving" @click="remoteConfirming = false">{{ t('common.actions.cancel') }}</UiButton>
+        <UiButton variant="secondary" size="sm" :loading="remoteSaving" @click="setRemote(true)">{{ t('agents.providers.remote.turnOn') }}</UiButton>
+      </SettingsRow>
+      <SettingsRow v-else :label="t('agents.providers.remote.label')">
+        <template #hint>
+          {{ t('agents.providers.remote.note') }}
+          <span v-if="remoteError" class="bad line selectable" role="alert">{{ remoteError }}</span>
+        </template>
+        <template #default="{ labelId }">
+          <SettingsSwitch :model-value="remoteOn" :labelledby="labelId" @update:model-value="(v: boolean) => (v ? askRemote() : setRemote(false))" />
+        </template>
+      </SettingsRow>
     </SettingsGroup>
   </SettingsSection>
 </template>

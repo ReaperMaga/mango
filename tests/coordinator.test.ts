@@ -1,0 +1,334 @@
+/**
+ * The coordinator (`app/coordinator/`) with fake adapters and a temporary folder as the agent user's home.
+ *
+ *   node --test tests/coordinator.test.ts     (or: pnpm test)
+ */
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { AgentAdapter, AgentRunOptions } from '../app/agents/types.ts'
+import type { Orchestration } from '../app/types/orchestration.ts'
+import { newOrchestration, newPersona, normalizeOrchestration, startRun } from '../app/utils/orchestration.ts'
+import { mockTeamReply } from '../app/utils/mockTeam.ts'
+import { ENVIRONMENT, startCoordinator, type CoordinatorOptions } from '../app/coordinator/coordinator.ts'
+import { SharedFolders, diskStore } from '../app/coordinator/shared.ts'
+import { CLEARED, parseHandoff, providerSpawn } from '../app/coordinator/providers.ts'
+import { ghTracker, issueThreadFrom } from '../app/coordinator/tracker.ts'
+import { startTurn } from '../app/coordinator/turn.ts'
+
+const DIR = '/home/agent/work/shop'
+const PATH = `env://@${DIR}`
+const KEY = 'sk-secret-0123456789abcdef'
+
+function home() {
+  return mkdtempSync(join(tmpdir(), 'mango-coord-'))
+}
+
+function team(workers = 1, reviewers = 1): Orchestration {
+  const o = newOrchestration(PATH, { agent: 'claude', model: 'haiku', effort: 'low', mode: 'auto' }, 1000)
+  o.title = 'Shop'
+  o.goal = 'A small shop'
+  o.personas[0]!.id = 'lead'
+  for (let i = 0; i < workers; i++) o.personas.push({ ...newPersona('worker', { agent: 'codex', model: 'default' }, 'builder'), id: `w${i}`, name: `Worker ${i}` })
+  for (let i = 0; i < reviewers; i++) o.personas.push({ ...newPersona('reviewer', { agent: 'claude', model: 'haiku' }), id: `r${i}`, name: `Reviewer ${i}` })
+  o.settings.reviewRounds = 1
+  return o
+}
+
+/** Puts the run where a desktop leaves it before starting the coordinator: running, driver `environment`. */
+function handOver(h: string, o: Orchestration, driver = ENVIRONMENT, rev = 1000) {
+  startRun(o, 1000)
+  new SharedFolders(h).put('runs', o.id, 0, rev, JSON.stringify({ mango: 'orchestration', v: 1, driver, run: o }))
+}
+
+/** A fake CLI: answers each job as the preview's simulated team does, after `delay` ms; `hold` keeps a turn open. */
+function fake(opts: { delay?: number; hold?: (prompt: string) => boolean; seen?: AgentRunOptions[] } = {}): AgentAdapter {
+  let n = 0
+  return {
+    id: 'claude',
+    run(o) {
+      opts.seen?.push(o)
+      let over = false
+      const end = (status: 'done' | 'stopped') => {
+        if (over) return
+        over = true
+        if (status === 'done') {
+          o.emit({ type: 'text', id: 'x', text: mockTeamReply(o.prompt) ?? 'ok' })
+          o.emit({ type: 'usage', usage: { input: 100, output: 10 } })
+        }
+        o.emit({ type: 'turn-end', status })
+      }
+      void (async () => {
+        if (o.spawn) await o.spawn(['-p'], { onLine() {} })
+        o.emit({ type: 'session', sessionId: o.sessionId ?? `s-${++n}` })
+        o.emit({ type: 'tool-start', id: 't1', tool: 'read', target: 'src/app.ts' })
+        o.emit({ type: 'tool-end', id: 't1', status: 'ok' })
+        if (opts.hold?.(o.prompt)) return
+        setTimeout(() => end('done'), opts.delay ?? 1)
+      })()
+      return { respondApproval() {}, interrupt() { end('stopped') } }
+    },
+  }
+}
+
+function options(h: string, o: Orchestration, adapter: AgentAdapter, more: Partial<CoordinatorOptions> = {}): CoordinatorOptions & { lines: string[] } {
+  const lines: string[] = []
+  return {
+    runId: o.id, dir: DIR, host: '@', store: diskStore(h, o.id), handoff: { v: 1, providers: {} },
+    adapters: { claude: adapter, codex: adapter, opencode: adapter },
+    spawnFor: () => async () => ({ async write() {}, async closeStdin() {}, async kill() {} }),
+    log: l => lines.push(l), controlPollMs: 10, aliveMs: 20, beatMs: 60_000, chatSaveMs: 5,
+    lines,
+    ...more,
+  }
+}
+
+const readRun = (h: string, id: string) => JSON.parse(readFileSync(join(h, '.local/share/mango/runs', `${id}.json`), 'utf8'))
+const coordFile = (h: string, name: string) => join(h, '.local/share/mango/coordinator', name)
+const tick = (ms = 5) => new Promise(r => setTimeout(r, ms))
+
+test('a whole run in the environment: the run and its chats are written as a desktop would, with rising revisions', async () => {
+  const h = home()
+  const o = team()
+  handOver(h, o)
+  const revs: number[] = []
+  const folders = new SharedFolders(h)
+  const opts = options(h, o, fake())
+  const handle = startCoordinator(opts)
+  const watch = setInterval(() => { const r = folders.rev('runs', o.id); if (r && r !== revs.at(-1)) revs.push(r) }, 2)
+  const end = await handle.done
+  clearInterval(watch)
+  assert.deepEqual(end, { code: 0, end: 'done' })
+  const env = readRun(h, o.id)
+  assert.equal(env.mango, 'orchestration')
+  assert.equal(env.driver, ENVIRONMENT)
+  const back = normalizeOrchestration(env.run)!
+  assert.equal(back.status, 'done')
+  assert.equal(back.projectPath, PATH)
+  assert.ok(revs.length > 3 && revs.every((r, i) => i === 0 || r > revs[i - 1]!), String(revs))
+  // Each persona's chat, as the desktop keeps them.
+  for (const p of back.personas) {
+    const id = back.chats[p.id]!
+    const t = JSON.parse(readFileSync(join(h, '.local/share/mango/chats', `${id}.json`), 'utf8'))
+    assert.deepEqual(t.team, { run: o.id, persona: p.id })
+    assert.equal(t.projectPath, PATH)
+    assert.equal(t.mode, 'auto')
+    assert.ok(t.sessionId)
+    assert.ok(t.messages.some((m: any) => m.role === 'user' && m.fromAgent))
+    const replies = t.messages.filter((m: any) => m.role === 'agent' && m.outcome)
+    assert.ok(replies.length && replies.every((m: any) => m.outcome === 'done' && m.usage && m.elapsedMs >= 0))
+    assert.ok(replies[0].parts.some((x: any) => x.type === 'tool' && x.status === 'ok'))
+    assert.ok(/^\d+\n$/.test(readFileSync(join(h, '.local/share/mango/chats', `${id}.at`), 'utf8')))
+    assert.equal(t.status, 'working')
+  }
+  // Fresh conversations per phase: the lead's chat says so.
+  const lead = JSON.parse(readFileSync(join(h, '.local/share/mango/chats', `${back.chats.lead}.json`), 'utf8'))
+  assert.ok(lead.messages.some((m: any) => m.parts.some((x: any) => x.type === 'notice' && /New conversation for phase 2/.test(x.text))))
+  // Nothing left behind but the files desktops read.
+  assert.ok(!existsSync(coordFile(h, `${o.id}.alive`)))
+  assert.ok(!readdirSync(join(h, '.local/share/mango/runs')).some(f => f.endsWith('.tmp')))
+  rmSync(h, { recursive: true })
+})
+
+test('pause through the control file lets the turn finish; stop interrupts it; both save a truthful status', async () => {
+  for (const word of ['pause', 'stop'] as const) {
+    const h = home()
+    const o = team(0, 0)
+    handOver(h, o)
+    let release: (() => void) | null = null
+    let planned = false
+    const adapter = fake({ hold: p => /Plan the work/.test(p) && !planned })
+    const base = adapter.run.bind(adapter)
+    adapter.run = (opts) => {
+      const r = base(opts)
+      if (/Plan the work/.test(opts.prompt) && !planned) release = () => { planned = true; opts.emit({ type: 'text', id: 'x', text: mockTeamReply(opts.prompt)! }); opts.emit({ type: 'turn-end', status: 'done' }) }
+      return r
+    }
+    const handle = startCoordinator(options(h, o, adapter))
+    while (!release) await tick()
+    assert.ok(existsSync(coordFile(h, `${o.id}.alive`)))
+    writeFileSync(coordFile(h, `${o.id}.control`), `${word}\n`)
+    if (word === 'pause') { while (existsSync(coordFile(h, `${o.id}.control`))) await tick(); release!() }
+    const end = await handle.done
+    const run = normalizeOrchestration(readRun(h, o.id).run)!
+    assert.equal(run.status, 'paused')
+    assert.ok(!existsSync(coordFile(h, `${o.id}.control`)), 'removed once acted on')
+    assert.ok(!existsSync(coordFile(h, `${o.id}.alive`)))
+    if (word === 'pause') {
+      assert.deepEqual(end, { code: 0, end: 'paused' })
+      assert.equal(run.planned, true, 'the plan in flight was applied')
+    } else {
+      assert.deepEqual(end, { code: 0, end: 'stopped' })
+      assert.equal(run.noteCode?.code, 'stopped')
+      assert.equal(run.planned, undefined, 'the stopped turn was dropped')
+    }
+    rmSync(h, { recursive: true })
+  }
+})
+
+test('a desktop\'s newer save of the run wins: the coordinator stops and writes nothing more', async () => {
+  const h = home()
+  const o = team(0, 0)
+  handOver(h, o)
+  let hold = true
+  const handle = startCoordinator(options(h, o, fake({ hold: () => hold })))
+  const folders = new SharedFolders(h)
+  while (!readdirSync(join(h, '.local/share/mango/chats')).length) await tick()
+  // Another computer took the run over (Resume there): its save is newer.
+  const theirs = JSON.parse(JSON.stringify(o))
+  theirs.title = 'Taken over'
+  folders.put('runs', o.id, folders.rev('runs', o.id)!, Date.now() + 60_000, JSON.stringify({ mango: 'orchestration', v: 1, driver: 'other-computer', run: theirs }))
+  hold = false
+  // The next save the coordinator tries is refused.
+  const end = await handle.done
+  assert.deepEqual(end, { code: 0, end: 'lost' })
+  const env = readRun(h, o.id)
+  assert.equal(env.driver, 'other-computer')
+  assert.equal(env.run.title, 'Taken over')
+  rmSync(h, { recursive: true })
+})
+
+test('SIGTERM stops the team and saves the run paused; an unreadable run is left alone', async () => {
+  const h = home()
+  const o = team(0, 0)
+  handOver(h, o)
+  const handle = startCoordinator(options(h, o, fake({ hold: () => true })))
+  while (!readdirSync(join(h, '.local/share/mango/chats')).length) await tick()
+  handle.terminate()
+  assert.deepEqual(await handle.done, { code: 0, end: 'stopped' })
+  assert.equal(normalizeOrchestration(readRun(h, o.id).run)!.status, 'paused')
+
+  const bad = home()
+  mkdirSync(join(bad, '.local/share/mango/runs'), { recursive: true })
+  writeFileSync(join(bad, '.local/share/mango/runs', 'o-bad.json'), '{not json')
+  const lines: string[] = []
+  const end = await startCoordinator({ ...options(bad, { ...o, id: 'o-bad' }, fake()), store: diskStore(bad, 'o-bad'), log: l => lines.push(l) }).done
+  assert.deepEqual(end, { code: 2, end: 'unreadable' })
+  assert.equal(readFileSync(join(bad, '.local/share/mango/runs', 'o-bad.json'), 'utf8'), '{not json')
+  // Another folder's run is not driven either.
+  const other = home()
+  handOver(other, o)
+  assert.deepEqual(await startCoordinator({ ...options(other, o, fake()), dir: '/elsewhere' }).done, { code: 2, end: 'unreadable' })
+  rmSync(h, { recursive: true }); rmSync(bad, { recursive: true }); rmSync(other, { recursive: true })
+})
+
+test('a failing turn pauses the run with its note; the run never stays running', async () => {
+  const h = home()
+  const o = team(0, 0)
+  handOver(h, o)
+  const broken: AgentAdapter = { id: 'claude', run(opts) { setTimeout(() => opts.emit({ type: 'turn-end', status: 'error', error: 'Not signed in' }), 1); return { respondApproval() {}, interrupt() {} } } }
+  const end = await startCoordinator(options(h, o, broken)).done
+  assert.deepEqual(end, { code: 0, end: 'paused' })
+  const run = normalizeOrchestration(readRun(h, o.id).run)!
+  assert.equal(run.status, 'paused')
+  assert.equal(run.noteCode?.code, 'turnError')
+  rmSync(h, { recursive: true })
+})
+
+test('a provider persona gets its environment; the key reaches no file, argument or log line', async () => {
+  const handoff = parseHandoff(JSON.stringify({ v: 1, providers: { deepseek: { name: 'DeepSeek', env: { ANTHROPIC_BASE_URL: 'https://api.deepseek.com/anthropic', ANTHROPIC_AUTH_TOKEN: 'smuggled', ANTHROPIC_MODEL: 'deepseek-v4' }, key: KEY, keyVar: 'ANTHROPIC_AUTH_TOKEN' } } }))
+  assert.equal(handoff.providers.deepseek!.env.ANTHROPIC_AUTH_TOKEN, undefined, 'a key in env is refused')
+  const base = { PATH: '/bin', ANTHROPIC_BASE_URL: 'https://evil.example', ANTHROPIC_API_KEY: 'mine', HOME: '/home/agent' }
+  const spawned = providerSpawn(base, handoff.providers.deepseek!)
+  assert.equal(spawned.env.ANTHROPIC_AUTH_TOKEN, KEY)
+  assert.equal(spawned.env.ANTHROPIC_BASE_URL, 'https://api.deepseek.com/anthropic')
+  assert.equal(spawned.env.ANTHROPIC_API_KEY, undefined)
+  assert.equal(spawned.env.HOME, '/home/agent')
+  assert.ok(CLEARED.includes('ANTHROPIC_BASE_URL'))
+  assert.deepEqual(spawned.args, ['--settings', JSON.stringify({ env: { ANTHROPIC_BASE_URL: 'https://api.deepseek.com/anthropic', ANTHROPIC_MODEL: 'deepseek-v4' } })])
+  assert.ok(!spawned.args.join(' ').includes(KEY))
+  assert.deepEqual(parseHandoff('garbage').providers, {})
+
+  const h = home()
+  const o = team(0, 0)
+  o.personas[0]!.agent = 'deepseek'
+  handOver(h, o)
+  const seen: AgentRunOptions[] = []
+  const given: Array<string | undefined> = []
+  const opts = options(h, o, fake({ seen }), {
+    handoff,
+    spawnFor: (bin, provider) => { given.push(provider ? `${bin}:${provider.name}` : bin); return async () => ({ async write() {}, async closeStdin() {}, async kill() {} }) },
+  })
+  assert.deepEqual(await startCoordinator(opts).done, { code: 0, end: 'done' })
+  assert.ok(given.every(g => g === 'claude:DeepSeek'))
+  assert.ok(seen.every(s => s.provider === 'DeepSeek' && !JSON.stringify(s.appendSystemPrompt ?? '').includes(KEY)))
+  const files = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? files(join(d, e.name)) : [join(d, e.name)]))
+  for (const f of files(h)) assert.ok(!readFileSync(f, 'utf8').includes(KEY), f)
+  assert.ok(!opts.lines.some(l => l.includes(KEY)))
+  // A provider without a key handed over: its turn fails, saying so, and the run pauses.
+  const h2 = home()
+  handOver(h2, o)
+  assert.deepEqual(await startCoordinator(options(h2, o, fake())).done, { code: 0, end: 'paused' })
+  assert.match(normalizeOrchestration(readRun(h2, o.id).run)!.note!, /No key for deepseek/)
+  rmSync(h, { recursive: true }); rmSync(h2, { recursive: true })
+})
+
+test('GitHub from the environment: gh gets arrays and stdin, and its answers are read as the desktop reads them', async () => {
+  const calls: Array<{ args: string[]; input?: string }> = []
+  let n = 40
+  const gh = async (args: string[], input?: string) => {
+    calls.push({ args, input })
+    if (args[1] === 'graphql') {
+      return JSON.stringify({ data: { repository: { issue: { number: 41, url: 'https://github.com/you/shop/issues/41', title: 'T', body: 'B', state: 'CLOSED',
+        comments: { nodes: [{ author: { login: 'amy' }, authorAssociation: 'Collaborator', body: 'Use SQLite', createdAt: '' }] } } } } })
+    }
+    return input?.includes('"title"') ? JSON.stringify({ number: ++n, html_url: `https://github.com/you/shop/issues/${n}` }) : ''
+  }
+  const t = ghTracker('you/shop', gh)
+  assert.deepEqual(await t.create('A title; rm -rf /', 'body'), { number: 41, url: 'https://github.com/you/shop/issues/41' })
+  await t.comment(41, 'hello')
+  await t.close(41)
+  await t.edit(41, 'new body')
+  const read = await t.read(41)
+  assert.equal(read.state, 'closed')
+  assert.equal(read.comments[0]!.association, 'COLLABORATOR')
+  assert.deepEqual(calls[0]!.args, ['api', 'repos/you/shop/issues', '--method', 'POST', '--input', '-'])
+  assert.deepEqual(JSON.parse(calls[0]!.input!), { title: 'A title; rm -rf /', body: 'body' })
+  assert.deepEqual(calls[1]!.args.slice(1, 2), ['repos/you/shop/issues/41/comments'])
+  assert.deepEqual(JSON.parse(calls[2]!.input!), { state: 'closed', state_reason: 'completed' })
+  assert.ok(calls[4]!.args.includes('number=41'))
+  assert.throws(() => ghTracker('not a repo', gh))
+  await assert.rejects(t.comment(-1, 'x'))
+  assert.deepEqual(ghTracker('ghe.example.com/a/b', gh) && (await ghTracker('ghe.example.com/a/b', async (a) => { calls.push({ args: a }); return '' }).close(3), calls.at(-1)!.args.slice(0, 3)), ['api', '--hostname', 'ghe.example.com'])
+  assert.throws(() => issueThreadFrom({ errors: [{ message: 'nope' }] }), /GitHub: nope/)
+})
+
+test('a run that plans on GitHub writes its issues through gh in the environment', async () => {
+  const h = home()
+  const o = team(0, 0)
+  o.tracker = { kind: 'github', repo: 'you/shop' }
+  handOver(h, o)
+  let n = 0
+  const made: string[] = []
+  const gh = async (args: string[], input?: string) => {
+    if (args[1] === 'graphql') return JSON.stringify({ data: { repository: { issue: { number: 1, url: 'https://github.com/you/shop/issues/1', title: 'x', body: '', state: 'OPEN', comments: { nodes: [] } } } } })
+    if (input?.includes('"title"')) { made.push(JSON.parse(input).title); n++; return JSON.stringify({ number: n, html_url: `https://github.com/you/shop/issues/${n}` }) }
+    return ''
+  }
+  assert.deepEqual(await startCoordinator(options(h, o, fake(), { gh })).done, { code: 0, end: 'done' })
+  const run = normalizeOrchestration(readRun(h, o.id).run)!
+  assert.equal(made.length, run.phases.length + 1)
+  assert.ok(run.tracker!.issueClosed && run.phases.every(p => p.issueClosed))
+  rmSync(h, { recursive: true })
+})
+
+test('the turn reducer answers what nobody can: approvals denied, questions dismissed', async () => {
+  const t: any = { id: 't', messages: [], status: 'working', model: 'm', effort: null }
+  const asked: string[] = []
+  const turn = startTurn(t, { changed() {}, approval: id => asked.push(`a:${id}`), question: id => asked.push(`q:${id}`) })
+  turn.emit({ type: 'tool-start', id: 'b', tool: 'bash', target: 'rm -rf build' })
+  turn.emit({ type: 'approval', id: 'p1', title: 'Run a command', command: 'rm -rf build', toolId: 'b' })
+  turn.emit({ type: 'question', id: 'q1', questions: [] })
+  turn.emit({ type: 'subagent-start', id: 's', title: 'x' } as never)
+  turn.emit({ type: 'text', id: 'x', text: 'sub', agent: 's' } as never)
+  turn.emit({ type: 'turn-end', status: 'done' })
+  assert.deepEqual(asked, ['a:p1', 'q:q1'])
+  const parts = t.messages[0].parts
+  assert.deepEqual(parts.map((p: any) => p.type), ['tool', 'approval', 'question'])
+  assert.equal(parts[1].state, 'denied')
+  assert.equal(parts[0].status, 'error', 'a row still running when the turn ended')
+  assert.equal(t.messages[0].outcome, 'done')
+  assert.deepEqual(await turn.finished, { status: 'done' })
+})

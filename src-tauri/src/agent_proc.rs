@@ -198,13 +198,20 @@ pub async fn agent_spawn(
     let name = binary_for(&agent)?;
     let id = uuid::Uuid::new_v4().to_string();
 
-    // A provider's key stays on this computer: a remote run's environment travels on the ssh command line.
+    // A provider runs in a remote environment only when the user allows it there; its key then goes over the
+    // connection's standard input, never its command line (`providers::remote_wrap`).
     let provider = if crate::providers::is_provider(&agent) {
-        if remote.is_some() {
-            return Err(crate::providers::remote_refusal(&app, &agent));
-        }
-        let (app, agent) = (app.clone(), agent.clone());
-        Some(envs::blocking(move || crate::providers::prepare_run(&app, &agent)).await?)
+        let (app, agent, remote) = (app.clone(), agent.clone(), remote.is_some());
+        Some(
+            envs::blocking(move || {
+                if remote {
+                    crate::providers::prepare_remote_run(&app, &agent)
+                } else {
+                    crate::providers::prepare_run(&app, &agent)
+                }
+            })
+            .await?,
+        )
     } else {
         None
     };
@@ -216,13 +223,29 @@ pub async fn agent_spawn(
             envs::blocking(move || hosts::get(&app, &host_id)).await?
         };
         let run = remote::Run { host, instance: target.instance, id: id.clone() };
-        let start = remote::start_line(&run.host, &run.instance, &cwd, env, &id, name, &args)?;
+        // A provider: Claude Code through the wrapper that takes the key from the first line of its input.
+        let (start, key_line) = match &provider {
+            Some(p) => {
+                let wrap = crate::providers::remote_wrap(p, &args);
+                let (program, rest) = wrap.argv.split_first().ok_or("No program to start")?;
+                (remote::start_line(&run.host, &run.instance, &cwd, env, &id, program, rest)?, Some(wrap.key_line))
+            }
+            None => (remote::start_line(&run.host, &run.instance, &cwd, env, &id, name, &args)?, None),
+        };
         let live = Arc::new(remote::Live::new(app.clone(), run, name));
         // Registered first: output can't arrive before the attach it belongs to is known.
         state.procs().insert(id.clone(), Entry::Remote(live.clone()));
         if let Err(e) = live.begin(start) {
             state.procs().remove(&id);
             return Err(e);
+        }
+        // The key goes first, before anything the frontend writes (it has not got the id yet); a reattach needs none.
+        if let Some(line) = key_line {
+            if let Err(e) = live.write(line.into_bytes()) {
+                live.kill();
+                state.procs().remove(&id);
+                return Err(e);
+            }
         }
         return Ok(id);
     }
@@ -414,7 +437,7 @@ pub async fn agent_reconnect_now(app: AppHandle, state: State<'_, AgentProcState
 /// TERM every process carrying the tag and all their descendants, then KILL
 /// what is left after a few seconds. A run nobody is attached to for 30
 /// minutes stops itself.
-mod remote {
+pub(crate) mod remote {
     use super::*;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};

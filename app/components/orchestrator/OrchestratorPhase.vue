@@ -2,7 +2,8 @@
 import { ChevronRight, CircleCheck, CircleDashed, CircleX, LoaderCircle } from 'lucide-vue-next'
 import type { Orchestration, Phase } from '~/types/orchestration'
 import { findingsOf } from '~/utils/orchestration'
-import { withFindingTitles } from '~/utils/orchestratorView'
+import { phaseState, withFindingTitles } from '~/utils/orchestratorView'
+import { openExternal } from '~/composables/useBackend'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
 
 /**
@@ -22,13 +23,21 @@ const findings = computed(() => findingsOf(props.phase))
 const openCount = computed(() => findings.value.filter(f => f.status === 'open').length)
 const tasks = computed(() => props.phase.tasks ?? [])
 const tasksDone = computed(() => tasks.value.filter(x => x.status === 'done' || x.status === 'failed').length)
-const tone = computed(() => (props.phase.status === 'done' ? 'done' : props.phase.status === 'pending' ? '' : 'running'))
+const state = computed(() => phaseState(props.phase))
+const tone = computed(() => (state.value === 'done' ? 'done' : state.value === 'pending' || state.value === 'skipped' ? '' : 'running'))
+/** The phase's issue opens in the system browser (only an https link to it). */
+function openIssue() {
+  const url = props.phase.issue?.url
+  if (url && /^https:\/\//i.test(url)) openExternal(url).catch(() => {})
+}
 const taskIcon = { pending: CircleDashed, working: LoaderCircle, done: CircleCheck, failed: CircleX } as const
 const id = useId()
 </script>
 
 <template>
-  <li class="ph" :class="{ 'is-open': open, 'is-current': current }">
+  <li class="ph" :class="{ 'is-open': open, 'is-current': current, 'is-skipped': phase.skipped }">
+    <!-- The row: the toggle, then the issue link and the state beside it (a link cannot sit inside the button). -->
+    <div class="ph__head" @click.self="open = !open">
     <button type="button" class="ph__row" :aria-expanded="open" :aria-controls="id" @click="open = !open">
       <ChevronRight class="ph__caret" :class="{ 'is-open': open }" aria-hidden="true" />
       <span class="ph__n tabular">{{ index + 1 }}</span>
@@ -39,11 +48,26 @@ const id = useId()
         <span v-if="phase.rounds.length">{{ t('orchestrator.overview.rounds', phase.rounds.length) }}</span>
         <span v-if="openCount" class="is-open-findings">{{ t('orchestrator.overview.open', { n: openCount }) }}</span>
       </span>
-      <span class="ph__state" :class="tone && `is-${tone}`">{{ t(`orchestrator.overview.phaseState.${phase.status}`) }}</span>
     </button>
+    <a
+      v-if="phase.issue"
+      class="ph__issue tabular"
+      :href="phase.issue.url"
+      :title="t('orchestrator.overview.issue', { n: phase.issue.number })"
+      @click.prevent="openIssue"
+    >#{{ phase.issue.number }}</a>
+    <span class="ph__state" :class="tone && `is-${tone}`" @click="open = !open">{{ t(`orchestrator.overview.phaseState.${state}`) }}</span>
+    </div>
 
     <div v-if="open" :id="id" class="ph__body selectable">
+      <p v-if="phase.skipped" class="ph__skipped">{{ t('orchestrator.overview.skippedNote') }}</p>
       <p class="ph__goal">{{ phase.goal }}</p>
+
+      <!-- What people with write access wrote on the phase's issue: untrusted, as everything from outside. -->
+      <template v-if="phase.notes">
+        <h4 class="ph__sub">{{ t('orchestrator.overview.notes') }}</h4>
+        <ChatMarkdown class="ph__md" :text="phase.notes" />
+      </template>
 
       <template v-if="tasks.length">
         <h4 class="ph__sub">{{ t('orchestrator.overview.tasks') }}</h4>
@@ -101,9 +125,20 @@ const id = useId()
 
 <style scoped>
 .ph { border-bottom: 1px solid var(--line-soft); }
+.ph__head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: var(--space-2);
+  padding-right: var(--space-2);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+.ph__head:hover { background: var(--bg-hover); }
 .ph__row {
   display: grid;
-  grid-template-columns: 14px 2ch minmax(0, 1fr) auto auto auto;
+  grid-template-columns: 14px 2ch minmax(0, 1fr) auto auto;
   align-items: center;
   column-gap: var(--space-2);
   width: 100%;
@@ -113,13 +148,17 @@ const id = useId()
   text-align: left;
   transition: background var(--dur-fast) var(--ease-out);
 }
-.ph__row:hover { background: var(--bg-hover); }
 .ph__row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .ph__caret { width: 13px; height: 13px; color: var(--fg-faint); transition: transform var(--dur-fast) var(--ease-out); }
 .ph__caret.is-open { transform: rotate(90deg); }
 .ph__n { font-size: var(--text-xs); color: var(--fg-faint); text-align: right; }
 .ph__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: 560; color: var(--fg-muted); }
-.ph.is-current .ph__title, .ph__row:hover .ph__title { color: var(--fg); }
+.ph.is-current .ph__title, .ph__head:hover .ph__title { color: var(--fg); }
+.ph.is-skipped .ph__title { color: var(--fg-subtle); }
+/* The phase's issue: a quiet number that opens it on GitHub. */
+.ph__issue { font-size: var(--text-xs); color: var(--fg-subtle); text-decoration: none; padding: 1px 4px; border-radius: var(--radius-xs); }
+.ph__issue:hover { color: var(--accent-ink); background: var(--bg-hover); }
+.ph__issue:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
 .ph__tag { font-size: var(--text-2xs); font-weight: 560; color: var(--fg-subtle); padding: 0 6px; border-radius: var(--radius-pill); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .ph__meta { display: flex; gap: var(--space-3); font-size: var(--text-xs); color: var(--fg-faint); white-space: nowrap; }
 .ph__meta .is-open-findings { color: var(--ripe-waiting-fg); }
@@ -129,6 +168,7 @@ const id = useId()
 .is-waiting { color: var(--ripe-waiting-fg); }
 
 .ph__body { display: grid; gap: var(--space-2); padding: var(--space-1) var(--space-2) var(--space-4) calc(14px + 2ch + var(--space-4) + var(--space-2)); }
+.ph__skipped { margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); }
 .ph__goal { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); line-height: var(--leading-chat); max-width: 75ch; }
 .ph__sub { margin: var(--space-3) 0 0; font-size: var(--text-xs); font-weight: 600; color: var(--fg-subtle); }
 .ph__md { font-size: var(--text-sm); max-width: 75ch; }

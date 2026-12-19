@@ -77,7 +77,9 @@ Claude Code can also run against another model provider with your API key, as an
 - **Custom**: **Set up** asks for a name, the base URL (`https://`, or `http://` on this computer; without `/v1`, which Claude Code adds), the models (the first is the default), an optional fast model for background work and sub-agents, and whether the endpoint wants the key as `x-api-key` instead of a bearer token.
 - DeepSeek's row shows its balance and a **Top up** link; a coding plan's row links to the provider's site, where its usage is shown.
 
-A provider shows up in a chat's agent menu once its key is saved. Providers need Claude Code installed and run only in projects on this computer, never in a remote environment.
+A provider shows up in a chat's agent menu once its key is saved. Providers need Claude Code installed and run in projects on this computer.
+
+- **Use in remote environments** (on a provider's page, off by default, shown once its key is saved) lets the provider run in remote projects too: in chats there, in `/ask`, and on an Orchestrator team. Turning it on asks once. The key is sent over the SSH connection each time an agent starts in the environment and is never stored on the server, but it lives in that agent's process while it runs, so anyone who shares the environment can read it. Use it only on servers of your own. While it is off, a remote project's agent menus leave the provider out and say where to turn it on.
 
 ## Chats
 

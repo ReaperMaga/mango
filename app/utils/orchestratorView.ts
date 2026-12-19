@@ -5,8 +5,8 @@
  */
 
 import type { ThreadStatus } from '../types/chat.ts'
-import type { Finding, Orchestration, OrchestrationStatus } from '../types/orchestration.ts'
-import type { Job, OrchestrationStats, PersonaState } from './orchestration.ts'
+import type { Finding, Orchestration, OrchestrationStatus, Phase } from '../types/orchestration.ts'
+import type { EnvironmentCheck, Job, OrchestrationStats, PersonaState } from './orchestration.ts'
 
 /** What a phase is busy with, by the job that runs in it. */
 export type PhaseDoing = 'assigning' | 'working' | 'building' | 'reviewing' | 'fixing' | 'closing'
@@ -72,7 +72,8 @@ export function runTone(state: RunState): '' | 'running' | 'waiting' | 'done' | 
 export interface MeterSegment {
   /** Index into `phases`. */
   phase: number
-  state: 'done' | 'current' | 'pending'
+  /** `skipped`: the person closed the phase's issue before it started (a quiet full mark, not a done one). */
+  state: 'done' | 'skipped' | 'current' | 'pending'
   /** 0..1 of the segment filled. */
   fill: number
 }
@@ -88,11 +89,15 @@ export function meterSegments(o: Orchestration, stats: Pick<OrchestrationStats, 
   // `statsOf` spreads 92% of the bar over the phases: what is left past the done ones is the current phase's share.
   const within = stats ? Math.max(0, Math.min(1, (stats.progress * total) / 0.92 - done)) : 0
   return o.phases.map((p, i): MeterSegment => {
+    if (p.skipped) return { phase: i, state: 'skipped', fill: 1 }
     if (p.status === 'done') return { phase: i, state: 'done', fill: 1 }
     if (i === stats?.phase && o.status !== 'draft') return { phase: i, state: 'current', fill: Math.max(0.08, within) }
     return { phase: i, state: 'pending', fill: 0 }
   })
 }
+
+/** What a phase reads as: its status, or `skipped` when the person closed its issue before it started. */
+export const phaseState = (p: Pick<Phase, 'status' | 'skipped'>): Phase['status'] | 'skipped' => (p.skipped ? 'skipped' : p.status)
 
 /** Ids of the runs that exist: their team chats are listed under the run, not among the project's chats. */
 export const runIds = (runs: readonly Pick<Orchestration, 'id'>[]): Set<string> => new Set(runs.map(o => o.id))
@@ -158,4 +163,50 @@ export function plainLine(text: string): string {
     .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/, '')
     .replace(/\s+/g, ' ')
     .trim()
+}
+
+/**
+ * Why a GitHub repository name will not do, as the backend checks it (`github.rs` `valid_repo_name`): `empty`, or
+ * `chars` (letters, digits, `.`, `-` and `_`, at most 100, not `.`/`..`, not ending in `.git`); null when it will.
+ */
+export function repoNameProblem(name: string): 'empty' | 'chars' | null {
+  const n = name.trim()
+  if (!n) return 'empty'
+  if (n.length > 100 || n === '.' || n === '..' || !/^[A-Za-z0-9._-]+$/.test(n) || n.toLowerCase().endsWith('.git')) return 'chars'
+  return null
+}
+
+/** A repository name from the project's folder name, made valid: other characters become `-`. */
+export function repoNameFrom(projectPath: string): string {
+  const folder = projectPath.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? ''
+  let n = folder.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/-{2,}/g, '-')
+  n = n.replace(/^[-.]+|[-.]+$/g, '').replace(/\.git$/i, '').slice(0, 100).replace(/[-.]+$/, '')
+  return n && n !== '.' && n !== '..' ? n : 'project'
+}
+
+/** What `coordinator_check` found in an environment (`EnvironmentCheck`, the engine's). */
+export type CoordinatorCheck = EnvironmentCheck
+
+/** One thing a run in the environment needs, and whether it is there. */
+export type WhereCheck =
+  | { id: 'node'; ok: boolean; version: string | null }
+  | { id: 'cli'; ok: boolean; cli: 'claude' | 'codex' | 'opencode' }
+  | { id: 'gh'; ok: boolean; gh: CoordinatorCheck['gh'] }
+  | { id: 'mode'; ok: boolean }
+
+/**
+ * What a run driven in the environment needs, as the setup lists it: Node 20 or newer, each team agent's CLI (a
+ * provider runs Claude Code), `gh` signed in there when it plans on GitHub, and Full auto (nobody is there to answer).
+ * Without a check yet only the mode is known.
+ */
+export function whereChecks(o: Pick<Orchestration, 'personas' | 'settings' | 'tracker'>, check: CoordinatorCheck | null): WhereCheck[] {
+  const out: WhereCheck[] = []
+  if (check) {
+    out.push({ id: 'node', ok: !!check.node && check.nodeOk, version: check.node })
+    const clis = [...new Set(o.personas.map(p => (p.agent === 'codex' || p.agent === 'opencode' ? p.agent : 'claude')))]
+    for (const cli of clis) out.push({ id: 'cli', ok: !!check.clis[cli], cli })
+    if (o.tracker) out.push({ id: 'gh', ok: check.gh === 'ready', gh: check.gh })
+  }
+  out.push({ id: 'mode', ok: o.settings.mode === 'auto' })
+  return out
 }

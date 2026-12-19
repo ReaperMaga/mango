@@ -1,9 +1,16 @@
 import { defineStore } from 'pinia'
-import type { AgentId, Message, Thread } from '~/types/chat'
-import type { Orchestration, OrchestrationNote, OrchestrationSettings, Persona, PersonaRole } from '~/types/orchestration'
+import type { AgentId, Message, ProviderId, Thread } from '~/types/chat'
+import { isProvider } from '~/types/chat'
+import type { IssueRef, Orchestration, OrchestrationDefaults, OrchestrationNote, OrchestrationSettings, Persona, PersonaRole } from '~/types/orchestration'
 import type { ChatRow } from '~/types/ipc'
+import type { LinkedItem } from '~/types/chat'
+import type { TrackerDeps } from '~/utils/orchestrationTracker'
+import { refreshHosting } from '~/composables/hostingStatus'
+import { useForge } from '~/stores/forge'
+import { useProviders } from '~/stores/providers'
 import {
-  CASTING, MAX_TEAM, clampParallel, clampRounds, demoOrchestration, newOrchestration, newPersona, normalizeOrchestration,
+  type EnvironmentCheck, AFTER_PHASES, CASTING, MAX_TEAM, clampParallel, clampRounds, clampStrictness, demoOrchestration, newOrchestration, newPersona, normalizeOrchestration, repoText,
+  type TrackerState,
   parseTeam, pause as pauseRun, personaOf, repairPrompt, resume as resumeRun, settle, startRun, statsOf as statsOfRun,
   firstJobLead, systemPromptFor, teamPrompt, teamProblems, titleOf, type OrchestrationStats, type PersonaTemplate, type TeamProblem,
 } from '~/utils/orchestration'
@@ -11,9 +18,14 @@ import { createControl, drive, drivenRuns, noteText, type Control, type DriveEnd
 import { isBusy, useThreads } from '~/stores/threads'
 import { useWorkspace } from '~/stores/workspace'
 import { useWindows } from '~/stores/windows'
-import { call } from '~/composables/useBackend'
+import { call, isTauri } from '~/composables/useBackend'
+import { seedMockIssues } from '~/composables/mockGithub'
 import { notifyRun } from '~/composables/notify'
 import { t } from '~/i18n'
+import { attachRemoteRuns, flushRemoteRuns, noteRunsSaved, syncRunsOf } from '~/utils/remoteRuns'
+import { ENVIRONMENT } from '~/utils/sharedRuns'
+import { envOf } from '~/utils/envShared'
+import { parseEnvPath } from '~/utils/envPath'
 
 /**
  * The Orchestrator: per project, a team of personas that builds software from a goal (`utils/orchestration.ts`
@@ -32,8 +44,35 @@ import { t } from '~/i18n'
 /** What `update` takes. */
 export type OrchestrationPatch = Partial<Pick<Orchestration, 'title' | 'goal'>> & { settings?: Partial<OrchestrationSettings> }
 
-/** What a persona edit takes. `role` only while a draft. */
-export type PersonaPatch = Partial<Pick<Persona, 'name' | 'role' | 'focus' | 'brief' | 'agent' | 'model' | 'effort'>>
+/** What a persona edit takes. `role` only while a draft; `strictness` counts for reviewers only. */
+export type PersonaPatch = Partial<Pick<Persona, 'name' | 'role' | 'focus' | 'brief' | 'agent' | 'model' | 'effort' | 'strictness'>>
+
+/**
+ * Whether a project can plan on GitHub (`trackerState`). `repo`: its GitHub repository (`owner/repo`, or `host/owner/repo`
+ * off github.com) when it has one. `canCreate`: with `no-repo`, a repository can be made for it here (`createRepository`):
+ * it has no remote named `origin` (or is no git repository yet); false when a remote points somewhere Mango cannot plan on.
+ * `detail`: for `error`, why (in the person's language).
+ */
+export interface TrackerInfo {
+  state: TrackerState
+  repo?: string
+  canCreate?: boolean
+  detail?: string
+}
+
+/**
+ * What a project's environment has for a run driven there (`coordinatorState`): `checking` until `checkCoordinator` has
+ * answered, `ready` with what it found (`check`; what is missing shows as `teamProblems`), `error` when it could not be
+ * looked at (`detail`, in the person's language), `local` for a project on this computer.
+ */
+export interface CoordinatorInfo {
+  state: 'checking' | 'ready' | 'error' | 'local'
+  check?: EnvironmentCheck
+  detail?: string
+}
+
+/** What `createRepository` answers. `problem` with `ok: true`: made, but the first push from a remote project's environment failed (what to do). */
+export type CreateRepositoryResult = { ok: true; repo: string; url: string; problem?: string } | { ok: false; problem: string }
 
 const editable = (o: Orchestration) => o.status === 'draft' || o.status === 'paused' || o.status === 'failed'
 
@@ -58,6 +97,14 @@ export interface GenerateTeamOptions {
  */
 const controls = new Map<string, Control>()
 const startedChats = new Map<string, Set<string>>()
+/** Runs this window is handing to their environment's coordinator: the copy it sends names `ENVIRONMENT` as driver. */
+const handed = new Set<string>()
+/** When a coordinator's `.alive` was last asked about, by run. */
+const aliveAsked = new Map<string, number>()
+const ALIVE_EVERY_MS = 60_000
+/** Runs whose environment's coordinator was found gone: their copies (still saying running there) read paused here. */
+const goneCoordinators = new Set<string>()
+const GONE_NOTE = 'The coordinator in the environment is no longer running (the server may have restarted). Resume to start it again.'
 /** The "Team setup" chat whose turn is writing a run's team now. */
 const casting = new Map<string, string>()
 
@@ -75,9 +122,14 @@ let timer: ReturnType<typeof setTimeout> | null = null
 let queue: Promise<void> = Promise.resolve()
 let reported = false
 let listening = false
+let remoteAttached = false
 
-/** This window may drive and save the run: it owns the run's project (`utils/windows.ts`). */
-const mayWrite = (o: Orchestration) => useWindows().owns({ projectPath: o.projectPath, rootId: `run:${o.id}` })
+/**
+ * This window may drive and save the run: it owns the run's project (`utils/windows.ts`), and no other computer drives
+ * it (a remote project's run, `elsewhere`: see `utils/sharedRuns.ts`).
+ */
+const mayWrite = (o: Orchestration) =>
+  useWindows().owns({ projectPath: o.projectPath, rootId: `run:${o.id}` }) && !useOrchestrator().elsewhere[o.id]
 
 export const useOrchestrator = defineStore('orchestrator', {
   state: () => ({
@@ -88,11 +140,44 @@ export const useOrchestrator = defineStore('orchestrator', {
     pausing: {} as Record<string, boolean>,
     /** Why the last `generateTeam` of a run failed, in the person's language; cleared when another starts. */
     generateError: {} as Record<string, string>,
+    /** By project path: whether it can plan on GitHub, as last checked (`checkTracker`). */
+    trackers: {} as Record<string, TrackerInfo>,
+    /** Where gh's account can make a repository (`repoOwners`): null until read. `error`: why the last read failed. */
+    owners: { list: null as string[] | null, loading: false, error: null as string | null },
     loaded: false,
+    /**
+     * Runs of remote projects that another computer drives now (`utils/remoteRuns.ts`): shown as running, with nothing to
+     * do here but look; never driven, edited or saved here. Cleared when that computer goes quiet past the bound.
+     */
+    elsewhere: {} as Record<string, true>,
+    /** Runs driven by the coordinator in their environment now (`settings.where`): read here, never written. */
+    inEnvironment: {} as Record<string, true>,
+    /** By project path: what its environment has for a run driven there (`checkCoordinator`). */
+    coordinators: {} as Record<string, CoordinatorInfo>,
   }),
 
   getters: {
     byId: s => (id: string | null | undefined): Orchestration | null => s.runs.find(o => o.id === id) ?? null,
+    /**
+     * Another computer drives this run now (a remote project's): show it, offer no controls. True too while the
+     * environment's coordinator drives it (`drivenByEnvironment` tells which).
+     */
+    drivenElsewhere: s => (id: string): boolean => !!s.elsewhere[id],
+    /** The coordinator in the project's environment drives this run: running there, with Pause and Stop sent to it. */
+    drivenByEnvironment: s => (id: string): boolean => !!s.inEnvironment[id],
+    /** What the project's environment has for a run driven there, as last checked (`checkCoordinator`). */
+    coordinatorState: s => (projectPath: string): CoordinatorInfo =>
+      s.coordinators[projectPath] ?? (projectPath.startsWith('env://') ? { state: 'checking' } : { state: 'local' }),
+    /**
+     * A chat nobody may write in here: its run is driven by the environment's coordinator or by another computer, which
+     * is in the middle of its conversation. The composer stays closed; the chat updates through the sync.
+     */
+    chatReadOnly(): (threadId: string) => boolean {
+      return (threadId) => {
+        const r = this.runOfChat(threadId)
+        return !!r && (!!this.inEnvironment[r.run.id] || (!!this.elsewhere[r.run.id] && r.run.status === 'running'))
+      }
+    },
     /** A project's runs that are not archived, newest first. */
     forProject: s => (path: string): Orchestration[] =>
       s.runs.filter(o => o.projectPath === path && !o.archived).sort((a, b) => b.createdAt - a.createdAt),
@@ -126,9 +211,11 @@ export const useOrchestrator = defineStore('orchestrator', {
     problemsOf(): (id: string) => TeamProblem[] {
       return (id) => {
         const o = this.byId(id)
-        return o ? teamProblems(o) : []
+        return o ? teamProblems(o, { tracker: this.trackerState(o.projectPath).state, environment: this.coordinatorState(o.projectPath).check ?? null, remoteProviders: useProviders().remoteIds }) : []
       }
     },
+    /** Whether the project can plan on GitHub, as last checked; `checking` until `checkTracker` has answered. */
+    trackerState: s => (projectPath: string): TrackerInfo => s.trackers[projectPath] ?? { state: 'checking' },
     /** The run's note (why it paused or failed) in the person's language, or null when it has none. */
     noteOf(): (id: string) => string | null {
       return (id) => {
@@ -143,6 +230,9 @@ export const useOrchestrator = defineStore('orchestrator', {
             : t('orchestrator.engine.notes.turnErrorPlain', { persona })
           case 'turnStopped': return t('orchestrator.engine.notes.turnStopped', { persona })
           case 'unreadable': return t('orchestrator.engine.notes.unreadable', { persona, tag: c.tag ?? '' })
+          case 'trackerFailed': return c.detail
+            ? t('orchestrator.engine.notes.trackerFailed', { detail: c.detail.replace(/\.$/, '') })
+            : t('orchestrator.engine.notes.trackerFailedPlain')
           default: return t(`orchestrator.engine.notes.${c.code}`)
         }
       }
@@ -203,7 +293,10 @@ export const useOrchestrator = defineStore('orchestrator', {
       return this.byId(o.id) ?? o
     },
 
-    /** Title, goal and settings, as far as the run's status allows (see the top of the file). False when nothing could change. */
+    /**
+     * Title, goal and settings, as far as the run's status allows (see the top of the file). False when nothing could
+     * change. Planning on GitHub is not a setting here: `setTracker`, while a draft only.
+     */
     update(id: string, patch: OrchestrationPatch): boolean {
       const o = this.byId(id)
       if (!o) return false
@@ -216,6 +309,9 @@ export const useOrchestrator = defineStore('orchestrator', {
         if (s.reviewRounds !== undefined) o.settings.reviewRounds = clampRounds(s.reviewRounds)
         if (s.parallel !== undefined) o.settings.parallel = clampParallel(s.parallel)
         if (s.commit !== undefined) o.settings.commit = s.commit
+        if (s.freshPhases !== undefined) o.settings.freshPhases = s.freshPhases
+        // Driven here or in the environment: a remote project's choice, while a draft or paused.
+        if (s.where !== undefined) o.settings.where = s.where === 'environment' && o.projectPath.startsWith('env://') ? 'environment' : 'here'
         if (o.status !== 'draft') settle(o)
         changed = true
       }
@@ -230,8 +326,8 @@ export const useOrchestrator = defineStore('orchestrator', {
       const o = this.byId(id)
       if (!o || o.status !== 'draft') return null
       if (role === 'lead' && o.personas.some(p => p.role === 'lead')) return null
-      const lead = o.personas.find(p => p.role === 'lead')
-      const defaults = lead ?? useThreads().defaultsFor(o.projectPath)
+      // The run's defaults (older runs: the lead's, else the project's).
+      const defaults = o.defaults ?? o.personas.find(p => p.role === 'lead') ?? useThreads().defaultsFor(o.projectPath)
       const p = newPersona(role, { agent: defaults.agent, model: defaults.model, effort: defaults.effort }, template)
       o.personas.push(p)
       o.updatedAt = Date.now()
@@ -244,9 +340,14 @@ export const useOrchestrator = defineStore('orchestrator', {
       const o = this.byId(id)
       const p = o?.personas.find(x => x.id === personaId)
       if (!o || !p || !editable(o)) return false
-      const { role, ...rest } = patch
+      const { role, strictness, ...rest } = patch
       if (role !== undefined && o.status === 'draft') p.role = role
       Object.assign(p, rest)
+      if (strictness !== undefined) {
+        const level = clampStrictness(strictness)
+        if (level) p.strictness = level
+        else delete p.strictness
+      }
       // Edited by hand: the interface stops translating the template's name and focus.
       if (patch.name !== undefined || patch.focus !== undefined) delete p.template
       o.updatedAt = Date.now()
@@ -285,6 +386,102 @@ export const useOrchestrator = defineStore('orchestrator', {
       if (!o || o.status !== 'draft') return false
       o.personas = personas
       o.chats = {}
+      o.updatedAt = Date.now()
+      this.persist(id)
+      return true
+    },
+
+    /** Plan on GitHub (or not): only while the run is a draft. Turning it on checks the project (`checkTracker`). */
+    setTracker(id: string, on: boolean): boolean {
+      const o = this.byId(id)
+      if (!o || o.status !== 'draft') return false
+      if (on) {
+        o.tracker ??= { kind: 'github' }
+        void this.checkTracker(o.projectPath)
+      } else delete o.tracker
+      o.updatedAt = Date.now()
+      this.persist(id)
+      return true
+    },
+
+    /**
+     * Whether `projectPath` can plan on GitHub, read again (`trackers`, `trackerState`): its repository from its git remotes
+     * (`gh_repo_link`; a remote project's from the remotes there), then gh on this computer, installed and signed in to its
+     * host. A project with no GitHub repository says whether one can be made for it (`canCreate`).
+     */
+    async checkTracker(projectPath: string): Promise<TrackerInfo> {
+      let info: TrackerInfo
+      try {
+        const link = await call('gh_repo_link', { path: projectPath })
+        if (link?.provider === 'gitlab') info = { state: 'not-github' }
+        else if (!link) {
+          // No forge remote: a repository can be made unless a remote named origin is there (pointing elsewhere).
+          let remotes: string[] = []
+          try { remotes = (await call('git_branch_list', { path: projectPath })).remotes } catch { /* not a git repository yet */ }
+          info = { state: 'no-repo', canCreate: !remotes.includes('origin') }
+        } else {
+          const repo = repoText(link)
+          const gh = (await refreshHosting())?.find(c => c.id === 'gh')
+          if (!gh) info = { state: 'error', repo, detail: t('orchestrator.engine.github.checkFailed', { detail: 'gh' }) }
+          else if (!gh.installed) info = { state: 'no-gh', repo }
+          else if (!gh.accounts.some(a => a.ok && a.host.toLowerCase() === link.host.toLowerCase())) info = { state: 'signed-out', repo }
+          else info = { state: 'ready', repo }
+        }
+      } catch (e) {
+        info = { state: 'error', detail: t('orchestrator.engine.github.checkFailed', { detail: errorWords(e) }) }
+      }
+      this.trackers[projectPath] = info
+      return info
+    },
+
+    /** Where gh's account can make a GitHub repository: its login first, then its organisations (`owners` holds them too). */
+    async repoOwners(): Promise<string[]> {
+      this.owners.loading = true
+      try {
+        const list = await call('gh_owners', {})
+        this.owners.list = list
+        this.owners.error = null
+        return list
+      } catch (e) {
+        this.owners.error = t('orchestrator.engine.github.ownersFailed', { detail: errorWords(e) })
+        return this.owners.list ?? []
+      } finally {
+        this.owners.loading = false
+      }
+    },
+
+    /**
+     * Makes a GitHub repository for the project (local or in an environment) and makes it the project's `origin`
+     * (`gh_repo_create`), then reads the project again (`trackerState`, the forge and git). Only ever from the person's
+     * own click: nothing in Mango calls it by itself.
+     */
+    async createRepository(projectPath: string, opts: { owner: string; name: string; private: boolean }): Promise<CreateRepositoryResult> {
+      try {
+        const made = await call('gh_repo_create', { path: projectPath, owner: opts.owner, name: opts.name, private: opts.private })
+        await this.checkTracker(projectPath)
+        void useForge().read(projectPath)
+        void import('~/stores/git').then(m => m.refreshGit(projectPath)).catch(() => {})
+        return { ok: true, repo: made.repo, url: made.url, ...(made.problem ? { problem: made.problem } : {}) }
+      } catch (e) {
+        return { ok: false, problem: t('orchestrator.engine.github.createFailed', { detail: errorWords(e) }) }
+      }
+    },
+
+    /** What new personas start on (drafts only). */
+    setDefaults(id: string, defaults: OrchestrationDefaults): boolean {
+      const o = this.byId(id)
+      if (!o || o.status !== 'draft' || !defaults.model.trim()) return false
+      o.defaults = { agent: defaults.agent, model: defaults.model, effort: defaults.effort ?? null }
+      o.updatedAt = Date.now()
+      this.persist(id)
+      return true
+    },
+
+    /** Puts every persona on the run's defaults (where personas may be edited: draft, paused, failed). */
+    applyDefaults(id: string): boolean {
+      const o = this.byId(id)
+      if (!o || !o.defaults || !editable(o)) return false
+      for (const p of o.personas) Object.assign(p, { agent: o.defaults.agent, model: o.defaults.model, effort: o.defaults.effort ?? null })
       o.updatedAt = Date.now()
       this.persist(id)
       return true
@@ -351,6 +548,8 @@ export const useOrchestrator = defineStore('orchestrator', {
         threads.persist(chat.id)
         o.chats[p.id] = chat.id
       }
+      // Its issues exist in the preview's GitHub, so a resumed demo goes on writing to them.
+      if (o.tracker && !isTauri()) seedMockIssues(o.projectPath, o)
       this.runs.push(o)
       this.persist(o.id)
       return this.byId(o.id) ?? o
@@ -390,7 +589,87 @@ export const useOrchestrator = defineStore('orchestrator', {
         document.addEventListener('visibilitychange', () => { if (document.hidden) void this._flush() })
       }
       this.loaded = true
+      this._attachRemote()
       this._schedule()
+    },
+
+    /** Mirror remote projects' runs into their environments (`utils/remoteRuns.ts`), once. */
+    _attachRemote() {
+      if (remoteAttached) return
+      remoteAttached = true
+      attachRemoteRuns({
+        byId: id => this.byId(id),
+        runs: () => this.runs,
+        drivenHere: id => drivenRuns.has(id),
+        handedToEnvironment: id => handed.has(id),
+        adopt: items => this._adoptRemote(items),
+        setElsewhere: (id, on) => {
+          if (on) this.elsewhere[id] = true
+          else delete this.elsewhere[id]
+        },
+        drop: ids => this._dropRemote(ids),
+        lost: (id) => { void this.stop(id) },
+      })
+    },
+
+    /**
+     * Copies read from a remote project's environment: new runs, or newer than the ones here (never one driven here).
+     * Saved here like any change (one driven elsewhere is not: `mayWrite`).
+     */
+    _adoptRemote(items: { run: Orchestration; elsewhere: boolean; driver?: string | null }[]): Orchestration[] {
+      const out: Orchestration[] = []
+      for (const { run, elsewhere, driver } of items) {
+        if (drivenRuns.has(run.id) || removed.has(run.id)) continue
+        // Driven by the environment's coordinator: read only here, and asked now and then whether it is still there.
+        if (driver === ENVIRONMENT && run.status === 'running' && goneCoordinators.has(run.id)) {
+          // Its coordinator is gone: paused here until Resume starts another.
+          pauseRun(run, GONE_NOTE, Date.now(), false, { code: 'coordinatorGone' })
+          delete this.inEnvironment[run.id]
+          delete this.elsewhere[run.id]
+          const at = this.runs.findIndex(o => o.id === run.id)
+          if (at >= 0) this.runs[at] = run
+          else this.runs.push(run)
+          out.push(this.byId(run.id)!)
+          continue
+        }
+        if (driver === ENVIRONMENT && run.status === 'running' && elsewhere) {
+          this.inEnvironment[run.id] = true
+          void this._checkAlive(run.id)
+        } else {
+          delete this.inEnvironment[run.id]
+          handed.delete(run.id)
+          if (run.status !== 'running') delete this.pausing[run.id]
+        }
+        if (elsewhere) this.elsewhere[run.id] = true
+        else delete this.elsewhere[run.id]
+        const at = this.runs.findIndex(o => o.id === run.id)
+        if (at >= 0) this.runs[at] = run
+        else this.runs.push(run)
+        dirty.add(run.id)
+        out.push(this.byId(run.id)!)
+      }
+      if (out.length) this._schedule()
+      return out
+    },
+
+    /** Runs deleted in their environment (by another computer): gone here too, their team's chats kept as they are. */
+    _dropRemote(ids: string[]) {
+      for (const id of ids) {
+        if (drivenRuns.has(id) || this.generating[id]) continue
+        const at = this.runs.findIndex(o => o.id === id)
+        if (at < 0) continue
+        this.runs.splice(at, 1)
+        delete this.elsewhere[id]
+        removed.add(id)
+        dirty.add(id)
+      }
+      this._schedule()
+    },
+
+    /** Before a run is started or resumed: read its environment's copy first (a remote project's), so two computers do not both drive it. */
+    async _syncRemote(id: string) {
+      const o = this.byId(id)
+      if (o) await syncRunsOf(o.projectPath).catch(() => {})
     },
 
     /** Saves one run (`id`) or all of them (none given: also how removals reach the disk). */
@@ -427,6 +706,8 @@ export const useOrchestrator = defineStore('orchestrator', {
         saved.set(id, data)
       }
       if (!upsert.length && !remove.length) return queue
+      // A remote project's runs go to its environment too.
+      noteRunsSaved(upsert, remove)
       queue = queue.then(() => call('orchestrations_save', { upsert, remove }).then(
         () => { for (const id of remove) removed.delete(id) },
         (e) => {
@@ -472,7 +753,8 @@ export const useOrchestrator = defineStore('orchestrator', {
             casting.delete(id)
           }
         }
-        const defaults = { agent: opts.agent, model: opts.model, effort: opts.effort ?? null }
+        // The writer is the dialog's pick; the personas it writes start on the run's defaults.
+        const defaults = o.defaults ?? { agent: opts.agent, model: opts.model, effort: opts.effort ?? null }
         const read = (r: TurnResult) => parseTeam(r.text, defaults) ?? (r.full ? parseTeam(r.full, defaults) : null)
         const failed = (r: TurnResult) => failWith(r.status === 'stopped'
           ? t('orchestrator.engine.generate.stopped')
@@ -518,8 +800,14 @@ export const useOrchestrator = defineStore('orchestrator', {
      */
     async start(id: string) {
       await this.load()
+      await this._syncRemote(id)
+      const first = this.byId(id)
+      // Planning on GitHub: the project is checked again now, and the run keeps the repository it starts on.
+      const tracker = first?.tracker ? await this.checkTracker(first.projectPath) : null
+      if (first?.settings.where === 'environment') return this._handOver(id, 'start')
       const o = this.byId(id)
-      if (!o || o.status !== 'draft' || teamProblems(o).length || drivenRuns.has(id) || this.generating[id] || !mayWrite(o)) return
+      if (!o || o.status !== 'draft' || teamProblems(o, { tracker: tracker?.state, remoteProviders: useProviders().remoteIds }).length || drivenRuns.has(id) || this.generating[id] || !mayWrite(o)) return
+      if (o.tracker && tracker?.repo) o.tracker.repo = tracker.repo
       startRun(o)
       this.persist(id)
       void this._drive(id)
@@ -532,6 +820,11 @@ export const useOrchestrator = defineStore('orchestrator', {
     async pause(id: string) {
       const o = this.byId(id)
       if (!o) return
+      if (this.inEnvironment[id]) {
+        this.pausing[id] = true
+        await this._control(id, 'pause')
+        return
+      }
       const control = controls.get(id)
       if (control) {
         this.pausing[id] = true
@@ -548,6 +841,8 @@ export const useOrchestrator = defineStore('orchestrator', {
     /** Goes on from the record (`resume`, then the same loop as `start`), after a pause, a stop, a failure or a restart. */
     async resume(id: string) {
       await this.load()
+      await this._syncRemote(id)
+      if (this.byId(id)?.settings.where === 'environment') return this._handOver(id, 'resume')
       const o = this.byId(id)
       if (!o || (o.status !== 'paused' && o.status !== 'failed') || drivenRuns.has(id) || !mayWrite(o)) return
       resumeRun(o)
@@ -563,6 +858,11 @@ export const useOrchestrator = defineStore('orchestrator', {
       if (writing) threads.stop(writing)
       const o = this.byId(id)
       if (!o) return
+      if (this.inEnvironment[id]) {
+        this.pausing[id] = true
+        await this._control(id, 'stop')
+        return
+      }
       const control = controls.get(id)
       if (control) {
         control.stop()
@@ -574,6 +874,106 @@ export const useOrchestrator = defineStore('orchestrator', {
         pauseRun(o, noteText(code, () => ''), Date.now(), true, code)
         this.persist(id)
       }
+    },
+
+    /**
+     * What the project's environment has for a run driven there (`coordinator_check`: Node, the agents' CLIs, gh), read
+     * again (`coordinators`, `coordinatorState`); what is missing shows as `teamProblems`.
+     */
+    async checkCoordinator(projectPath: string): Promise<CoordinatorInfo> {
+      const at = parseEnvPath(projectPath)
+      if (!at) return (this.coordinators[projectPath] = { state: 'local' })
+      let info: CoordinatorInfo
+      try {
+        const check = await call('coordinator_check', { hostId: at.hostId, instance: at.instance, dir: at.dir })
+        info = { state: 'ready', check }
+      } catch (e) {
+        info = { state: 'error', detail: t('orchestrator.engine.environment.checkFailed', { detail: errorWords(e) }) }
+      }
+      this.coordinators[projectPath] = info
+      return info
+    },
+
+    /**
+     * Start or Resume a run driven in its environment: checked, marked running and sent there naming the environment as
+     * its driver, then its coordinator is started (with the provider ids the team uses: the backend hands their keys
+     * over itself). Nothing is driven here; from then on this window only reads the run and its chats.
+     */
+    async _handOver(id: string, how: 'start' | 'resume') {
+      const first = this.byId(id)
+      const at = parseEnvPath(first?.projectPath)
+      if (!first || !at || drivenRuns.has(id) || this.generating[id] || this.inEnvironment[id] || !mayWrite(first)) return
+      const env = await this.checkCoordinator(first.projectPath)
+      const o = this.byId(id)
+      if (!o || env.state !== 'ready' || !mayWrite(o)) return
+      if (how === 'start' ? o.status !== 'draft' : o.status !== 'paused' && o.status !== 'failed') return
+      const remoteProviders = useProviders().remoteIds
+      if (teamProblems(o, { environment: env.check ?? null, remoteProviders }).length) return
+      if (o.tracker && !o.tracker.repo) {
+        // The repository is read from the project's remotes there, as the coordinator's gh will.
+        const link = await call('gh_repo_link', { path: o.projectPath }).catch(() => null)
+        if (link?.provider === 'github') o.tracker.repo = repoText(link)
+      }
+      if (how === 'start') startRun(o)
+      else resumeRun(o)
+      handed.add(id)
+      goneCoordinators.delete(id)
+      this.persist(id)
+      try {
+        // The envelope naming the environment is there before the coordinator reads it.
+        await this._flush()
+        await flushRemoteRuns()
+        // Exactly the providers the team uses that may run in remote environments (`teamProblems` refused any other).
+        const providers = [...new Set(o.personas.map(p => p.agent).filter((a): a is ProviderId => isProvider(a) && remoteProviders.includes(a)))]
+        await call('coordinator_start', { hostId: at.hostId, instance: at.instance, dir: at.dir, runId: id, providers })
+        this.inEnvironment[id] = true
+        this.elsewhere[id] = true
+        aliveAsked.set(id, Date.now())
+      } catch (e) {
+        handed.delete(id)
+        const now = this.byId(id)
+        if (now?.status === 'running') {
+          pauseRun(now, `The coordinator could not start in the environment: ${errorWords(e)}.`)
+          this.persist(id)
+        }
+      }
+    },
+
+    /** Pause or Stop for a run driven in its environment (`coordinator_control`). */
+    async _control(id: string, command: 'pause' | 'stop') {
+      const at = parseEnvPath(this.byId(id)?.projectPath)
+      if (!at) return
+      try {
+        await call('coordinator_control', { hostId: at.hostId, instance: at.instance, runId: id, command })
+      } catch (e) {
+        delete this.pausing[id]
+        console.warn('Mango could not reach the coordinator:', e)
+        return
+      }
+      // Its saved copy says how it ended: look sooner than the minute.
+      const env = envOf(this.byId(id)?.projectPath)
+      if (env) setTimeout(() => void syncRunsOf(this.byId(id)?.projectPath ?? ''), command === 'stop' ? 3000 : 1500)
+    },
+
+    /**
+     * Whether the coordinator of a run driven in its environment is still there (its `.alive`, at most once a minute). A
+     * run whose coordinator is gone (the server restarted) reads paused here, with a note, and Resume starts a new one.
+     */
+    async _checkAlive(id: string) {
+      const o = this.byId(id)
+      const at = parseEnvPath(o?.projectPath)
+      if (!o || !at || Date.now() - (aliveAsked.get(id) ?? 0) < ALIVE_EVERY_MS) return
+      aliveAsked.set(id, Date.now())
+      let alive = true
+      try { alive = await call('coordinator_alive', { hostId: at.hostId, instance: at.instance, runId: id }) } catch { return }
+      const now = this.byId(id)
+      if (alive || !now || now.status !== 'running' || !this.inEnvironment[id]) return
+      delete this.inEnvironment[id]
+      delete this.elsewhere[id]
+      delete this.pausing[id]
+      handed.delete(id)
+      goneCoordinators.add(id)
+      pauseRun(now, GONE_NOTE, Date.now(), false, { code: 'coordinatorGone' })
     },
 
     /** Drives a running run in this window until it is done, paused or failed, then tells the person when it was not them. */
@@ -590,7 +990,8 @@ export const useOrchestrator = defineStore('orchestrator', {
         end = await drive(o, {
           control,
           save: () => this.persist(id),
-          runTurn: (persona, prompt) => this._turn(id, persona, prompt, control, started),
+          runTurn: (persona, prompt, opts) => this._turn(id, persona, prompt, control, started, opts),
+          ...(o.tracker ? { tracker: this._tracker(id) } : {}),
         })
       } catch (e) {
         // The engine itself never throws; this is the last line.
@@ -613,19 +1014,62 @@ export const useOrchestrator = defineStore('orchestrator', {
     },
 
     /** One turn of a run's job in the persona's chat (made on first need, following the persona). */
-    async _turn(runId: string, personaId: string, prompt: string, control: Control, started: Set<string>): Promise<TurnResult> {
+    async _turn(runId: string, personaId: string, prompt: string, control: Control, started: Set<string>, opts: { fresh?: boolean; part?: number } = {}): Promise<TurnResult> {
       const o = this.byId(runId)
       const p = o ? personaOf(o, personaId) : undefined
       if (!o || !p) return { status: 'error', text: '', error: 'This persona is no longer in the team' }
       const chat = this._chatFor(o, p)
       // A conversation that starts here gets what its standing instructions had to cut (a long brief or goal).
-      const lead = chat.sessionId ? '' : firstJobLead(o, p)
+      const lead = chat.sessionId && !opts.fresh ? '' : firstJobLead(o, p)
       if (lead) prompt = `${lead}\n\n${prompt}`
+      // A new conversation for this part of the run (`settings.freshPhases`): the chat says so, in the person's language.
+      const phase = opts.part !== undefined && opts.part >= 0 && opts.part < AFTER_PHASES ? o.phases[opts.part] : undefined
+      const fresh = !opts.fresh ? undefined : phase
+        ? t('orchestrator.engine.fresh.phase', { n: (opts.part ?? 0) + 1, title: phase.title })
+        : t('orchestrator.engine.fresh.after')
       try {
-        return await useThreads().runJob(chat.id, prompt, { cancelled: () => control.stopping, onStart: () => started.add(chat.id) })
+        return await useThreads().runJob(chat.id, prompt, { cancelled: () => control.stopping, onStart: () => started.add(chat.id), ...(fresh !== undefined ? { fresh } : {}) })
       } finally {
         started.delete(chat.id)
       }
+    },
+
+    /**
+     * GitHub for the engine (`orchestrationTracker.ts`): the `gh_issue_*` commands on the run's project, pinned to the
+     * repository it started on. Issues Mango makes are also linked to the lead's chat (the Pull requests window lists them).
+     */
+    _tracker(runId: string): TrackerDeps {
+      const at = () => {
+        const o = this.byId(runId)
+        if (!o) throw new Error('The run is gone.')
+        return { path: o.projectPath, repo: o.tracker?.repo ?? null }
+      }
+      return {
+        create: async (title, body) => {
+          const made = await call('gh_issue_create', { ...at(), title, body })
+          this._linkIssue(runId, made, title)
+          return made
+        },
+        comment: (number, body) => call('gh_issue_comment', { ...at(), number, body }),
+        close: number => call('gh_issue_close', { ...at(), number }),
+        edit: (number, body) => call('gh_issue_edit', { ...at(), number, body }),
+        read: number => call('gh_issue_read', { ...at(), number }),
+      }
+    },
+
+    /** An issue Mango made for the run, linked to the lead's chat (best effort). */
+    _linkIssue(runId: string, issue: IssueRef, title: string) {
+      const o = this.byId(runId)
+      const lead = o?.personas.find(p => p.role === 'lead')
+      const chatId = o && lead ? o.chats[lead.id] : undefined
+      const m = /^https:\/\/([^/]+)\/([^/]+)\/([^/]+)\/issues\/(\d+)/.exec(issue.url)
+      if (!chatId || !m) return
+      const [, host, owner, repo] = m as unknown as [string, string, string, string]
+      const link: LinkedItem = {
+        key: `${host}/${owner}/${repo}#${issue.number}`.toLowerCase(), kind: 'issue', url: issue.url, host, owner, repo,
+        number: issue.number, title, state: 'open', source: 'agent', linkedAt: Date.now(),
+      }
+      try { useThreads().link(chatId, link) } catch { /* a link is a convenience */ }
     },
 
     /**
@@ -687,4 +1131,10 @@ function demoMessages(o: Orchestration, p: Persona, now: number): Message[] {
   })
   // Never in the future: the demo's run started hours ago.
   return out.every(m => m.createdAt <= now) ? out : out.map(m => ({ ...m, createdAt: Math.min(m.createdAt, now) }))
+}
+
+/** The reason in a rejected backend call, without a trailing period. */
+function errorWords(e: unknown): string {
+  const text = e instanceof Error ? e.message : typeof e === 'string' ? e : String(e)
+  return text.trim().replace(/\.$/, '') || 'no reason given'
 }

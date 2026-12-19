@@ -18,7 +18,7 @@ const props = defineProps<{ run: Orchestration; stats: OrchestrationStats | null
 
 const threads = useThreads()
 const now = useNow(15_000)
-const { t, personaName, roleShown, modelText, jobText, eventText } = useOrchestratorWords()
+const { t, personaName, roleShown, strictnessText, modelText, jobText, eventText } = useOrchestratorWords()
 
 const running = computed(() => props.run.status === 'running')
 const job = computed(() => (props.stats && props.run.status !== 'done' ? jobText(props.run, props.stats.job) : null))
@@ -122,6 +122,7 @@ const eventLine = (text: string) => plainLine(withFindingTitles(text, allFinding
                 <div class="ov__person-line">
                   <span class="ov__person-name">{{ personaName(persona(s.id)) }}</span>
                   <span v-if="roleShown(persona(s.id))" class="ov__person-role">{{ roleShown(persona(s.id)) }}</span>
+                  <span v-if="strictnessText(persona(s.id))" class="ov__person-role">{{ strictnessText(persona(s.id)) }}</span>
                   <span class="ov__person-state" :class="`is-${dotOf(s)}`">{{ run.status === 'done' ? t('orchestrator.state.done') : t(`orchestrator.overview.personaState.${s.state}`) }}</span>
                 </div>
                 <div class="ov__person-meta">

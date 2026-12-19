@@ -9,7 +9,8 @@ import type { ThreadsState } from '@/state/threads'
 /**
  * One agent turn's effect on its chat: every `AgentEvent` an adapter emits, applied to the thread
  * exactly as the desktop does it (`app/agents/index.ts`, the `emit` inside `runAgentTurn`). Each
- * case below mirrors the desktop's case of the same name, in the same order.
+ * case below mirrors the desktop's case of the same name, in the same order. The coordinator that drives
+ * Orchestrator runs inside an environment has a third copy (`app/coordinator/turn.ts`): keep the three in step.
  *
  * The one structural difference: the desktop mutates Vue-reactive objects in place and keeps
  * references to them. Here chats are immutable snapshots in a zustand store, so a turn remembers

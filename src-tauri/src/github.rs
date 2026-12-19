@@ -1182,10 +1182,471 @@ pub async fn gh_job(app: AppHandle, url: String, path: Option<String>) -> Result
     .await
 }
 
+// ---------------------------------------------------------------------------
+// Issues for the Orchestrator's plan (`utils/orchestrationTracker.ts`)
+// ---------------------------------------------------------------------------
+
+/// GitHub refuses longer bodies (65,536 characters); what Mango writes stays well below.
+const BODY_MAX: usize = 60_000;
+const TITLE_MAX: usize = 256;
+/// Comments read with an issue: the newest this many (the frontend keeps only trusted ones, capped again).
+const COMMENTS_READ: u32 = 100;
+const GITHUB_ONLY: &str = "Planning on GitHub needs a GitHub repository; this project's is on GitLab.";
+
+/// An issue Mango made.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhIssueRef {
+    pub number: u64,
+    pub url: String,
+}
+
+/// One comment on an issue, with its author's relation to the repository (GitHub's `authorAssociation`: `OWNER`,
+/// `MEMBER`, `COLLABORATOR`, `CONTRIBUTOR`, `NONE`, …). Untrusted text.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhIssueComment {
+    pub author: String,
+    pub association: String,
+    pub body: String,
+    pub created_at: String,
+}
+
+/// An issue with its newest comments (`gh_issue_read`). Untrusted text.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhIssueThread {
+    pub number: u64,
+    pub url: String,
+    pub title: String,
+    pub body: String,
+    /// "open" or "closed".
+    pub state: &'static str,
+    pub comments: Vec<GhIssueComment>,
+}
+
+/// `owner/repo` or `host/owner/repo` as a run keeps it.
+fn parse_expected(repo: &str) -> Option<(String, String, String)> {
+    let parts: Vec<&str> = repo.trim().split('/').collect();
+    match parts.as_slice() {
+        [o, r] if is_name(o) && is_name(r) => Some(("github.com".into(), o.to_string(), r.to_string())),
+        [h, o, r] if is_host(h) && h.contains('.') && is_name(o) && is_name(r) => Some((h.to_ascii_lowercase(), o.to_string(), r.to_string())),
+        _ => None,
+    }
+}
+
+/// The project's GitHub repository, which must still be `expected` (the run's) when one is given: issues never land in
+/// another repository because a remote changed under a paused run.
+fn issue_repo(app: &AppHandle, path: &str, expected: Option<&str>) -> Result<(String, String, String), String> {
+    let forge = forge_of(app, path);
+    if forge.as_ref().is_some_and(|f| f.provider == Provider::GitLab) {
+        return Err(GITHUB_ONLY.into());
+    }
+    let found = repo_of(app, path, forge.as_ref())?;
+    if let Some(want) = expected.filter(|s| !s.trim().is_empty()) {
+        let want = parse_expected(want).ok_or("The run's repository is not a valid owner/repo.")?;
+        let same = want.0.eq_ignore_ascii_case(&found.0) && want.1.eq_ignore_ascii_case(&found.1) && want.2.eq_ignore_ascii_case(&found.2);
+        if !same {
+            return Err(format!(
+                "The project's repository is now {}/{}, not {}/{} as when the run started. Mango does not write the run's issues elsewhere.",
+                found.1, found.2, want.1, want.2
+            ));
+        }
+    }
+    Ok(found)
+}
+
+/// A number an issue can have.
+fn issue_number(n: u64) -> Result<u64, String> {
+    if n == 0 || n > i32::MAX as u64 { Err("That is not an issue number.".into()) } else { Ok(n) }
+}
+
+/// `gh api <repos/owner/repo/…> --method <method> --input -`: the JSON goes on stdin, never on the command line.
+fn issue_api_args(host: &str, owner: &str, repo: &str, rest: &str, method: &str) -> Vec<String> {
+    let mut args = vec!["api".to_string()];
+    if host != "github.com" {
+        args.extend(["--hostname".to_string(), host.to_string()]);
+    }
+    args.push(format!("repos/{owner}/{repo}/issues{rest}"));
+    args.extend(["--method".to_string(), method.to_string(), "--input".to_string(), "-".to_string()]);
+    args
+}
+
+fn cut(s: &str, max: usize) -> String {
+    if s.chars().count() <= max { s.to_string() } else { s.chars().take(max).collect() }
+}
+
+fn issue_call(target: &(String, String, String), rest: &str, method: &str, input: &Value) -> Result<Value, String> {
+    let (host, owner, repo) = target;
+    let t = Target { host: host.clone(), owner: owner.clone(), repo: repo.clone(), number: 0 };
+    let mut cmd = gh(None);
+    cmd.args(issue_api_args(host, owner, repo, rest, method));
+    let out = run_process(cmd, Some(input.to_string().into_bytes()), STDOUT_CAP, TIMEOUT, "gh", MISSING)?;
+    if !out.ok() {
+        return Err(gh_error(&out, Some(&t)));
+    }
+    if out.stdout.iter().all(u8::is_ascii_whitespace) {
+        return Ok(Value::Null);
+    }
+    serde_json::from_slice(&out.stdout).map_err(|e| format!("The GitHub CLI answered with something unexpected: {e}"))
+}
+
+fn issue_ref_from_json(v: &Value) -> Result<GhIssueRef, String> {
+    let number = v["number"].as_u64().filter(|n| *n > 0).ok_or("GitHub did not say which issue it made.")?;
+    let url = v["html_url"].as_str().filter(|u| u.starts_with("https://")).ok_or("GitHub did not say where the issue is.")?;
+    Ok(GhIssueRef { number, url: url.to_string() })
+}
+
+/// Make an issue in the project's GitHub repository (still `repo`, when given).
+#[tauri::command]
+pub async fn gh_issue_create(app: AppHandle, path: String, repo: Option<String>, title: String, body: String) -> Result<GhIssueRef, String> {
+    blocking(move || {
+        let target = issue_repo(&app, &path, repo.as_deref())?;
+        let title = cut(title.trim(), TITLE_MAX);
+        if title.is_empty() {
+            return Err("An issue needs a title.".into());
+        }
+        let v = issue_call(&target, "", "POST", &serde_json::json!({ "title": title, "body": cut(&body, BODY_MAX) }))?;
+        issue_ref_from_json(&v)
+    })
+    .await
+}
+
+/// Comment on an issue of the project's GitHub repository.
+#[tauri::command]
+pub async fn gh_issue_comment(app: AppHandle, path: String, repo: Option<String>, number: u64, body: String) -> Result<(), String> {
+    blocking(move || {
+        let target = issue_repo(&app, &path, repo.as_deref())?;
+        let n = issue_number(number)?;
+        issue_call(&target, &format!("/{n}/comments"), "POST", &serde_json::json!({ "body": cut(&body, BODY_MAX) })).map(|_| ())
+    })
+    .await
+}
+
+/// Close an issue of the project's GitHub repository as completed.
+#[tauri::command]
+pub async fn gh_issue_close(app: AppHandle, path: String, repo: Option<String>, number: u64) -> Result<(), String> {
+    blocking(move || {
+        let target = issue_repo(&app, &path, repo.as_deref())?;
+        let n = issue_number(number)?;
+        issue_call(&target, &format!("/{n}"), "PATCH", &serde_json::json!({ "state": "closed", "state_reason": "completed" })).map(|_| ())
+    })
+    .await
+}
+
+/// Replace an issue's body.
+#[tauri::command]
+pub async fn gh_issue_edit(app: AppHandle, path: String, repo: Option<String>, number: u64, body: String) -> Result<(), String> {
+    blocking(move || {
+        let target = issue_repo(&app, &path, repo.as_deref())?;
+        let n = issue_number(number)?;
+        issue_call(&target, &format!("/{n}"), "PATCH", &serde_json::json!({ "body": cut(&body, BODY_MAX) })).map(|_| ())
+    })
+    .await
+}
+
+const ISSUE_QUERY: &str = r#"query($owner: String!, $name: String!, $number: Int!, $last: Int!) {
+  repository(owner: $owner, name: $name) {
+    issue(number: $number) {
+      number url title body state
+      comments(last: $last) { nodes { author { login } authorAssociation body createdAt } }
+    }
+  }
+}"#;
+
+fn issue_thread_from_json(v: &Value) -> Result<GhIssueThread, String> {
+    let issue = &v["data"]["repository"]["issue"];
+    if issue.is_null() {
+        return Err(match v["errors"][0]["message"].as_str() {
+            Some(msg) => format!("GitHub: {msg}"),
+            None => "GitHub has no such issue, or the account gh is signed in with cannot see it.".into(),
+        });
+    }
+    let comments = issue["comments"]["nodes"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|c| GhIssueComment {
+                    // A deleted account has no author: it counts as nobody's.
+                    author: text(&c["author"]["login"]),
+                    association: text(&c["authorAssociation"]).to_ascii_uppercase(),
+                    body: cut(&text(&c["body"]), BODY_MAX),
+                    created_at: text(&c["createdAt"]),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(GhIssueThread {
+        number: issue["number"].as_u64().unwrap_or_default(),
+        url: text(&issue["url"]),
+        title: cut(&text(&issue["title"]), TITLE_MAX),
+        body: cut(&text(&issue["body"]), BODY_MAX),
+        state: if issue["state"].as_str() == Some("CLOSED") { "closed" } else { "open" },
+        comments,
+    })
+}
+
+/// An issue of the project's GitHub repository with its newest comments and their authors' associations.
+#[tauri::command]
+pub async fn gh_issue_read(app: AppHandle, path: String, repo: Option<String>, number: u64) -> Result<GhIssueThread, String> {
+    blocking(move || {
+        let (host, owner, name) = issue_repo(&app, &path, repo.as_deref())?;
+        let n = issue_number(number)?;
+        let target = Target { host: host.clone(), owner: owner.clone(), repo: name.clone(), number: n };
+        let mut cmd = gh(None);
+        cmd.args(["api", "graphql"]);
+        if host != "github.com" {
+            cmd.args(["--hostname", &host]);
+        }
+        cmd.arg("-f")
+            .arg(format!("owner={owner}"))
+            .arg("-f")
+            .arg(format!("name={name}"))
+            .arg("-F")
+            .arg(format!("number={n}"))
+            .arg("-F")
+            .arg(format!("last={COMMENTS_READ}"))
+            .arg("-f")
+            .arg(format!("query={ISSUE_QUERY}"));
+        issue_thread_from_json(&run(cmd, Some(&target))?)
+    })
+    .await
+}
+
+// ---------------------------------------------------------------------------
+// Making a GitHub repository for a project (from the Orchestrator's setup)
+// ---------------------------------------------------------------------------
+
+/// Making a repository and pushing a first branch can take a while on a slow connection.
+const CREATE_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// A name GitHub takes for a repository: letters, digits, `.`, `-`, `_`, at most 100, not `.` or `..`, not ending in `.git`.
+pub(crate) fn valid_repo_name(name: &str) -> Result<&str, String> {
+    let n = name.trim();
+    if n.is_empty() {
+        return Err("Name the repository.".into());
+    }
+    if !is_name(n) || n.to_ascii_lowercase().ends_with(".git") {
+        return Err("A repository name may use letters, digits, '.', '-' and '_' (at most 100), and may not end in .git.".into());
+    }
+    Ok(n)
+}
+
+/// The owner as `gh_owners` listed it (its spelling), or why it cannot be used.
+fn allowed_owner<'a>(owner: &str, owners: &'a [String]) -> Result<&'a str, String> {
+    owners
+        .iter()
+        .find(|o| o.eq_ignore_ascii_case(owner.trim()))
+        .map(String::as_str)
+        .ok_or_else(|| format!("The GitHub account gh is signed in with cannot make repositories for {}.", owner.trim()))
+}
+
+/// `gh repo create owner/name --private|--public --source <dir> --remote origin [--push]`, as argv.
+fn repo_create_args(owner: &str, name: &str, private: bool, dir: &Path, push: bool) -> Vec<std::ffi::OsString> {
+    let mut args: Vec<std::ffi::OsString> = vec!["repo".into(), "create".into(), format!("{owner}/{name}").into()];
+    args.push(if private { "--private" } else { "--public" }.into());
+    args.push("--source".into());
+    args.push(dir.as_os_str().to_owned());
+    args.extend(["--remote".into(), "origin".into()]);
+    if push {
+        args.push("--push".into());
+    }
+    args
+}
+
+fn owners_from_json(user: &Value, orgs: &Value) -> Result<Vec<String>, String> {
+    let login = user["login"].as_str().filter(|l| is_name(l)).ok_or("GitHub did not say who gh is signed in as.")?;
+    let mut out = vec![login.to_string()];
+    for o in orgs.as_array().into_iter().flatten() {
+        if let Some(l) = o["login"].as_str().filter(|l| is_name(l)) {
+            if !out.iter().any(|x| x.eq_ignore_ascii_case(l)) {
+                out.push(l.to_string());
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Who gh is signed in as on github.com, then the organisations it belongs to (read only).
+fn owners() -> Result<Vec<String>, String> {
+    let mut user = gh(None);
+    user.args(["api", "user"]);
+    let user = run(user, None)?;
+    let mut orgs = gh(None);
+    orgs.args(["api", "user/orgs?per_page=100"]);
+    // Without the `read:org` scope the list may be empty: the account itself still works.
+    let orgs = run(orgs, None).unwrap_or(Value::Null);
+    owners_from_json(&user, &orgs)
+}
+
+/// Where a GitHub repository can be made: the signed-in account first, then its organisations.
+#[tauri::command]
+pub async fn gh_owners() -> Result<Vec<String>, String> {
+    blocking(owners).await
+}
+
+/// A repository Mango made (`gh_repo_create`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhRepoCreated {
+    /// `owner/name`.
+    pub repo: String,
+    pub url: String,
+    /// Made, but the first push from a remote project's environment failed: what to do about it.
+    pub problem: Option<String>,
+}
+
+/// The words of a `gh repo create` for a remote project: the repository only, on this computer (no folder here).
+fn repo_create_remote_args(owner: &str, name: &str, private: bool) -> Vec<String> {
+    vec!["repo".into(), "create".into(), format!("{owner}/{name}"), if private { "--private" } else { "--public" }.into()]
+}
+
+fn created_url(out: &Output, owner: &str, name: &str) -> String {
+    out.combined()
+        .split_whitespace()
+        .find(|w| w.starts_with("https://") && w.trim_end_matches('/').ends_with(&format!("/{owner}/{name}")))
+        .map(|w| w.trim_end_matches('/').to_string())
+        .unwrap_or_else(|| format!("https://github.com/{owner}/{name}"))
+}
+
+fn create_error(out: &Output, owner: &str, name: &str) -> String {
+    let err = gh_error(out, None);
+    if err.to_lowercase().contains("name already exists") {
+        format!("{owner}/{name} already exists on GitHub. Pick another name.")
+    } else {
+        err
+    }
+}
+
+const HAS_ORIGIN: &str = "This project already has a remote named origin. Mango does not replace it: remove or rename it first, or plan on the repository it points at.";
+
+fn repo_create(app: &AppHandle, path: &str, owner: &str, name: &str, private: bool) -> Result<GhRepoCreated, String> {
+    let name = valid_repo_name(name)?.to_string();
+    if let Some(env) = crate::vcs::env_at(app, path) {
+        // A remote project: everything is checked first (one SSH call), the repository is made by gh here, and the
+        // folder there gets the remote (and the push) in one more call, with the credentials it has there.
+        let at = At::Env(Box::new(env?));
+        let start = crate::git::repo_start(&at)?;
+        if start.remotes.iter().any(|r| r == "origin") {
+            return Err(HAS_ORIGIN.into());
+        }
+        let owners = owners()?;
+        let owner = allowed_owner(owner, &owners)?.to_string();
+        let mut cmd = gh(None);
+        cmd.args(repo_create_remote_args(&owner, &name, private));
+        let out = run_process(cmd, None, STDOUT_CAP, CREATE_TIMEOUT, "gh", MISSING)?;
+        if !out.ok() {
+            return Err(create_error(&out, &owner, &name));
+        }
+        let url = created_url(&out, &owner, &name);
+        let remote = format!("https://github.com/{owner}/{name}.git");
+        let problem = crate::git::repo_attach(&at, !start.is_repo, &remote, start.has_commit)
+            .map_err(|e| format!("Made {url}, but the project folder could not be tied to it. {e}"))?
+            .map(|why| format!(
+                "The repository is made and is the project's remote origin, but pushing from the environment failed: {why}\nSign in to GitHub inside the environment (its terminal: gh auth login, or a git credential), then push."
+            ));
+        return Ok(GhRepoCreated { repo: format!("{owner}/{name}"), url, problem });
+    }
+    let dir = PathBuf::from(path.trim());
+    if path.trim().is_empty() || !dir.is_dir() {
+        return Err(format!("{path} is not a folder."));
+    }
+    let at = At::local(&dir);
+    let mut start = crate::git::repo_start(&at)?;
+    if start.remotes.iter().any(|r| r == "origin") {
+        return Err(HAS_ORIGIN.into());
+    }
+    let owners = owners()?;
+    let owner = allowed_owner(owner, &owners)?.to_string();
+    if !start.is_repo {
+        crate::projects::git_init_at(&dir).map_err(|e| format!("Could not make the folder a git repository: {e}"))?;
+        start = crate::git::repo_start(&at)?;
+        if !start.is_repo {
+            return Err("Could not make the folder a git repository.".into());
+        }
+    }
+    let mut cmd = gh(Some(&dir));
+    cmd.args(repo_create_args(&owner, &name, private, &dir, start.has_commit));
+    let out = run_process(cmd, None, STDOUT_CAP, CREATE_TIMEOUT, "gh", MISSING)?;
+    if !out.ok() {
+        return Err(create_error(&out, &owner, &name));
+    }
+    Ok(GhRepoCreated { repo: format!("{owner}/{name}"), url: created_url(&out, &owner, &name), problem: None })
+}
+
+/// Make a GitHub repository for the project at `path` under `owner` (one of `gh_owners`), add it as the remote `origin`
+/// and push the current branch when there is a commit. Refuses a folder that already has an `origin` (before anything is
+/// made). A folder that is not a git repository yet is made one first. A remote project's repository is made by gh on
+/// this computer and the folder there is tied to it inside the environment; a push that fails there leaves the
+/// repository and the remote, and says so (`problem`). Only ever called from the person's own click.
+#[tauri::command]
+pub async fn gh_repo_create(app: AppHandle, path: String, owner: String, name: String, private: bool) -> Result<GhRepoCreated, String> {
+    blocking(move || repo_create(&app, &path, &owner, &name, private)).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn issue_calls_put_text_on_stdin_and_check_numbers() {
+        let args = issue_api_args("github.com", "you", "p", "/12/comments", "POST");
+        assert_eq!(args, ["api", "repos/you/p/issues/12/comments", "--method", "POST", "--input", "-"]);
+        let ghe = issue_api_args("ghe.example.com", "a", "b", "", "POST");
+        assert_eq!(&ghe[..3], ["api", "--hostname", "ghe.example.com"]);
+        assert!(issue_number(0).is_err() && issue_number(1 << 40).is_err() && issue_number(7).is_ok());
+        assert_eq!(parse_expected("you/p"), Some(("github.com".into(), "you".into(), "p".into())));
+        assert_eq!(parse_expected("ghe.example.com/a/b").map(|r| r.0), Some("ghe.example.com".into()));
+        assert_eq!(parse_expected("a/../b"), None);
+        assert_eq!(parse_expected("a b/c"), None);
+    }
+
+    #[test]
+    fn reads_issues_and_their_comments() {
+        let made = serde_json::json!({ "number": 12, "html_url": "https://github.com/you/p/issues/12" });
+        assert_eq!(issue_ref_from_json(&made).unwrap(), GhIssueRef { number: 12, url: "https://github.com/you/p/issues/12".into() });
+        assert!(issue_ref_from_json(&serde_json::json!({ "number": 12, "html_url": "javascript:x" })).is_err());
+        let v = serde_json::json!({ "data": { "repository": { "issue": {
+            "number": 12, "url": "https://github.com/you/p/issues/12", "title": "One", "body": "Goal", "state": "CLOSED",
+            "comments": { "nodes": [
+                { "author": { "login": "amy" }, "authorAssociation": "Collaborator", "body": "Use SQLite", "createdAt": "2026-01-01T00:00:00Z" },
+                { "author": null, "authorAssociation": "NONE", "body": "hi", "createdAt": "" }
+            ] }
+        } } } });
+        let t = issue_thread_from_json(&v).unwrap();
+        assert_eq!((t.number, t.state, t.title.as_str()), (12, "closed", "One"));
+        assert_eq!(t.comments[0].association, "COLLABORATOR");
+        assert_eq!(t.comments[1].author, "");
+        let missing = serde_json::json!({ "data": { "repository": { "issue": null } }, "errors": [{ "message": "Could not resolve to an Issue" }] });
+        assert_eq!(issue_thread_from_json(&missing).unwrap_err(), "GitHub: Could not resolve to an Issue");
+    }
+
+    #[test]
+    fn repository_names_owners_and_the_create_command() {
+        for ok in ["mango", "my.app", "a-b_c", "x".repeat(100).as_str()] {
+            assert!(valid_repo_name(ok).is_ok(), "{ok}");
+        }
+        for bad in ["", ".", "..", "a/b", "a b", "app.git", "App.GIT", "x".repeat(101).as_str(), "-rf;rm"] {
+            assert!(valid_repo_name(bad).is_err(), "{bad}");
+        }
+        let owners = vec!["You".to_string(), "acme".to_string()];
+        assert_eq!(allowed_owner("you", &owners).unwrap(), "You");
+        assert_eq!(allowed_owner(" ACME ", &owners).unwrap(), "acme");
+        assert!(allowed_owner("someone-else", &owners).is_err());
+        let args = repo_create_args("acme", "app", true, Path::new("/tmp/my app"), false);
+        let args: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert_eq!(args, ["repo", "create", "acme/app", "--private", "--source", "/tmp/my app", "--remote", "origin"]);
+        let public: Vec<String> = repo_create_args("you", "x", false, Path::new("/p"), true).iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert!(public.contains(&"--public".to_string()) && public.last().unwrap() == "--push");
+        let user = serde_json::json!({ "login": "You" });
+        let orgs = serde_json::json!([{ "login": "acme" }, { "login": "you" }, { "login": "bad name" }]);
+        assert_eq!(owners_from_json(&user, &orgs).unwrap(), vec!["You", "acme"]);
+        assert_eq!(owners_from_json(&user, &Value::Null).unwrap(), vec!["You"]);
+        assert!(owners_from_json(&serde_json::json!({}), &Value::Null).is_err());
+        assert_eq!(repo_create_remote_args("acme", "app", true), ["repo", "create", "acme/app", "--private"]);
+        assert_eq!(repo_create_remote_args("you", "x", false)[3], "--public");
+    }
 
     #[test]
     fn lists_open_items_newest_first() {

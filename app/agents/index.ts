@@ -17,6 +17,7 @@ import { emitAgentEvent, pluginMcpFor, pluginSystemPrompt } from '~/plugin-host/
 import { decideApproval, insideRoot, protectedPath, rulesApply, writtenPaths, type RuleDecision } from '~/utils/approvalRules'
 import { useWorkspace } from '~/stores/workspace'
 import { useAgentCalls } from '~/stores/agentCalls'
+import { useProviders } from '~/stores/providers'
 import { useOrchestrator } from '~/stores/orchestrator'
 
 /**
@@ -375,14 +376,15 @@ async function browserToolsFor(store: Store, threadId: string) {
 }
 
 /**
- * Mango's `mango-agents` server for a run in `threadId` (its agent may ask other agents), when the user chose it
- * (Settings > Agents): only for a local run of a top-level chat that was not itself called, never for sub-agents.
- * Undefined otherwise, or when it cannot be had: the run goes on without.
+ * Mango's `mango-agents` server for a run of `thread` (its agent may ask other agents), when the user chose it
+ * (Settings > Agents): only for a top-level chat that was not itself called, never for sub-agents. A remote project's
+ * run reaches it inside its environment through a reverse SSH forward (as the browser tools do). Undefined otherwise,
+ * or when it cannot be had: the run goes on without.
  */
-async function agentsToolsFor(thread: Thread, remote: boolean): Promise<AgentMcpServer | undefined> {
-  if (!useWorkspace().agentCalls || remote || thread.parentId || thread.callOf) return undefined
+async function agentsToolsFor(thread: Thread): Promise<AgentMcpServer | undefined> {
+  if (!useWorkspace().agentCalls || thread.parentId || thread.callOf) return undefined
   try {
-    const mcp = await call('agents_mcp', { threadId: thread.id, client: cliOf(thread.agent) })
+    const mcp = await call('agents_mcp', { threadId: thread.id, client: cliOf(thread.agent), projectPath: thread.projectPath })
     if (!mcp?.url || !mcp.name) return undefined
     // Calls arrive as events this window answers.
     await useAgentCalls().listen()
@@ -513,6 +515,8 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
   let over = false
   const finished = new Promise<void>(resolve => (finish = () => { over = true; resolve() }))
 
+  // The phone applies the same events in `mobile/src/agents/turn.ts`, and the Orchestrator's coordinator in an
+  // environment in `app/coordinator/turn.ts`: a change to a case here goes there too.
   const emit = (e: AgentEvent) => {
     // Plugins see every event as it arrives (`chat.onAgentEvent`); one that throws is skipped.
     emitAgentEvent(threadId, e)
@@ -732,7 +736,12 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
 
   try {
     // Providers run only on this computer: their key stays in its keychain.
-    if (isProvider(thread.agent) && place.remote) throw new Error(t('chat.errors.providerRemote', { agent: AGENTS[thread.agent].name }))
+    // A provider runs in a remote project only when the user allows it there (its key then goes over SSH's stdin).
+    if (isProvider(thread.agent) && place.remote) {
+      const providers = useProviders()
+      await providers.load()
+      if (!providers.canRunIn(thread.agent, thread.projectPath)) throw new Error(t('chat.errors.providerRemote', { agent: AGENTS[thread.agent].name }))
+    }
     const adapter = await adapterFor(thread.agent)
     const { dropped, ...input } = await agentInput(text, attachments, place.remote)
     noteDropped(dropped)
@@ -742,7 +751,7 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
     const [browserMcp, userMcp, agentsMcp] = await Promise.all([
       browserToolsFor(store, threadId),
       userMcpFor(thread.agent, (store.rootOf(threadId) ?? thread).projectPath),
-      agentsToolsFor(thread, !!place.remote),
+      agentsToolsFor(thread),
     ])
     // Plugins' servers come after the user's (a name the user has, or the browser's, stays theirs). Their
     // env values and headers are secrets like the user's: the adapters put them in the CLI's environment.

@@ -33,8 +33,8 @@ export function ChatMessageActions({ threadId, messageId, onClose, onBranched }:
   if (!thread || !message) return <Sheet visible={false} onClose={onClose}>{null}</Sheet>
   const store = useThreads.getState()
   const busy = isBusy(thread)
-  /** A sub-agent's chat is written by its parent's run only: nothing to edit or ask again there. */
-  const writable = !thread.parentId && !message.fromAgent
+  /** A sub-agent's chat is written by its parent's run only, and an Orchestrator team's chat by its run: nothing to edit or ask again there. */
+  const writable = !thread.parentId && !thread.team && !message.fromAgent
   const cuts = store.cutCount(threadId, message.id)
   const text = plainText(message)
   const user = message.role === 'user'

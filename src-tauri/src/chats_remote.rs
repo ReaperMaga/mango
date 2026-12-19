@@ -10,8 +10,19 @@
 //! ~/.local/share/mango/chats/<id>.gone   deleted: empty, kept so other computers drop it too
 //! ```
 //!
+//! Orchestrator runs of remote projects are kept the same way, beside them, in a folder of their own
+//! (`app/utils/remoteRuns.ts` decides what to send, and who may drive a run):
+//!
+//! ```text
+//! ~/.local/share/mango/runs/<id>.json    the run, in an envelope naming the computer driving it
+//! ~/.local/share/mango/runs/<id>.at      its revision
+//! ~/.local/share/mango/runs/<id>.gone    deleted
+//! ```
+//!
+//! The phone app reads and writes `chats/` only (`mobile/src/remote/`): `runs/` is never in its way.
+//!
 //! Each command is one fixed `sh` script run as the agent user over the environment's
-//! shared SSH connection; chat ids are checked here and reach the scripts only as arguments.
+//! shared SSH connection; ids are checked here and reach the scripts only as arguments.
 
 use std::time::Duration;
 
@@ -44,6 +55,29 @@ pub enum RemotePut {
     Gone,
 }
 
+/// What a folder keeps: chats, or Orchestrator runs. Picks the folder in the scripts (fixed words, never input).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Kind {
+    Chats,
+    Runs,
+}
+
+impl Kind {
+    fn noun(self) -> &'static str {
+        match self {
+            Kind::Chats => "chats",
+            Kind::Runs => "Orchestrator runs",
+        }
+    }
+    /// `script` for this kind's folder: the chats' scripts with `runs` for `chats` in the folder's path.
+    fn script(self, script: &str) -> String {
+        match self {
+            Kind::Chats => script.to_string(),
+            Kind::Runs => script.replace("/.local/share/mango/chats\"", "/.local/share/mango/runs\""),
+        }
+    }
+}
+
 fn valid_id(id: &str) -> Result<(), String> {
     if id.is_empty() || id.len() > 64 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
         return Err(format!("{id:?} is not a chat id."));
@@ -57,15 +91,16 @@ fn env_at(app: &AppHandle, host_id: &str, instance: &str) -> Result<EnvAt, Strin
 }
 
 /// Run `script` with `args` as `$1…` (and `stdin`) in the instance; a failure is an error.
-fn sh(env: &EnvAt, script: &str, args: &[String], stdin: Option<Vec<u8>>, cap: usize, timeout: Duration) -> Result<Output, String> {
-    let mut argv: Vec<String> = ["sh", "-c", script, "sh"].map(String::from).to_vec();
+fn sh(env: &EnvAt, kind: Kind, script: &str, args: &[String], stdin: Option<Vec<u8>>, cap: usize, timeout: Duration) -> Result<Output, String> {
+    let script = kind.script(script);
+    let mut argv: Vec<String> = ["sh", "-c", script.as_str(), "sh"].map(String::from).to_vec();
     argv.extend(args.iter().cloned());
     let out = env.run_plain(&[], &argv, stdin, cap, timeout)?;
     if out.truncated {
-        return Err(format!("The chats saved in {} are too large to read.", env.instance));
+        return Err(format!("The {} saved in {} are too large to read.", kind.noun(), env.instance));
     }
     if !out.ok() {
-        return Err(format!("Could not reach the chats saved in {}: {}", env.instance, out.error("The command")));
+        return Err(format!("Could not reach the {} saved in {}: {}", kind.noun(), env.instance, out.error("The command")));
     }
     Ok(out)
 }
@@ -148,15 +183,48 @@ fn ids_checked(ids: &[String]) -> Result<(), String> {
     ids.iter().try_for_each(|id| valid_id(id))
 }
 
+fn list_in(app: AppHandle, kind: Kind, host_id: String, instance: String) -> Result<Vec<RemoteChatEntry>, String> {
+    let env = env_at(&app, &host_id, &instance)?;
+    let out = sh(&env, kind, LIST, &[], None, 16 * 1024 * 1024, LOCAL_TIMEOUT)?;
+    Ok(parse_list(&out.text()))
+}
+
+fn fetch_in(app: AppHandle, kind: Kind, host_id: String, instance: String, ids: Vec<String>) -> Result<Vec<String>, String> {
+    let env = env_at(&app, &host_id, &instance)?;
+    let out = sh(&env, kind, FETCH, &ids, None, FETCH_CAP, LOCAL_TIMEOUT)?;
+    Ok(parse_fetch(&out.stdout))
+}
+
+fn put_checked(id: &str, base: i64, rev: i64, data: &str) -> Result<(), String> {
+    valid_id(id)?;
+    if base < 0 || rev <= base {
+        return Err("A revision must be newer than the one it replaces.".into());
+    }
+    serde_json::from_str::<serde::de::IgnoredAny>(data).map_err(|_| format!("{id:?} was not saved: its data is not valid JSON."))?;
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn put_in(app: AppHandle, kind: Kind, host_id: String, instance: String, id: String, base: i64, rev: i64, data: String) -> Result<RemotePut, String> {
+    let env = env_at(&app, &host_id, &instance)?;
+    let out = sh(&env, kind, PUT, &[id, base.to_string(), rev.to_string()], Some(data.into_bytes()), 4096, LOCAL_TIMEOUT)?;
+    match out.line().as_str() {
+        "ok" => Ok(RemotePut::Ok),
+        "stale" => Ok(RemotePut::Stale),
+        "gone" => Ok(RemotePut::Gone),
+        other => Err(format!("Saving in {} gave an unexpected answer: {other}", env.instance)),
+    }
+}
+
+fn remove_in(app: AppHandle, kind: Kind, host_id: String, instance: String, ids: Vec<String>) -> Result<(), String> {
+    let env = env_at(&app, &host_id, &instance)?;
+    sh(&env, kind, REMOVE, &ids, None, 4096, LOCAL_TIMEOUT).map(|_| ())
+}
+
 /// Every chat saved in the environment, with when it last changed (no contents).
 #[tauri::command]
 pub async fn chats_remote_list(app: AppHandle, host_id: String, instance: String) -> Result<Vec<RemoteChatEntry>, String> {
-    blocking(move || {
-        let env = env_at(&app, &host_id, &instance)?;
-        let out = sh(&env, LIST, &[], None, 16 * 1024 * 1024, LOCAL_TIMEOUT)?;
-        Ok(parse_list(&out.text()))
-    })
-    .await
+    blocking(move || list_in(app, Kind::Chats, host_id, instance)).await
 }
 
 /// These chats' saved JSON (missing ones are left out).
@@ -166,12 +234,7 @@ pub async fn chats_remote_fetch(app: AppHandle, host_id: String, instance: Strin
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    blocking(move || {
-        let env = env_at(&app, &host_id, &instance)?;
-        let out = sh(&env, FETCH, &ids, None, FETCH_CAP, LOCAL_TIMEOUT)?;
-        Ok(parse_fetch(&out.stdout))
-    })
-    .await
+    blocking(move || fetch_in(app, Kind::Chats, host_id, instance, ids)).await
 }
 
 /// Save one chat in the environment as revision `rev`, unless the copy there is newer than
@@ -186,22 +249,8 @@ pub async fn chats_remote_put(
     rev: i64,
     data: String,
 ) -> Result<RemotePut, String> {
-    valid_id(&id)?;
-    if base < 0 || rev <= base {
-        return Err("A chat's revision must be newer than the one it replaces.".into());
-    }
-    serde_json::from_str::<serde::de::IgnoredAny>(&data).map_err(|_| format!("Chat {id:?} was not saved: its data is not valid JSON."))?;
-    blocking(move || {
-        let env = env_at(&app, &host_id, &instance)?;
-        let out = sh(&env, PUT, &[id, base.to_string(), rev.to_string()], Some(data.into_bytes()), 4096, LOCAL_TIMEOUT)?;
-        match out.line().as_str() {
-            "ok" => Ok(RemotePut::Ok),
-            "stale" => Ok(RemotePut::Stale),
-            "gone" => Ok(RemotePut::Gone),
-            other => Err(format!("Saving the chat in {} gave an unexpected answer: {other}", env.instance)),
-        }
-    })
-    .await
+    put_checked(&id, base, rev, &data)?;
+    blocking(move || put_in(app, Kind::Chats, host_id, instance, id, base, rev, data)).await
 }
 
 /// Delete chats from the environment, leaving a mark so other computers drop them too.
@@ -211,11 +260,48 @@ pub async fn chats_remote_remove(app: AppHandle, host_id: String, instance: Stri
     if ids.is_empty() {
         return Ok(());
     }
-    blocking(move || {
-        let env = env_at(&app, &host_id, &instance)?;
-        sh(&env, REMOVE, &ids, None, 4096, LOCAL_TIMEOUT).map(|_| ())
-    })
-    .await
+    blocking(move || remove_in(app, Kind::Chats, host_id, instance, ids)).await
+}
+
+/// Every Orchestrator run saved in the environment, with its revision (no contents). Same rules as the chats'.
+#[tauri::command]
+pub async fn runs_remote_list(app: AppHandle, host_id: String, instance: String) -> Result<Vec<RemoteChatEntry>, String> {
+    blocking(move || list_in(app, Kind::Runs, host_id, instance)).await
+}
+
+/// These runs' saved envelopes (missing ones are left out).
+#[tauri::command]
+pub async fn runs_remote_fetch(app: AppHandle, host_id: String, instance: String, ids: Vec<String>) -> Result<Vec<String>, String> {
+    ids_checked(&ids)?;
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    blocking(move || fetch_in(app, Kind::Runs, host_id, instance, ids)).await
+}
+
+/// Save one run's envelope as revision `rev`, unless the copy there is newer than `base` or the run was deleted there.
+#[tauri::command]
+pub async fn runs_remote_put(
+    app: AppHandle,
+    host_id: String,
+    instance: String,
+    id: String,
+    base: i64,
+    rev: i64,
+    data: String,
+) -> Result<RemotePut, String> {
+    put_checked(&id, base, rev, &data)?;
+    blocking(move || put_in(app, Kind::Runs, host_id, instance, id, base, rev, data)).await
+}
+
+/// Delete runs from the environment, leaving a mark so other computers drop them too.
+#[tauri::command]
+pub async fn runs_remote_remove(app: AppHandle, host_id: String, instance: String, ids: Vec<String>) -> Result<(), String> {
+    ids_checked(&ids)?;
+    if ids.is_empty() {
+        return Ok(());
+    }
+    blocking(move || remove_in(app, Kind::Runs, host_id, instance, ids)).await
 }
 
 #[cfg(test)]
@@ -248,30 +334,60 @@ mod tests {
         assert_eq!(parse_fetch(b"{\"id\":\"a\"}\0{bad\0{\"id\":\"b\"}\0"), vec![r#"{"id":"a"}"#, r#"{"id":"b"}"#]);
     }
 
+    /// Run one of the scripts, for `kind`, with the local `sh` against the scratch `home`.
+    #[cfg(unix)]
+    fn run_in(home: &std::path::Path, kind: Kind, script: &str, args: &[&str], stdin: &str) -> String {
+        use std::io::Write;
+        use std::process::Command;
+        let mut child = Command::new("sh")
+            .arg("-c")
+            .arg(kind.script(script))
+            .arg("sh")
+            .args(args)
+            .env("HOME", home)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success(), "{script}");
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    /// Runs go in a folder of their own, with the chats' rules; the chats (which the phone reads too) are left alone.
+    #[cfg(unix)]
+    #[test]
+    fn runs_keep_their_own_folder() {
+        for script in [LIST, FETCH, PUT, REMOVE] {
+            let runs = Kind::Runs.script(script);
+            assert!(runs.contains("/.local/share/mango/runs\"") && !runs.contains("/mango/chats"), "{runs}");
+        }
+        let home = std::env::temp_dir().join(format!("mango-remote-runs-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&home).unwrap();
+        let chats = |script: &str, args: &[&str], stdin: &str| run_in(&home, Kind::Chats, script, args, stdin);
+        let runs = |script: &str, args: &[&str], stdin: &str| run_in(&home, Kind::Runs, script, args, stdin);
+        assert_eq!(chats(PUT, &["t-1", "0", "5"], r#"{"id":"t-1"}"#).trim(), "ok");
+        assert_eq!(runs(PUT, &["o-1", "0", "7"], r#"{"mango":"orchestration","run":{"id":"o-1"}}"#).trim(), "ok");
+        // Another computer that saw an older revision is refused, as with chats.
+        assert_eq!(runs(PUT, &["o-1", "3", "8"], "{}").trim(), "stale");
+        assert_eq!(parse_list(&runs(LIST, &[], "")), vec![RemoteChatEntry { id: "o-1".into(), rev: Some(7) }]);
+        assert_eq!(parse_list(&chats(LIST, &[], "")), vec![RemoteChatEntry { id: "t-1".into(), rev: Some(5) }]);
+        runs(REMOVE, &["o-1"], "");
+        assert_eq!(parse_list(&runs(LIST, &[], "")), vec![RemoteChatEntry { id: "o-1".into(), rev: None }]);
+        // The chat is untouched.
+        assert_eq!(parse_fetch(chats(FETCH, &["t-1"], "").as_bytes()), vec![r#"{"id":"t-1"}"#]);
+        assert!(home.join(".local/share/mango/runs/o-1.gone").exists() && home.join(".local/share/mango/chats/t-1.json").exists());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
     /// The scripts themselves, run by the local `sh` against a scratch HOME.
     #[cfg(unix)]
     #[test]
     fn scripts_round_trip() {
-        use std::process::Command;
         let home = std::env::temp_dir().join(format!("mango-remote-chats-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&home).unwrap();
-        let run = |script: &str, args: &[&str], stdin: &str| -> String {
-            use std::io::Write;
-            let mut child = Command::new("sh")
-                .arg("-c")
-                .arg(script)
-                .arg("sh")
-                .args(args)
-                .env("HOME", &home)
-                .stdin(std::process::Stdio::piped())
-                .stdout(std::process::Stdio::piped())
-                .spawn()
-                .unwrap();
-            child.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
-            let out = child.wait_with_output().unwrap();
-            assert!(out.status.success(), "{script}");
-            String::from_utf8(out.stdout).unwrap()
-        };
+        let run = |script: &str, args: &[&str], stdin: &str| -> String { run_in(&home, Kind::Chats, script, args, stdin) };
         assert_eq!(run(LIST, &[], ""), "");
         assert_eq!(run(PUT, &["a", "0", "10"], r#"{"id":"a","v":1}"#).trim(), "ok");
         // Another computer that last saw nothing (or an older revision) is refused.

@@ -138,7 +138,13 @@ export default function ChatScreen() {
   const agentName = AGENTS[thread.agent].name
   const models = AGENTS[thread.agent].models
   const tasksLeft = live?.idle ? live.tasks.filter(x => x.status === 'running').length : 0
-  const readOnly = !!thread.parentId
+  /**
+   * A sub-agent's chat is written by its parent's run. A persona's chat in an Orchestrator run (`team`) is written by
+   * whoever drives that run (a desktop, or the coordinator in the environment): the phone knows nothing of runs, so it
+   * never starts a turn in one, which could land in the middle of the driver's own.
+   */
+  const teamChat = !!thread.team
+  const readOnly = !!thread.parentId || teamChat
   const store = useThreads.getState()
 
   const chatId = root?.id ?? id
@@ -298,7 +304,7 @@ export default function ChatScreen() {
           onEffortChange={effort => store.setEffort(id, effort)}
           disabled={readOnly}
           autoFocus={!readOnly && !thread.messages.length}
-          placeholder={readOnly ? `A sub-agent's chat: ${agentName} writes it from the chat that started it.` : undefined}
+          placeholder={teamChat ? 'A chat of an Orchestrator team: its run writes here. Open Mango on a computer to steer it.' : readOnly ? `A sub-agent's chat: ${agentName} writes it from the chat that started it.` : undefined}
           attachments={files.files}
           onAttach={readOnly ? undefined : () => setAttachMenu(true)}
           onRemoveAttachment={files.remove}

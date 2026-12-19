@@ -1,5 +1,7 @@
-import type { GhCheck, GhItem, GhJob, GhJobStep, GhListItem, GhMergeMethod, GhOpenItems, GhRepoLink, GhRunState, GitStatus } from '~/types/ipc'
+import type { GhCheck, GhIssueRef, GhIssueThread, GhItem, GhJob, GhJobStep, GhListItem, GhMergeMethod, GhOpenItems, GhRepoCreated, GhRepoLink, GhRunState, GitStatus } from '~/types/ipc'
 import { baseName } from '~/utils/paths'
+import type { IssueRef, Orchestration } from '~/types/orchestration'
+import { phaseIssue, runIssue } from '~/utils/orchestrationTracker'
 
 /**
  * `gh_item` for the browser preview: GitHub cannot be asked from here, so any pull request or
@@ -461,4 +463,147 @@ function madeUpItem(path: string, reference: string): GhItem {
     checkRuns: [], headSha: null, mergeable: null, mergeState: null, mergeMethods: [], defaultMergeMethod: null, canMerge: false,
     deleteBranchOnMerge: false,
   }
+}
+
+/* ---------- The Orchestrator's issues and making a repository, for the preview ---------- */
+
+/** Repositories made in the preview (`gh_repo_create`), by project path: they have a GitHub remote from then on. */
+const MADE_KEY = 'mango.preview.madeRepos'
+const madeRepos = new Map<string, { owner: string; repo: string }>((() => {
+  try { return Object.entries(JSON.parse(globalThis.localStorage?.getItem(MADE_KEY) || '{}') as Record<string, { owner: string; repo: string }>) } catch { return [] }
+})())
+/** Names the preview's account already has, so making one again fails as GitHub says it. */
+const TAKEN = new Set(['you/mango', 'you/orchard-api', 'you/pulp-ui', 'you/taken'])
+const OWNERS = ['you', 'acme-labs']
+
+/** `gh_repo_link` for a project the preview made a repository for (null: none made). */
+export const mockMadeRepoLink = (path: string): GhRepoLink | null => {
+  const r = madeRepos.get(path)
+  return r ? { provider: 'github', host: 'github.com', owner: r.owner, repo: r.repo } : null
+}
+
+export const mockGhOwners = (): string[] => [...OWNERS]
+
+/** `gh_repo_create` for the preview: refuses as the backend does (name, owner, an origin already there). */
+export function mockGhRepoCreate(path: string, owner: string, name: string, priv: boolean, hasOrigin: boolean): GhRepoCreated {
+  const n = name.trim()
+  if (!n) throw new Error('Name the repository.')
+  if (!/^[\w.-]{1,100}$/.test(n) || n === '.' || n === '..' || /\.git$/i.test(n)) throw new Error('A repository name may use letters, digits, \'.\', \'-\' and \'_\' (at most 100), and may not end in .git.')
+  const who = OWNERS.find(o => o.toLowerCase() === owner.trim().toLowerCase())
+  if (!who) throw new Error(`The GitHub account gh is signed in with cannot make repositories for ${owner.trim()}.`)
+  if (hasOrigin || madeRepos.has(path)) throw new Error('This project already has a remote named origin. Mango does not replace it: remove or rename it first, or plan on the repository it points at.')
+  const key = `${who}/${n}`.toLowerCase()
+  if (TAKEN.has(key)) throw new Error(`${who}/${n} already exists on GitHub. Pick another name.`)
+  TAKEN.add(key)
+  madeRepos.set(path, { owner: who, repo: n })
+  try { globalThis.localStorage?.setItem(MADE_KEY, JSON.stringify(Object.fromEntries(madeRepos))) } catch { /* the preview only */ }
+  void priv
+  return { repo: `${who}/${n}`, url: `https://github.com/${who}/${n}`, problem: null }
+}
+
+/** The preview's issues, per repository (`owner/repo`), kept across reloads like the preview's chats. */
+const ISSUES_KEY = 'mango.preview.issues'
+const issueStore = new Map<string, Map<number, GhIssueThread>>()
+let issueNext = 101
+try {
+  const saved = JSON.parse(globalThis.localStorage?.getItem(ISSUES_KEY) || 'null') as { next: number; repos: Record<string, GhIssueThread[]> } | null
+  if (saved) {
+    issueNext = saved.next
+    for (const [repo, list] of Object.entries(saved.repos)) issueStore.set(repo, new Map(list.map(i => [i.number, i])))
+  }
+} catch { /* start empty */ }
+const keepIssues = () => {
+  try {
+    globalThis.localStorage?.setItem(ISSUES_KEY, JSON.stringify({ next: issueNext, repos: Object.fromEntries([...issueStore].map(([k, v]) => [k, [...v.values()]])) }))
+  } catch { /* the preview only */ }
+}
+
+function issuesOf(path: string, repo: string | null): { key: string; list: Map<number, GhIssueThread> } {
+  const link = mockMadeRepoLink(path) ?? mockGhRepoLink(path)
+  if (link.provider !== 'github') throw new Error('Planning on GitHub needs a GitHub repository; this project\'s is on GitLab.')
+  const key = `${link.owner}/${link.repo}`
+  if (repo && repo.toLowerCase() !== key.toLowerCase()) throw new Error(`The project's repository is now ${key}, not ${repo} as when the run started. Mango does not write the run's issues elsewhere.`)
+  let list = issueStore.get(key)
+  if (!list) issueStore.set(key, (list = new Map()))
+  return { key, list }
+}
+
+function issueOf(path: string, repo: string | null, number: number): GhIssueThread {
+  const issue = issuesOf(path, repo).list.get(number)
+  if (!issue) throw new Error('GitHub has no such issue, or the account gh is signed in with cannot see it.')
+  return issue
+}
+
+/** `gh_issue_*` for the preview: issues kept in memory, as GitHub would (and `window.mangoGithub` to play the people). */
+export function mockGhIssue(cmd: string, args: { path: string; repo: string | null; number?: number; title?: string; body?: string }): unknown {
+  try {
+    return issueCall(cmd, args)
+  } finally {
+    keepIssues()
+  }
+}
+
+function issueCall(cmd: string, args: { path: string; repo: string | null; number?: number; title?: string; body?: string }): unknown {
+  switch (cmd) {
+    case 'gh_issue_create': {
+      const { key, list } = issuesOf(args.path, args.repo)
+      const number = issueNext++
+      const url = `https://github.com/${key}/issues/${number}`
+      list.set(number, { number, url, title: (args.title ?? '').trim(), body: args.body ?? '', state: 'open', comments: [] })
+      return { number, url } satisfies GhIssueRef
+    }
+    case 'gh_issue_comment':
+      issueOf(args.path, args.repo, args.number!).comments.push({ author: 'you', association: 'OWNER', body: args.body ?? '', createdAt: new Date().toISOString() })
+      return undefined
+    case 'gh_issue_close':
+      issueOf(args.path, args.repo, args.number!).state = 'closed'
+      return undefined
+    case 'gh_issue_edit':
+      issueOf(args.path, args.repo, args.number!).body = args.body ?? ''
+      return undefined
+    case 'gh_issue_read':
+      return JSON.parse(JSON.stringify(issueOf(args.path, args.repo, args.number!)))
+  }
+  throw new Error(`Unknown command ${cmd}`)
+}
+
+/**
+ * For the console (or a test) in the preview: play the project's people on its issues.
+ * `mangoGithub.issues()` lists them; `edit(n, { title, body })`, `close(n)`, `comment(n, text, association, author)`
+ * (association `COLLABORATOR` by default; `NONE` is a stranger).
+ */
+export const mockGithubConsole = {
+  issues: () => [...issueStore.entries()].flatMap(([repo, list]) => [...list.values()].map(i => ({ repo, number: i.number, title: i.title, state: i.state, comments: i.comments.length }))),
+  find: (n: number) => [...issueStore.values()].map(l => l.get(n)).find(Boolean) ?? null,
+  edit(n: number, patch: { title?: string; body?: string }) {
+    const i = this.find(n)
+    if (i) Object.assign(i, patch)
+    keepIssues()
+    return i
+  },
+  close(n: number) {
+    const i = this.find(n)
+    if (i) i.state = 'closed'
+    keepIssues()
+    return i
+  },
+  comment(n: number, body: string, association = 'COLLABORATOR', author = 'amy') {
+    const i = this.find(n)
+    i?.comments.push({ author, association, body, createdAt: new Date().toISOString() })
+    keepIssues()
+    return i
+  },
+}
+
+/** The demo run's issues (`loadDemo`), put into the preview's GitHub under the numbers the run has. */
+export function seedMockIssues(path: string, o: Orchestration) {
+  const { list } = issuesOf(path, null)
+  const add = (ref: IssueRef | undefined, title: string, body: string, closed: boolean) => {
+    if (!ref) return
+    list.set(ref.number, { number: ref.number, url: ref.url, title, body, state: closed ? 'closed' : 'open', comments: [] })
+    issueNext = Math.max(issueNext, ref.number + 1)
+  }
+  o.phases.forEach((p, i) => add(p.issue, p.title, phaseIssue(o, i).body, !!p.issueClosed))
+  add(o.tracker?.issue, runIssue(o).title, runIssue(o).body, false)
+  keepIssues()
 }

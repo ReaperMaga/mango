@@ -229,13 +229,17 @@ const actions = computed<Item[]>(() => {
     const runName = run ? titleOf(run) || t('orchestrator.untitled') : p.name
     const orchWords = 'orchestrator team personas agents phases goal lead worker reviewer review'
     items.push({ id: 'orchestrator', group: 'Actions', label: t('orchestrator.open'), detail: runName, icon: Network, keys: ws.keyParts('orchestrator'), keywords: orchWords, run: () => openOrchestrator(p.path, { enable: true }) })
-    if (run?.status === 'draft' && !orch.problemsOf(run.id).length) {
+    // A run another computer drives is only looked at here.
+    const here = !!run && !orch.drivenElsewhere(run.id)
+    // The environment's coordinator takes Pause (and Stop) from any computer.
+    const inEnv = !!run && orch.drivenByEnvironment(run.id)
+    if (here && run?.status === 'draft' && !orch.problemsOf(run.id).length) {
       items.push({ id: 'orchestrator-start', group: 'Actions', label: t('orchestrator.palette.start'), detail: runName, icon: Play, keywords: `${orchWords} start run`, run: () => { openOrchestrator(p.path); void orch.start(run.id) } })
     }
-    if (run?.status === 'running' && !orch.pausing[run.id]) {
+    if ((here || inEnv) && run?.status === 'running' && !orch.pausing[run.id]) {
       items.push({ id: 'orchestrator-pause', group: 'Actions', label: t('orchestrator.palette.pause'), detail: runName, icon: Pause, keywords: `${orchWords} pause hold`, run: () => void orch.pause(run.id) })
     }
-    if (run?.status === 'paused' || run?.status === 'failed') {
+    if (here && (run?.status === 'paused' || run?.status === 'failed')) {
       items.push({ id: 'orchestrator-resume', group: 'Actions', label: t('orchestrator.palette.resume'), detail: runName, icon: Play, keywords: `${orchWords} resume continue go on`, run: () => void orch.resume(run.id) })
     }
     if (!isEnvPath(p.path) && p.vcs !== 'lore') {

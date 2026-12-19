@@ -445,7 +445,7 @@ export const chat: Messages['chat'] = {
     ambiguous: '„{word}“ kann {list} sein: Tippe mehr vom Namen.',
     noModel: '{agent} hat kein Modell „{model}“. Seine Modelle: {list}.',
     noChains: 'Ein Chat, den ein Aufruf gestartet hat, kann selbst keinen anderen Agenten fragen.',
-    providerRemote: '{agent} läuft nur auf diesem Computer, wo sein Schlüssel liegt: In einem entfernten Projekt kann er nicht gefragt werden.',
+    providerRemote: '{agent} ist für entfernte Umgebungen nicht eingeschaltet und kann in einem entfernten Projekt nicht gefragt werden. Schalte ihn unter Einstellungen > Agenten auf seiner Seite ein.',
     gone: 'Der Chat, der gefragt hat, ist nicht mehr da.',
     deleted: 'Der aufgerufene Chat wurde gelöscht, bevor er geantwortet hat.',
     failed: '{agent} hat ohne Antwort aufgehört.',
@@ -453,7 +453,7 @@ export const chat: Messages['chat'] = {
   },
   errors: {
     usage: '{agent} kann die Nutzung nicht melden.',
-    providerRemote: '{agent} läuft nur in Projekten auf diesem Computer, wo sein Schlüssel liegt. Wähle für diesen Chat einen anderen Agenten.',
+    providerRemote: '{agent} ist für entfernte Umgebungen nicht eingeschaltet. Schalte „In entfernten Umgebungen verwenden“ für ihn unter Einstellungen > Agenten ein, oder wähle für diesen Chat einen anderen Agenten.',
     worktreeBusy: 'In diesem {term} arbeitet noch ein Chat. Stoppe ihn zuerst.',
     generic: 'Etwas ist schiefgelaufen',
   },

@@ -1,0 +1,317 @@
+/**
+ * The coordinator: drives one remote project's Orchestrator run inside its environment, so the team keeps working with
+ * Mango closed. It is one more computer in the sync model (`utils/sharedRuns.ts`): it reads the run from the shared
+ * folder, names itself the driver `environment`, drives it with the same engine (`drive`), and writes the run and its
+ * team's chats back there directly on disk (`shared.ts`), where desktops and the phone read them as they always do.
+ *
+ * - Turns run through the real adapters, as plain child processes in the project folder, in Full auto. An approval that
+ *   still comes is denied and a question dismissed (`turn.ts`). No browser tools, no `mango-agents`, no MCP servers.
+ * - Saving: the run after every step of the engine and at least every `beatMs`; each chat during its turn at most every
+ *   `chatSaveMs` and at its end. A save refused because another computer saved the run since means it was taken over
+ *   (Resume elsewhere): the coordinator stops at once and writes nothing more (that copy stands). A chat saved by
+ *   someone else meanwhile is overwritten: while a coordinator drives, its team's chats are read-only everywhere else.
+ * - Control: `<runId>.control` in the coordinator's folder is read about every second: `pause` lets the turns in flight
+ *   end (the engine's Pause), `stop` interrupts them (Stop); the file is removed once acted on. `terminate()` (SIGTERM)
+ *   is a Stop. `<runId>.alive` is touched every `aliveMs` while it runs and removed at the end.
+ * - Every way out saves a truthful status first (done, paused, failed, or stopped), except when the run was taken over.
+ *
+ * No Node APIs here (the store and the CLIs come in from `main.ts`), so the browser preview runs it too (`preview.ts`).
+ * Tested with fake adapters and a temporary home (`tests/coordinator.test.ts`); `main.ts` is the program.
+ */
+
+import type { AgentAdapter, AgentRun, SpawnFn } from '../agents/types.ts'
+import type { Message, Thread } from '../types/chat.ts'
+import { cliOf, isProvider } from '../types/chat.ts'
+import type { Orchestration, Persona } from '../types/orchestration.ts'
+import { AFTER_PHASES, firstJobLead, normalizeOrchestration, pause as pauseRun, personaOf, resume as resumeRun, startRun, systemPromptFor, titleOf } from '../utils/orchestration.ts'
+import { createControl, drive, type DriveEnd, type TurnResult } from '../utils/orchestrationEngine.ts'
+import { finalReply, failureOf } from '../utils/callAgent.ts'
+import type { TrackerDeps } from '../utils/orchestrationTracker.ts'
+import type { Handoff, HandoffProvider } from './providers.ts'
+import { revisions, type CoordinatorStore } from './store.ts'
+import { msgId, startTurn } from './turn.ts'
+import { ghTracker, type GhExec } from './tracker.ts'
+
+/** The driver a run driven in its environment names (no computer has it). */
+export const ENVIRONMENT = 'environment'
+
+export interface CoordinatorOptions {
+  runId: string
+  /** The project's folder inside the instance. */
+  dir: string
+  /** What stands for this environment in shared files (`@`, as `utils/envShared.ts` writes `env://@`). */
+  host: string
+  /** Where the run, the chats and the coordinator's own files are (`diskStore` in the environment). */
+  store: CoordinatorStore
+  handoff: Handoff
+  adapters: Partial<Record<'claude' | 'codex' | 'opencode', AgentAdapter>>
+  /** How a CLI is started (`bin` is the CLI's name); `provider`: a provider persona's environment. */
+  spawnFor(bin: 'claude' | 'codex' | 'opencode', provider?: HandoffProvider): SpawnFn
+  /** `gh` inside the environment, for a run that plans on GitHub. */
+  gh?: GhExec
+  log(line: string): void
+  now?(): number
+  controlPollMs?: number
+  aliveMs?: number
+  beatMs?: number
+  chatSaveMs?: number
+}
+
+/** How the coordinator ended: exit code 0 after a truthful save, 2 when there was nothing it could drive. */
+export interface CoordinatorEnd {
+  code: number
+  /** `done`, `paused`, `failed`, `stopped`, `lost` (taken over elsewhere), `unreadable`, `not-running`. */
+  end: string
+}
+
+export interface CoordinatorHandle {
+  done: Promise<CoordinatorEnd>
+  /** SIGTERM: stop the turns now, save, end. */
+  terminate(): void
+}
+
+const FRESH_PHASE = (n: number, title: string) => `New conversation for phase ${n}: ${title}. The agent no longer sees the messages above; they stay here for you.`
+const FRESH_AFTER = 'New conversation for the final check and summary. The agent no longer sees the messages above; they stay here for you.'
+
+export function startCoordinator(opts: CoordinatorOptions): CoordinatorHandle {
+  const control = createControl()
+  const active = new Set<AgentRun>()
+  let terminated = false
+  const stopNow = () => {
+    control.stop()
+    for (const r of active) { try { r.interrupt() } catch { /* ends anyway */ } }
+  }
+  const done = run(opts, control, active, stopNow).catch((e) => {
+    opts.log(`The coordinator failed: ${e instanceof Error ? e.message : String(e)}`)
+    return { code: 1, end: 'failed' }
+  })
+  return {
+    done,
+    terminate() {
+      if (terminated) return
+      terminated = true
+      opts.log('Asked to end: stopping the team.')
+      stopNow()
+    },
+  }
+}
+
+async function run(opts: CoordinatorOptions, control: ReturnType<typeof createControl>, active: Set<AgentRun>, stopNow: () => void): Promise<CoordinatorEnd> {
+  const now = () => opts.now?.() ?? Date.now()
+  const log = opts.log
+  const folders = opts.store
+  const nextRev = revisions(now)
+  const prefix = opts.host.startsWith('env://') ? opts.host : `env://${opts.host || '@'}`
+  const dir = opts.dir.replace(/\/+$/, '') || '/'
+
+  // ---- The run, as the envelope holds it.
+  const read = folders.read('runs', opts.runId)
+  let raw: Record<string, unknown> | null = null
+  try {
+    const env = read ? JSON.parse(read.text) : null
+    if (env && env.mango === 'orchestration' && env.run && typeof env.run === 'object') raw = env.run
+  } catch { /* unreadable */ }
+  const loaded = raw ? normalizeOrchestration(raw) : null
+  if (!raw || !loaded || loaded.id !== opts.runId) {
+    log(`The run ${opts.runId} cannot be read: nothing to drive.`)
+    return { code: 2, end: 'unreadable' }
+  }
+  if (loaded.projectPath !== `${prefix}${dir}`) {
+    log(`The run ${opts.runId} belongs to another folder: nothing to drive.`)
+    return { code: 2, end: 'unreadable' }
+  }
+  const o: Orchestration = loaded
+  // `normalizeOrchestration` pauses a run saved as running (right after a crash); here the desktop asked for it to run.
+  if (raw.status === 'running') {
+    o.status = 'running'
+    if (typeof raw.note !== 'string' || !raw.note.trim()) { delete o.note; delete o.noteCode }
+    o.runningSince = now()
+  } else if (o.status === 'paused' || o.status === 'failed') resumeRun(o, now())
+  else if (o.status === 'draft') startRun(o, now())
+  else {
+    log(`The run ${opts.runId} is ${o.status}: nothing to drive.`)
+    return { code: 0, end: 'not-running' }
+  }
+  let runRev = read!.rev
+  let lost = false
+
+  /** Saves the run with driver `environment`; a refusal means another computer took it over. */
+  const saveRun = () => {
+    if (lost) return
+    const rev = nextRev(runRev)
+    const data = `{"mango":"orchestration","v":1,"driver":${JSON.stringify(ENVIRONMENT)},"run":${JSON.stringify(o)}}`
+    let answer
+    try {
+      answer = folders.put('runs', o.id, runRev, rev, data)
+    } catch (e) {
+      log(`Could not save the run: ${e instanceof Error ? e.message : String(e)}`)
+      return
+    }
+    if (answer === 'ok') { runRev = rev; return }
+    lost = true
+    log(answer === 'gone' ? 'The run was deleted elsewhere: stopping.' : 'Another computer saved the run since: it is theirs now; stopping.')
+    stopNow()
+  }
+
+  // ---- The team's chats.
+  const chats = new Map<string, Thread>()
+  const chatRev = new Map<string, number>()
+  const chatTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  const goneChats = new Set<string>()
+  const saveChat = (t: Thread) => {
+    const timer = chatTimers.get(t.id)
+    if (timer) { clearTimeout(timer); chatTimers.delete(t.id) }
+    if (goneChats.has(t.id)) return
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const base = chatRev.get(t.id) ?? 0
+      const rev = nextRev(base)
+      let answer
+      try {
+        answer = folders.put('chats', t.id, base, rev, JSON.stringify(t))
+      } catch (e) {
+        log(`Could not save a chat: ${e instanceof Error ? e.message : String(e)}`)
+        return
+      }
+      if (answer === 'ok') { chatRev.set(t.id, rev); return }
+      if (answer === 'gone') { goneChats.add(t.id); return }
+      // Someone wrote in it meanwhile: while the coordinator drives, its copy is the one that counts.
+      chatRev.set(t.id, folders.rev('chats', t.id) ?? rev)
+    }
+  }
+  const saveChatSoon = (t: Thread) => {
+    if (chatTimers.has(t.id)) return
+    chatTimers.set(t.id, setTimeout(() => { chatTimers.delete(t.id); saveChat(t) }, opts.chatSaveMs ?? 3000))
+  }
+
+  const chatFor = (p: Persona): Thread => {
+    const id = o.chats[p.id]
+    let t = id ? chats.get(id) : undefined
+    if (!t && id && !goneChats.has(id)) {
+      const saved = folders.read('chats', id)
+      try {
+        const v = saved ? JSON.parse(saved.text) as Thread : null
+        if (v && v.id === id && Array.isArray(v.messages)) {
+          t = v
+          chatRev.set(id, saved!.rev)
+        }
+      } catch { /* a new one below */ }
+    }
+    if (!t) {
+      const at = now()
+      t = {
+        id: `t-${at.toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+        projectPath: o.projectPath,
+        title: p.name || 'Team member',
+        agent: p.agent, model: p.model, mode: 'auto', effort: p.effort ?? null,
+        status: 'working', messages: [], createdAt: at, updatedAt: at, seen: true, branch: null,
+        team: { run: o.id, persona: p.id },
+      }
+      o.chats[p.id] = t.id
+      saveRun()
+    }
+    // It follows its persona, as on the desktop (`syncTeamChat`); another agent starts a conversation of its own.
+    if (t.agent !== p.agent) { t.agent = p.agent; t.sessionId = null; t.context = undefined }
+    Object.assign(t, { title: p.name || t.title, model: p.model, effort: p.effort ?? null, mode: 'auto' })
+    if (t.status === 'running' || t.status === 'queued' || t.status === 'waiting') t.status = 'working'
+    chats.set(t.id, t)
+    return t
+  }
+
+  const runTurn = async (personaId: string, prompt: string, topts: { fresh?: boolean; part?: number } = {}): Promise<TurnResult> => {
+    const p = personaOf(o, personaId)
+    if (!p) return { status: 'error', text: '', error: 'This persona is no longer in the team' }
+    if (control.stopping) return { status: 'stopped', text: '' }
+    const cli = cliOf(p.agent)
+    const adapter = opts.adapters[cli]
+    if (!adapter) return { status: 'error', text: '', error: `${cli} cannot run here` }
+    const provider = isProvider(p.agent) ? opts.handoff.providers[p.agent] : undefined
+    if (isProvider(p.agent) && !provider) return { status: 'error', text: '', error: `No key for ${p.agent} was handed to the environment` }
+    const t = chatFor(p)
+    if (topts.fresh) {
+      t.sessionId = null
+      t.context = undefined
+      delete t.carry
+      delete t.history
+      const phase = topts.part !== undefined && topts.part >= 0 && topts.part < AFTER_PHASES ? o.phases[topts.part] : undefined
+      t.messages.push({ id: msgId(), role: 'agent', parts: [{ type: 'notice', level: 'info', text: phase ? FRESH_PHASE(topts.part! + 1, phase.title) : FRESH_AFTER }], createdAt: now() })
+    }
+    const lead = t.sessionId ? '' : firstJobLead(o, p)
+    const text = lead ? `${lead}\n\n${prompt}` : prompt
+    const job: Message = { id: msgId(), role: 'user', parts: [{ type: 'text', text }], createdAt: now(), fromAgent: true }
+    t.messages.push(job)
+    const askedAt = t.messages.length - 1
+    t.updatedAt = now()
+    saveChat(t)
+    const sys = systemPromptFor(o, p)
+    let agentRun: AgentRun | null = null
+    const turn = startTurn(t, {
+      changed: () => saveChatSoon(t),
+      approval: id => agentRun?.respondApproval(id, false),
+      question: id => agentRun?.answerQuestion?.(id, null),
+    }, now)
+    log(`${p.name || p.id}: ${prompt.split('\n', 1)[0]!.slice(0, 80)}`)
+    try {
+      agentRun = adapter.run({
+        cwd: dir, prompt: text, images: [], readDirs: [], model: p.model, mode: 'auto', effort: p.effort ?? null,
+        sessionId: t.sessionId ?? null, needContext: !(t.context && t.context.max > 0),
+        ...(sys ? { appendSystemPrompt: cli === 'claude' ? sys.replace(/\s*\n\s*/g, ' ') : sys } : {}),
+        ...(provider ? { provider: provider.name } : {}),
+        spawn: opts.spawnFor(cli, provider),
+        emit: turn.emit,
+      })
+      active.add(agentRun)
+      if (control.stopping) agentRun.interrupt()
+    } catch (e) {
+      turn.emit({ type: 'turn-end', status: 'error', error: e instanceof Error ? e.message : String(e) })
+    }
+    const how = await turn.finished
+    if (agentRun) active.delete(agentRun)
+    saveChat(t)
+    log(`${p.name || p.id}: ${how.status}`)
+    const end = t.messages.findIndex((m, i) => i > askedAt && m.role === 'agent' && !!m.outcome)
+    const mine = end >= 0 ? t.messages.slice(0, end + 1) : t.messages
+    if (how.status === 'error') return { status: 'error', text: '', error: failureOf(mine, askedAt) ?? how.error ?? 'The agent stopped unexpectedly' }
+    if (how.status !== 'done') return { status: 'stopped', text: '' }
+    const reply = finalReply(mine, askedAt)
+    const full = mine.slice(askedAt + 1).filter(m => m.role === 'agent').flatMap(m => m.parts)
+      .flatMap(x => (x.type === 'text' && x.text.trim() ? [x.text.trim()] : [])).join('\n\n')
+    return { status: 'done', text: reply, ...(full && full !== reply ? { full } : {}) }
+  }
+
+  // ---- Alive, control, heartbeat.
+  folders.alive(true)
+  const alive = setInterval(() => folders.alive(true), opts.aliveMs ?? 30_000)
+  const poll = setInterval(() => {
+    const word = folders.takeControl()
+    if (word === null) return
+    if (word === 'stop') { log('Asked to stop.'); stopNow() } else if (word === 'pause') { log('Asked to pause: the turns going finish first.'); control.pause() }
+  }, opts.controlPollMs ?? 1000)
+  const beat = setInterval(saveRun, opts.beatMs ?? 120_000)
+
+  let tracker: TrackerDeps | undefined
+  if (o.tracker && opts.gh) {
+    try { tracker = ghTracker(o.tracker.repo, opts.gh) } catch (e) { log(`Planning on GitHub is off for this run: ${e instanceof Error ? e.message : String(e)}`) }
+  }
+
+  log(`Driving “${titleOf(o) || o.id}” in ${dir}.`)
+  saveRun()
+  let end: DriveEnd | null = null
+  try {
+    end = await drive(o, { control, save: saveRun, runTurn, now, ...(tracker ? { tracker } : {}) })
+  } catch (e) {
+    log(`The engine stopped on an error: ${e instanceof Error ? e.message : String(e)}`)
+  } finally {
+    clearInterval(alive)
+    clearInterval(poll)
+    clearInterval(beat)
+    for (const t of chats.values()) saveChat(t)
+    // Never left saying running with nobody driving it.
+    if (o.status === 'running') pauseRun(o, end ? undefined : 'The coordinator in the environment stopped on an error. Resume to go on.', now())
+    saveRun()
+    folders.alive(false)
+  }
+  if (lost) return { code: 0, end: 'lost' }
+  const word = !end ? 'failed' : end.kind === 'paused' ? 'paused' : end.kind
+  log(`Ended: ${word}.`)
+  return { code: 0, end: word }
+}

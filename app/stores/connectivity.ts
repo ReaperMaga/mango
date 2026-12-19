@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { call, isTauri, on } from '~/composables/useBackend'
 import { parseEnvPath } from '~/utils/envPath'
 import { connectionBack, envOf, syncEnv } from '~/utils/remoteChats'
+import { runsConnectionBack, syncRunsEnv } from '~/utils/remoteRuns'
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 import { useUpdater } from '~/stores/updater'
@@ -143,8 +144,9 @@ export const useConnectivity = defineStore('connectivity', {
         .filter(p => parseEnvPath(p)?.hostId === hostId))
       // Chats kept in those environments: send what waits, then read what changed there meanwhile.
       await connectionBack(hostId).catch(() => {})
+      await runsConnectionBack(hostId).catch(() => {})
       const envs = new Map([...paths].map(p => envOf(p)).filter(e => !!e).map(e => [`${e!.hostId}/${e!.instance}`, e!]))
-      for (const e of envs.values()) void syncEnv(e)
+      for (const e of envs.values()) { void syncEnv(e); void syncRunsEnv(e) }
       if (!paths.size) return
       const [{ useGit }, { useFiles }] = await Promise.all([import('~/stores/git'), import('~/stores/files')])
       const git = useGit()

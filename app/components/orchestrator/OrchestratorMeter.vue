@@ -64,6 +64,8 @@ const label = computed(() => (props.run.phases.length
 }
 .meter__fill { position: absolute; inset: 0 auto 0 0; border-radius: inherit; transition: width var(--dur-slow) var(--ease-out), background var(--dur-med) var(--ease-out); }
 .meter__seg.is-done .meter__fill { background: var(--ripe-done); }
+/* A phase the person skipped: its place is taken, but quietly (the bare stem, not ripe lime). */
+.meter__seg.is-skipped .meter__fill { background: color-mix(in oklab, var(--ripe-idle) 70%, transparent); }
 .meter.is-running .meter__seg.is-current .meter__fill { background: var(--ripe-running); }
 .meter.is-waiting .meter__seg.is-current .meter__fill { background: var(--ripe-waiting); }
 .meter.is-error .meter__seg.is-current .meter__fill { background: var(--ripe-error); }

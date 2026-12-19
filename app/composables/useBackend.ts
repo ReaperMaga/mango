@@ -4,12 +4,12 @@ import { attachmentKind, mimeFromName } from '~/utils/attachments'
 import { baseName } from '~/utils/paths'
 import { mockGit, mockLoreInit, mockLoreInitInfo } from '~/composables/mockGit'
 import { mockBaseFile, mockChatImage, mockFiles } from '~/composables/mockFiles'
-import { mockGhItem, mockGhJob, mockGhMerge, mockGhOpenItems, mockGhPrCreate, mockGhRepoLink } from '~/composables/mockGithub'
+import { mockGhIssue, mockGhItem, mockGhJob, mockGhMerge, mockGhOpenItems, mockGhOwners, mockGhPrCreate, mockGhRepoCreate, mockGhRepoLink, mockGithubConsole, mockMadeRepoLink } from '~/composables/mockGithub'
 import { mockGhReleases, mockGhRun, mockGhRunAction, mockGhRuns, mockGhTagRun } from '~/composables/mockReleases'
 import { mockPlasticReviewCreate, mockPlasticReviews } from '~/composables/mockReviews'
 import { createMockEnvs } from '~/composables/mockEnvs'
 import { mockMcpSave, mockMcpServers } from '~/composables/mockMcp'
-import { mockProviderAuth, mockProviderBalance, mockProviderCustomSave, mockProviderKeyClear, mockProviderKeySave, mockProvidersList } from '~/composables/mockProviders'
+import { mockProviderAuth, mockProviderBalance, mockProviderCustomSave, mockProviderKeyClear, mockProviderKeySave, mockProviderRemoteSet, mockProvidersList } from '~/composables/mockProviders'
 import { mockGitlabHosts, mockGitlabHostsSave, mockHostingInstall, mockHostingLogin, mockHostingLogout, mockHostingStatus } from '~/composables/mockHosting'
 import { mockLoreCheck, mockLoreCli, mockLoreCloneLines, mockLoreCreate, mockLoreInstall, mockLoreLogin, mockLoreLogout, mockLoreRemove, mockLoreServers, mockLoreUpsert } from '~/composables/mockLore'
 import { mockPlugins } from '~/composables/mockPlugins'
@@ -201,12 +201,14 @@ const MOCK_CHATS = 'mango.preview.chats'
 const MOCK_RUNS = 'mango.preview.orchestrations'
 /** The chats environments keep (`chats_remote_*`): `{ "<hostId>/<instance>": { id: { at, data } | { gone } } }`. */
 const MOCK_ENV_CHATS = 'mango.preview.envChats'
+/** The Orchestrator runs environments keep (`runs_remote_*`), the same way. */
+const MOCK_ENV_RUNS = 'mango.preview.envRuns'
 type MockEnvChat = { at: number; data: string } | { gone: true }
-function mockEnvChats(args: { hostId: string; instance: string }, change?: (chats: Record<string, MockEnvChat>) => void): Record<string, MockEnvChat> {
-  const all: Record<string, Record<string, MockEnvChat>> = JSON.parse(localStorage.getItem(MOCK_ENV_CHATS) || 'null') ?? {}
+function mockEnvChats(args: { hostId: string; instance: string }, change?: (chats: Record<string, MockEnvChat>) => void, store = MOCK_ENV_CHATS): Record<string, MockEnvChat> {
+  const all: Record<string, Record<string, MockEnvChat>> = JSON.parse(localStorage.getItem(store) || 'null') ?? {}
   const key = `${args.hostId}/${args.instance}`
   const chats = all[key] ??= {}
-  if (change) { change(chats); localStorage.setItem(MOCK_ENV_CHATS, JSON.stringify(all)) }
+  if (change) { change(chats); localStorage.setItem(store, JSON.stringify(all)) }
   return chats
 }
 
@@ -460,24 +462,27 @@ const mock = (() => {
       // The browser asks nobody before a tab closes (composables/windowClose.ts).
       case 'window_close_heard': return true
       case 'window_close_answer': case 'window_unsaved': return
-      case 'chats_remote_list':
-        return Object.entries(mockEnvChats(args)).map(([id, c]) => ({ id, rev: 'gone' in c ? null : c.at }))
-      case 'chats_remote_fetch': {
-        const chats = mockEnvChats(args)
+      // Runs (`runs_remote_*`) are kept like chats, under a key of their own.
+      case 'chats_remote_list': case 'runs_remote_list': {
+        const kept = mockEnvChats(args, undefined, cmd === 'runs_remote_list' ? MOCK_ENV_RUNS : MOCK_ENV_CHATS)
+        return Object.entries(kept).map(([id, c]) => ({ id, rev: 'gone' in c ? null : c.at }))
+      }
+      case 'chats_remote_fetch': case 'runs_remote_fetch': {
+        const chats = mockEnvChats(args, undefined, cmd === 'runs_remote_fetch' ? MOCK_ENV_RUNS : MOCK_ENV_CHATS)
         return (args.ids as string[]).flatMap(id => { const c = chats[id]; return c && !('gone' in c) ? [c.data] : [] })
       }
-      case 'chats_remote_put': {
+      case 'chats_remote_put': case 'runs_remote_put': {
         let answer: 'ok' | 'stale' | 'gone' = 'ok'
-        mockEnvChats(args, chats => {
+        mockEnvChats(args, (chats) => {
           const c = chats[args.id]
           if (c && 'gone' in c) answer = 'gone'
           else if (c && c.at > args.base) answer = 'stale'
           else chats[args.id] = { at: args.rev, data: args.data }
-        })
+        }, cmd === 'runs_remote_put' ? MOCK_ENV_RUNS : MOCK_ENV_CHATS)
         return answer
       }
-      case 'chats_remote_remove':
-        mockEnvChats(args, chats => { for (const id of args.ids) chats[id] = { gone: true } })
+      case 'chats_remote_remove': case 'runs_remote_remove':
+        mockEnvChats(args, (chats) => { for (const id of args.ids) chats[id] = { gone: true } }, cmd === 'runs_remote_remove' ? MOCK_ENV_RUNS : MOCK_ENV_CHATS)
         return
       case 'open_project': {
         const existing = recent.find(r => r.path === args.path)
@@ -561,6 +566,13 @@ const mock = (() => {
       case 'providers_list': return mockProvidersList()
       case 'provider_key_save': return mockProviderKeySave(args.provider, args.key)
       case 'provider_key_clear': return mockProviderKeyClear(args.provider)
+      case 'provider_remote_set': return mockProviderRemoteSet(args.provider, args.allowed)
+      // A coordinator in the environment (`coordinator.rs`): the preview's environments have Node 22 and every CLI, and nothing runs.
+      case 'coordinator_check': return { node: 'v22.11.0', nodeOk: true, clis: { claude: true, codex: true, opencode: true }, gh: 'ready' }
+      // The coordinator runs in the page (`app/coordinator/preview.ts`): the same logic, against these mock environments, with the simulated team.
+      case 'coordinator_start': return (await import('~/coordinator/preview')).previewCoordinatorStart(args)
+      case 'coordinator_control': return (await import('~/coordinator/preview')).previewCoordinatorControl(args)
+      case 'coordinator_alive': return (await import('~/coordinator/preview')).previewCoordinatorAlive(args)
       case 'provider_custom_save': return mockProviderCustomSave(args.custom)
       case 'provider_balance': return mockProviderBalance(args.provider)
       case 'setup_check': {
@@ -652,7 +664,18 @@ const mock = (() => {
       case 'gh_item': await new Promise(r => setTimeout(r, 450)); return mockGhItem(args.path, args.reference)
       case 'gh_open_items': await new Promise(r => setTimeout(r, 600)); return mockGhOpenItems(args.path)
       // As the backend: no repository behind a folder that is not a git repository.
-      case 'gh_repo_link': await new Promise(r => setTimeout(r, 150)); return (await mockGit('git_status', { path: args.path })).isRepo ? mockGhRepoLink(args.path) : null
+      case 'gh_repo_link': await new Promise(r => setTimeout(r, 150)); return mockMadeRepoLink(args.path) ?? ((await mockGit('git_status', { path: args.path })).isRepo ? mockGhRepoLink(args.path) : null)
+      case 'gh_issue_create': case 'gh_issue_comment': case 'gh_issue_close': case 'gh_issue_edit': case 'gh_issue_read':
+        // The console plays the project's people on these issues (see `mockGithubConsole`).
+        ;(window as unknown as { mangoGithub?: unknown }).mangoGithub ??= mockGithubConsole
+        await new Promise(r => setTimeout(r, 250))
+        return mockGhIssue(cmd, args)
+      case 'gh_owners': await new Promise(r => setTimeout(r, 300)); return mockGhOwners()
+      case 'gh_repo_create': {
+        await new Promise(r => setTimeout(r, 1200))
+        const hasOrigin = (await mockGit('git_status', { path: args.path })).isRepo
+        return mockGhRepoCreate(args.path, args.owner, args.name, args.private, hasOrigin)
+      }
       case 'gh_merge': await new Promise(r => setTimeout(r, 900)); return mockGhMerge(args.path, args.reference, args.method, args.headSha)
       case 'gh_job': await new Promise(r => setTimeout(r, 350)); return mockGhJob(args.url)
       case 'gh_releases': await new Promise(r => setTimeout(r, 650)); return mockGhReleases(args.path, args.count)

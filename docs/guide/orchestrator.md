@@ -11,14 +11,24 @@ Every team has one **lead**. It plans the work in phases, briefs the others, bui
 
 Each persona has a name, a one-line focus, a brief (its instructions, in plain sentences) and its own agent, model and effort, so one team can mix Claude Code, Codex, OpenCode and providers. Providers run only on this computer, so a remote project's team uses the CLIs.
 
+A reviewer also has a **strictness**, set with a slider in five steps; the team list and the overview show it beside the reviewer's name:
+
+- **Relaxed**: raises only what breaks the phase's goal or loses data; only a blocker holds the phase for a fix.
+- **Fair**: real defects and a few useful minors; blockers and majors hold the phase.
+- **Strict** (the default): everything wrong within its focus, edge cases included, and it runs the build, the tests and the app; blockers and majors hold the phase.
+- **Very strict**: as strict, and every finding of its own holds the phase, minors too; it does not approve while one is open.
+- **Relentless**: very strict, and it tries to break the work (hostile input, failures, limits); anything it cannot verify is a finding.
+
+A stricter reviewer means more fix rounds, more turns and more tokens. **Review rounds** still caps it: when the rounds run out, what is open is deferred and the next phase starts.
+
 ## Set up a run
 
 Open the Orchestrator from **New chat ▾ > Orchestrator** in the sidebar, the project's menu, the command palette (**Open the Orchestrator**) or <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>O</kbd>. It opens as a tab beside the chats, one per project, with a new draft that has only the lead.
 
 1. Write the **goal**: what to build, as you would brief a team.
-2. Build the **team**. **Add persona** adds a blank worker or reviewer, one from a template (Builder, UI and UX, Security, Code quality, QA and testing, Performance, Accessibility) or a domain expert for a field you name. Nothing is added for you. Click a persona to edit it; the arrows (or <kbd>Alt</kbd> <kbd>↑</kbd> / <kbd>Alt</kbd> <kbd>↓</kbd>) reorder the team.
-3. Or **Generate…**: an agent of your choice designs personas for a description (the goal, to begin with), 1 to 8 of them, replacing the team or adding to it. It uses that agent's quota. The result is an ordinary team you can edit.
-4. Choose the **settings**: the permission mode the team's chats run in (in Ask first, every approval waits for you in the persona's chat), review rounds per phase (0 to 5), how many tasks run at once (1 to 4), and whether the lead commits after each phase.
+2. Build the **team**. **New personas start on** at the head of the team sets the agent, model and effort every persona you add starts on (by hand, from a template or generated); **Apply to all** puts the whole team on them, asking first when that changes personas you set up otherwise. **Add persona** adds a blank worker or reviewer, one from a template (Builder, UI and UX, Security, Code quality, QA and testing, Performance, Accessibility) or a domain expert for a field you name. Nothing is added for you. Click a persona to edit it; the arrows (or <kbd>Alt</kbd> <kbd>↑</kbd> / <kbd>Alt</kbd> <kbd>↓</kbd>) reorder the team.
+3. Or **Generate…**: an agent of your choice designs personas for a description (the goal, to begin with), 1 to 8 of them, replacing the team or adding to it. It uses that agent's quota. The personas it writes start on the team's defaults, and the result is an ordinary team you can edit.
+4. Choose the **settings**: the permission mode the team's chats run in (in Ask first, every approval waits for you in the persona's chat), review rounds per phase (0 to 5), how many tasks run at once (1 to 4), whether the lead commits after each phase, whether each persona starts a **new conversation each phase** (on by default), and whether the run **plans on GitHub** (see below).
 5. **Start**. What still stops a start (no goal, an unnamed persona, two leads…) is listed beside the button and shown on the persona it is about.
 
 ## While it runs
@@ -34,7 +44,19 @@ The Orchestrator tab shows:
 - The **numbers**: time running, agents' time at work, turns, tokens in and out, cost, tasks, review rounds and findings.
 - The **activity** log, newest first.
 
-**Pause** lets the turns under way finish, then stops. **Stop** ends them now (asked twice). **Resume** goes on from where it was, also after a failure or a restart of Mango. While a run is paused you can change its settings and edit the personas' names, focus, briefs and models; the goal and the team's make-up stay as they were planned.
+**Pause** lets the turns under way finish, then stops. **Stop** ends them now (asked twice). **Resume** goes on from where it was, also after a failure or a restart of Mango. While a run is paused (or failed), **Settings** in its header opens the same settings as the setup, and you can change them and edit the personas' names, focus, briefs and models; the goal and the team's make-up stay as they were planned.
+
+## Planning on GitHub
+
+Switch on **Plan on GitHub** in the setup and the plan lives on the project's GitHub repository as well as in Mango:
+
+- After the lead plans, Mango opens one issue per phase (its goal) and an issue for the run that lists them. Mango writes these itself; the agents never touch the issues.
+- Before a phase starts, Mango reads its issue again: an edited title or goal is what the lead works to, comments from people with write access to the repository go to the lead as notes (shown under **Notes from the issue** in the phase), and an issue you closed skips the phase.
+- A finished phase gets a comment with what the lead built and any findings left open, and its issue is closed. The lead's commits for a phase name its issue. When the run is done, its issue gets the final summary and is closed.
+
+It is chosen in the setup and fixed once the run starts. It needs a GitHub repository among the project's remotes and the GitHub CLI signed in (**Settings > Version control**); the setup says which is missing. A repository on GitLab or another host is not supported yet.
+
+A project with no repository on GitHub yet (no remote, or not a git repository at all) is offered one right under the switch: choose **where** (your account or one of its organisations), the **name** (the folder's name to begin with) and whether it is **Private** (the default) or **Public**, then **Create repository**. A public repository asks once more first. Nothing is made except by that click. The repository becomes the project's `origin`; when the folder already has a commit, the current branch is pushed to it. In a remote project the push happens inside the environment; if git there is not signed in to GitHub, the repository is still made and the setup says what is missing for the push. A project whose `origin` is on another host is not offered one. In the overview the phase rows link their issues (`#12`), the header names the repository and links the run's issue, and when a write to GitHub fails the run goes on and the header says what failed.
 
 ## The team's chats
 
@@ -52,5 +74,25 @@ In focus mode the rail has an Orchestrator button with the run's state in its co
 - The work is bounded: review rounds per phase are what you set, the lead may add at most three phases when it checks the goal, and it checks at most twice.
 - The whole team works in the project folder, on the branch it is on. Workers running at once are told to keep to their own files; set **Workers at once** to 1 if their tasks tend to overlap.
 - Reviewers are told never to change files; nothing stops an agent that ignores it, so with **Commit after each phase** on, each phase is one commit you can look at or revert.
-- A run is saved on this computer with the chats. In a remote project the team's chats are mirrored into the environment like any chat, but the run itself is not: another computer sees the chats, not the Orchestrator tab's record.
+- **New conversation each phase** keeps a long run cheaper: each persona starts the phase with a summary of what the earlier phases built instead of its whole history, so its context stays small and costs fewer tokens. The cost is that it re-reads code it would otherwise remember. Switch it off and each persona keeps one conversation for the whole run.
+- A run is saved on this computer with the chats (with **Plan on GitHub**, its plan and progress are also on GitHub as issues, but Mango goes on from its own record). In a remote project the run is also kept in the environment, with its team's chats (see below).
 - Only the window that has the project drives its run.
+
+## In a remote project
+
+Everything works in a remote project too: the team, **Plan on GitHub**, making the repository, and asking other agents. A provider can be on the team, or be asked, only when **Use in remote environments** is on for it (Settings > Agents, on the provider's page; off by default). Its key then goes over the SSH connection each time an agent starts in the environment and is never stored there, but anyone who shares that environment can read it from the running process: turn it on only for servers of your own.
+
+The run's record travels with the environment, like the chats, so another computer that opens the project sees the run and its progress.
+
+### Where a run runs
+
+A remote project's setup asks **Where it runs**:
+
+- **From this computer**: Mango on this computer drives the run, and the team works while Mango is open here. With Mango closed no new job starts (a turn already under way may finish in the environment), and **Resume** goes on.
+- **In the environment**: a small coordinator Mango starts inside the environment drives the run, so the team keeps working with Mango closed. It runs in **Full auto** (nobody is there to answer an approval; the setup offers to switch), and without the browser tools, without agents asking each other and without your MCP servers. It needs Node.js 20 or newer there, the CLI of every agent on the team installed there, and, when the run plans on GitHub, the GitHub CLI signed in there. The setup checks these and says what is missing, with the way to the environment's components or its sign-in; the same things stop a start.
+
+The choice can be changed while the run is paused (**Settings** on the paused run).
+
+A run driven in the environment reads **Running in the environment** on every computer. **Pause** and **Stop** work from any of them; nothing else can be changed while it runs. Its team's chats are read-only meanwhile: the coordinator is in the middle of their conversations, so the message box gives way to a line saying so; pause the run to write in one. If the server restarts, or the coordinator stops for another reason, the run shows as paused with the reason, and **Resume** starts the coordinator again.
+
+A run driven from a computer reads **Running on another computer** on the others and can only be looked at there. When that computer has gone quiet for a while, the run shows as paused and **Resume** takes it over from this computer.

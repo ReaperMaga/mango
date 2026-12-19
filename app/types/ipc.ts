@@ -57,12 +57,24 @@ export interface ProviderInfo {
   baseUrl: string
   /** Whether a key is saved in the keychain (the key itself never leaves the backend). */
   keySet: boolean
+  /** The user lets it run in remote environments ("Use in remote environments"; off by default): its key then goes there over SSH with each run. */
+  remote: boolean
   /** Where the user makes a key. '' for the custom provider. */
   keyUrl: string
   /** Where the user tops up or manages the plan. '' for the custom provider. */
   manageUrl: string
   /** Only for `custom`: what the user set up. */
   custom: CustomProvider | null
+}
+
+/** What a coordinator needs in an environment (`coordinator_check`). */
+export interface CoordinatorCheck {
+  /** Node's version (`v22.11.0`); null: missing. */
+  node: string | null
+  /** Node 20 or newer. */
+  nodeOk: boolean
+  clis: { claude: boolean; codex: boolean; opencode: boolean }
+  gh: 'ready' | 'signed-out' | 'missing'
 }
 
 /** The custom Anthropic-compatible endpoint. Model ids are passed to Claude Code as they are. */
@@ -760,6 +772,18 @@ export interface GhRepoLink {
   owner: string
   repo: string
 }
+
+/** An issue Mango made (`gh_issue_create`). */
+export interface GhIssueRef { number: number; url: string }
+
+/** A comment on an issue; `association` is GitHub's `authorAssociation` (`OWNER`, `MEMBER`, `COLLABORATOR`, `NONE`, …). */
+export interface GhIssueComment { author: string; association: string; body: string; createdAt: string }
+
+/** An issue with its newest comments (`gh_issue_read`). */
+export interface GhIssueThread { number: number; url: string; title: string; body: string; state: 'open' | 'closed'; comments: GhIssueComment[] }
+
+/** A repository Mango made (`gh_repo_create`). `problem`: made, but the first push from a remote project's environment failed. */
+export interface GhRepoCreated { repo: string; url: string; problem: string | null }
 
 /** The open pull requests and issues of a project's GitHub repository (`gh_open_items`). */
 export interface GhOpenItems {
@@ -2081,6 +2105,27 @@ export interface Commands {
    */
   gh_repo_link: [{ path: string }, GhRepoLink | null]
   /**
+   * The Orchestrator's issues (`utils/orchestrationTracker.ts`) in the GitHub repository of the project at `path` (a
+   * remote project too: gh runs here, the repository is read from the remotes there). `repo`: the run's `owner/repo`;
+   * the call refuses when the project's repository is another one now. Text goes to gh on stdin.
+   */
+  gh_issue_create: [{ path: string; repo: string | null; title: string; body: string }, GhIssueRef]
+  gh_issue_comment: [{ path: string; repo: string | null; number: number; body: string }, void]
+  /** Closes the issue as completed. */
+  gh_issue_close: [{ path: string; repo: string | null; number: number }, void]
+  /** Replaces the issue's body. */
+  gh_issue_edit: [{ path: string; repo: string | null; number: number; body: string }, void]
+  /** The issue with its newest 100 comments and each author's association. Untrusted text. */
+  gh_issue_read: [{ path: string; repo: string | null; number: number }, GhIssueThread]
+  /** Where gh's account can make a GitHub repository: its own login first, then its organisations. */
+  gh_owners: [Record<string, never>, string[]]
+  /**
+   * Make a GitHub repository for the project at `path` (local or `env://`) under `owner` (one of `gh_owners`, checked
+   * again there), add it as the remote `origin` and push the current branch when there is a commit. Refuses a project
+   * that already has an `origin`. Only ever from the person's own click.
+   */
+  gh_repo_create: [{ path: string; owner: string; name: string; private: boolean }, GhRepoCreated]
+  /**
    * Merge a pull request on GitHub, only while its branch still points at `headSha` (otherwise it
    * fails and says the branch moved). The local checkout is not touched.
    */
@@ -2215,6 +2260,15 @@ export interface Commands {
   chats_remote_put: [EnvRemote & { id: string; base: number; rev: number; data: string }, RemotePut]
   /** Delete chats from the environment (other computers drop them too). */
   chats_remote_remove: [EnvRemote & { ids: string[] }, void]
+  /**
+   * A remote project's Orchestrator runs kept in its environment (`~/.local/share/mango/runs/`, `chats_remote.rs`), with the
+   * chats' rules: the list (revisions, null once deleted), the saved envelopes, a save refused when the copy there moved on
+   * since `base`, and deletes that leave a mark. What goes in and who may drive a run: `utils/remoteRuns.ts`.
+   */
+  runs_remote_list: [EnvRemote, RemoteChatEntry[]]
+  runs_remote_fetch: [EnvRemote & { ids: string[] }, string[]]
+  runs_remote_put: [EnvRemote & { id: string; base: number; rev: number; data: string }, RemotePut]
+  runs_remote_remove: [EnvRemote & { ids: string[] }, void]
 
   /*
    * The browser. Each browser is a native webview, its own label `browser-<id>` (`id`: letters,
@@ -2254,10 +2308,12 @@ export interface Commands {
    */
   browser_mcp: [{ threadId: string; projectPath: string }, BrowserMcp]
   /**
-   * The `mango-agents` server for a local run of `client` (the CLI) in the top-level chat `threadId`. Starts it on
-   * first use; the URL stays the same for the chat while Mango runs. How long a tool call is held open depends on `client`.
+   * The `mango-agents` server for a run of `client` (the CLI) in the top-level chat `threadId` of the project at
+   * `projectPath`. Starts it on first use; the URL stays the same for the chat while Mango runs. For a remote project
+   * (`env://…`) the URL works inside its environment (a reverse SSH forward back to Mango, as `browser_mcp`'s).
+   * How long a tool call is held open depends on `client`.
    */
-  agents_mcp: [{ threadId: string; client: CliAgentId }, AgentsMcp]
+  agents_mcp: [{ threadId: string; client: CliAgentId; projectPath: string }, AgentsMcp]
   /**
    * The answer to an `agents://call`: `started` once taken, `working` with what the other agent does now (at least
    * every 30 s, or the call counts as lost), then `done` with the reply, or `error` / `stopped` with the reason.
@@ -2277,6 +2333,21 @@ export interface Commands {
   provider_key_save: [{ provider: ProviderId; key: string }, void]
   /** Takes `provider`'s key out of the keychain. Succeeds when there is none. */
   provider_key_clear: [{ provider: ProviderId }, void]
+  /** Lets `provider` run in remote environments, or not (stored with its key marker in `providers.json`). */
+  provider_remote_set: [{ provider: ProviderId; allowed: boolean }, void]
+  /**
+   * A coordinator inside a remote environment (`coordinator.rs`), driving one Orchestrator run there.
+   * `coordinator_check`: what it needs there, in one round trip (Node 20+, the CLIs on the agent's login PATH, `gh`'s sign-in).
+   * `coordinator_start`: uploads the script when its hash differs, starts it detached (run id `coord-<runId>`) in `dir`, and
+   * writes the handoff (the named providers' environment and keys, read from the keychain here) to its standard input.
+   * Refused while that run's coordinator is alive, and for a provider not allowed in remote environments.
+   * `coordinator_control`: writes the control file; `stop` also ends its process tree when it has not ended within ~5 s.
+   * `coordinator_alive`: its `.alive` file is younger than 90 s.
+   */
+  coordinator_check: [EnvRemote & { dir: string }, CoordinatorCheck]
+  coordinator_start: [EnvRemote & { dir: string; runId: string; providers: ProviderId[] }, void]
+  coordinator_control: [EnvRemote & { runId: string; command: 'pause' | 'stop' }, void]
+  coordinator_alive: [EnvRemote & { runId: string }, boolean]
   /** The custom provider's endpoint and models, checked (https, or http on this computer only). Returns it as saved. */
   provider_custom_save: [{ custom: CustomProvider }, CustomProvider]
   /**

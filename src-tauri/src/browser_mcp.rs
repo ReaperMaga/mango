@@ -83,7 +83,7 @@ pub async fn browser_mcp(app: AppHandle, thread_id: String, project_path: String
     crate::git::blocking(move || {
         let (port, token) = session(&app, &thread_id)?;
         // A run in a remote environment calls through a forward into the environment.
-        let base = match crate::browser_remote::agent_port(&app, &project_path, port)? {
+        let base = match crate::browser_remote::agent_port(&app, &project_path, SERVER_NAME, port)? {
             Some(inside) => format!("http://127.0.0.1:{inside}"),
             None => format!("http://127.0.0.1:{port}"),
         };
