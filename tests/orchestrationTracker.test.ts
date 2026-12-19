@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Orchestration } from '../app/types/orchestration.ts'
-import { applyPlan, newOrchestration, normalizeOrchestration, teamProblems } from '../app/utils/orchestration.ts'
+import { applyPlan, newOrchestration, normalizeOrchestration, parsePlan, promptFor, repairPrompt, teamProblems } from '../app/utils/orchestration.ts'
 import {
   MARKER, applyPhaseIssue, bodyText, isMine, needsPublish, notesFrom, parseRepo, phaseDoneComment, phaseIssue, phaseToRead,
   phasesToClose, readPhaseIssue, repoName, runIssue, trustedComments, type IssueComment, type IssueThread,
@@ -12,7 +12,7 @@ function run(): Orchestration {
   o.title = 'Invoices'
   o.goal = 'Build invoicing.'
   o.tracker = { kind: 'github', repo: 'you/p' }
-  applyPlan(o, [{ title: 'One', goal: 'First goal' }, { title: 'Two', goal: 'Second goal' }], 2)
+  applyPlan(o, { phases: [{ title: 'One', goal: 'First goal' }, { title: 'Two', goal: 'Second goal' }] }, 2)
   return o
 }
 
@@ -22,17 +22,82 @@ const thread = (over: Partial<IssueThread> = {}): IssueThread => ({ number: 5, u
 test('issue bodies carry the goal, a footer naming the run and the marker', () => {
   const o = run()
   const { title, body } = phaseIssue(o, 0)
-  assert.equal(title, 'One')
-  assert.ok(body.startsWith('First goal\n\n---\n'))
+  assert.equal(title, 'feat: one')
+  assert.ok(body.startsWith('## Goal\n\nFirst goal\n\n---\n'))
   assert.ok(isMine(body) && body.includes('“Invoices”'))
-  assert.equal(bodyText(body), 'First goal')
+  assert.equal(bodyText(body), '## Goal\n\nFirst goal')
+  assert.deepEqual(readPhaseIssue(o.phases[0]!, thread({ title, body })), { notes: null })
   o.phases[0]!.issue = { number: 12, url: 'https://github.com/you/p/issues/12' }
   o.phases[1]!.issue = { number: 13, url: 'https://github.com/you/p/issues/13' }
   o.phases[0]!.status = 'done'
   const r = runIssue(o)
-  assert.equal(r.title, 'Invoices')
+  assert.equal(r.title, 'feat: invoices')
+  assert.deepEqual(r.labels, ['orchestrator: plan', 'enhancement'])
+  assert.match(r.body, /^## Goal\n\nBuild invoicing\.\n\n## Phases/)
   assert.match(r.body, /- \[x\] #12\n- \[ \] #13/)
   assert.ok(isMine(r.body))
+})
+
+test('a URL-first goal gets a plan title, scoped phase titles and labels, even after a restart', () => {
+  const o = run()
+  o.goal = 'https://hama.co.at/\nRedesign the site.'
+  o.title = ''
+  assert.equal(runIssue(o).title, 'feat: redesign the site')
+  o.goal = 'https://hama.co.at/'
+  assert.equal(runIssue(o).title, 'chore: complete the project plan for hama.co.at')
+  const reply = {
+    issueTitle: 'feat(site): redesign the homepage',
+    phases: [{ title: 'Navigation', issueTitle: 'FIX(nav)!: Restore keyboard focus.', goal: 'Keep focus visible.', checks: ['- [ ] Tab highlights the next link.', 'Escape closes the menu.'], labels: ['untrusted'] }],
+  }
+  applyPlan(o, parsePlan('```mango-plan\n' + JSON.stringify(reply) + '\n```')!)
+  const restored = normalizeOrchestration(JSON.parse(JSON.stringify(o)))!
+  assert.equal(runIssue(restored).title, reply.issueTitle)
+  assert.match(runIssue(restored).body, /https:\/\/hama.co.at\//)
+  const issue = phaseIssue(restored, 0)
+  assert.equal(issue.title, 'fix(nav)!: restore keyboard focus')
+  assert.deepEqual(issue.labels, ['orchestrator: phase', 'bug'])
+  assert.match(issue.body, /## Acceptance criteria\n\n- \[ \] Tab highlights the next link\.\n- \[ \] Escape closes the menu\./)
+  assert.deepEqual(readPhaseIssue(restored.phases[0]!, thread(issue)), { notes: null })
+  const phase = restored.phases[0]!
+  const retagged = { ...issue, title: 'feat(nav): restore keyboard focus' }
+  applyPhaseIssue(restored, 0, readPhaseIssue(phase, thread(retagged)))
+  assert.equal(phase.title, 'Navigation')
+  assert.equal(phaseIssue(restored, 0).title, retagged.title)
+  applyPhaseIssue(restored, 0, readPhaseIssue(phase, thread({ ...issue, title: 'fix(nav): trap focus in the menu' })))
+  assert.equal(phase.title, 'trap focus in the menu')
+  restored.title = 'docs(site): document keyboard controls'
+  assert.equal(runIssue(restored).title, restored.title)
+  assert.deepEqual(runIssue(restored).labels, ['orchestrator: plan', 'documentation'])
+})
+
+test('only GitHub plans ask for issue titles and a misplaced prefix stays on GitHub', () => {
+  const o = run()
+  const ask = () => promptFor(o, { kind: 'plan' }, o.personas[0]!)
+  assert.match(ask(), /"title": "Short phase name".*"issueTitle"/)
+  assert.match(repairPrompt('mango-steer', true), /"issueTitle"/)
+  assert.match(promptFor(o, { kind: 'check' }, o.personas[0]!), /"issueTitle"/)
+  applyPlan(o, { phases: [{ title: 'test(ui): keyboard navigation', goal: 'Check the menu.' }] })
+  assert.equal(o.phases[0]!.title, 'keyboard navigation')
+  assert.equal(phaseIssue(o, 0).title, 'test(ui): keyboard navigation')
+  delete o.tracker
+  assert.doesNotMatch(ask(), /issueTitle|Conventional Commits/)
+  assert.doesNotMatch(repairPrompt('mango-steer'), /issueTitle/)
+})
+
+test('edited Markdown updates the checks without leaking the template into the goal', () => {
+  const o = run()
+  const p = o.phases[0]!
+  p.checks = ['x'.repeat(240), 'It saves.']
+  const issue = phaseIssue(o, 0)
+  const ticked = issue.body.replace('- [ ]', '- [x]').replaceAll('\n', '\r\n')
+  assert.deepEqual(readPhaseIssue(p, thread({ ...issue, body: ticked })), { notes: null })
+  const change = readPhaseIssue(p, thread({ ...issue, body: ticked.replace('First goal', 'New goal').replace('It saves.', 'It reloads.') }))
+  assert.deepEqual(change, { goal: 'New goal', checks: [p.checks[0], 'It reloads.'], notes: null })
+  applyPhaseIssue(o, 0, change)
+  assert.equal(p.goal, 'New goal')
+  assert.deepEqual(p.checks, change.checks)
+  applyPhaseIssue(o, 0, readPhaseIssue(p, thread({ body: 'Replace the whole phase.' })))
+  assert.equal(p.checks, undefined)
 })
 
 test('only the people with write access count, never Mango itself, and notes are capped', () => {
@@ -52,7 +117,7 @@ test('only the people with write access count, never Mango itself, and notes are
 test('an edited issue changes the phase; a closed one skips it; notes replace earlier ones', () => {
   const o = run()
   const p = o.phases[0]!
-  const edited = readPhaseIssue(p, thread({ title: 'One, smaller', body: `Only the list view\n\n${phaseIssue(o, 0).body.split('\n\n').slice(1).join('\n\n')}`, comments: [c('OWNER', 'No auth yet')] }))
+  const edited = readPhaseIssue(p, thread({ title: 'One, smaller', body: phaseIssue(o, 0).body.replace('First goal', 'Only the list view'), comments: [c('OWNER', 'No auth yet')] }))
   assert.deepEqual(edited, { title: 'One, smaller', goal: 'Only the list view', notes: '- amy: No auth yet' })
   applyPhaseIssue(o, 0, edited, 9)
   assert.equal(p.title, 'One, smaller')

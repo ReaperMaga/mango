@@ -4,7 +4,7 @@ A team of agents builds a piece of software from a goal you write. The team is y
 
 ## The team
 
-Every team has one **lead**. It plans the work in phases, briefs the others, builds what is left, fixes what the reviewers find and commits. Beside it you can add:
+Every team has one **lead**. It plans the work in phases, briefs the others, builds what is left, oversees review fixes and commits. Beside it you can add:
 
 - **Workers**, who take the tasks the lead hands out in each phase.
 - **Reviewers**, who inspect each phase and never change files. Each looks after one concern: security, the interface, the accounting rules of an invoicing app, whatever matters for this product.
@@ -33,17 +33,23 @@ Open the Orchestrator from **New chat ▾ > Orchestrator** in the sidebar, the p
 
 ## While it runs
 
-The lead plans the phases first. Then, phase by phase: the lead splits the phase into tasks, the workers do them (several at once, in the same folder), the lead integrates and builds the rest, and the reviewers check it. When a reviewer asks for changes and another round is left, the lead fixes the findings and the reviewers who asked look again. What is still open when the rounds run out is deferred, and the next phase starts. Once every phase is done, the lead checks the goal is met (and may add a few phases), then writes a final summary.
+The lead plans the phases first. Then, phase by phase: the lead splits the phase into tasks, the workers do them (several at once, in the same folder), the lead integrates and builds the rest, and the reviewers check it. When findings require changes and another round is left, the lead decides how to fix them. The reviewers who asked for changes check the result again. What is still open when the rounds run out is deferred, and the next phase starts. Once every phase is done, the lead checks the goal is met (and may add a few phases), then writes a final summary.
+
+The lead can fix the findings directly or give workers one batch of independent fixes per round. It groups duplicate findings and favors the worker who built the affected part or a specialist. Small changes and fixes that span several areas stay with the lead. Workers get specific findings and files, work in their existing phase chats, and follow the same parallel task limit. Mango checks for overlapping file assignments. Workers share a folder and must follow their file assignments. Mango does not lock the files.
+
+You can follow each delegated fix in the phase's task list. The lead checks the actual changes, finishes failed or unassigned fixes, runs the build and tests, then commits if enabled. Only the lead's final report goes to the reviewers. Delegation adds worker turns and a final integration turn without using another review round.
 
 The Orchestrator tab shows:
 
 - The state in words ("Phase 2 of 5: reviewing", "Needs you", "Paused", "Done") and a meter with one segment per phase.
 - What happens now: who is working on what.
 - The **goal** and your **messages to the team** (see below).
-- The **phases**, each opening to its goal, the tasks with each worker's report, what the lead built, and the review rounds with every reviewer's verdict and findings (blocker, major or minor; open, fixed or deferred).
+- The **phases**. The current phase opens automatically. You can scan task titles, owners, review verdicts and the severity and status of each finding.
 - The **team**: each persona's state, turns, tokens, cost when the agent reports it, and the findings it raised. Click one to open its chat.
 - The **numbers**: time running, agents' time at work, turns, tokens in and out, cost, tasks, review rounds and findings.
 - The **activity** log, newest first.
+
+Task reports, review summaries and finding details start collapsed. Click a row or focus it and press <kbd>Enter</kbd> or <kbd>Space</kbd> to show or hide its full text. Each row opens independently. Long phase goals, issue notes, the lead's summaries and replies to reviewers also start collapsed.
 
 **Pause** lets the turns under way finish, then stops. **Stop** ends them now (asked twice). **Resume** goes on from where it was, also after a failure or a restart of Mango. While a run is paused (or failed), **Settings** in its header opens the same settings as the setup, and you can change them and edit the personas' names, focus, briefs and models; the team's make-up stays as it was planned.
 
@@ -61,7 +67,9 @@ When the run plans on GitHub, the issues follow a revised plan: a changed phase'
 
 Switch on **Plan on GitHub** in the setup and the plan lives on the project's GitHub repository as well as in Mango:
 
-- After the lead plans, Mango opens one issue per phase (its goal) and an issue for the run that lists them. Mango writes these itself; the agents never touch the issues.
+- Mango opens one issue per phase and a plan issue with the goal and a linked checklist of phases. Only GitHub titles use Conventional Commits. For example, **Navigation** in Mango might appear as **fix(nav): restore keyboard focus** on GitHub. The lead proposes a title for the whole plan even when the goal starts with a URL.
+- Each phase issue has a **Goal** section and, when supplied, an **Acceptance criteria** checklist. The team uses these checks when building and reviewing the phase. You can edit the checks before the phase starts.
+- Mango requests two labels when it opens an issue, one for its role (`orchestrator: plan` or `orchestrator: phase`) and one for the work (`enhancement` for `feat`, `bug` for `fix`, `documentation` for `docs`, otherwise the commit type). GitHub requires push access to set labels. Later plan edits leave labels alone.
 - Before a phase starts, Mango reads its issue again: an edited title or goal is what the lead works to, comments from people with write access to the repository go to the lead as notes (shown under **Notes from the issue** in the phase), and an issue you closed skips the phase.
 - A finished phase gets a comment with what the lead built and any findings left open, and its issue is closed. The lead's commits for a phase name its issue. When the run is done, its issue gets the final summary and is closed.
 
@@ -81,7 +89,7 @@ In focus mode the rail has an Orchestrator button with the run's state in its co
 
 ## Good to know
 
-- A run uses each persona's own account, for every turn. Nothing retries by itself: a turn that fails or is stopped pauses the run with the reason, and **Resume** sends that job again. A worker's failed task is the exception: the lead finishes it when it builds the phase.
+- A run uses each persona's own account, for every turn. Nothing retries by itself: a turn that fails or is stopped pauses the run with the reason, and **Resume** sends that job again. A worker's failed task is the exception: the lead finishes it when it integrates the phase or its fixes.
 - The work is bounded: review rounds per phase are what you set, the lead may add at most three phases when it checks the goal, and it checks at most twice. A persona that replies while something it started still runs in the background never holds the run up for long: a dev server or a watcher is stopped a few seconds after the reply, since it never ends by itself. Anything else, such as a long build, gets one reminder after 5 minutes asking the agent to stop what it doesn't need and wait for what its report needs; whatever still runs 30 minutes after the reply is stopped, and the report the lead reads says its result is unverified.
 - The whole team works in the project folder, on the branch it is on. Workers running at once are told to keep to their own files; set **Workers at once** to 1 if their tasks tend to overlap.
 - Reviewers are told never to change files; nothing stops an agent that ignores it, so with **Commit after each phase** on, each phase is one commit you can look at or revert.

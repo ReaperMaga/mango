@@ -503,7 +503,8 @@ export function mockGhRepoCreate(path: string, owner: string, name: string, priv
 
 /** The preview's issues, per repository (`owner/repo`), kept across reloads like the preview's chats. */
 const ISSUES_KEY = 'mango.preview.issues'
-const issueStore = new Map<string, Map<number, GhIssueThread>>()
+type MockIssue = GhIssueThread & { labels?: string[] }
+const issueStore = new Map<string, Map<number, MockIssue>>()
 let issueNext = 101
 try {
   const saved = JSON.parse(globalThis.localStorage?.getItem(ISSUES_KEY) || 'null') as { next: number; repos: Record<string, GhIssueThread[]> } | null
@@ -518,7 +519,7 @@ const keepIssues = () => {
   } catch { /* the preview only */ }
 }
 
-function issuesOf(path: string, repo: string | null): { key: string; list: Map<number, GhIssueThread> } {
+function issuesOf(path: string, repo: string | null): { key: string; list: Map<number, MockIssue> } {
   const link = mockMadeRepoLink(path) ?? mockGhRepoLink(path)
   if (link.provider !== 'github') throw new Error('Planning on GitHub needs a GitHub repository; this project\'s is on GitLab.')
   const key = `${link.owner}/${link.repo}`
@@ -535,7 +536,7 @@ function issueOf(path: string, repo: string | null, number: number): GhIssueThre
 }
 
 /** `gh_issue_*` for the preview: issues kept in memory, as GitHub would (and `window.mangoGithub` to play the people). */
-export function mockGhIssue(cmd: string, args: { path: string; repo: string | null; number?: number; title?: string; body?: string }): unknown {
+export function mockGhIssue(cmd: string, args: { path: string; repo: string | null; number?: number; title?: string; body?: string; labels?: string[] }): unknown {
   try {
     return issueCall(cmd, args)
   } finally {
@@ -543,13 +544,13 @@ export function mockGhIssue(cmd: string, args: { path: string; repo: string | nu
   }
 }
 
-function issueCall(cmd: string, args: { path: string; repo: string | null; number?: number; title?: string; body?: string }): unknown {
+function issueCall(cmd: string, args: { path: string; repo: string | null; number?: number; title?: string; body?: string; labels?: string[] }): unknown {
   switch (cmd) {
     case 'gh_issue_create': {
       const { key, list } = issuesOf(args.path, args.repo)
       const number = issueNext++
       const url = `https://github.com/${key}/issues/${number}`
-      list.set(number, { number, url, title: (args.title ?? '').trim(), body: args.body ?? '', state: 'open', comments: [] })
+      list.set(number, { number, url, title: (args.title ?? '').trim(), body: args.body ?? '', labels: args.labels ?? [], state: 'open', comments: [] })
       return { number, url } satisfies GhIssueRef
     }
     case 'gh_issue_comment':
@@ -576,7 +577,7 @@ function issueCall(cmd: string, args: { path: string; repo: string | null; numbe
  * (association `COLLABORATOR` by default; `NONE` is a stranger).
  */
 export const mockGithubConsole = {
-  issues: () => [...issueStore.entries()].flatMap(([repo, list]) => [...list.values()].map(i => ({ repo, number: i.number, title: i.title, state: i.state, comments: i.comments.length }))),
+  issues: () => [...issueStore.entries()].flatMap(([repo, list]) => [...list.values()].map(i => ({ repo, number: i.number, title: i.title, labels: i.labels ?? [], state: i.state, comments: i.comments.length }))),
   find: (n: number) => [...issueStore.values()].map(l => l.get(n)).find(Boolean) ?? null,
   edit(n: number, patch: { title?: string; body?: string }) {
     const i = this.find(n)
@@ -601,12 +602,12 @@ export const mockGithubConsole = {
 /** The demo run's issues (`loadDemo`), put into the preview's GitHub under the numbers the run has. */
 export function seedMockIssues(path: string, o: Orchestration) {
   const { list } = issuesOf(path, null)
-  const add = (ref: IssueRef | undefined, title: string, body: string, closed: boolean) => {
+  const add = (ref: IssueRef | undefined, issue: ReturnType<typeof phaseIssue>, closed: boolean) => {
     if (!ref) return
-    list.set(ref.number, { number: ref.number, url: ref.url, title, body, state: closed ? 'closed' : 'open', comments: [] })
+    list.set(ref.number, { number: ref.number, url: ref.url, ...issue, state: closed ? 'closed' : 'open', comments: [] })
     issueNext = Math.max(issueNext, ref.number + 1)
   }
-  o.phases.forEach((p, i) => add(p.issue, p.title, phaseIssue(o, i).body, !!p.issueClosed))
-  add(o.tracker?.issue, runIssue(o).title, runIssue(o).body, false)
+  o.phases.forEach((p, i) => add(p.issue, phaseIssue(o, i), !!p.issueClosed))
+  add(o.tracker?.issue, runIssue(o), false)
   keepIssues()
 }

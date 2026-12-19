@@ -2109,7 +2109,7 @@ export interface Commands {
    * remote project too: gh runs here, the repository is read from the remotes there). `repo`: the run's `owner/repo`;
    * the call refuses when the project's repository is another one now. Text goes to gh on stdin.
    */
-  gh_issue_create: [{ path: string; repo: string | null; title: string; body: string }, GhIssueRef]
+  gh_issue_create: [{ path: string; repo: string | null; title: string; body: string; labels: string[] }, GhIssueRef]
   gh_issue_comment: [{ path: string; repo: string | null; number: number; body: string }, void]
   /** Closes the issue as completed, or as not planned with `notPlanned`. */
   gh_issue_close: [{ path: string; repo: string | null; number: number; notPlanned?: boolean }, void]
