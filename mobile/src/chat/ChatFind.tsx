@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { View } from 'react-native'
+import { replyPreview } from '~/utils/replies'
 import { Pin, Search } from 'lucide-react-native'
 import type { Message } from '~/types/chat'
 import { makeStyles, space, useTheme } from '@/theme'
@@ -57,6 +58,10 @@ export function ChatFind({ visible, onClose, messages, onPick }: {
                 {searching ? 'No message says that.' : 'Nothing is pinned yet. Pin a message from its ••• menu to find it here.'}
               </Text>
             )}
+        {!searching ? <ListSection title="Your prompts">
+          {messages.map((m, i) => m.role === 'user' && !m.fromAgent
+            ? <ListRow key={m.id} title={replyPreview(m)} onPress={() => onPick(i)} /> : null)}
+        </ListSection> : null}
       </View>
     </Sheet>
   )

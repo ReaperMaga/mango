@@ -94,7 +94,7 @@ export const ChatRow = memo(function ChatRow({ chat, section, project, place, no
           {usage ? <Text variant="caption" tone="subtle" tabular>{usage}</Text> : null}
         </View>
       </Pressable>
-      {waiting && !remote ? <View style={s.requests}><Requests chat={chat} /></View> : null}
+      {waiting && !remote && !chat.team ? <View style={s.requests}><Requests chat={chat} /></View> : null}
       {onReview ? (
         <View style={s.actions}>
           <Button size="sm" label="Review" onPress={() => onReview(chat)} />

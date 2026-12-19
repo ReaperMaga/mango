@@ -2,7 +2,9 @@ import { create } from 'zustand'
 import type { AgentId, Attachment, BackgroundTask, LinkedItem, Message, Part, PermissionMode, QuestionAnswers, Thread, ThreadStatus } from '~/types/chat'
 import { AGENTS, awaitsUser } from '~/types/chat'
 import { createdBy, linkFromRef } from '~/utils/githubLinks'
-import { transcript } from '~/utils/transcript'
+import { replyPrompt } from '~/utils/replies'
+import { parseAsk, calledHistory, finalReply, failureOf, addCarry, carryEntry, carryLead } from '~/utils/callAgent'
+import { transcript, transcriptBody } from '~/utils/transcript'
 import { createPrPrompt } from '~/utils/createPr'
 import { createReleasePrompt } from '~/utils/createRelease'
 import { branchFromMessage, untakenName, workdirOf, worktreeName } from '~/utils/worktrees'
@@ -13,7 +15,7 @@ import { answerQuestion as answerRun, interruptRun, isRunning, readAgentContext,
 import { type ChatFiles, ChatHistory } from '@/state/chatHistory'
 import { chatFiles } from '@/state/chatFiles'
 import type { FollowUp } from '@/state/prefsModel'
-import { byListOrder, errorText, isBusy, isClear, isCommand, isSafeId, normalizeLoaded, runElsewhere, stillMarked, titleFrom, uid, type ElsewhereRun, type StatusMark } from '@/state/threadModel'
+import { readOnlyChat, byListOrder, errorText, isBusy, isClear, isCommand, isSafeId, normalizeLoaded, runElsewhere, stillMarked, titleFrom, uid, type ElsewhereRun, type StatusMark } from '@/state/threadModel'
 
 /**
  * The phone's chats: a zustand port of the desktop's `app/stores/threads.ts`, without what only a
@@ -40,6 +42,7 @@ export interface QueuedMessage {
   /** Already in the chat (sent now, but the run could not take it): only its turn is still due. */
   shown?: boolean
   /** When the person wrote it. */
+  replyTo?: string
   queuedAt?: number
 }
 
@@ -69,6 +72,7 @@ export interface NewChat {
    * "New chat in a worktree": the chat runs nowhere until its first message, which names a new
    * branch and adds a linked worktree for it (inside the environment) before the agent starts.
    */
+  fresh?: boolean
   inWorktree?: boolean
 }
 
@@ -79,6 +83,7 @@ export interface ThreadsState {
   /** Per chat id, while its run has background work (see LiveState). */
   live: Record<string, LiveState>
   /** Per chat id: messages waiting for the running turn to end. Not saved. */
+  replying: Record<string, string | undefined>
   queue: Record<string, QueuedMessage[]>
   /** Per chat id: what is typed in its composer and not sent yet. Not saved. */
   drafts: Record<string, string>
@@ -200,7 +205,7 @@ export interface ThreadsState {
    */
   _addWorktreeFor(id: string): Promise<void>
   _adoptRemote(incoming: Thread[]): Thread[]
-  _appendUser(id: string, text: string, attachments: Attachment[], writtenAt?: number): void
+  _appendUser(id: string, text: string, attachments: Attachment[], writtenAt?: number, replyTo?: string): void
   _runTurn(id: string, text: string, attachments: Attachment[]): Promise<void>
   _sendFollowUps(id: string): Promise<void>
   _createSubagent(parentId: string, opts: { toolId: string; title: string; agentType?: string; prompt?: string }): Thread | null
@@ -237,6 +242,7 @@ export function setStatusHook(hook: StatusHook | null) { statusHook = hook }
 
 let history: ChatHistory | null = null
 /** Chats whose queue waits for the user: the run was stopped, so nothing goes out by itself. */
+const calls = new Map<string, string>()
 const held = new Set<string>()
 /** Chats whose context window was already read from the CLI while the app runs (`readContext`). */
 const contextTried = new Set<string>()
@@ -245,6 +251,7 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
   threads: {},
   loaded: false,
   live: {},
+  replying: {},
   queue: {},
   drafts: {},
   contextReading: {},
@@ -333,12 +340,12 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
     return adopted.map(t => get().byId(t.id)!)
   },
 
-  create({ projectPath, agent, model, mode, effort, branch, inWorktree = false }) {
+  create({ projectPath, agent, model, mode, effort, branch, fresh, inWorktree = false }) {
     const pick = model ?? AGENTS[agent].models[0]!.id
     // Reuse an untouched empty chat of the project (waiting for a worktree or not, as asked) instead of piling up "New chat" rows.
     const blank = Object.values(get().threads).find(x => x.projectPath === projectPath && !x.worktree && !!x.awaitingWorktree === inWorktree
-      && x.messages.length === 0 && x.title === 'New chat' && !x.archived && !x.parentId)
-    if (blank) {
+      && x.messages.length === 0 && x.title === 'New chat' && !x.archived && !readOnlyChat(x) && !get().elsewhere[x.id])
+    if (blank && !fresh) {
       get().edit(blank.id, (d) => {
         d.agent = agent
         d.model = pick
@@ -445,7 +452,7 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
   async readContext(id) {
     const t = get().byId(id)
     // A reading without the window (a live one from a turn that stopped) still needs one.
-    if (!t || t.parentId || (t.context?.max ?? 0) > 0 || !t.sessionId || isRunning(id) || contextTried.has(id)) return
+    if (!t || readOnlyChat(t) || (t.context?.max ?? 0) > 0 || !t.sessionId || isRunning(id) || contextTried.has(id)) return
     contextTried.add(id)
     const session = t.sessionId
     set(s => ({ contextReading: { ...s.contextReading, [id]: true } }))
@@ -536,11 +543,13 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
 
   async send(id, text, attachments = [], opposite = false) {
     const t = get().byId(id)
-    // A sub-agent's chat is written by its parent's run only.
-    if (!t || t.parentId || (!text.trim() && !attachments.length)) return
+    // The run owner is the only writer of team and sub-agent chats.
+    if (!t || readOnlyChat(t) || (!text.trim() && !attachments.length)) return
+    const replyTo = isCommand(text) ? undefined : get().replying[id]
+    if (replyTo) set(s => ({ replying: { ...s.replying, [id]: undefined } }))
     if (t.archived) get().edit(id, (d) => { d.archived = false }) // writing in an archived chat brings it back
     if (isBusy(t)) {
-      const queued: QueuedMessage = { id: uid('q'), text: text.trim(), attachments, queuedAt: Date.now() }
+      const queued: QueuedMessage = { id: uid('q'), replyTo, text: text.trim(), attachments, queuedAt: Date.now() }
       set(s => ({ queue: { ...s.queue, [id]: [...(s.queue[id] ?? []), queued] } }))
       // Steer: hand it to the running turn now. Queue: it waits for the turn to end. `opposite` flips the
       // setting for this one message. When the agent has answered and only background tasks keep the
@@ -552,8 +561,8 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
     held.delete(id)
     // This phone drives the chat from here on: whatever another computer had going is no longer the story.
     if (get().elsewhere[id]) set(s => ({ elsewhere: Object.fromEntries(Object.entries(s.elsewhere).filter(([k]) => k !== id)) }))
-    get()._appendUser(id, text.trim(), attachments)
-    await get()._runTurn(id, text.trim(), attachments)
+    get()._appendUser(id, text.trim(), attachments, undefined, replyTo)
+    await get()._runTurn(id, replyPrompt(t.messages, text.trim(), replyTo), attachments)
     await get()._sendFollowUps(id)
   },
 
@@ -561,7 +570,7 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
     const t = get().byId(id)
     const list = get().queue[id]
     const q = list?.find(x => x.id === queuedId)
-    if (!t || !list || !q) return
+    if (!t || readOnlyChat(t) || !list || !q) return
     // No run to hand it to (between turns): it stays queued.
     if (!isRunning(id)) return
     const rest = list.filter(x => x.id !== queuedId)
@@ -572,14 +581,14 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
       return { queue }
     })
     held.delete(id)
-    get()._appendUser(id, q.text, q.attachments, q.queuedAt)
+    get()._appendUser(id, q.text, q.attachments, q.queuedAt, q.replyTo)
     if (!isBusy(get().byId(id)!)) {
-      await get()._runTurn(id, q.text, q.attachments)
+      await get()._runTurn(id, replyPrompt(t.messages, q.text, q.replyTo), q.attachments)
       await get()._sendFollowUps(id)
       return
     }
     // A command waits for the turn to end and then runs on its own; anything else steers.
-    if (!isCommand(q.text) && await steerRun(id, q.text, q.attachments)) return
+    if (!isCommand(q.text) && await steerRun(id, replyPrompt(t.messages, q.text, q.replyTo), q.attachments)) return
     set(s => ({ queue: { ...s.queue, [id]: [{ ...q, shown: true }, ...(s.queue[id] ?? [])] } }))
     // The turn may have ended while the steer was being tried: nothing else would send it then.
     const now = get().byId(id)
@@ -618,7 +627,7 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
     const t = get().byId(id)
     const i = t?.messages.findIndex(m => m.id === messageId) ?? -1
     const old = t?.messages[i]
-    if (!t || !old || old.role !== 'user' || t.parentId || isBusy(t) || (!text.trim() && !old.attachments?.length)) return
+    if (!t || !old || old.role !== 'user' || readOnlyChat(t) || isBusy(t) || (!text.trim() && !old.attachments?.length)) return
     const attachments = old.attachments ?? []
     // The CLI's session cannot be rewound: the next turn starts a fresh one and gets what came before as text.
     get().edit(id, (d) => {
@@ -636,7 +645,7 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
   async regenerate(id, messageId) {
     const t = get().byId(id)
     const i = t?.messages.findIndex(m => m.id === messageId) ?? -1
-    if (!t || i < 0 || t.parentId || isBusy(t)) return
+    if (!t || i < 0 || readOnlyChat(t) || isBusy(t)) return
     let ask = i
     while (ask >= 0 && t.messages[ask]!.role !== 'user') ask--
     const old = t.messages[ask]
@@ -648,7 +657,7 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
   branchFrom(id, messageId) {
     const src = get().byId(id)
     const i = src?.messages.findIndex(m => m.id === messageId) ?? -1
-    if (!src || i < 0 || src.parentId) return null
+    if (!src || i < 0 || readOnlyChat(src)) return null
     const now = Date.now()
     const kept = src.messages.slice(0, i + 1).map((m): Message => {
       const copy = JSON.parse(JSON.stringify(m)) as Message
@@ -681,7 +690,7 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
   },
 
   /** A user message into the chat (the title follows the first one). */
-  _appendUser(id, text, attachments, writtenAt) {
+  _appendUser(id, text, attachments, writtenAt, replyTo) {
     const now = Date.now()
     const msg: Message = {
       id: uid('m'),
@@ -689,6 +698,7 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
       parts: text ? [{ type: 'text', text }] : [],
       createdAt: now,
       // Only worth a note when it waited a while for the turn before it.
+      ...(replyTo ? { replyTo } : {}),
       ...(writtenAt && now - writtenAt > 5000 ? { writtenAt } : {}),
     }
     if (attachments.length) msg.attachments = attachments.map(a => ({ ...a }))
@@ -703,7 +713,7 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
   /** One turn for a message already in the chat, or Mango's own `/clear`, `/create-pr` and `/create-release`. */
   async _runTurn(id, text, attachments) {
     const t = get().byId(id)
-    if (!t) return
+    if (!t || readOnlyChat(t)) return
     if (isClear(text) && !attachments.length) {
       // The CLI's conversation is left behind; the next message starts a fresh one.
       get().edit(id, (d) => { d.sessionId = null; d.context = undefined })
@@ -738,13 +748,52 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
       // Stopped while the worktree was being made: the chat is ready there, the turn does not start.
       if (get().byId(id)?.status !== 'queued') return
     }
+    const ask = parseAsk(text, (['claude', 'codex', 'opencode'] as const).map(id => ({ id, name: AGENTS[id].name })))
+    if (ask) {
+      const row = get()._pushAgentMessage(id)
+      if (!row) return
+      const fail = (why: string) => {
+        get()._pushPart(id, row.id, { type: 'notice', level: 'error', text: why })
+        get()._setStatus(id, 'error', 'error')
+      }
+      if (!ask.ok || attachments.length || /^\//.test(ask.question) || (ask.model && !/^[a-zA-Z0-9][a-zA-Z0-9_./:+-]{0,127}$/.test(ask.model))) {
+        return fail('Use /ask codex <question> with a plain text question and no attachments.')
+      }
+      const child = get().create({ fresh: true, projectPath: t.projectPath, mode: t.mode, agent: ask.agent, model: ask.model ?? undefined, branch: t.branch })
+      get().edit(child.id, d => {
+        d.worktree = get().byId(id)?.worktree
+        d.callOf = id
+        d.history = calledHistory({ title: t.title, agentName: AGENTS[t.agent].name }, transcriptBody(t.messages.slice(0, -1)))
+      })
+      calls.set(id, child.id)
+      get()._setStatus(id, 'running')
+      const who = AGENTS[ask.agent].name
+      get()._pushPart(id, row.id, { type: 'notice', level: 'info', text: 'Asked ' + who })
+      try {
+        await get().send(child.id, ask.question)
+        const answer = get().byId(child.id)
+        if (!get().byId(id)) return
+        if (!answer || answer.status === 'error') return fail(failureOf(answer?.messages ?? [], 0) ?? 'The call failed.')
+        if (held.has(id) || answer.messages.at(-1)?.outcome === 'stopped') return get()._setStatus(id, 'working', 'stopped')
+        const reply = finalReply(answer.messages, 0)
+        get()._pushPart(id, row.id, { type: 'text', text: reply || 'No text returned.' })
+        get().edit(id, d => { d.carry = addCarry(d.carry, carryEntry(who, ask.question, reply, 'done')) })
+        get()._setStatus(id, 'working', 'done')
+      } catch (error) { fail(errorText(error)) }
+      finally { calls.delete(id) }
+      return
+    }
     // Mango's own `/create-pr` and `/create-release`: the chat keeps the command, the agent gets the instructions.
     // On GitLab the instructions are GitLab's (`glab`, merge requests, pipelines), as on the desktop.
     const own = createPrPrompt(text) !== null || createReleasePrompt(text) !== null
     const forge = own ? (await forgeOfProject(t.projectPath))?.provider ?? 'github' : 'github'
-    const prompt = createPrPrompt(text, forge) ?? createReleasePrompt(text, forge) ?? text
+    let prompt = createPrPrompt(text, forge) ?? createReleasePrompt(text, forge) ?? text
     // A chat cut back or branched: the agent has no session to remember it by, so the earlier part goes along as text.
     const handOver = t.history && !t.sessionId
+    if (t.carry) {
+      prompt = carryLead(t.carry) + '\n\n' + prompt
+      get().edit(id, d => { delete d.carry })
+    }
     await runAgentTurn(id, handOver ? `${t.history}\n\n${prompt}` : prompt, attachments)
     const after = get().byId(id)
     if (after?.history && (after.sessionId || after.status !== 'error')) get().edit(id, (d) => { delete d.history })
@@ -755,7 +804,7 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
     for (;;) {
       const t = get().byId(id)
       const waiting = get().queue[id]
-      if (!t || !waiting?.length || isBusy(t) || held.has(id)) return
+      if (!t || readOnlyChat(t) || !waiting?.length || isBusy(t) || held.has(id)) return
       // A command goes out on its own; plain messages written in a row go out together.
       let n = 1
       if (!isCommand(waiting[0]!.text)) while (n < waiting.length && !isCommand(waiting[n]!.text)) n++
@@ -767,8 +816,8 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
         else delete queue[id]
         return { queue }
       })
-      for (const w of batch) if (!w.shown) get()._appendUser(id, w.text, w.attachments, w.queuedAt)
-      await get()._runTurn(id, batch.map(w => w.text).filter(Boolean).join('\n\n'), batch.flatMap(w => w.attachments))
+      for (const w of batch) if (!w.shown) get()._appendUser(id, w.text, w.attachments, w.queuedAt, w.replyTo)
+      await get()._runTurn(id, batch.map(w => replyPrompt(t.messages, w.text, w.replyTo)).filter(Boolean).join('\n\n'), batch.flatMap(w => w.attachments))
     }
   },
 
@@ -800,7 +849,7 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
 
   stop(id) {
     const t = get().byId(id)
-    if (!t || (t.status !== 'running' && t.status !== 'queued' && t.status !== 'waiting')) return
+    if (!t || t.team || (t.status !== 'running' && t.status !== 'queued' && t.status !== 'waiting')) return
     // A sub-agent stops on its own; the run it belongs to goes on.
     if (t.parentId) {
       const root = get().rootOf(id)
@@ -809,6 +858,8 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
     }
     // Stop means stop: messages waiting for the next turn stay in the queue but are not sent.
     held.add(id)
+    const child = calls.get(id)
+    if (child) return get().stop(child)
     // A run winds down by itself and reports 'stopped'.
     if (interruptRun(id)) return
     // No run behind the status (it was cut off): just put the chat back.

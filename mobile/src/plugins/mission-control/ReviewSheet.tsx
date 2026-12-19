@@ -5,7 +5,7 @@ import { missionControlChat } from './navigation'
 import { Check, Send } from 'lucide-react-native'
 import { AGENTS, type Thread } from '~/types/chat'
 import { ChatMarkdown } from '@/chat/ChatMarkdown'
-import { footprintLabel, totals } from '@/chat/changes'
+import { ChatChanges } from '@/chat/ChatChanges'
 import { useThreads } from '@/state/threads'
 import { makeStyles, space } from '@/theme'
 import { Banner, Button, ButtonRow, Sheet, Text, TextField } from '@/ui'
@@ -47,18 +47,7 @@ export function ReviewSheet({ chat, project, place, remaining, offline, onNext, 
                 ? <ChatMarkdown text={result.text} />
                 : <Text variant="bodySm" tone="muted">The last reply had no text.</Text>}
               {result.truncated ? <Text variant="caption" tone="subtle">Open the chat to read the rest.</Text> : null}
-              {result.files.length ? (
-                <View style={s.files}>
-                  <Text variant="captionStrong" tone="muted">{footprintLabel({ files: result.files.length, ...totals(result.files) })}</Text>
-                  {result.files.map(file => (
-                    <View key={file.path} style={s.file}>
-                      <Text variant="monoSm" numberOfLines={1} ellipsizeMode="middle" style={s.path}>{file.path}</Text>
-                      <Text variant="caption" tone="done" tabular>+{file.add}</Text>
-                      <Text variant="caption" tone="error" tabular>−{file.del}</Text>
-                    </View>
-                  ))}
-                </View>
-              ) : null}
+              <ChatChanges message={chat.messages.at(-1)!} thread={chat} onNavigate={onClose} />
               <ReviewActions chat={chat} offline={offline} onNext={onNext} />
             </>}
         {exists ? <Button label="Open chat" variant="ghost" onPress={open} /> : null}

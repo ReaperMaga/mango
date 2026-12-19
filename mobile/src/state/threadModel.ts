@@ -67,9 +67,8 @@ export const isSafeId = (id: unknown): id is string =>
 
 /** Threads from disk: nothing is running after a restart, and older builds stored other model/mode values. */
 export function normalizeLoaded(t: Thread): Thread {
-  // A provider (Claude Code against another endpoint) runs only on the desktop, never in an environment:
-  // the phone cannot run one, so such a chat falls back like an unknown agent (the desktop keeps them).
-  const runnable = t.agent in AGENTS && !isProvider(t.agent)
+  // Keep the provider identity across sync. Only the desktop can launch these chats.
+  const runnable = Object.hasOwn(AGENTS, t.agent)
   const agent: AgentId = runnable ? t.agent : 'claude'
   // Any id the CLI offered is fine (the list comes from the CLI); only junk falls back.
   const model = runnable && typeof t.model === 'string' && t.model.trim() ? t.model : AGENTS[agent].models[0]!.id
@@ -115,4 +114,8 @@ export function errorText(e: unknown): string {
 export function titleFrom(text: string) {
   const line = text.trim().split('\n')[0]!.replace(/[`*_#>]/g, '')
   return line.length > 48 ? `${line.slice(0, 46).trimEnd()}…` : line
+}
+
+export function readOnlyChat(chat: Thread) {
+  return !!chat.team || !!chat.parentId || isProvider(chat.agent)
 }

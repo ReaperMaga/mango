@@ -1,3 +1,4 @@
+import { readOnlyChat } from '@/state/threadModel'
 import { hasUnreadResult, type Thread } from '~/types/chat'
 import { plainText } from '@/chat/find'
 import { turnChanges } from '@/chat/changes'
@@ -29,7 +30,7 @@ type ReviewStore = Pick<ThreadsState, 'byId' | 'elsewhere' | 'queue' | 'drafts' 
 
 /** Store snapshots are immutable. Recheck at tap time in case sync replaced the result under the sheet. */
 export function canReview(store: ReviewStore, chat: Thread) {
-  return store.byId(chat.id) === chat && !chat.parentId && !store.elsewhere[chat.id] && hasUnreadResult(chat)
+  return store.byId(chat.id) === chat && !readOnlyChat(chat) && !store.elsewhere[chat.id] && hasUnreadResult(chat)
 }
 
 export function finishReview(store: ReviewStore, chat: Thread, action: 'read' | 'settle' | 'reply') {

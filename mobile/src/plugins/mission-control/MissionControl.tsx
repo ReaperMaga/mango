@@ -18,6 +18,7 @@ import { useNetwork } from '@/state/network'
 import { useThreads } from '@/state/threads'
 import { makeStyles, space, touch, useTheme } from '@/theme'
 import { Badge, Banner, Button, EmptyState, ListRow, ListSection, SearchField, Sheet, Text, haptic, type BadgeTone } from '@/ui'
+import { readOnlyChat } from '@/state/threadModel'
 import { groupChats, primary, projectLabels, sections, titles, type Section } from './board'
 import { ChatRow } from './ChatRow'
 import { reviewOrder } from './review'
@@ -64,7 +65,7 @@ export function MissionControl() {
   const labels = projectLabels(projects, place)
   const matches = filterChats(project ? chats.filter(c => c.projectPath === project) : chats, query)
   const groups = groupChats(matches, elsewhere)
-  const startReview = (chat: Thread) => setReview({ chat, pending: reviewOrder(groups.finished, chat.id).slice(1) })
+  const startReview = (chat: Thread) => setReview({ chat, pending: reviewOrder(groups.finished.filter(c => !readOnlyChat(c)), chat.id).slice(1) })
   const finished = new Map(groups.finished.map(c => [c.id, c]))
   const pending = review?.pending.filter(id => finished.has(id)) ?? []
   const next = () => {
@@ -120,7 +121,7 @@ export function MissionControl() {
             aside={<Badge tone={badges[key]} label={String(list.length)} />}>
             {folded ? null : list.map((chat, i) => (
               <ChatRow key={chat.id} chat={chat} project={labels.get(chat.projectPath)!} place={place(chat.projectPath)} now={now} section={key} first={i === 0}
-                onReview={key === 'finished' ? startReview : undefined} />
+                onReview={key === 'finished' && !readOnlyChat(chat) ? startReview : undefined} />
             ))}
           </ListSection>
         )
