@@ -1,5 +1,12 @@
+import { isProvider } from '~/types/chat'
+import { wrapRun } from '~/utils/sharedRuns'
+import { componentScripts, coordinatorCode } from './coordinatorCode'
+import { componentCommand } from './components'
+import { ACTIVE_TEAMS, LAUNCH, CONTROL_TEAM, readTeam, teamId, type TeamRun } from './teams'
 import type { AgentId } from '~/types/chat'
 import type { AgentTransport, SpawnFn } from '~/agents/types'
+import { sessionArgs, tunnelArgs } from './sessions'
+import { fileArgs, gitToolArgs } from './workspace'
 import { envPath } from '~/utils/envPath'
 import { providerOf } from '~/utils/forge'
 import type { RunResult, SshApi } from '@/ssh/types'
@@ -13,7 +20,7 @@ import {
   type BatchCmd, type GitFile, type Numstat, type Output, type RawWorktree,
 } from './git'
 import {
-  AGENT_HOME, asAgent, asAgentPlain, inInstance, line, remotePrefix, utcText,
+  AGENT_HOME, asAgent, asAgentPlain, inInstance, line, remotePrefix, target, utcText,
   validEnvKey, validInstance, validInstanceDir,
 } from './shell'
 import { AUTH_SCRIPT, parseAuthOutput } from './auth'
@@ -635,6 +642,7 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
   /** Environments (env, instance) whose tools only the login shell finds. */
   const loginOnly = new Set<string>()
   /** Work tree roots of project folders, so an action costs one round trip instead of two. */
+  const teamCache = new Map<string, Map<string, TeamRun>>()
   const roots = new Map<string, string>()
   /** The last status of each project folder (renames and untracked files, for `gitDiff`). */
   const lastFiles = new Map<string, GitFile[]>()
@@ -984,6 +992,79 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
       await runOk(env, ['sh', '-c', script], 30_000)
     },
 
+    async installComponent(envId, instance, id) {
+      const env = envById(envId)
+      await runOk(env, componentCommand(env, instance, id, componentScripts), 900_000)
+    },
+
+    async power(env, instance, action) {
+      if (env.joined || !env.server) throw new Error('Only the server owner can manage instances.')
+      validInstance(instance)
+      await runOk(env, ['incus', action === 'start' ? 'start' : 'stop', target(env, instance)], 90000)
+    },
+
+    async teamRuns(path) {
+      const at = typeof path === 'string' ? parseProjectPath(path) : path
+      const key = at.hostId + '/' + at.instance
+      const cached = teamCache.get(key)
+      const list = await chatScript(at, LIST.replace('/mango/chats', '/mango/runs'), [])
+      const revisions = new Map(parseList(list).map(e => [e.id, e.rev]))
+      const teams = new Map<string, TeamRun>()
+      const ids: string[] = []
+      for (const [id, rev] of revisions) {
+        if (rev == null) continue
+        const hit = cached?.get(id)
+        if (hit?.rev === rev) teams.set(id, hit)
+        else ids.push(id)
+      }
+      for (let i = 0; i < ids.length; i += 50) {
+        const batch = await chatScript(at, FETCH.replace('/mango/chats', '/mango/runs'), ids.slice(i, i + 50))
+        for (const json of parseFetch(batch)) {
+          const team = readTeam(at, json, revisions)
+          if (team) teams.set(team.run.id, team)
+        }
+      }
+      teamCache.set(key, teams)
+      const scoped = [...teams.values()].filter(t => typeof path !== 'string' || t.run.projectPath === path)
+      const driven = scoped.filter(t => t.driver === 'environment' && t.run.status === 'running')
+      const alive = new Set<string>()
+      for (let i = 0; i < driven.length; i += 100) {
+        const active = await chatScript(at, ACTIVE_TEAMS, driven.slice(i, i + 100).map(t => teamId(t.run.id)))
+        for (const id of active.split('\n')) alive.add(id)
+      }
+      return scoped.map((team): TeamRun => driven.includes(team) && !alive.has(team.run.id)
+        ? { ...team, driver: null, run: { ...team.run, status: 'paused', note: 'Coordinator is no longer active.' } }
+        : team).sort((a, b) => b.run.updatedAt - a.run.updatedAt)
+    },
+
+    async teamAction(path, action) {
+      const at = parseProjectPath(path)
+      const p = placeOf(path)
+      const run = action.kind === 'start' ? action.run : action.team.run
+      const id = teamId(run.id)
+      if (run.projectPath !== path || run.settings.where !== 'environment') throw new Error('This run belongs to another workspace.')
+      if (action.kind === 'start' || action.kind === 'resume') {
+        if (!coordinatorCode || run.settings.mode !== 'auto' || run.personas.some(person => isProvider(person.agent))) throw new Error('Use a CLI team in full auto mode.')
+        if (action.kind === 'resume' && !['draft', 'paused', 'failed'].includes(run.status)) throw new Error('Refresh the run before resuming.')
+        const installed = await this.agentsInstalled(p.env, p.instance)
+        if (run.personas.some(person => !installed.includes(person.agent))) throw new Error('Install the selected agents in Settings first.')
+        const rev = String(action.kind === 'start' ? now() : action.team.rev)
+        if (action.kind === 'start') {
+          const answer = await chatScript(at, PUT.replace('/mango/chats', '/mango/runs'), [id, '0', rev], wrapRun(JSON.stringify(run), null, at))
+          if (answer.trim() !== 'ok') throw new Error('Run already exists.')
+        }
+        const result = await execRaw(p, true, [[RUN_TAG, 'coord-' + id]], ['sh', '-c', LAUNCH, 'mango', id, rev, RUN_SCRIPT, p.dir], { stdin: coordinatorCode })
+        if (result.code !== 0) throw new Error(result.stderr || 'Coordinator failed to start.')
+      } else {
+        const latest = (await this.teamRuns(path)).find(t => t.run.id === id)
+        if (latest?.driver !== 'environment' || latest.run.status !== 'running' || latest.run.runningSince !== run.runningSince) throw new Error('Refresh this team before controlling it.')
+        if (run.status !== 'running' || action.team.driver !== 'environment') throw new Error('This run is controlled elsewhere.')
+        const message = { v: 1, id: teamId(newId()), text: action.text?.trim().slice(0, 4000), goal: false, steer: true }
+        const result = await execRaw(p, false, [], ['sh', '-c', CONTROL_TEAM, 'mango', id, action.kind, message.id], { stdin: JSON.stringify(message) })
+        if (result.code !== 0) throw new Error(result.stderr || 'The coordinator did not respond.')
+      }
+    },
+
     async instances(env) {
       used.set(env.id, env)
       if (env.joined) {
@@ -1057,6 +1138,57 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
       idsChecked(ids)
       if (!ids.length) return
       await chatScript(at, REMOVE, [...ids])
+    },
+
+    async projectFile(path, tool) {
+      const result = await execRaw(placeOf(path), false, [], fileArgs(tool), {
+        maxBytes: (tool.kind === 'media' ? 12 : 4) * 1024 * 1024, stdin: tool.kind === 'save' ? JSON.stringify(tool) : undefined,
+      })
+      if (result.code !== 0) throw new Error(result.stderr.trim() || 'Unable to open the file')
+      return JSON.parse(result.stdout)
+    },
+
+    async forward(path, port, handlers) {
+      const p = placeOf(path)
+      const inner = asAgentPlain(null, [], tunnelArgs(port))
+      return deps.ssh.exec(p.env.endpoint, line(inInstance(p.env, p.instance, 'batch', inner)), handlers)
+    },
+
+    async terminal(path, handlers, setup) {
+      const p = placeOf(path)
+      if (setup?.action === 'install' && (p.env.joined || !p.env.server)) throw new Error('Only the server owner can install components.')
+      const inner = asAgent(setup ? null : p.dir, [], sessionArgs(setup))
+      return deps.ssh.exec(p.env.endpoint, line(inInstance(p.env, p.instance, 'batch', inner)), {
+        ...handlers,
+        onLine(raw) {
+          try {
+            const decoded = JSON.parse(raw)
+            if (typeof decoded === 'string') handlers.onLine(decoded)
+          } catch { handlers.onStderr?.(raw) }
+        },
+      })
+    },
+
+    async gitTool(path, tool) {
+      const p = placeOf(path)
+      if (tool.kind === 'remove') {
+        const { worktrees } = await this.gitWorktrees(path)
+        const removed = tool.path
+        const tree = worktrees.find(w => !w.isMain && w.path === removed && w.path !== path)
+        if (!tree) throw new Error('Choose a linked worktree other than the current one.')
+        tool = { kind: 'remove', path: placeOf(tree.path).dir }
+      }
+      if (['switch', 'pull', 'afterMerge', 'create'].includes(tool.kind) && (await this.gitState(path)).changes.length) {
+        throw new Error('Commit or put aside local changes first.')
+      }
+      const output: string[] = []
+      for (const argv of gitToolArgs(tool)) {
+        const r = await exec(p, true, GIT_ENV, argv, { timeoutMs: 120000, maxBytes: 2 * 1024 * 1024 })
+        if (r.code !== 0) throw new Error(r.stderr.trim() || 'Git could not finish this action.')
+        if (tool.kind === 'commitFiles') return r.stdout
+        output.push(r.stdout || r.stderr)
+      }
+      return output.join('\n').trim()
     },
 
     async gitState(projectPath): Promise<GitState> {
@@ -1318,6 +1450,20 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
       }
     },
 
+    async ghRuns(projectPath, branch) {
+      const f = await releaseForge(projectPath)
+      const home = homeOf(parseProjectPath(projectPath))
+      if (f.provider === 'gitlab') {
+        await checkedGitlab(projectPath, f.host)
+        const r = await runPlain(home, GLAB_ENV, glr.pipelinesArgv(f, branch), { timeoutMs: GH_TIMEOUT })
+        if (r.code !== 0) throw new Error(glr.readFailure(home.instance, f.host, 'pipelines', r.code, r.stderr, r.stdout))
+        return glr.runsFromJson(f, JSON.parse(r.stdout), false)
+      }
+      const r = await runPlain(home, GH_ENV, runsArgv(f, branch), { timeoutMs: GH_TIMEOUT })
+      if (r.code !== 0) throw new Error(readFailure(home.instance, 'workflow runs', r.code, r.stderr, r.stdout))
+      return parseRuns(r.stdout)
+    },
+
     async ghReleases(projectPath, count) {
       const f = await releaseForge(projectPath)
       const { hostId, instance } = parseProjectPath(projectPath)
@@ -1555,6 +1701,7 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
     },
 
     async reset(env) {
+      teamCache.clear()
       const list = env ? [env] : [...used.values()]
       // Runs whose channels this closes attach again right away, not after a backoff.
       quickUntil = now() + 5000

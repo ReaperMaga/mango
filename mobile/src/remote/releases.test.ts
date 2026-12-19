@@ -107,3 +107,8 @@ describe('failures', () => {
     expect(actionFailure('dev', 3, 'rerun', 1, 'gh: Not Found (HTTP 404)')).toMatch(/no workflow run 3/)
   })
 })
+
+it('filters workflow runs on the server before limiting the list', () => {
+  expect(runsArgv(repo, 'feat/a&b').join(' ')).toContain('&branch=feat%2Fa%26b')
+  expect(() => runsArgv(repo, '-all')).toThrow()
+})

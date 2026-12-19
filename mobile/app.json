@@ -47,6 +47,7 @@
     "plugins": [
       "expo-router",
       "./plugins/withReleaseSigning",
+      "./plugins/withLoopback",
       "expo-status-bar",
       "expo-secure-store",
       "expo-font",
@@ -102,7 +103,9 @@
           "microphonePermission": "Mango uses the microphone while you dictate a message.",
           "speechRecognitionPermission": "Mango turns what you dictate into text, on this iPhone where iOS supports it."
         }
-      ]
+      ],
+      "expo-video",
+      ["expo-audio", { "enableBackgroundPlayback": false, "recordAudioAndroid": false, "microphonePermission": "Mango uses the microphone while you dictate a message." }]
     ],
     "scheme": "mango",
     "experiments": {

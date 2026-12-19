@@ -69,8 +69,9 @@ export function releasesArgv(r: GhRepo, count: number): string[] {
 }
 
 /** `gh api` for the repository's recent workflow runs. */
-export function runsArgv(r: GhRepo): string[] {
-  return ['gh', 'api', '--hostname', GITHUB_HOST, `${repoPath(r)}/actions/runs?per_page=${RECENT_RUNS}`, '--jq', RUNS_JQ]
+export function runsArgv(r: GhRepo, branch?: string): string[] {
+  const filter = branch ? '&branch=' + encodeURIComponent(safeRef(branch)) : ''
+  return ['gh', 'api', '--hostname', GITHUB_HOST, `${repoPath(r)}/actions/runs?per_page=${RECENT_RUNS}${filter}`, '--jq', RUNS_JQ]
 }
 
 /**

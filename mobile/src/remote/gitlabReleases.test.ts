@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Forge } from './gitlab'
 import {
-  RUN_READ, actionFailure, commitTitles, glState, jobsFromJson, mergeRuns, parseGitlabReleases, parsePipelineRef, parseRunRead, pipelineRef,
+  RUN_READ, actionFailure, commitTitles, glState, jobsFromJson, mergeRuns, parseGitlabReleases, parsePipelineRef, parseRunRead, pipelineRef, pipelinesArgv,
   releaseFromJson, releasesArgvs, runActionArgv, runFromJson, runReadArgv, runsFromJson, stableId, titleFromJobs, workflowId,
 } from './gitlabReleases'
 import { line } from './shell'
@@ -160,4 +160,9 @@ describe('commands', () => {
     expect([r.releases.length, r.runs]).toEqual([1, []])
     expect(() => parseGitlabReleases(f, '{"message":"x"}', null, null, 'dev')).toThrow(/unexpected/)
   })
+})
+
+it('filters pipelines by a single encoded ref on the forge', () => {
+  expect(pipelinesArgv(f, 'feat/a&b').join(' ')).toContain('&ref=feat%2Fa%26b')
+  expect(() => pipelinesArgv(f, '-all')).toThrow()
 })

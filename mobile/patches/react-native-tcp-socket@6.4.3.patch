@@ -1,0 +1,26 @@
+diff --git a/android/build.gradle b/android/build.gradle
+--- a/android/build.gradle
++++ b/android/build.gradle
+@@ -7,2 +7,3 @@
+ android {
++    namespace "com.asterinet.react.tcpsocket"
+     compileSdkVersion safeExtGet('compileSdkVersion', 29)
+@@ -17,6 +18,6 @@
+     //noinspection GradleDynamicVersion
+     implementation 'com.facebook.react:react-native:+'  // From node_modules
+     // Bouncy Castle dependencies
+-    implementation 'org.bouncycastle:bcprov-jdk15to18:1.78.1'
+-    implementation 'org.bouncycastle:bcpkix-jdk15to18:1.78.1'
++    implementation 'org.bouncycastle:bcprov-jdk18on:1.84'
++    implementation 'org.bouncycastle:bcpkix-jdk18on:1.84'
+ }
+diff --git a/android/src/main/AndroidManifest.xml b/android/src/main/AndroidManifest.xml
+--- a/android/src/main/AndroidManifest.xml
++++ b/android/src/main/AndroidManifest.xml
+@@ -1,5 +1,4 @@
+-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+-          package="com.asterinet.react.tcpsocket">
++<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+ </manifest>

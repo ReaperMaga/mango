@@ -196,6 +196,8 @@ export function createMockBackend(): RemoteBackend {
   let lookup: (hostId: string) => Env | null = id => MOCK_ENVS.find(e => e.id === id) ?? null
   const repos = new Map<string, MockRepo>()
   /** Linked worktrees added here, per repository key (`<envId>/<instance><dir>`): folder and branch. */
+  const files = new Map([['README.md', '# Mango\n\nSimulated project.'], ['src/main.ts', 'export const ready = true'], ['.env', 'PORT=3000']])
+  const teams = new Map<string, import('./teams').TeamRun>()
   const worktrees = new Map<string, { dir: string; branch: string }[]>()
   /** Chats "in the environment", per `<hostId>/<instance>`: revision and shared JSON, or a tombstone. */
   const kept = new Map<string, Map<string, { rev: number; json: string } | { rev: null }>>()
@@ -319,6 +321,15 @@ export function createMockBackend(): RemoteBackend {
       }
     },
 
+    async installComponent() { throw new Error('Installation requires an Incus server.') },
+    async power() { throw new Error('Instance control requires an Incus server.') },
+    async teamRuns(path) { return [...teams.values()].filter(t => typeof path === 'string' ? t.run.projectPath === path : t.run.projectPath.startsWith('env://' + path.hostId + '/' + path.instance + '/')) },
+    async teamAction(path, action) {
+      const run = action.kind === 'start' ? action.run : action.team.run
+      const status = action.kind === 'pause' || action.kind === 'stop' ? 'paused' : 'running'
+      teams.set(run.id, { driver: 'environment', rev: Date.now(), run: { ...run, status, note: action.kind === 'steer' ? action.text : 'Simulated team' } })
+    },
+
     async instances(env) {
       await wait()
       return instancesOf(env).map(i => ({ ...i }))
@@ -386,6 +397,38 @@ export function createMockBackend(): RemoteBackend {
       await wait(60, 160)
       const m = store(at)
       for (const id of ids) m.set(id, { rev: null })
+    },
+
+    async forward() { throw new Error('SSH preview requires the mobile app.') },
+    async terminal(path, handlers, setup) {
+      handlers.onLine('Simulated shell · commands are not executed\n')
+      if (setup) setTimeout(() => handlers.onExit?.(0), 500)
+      return { write: async data => handlers.onLine('$ ' + data.trim() + '\n'), kill: async () => handlers.onExit?.(0), closeStdin: async () => handlers.onExit?.(0) }
+    },
+    async projectFile(path, tool) {
+      const key = path + '/' + tool.file
+      if (tool.kind === 'list') return { entries: tool.file ? [{ name: 'main.ts', folder: false }]
+        : [{ name: 'src', folder: true }, { name: 'README.md', folder: false }, { name: '.env', folder: false }] }
+      const current = files.get(key) ?? files.get(tool.file) ?? ''
+      if (tool.kind === 'save') {
+        if (tool.version !== current) throw new Error('File changed on disk.')
+        files.set(key, tool.content)
+      }
+      const content = files.get(key) ?? current
+      return { content, version: content }
+    },
+    async gitTool(projectPath, tool) {
+      const repo = repoOf(projectPath)
+      if (!repo) throw new Error('Open a repository.')
+      if (tool.kind === 'history') return 'a'.repeat(40) + '\t2026-12-11\tUpdate README'
+      if (tool.kind === 'commitFiles') return 'README.md\0'
+      if (tool.kind === 'show') return 'diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1,2 @@\n # Mango\n+Simulated project'
+      if (tool.kind === 'remove') {
+        const { key } = mainOf(projectPath)
+        worktrees.set(key, (worktrees.get(key) ?? []).filter(w => w.dir !== parseProjectPath(tool.path).dir))
+      }
+      if ('branch' in tool) repo.branch = safeRef(tool.branch)
+      return 'Simulated ' + tool.kind
     },
 
     async gitState(projectPath): Promise<GitState> {
@@ -554,6 +597,10 @@ export function createMockBackend(): RemoteBackend {
     },
 
     // The desktop preview's releases story (`~/composables/mockReleases`), the same for every GitHub repository.
+    async ghRuns(path, branch) {
+      return (await this.ghReleases(path, 10)).runs.filter(run => !branch || run.headBranch === branch)
+    },
+
     async ghReleases(projectPath, count) {
       await wait(400, 900)
       if (!repoOf(projectPath)) throw new Error(NO_GITHUB)
