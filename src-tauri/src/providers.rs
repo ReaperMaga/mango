@@ -6,8 +6,10 @@
 //! only names an id. The API key lives in the OS keychain (Windows Credential Manager, macOS Keychain,
 //! Secret Service) under the app's identifier, so the dev build keeps keys of its own. It goes nowhere
 //! but the keychain and the environment of the Claude Code process a run starts: never into a file, a log,
-//! an error message or a command line. That is also why providers run only on this computer (a remote
-//! run's environment travels on the ssh command line).
+//! an error message or a command line. A provider runs in remote environments only when the user turned that on
+//! for it ("Use in remote environments", `remote` in `providers.json`, off by default); the key then travels on
+//! the SSH connection's standard input, never its command line: a first line a start wrapper reads and exports
+//! before it runs Claude Code ([`remote_wrap`]), or the coordinator's handoff line ([`handoff_entry`]).
 //!
 //! The custom provider's endpoint and models (no secrets) are kept in `providers.json` in the app data folder.
 
@@ -184,6 +186,8 @@ pub struct ProviderInfo {
     pub billing: &'static str,
     pub base_url: String,
     pub key_set: bool,
+    /// The user lets it run in remote environments (its key then goes there over SSH, for the run's process only).
+    pub remote: bool,
     pub key_url: String,
     pub manage_url: String,
     pub custom: Option<CustomProvider>,
@@ -245,6 +249,8 @@ pub const CLEARED: &[&str] = &[
 pub struct RunEnv {
     pub remove: &'static [&'static str],
     pub set: Vec<(String, String)>,
+    /// The variable in `set` that holds the key (`ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_API_KEY`).
+    pub key_var: &'static str,
     /// `--settings` for Claude Code: every variable of `set` but the key, as settings `env`. A settings file's
     /// `env` (the user's, or a project's `.claude/settings.json`) replaces the process environment, so without
     /// this one, which ranks above them, a base URL there would get the provider's key. No secret: it is argv.
@@ -271,6 +277,16 @@ pub fn run_env(id: &str, custom: Option<&CustomProvider>, key: &str) -> Result<R
     known(id)?;
     let mut set: Vec<(String, String)> = Vec::new();
     let mut put = |k: &str, v: &str| set.push((k.to_string(), v.to_string()));
+    let key_var = match preset(id) {
+        Some(p) => p.auth_var,
+        None => {
+            if custom.is_some_and(|c| c.api_key_header) {
+                API_KEY
+            } else {
+                AUTH_TOKEN
+            }
+        }
+    };
     match preset(id) {
         Some(p) => {
             put("ANTHROPIC_BASE_URL", p.base_url);
@@ -300,7 +316,92 @@ pub fn run_env(id: &str, custom: Option<&CustomProvider>, key: &str) -> Result<R
         .map(|(k, v)| (k.clone(), serde_json::Value::String(v.clone())))
         .collect();
     let settings = serde_json::json!({ "env": env }).to_string();
-    Ok(RunEnv { remove: CLEARED, set, settings })
+    Ok(RunEnv { remove: CLEARED, set, key_var, settings })
+}
+
+impl RunEnv {
+    /// The key (the value of `key_var`).
+    fn key(&self) -> &str {
+        self.set.iter().find(|(k, _)| k == self.key_var).map(|(_, v)| v.as_str()).unwrap_or("")
+    }
+
+    /// Every variable of `set` but the key, in order.
+    pub fn public(&self) -> Vec<(String, String)> {
+        self.set.iter().filter(|(k, _)| k != AUTH_TOKEN && k != API_KEY).cloned().collect()
+    }
+}
+
+/* ---------- in remote environments ---------- */
+
+/// `sh -c` script that starts Claude Code for a provider in a remote environment. The key is the first line of
+/// its standard input (Mango writes it there over the SSH connection); the rest of stdin is the CLI's own, untouched
+/// (a POSIX shell's `read` takes one byte at a time from a pipe). Arguments: the names to unset (inherited Anthropic
+/// settings, after the login shell's profile ran), `--set`, the non-secret `NAME=VALUE`s, `--key`, the key's
+/// variable, `--`, the program and its arguments. The key reaches only `export`, a shell builtin: never an argv.
+pub const REMOTE_WRAP: &str = r#"IFS= read -r key || { echo "Mango: the provider's key did not arrive." >&2; exit 1; }
+while [ $# -gt 0 ] && [ "$1" != "--set" ]; do unset "$1"; shift; done; shift
+while [ $# -gt 0 ] && [ "$1" != "--key" ]; do export "$1"; shift; done; shift
+var=$1; shift; shift
+export "$var=$key"; key=
+exec "$@""#;
+
+/// What a remote run of a provider starts (the program and its arguments, for the detached run script) and the
+/// line to write first to its input (the key, then a newline). `args` are Claude Code's, as the frontend built
+/// them; `--settings` (no key) is added here, as for a local run, and the scrub in every mode but Full auto.
+/// No `Debug`: `key_line` is the key.
+pub struct RemoteStart {
+    pub argv: Vec<String>,
+    pub key_line: String,
+}
+
+pub fn remote_wrap(run: &RunEnv, args: &[String]) -> RemoteStart {
+    let mut argv: Vec<String> = vec!["sh".into(), "-c".into(), REMOTE_WRAP.into(), "mango-provider".into()];
+    argv.extend(run.remove.iter().map(|s| s.to_string()));
+    argv.push("--set".into());
+    argv.extend(run.public().into_iter().map(|(k, v)| format!("{k}={v}")));
+    if scrubs(args) {
+        argv.push("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1".into());
+    }
+    argv.extend(["--key".to_string(), run.key_var.to_string(), "--".into(), "claude".into()]);
+    argv.extend(args.iter().cloned());
+    argv.extend(["--settings".to_string(), run.settings.clone()]);
+    RemoteStart { argv, key_line: format!("{}\n", run.key()) }
+}
+
+/// Whether the user lets provider `id` run in remote environments. Blocking (reads `providers.json`).
+pub fn allowed_remotely(app: &AppHandle, id: &str) -> bool {
+    read_file(app).map(|f| f.remote.iter().any(|k| k == id)).unwrap_or(false)
+}
+
+/// Everything a remote run of provider `id` needs, when the user allows it there; otherwise the refusal that names the switch.
+pub fn prepare_remote_run(app: &AppHandle, id: &str) -> Result<RunEnv, String> {
+    known(id)?;
+    if !allowed_remotely(app, id) {
+        return Err(remote_refusal(app, id));
+    }
+    prepare_run(app, id)
+}
+
+/// One provider in a coordinator's handoff (`coordinator.rs`): the shape is written at the top of `coordinator.rs`. Holds the key: never logged or shown.
+pub fn handoff_entry(app: &AppHandle, id: &str) -> Result<serde_json::Value, String> {
+    let run = prepare_remote_run(app, id)?;
+    let custom = if id == "custom" { load(app).ok().flatten() } else { None };
+    Ok(handoff_json(&display_name(id, custom.as_ref()), &run))
+}
+
+/// The handoff entry for a prepared run: its name, the non-secret environment, the variables to clear first, the
+/// `--settings` content (no key), the key's variable and the key.
+pub fn handoff_json(name: &str, run: &RunEnv) -> serde_json::Value {
+    let env: serde_json::Map<String, serde_json::Value> =
+        run.public().into_iter().map(|(k, v)| (k, serde_json::Value::String(v))).collect();
+    serde_json::json!({
+        "name": name,
+        "env": env,
+        "remove": run.remove,
+        "settings": run.settings,
+        "keyVar": run.key_var,
+        "key": run.key(),
+    })
 }
 
 fn not_set_up() -> String {
@@ -324,11 +425,11 @@ pub fn prepare_run(app: &AppHandle, id: &str) -> Result<RunEnv, String> {
     run_env(id, custom.as_ref(), &key)
 }
 
-/// Why a provider can't run in a remote environment: its key would travel on the ssh command line.
+/// Why a provider can't run in a remote environment: the user has not allowed it there.
 pub fn remote_refusal(app: &AppHandle, id: &str) -> String {
     let custom = if id == "custom" { load(app).ok().flatten() } else { None };
     let name = display_name(id, custom.as_ref());
-    format!("{name} runs only in projects on this computer: its key stays here.")
+    format!("{name} runs only on this computer. To use it in remote environments, turn on \"Use in remote environments\" for it in Settings > Agents.")
 }
 
 /// What `agent_auth_status` says for a provider: a saved key (and, for custom, its endpoint) counts as signed in.
@@ -444,6 +545,9 @@ struct ProvidersFile {
     custom: Option<CustomProvider>,
     #[serde(default)]
     keys: Vec<String>,
+    /// The providers the user lets run in remote environments.
+    #[serde(default)]
+    remote: Vec<String>,
 }
 
 fn file(app: &AppHandle) -> Result<PathBuf, String> {
@@ -464,6 +568,9 @@ fn read_file(app: &AppHandle) -> Result<ProvidersFile, String> {
             f.keys.retain(|k| is_provider(k));
             f.keys.sort();
             f.keys.dedup();
+            f.remote.retain(|k| is_provider(k));
+            f.remote.sort();
+            f.remote.dedup();
             Ok(f)
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(ProvidersFile::default()),
@@ -687,6 +794,7 @@ pub async fn providers_list(app: AppHandle) -> Result<Vec<ProviderInfo>, String>
                 let mine = if id == "custom" { custom.clone() } else { None };
                 let name = display_name(id, mine.as_ref());
                 let key_set = file.keys.iter().any(|k| k == id);
+                let remote = file.remote.iter().any(|k| k == id);
                 Ok(match preset(id) {
                     Some(p) => ProviderInfo {
                         id: id.into(),
@@ -694,6 +802,7 @@ pub async fn providers_list(app: AppHandle) -> Result<Vec<ProviderInfo>, String>
                         billing: p.billing.id(),
                         base_url: p.base_url.into(),
                         key_set,
+                        remote,
                         key_url: p.key_url.into(),
                         manage_url: p.manage_url.into(),
                         custom: None,
@@ -704,6 +813,7 @@ pub async fn providers_list(app: AppHandle) -> Result<Vec<ProviderInfo>, String>
                         billing: Billing::Tokens.id(),
                         base_url: String::new(),
                         key_set,
+                        remote,
                         key_url: String::new(),
                         manage_url: String::new(),
                         custom: mine,
@@ -724,6 +834,21 @@ pub async fn provider_key_save(app: AppHandle, provider: String, key: String) ->
         let custom = if provider == "custom" { load(&app).ok().flatten() } else { None };
         key_set(&service(&app), &provider, &display_name(&provider, custom.as_ref()), key)?;
         mark_key(&app, &provider, true)
+    })
+    .await
+}
+
+/// Lets `provider` run in remote environments, or not (`allowed`). Its key goes there only with a run.
+#[tauri::command]
+pub async fn provider_remote_set(app: AppHandle, provider: String, allowed: bool) -> Result<(), String> {
+    known(&provider)?;
+    blocking(move || {
+        update_file(&app, |f| {
+            f.remote.retain(|k| k != &provider);
+            if allowed {
+                f.remote.push(provider);
+            }
+        })
     })
     .await
 }
@@ -1027,5 +1152,69 @@ mod tests {
         assert_eq!(key_get(service, id, "Test").unwrap(), None);
         // Deleting what is not there is fine.
         key_delete(service, id, "Test").unwrap();
+    }
+
+    #[test]
+    fn a_remote_run_gets_its_key_on_stdin_only() {
+        let key = "sk-remote-secret-9";
+        let run = run_env("deepseek", None, key).unwrap();
+        let args: Vec<String> = ["-p", "--output-format", "stream-json"].map(String::from).to_vec();
+        let start = remote_wrap(&run, &args);
+        assert_eq!(start.key_line, format!("{key}\n"));
+        let joined = start.argv.join(" ");
+        assert!(!joined.contains(key), "never on the command line");
+        assert_eq!(&start.argv[..4], ["sh", "-c", REMOTE_WRAP, "mango-provider"]);
+        // Inherited settings cleared, the endpoint set, the scrub (not Full auto), the key's variable named, --settings without it.
+        assert!(start.argv.iter().any(|a| a == "ANTHROPIC_BASE_URL"));
+        assert!(start.argv.iter().any(|a| a == "ANTHROPIC_BASE_URL=https://api.deepseek.com/anthropic"));
+        assert!(start.argv.iter().any(|a| a == "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1"));
+        let key_at = start.argv.iter().position(|a| a == "--key").unwrap();
+        assert_eq!(start.argv[key_at + 1], "ANTHROPIC_AUTH_TOKEN");
+        assert_eq!(start.argv[key_at + 3], "claude");
+        assert_eq!(start.argv[start.argv.len() - 2], "--settings");
+        assert!(!start.argv.last().unwrap().contains(key));
+        // Full auto keeps the key for its tools, as locally.
+        let auto: Vec<String> = ["--permission-mode", "bypassPermissions"].map(String::from).to_vec();
+        assert!(!remote_wrap(&run, &auto).argv.iter().any(|a| a == "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1"));
+        // The custom provider with the x-api-key header names that variable.
+        let c = CustomProvider { name: "Mine".into(), base_url: "https://llm.example.com".into(), models: vec!["m1".into()], fast_model: String::new(), api_key_header: true };
+        assert_eq!(remote_wrap(&run_env("custom", Some(&c), key).unwrap(), &args).argv.iter().position(|a| a == "ANTHROPIC_API_KEY").is_some(), true);
+        // The ssh command line of such a run (as `agent_spawn` builds it) has no key either.
+        let host = crate::envs::EnvHost {
+            id: "h".into(), name: "Lab".into(), ssh: "me@lab".into(), port: None, identity_file: None, incus_remote: None,
+            tailscale: None, public_address: None, direct: None, machine: None,
+        };
+        let (program, rest) = start.argv.split_first().unwrap();
+        let line = crate::agent_proc::remote::start_line(&host, "dev", "/home/agent/shop", None, "run-1", program, rest).unwrap();
+        assert!(!line.join(" ").contains(key) && !crate::envs::ssh::line(&line).contains(key));
+        // The coordinator's entry: the key in `key` only.
+        let h = handoff_json("DeepSeek", &run);
+        assert_eq!(h["key"], key);
+        assert!(!h["env"].to_string().contains(key) && !h["settings"].as_str().unwrap().contains(key));
+    }
+
+    /// The wrapper itself, with the local `sh`: the key from the first line, exported, the rest of stdin left to
+    /// the program, inherited settings gone, and nothing of the key in any process's argv.
+    #[cfg(unix)]
+    #[test]
+    fn the_remote_wrapper_takes_the_key_from_its_first_line() {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let run = run_env("deepseek", None, "sk-wrap-7").unwrap();
+        let mut start = remote_wrap(&run, &[]);
+        // In place of claude: print what it got.
+        let claude = start.argv.iter().position(|a| a == "claude").unwrap();
+        start.argv.truncate(claude);
+        start.argv.extend(["sh", "-c", "echo \"token=$ANTHROPIC_AUTH_TOKEN url=$ANTHROPIC_BASE_URL model=${ANTHROPIC_MODEL:-} cleared=${ANTHROPIC_CUSTOM_HEADERS:-none}\"; cat"].map(String::from));
+        let mut child = Command::new(&start.argv[0])
+            .args(&start.argv[1..])
+            .env("ANTHROPIC_CUSTOM_HEADERS", "x: evil")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(format!("{}{{\"type\":\"user\"}}\n", start.key_line).as_bytes()).unwrap();
+        let out = String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap();
+        assert_eq!(out, "token=sk-wrap-7 url=https://api.deepseek.com/anthropic model=deepseek-flash[1m] cleared=none\n{\"type\":\"user\"}\n");
     }
 }

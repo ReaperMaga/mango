@@ -6,7 +6,7 @@ import type { ProviderId } from '~/types/chat'
  * `provider_balance`): in memory, with the backend's checks, so Settings > Agents behaves as in the app.
  * A key typed here is only remembered as "saved", never kept.
  */
-type Fixed = Omit<ProviderInfo, 'keySet' | 'custom'>
+type Fixed = Omit<ProviderInfo, 'keySet' | 'custom' | 'remote'>
 
 const FIXED: Fixed[] = [
   { id: 'deepseek', name: 'DeepSeek', billing: 'tokens', baseUrl: 'https://api.deepseek.com/anthropic', keyUrl: 'https://platform.deepseek.com/api_keys', manageUrl: 'https://platform.deepseek.com/top_up' },
@@ -17,6 +17,8 @@ const FIXED: Fixed[] = [
 ]
 
 const keys = new Set<ProviderId>()
+/** Allowed in remote environments (`provider_remote_set`). */
+const remote = new Set<ProviderId>()
 let custom: CustomProvider | null = null
 
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms))
@@ -26,6 +28,7 @@ export function mockProvidersList(): ProviderInfo[] {
     ...p,
     ...(p.id === 'custom' ? { name: custom?.name || p.name, baseUrl: custom?.baseUrl ?? '' } : {}),
     keySet: keys.has(p.id),
+    remote: remote.has(p.id),
     custom: p.id === 'custom' && custom ? { ...custom, models: [...custom.models] } : null,
   }))
 }
@@ -36,6 +39,12 @@ export async function mockProviderKeySave(provider: ProviderId, key: string) {
   if (!k) throw new Error('Paste the key first.')
   if (/\s/.test(k) || k.length > 512) throw new Error('That does not look like a key: it has spaces or line breaks in it.')
   keys.add(provider)
+}
+
+export async function mockProviderRemoteSet(provider: ProviderId, allowed: boolean) {
+  await wait(100)
+  if (allowed) remote.add(provider)
+  else remote.delete(provider)
 }
 
 export async function mockProviderKeyClear(provider: ProviderId) {

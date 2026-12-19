@@ -1,0 +1,118 @@
+/**
+ * The coordinator in the browser preview (`pnpm dev`): the same logic (`coordinator.ts`) run in the page, against the
+ * mock's environment folders (the `runs_remote_*` / `chats_remote_*` mocks keep them in localStorage, per environment)
+ * with a simulated team (`utils/mockTeam.ts`). The `coordinator_*` mocks in `composables/useBackend.ts` call these,
+ * so the store and the interface take the same paths as with a real environment.
+ */
+
+import type { AgentAdapter } from '../agents/types.ts'
+import { mockJobOf, mockTeamReply } from '../utils/mockTeam.ts'
+import { startCoordinator, type CoordinatorHandle } from './coordinator.ts'
+import type { CoordinatorStore, Kind, PutResult } from './store.ts'
+
+const KEYS: Record<Kind, string> = { chats: 'mango.preview.envChats', runs: 'mango.preview.envRuns' }
+type Entry = { at: number; data: string } | { gone: true }
+
+function envStore(env: { hostId: string; instance: string }, runId: string, control: Map<string, string>, alive: Map<string, number>): CoordinatorStore {
+  const key = `${env.hostId}/${env.instance}`
+  const all = (kind: Kind): Record<string, Record<string, Entry>> => {
+    try { return JSON.parse(localStorage.getItem(KEYS[kind]) || 'null') ?? {} } catch { return {} }
+  }
+  const get = (kind: Kind, id: string) => all(kind)[key]?.[id]
+  return {
+    read(kind, id) {
+      const e = get(kind, id)
+      return e && !('gone' in e) ? { text: e.data, rev: e.at } : null
+    },
+    rev(kind, id) {
+      const e = get(kind, id)
+      return e && !('gone' in e) ? e.at : null
+    },
+    put(kind, id, base, rev, data): PutResult {
+      const everything = all(kind)
+      const there = (everything[key] ??= {})
+      const e = there[id]
+      if (e && 'gone' in e) return 'gone'
+      if (e && e.at > base) return 'stale'
+      there[id] = { at: rev, data }
+      localStorage.setItem(KEYS[kind], JSON.stringify(everything))
+      return 'ok'
+    },
+    alive(on) {
+      if (on) alive.set(runId, Date.now())
+      else alive.delete(runId)
+    },
+    takeControl() {
+      const word = control.get(runId) ?? null
+      control.delete(runId)
+      return word
+    },
+  }
+}
+
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+
+/** A simulated CLI: a few tool rows, then the reply the job asks for (as the preview's team chats do). */
+function simulated(): AgentAdapter {
+  return {
+    id: 'claude',
+    run(o) {
+      let stopped = false
+      let ended = false
+      const end = (status: 'done' | 'stopped') => {
+        if (ended) return
+        ended = true
+        o.emit({ type: 'turn-end', status })
+      }
+      void (async () => {
+        o.emit({ type: 'session', sessionId: o.sessionId ?? `sim-${Math.random().toString(36).slice(2, 10)}` })
+        const job = mockJobOf(o.prompt)
+        const rows = job === 'work' || job === 'build' || job === 'fix'
+          ? [['read', 'src/app.ts'], ['edit', 'src/features/index.ts'], ['bash', 'pnpm test']]
+          : job === 'repair' ? [] : [['search', 'src/**/*.ts'], ['read', 'src/app.ts']]
+        for (const [i, [tool, target]] of rows.entries()) {
+          if (stopped) return end('stopped')
+          o.emit({ type: 'tool-start', id: `r${i}`, tool: tool as 'read', target: target! })
+          await sleep(500 + Math.random() * 500)
+          o.emit({ type: 'tool-end', id: `r${i}`, status: 'ok' })
+        }
+        if (stopped) return end('stopped')
+        o.emit({ type: 'text', id: 'reply', text: mockTeamReply(o.prompt) ?? 'Done. This is a **mock reply** from Mango’s preview agent: nothing ran.' })
+        o.emit({ type: 'usage', usage: { input: 30_000 + Math.round(Math.random() * 20_000), output: 900 + Math.round(Math.random() * 1500), costUsd: 0.1 } })
+        end('done')
+      })()
+      return { respondApproval() {}, interrupt() { stopped = true; setTimeout(() => end('stopped'), 50) } }
+    },
+  }
+}
+
+const handles = new Map<string, CoordinatorHandle>()
+const control = new Map<string, string>()
+const alive = new Map<string, number>()
+
+/** `coordinator_start` in the preview: drives the run in the page, as the environment would. */
+export function previewCoordinatorStart(args: { hostId: string; instance: string; dir: string; runId: string }) {
+  if (handles.has(args.runId)) return
+  const sim = simulated()
+  const handle = startCoordinator({
+    runId: args.runId, dir: args.dir, host: '@',
+    store: envStore(args, args.runId, control, alive),
+    handoff: { v: 1, providers: {} },
+    adapters: { claude: sim, codex: sim, opencode: sim },
+    spawnFor: () => async () => ({ async write() {}, async closeStdin() {}, async kill() {} }),
+    log: line => console.info(`[coordinator in ${args.instance}] ${line}`),
+    chatSaveMs: 1500,
+  })
+  handles.set(args.runId, handle)
+  void handle.done.finally(() => handles.delete(args.runId))
+}
+
+/** `coordinator_control` in the preview. */
+export function previewCoordinatorControl(args: { runId: string; command: 'pause' | 'stop' }) {
+  control.set(args.runId, args.command)
+}
+
+/** `coordinator_alive` in the preview: it touched its `.alive` within 90 s (only while this page runs it). */
+export function previewCoordinatorAlive(args: { runId: string }): boolean {
+  return Date.now() - (alive.get(args.runId) ?? 0) < 90_000
+}

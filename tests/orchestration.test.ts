@@ -448,7 +448,7 @@ test('normalizeOrchestration survives damaged data and clamps settings', () => {
     activeMs: -5,
   })!
   assert.equal(o.status, 'draft')
-  assert.deepEqual(o.settings, { mode: 'auto', reviewRounds: 5, parallel: 1, commit: true })
+  assert.deepEqual(o.settings, { mode: 'auto', reviewRounds: 5, parallel: 1, commit: true, freshPhases: true, where: 'here' })
   assert.deepEqual(o.personas.map(p => [p.id, p.agent, p.model]), [['a', 'claude', 'default'], ['b', 'claude', 'default']])
   assert.equal(o.phases.length, 1)
   assert.deepEqual(o.phases[0]!.tasks!.map(t => [t.persona, t.status]), [['a', 'pending']])
@@ -634,4 +634,25 @@ test('reports, summaries and the lead\'s answers keep their lines; the log count
   applyFix(o, 3, 0, 'f-1: done\nf-2: done', 5_000)
   assert.equal(p.rounds[0]!.fixed, 'f-1: done\nf-2: done')
   assert.equal(o.events.at(-1)!.text, '2 findings addressed')
+})
+
+test('a run driven in its environment: what stops it, and where it may be', () => {
+  const o = newOrchestration('env://h/i/home/agent/p', { agent: 'claude', model: 'opus', mode: 'auto' }, 1)
+  o.goal = 'x'
+  o.personas.push({ ...newPersona('worker', { agent: 'codex', model: 'default' }), id: 'w', name: 'W' })
+  o.settings.where = 'environment'
+  const ready = { node: 'v22.1.0', nodeOk: true, clis: { claude: true, codex: true, opencode: false }, gh: 'ready' as const }
+  assert.deepEqual(teamProblems(o).map(p => p.code), ['environment-checking'])
+  assert.deepEqual(teamProblems(o, { environment: ready }), [])
+  assert.deepEqual(teamProblems(o, { environment: { ...ready, nodeOk: false, clis: { ...ready.clis, codex: false } } }).map(p => [p.code, p.persona]),
+    [['environment-node', undefined], ['environment-cli', 'w']])
+  o.settings.mode = 'edits'
+  o.tracker = { kind: 'github' }
+  assert.deepEqual(teamProblems(o, { environment: { ...ready, gh: 'signed-out' } }).map(p => p.code), ['environment-gh', 'environment-mode'])
+  const local = { ...o, projectPath: '/p', settings: { ...o.settings, mode: 'auto' as const } }
+  delete (local as Partial<typeof local>).tracker
+  assert.deepEqual(teamProblems(local, { environment: ready }).map(p => p.code), ['environment-local'])
+  assert.equal(normalizeOrchestration({ ...o })!.settings.where, 'environment')
+  assert.equal(normalizeOrchestration({ ...o, projectPath: '/p' })!.settings.where, 'here')
+  assert.equal(normalizeOrchestration({ ...o, settings: { ...o.settings, where: 'mars' } })!.settings.where, 'here')
 })

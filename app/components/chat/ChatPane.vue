@@ -1,14 +1,16 @@
 <script setup lang="ts">
+import { useOrchestrator } from '~/stores/orchestrator'
+import { openOrchestrator } from '~/composables/orchestratorWords'
 import type { Directive } from 'vue'
-import { ArrowDown, ChevronDown, ChevronUp, CornerDownLeft, CornerLeftUp, FolderGit2, GitPullRequest, List, Pin, Search, Square, X } from 'lucide-vue-next'
+import { ArrowDown, ChevronDown, ChevronUp, CornerDownLeft, CornerLeftUp, FolderGit2, GitPullRequest, List, Network, Pin, Search, Square, X } from 'lucide-vue-next'
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads, type Pane } from '~/stores/threads'
 import { useModels } from '~/stores/models'
 import { AGENTS, awaitsUser, type AgentId, type Attachment, type Message, type Thread } from '~/types/chat'
 import { yesNoQuestion } from '~/utils/yesNo'
-import { localOnly } from '~/utils/providers'
 import { worktreeName } from '~/utils/worktrees'
-import { isEnvPath, placeKey } from '~/utils/envPath'
+import { placeKey } from '~/utils/envPath'
+import { useProviders } from '~/stores/providers'
 import { resolveChatDefaults } from '~/utils/chatDefaults'
 import { vcsTerms } from '~/utils/vcs'
 import { attachmentDrafts, drafts, replyDrafts } from '~/utils/drafts'
@@ -28,6 +30,8 @@ const props = defineProps<{ pane: Pane; split: boolean; active: boolean }>()
 const { t } = useI18n()
 const ws = useWorkspace()
 const threads = useThreads()
+/* Team chats: read-only while a coordinator in the environment (or another computer) drives their run. */
+const orch = useOrchestrator()
 const thread = computed(() => threads.byId(props.pane.threadId))
 /** "worktree", or "workspace" for a Unity VCS project. */
 const term = computed(() => t(vcsTerms(ws.openProjects.find(p => p.path === thread.value?.projectPath)?.vcs).pathBranches ? 'chat.terms.workspace' : 'chat.terms.worktree'))
@@ -39,8 +43,8 @@ const parent = computed(() => (thread.value?.parentId ? threads.byId(thread.valu
 const draft = reactive({ agent: threads.defaultAgent as AgentId, model: AGENTS[threads.defaultAgent].models[0]!.id, mode: ws.defaultMode as Thread['mode'], effort: null as string | null })
 /*
  * The agent, model and effort an empty pane starts with: the project's own choices, else its
- * environment's, else Mango's default. A provider runs only on this computer, so a remote project's
- * draft starts with Claude Code instead.
+ * environment's, else Mango's default. A provider not allowed in remote environments ("Use in remote environments")
+ * cannot run in a remote project, so such a draft starts with Claude Code instead.
  */
 const projectPref = computed(() => (ws.activeProjectPath ? ws.projectPrefs[ws.activeProjectPath] : undefined))
 const envPref = computed(() => (ws.activeProjectPath ? ws.envPrefs[placeKey(ws.activeProjectPath)] : undefined))
@@ -52,7 +56,7 @@ function draftDefaults() {
     models: (agent: AgentId) => useModels().list(agent, ws.activeProjectPath),
   }
   const defaults = resolveChatDefaults(layers)
-  return isEnvPath(ws.activeProjectPath) && localOnly(defaults.agent)
+  return !useProviders().canRunIn(defaults.agent, ws.activeProjectPath)
     ? resolveChatDefaults({ ...layers, only: 'claude' })
     : defaults
 }
@@ -600,6 +604,13 @@ onBeforeUnmount(unpaint)
         </div>
       </div>
 
+      <!-- A team chat the environment's coordinator (or another computer) is in the middle of: no composer here. -->
+      <div v-else-if="orch.chatReadOnly(thread.id)" class="pane__composer">
+        <div class="pane__sub" role="note">
+          <p class="pane__sub-text">{{ orch.runOfChat(thread.id) && orch.drivenByEnvironment(orch.runOfChat(thread.id)!.run.id) ? t('orchestrator.chat.inEnvironment') : t('orchestrator.chat.elsewhere') }}</p>
+          <UiButton v-if="orch.runOfChat(thread.id)" size="sm" @click="openOrchestrator(orch.runOfChat(thread.id)!.run.projectPath)"><Network /> {{ t('orchestrator.open') }}</UiButton>
+        </div>
+      </div>
       <div v-else class="pane__composer">
         <ChatQueue :thread="thread" />
         <Transition name="msg">

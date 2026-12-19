@@ -3,7 +3,7 @@ import type { AgentId, Attachment, BackgroundTask, LinkedItem, Message, Part, Qu
 import { AGENTS, PROVIDER_IDS, awaitsUser, cliOf } from '~/types/chat'
 import type { WorktreeEnvCopy } from '~/types/ipc'
 import { normalizeWorktreeEnv } from '~/utils/worktreeState'
-import { localOnly } from '~/utils/providers'
+import { useProviders } from '~/stores/providers'
 import { answerQuestion, approvalMode, interruptRun, isRunning, readAgentContext, releaseAgents, respondApproval, ruleDecision, runAgentTurn, stopTask } from '~/agents'
 import { useWorkspace } from '~/stores/workspace'
 import { useModels } from '~/stores/models'
@@ -456,8 +456,8 @@ export const useThreads = defineStore('threads', {
         models: (agent: AgentId) => useModels().list(agent, projectPath),
       }
       const defaults = resolveChatDefaults({ ...layers, pick })
-      // Providers run only on this computer.
-      return isEnvPath(projectPath) && localOnly(defaults.agent)
+      // A provider runs in a remote project only when the user allows it there.
+      return !useProviders().canRunIn(defaults.agent, projectPath)
         ? resolveChatDefaults({ ...layers, only: 'claude' })
         : defaults
     },
@@ -1131,6 +1131,8 @@ export const useThreads = defineStore('threads', {
       const t = this.byId(id)
       // A sub-agent's chat is written by its parent's run only.
       if (!t || t.parentId || (!text.trim() && !attachments.length)) return
+      // A team chat whose run another computer or the environment's coordinator drives: it is in that conversation.
+      if (this._drivenAway(id)) return
       // Plugins: their own slash commands, then their `onBeforeSend` hooks (only awaited when there are any).
       if (pluginReg.slashCommands.length || pluginHooks.beforeSend.length) {
         const plugged = await this._pluginSend(t, text, attachments)
@@ -1253,7 +1255,7 @@ export const useThreads = defineStore('threads', {
       const t = this.byId(id)
       const i = t?.messages.findIndex(m => m.id === messageId) ?? -1
       const old = t?.messages[i]
-      if (!t || !old || old.role !== 'user' || t.parentId || isBusy(t) || (!text.trim() && !old.attachments?.length)) return
+      if (!t || !old || old.role !== 'user' || t.parentId || isBusy(t) || this._drivenAway(id) || (!text.trim() && !old.attachments?.length)) return
       const attachments = old.attachments ?? []
       this._cutBack(t, i)
       await this.send(id, text, attachments, old.replyTo)
@@ -1263,7 +1265,7 @@ export const useThreads = defineStore('threads', {
     async regenerate(id: string, messageId: string) {
       const t = this.byId(id)
       const i = t?.messages.findIndex(m => m.id === messageId) ?? -1
-      if (!t || i < 0 || t.parentId || isBusy(t)) return
+      if (!t || i < 0 || t.parentId || isBusy(t) || this._drivenAway(id)) return
       let ask = i
       while (ask >= 0 && t.messages[ask]!.role !== 'user') ask--
       const old = t.messages[ask]
@@ -1347,7 +1349,7 @@ export const useThreads = defineStore('threads', {
      */
     async compact(id: string, how: 'asked' | 'idle', then?: { text: string; attachments: Attachment[]; replyTo?: string }) {
       const t = this.byId(id)
-      if (!t || t.parentId || cliOf(t.agent) !== 'claude' || isBusy(t)) return
+      if (!t || t.parentId || cliOf(t.agent) !== 'claude' || isBusy(t) || this._drivenAway(id)) return
       held.delete(id)
       if (how === 'asked') {
         t.archived = false
@@ -1395,10 +1397,18 @@ export const useThreads = defineStore('threads', {
       this.persist(id)
     },
 
+    /**
+     * A team chat whose run is driven somewhere else (the environment's coordinator, another computer): that driver is
+     * in the middle of this conversation, so nothing here may start a turn in it or cut it back.
+     */
+    _drivenAway(id: string): boolean {
+      return !!this.byId(id)?.team && useOrchestrator().chatReadOnly(id)
+    },
+
     /** One turn for a message already in the chat, or Mango's own `/clear`, `/create-pr` and `/create-release`. */
     async _runTurn(id: string, text: string, attachments: Attachment[], idle = false) {
       const t = this.byId(id)
-      if (!t) return
+      if (!t || this._drivenAway(id)) return
       if (isClear(text) && !attachments.length) {
         // The CLI's conversation is left behind; the next message starts a fresh one.
         t.sessionId = null
@@ -1740,7 +1750,7 @@ export const useThreads = defineStore('threads', {
       const name = AGENTS[opts.agent]?.name
       if (!name) return fail(t('chat.ask.unknown', { word: opts.agent, list: '' }))
       // Providers run only on this computer.
-      if (isEnvPath(caller.projectPath) && localOnly(opts.agent)) return fail(t('chat.ask.providerRemote', { agent: name }))
+      if (!useProviders().canRunIn(opts.agent, caller.projectPath)) return fail(t('chat.ask.providerRemote', { agent: name }))
       const models = useModels()
       const list = models.list(opts.agent, caller.projectPath)
       const defaults = this.defaultsFor(caller.projectPath, opts.agent)
@@ -1808,7 +1818,7 @@ export const useThreads = defineStore('threads', {
         default: {
           // A provider named in a remote project: say why it is not offered.
           const provider = isEnvPath(t0.projectPath) ? findAgent(parsed.word ?? '', PROVIDER_LIST) : null
-          if (provider && 'agent' in provider) return { ok: false, problem: t('chat.ask.providerRemote', { agent: AGENTS[provider.agent].name }) }
+          if (provider && 'agent' in provider && !useProviders().canRunIn(provider.agent, t0.projectPath)) return { ok: false, problem: t('chat.ask.providerRemote', { agent: AGENTS[provider.agent].name }) }
           return { ok: false, problem: t('chat.ask.unknown', { word: parsed.word ?? '', list }) }
         }
       }
@@ -1906,6 +1916,26 @@ export const useThreads = defineStore('threads', {
     },
 
     /**
+     * The chat's agent starts a new conversation with its next message, as Mango's `/clear` does: the CLI's session and
+     * context reading are dropped, what was carried goes, and a kept process for the chat is let go. The messages stay for
+     * the person to read; `notice` (in their language) says so in the chat. Not while the chat is busy.
+     */
+    startFreshConversation(id: string, notice: string) {
+      const t = this.byId(id)
+      if (!t || isBusy(t)) return
+      t.sessionId = null
+      t.context = undefined
+      delete t.carry
+      delete t.history
+      void releaseAgents(p => p.chat === id)
+      if (notice.trim()) {
+        const m = this._pushAgentMessage(id)
+        if (m) this._pushPart(id, m, { type: 'notice', level: 'info', text: notice.trim() })
+      }
+      this.persist(id)
+    },
+
+    /**
      * One Orchestrator job in a team chat: `prompt` goes in as a message from Mango (`fromAgent`, not the person's)
      * and runs as any turn does (approvals, steering, saving files, notifications). Resolves when that turn is over,
      * with how it ended and the reply. A chat that is busy (the person talking with the persona) is waited for first,
@@ -1913,7 +1943,7 @@ export const useThreads = defineStore('threads', {
      * starts (stopping the chat from then on stops the job). Messages the person queued meanwhile go out after it, as
      * usual. Never rejects.
      */
-    async runJob(id: string, prompt: string, opts: { cancelled?: () => boolean; onStart?: () => void } = {}): Promise<TurnResult> {
+    async runJob(id: string, prompt: string, opts: { cancelled?: () => boolean; onStart?: () => void; fresh?: string } = {}): Promise<TurnResult> {
       const cancelled = opts.cancelled ?? (() => false)
       for (let t = this.byId(id); t && isBusy(t); t = this.byId(id)) {
         if (cancelled()) return { status: 'stopped', text: '' }
@@ -1923,6 +1953,8 @@ export const useThreads = defineStore('threads', {
       if (!t) return { status: 'error', text: '', error: 'Its chat was deleted' }
       if (cancelled()) return { status: 'stopped', text: '' }
       t.archived = false
+      // `fresh`: the job starts a new conversation, with this notice in the chat (once the chat is free).
+      if (opts.fresh !== undefined) this.startFreshConversation(id, opts.fresh)
       this._appendUser(t, prompt, [])
       const job = t.messages[t.messages.length - 1]!
       job.fromAgent = true

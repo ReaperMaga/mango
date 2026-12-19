@@ -5,7 +5,8 @@ import type { Orchestration, Persona, PersonaRole } from '~/types/orchestration'
 import type { MenuItem } from '~/types/ui'
 import { PERSONA_TEMPLATES, domainExpert, MAX_TEAM, type TeamProblem } from '~/utils/orchestration'
 import { useOrchestrator } from '~/stores/orchestrator'
-import { useOrchestratorWords } from '~/composables/orchestratorWords'
+import { useThreads } from '~/stores/threads'
+import { templateIcon, useOrchestratorWords } from '~/composables/orchestratorWords'
 
 /**
  * The team of a draft, in order (lead first by convention, but the user's order): one row per persona with
@@ -16,7 +17,7 @@ const props = defineProps<{ run: Orchestration; problems: TeamProblem[] }>()
 const emit = defineEmits<{ generate: [] }>()
 
 const orch = useOrchestrator()
-const { t, personaName, personaFocus, roleText, modelText } = useOrchestratorWords()
+const { t, personaName, personaFocus, roleText, strictnessText, modelText } = useOrchestratorWords()
 
 const editing = ref<string | null>(null)
 const hasLead = computed(() => props.run.personas.some(p => p.role === 'lead'))
@@ -36,13 +37,14 @@ const addItems = computed<MenuItem[]>(() => [
   })),
   ...PERSONA_TEMPLATES.filter(tpl => tpl.role !== 'lead' || !hasLead.value).map((tpl, i): MenuItem => ({
     label: t(`orchestrator.templates.${tpl.id}.name`),
+    icon: markRaw(templateIcon(tpl.id)),
     hint: t(`orchestrator.templates.${tpl.id}.focus`),
     aside: roleText(tpl.role),
     group: i === 0 ? t('orchestrator.setup.fromTemplate') : undefined,
     divider: i === 0,
     onSelect: () => add(tpl.role, tpl.id),
   })),
-  { label: t('orchestrator.setup.expert'), aside: roleText('reviewer'), icon: GraduationCap, onSelect: () => { expertOpen.value = true; nextTick(() => expertField.value?.focus()) } },
+  { label: t('orchestrator.setup.expert'), aside: roleText('reviewer'), icon: markRaw(templateIcon('domain-expert')), onSelect: () => { expertOpen.value = true; nextTick(() => expertField.value?.focus()) } },
 ])
 
 /* A domain expert needs its field first. */
@@ -57,6 +59,34 @@ function addExpert() {
   expertName.value = ''
   expertOpen.value = false
 }
+
+/* ---------- team defaults: what new personas start on, and putting the whole team on them ---------- */
+const threads = useThreads()
+const defaults = computed(() => {
+  const d = props.run.defaults ?? props.run.personas.find(p => p.role === 'lead') ?? threads.defaultsFor(props.run.projectPath)
+  return { agent: d.agent, model: d.model, effort: d.effort ?? null }
+})
+/** Personas not on the defaults now: those "Apply to all" would change. */
+const differing = computed(() => props.run.personas.filter(p =>
+  p.agent !== defaults.value.agent || p.model !== defaults.value.model || (p.effort ?? null) !== defaults.value.effort).length)
+/* It asks once (for a few seconds) when it would change personas set up otherwise. */
+const confirming = ref(false)
+let confirmTimer: ReturnType<typeof setTimeout> | undefined
+function applyAll() {
+  if (!differing.value) return
+  if (!confirming.value) {
+    confirming.value = true
+    clearTimeout(confirmTimer)
+    confirmTimer = setTimeout(() => (confirming.value = false), 4000)
+    return
+  }
+  clearTimeout(confirmTimer)
+  confirming.value = false
+  // A run whose defaults were never chosen shows its lead's (or the project's): those become its defaults first.
+  if (!props.run.defaults) orch.setDefaults(props.run.id, defaults.value)
+  orch.applyDefaults(props.run.id)
+}
+onBeforeUnmount(() => clearTimeout(confirmTimer))
 
 const problemsOf = (p: Persona) => props.problems.filter(x => x.persona === p.id)
 const indexOf = (p: Persona) => props.run.personas.findIndex(x => x.id === p.id)
@@ -92,6 +122,24 @@ function remove(p: Persona) {
       </div>
     </div>
     <p class="team__hint">{{ t('orchestrator.setup.teamHint') }}</p>
+    <div class="team__defaults">
+      <span id="orc-defaults" class="team__defaults-label" :title="t('orchestrator.setup.defaultsHint')">{{ t('orchestrator.setup.defaults') }}</span>
+      <OrchestratorRunPicker
+        :project-path="run.projectPath"
+        :agent="defaults.agent"
+        :model="defaults.model"
+        :effort="defaults.effort"
+        aria-labelledby="orc-defaults"
+        @change="v => orch.setDefaults(run.id, v)"
+      />
+      <UiButton
+        size="sm"
+        :variant="confirming ? 'secondary' : 'ghost'"
+        class="team__apply"
+        :disabled="!differing"
+        @click="applyAll"
+      >{{ confirming ? t('orchestrator.setup.applyConfirm', differing) : t('orchestrator.setup.applyAll') }}</UiButton>
+    </div>
 
     <ul class="team__list" role="list">
       <li v-for="(p, i) in run.personas" :key="p.id" class="team__item" :class="{ 'is-open': editing === p.id }">
@@ -109,7 +157,10 @@ function remove(p: Persona) {
           <ChevronRight class="team__caret" :class="{ 'is-open': editing === p.id }" aria-hidden="true" />
           <span class="team__role" :class="`is-${p.role}`">{{ roleText(p.role) }}</span>
           <span class="team__who">
-            <span class="team__name" :class="{ 'is-unnamed': !p.name.trim() && !p.template }">{{ personaName(p) }}</span>
+            <span class="team__nameline">
+              <span class="team__name" :class="{ 'is-unnamed': !p.name.trim() && !p.template }">{{ personaName(p) }}</span>
+              <span v-if="strictnessText(p)" class="team__level">{{ strictnessText(p) }}</span>
+            </span>
             <span v-if="problemsOf(p).length" class="team__problem" role="note">{{ t(`orchestrator.problems.${problemsOf(p)[0]!.code}`) }}</span>
             <span v-else-if="personaFocus(p)" class="team__focus">{{ personaFocus(p) }}</span>
           </span>
@@ -150,7 +201,11 @@ function remove(p: Persona) {
 .team__title { flex: 1; min-width: 0; margin: 0; font-size: var(--text-md); font-weight: 620; color: var(--fg); }
 .team__count { margin-left: 4px; font-weight: 500; color: var(--fg-faint); }
 .team__actions { display: flex; align-items: center; gap: var(--space-1); }
-.team__hint { margin: 2px 0 var(--space-3); font-size: var(--text-xs); color: var(--fg-subtle); max-width: 70ch; }
+.team__hint { margin: 2px 0 var(--space-2); font-size: var(--text-xs); color: var(--fg-subtle); max-width: 70ch; }
+/* The team's defaults: one quiet line between the hint and the list. */
+.team__defaults { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin-bottom: var(--space-3); }
+.team__defaults-label { font-size: var(--text-xs); font-weight: 560; color: var(--fg-subtle); }
+.team__apply { margin-left: auto; }
 
 .team__list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line-soft); }
 .team__item { border-bottom: 1px solid var(--line-soft); }
@@ -175,6 +230,10 @@ function remove(p: Persona) {
 .team__who { display: grid; min-width: 0; }
 .team__name, .team__focus, .team__problem { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .team__name { font-size: var(--text-sm); font-weight: 560; color: var(--fg); }
+/* A reviewer's strictness, quiet beside its name like the role is in its column. */
+.team__nameline { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
+.team__nameline .team__name { min-width: 0; }
+.team__level { flex: none; font-size: var(--text-xs); color: var(--fg-subtle); }
 .team__name.is-unnamed { color: var(--fg-faint); font-style: italic; font-weight: 400; }
 .team__focus { font-size: var(--text-xs); color: var(--fg-subtle); }
 .team__problem { font-size: var(--text-xs); color: var(--ripe-error-fg); }

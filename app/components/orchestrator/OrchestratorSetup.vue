@@ -1,9 +1,6 @@
 <script setup lang="ts">
-import { Check, FilePen, Info, Map as MapIcon, Minus, Play, Plus, ShieldCheck, Zap } from 'lucide-vue-next'
-import type { Component } from 'vue'
-import type { PermissionMode } from '~/types/chat'
+import { Play } from 'lucide-vue-next'
 import type { Orchestration } from '~/types/orchestration'
-import { MAX_PARALLEL, MAX_REVIEW_ROUNDS } from '~/utils/orchestration'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
 
@@ -25,15 +22,6 @@ const listed = computed(() => problems.value.map((p) => {
 const goalMissing = computed(() => problems.value.some(p => p.code === 'no-goal'))
 /** The goal's own error shows once the field was left empty, not on a fresh draft. */
 const showProblems = ref(false)
-
-const MODES: { value: PermissionMode; icon: Component }[] = [
-  { value: 'plan', icon: MapIcon }, { value: 'ask', icon: ShieldCheck }, { value: 'edits', icon: FilePen }, { value: 'auto', icon: Zap },
-]
-const modeOptions = computed(() => MODES.map(m => ({ value: m.value, label: t(`general.modes.${m.value}.label`), icon: m.icon, title: t(`general.modes.${m.value}.hint`) })))
-
-const settings = computed(() => props.run.settings)
-const setRounds = (n: number) => orch.update(props.run.id, { settings: { reviewRounds: n } })
-const setParallel = (n: number) => orch.update(props.run.id, { settings: { parallel: n } })
 
 const generating = ref(false)
 const starting = ref(false)
@@ -65,56 +53,7 @@ async function start() {
 
     <aside class="setup__side">
       <h3 class="setup__head">{{ t('orchestrator.setup.settings') }}</h3>
-      <UiField :label="t('orchestrator.setup.mode')">
-        <!-- One choice per line (icon, name), as the run menu lists the modes: four never fit a row of this column. -->
-        <div class="setup__modes" role="radiogroup" :aria-label="t('orchestrator.setup.mode')">
-          <label v-for="m in modeOptions" :key="m.value" class="setup__mode" :class="{ 'is-on': settings.mode === m.value }" :title="m.title">
-            <input
-              class="setup__mode-input"
-              type="radio"
-              name="orc-mode"
-              :value="m.value"
-              :checked="settings.mode === m.value"
-              @change="orch.update(run.id, { settings: { mode: m.value } })"
-            >
-            <component :is="m.icon" class="setup__mode-icon" aria-hidden="true" />
-            <span class="setup__mode-label">{{ m.label }}</span>
-            <Check v-if="settings.mode === m.value" class="setup__mode-check" aria-hidden="true" />
-          </label>
-        </div>
-      </UiField>
-      <p v-if="settings.mode === 'ask'" class="setup__note" role="note"><Info aria-hidden="true" />{{ t('orchestrator.setup.askNote') }}</p>
-      <p v-else class="setup__mode-hint">{{ t(`general.modes.${settings.mode}.hint`) }}</p>
-
-      <div class="setup__line">
-        <div class="setup__line-text">
-          <span id="orc-rounds" class="setup__label">{{ t('orchestrator.setup.rounds') }}</span>
-          <span class="setup__hint">{{ t('orchestrator.setup.roundsHint') }}</span>
-        </div>
-        <div class="setup__step" role="group" aria-labelledby="orc-rounds">
-          <UiIconButton size="sm" :label="t('orchestrator.setup.fewer')" :disabled="settings.reviewRounds <= 0" @click="setRounds(settings.reviewRounds - 1)"><Minus /></UiIconButton>
-          <span class="setup__n tabular" aria-live="polite">{{ settings.reviewRounds }}</span>
-          <UiIconButton size="sm" :label="t('orchestrator.setup.more')" :disabled="settings.reviewRounds >= MAX_REVIEW_ROUNDS" @click="setRounds(settings.reviewRounds + 1)"><Plus /></UiIconButton>
-        </div>
-      </div>
-      <div class="setup__line">
-        <div class="setup__line-text">
-          <span id="orc-parallel" class="setup__label">{{ t('orchestrator.setup.parallel') }}</span>
-          <span class="setup__hint">{{ t('orchestrator.setup.parallelHint') }}</span>
-        </div>
-        <div class="setup__step" role="group" aria-labelledby="orc-parallel">
-          <UiIconButton size="sm" :label="t('orchestrator.setup.fewer')" :disabled="settings.parallel <= 1" @click="setParallel(settings.parallel - 1)"><Minus /></UiIconButton>
-          <span class="setup__n tabular" aria-live="polite">{{ settings.parallel }}</span>
-          <UiIconButton size="sm" :label="t('orchestrator.setup.more')" :disabled="settings.parallel >= MAX_PARALLEL" @click="setParallel(settings.parallel + 1)"><Plus /></UiIconButton>
-        </div>
-      </div>
-      <div class="setup__line">
-        <div class="setup__line-text">
-          <span id="orc-commit" class="setup__label">{{ t('orchestrator.setup.commit') }}</span>
-          <span class="setup__hint">{{ t('orchestrator.setup.commitHint') }}</span>
-        </div>
-        <SettingsSwitch :model-value="settings.commit" labelledby="orc-commit" @update:model-value="(v: boolean) => orch.update(run.id, { settings: { commit: v } })" />
-      </div>
+      <OrchestratorSettings :run="run" />
 
       <div class="setup__start">
         <UiButton variant="primary" block :loading="starting" :disabled="problems.length > 0" @click="start"><Play /> {{ t('orchestrator.setup.start') }}</UiButton>
@@ -157,39 +96,7 @@ async function start() {
 .setup__side { position: sticky; top: 0; display: grid; gap: var(--space-3); min-width: 0; }
 .setup__side :deep(.field + .field) { margin-top: 0; }
 .setup__head { margin: 0; font-size: var(--text-md); font-weight: 620; color: var(--fg); min-height: 28px; display: flex; align-items: center; }
-.setup__mode-hint { margin: -4px 0 0; font-size: var(--text-xs); color: var(--fg-subtle); }
-.setup__note { display: flex; gap: var(--space-2); margin: -4px 0 0; font-size: var(--text-xs); color: var(--ripe-waiting-fg); }
-.setup__note svg { width: 14px; height: 14px; flex: none; margin-top: 1px; }
-/* The modes: rows like a menu's, the chosen one on the active wash with a check in accent ink. */
-.setup__modes { display: grid; gap: 1px; }
-.setup__mode {
-  position: relative;
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) 14px;
-  align-items: center;
-  gap: var(--space-2);
-  height: 28px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  color: var(--fg-muted);
-  cursor: pointer;
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.setup__mode:hover { background: var(--bg-hover); color: var(--fg); }
-.setup__mode.is-on { background: var(--bg-active); color: var(--fg); font-weight: 540; }
-.setup__mode-input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.setup__mode:has(.setup__mode-input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.setup__mode-icon { width: 14px; height: 14px; stroke-width: 1.75; color: var(--fg-subtle); }
-.setup__mode.is-on .setup__mode-icon { color: var(--fg); }
-.setup__mode-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.setup__mode-check { width: 14px; height: 14px; stroke-width: 2; color: var(--accent-ink); }
-.setup__line { display: flex; align-items: center; gap: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--line-soft); }
-.setup__line-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
-.setup__label { font-size: var(--text-sm); font-weight: 560; color: var(--fg); }
 .setup__hint { font-size: var(--text-xs); color: var(--fg-subtle); }
-.setup__step { display: inline-flex; align-items: center; gap: 2px; }
-.setup__n { min-width: 2ch; text-align: center; font-size: var(--text-md); font-weight: 560; color: var(--fg); }
 .setup__start { display: grid; gap: var(--space-2); padding-top: var(--space-4); border-top: 1px solid var(--line-soft); }
 .setup__problems { font-size: var(--text-xs); color: var(--ripe-error-fg); }
 .setup__problems-head { margin: 0 0 2px; font-weight: 560; }

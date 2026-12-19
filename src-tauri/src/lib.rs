@@ -10,6 +10,7 @@ mod browser_mcp;
 mod browser_remote;
 mod chats;
 mod chats_remote;
+mod coordinator;
 mod env_files;
 mod envs;
 mod file_ops;
@@ -168,6 +169,14 @@ pub fn run() {
             chats_remote::chats_remote_fetch,
             chats_remote::chats_remote_put,
             chats_remote::chats_remote_remove,
+            chats_remote::runs_remote_list,
+            chats_remote::runs_remote_fetch,
+            chats_remote::runs_remote_put,
+            chats_remote::runs_remote_remove,
+            coordinator::coordinator_check,
+            coordinator::coordinator_start,
+            coordinator::coordinator_control,
+            coordinator::coordinator_alive,
             auth::agent_auth_status,
             auth::agent_logout,
             setup::setup_check,
@@ -231,6 +240,13 @@ pub fn run() {
             github::gh_repo_link,
             github::gh_merge,
             github::gh_pr_create,
+            github::gh_issue_create,
+            github::gh_issue_comment,
+            github::gh_issue_close,
+            github::gh_issue_edit,
+            github::gh_issue_read,
+            github::gh_owners,
+            github::gh_repo_create,
             github::gh_job,
             gitlab::gitlab_hosts,
             gitlab::gitlab_hosts_save,
@@ -331,6 +347,7 @@ pub fn run() {
             providers::providers_list,
             providers::provider_key_save,
             providers::provider_key_clear,
+            providers::provider_remote_set,
             providers::provider_custom_save,
             providers::provider_balance,
             windows::window_open,

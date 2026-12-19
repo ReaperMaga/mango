@@ -1,0 +1,549 @@
+//! A coordinator inside a remote environment: one Node process (`coordinator.mjs`, built from `app/coordinator/`
+//! and embedded here) that drives one Orchestrator run there, so the run goes on with Mango closed. It is one more
+//! "computer" in the sync of runs and chats (`chats_remote.rs`): it writes the environment's shared folders directly.
+//!
+//! In the environment, under the agent user's home:
+//!
+//! ```text
+//! ~/.local/share/mango/coordinator/coordinator.mjs     the script (uploaded when its hash differs)
+//! ~/.local/share/mango/coordinator/coordinator.sha256  its hash
+//! ~/.local/share/mango/coordinator/<runId>.control     `pause` or `stop`, written here, removed by the coordinator
+//! ~/.local/share/mango/coordinator/<runId>.alive       touched by the coordinator at least every 30 s while it runs
+//! ```
+//!
+//! Starting goes through the detached run script (`agent_proc::remote::RUN_SCRIPT`, run id `coord-<runId>`), so it
+//! outlives the connection, as the agent user, in the project folder. The handoff, one JSON line with each named
+//! provider's environment and key (`providers::handoff_json`), reaches it only on standard input: the SSH
+//! connection's stdin carries it to [`START`], which writes it into the run's input and closes that. It never
+//! touches a file, a log, an error message, a command line or the webview. Its shape:
+//!
+//! ```text
+//! {"v":1,"providers":{"<id>":{"name","env":{…},"remove":[…],"settings":"<json>","keyVar","key"}}}
+//! ```
+//!
+//! Every value from the webview is checked here (run id, folder, provider ids) and reaches the scripts only as an
+//! argument; the scripts are fixed.
+
+use std::time::Duration;
+
+use serde::Serialize;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use tauri::AppHandle;
+
+use crate::agent_proc::remote::{stop_line, RUN_SCRIPT, RUN_TAG};
+use crate::envs::{self, hosts, ssh, EnvHost, AGENT_HOME};
+
+/// The coordinator script, as built (`src-tauri/resources/coordinator.mjs`).
+const SCRIPT: &str = include_str!("../resources/coordinator.mjs");
+/// The first line of the placeholder that stands in until the real script is built: never started.
+const PLACEHOLDER: &str = "// mango-coordinator: placeholder";
+/// `.alive` younger than this: the coordinator is there.
+const ALIVE_SECS: u64 = 90;
+/// How long a stop waits for the coordinator to end by itself before its process tree is ended.
+const STOP_GRACE_TENTHS: u32 = 50;
+
+fn folder() -> String {
+    format!("{AGENT_HOME}/.local/share/mango/coordinator")
+}
+
+fn script_hash(script: &str) -> String {
+    Sha256::digest(script.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A run id as the coordinator gets it: Mango's (`o-…`), letters, digits and `-`; short enough for `coord-` before it.
+fn valid_run_id(id: &str) -> Result<(), String> {
+    if !id.is_empty() && id.len() <= 48 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        Ok(())
+    } else {
+        Err("Bad run id.".into())
+    }
+}
+
+/// The detached run's id (and `MANGO_RUN` tag).
+fn coord_id(run_id: &str) -> String {
+    format!("coord-{run_id}")
+}
+
+/* ---------- the scripts (fixed; values come as arguments) ---------- */
+
+/// `$1` = run id: the stored script's hash, the `.alive` file's age in seconds (or `none`), and whether the
+/// detached run's process is there.
+const STATE: &str = r#"d="$HOME/.local/share/mango/coordinator"
+echo "hash=$(head -n 1 "$d/coordinator.sha256" 2>/dev/null)"
+f="$d/$1.alive"
+if [ -f "$f" ]; then echo "alive=$(( $(date +%s) - $(stat -c %Y "$f") ))"; else echo "alive=none"; fi
+p="$HOME/.cache/mango/runs/coord-$1/pid"
+if [ -f "$p" ] && kill -0 "$(cat "$p")" 2>/dev/null; then echo "process=yes"; else echo "process=no"; fi
+"#;
+
+/// `$1` = the script's hash; stdin = the script. Written to a temporary file, then renamed.
+const UPLOAD: &str = r#"d="$HOME/.local/share/mango/coordinator"
+mkdir -p "$d" && chmod 700 "$d" || exit 1
+cat > "$d/.coordinator.mjs.tmp" && mv -f "$d/.coordinator.mjs.tmp" "$d/coordinator.mjs" || exit 1
+printf '%s\n' "$1" > "$d/.coordinator.sha256.tmp" && mv -f "$d/.coordinator.sha256.tmp" "$d/coordinator.sha256" || exit 1
+echo ok
+"#;
+
+/// Run as the agent user in the project folder, tagged `MANGO_RUN=coord-<runId>`. `$1` = the detached run script,
+/// `$2` = the detached run's id, then the program and its arguments. Stdin: the handoff line. Starts the run detached
+/// (its own attach keeps it from stopping itself for want of one, and ends with it), writes the handoff into its
+/// input and closes that, so nothing waits on this connection. A coordinator still running is left alone.
+const START: &str = r#"IFS= read -r handoff || { echo "Mango: the coordinator's handoff did not arrive." >&2; exit 1; }
+run=$1; shift
+dir="$HOME/.cache/mango/runs/$1"
+if [ -f "$dir/pid" ] && kill -0 "$(cat "$dir/pid")" 2>/dev/null; then echo running; exit 0; fi
+rm -rf "$dir"
+setsid sh -c "$run" mango-run start "$@" </dev/null >/dev/null 2>&1 &
+i=0
+while [ ! -e "$dir/pid" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+[ -e "$dir/pid" ] || { echo "Mango: the coordinator did not start." >&2; exit 1; }
+printf '%s\n' "$handoff" > "$dir/in"
+handoff=
+touch "$dir/closed"
+echo started
+"#;
+
+/// `$1` = run id, `$2` = `pause` or `stop`. Writes the control file; for `stop`, waits a few seconds for the
+/// coordinator to end and says whether it did (`exited`) or is still there (`running`).
+const CONTROL: &str = r#"d="$HOME/.local/share/mango/coordinator"
+mkdir -p "$d" && printf '%s\n' "$2" > "$d/.$1.control.tmp" && mv -f "$d/.$1.control.tmp" "$d/$1.control" || exit 1
+[ "$2" = stop ] || { echo ok; exit 0; }
+p="$HOME/.cache/mango/runs/coord-$1/pid"
+i=0
+while [ $i -lt "$3" ]; do
+  { [ -f "$p" ] && kill -0 "$(cat "$p")" 2>/dev/null; } || { echo exited; exit 0; }
+  sleep 0.1
+  i=$((i + 1))
+done
+echo running
+"#;
+
+/// In a login shell as the agent user, so PATH is what agent runs see: Node's version, which CLIs are there, gh's sign-in.
+const CHECK: &str = r#"echo "node=$(node --version 2>/dev/null | head -n 1)"
+for c in claude codex opencode; do command -v "$c" >/dev/null 2>&1 && echo "cli=$c"; done
+if command -v gh >/dev/null 2>&1; then
+  if gh auth status >/dev/null 2>&1; then echo "gh=ready"; else echo "gh=signed-out"; fi
+else
+  echo "gh=missing"
+fi
+"#;
+
+fn sh_line(script: &str, name: &str, args: &[String]) -> Vec<String> {
+    let mut a: Vec<String> = vec!["sh".into(), "-c".into(), script.into(), name.into()];
+    a.extend(args.iter().cloned());
+    a
+}
+
+/// The master-side argv of a small script as the agent user (no folder needed: its home).
+fn agent_line(host: &EnvHost, instance: &str, script: &str, name: &str, args: &[String]) -> Result<Vec<String>, String> {
+    envs::valid_instance(instance)?;
+    ssh::in_instance(host, instance, ssh::Mode::Batch, &ssh::as_agent(None, &[], &sh_line(script, name, args)))
+}
+
+/// What the coordinator is started with, inside the instance (before the user and folder are set).
+fn program(run_id: &str, dir: &str) -> Vec<String> {
+    vec![
+        "node".into(),
+        format!("{}/coordinator.mjs", folder()),
+        "--run".into(),
+        run_id.into(),
+        "--dir".into(),
+        dir.into(),
+        "--host".into(),
+        "env://@".into(),
+    ]
+}
+
+/// The master-side argv that starts the coordinator for `run_id` in `dir` (the handoff goes on its stdin).
+fn start_line(host: &EnvHost, instance: &str, dir: &str, run_id: &str) -> Result<Vec<String>, String> {
+    envs::valid_instance(instance)?;
+    envs::valid_instance_dir(dir)?;
+    valid_run_id(run_id)?;
+    let id = coord_id(run_id);
+    let mut args = vec![RUN_SCRIPT.to_string(), id.clone()];
+    args.extend(program(run_id, dir));
+    let inner = sh_line(START, "mango-coordinator", &args);
+    ssh::in_instance(host, instance, ssh::Mode::Batch, &ssh::as_agent(Some(dir), &[(RUN_TAG.to_string(), id)], &inner))
+}
+
+/// The handoff line: every named provider's entry (`entry` reads it: the keychain, the presets), then a newline.
+/// A provider the user has not allowed in remote environments (or without a key) refuses the whole start.
+fn handoff_line(providers: &[String], entry: impl Fn(&str) -> Result<Value, String>) -> Result<String, String> {
+    let mut map = serde_json::Map::new();
+    for id in providers {
+        if !crate::providers::is_provider(id) {
+            return Err(format!("Unknown provider \"{id}\""));
+        }
+        if map.contains_key(id) {
+            continue;
+        }
+        map.insert(id.clone(), entry(id)?);
+    }
+    Ok(format!("{}\n", json!({ "v": 1, "providers": map })))
+}
+
+/// What [`STATE`] printed.
+#[derive(Debug, Default, PartialEq)]
+struct State {
+    hash: String,
+    alive_secs: Option<u64>,
+    process: bool,
+}
+
+fn parse_state(text: &str) -> State {
+    let mut s = State::default();
+    for line in text.lines() {
+        if let Some(h) = line.strip_prefix("hash=") {
+            s.hash = h.trim().to_string();
+        } else if let Some(a) = line.strip_prefix("alive=") {
+            s.alive_secs = a.trim().parse().ok();
+        } else if line.trim() == "process=yes" {
+            s.process = true;
+        }
+    }
+    s
+}
+
+impl State {
+    /// A coordinator is there for the run: its `.alive` is fresh, or its process runs.
+    fn alive(&self) -> bool {
+        self.process || self.alive_secs.is_some_and(|a| a < ALIVE_SECS)
+    }
+}
+
+/// Upload the script when the environment holds another one (or none).
+fn needs_upload(stored_hash: &str, script: &str) -> bool {
+    stored_hash.trim() != script_hash(script)
+}
+
+/* ---------- what the commands answer ---------- */
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoordinatorClis {
+    pub claude: bool,
+    pub codex: bool,
+    pub opencode: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoordinatorCheck {
+    /// Node's version (`v22.11.0`); `None`: missing.
+    pub node: Option<String>,
+    /// Node 20 or newer.
+    pub node_ok: bool,
+    pub clis: CoordinatorClis,
+    /// `ready`, `signed-out` or `missing`.
+    pub gh: &'static str,
+}
+
+fn parse_check(text: &str) -> CoordinatorCheck {
+    let mut node = None;
+    let mut clis = CoordinatorClis { claude: false, codex: false, opencode: false };
+    let mut gh = "missing";
+    for line in text.lines().map(str::trim) {
+        if let Some(v) = line.strip_prefix("node=") {
+            node = (!v.is_empty() && v.len() <= 40).then(|| v.to_string());
+        } else if let Some(c) = line.strip_prefix("cli=") {
+            match c {
+                "claude" => clis.claude = true,
+                "codex" => clis.codex = true,
+                "opencode" => clis.opencode = true,
+                _ => {}
+            }
+        } else if let Some(g) = line.strip_prefix("gh=") {
+            gh = match g {
+                "ready" => "ready",
+                "signed-out" => "signed-out",
+                _ => "missing",
+            };
+        }
+    }
+    let node_ok = node.as_deref().and_then(major).is_some_and(|m| m >= 20);
+    CoordinatorCheck { node, node_ok, clis, gh }
+}
+
+/// The major version of `v22.11.0`.
+fn major(version: &str) -> Option<u32> {
+    version.trim().trim_start_matches('v').split('.').next()?.parse().ok()
+}
+
+/* ---------- the commands ---------- */
+
+fn host_of(app: &AppHandle, host_id: &str, instance: &str) -> Result<EnvHost, String> {
+    envs::valid_instance(instance)?;
+    hosts::get(app, host_id)
+}
+
+/// Can a coordinator run in the environment, for the project at `dir`: Node, the CLIs, gh. One round trip.
+#[tauri::command]
+pub async fn coordinator_check(app: AppHandle, host_id: String, instance: String, dir: String) -> Result<CoordinatorCheck, String> {
+    envs::valid_instance_dir(&dir)?;
+    envs::blocking(move || {
+        let host = host_of(&app, &host_id, &instance)?;
+        let inner = ssh::as_agent(Some(&dir), &[], &sh_line(CHECK, "mango-check", &[]));
+        let line = ssh::in_instance(&host, &instance, ssh::Mode::Batch, &inner)?;
+        Ok(parse_check(&ssh::run(&host, &line, Duration::from_secs(60))?))
+    })
+    .await
+}
+
+/// Start a coordinator for run `run_id` in `dir`: the script is uploaded when it changed, the process starts detached,
+/// and the handoff (the named providers' environment and keys, read here) goes to it on its standard input.
+/// Refused while a coordinator of the run is alive.
+#[tauri::command]
+pub async fn coordinator_start(
+    app: AppHandle,
+    host_id: String,
+    instance: String,
+    dir: String,
+    run_id: String,
+    providers: Vec<String>,
+) -> Result<(), String> {
+    valid_run_id(&run_id)?;
+    envs::valid_instance_dir(&dir)?;
+    if SCRIPT.starts_with(PLACEHOLDER) {
+        return Err("This build of Mango has no coordinator to put in the environment.".into());
+    }
+    envs::blocking(move || {
+        let host = host_of(&app, &host_id, &instance)?;
+        // Read first: a provider that may not run there (or has no key) stops the start before anything happens.
+        let handoff = handoff_line(&providers, |id| crate::providers::handoff_entry(&app, id))?;
+        let state = parse_state(&ssh::run(&host, &agent_line(&host, &instance, STATE, "mango-state", &[run_id.clone()])?, Duration::from_secs(30))?);
+        if state.alive() {
+            return Err("A coordinator is already running this run in the environment.".into());
+        }
+        if needs_upload(&state.hash, SCRIPT) {
+            let line = agent_line(&host, &instance, UPLOAD, "mango-upload", &[script_hash(SCRIPT)])?;
+            ssh::run_input(&host, &line, SCRIPT.as_bytes().to_vec(), Duration::from_secs(120))?;
+        }
+        let out = ssh::run_input(&host, &start_line(&host, &instance, &dir, &run_id)?, handoff.into_bytes(), Duration::from_secs(60))?;
+        match out.lines().map(str::trim).filter(|l| !l.is_empty()).last() {
+            Some("started") => Ok(()),
+            Some("running") => Err("A coordinator is already running this run in the environment.".into()),
+            _ => Err("The coordinator did not start in the environment.".into()),
+        }
+    })
+    .await
+}
+
+/// Ask the run's coordinator to pause or stop. `stop` ends its process tree when it has not ended within a few seconds.
+#[tauri::command]
+pub async fn coordinator_control(app: AppHandle, host_id: String, instance: String, run_id: String, command: String) -> Result<(), String> {
+    valid_run_id(&run_id)?;
+    if command != "pause" && command != "stop" {
+        return Err("The command is pause or stop.".into());
+    }
+    envs::blocking(move || {
+        let host = host_of(&app, &host_id, &instance)?;
+        let args = [run_id.clone(), command.clone(), STOP_GRACE_TENTHS.to_string()];
+        let out = ssh::run(&host, &agent_line(&host, &instance, CONTROL, "mango-control", &args)?, Duration::from_secs(30))?;
+        if command == "stop" && out.lines().any(|l| l.trim() == "running") {
+            ssh::run(&host, &stop_line(&host, &instance, &coord_id(&run_id))?, Duration::from_secs(30))?;
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// The run's coordinator is alive: its `.alive` file is younger than 90 s.
+#[tauri::command]
+pub async fn coordinator_alive(app: AppHandle, host_id: String, instance: String, run_id: String) -> Result<bool, String> {
+    valid_run_id(&run_id)?;
+    envs::blocking(move || {
+        let host = host_of(&app, &host_id, &instance)?;
+        let state = parse_state(&ssh::run(&host, &agent_line(&host, &instance, STATE, "mango-state", &[run_id])?, Duration::from_secs(30))?);
+        Ok(state.alive_secs.is_some_and(|a| a < ALIVE_SECS))
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::envs::EnvMachine;
+
+    fn master() -> EnvHost {
+        EnvHost {
+            id: "h".into(),
+            name: "Lab".into(),
+            ssh: "me@lab".into(),
+            port: None,
+            identity_file: None,
+            incus_remote: None,
+            tailscale: None,
+            public_address: None,
+            direct: None,
+            machine: None,
+        }
+    }
+
+    fn machine() -> EnvHost {
+        EnvHost {
+            ssh: "agent@box".into(),
+            machine: Some(EnvMachine { instance: "box".into(), key_file: "/k".into(), public_key: "ssh-ed25519 x".into(), password: false, lore: None }),
+            ..master()
+        }
+    }
+
+    const KEY: &str = "sk-very-secret-123";
+
+    fn entry(id: &str) -> Result<Value, String> {
+        let run = crate::providers::run_env(id, None, KEY)?;
+        Ok(crate::providers::handoff_json("DeepSeek", &run))
+    }
+
+    #[test]
+    fn run_ids() {
+        assert!(valid_run_id("o-mxtlrlfylm3t").is_ok());
+        for bad in ["", "o_1", "a b", "../x", "o;rm", &"x".repeat(49)] {
+            assert!(valid_run_id(bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(coord_id("o-1"), "coord-o-1");
+        // The detached run script takes it as its id.
+        assert!(coord_id(&"x".repeat(48)).len() <= 64);
+    }
+
+    #[test]
+    fn start_line_runs_the_detached_script_as_agent_in_the_folder() {
+        for host in [master(), machine()] {
+            let instance = host.single().unwrap_or("dev").to_string();
+            let argv = start_line(&host, &instance, "/home/agent/shop", "o-1").unwrap();
+            let joined = argv.join(" ");
+            assert!(argv.iter().any(|a| a == START), "the start script as one argument");
+            assert!(argv.iter().any(|a| a == RUN_SCRIPT), "the shared run script as one argument");
+            assert!(joined.contains("MANGO_RUN=coord-o-1"));
+            assert!(joined.contains("/home/agent/.local/share/mango/coordinator/coordinator.mjs --run o-1 --dir /home/agent/shop --host env://@"));
+            assert!(argv.iter().any(|a| a == "/home/agent/shop"), "the folder");
+        }
+        assert!(start_line(&master(), "dev", "shop", "o-1").is_err());
+        assert!(start_line(&master(), "dev", "/a/../b", "o-1").is_err());
+        assert!(start_line(&master(), "bad name", "/a", "o-1").is_err());
+        assert!(start_line(&master(), "dev", "/a", "o 1").is_err());
+        // A machine gives access to itself only.
+        assert!(start_line(&machine(), "other", "/a", "o-1").is_err());
+    }
+
+    #[test]
+    fn the_handoff_carries_the_key_and_nothing_else_does() {
+        let line = handoff_line(&["deepseek".into(), "deepseek".into()], entry).unwrap();
+        assert!(line.ends_with('\n') && line.matches('\n').count() == 1, "one line");
+        let v: Value = serde_json::from_str(line.trim()).unwrap();
+        assert_eq!(v["v"], 1);
+        let p = &v["providers"]["deepseek"];
+        assert_eq!(p["key"], KEY);
+        assert_eq!(p["keyVar"], "ANTHROPIC_AUTH_TOKEN");
+        assert_eq!(p["env"]["ANTHROPIC_BASE_URL"], "https://api.deepseek.com/anthropic");
+        assert!(p["remove"].as_array().unwrap().iter().any(|c| c == "ANTHROPIC_BASE_URL"));
+        assert!(!p["env"].to_string().contains(KEY) && !p["settings"].as_str().unwrap().contains(KEY));
+        assert_eq!(handoff_line(&[], entry).unwrap(), "{\"providers\":{},\"v\":1}\n");
+        // Every command line built for the coordinator is free of it.
+        let argv = start_line(&master(), "dev", "/home/agent/shop", "o-1").unwrap();
+        assert!(!argv.join(" ").contains(KEY));
+        // A provider the user has not allowed remotely (or not a provider) refuses the whole start.
+        let refuse = |id: &str| -> Result<Value, String> {
+            if id == "kimi" {
+                Err("Kimi Code runs only on this computer. To use it in remote environments, turn on \"Use in remote environments\" for it in Settings > Agents.".into())
+            } else {
+                entry(id)
+            }
+        };
+        let e = handoff_line(&["deepseek".into(), "kimi".into()], refuse).unwrap_err();
+        assert!(e.contains("Use in remote environments") && !e.contains(KEY));
+        assert!(handoff_line(&["claude".into()], entry).is_err());
+    }
+
+    #[test]
+    fn uploads_only_a_changed_script() {
+        let h = script_hash("console.log(1)");
+        assert_eq!(h.len(), 64);
+        assert!(!needs_upload(&format!("{h}\n"), "console.log(1)"));
+        assert!(needs_upload(&h, "console.log(2)"));
+        assert!(needs_upload("", "console.log(1)"));
+        // The placeholder is never started, and only until the real script is built.
+        assert!(PLACEHOLDER.starts_with("// mango-coordinator"));
+    }
+
+    #[test]
+    fn reads_the_state_and_the_check() {
+        assert_eq!(parse_state("hash=abc\nalive=12\nprocess=no\n"), State { hash: "abc".into(), alive_secs: Some(12), process: false });
+        assert!(parse_state("hash=\nalive=12\nprocess=no").alive());
+        assert!(!parse_state("hash=\nalive=200\nprocess=no").alive());
+        assert!(parse_state("hash=\nalive=none\nprocess=yes").alive());
+        assert!(!parse_state("login noise\nhash=\nalive=none\nprocess=no").alive());
+
+        let c = parse_check("motd\nnode=v22.11.0\ncli=claude\ncli=opencode\ngh=signed-out\n");
+        assert_eq!(c.node.as_deref(), Some("v22.11.0"));
+        assert!(c.node_ok);
+        assert_eq!(c.clis, CoordinatorClis { claude: true, codex: false, opencode: true });
+        assert_eq!(c.gh, "signed-out");
+        let old = parse_check("node=v18.19.1\ngh=missing");
+        assert!(!old.node_ok);
+        let none = parse_check("node=\n");
+        assert_eq!((none.node, none.node_ok, none.gh), (None, false, "missing"));
+        assert_eq!(parse_check("gh=ready").gh, "ready");
+    }
+
+    #[test]
+    fn control_and_state_lines_are_fixed_scripts_with_arguments() {
+        let line = agent_line(&master(), "dev", CONTROL, "mango-control", &["o-1".into(), "stop".into(), "50".into()]).unwrap();
+        assert!(line.iter().any(|a| a == CONTROL));
+        assert_eq!(&line[line.len() - 3..], ["o-1", "stop", "50"]);
+        assert!(CONTROL.contains("coord-$1/pid") && START.contains("touch \"$dir/closed\""));
+        // The handoff is read from stdin and written with a builtin, never put on a command line.
+        assert!(START.starts_with("IFS= read -r handoff") && START.contains("printf '%s\\n' \"$handoff\" > \"$dir/in\""));
+        assert!(UPLOAD.contains("cat > \"$d/.coordinator.mjs.tmp\" && mv -f"));
+    }
+
+    /// The scripts themselves, run by the local `sh` against a scratch HOME: upload, state, a start that hands the
+    /// line over and does not wait for the run, a second start refused, pause, and a stop that waits for the end.
+    /// Needs `setsid`, `mkfifo`, GNU `tail --pid` and `stat -c` (as the environments have).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn scripts_round_trip() {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let home = std::env::temp_dir().join(format!("mango-coordinator-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&home).unwrap();
+        let run = |script: &str, args: &[&str], stdin: &str, env: &[(&str, &str)]| -> String {
+            let mut c = Command::new("sh");
+            c.arg("-c").arg(script).arg("mango-test").args(args).env("HOME", &home).current_dir(&home);
+            for (k, v) in env {
+                c.env(k, v);
+            }
+            let mut child = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+            child.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
+            let out = child.wait_with_output().unwrap();
+            assert!(out.status.success(), "{script}: {}", String::from_utf8_lossy(&out.stderr));
+            String::from_utf8(out.stdout).unwrap()
+        };
+        assert_eq!(parse_state(&run(STATE, &["o-1"], "", &[])), State { hash: String::new(), alive_secs: None, process: false });
+        assert_eq!(run(UPLOAD, &["abc123"], "console.log(1)\n", &[]).trim(), "ok");
+        assert_eq!(parse_state(&run(STATE, &["o-1"], "", &[])).hash, "abc123");
+        assert_eq!(std::fs::read_to_string(home.join(".local/share/mango/coordinator/coordinator.mjs")).unwrap(), "console.log(1)\n");
+
+        // A stand-in coordinator: reads its line, writes it where the test can see it, then lives until stopped.
+        let got = home.join("got");
+        let program = format!("IFS= read -r l; printf '%s\\n' \"$l\" > '{}'; touch \"$HOME/.local/share/mango/coordinator/o-1.alive\"; while [ ! -e \"$HOME/.local/share/mango/coordinator/o-1.control\" ]; do sleep 0.1; done; rm -f \"$HOME/.local/share/mango/coordinator/o-1.alive\"", got.display());
+        let tag = [(RUN_TAG, "coord-o-1")];
+        let started = std::time::Instant::now();
+        let out = run(START, &[RUN_SCRIPT, "coord-o-1", "sh", "-c", &program], "{\"v\":1,\"providers\":{}}\n", &tag);
+        assert_eq!(out.trim(), "started");
+        assert!(started.elapsed() < Duration::from_secs(10), "the start does not wait for the run");
+        let mut waited = 0;
+        while !got.exists() && waited < 50 {
+            std::thread::sleep(Duration::from_millis(100));
+            waited += 1;
+        }
+        assert_eq!(std::fs::read_to_string(&got).unwrap(), "{\"v\":1,\"providers\":{}}\n");
+        assert!(parse_state(&run(STATE, &["o-1"], "", &[])).alive());
+        // A second start while it runs is refused.
+        assert_eq!(run(START, &[RUN_SCRIPT, "coord-o-1", "sh", "-c", "true"], "{}\n", &tag).trim(), "running");
+        // Stop: the stand-in sees the control file and ends; the script says so.
+        assert_eq!(run(CONTROL, &["o-1", "stop", "50"], "", &[]).trim(), "exited");
+        assert_eq!(std::fs::read_to_string(home.join(".local/share/mango/coordinator/o-1.control")).unwrap(), "stop\n");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+}

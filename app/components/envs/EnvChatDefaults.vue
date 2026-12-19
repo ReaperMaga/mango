@@ -5,7 +5,6 @@ import { useThreads } from '~/stores/threads'
 import { useModels } from '~/stores/models'
 import { useProviders } from '~/stores/providers'
 import { envPath, placeKey } from '~/utils/envPath'
-import { localOnly } from '~/utils/providers'
 import { resolveChatDefaults } from '~/utils/chatDefaults'
 import SettingsGroup from '~/components/settings/SettingsGroup.vue'
 import SettingsRow from '~/components/settings/SettingsRow.vue'
@@ -29,8 +28,8 @@ const providers = useProviders()
 const place = computed(() => envPath({ hostId: props.hostId, instance: props.instance, dir: '/' }))
 const key = computed(() => placeKey(place.value))
 const prefs = computed(() => ws.envPrefs[key.value] ?? {})
-/** Providers run only here: one left in older prefs is no choice for an environment. */
-const ownAgent = computed(() => (prefs.value.agent && !localOnly(prefs.value.agent) ? prefs.value.agent : undefined))
+/** A provider runs in an environment only when it is allowed there ("Use in remote environments"); one that is not is no choice here. */
+const ownAgent = computed(() => (prefs.value.agent && providers.canRunIn(prefs.value.agent, place.value) ? prefs.value.agent : undefined))
 
 /** What a new chat here starts with now: the environment's choices, else the local defaults. */
 const now = computed(() => resolveChatDefaults({

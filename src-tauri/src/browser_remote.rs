@@ -8,12 +8,13 @@
 //!   `envs::remote`), and points the browser there; [`display_url`] maps it back for the address bar
 //!   and the agent. Like the desktop tunnel it serves only requests addressed to itself, from
 //!   pages on this computer's loopback.
-//! - **Agent tools.** The agent runs inside the environment, where Mango's MCP server on this
-//!   computer's 127.0.0.1 is out of reach. [`agent_port`] keeps one `ssh -N -R` per environment that
-//!   forwards back to it: on a master, to a unix socket of the SSH user (mode 0600) that an Incus
-//!   proxy device (`mango-browser`) exposes inside the instance as `127.0.0.1:<port>`; in a joined
-//!   environment SSH lands inside already, so the forward is a loopback port there. The per-chat
-//!   secret in the URL is what admits a call; the port alone reaches nothing.
+//! - **Agent tools.** The agent runs inside the environment, where Mango's MCP servers on this
+//!   computer's 127.0.0.1 (`mango-browser`, `mango-agents`) are out of reach. [`agent_port`] keeps one
+//!   `ssh -N -R` per environment and server that forwards back to it: on a master, to a unix socket of
+//!   the SSH user (mode 0600) that an Incus proxy device named after the server exposes inside the
+//!   instance as `127.0.0.1:<port>`; in a joined environment SSH lands inside already, so the forward is
+//!   a loopback port there. The per-chat secret in the URL is what admits a call; the port alone
+//!   reaches nothing. Either way a call arrives with a loopback `Host`, which `mcp_http::check` admits.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
@@ -35,8 +36,8 @@ pub struct RemoteBrowserState {
     /// The browser uses one of these for its pages too while it is there. Lock order: this
     /// one before `tunnels`.
     forwards: Mutex<HashMap<(String, String, u16), Tunnel>>,
-    /// Reverse forwards for the agent tools, by (host, instance).
-    back: Mutex<HashMap<(String, String), Back>>,
+    /// Reverse forwards for the agent tools, by (host, instance, server).
+    back: Mutex<HashMap<(String, String, &'static str), Back>>,
 }
 
 struct Back {
@@ -45,6 +46,8 @@ struct Back {
     port: u16,
     /// The forwarded port on this computer (Mango's MCP server) it was made for.
     to: u16,
+    /// That server's name (`mango-browser`, `mango-agents`): the proxy device on a master is named after it.
+    server: &'static str,
     host: EnvHost,
     instance: String,
     /// Set on a master: the proxy device to remove when Mango quits.
@@ -68,7 +71,7 @@ impl RemoteBrowserState {
                 let _ = b.child.wait();
                 std::thread::spawn(move || {
                     if b.device {
-                        let _ = remove_device(&b.host, &b.instance);
+                        let _ = remove_device(&b.host, &b.instance, b.server);
                     }
                 })
             })
@@ -285,14 +288,12 @@ fn raw_relay(port: u16) -> Vec<String> {
 
 /* ---------- agent tools ---------- */
 
-const DEVICE: &str = "mango-browser";
-
-/// The loopback port inside the project's environment that leads to Mango's MCP server
-/// (listening on `mcp_port` here); `None` for a project on this computer.
-pub fn agent_port(app: &AppHandle, project: &str, mcp_port: u16) -> Result<Option<u16>, String> {
+/// The loopback port inside the project's environment that leads to Mango's MCP server `server`
+/// (`mango-browser`, `mango-agents`; listening on `mcp_port` here); `None` for a project on this computer.
+pub fn agent_port(app: &AppHandle, project: &str, server: &'static str, mcp_port: u16) -> Result<Option<u16>, String> {
     let Some(f) = folder(project)? else { return Ok(None) };
     let state = app.state::<RemoteBrowserState>();
-    let key = (f.host_id.clone(), f.instance.clone());
+    let key = (f.host_id.clone(), f.instance.clone(), server);
     {
         let mut back = state.back.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(b) = back.get_mut(&key) {
@@ -306,17 +307,17 @@ pub fn agent_port(app: &AppHandle, project: &str, mcp_port: u16) -> Result<Optio
         }
     }
     let host = hosts::get(app, &f.host_id)?;
-    let b = forward(&host, &f.instance, mcp_port, None)?;
+    let b = forward(&host, &f.instance, server, mcp_port, None)?;
     let port = b.port;
     state.back.lock().unwrap_or_else(|e| e.into_inner()).insert(key, b);
     Ok(Some(port))
 }
 
-fn forward(host: &EnvHost, instance: &str, mcp_port: u16, want: Option<u16>) -> Result<Back, String> {
+fn forward(host: &EnvHost, instance: &str, server: &'static str, mcp_port: u16, want: Option<u16>) -> Result<Back, String> {
     if host.single().is_some() {
-        forward_direct(host, instance, mcp_port, want)
+        forward_direct(host, instance, server, mcp_port, want)
     } else {
-        forward_master(host, instance, mcp_port, want)
+        forward_master(host, instance, server, mcp_port, want)
     }
 }
 
@@ -325,9 +326,9 @@ fn forward(host: &EnvHost, instance: &str, mcp_port: u16, want: Option<u16>) -> 
 /// through the drop find their browser tools where they were. Blocking; best effort.
 pub fn revive(app: &AppHandle, host_id: Option<&str>) {
     let state = app.state::<RemoteBrowserState>();
-    let dead: Vec<((String, String), Back)> = {
+    let dead: Vec<((String, String, &'static str), Back)> = {
         let mut back = state.back.lock().unwrap_or_else(|e| e.into_inner());
-        let keys: Vec<(String, String)> = back
+        let keys: Vec<(String, String, &'static str)> = back
             .iter_mut()
             .filter_map(|(k, b)| (host_id.is_none_or(|id| id == k.0) && !matches!(b.child.try_wait(), Ok(None))).then(|| k.clone()))
             .collect();
@@ -339,7 +340,7 @@ pub fn revive(app: &AppHandle, host_id: Option<&str>) {
         if state.back.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&key) {
             continue;
         }
-        match forward(&old.host, &old.instance, old.to, Some(old.port)) {
+        match forward(&old.host, &old.instance, old.server, old.to, Some(old.port)) {
             Ok(b) => {
                 let mut back = state.back.lock().unwrap_or_else(|e| e.into_inner());
                 if back.contains_key(&key) {
@@ -388,14 +389,14 @@ fn spawn_forward(argv: &[String]) -> Result<(Child, mpsc::Receiver<String>), Str
 
 /// A joined environment: SSH lands inside it, so ask its sshd for `want` (the port a dropped
 /// forward had), or any free loopback port.
-fn forward_direct(host: &EnvHost, instance: &str, mcp_port: u16, want: Option<u16>) -> Result<Back, String> {
+fn forward_direct(host: &EnvHost, instance: &str, server: &'static str, mcp_port: u16, want: Option<u16>) -> Result<Back, String> {
     if let Some(port) = want {
         let argv = forward_argv(host, &format!("127.0.0.1:{port}:127.0.0.1:{mcp_port}"), &[])?;
         let (mut child, _lines) = spawn_forward(&argv)?;
         // A fixed port says nothing when it is up (`ExitOnForwardFailure` ends it when taken).
         std::thread::sleep(Duration::from_millis(1500));
         if let Ok(None) = child.try_wait() {
-            return Ok(Back { child, port, to: mcp_port, host: host.clone(), instance: instance.into(), device: false });
+            return Ok(Back { child, port, to: mcp_port, server, host: host.clone(), instance: instance.into(), device: false });
         }
         let _ = child.wait();
     }
@@ -407,7 +408,7 @@ fn forward_direct(host: &EnvHost, instance: &str, mcp_port: u16, want: Option<u1
         match lines.recv_timeout(Duration::from_millis(200)) {
             Ok(line) => {
                 if let Some(port) = allocated_port(&line) {
-                    return Ok(Back { child, port, to: mcp_port, host: host.clone(), instance: instance.into(), device: false });
+                    return Ok(Back { child, port, to: mcp_port, server, host: host.clone(), instance: instance.into(), device: false });
                 }
                 seen.push(line);
             }
@@ -420,7 +421,7 @@ fn forward_direct(host: &EnvHost, instance: &str, mcp_port: u16, want: Option<u1
     }
     let _ = child.kill();
     let _ = child.wait();
-    Err(format!("Could not connect the browser tools to {instance}: {}", ssh::explain(host, None, &seen.join("\n"), "")))
+    Err(format!("Could not connect Mango's tools ({server}) to {instance}: {}", ssh::explain(host, None, &seen.join("\n"), "")))
 }
 
 /// `Allocated port 41234 for remote forward to 127.0.0.1:5000`
@@ -430,45 +431,47 @@ fn allocated_port(line: &str) -> Option<u16> {
 
 /// A master: forward to a unix socket of the SSH user there, and expose it inside the instance
 /// with a proxy device on a loopback port.
-fn forward_master(host: &EnvHost, instance: &str, mcp_port: u16, want: Option<u16>) -> Result<Back, String> {
+fn forward_master(host: &EnvHost, instance: &str, server: &'static str, mcp_port: u16, want: Option<u16>) -> Result<Back, String> {
     let tag = &uuid::Uuid::new_v4().simple().to_string()[..16];
-    let socket = format!("/tmp/mango-browser-{tag}.sock");
+    let socket = format!("/tmp/{server}-{tag}.sock");
     let argv = forward_argv(host, &format!("{socket}:127.0.0.1:{mcp_port}"), &["-o", "StreamLocalBindUnlink=yes", "-o", "StreamLocalBindMask=0177"])?;
     let (mut child, lines) = spawn_forward(&argv)?;
     // A unix socket forward says nothing when it is up; give it a moment to fail instead.
     std::thread::sleep(Duration::from_millis(1500));
     if let Ok(Some(_)) = child.try_wait() {
         let said: Vec<String> = lines.try_iter().collect();
-        return Err(format!("Could not connect the browser tools to {instance}: {}", ssh::explain(host, None, &said.join("\n"), "")));
+        return Err(format!("Could not connect Mango's tools ({server}) to {instance}: {}", ssh::explain(host, None, &said.join("\n"), "")));
     }
     // Any port in a quiet range; the proxy device fails if it is taken, so try a few.
     let mut last = String::new();
     // The port a dropped forward had comes first: agents still running know it.
     let ports = want.into_iter().chain(std::iter::repeat_with(|| 41000 + (uuid::Uuid::new_v4().as_u128() % 8000) as u16).take(3));
     for port in ports {
-        match ssh::run(host, &device_line(host, instance, port, &socket), Duration::from_secs(30)) {
-            Ok(_) => return Ok(Back { child, port, to: mcp_port, host: host.clone(), instance: instance.into(), device: true }),
+        match ssh::run(host, &device_line(host, instance, server, port, &socket), Duration::from_secs(30)) {
+            Ok(_) => return Ok(Back { child, port, to: mcp_port, server, host: host.clone(), instance: instance.into(), device: true }),
             Err(e) => last = e,
         }
     }
     let _ = child.kill();
     let _ = child.wait();
-    Err(format!("Could not connect the browser tools to {instance}: {last}"))
+    Err(format!("Could not connect Mango's tools ({server}) to {instance}: {last}"))
 }
 
-/// Replace the instance's `mango-browser` proxy device with one from `127.0.0.1:<port>` inside to `socket` on the master.
-fn device_line(host: &EnvHost, instance: &str, port: u16, socket: &str) -> Vec<String> {
+/// Replace the instance's proxy device named `server` (`mango-browser`, `mango-agents`: Mango's own names, never
+/// input) with one from `127.0.0.1:<port>` inside to `socket` on the master.
+fn device_line(host: &EnvHost, instance: &str, server: &str, port: u16, socket: &str) -> Vec<String> {
     let target = ssh::quote(&ssh::target(host, instance));
+    let device = ssh::quote(server);
     let script = format!(
-        "incus config device remove {target} {DEVICE} >/dev/null 2>&1; incus config device add {target} {DEVICE} proxy {} {} bind=instance >/dev/null",
+        "incus config device remove {target} {device} >/dev/null 2>&1; incus config device add {target} {device} proxy {} {} bind=instance >/dev/null",
         ssh::quote(&format!("listen=tcp:127.0.0.1:{port}")),
         ssh::quote(&format!("connect=unix:{socket}")),
     );
     vec!["sh".into(), "-c".into(), script]
 }
 
-fn remove_device(host: &EnvHost, instance: &str) -> Result<String, String> {
-    let line = vec!["incus".into(), "config".into(), "device".into(), "remove".into(), ssh::target(host, instance), DEVICE.into()];
+fn remove_device(host: &EnvHost, instance: &str, server: &str) -> Result<String, String> {
+    let line = vec!["incus".into(), "config".into(), "device".into(), "remove".into(), ssh::target(host, instance), server.into()];
     ssh::run(host, &line, Duration::from_secs(3))
 }
 
@@ -536,8 +539,12 @@ mod tests {
             direct: None,
             machine: None,
         };
-        let line = device_line(&host, "dev", 41001, "/tmp/mango-browser-ab.sock");
+        let line = device_line(&host, "dev", "mango-browser", 41001, "/tmp/mango-browser-ab.sock");
         assert_eq!(line[..2], ["sh".to_string(), "-c".to_string()]);
         assert!(line[2].contains("incus config device add dev mango-browser proxy listen=tcp:127.0.0.1:41001 connect=unix:/tmp/mango-browser-ab.sock bind=instance"));
+        // Each of Mango's servers has a device of its own: the agents' forward never replaces the browser's.
+        let agents = device_line(&host, "dev", "mango-agents", 41002, "/tmp/mango-agents-cd.sock");
+        assert!(agents[2].contains("incus config device remove dev mango-agents ") && agents[2].contains("add dev mango-agents proxy listen=tcp:127.0.0.1:41002"));
+        assert!(!agents[2].contains("mango-browser"));
     }
 }

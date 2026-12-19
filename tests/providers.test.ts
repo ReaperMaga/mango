@@ -7,7 +7,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { AGENTS, PROVIDER_IDS, cliOf, isProvider, setCustomProvider } from '../app/types/chat.ts'
-import { balanceText, localOnly, customDraft, customFromDraft, money, offeredAgents, parseModels, providerReady, providerUsage, siteOf } from '../app/utils/providers.ts'
+import { balanceText, localOnly, runsRemotely, customDraft, customFromDraft, money, offeredAgents, parseModels, providerReady, providerUsage, siteOf } from '../app/utils/providers.ts'
 import { friendlyError } from '../app/agents/claude.ts'
 
 test('providers are agents of their own that run Claude Code', () => {
@@ -59,6 +59,17 @@ test('a project offers the CLIs, and the ready providers only on this computer',
   // The chat's own agent stays listed, so the picker shows what it runs.
   assert.deepEqual(offeredAgents([], true, 'deepseek'), ['claude', 'codex', 'opencode', 'deepseek'])
   assert.deepEqual(offeredAgents(['deepseek'], false, 'deepseek'), ['claude', 'codex', 'opencode', 'deepseek'])
+})
+
+test('a provider runs in a remote project only when the user allows it there', () => {
+  // The CLIs always; a provider only when allowed ("Use in remote environments").
+  assert.ok(runsRemotely('codex', []) && runsRemotely('opencode', []))
+  assert.ok(!runsRemotely('deepseek', []) && !runsRemotely('kimi', ['deepseek']))
+  assert.ok(runsRemotely('deepseek', ['deepseek', 'zai']))
+  // Offered there: ready and allowed. Allowed without a key is still not ready; here, the choice does not matter.
+  assert.deepEqual(offeredAgents(['deepseek', 'kimi'], true, null, ['deepseek']), ['claude', 'codex', 'opencode', 'deepseek'])
+  assert.deepEqual(offeredAgents([], true, null, ['deepseek']), ['claude', 'codex', 'opencode'])
+  assert.deepEqual(offeredAgents(['deepseek', 'kimi'], false, null, []), ['claude', 'codex', 'opencode', 'deepseek', 'kimi'])
 })
 
 test('models as typed: lines or commas, trimmed, each once', () => {

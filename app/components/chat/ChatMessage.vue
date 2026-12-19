@@ -10,6 +10,7 @@ import { formatSize } from '~/utils/attachments'
 import { openImage } from '~/utils/imageViewer'
 import { AGENTS } from '~/types/chat'
 import { useThreads } from '~/stores/threads'
+import { useOrchestrator } from '~/stores/orchestrator'
 import { createdBy } from '~/utils/githubLinks'
 import { useWorkspace } from '~/stores/workspace'
 import { chatRowsKey, useChatFolders } from '~/composables/chatRows'
@@ -117,8 +118,11 @@ async function copy() {
 onBeforeUnmount(() => clearTimeout(copiedTimer))
 
 const busy = computed(() => ['running', 'queued', 'waiting'].includes(props.thread.status))
-/** A sub-agent's chat is written by its parent's run only: nothing to edit or ask again there. */
-const writable = computed(() => !props.thread.parentId && !props.message.fromAgent)
+/**
+ * A sub-agent's chat is written by its parent's run only, and a team chat by whoever drives its run while that is
+ * not this window: nothing to edit or ask again there.
+ */
+const writable = computed(() => !props.thread.parentId && !props.message.fromAgent && !useOrchestrator().chatReadOnly(props.thread.id))
 /** Messages (this one included) that editing or asking again here would remove. */
 const cuts = computed(() => threads.cutCount(props.thread.id, props.message.id))
 const sentTitle = computed(() => (props.message.writtenAt

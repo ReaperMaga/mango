@@ -39,6 +39,9 @@ const MAX_REPLY: usize = 60_000;
 const MAX_RUNNING: usize = 3;
 /// Calls that ended and were never collected are forgotten after this long.
 const KEEP_ENDED: Duration = Duration::from_secs(30 * 60);
+/// A reply that was handed out stays this long, so an answer lost on its way (a remote run's SSH connection
+/// dropped while it went back) can be asked for again with `wait_agent`.
+const KEEP_GIVEN: Duration = Duration::from_secs(10 * 60);
 /// The limit Mango sets on the clients it can (seconds): well above `wait_for`.
 const CLIENT_TIMEOUT_SECS: u64 = 600;
 
@@ -105,6 +108,8 @@ enum State {
 
 struct Call {
     thread: String,
+    /// "ask" or "list".
+    op: &'static str,
     state: State,
     /// "Codex (gpt-5.5)": who was asked, as the window says.
     label: String,
@@ -112,6 +117,8 @@ struct Call {
     asked: Instant,
     heard: Instant,
     ended: Option<Instant>,
+    /// When its reply (or failure) was handed to the agent.
+    given: Option<Instant>,
 }
 
 /// How long the hub waits for windows. Short ones in tests.
@@ -203,7 +210,10 @@ impl Hub {
         let id = format!("call-{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
         {
             let mut calls = self.calls.lock().unwrap();
-            calls.retain(|_, c| c.ended.is_none_or(|at| at.elapsed() < KEEP_ENDED));
+            calls.retain(|_, c| match c.given {
+                Some(at) => at.elapsed() < KEEP_GIVEN,
+                None => c.ended.is_none_or(|at| at.elapsed() < KEEP_ENDED),
+            });
             if op == "ask" {
                 let running = calls.values().filter(|c| c.thread == thread && !matches!(c.state, State::Ended { .. })).count();
                 if running >= MAX_RUNNING {
@@ -213,12 +223,14 @@ impl Hub {
             let now = Instant::now();
             calls.insert(id.clone(), Call {
                 thread: thread.to_string(),
+                op,
                 state: State::Asked,
                 label: s("agent").unwrap_or_else(|| "The other agent".into()),
                 activity: None,
                 asked: now,
                 heard: now,
                 ended: None,
+                given: None,
             });
         }
         (self.emit)(&CallRequest {
@@ -280,18 +292,38 @@ impl Hub {
         self.calls.lock().unwrap().remove(id);
     }
 
+    /// Note that the call's end was handed out; true when it had been already.
+    fn give(&self, id: &str) -> bool {
+        let mut calls = self.calls.lock().unwrap();
+        let Some(call) = calls.get_mut(id) else { return false };
+        let before = call.given.is_some();
+        call.given = Some(Instant::now());
+        before
+    }
+
+    /// The call `wait_agent` without an id means: this chat's oldest call whose end was not handed out yet,
+    /// else the one handed out last (its answer may have been lost on the way).
+    fn pick(&self, thread: &str) -> Option<String> {
+        let calls = self.calls.lock().unwrap();
+        let mine = || calls.iter().filter(|(_, c)| c.thread == thread && c.op == "ask");
+        mine().filter(|(_, c)| c.given.is_none()).min_by_key(|(_, c)| c.asked).map(|(id, _)| id.clone())
+            .or_else(|| mine().max_by_key(|(_, c)| c.given).map(|(id, _)| id.clone()))
+    }
+
     /// What a request says after waiting: the reply, an error, or "still working".
     fn outcome(&self, id: &str, seen: Seen) -> Result<String, String> {
         let label = self.label(id);
         match seen {
             Seen::Ended(how, text) => {
-                self.forget(id);
-                match how {
+                // Kept a while after it is handed out: a remote run's answer can be lost when its connection drops.
+                let again = if self.give(id) { "(This reply was handed out before; it is given again in case it did not arrive.)\n\n" } else { "" };
+                let said = match how {
                     End::Done if text.is_empty() => Ok(format!("{label} finished without a written reply.")),
                     End::Done => Ok(format!("{label} replied:\n\n{text}")),
                     End::Stopped => Err(format!("The call was stopped before {label} replied.")),
                     End::Error => Err(if text.is_empty() { format!("{label} failed without saying why.") } else { text }),
-                }
+                };
+                said.map(|t| format!("{again}{t}")).map_err(|e| format!("{again}{e}"))
             }
             Seen::Running(activity) => {
                 let doing = activity.map(|a| format!(" Latest step: {a}.")).unwrap_or_default();
@@ -342,7 +374,13 @@ impl Hub {
     }
 
     fn wait(&self, session: &Session, args: &Value) -> Result<Value, String> {
-        let id = args.get("id").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        let given = args.get("id").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        // No id (it was lost with a broken answer): this chat's call that is still to collect.
+        let id = if given.is_empty() {
+            self.pick(&session.thread).ok_or("This chat has no call to wait for: none is running, and no reply is left to collect.")?
+        } else {
+            given
+        };
         // Only this chat's calls: another chat's id is as unknown as a made-up one.
         let mine = self.calls.lock().unwrap().get(&id).is_some_and(|c| c.thread == session.thread);
         if !mine {
@@ -354,7 +392,7 @@ impl Hub {
 }
 
 fn unknown(id: &str) -> String {
-    format!("There is no running call with id \"{id}\" in this chat: its reply was already given, or the id is wrong. Use the id an ask_agent answer named.")
+    format!("There is no call with id \"{id}\" in this chat: the id is wrong, or its reply was handed out a while ago. Use the id an ask_agent answer named, or call wait_agent without an id.")
 }
 
 /* ---------- MCP ---------- */
@@ -364,7 +402,8 @@ CLI (Claude Code, Codex, OpenCode) or another model provider, with any of their 
 (a review of a plan or a change, a risky migration, a bug you are stuck on) or to hand off a self-contained piece of \
 work to an agent better suited to it. The other agent works in the same folder and sees the same files, but knows \
 nothing of this conversation: write a prompt that stands on its own. list_agents says which agents can be called now. \
-ask_agent waits for the reply; a long task answers \"still working\" with an id, and wait_agent waits again. Each \
+ask_agent waits for the reply; a long task answers \"still working\" with an id, and wait_agent waits again. If a \
+call broke off with a connection error, the other agent goes on: call wait_agent without an id to collect it. Each \
 call starts a chat of its own in Mango, which the user can open, and spends that agent's account.";
 
 fn tools() -> Value {
@@ -382,10 +421,10 @@ fn tools() -> Value {
               "title": { "type": "string", "description": "A short title for the chat Mango shows (a few words)." }
           }, "required": ["agent", "prompt"] } },
         { "name": "wait_agent", "title": "Wait for an agent's reply", "annotations": read_only,
-          "description": "Wait again for the reply of an ask_agent call that was still working (by the id its answer gave). Returns the reply, or says the agent is still working and what it is doing now: then call wait_agent again.",
+          "description": "Wait again for the reply of an ask_agent call that was still working (by the id its answer gave). Returns the reply, or says the agent is still working and what it is doing now: then call wait_agent again. Without an id it takes this chat's call that is left to collect, e.g. after an ask_agent or wait_agent call failed with a connection error (the other agent keeps working meanwhile).",
           "inputSchema": { "type": "object", "properties": {
-              "id": { "type": "string", "description": "The call's id from ask_agent's answer." }
-          }, "required": ["id"] } }
+              "id": { "type": "string", "description": "The call's id from ask_agent's answer. Leave it out when you do not have it." }
+          } } }
     ])
 }
 
@@ -445,17 +484,24 @@ fn started(app: &AppHandle) -> Result<(u16, Arc<Hub>), String> {
     Ok((port, hub))
 }
 
-/// The chat's `mango-agents` server, for a local run of `client` (the CLI: claude, codex, opencode).
+/// The chat's `mango-agents` server, for a run of `client` (the CLI: claude, codex, opencode) in the project at
+/// `project_path`: on this computer, or (`env://…`) inside its environment through a reverse SSH forward.
 #[tauri::command]
-pub async fn agents_mcp(app: AppHandle, thread_id: String, client: String) -> Result<AgentsMcp, String> {
+pub async fn agents_mcp(app: AppHandle, thread_id: String, client: String, project_path: String) -> Result<AgentsMcp, String> {
     if thread_id.is_empty() || thread_id.len() > 200 {
         return Err("Invalid chat id".into());
     }
     crate::git::blocking(move || {
         let (port, hub) = started(&app)?;
         let token = hub.register(&thread_id, &client);
+        // A run in a remote environment calls through a forward into the environment, as the browser tools do.
+        // Its requests arrive from that forward with the loopback `Host` of the port inside, which `mcp_http::check` admits.
+        let base = match crate::browser_remote::agent_port(&app, &project_path, SERVER_NAME, port)? {
+            Some(inside) => format!("http://127.0.0.1:{inside}"),
+            None => format!("http://127.0.0.1:{port}"),
+        };
         Ok(AgentsMcp {
-            url: format!("http://127.0.0.1:{port}/mcp/{token}"),
+            url: format!("{base}/mcp/{token}"),
             name: SERVER_NAME.into(),
             read_only_tools: READ_ONLY.iter().map(|s| s.to_string()).collect(),
             timeout_sec: CLIENT_TIMEOUT_SECS,
@@ -540,8 +586,8 @@ mod tests {
         let hub = hub_with(answers_after(Duration::from_millis(50)));
         let out = hub.ask(&session(2000), &json!({ "agent": "codex", "prompt": "is this safe?" })).unwrap();
         assert_eq!(content(&out), "Codex (gpt-5.5) replied:\n\nLooked at: is this safe?");
-        // Collected: nothing is left behind.
-        assert!(hub.calls.lock().unwrap().is_empty());
+        // Collected: kept only as handed out (for a while, in case the answer was lost), and it no longer counts as running.
+        assert!(hub.calls.lock().unwrap().values().all(|c| c.given.is_some() && matches!(c.state, State::Ended { .. })));
         assert!(content(&hub.list(&session(10)).unwrap()).starts_with("codex"));
     }
 
@@ -563,17 +609,38 @@ mod tests {
             }
         }
         assert!(reply.ends_with("Looked at: migrate"), "{reply}");
-        // Given once: the id is unknown now.
-        assert!(hub.wait(&s, &json!({ "id": id })).unwrap_err().contains("no running call"));
+        // Given again on request (an answer can be lost when a remote run's connection drops), saying so.
+        let again = content(&hub.wait(&s, &json!({ "id": id })).unwrap());
+        assert!(again.starts_with("(This reply was handed out before") && again.ends_with("Looked at: migrate"), "{again}");
     }
 
     #[test]
     fn unknown_ids_and_other_chats_calls() {
         let hub = hub_with(answers_after(Duration::from_millis(400)));
-        assert!(hub.wait(&session(10), &json!({ "id": "call-nope" })).unwrap_err().contains("no running call"));
+        assert!(hub.wait(&session(10), &json!({ "id": "call-nope" })).unwrap_err().contains("no call with id"));
         let first = content(&hub.ask(&session(50), &json!({ "agent": "codex", "prompt": "x" })).unwrap());
         let id = first.split('"').nth(1).unwrap().to_string();
         let other = Session { thread: "t-2".into(), wait: Duration::from_millis(10) };
+        assert!(hub.wait(&other, &json!({ "id": id })).is_err());
+    }
+
+    /// A remote run's request breaks off when its SSH connection drops: the call goes on, and `wait_agent`
+    /// without an id collects it (the agent never saw the id), or hands a lost reply out again.
+    #[test]
+    fn a_call_cut_off_is_collected_without_its_id() {
+        let hub = hub_with(answers_after(Duration::from_millis(300)));
+        let s = session(2000);
+        assert!(hub.wait(&s, &json!({})).unwrap_err().contains("no call to wait for"));
+        // The request that started it is gone (as if its connection dropped): only the call is left.
+        let id = hub.start("t-1", "ask", &json!({ "agent": "codex", "prompt": "cut off" })).unwrap();
+        let reply = content(&hub.wait(&s, &json!({})).unwrap());
+        assert!(reply.ends_with("Looked at: cut off"), "{reply}");
+        // That answer may be lost too: asking again without an id gives it once more.
+        let again = content(&hub.wait(&s, &json!({})).unwrap());
+        assert!(again.contains("handed out before") && again.ends_with("Looked at: cut off"), "{again}");
+        // Another chat never gets it.
+        let other = Session { thread: "t-2".into(), wait: Duration::from_millis(10) };
+        assert!(hub.wait(&other, &json!({})).is_err());
         assert!(hub.wait(&other, &json!({ "id": id })).is_err());
     }
 

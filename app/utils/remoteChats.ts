@@ -1,7 +1,10 @@
 import { call } from '~/composables/useBackend'
 import type { Thread } from '~/types/chat'
 import type { EnvRemote } from '~/types/ipc'
-import { parseEnvPath } from '~/utils/envPath'
+import { envKey, envOf, fromShared, insideEnv, toShared } from '~/utils/envShared'
+
+// Shared with the Orchestrator runs' mirror (`remoteRuns.ts`); callers keep importing them from here.
+export { envOf, fromShared, toShared }
 
 /**
  * Chats of remote projects, kept inside their environment too (`chats_remote_*`), so every
@@ -35,7 +38,6 @@ const RETRY_MS = 30000
 const FETCH_CHUNK = 40
 /** What must outlive a restart: revisions seen, and sends and deletes not done yet. */
 const LS_KEY = 'mango.envChats'
-const SHARED = 'env://@'
 
 interface State {
   /** Chat id -> the revision of it this computer last saw in its environment. */
@@ -69,8 +71,6 @@ let flushing: Promise<void> | null = null
 const syncing = new Map<string, Promise<void>>()
 const reported = new Set<string>()
 
-const envKey = (e: EnvRemote) => `${e.hostId}/${e.instance}`
-const here = (e: EnvRemote) => `env://${e.hostId}/${e.instance}`
 
 function read(): State {
   try {
@@ -141,30 +141,13 @@ export function adoptRemote(ids: Iterable<string>) {
   if (due && source) schedule()
 }
 
-/** The environment a chat's project is in; null for a folder on this computer. */
-export function envOf(path: string | null | undefined): EnvRemote | null {
-  const loc = parseEnvPath(path)
-  return loc ? { hostId: loc.hostId, instance: loc.instance } : null
-}
-
-/** A chat's JSON as the environment keeps it: this computer's id for the server taken out. */
-export function toShared(json: string, e: EnvRemote): string {
-  const p = here(e)
-  return json.split(`${p}/`).join(`${SHARED}/`).split(`${p}"`).join(`${SHARED}"`)
-}
-
-/** The other way: the shared form with this computer's place for the environment put in. */
-export function fromShared(json: string, e: EnvRemote): string {
-  const p = here(e)
-  return json.split(`${SHARED}/`).join(`${p}/`).split(`${SHARED}"`).join(`${p}"`)
-}
 
 /** A chat from the environment, if it is one and belongs there (never a folder on this computer). */
 export function parseShared(json: string, e: EnvRemote): Thread | null {
   try {
     const t = JSON.parse(fromShared(json, e)) as Thread
     if (!t || typeof t.id !== 'string' || !Array.isArray(t.messages) || typeof t.updatedAt !== 'number') return null
-    const inside = (p: unknown) => typeof p === 'string' && envOf(p) !== null && envKey(envOf(p)!) === envKey(e)
+    const inside = (p: unknown) => insideEnv(p, e)
     if (!inside(t.projectPath)) return null
     if (t.worktree != null && !inside(t.worktree)) return null
     return t

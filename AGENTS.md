@@ -28,6 +28,7 @@ pnpm version:check                  # every copy of the version agrees (exit 1 i
 pnpm nuxt prepare && pnpm vue-tsc --noEmit -p .nuxt/tsconfig.app.json   # typecheck (must be clean)
 pnpm test                                                               # plain Node unit tests in tests/ (must pass)
 pnpm plugins:check && pnpm plugins:build                                # plugins built from src/ (planner): typecheck, then main.js and styles.css
+pnpm coordinator:check && pnpm coordinator:build                        # the Orchestrator's coordinator for environments: typecheck, then src-tauri/resources/coordinator.mjs
 cd src-tauri && cargo test && cargo build                               # backend tests, no new warnings
 cd src-tauri && cargo check --target x86_64-pc-windows-msvc             # Windows must keep compiling
 # macOS: CI runs `cargo check` on a Mac runner. From Linux, stub the C compiler (no Apple SDK here):
@@ -79,6 +80,9 @@ app/
     terminal/        TerminalPanel, TerminalView (xterm.js)
     ui/              UiButton, IconButton, UiMenu, UiDialog, UiField, RipenessDot, MangoMark
   composables/       useBackend.ts (typed IPC + browser mock), useOverlay.ts (HTML layers that hide the browsers' native views), mockGit.ts, mockFiles.ts, mockGithub.ts, mockReleases.ts, useReleaseWatch.ts (keeps the Releases button's mark current), useActionsWatch.ts (the same for the Actions window), panelTabs.ts (the bottom panel's tabs: built-in and plugins'), useGitLogView.ts (the Git log's loading, search and selection), monaco.ts (lazy Monaco + token theme, text-only markdown), editorDocuments.ts (model URIs, reloads as edits, jumps between files), editorCompletion.ts, editorFeel.ts (caret, suggestions), useAutoSave.ts (when the app asks for saves), useIdleCompaction.ts (compacts large chats by themselves, when chosen), windowClose.ts (saves before a window goes), useShortcuts.ts
+  coordinator/       the Orchestrator's coordinator, a plain-Node program that drives a run inside a remote environment: coordinator.ts (the core), main.ts (the
+                     program: real adapters as child processes), turn.ts (agent events into a chat's messages), shared.ts (the shared folders on disk),
+                     tracker.ts (GitHub through `gh` there), providers.ts (the handoff), preview.ts (the same core in `pnpm dev`); built into src-tauri/resources/coordinator.mjs
   i18n/              interface languages: locales.ts (which one shows), messages/ (en is the source and the type de and ru must fill); plugins/i18n.ts applies the `locale` pref
   lsp/               the language server client: protocol, rpc, uri, sync, watched, convert, semanticTokens, languages, session, pool (plain-Node testable); store, service, providers wire it to Pinia and Monaco; decompiled (library source a server decompiled for go to definition); builtins + tsWorker (Monaco's workers held to one file), modelUris, editGuard
   stores/            workspace.ts (projects, layout, prefs), threads.ts (chats, tabs, panes, linked items), git.ts, gitLog.ts (jumps and the actions on a commit), files.ts, links.ts, releases.ts (GitHub releases and their runs, per project), actions.ts (the Actions window's run lists; runs' jobs are read through releases.ts), updater.ts,
@@ -101,6 +105,8 @@ app/
                      machineLore.ts (a machine's Lore server as the form has it, turned into a `LoreSetup`),
                      orchestration.ts (the Orchestrator's logic: what is next (`nextJob`), applying replies, prompts, parsers, statistics), orchestrationEngine.ts (`drive`: runs the jobs,
                      pause and stop), mockTeam.ts (the preview's simulated team), orchestratorTabs.ts, orchestratorView.ts (all plain-Node testable),
+                     orchestrationTracker.ts (planning on GitHub: issue bodies and comments, reading an issue back, whose comments count; plain-Node testable),
+                     sharedRuns.ts + remoteRuns.ts (a remote project's runs mirrored into its environment, and who may drive one), envShared.ts (`env://@` in shared files),
                      callAgent.ts (`/ask`: parsing, what the called agent and the caller's own get; plain-Node testable)
 src-tauri/src/
   agent_proc.rs      starts agent CLIs, forwards stdio line by line as events
@@ -118,7 +124,8 @@ src-tauri/src/
   files.rs           the Files view: `fs_*` commands, every path confined to the project folder
   file_ops.rs        the Files view's new folder, rename, duplicate, delete and show in file manager: the entry itself (never a link's target), never replacing
   trash_bin.rs       moving to the system's trash, and never deleting for good instead (Windows: its own shell sink, the trash crate does delete for good there)
-  github.rs          `gh_item`: a pull request or issue read through the GitHub CLI (`gh` owns the sign-in); `gh_job`: an Actions job's log
+  github.rs          `gh_item`: a pull request or issue read through the GitHub CLI (`gh` owns the sign-in); `gh_job`: an Actions job's log;
+                     `gh_issue_*`: the issues an Orchestrator run plans on; `gh_owners`, `gh_repo_create`: a repository for a project that has none
   releases.rs        `gh_releases`, `gh_tag_run`, `gh_run`, `gh_run_action`: releases and their workflow runs (re-run, cancel), through `gh` too;
                      `gh_runs`: the recent runs (optionally one branch's) for the Actions window
   gitlab.rs          GitLab: which hosts are GitLab servers (gitlab.com, `gitlab.*`, the user's list in gitlab-hosts.json), the project's forge
@@ -130,13 +137,15 @@ src-tauri/src/
   browser_mcp.rs     the browser tools agents get: an MCP server on 127.0.0.1, one secret URL per chat
   mcp_http.rs        what Mango's own MCP servers share: HTTP and JSON-RPC, the secret token per chat, the `Origin` and `Host` checks
   agents_mcp.rs      the tools that let a chat's agent ask another agent (`mango-agents`: `list_agents`, `ask_agent`, `wait_agent`); the frontend runs the call
+  coordinator.rs     the Orchestrator's coordinator in an environment (`coordinator_*`): uploads the embedded script when it changed, starts it detached,
+                     hands provider keys over on stdin, pause and stop through a control file, whether it is alive
   mcp.rs             the user's own MCP servers (`mcp_servers`, `mcp_servers_save`): mcp-servers.json, owner-only, checked on save
   plugins/           plugins (`plugins_*`): install from a git repository (or a folder in one) or a local folder, updates, confined file reads, the official catalog
   plugin_data.rs     plugins' saved documents (`mango.data`, `plugin_data_*`): a SQLite file, a rev per document, a seq per plugin, tombstones; kept when a plugin is removed unless asked
   browser_remote.rs  a remote project's browser: SSH tunnels to the environment's localhost, and the reverse forward for its agents
   local_site.rs      local HTML files in the built-in browser: a read-only loopback server for the project (or file's folder), token-protected, alive while its tab is
   chats.rs           chat history: `chats_load` / `chats_save` on a SQLite file (rusqlite, bundled); Orchestrator runs beside them (`orchestrations_load` / `orchestrations_save`)
-  chats_remote.rs    remote projects' chats kept inside their environment (`chats_remote_*`), so other computers see them
+  chats_remote.rs    remote projects' chats kept inside their environment (`chats_remote_*`), so other computers see them; their Orchestrator runs beside them (`runs_remote_*`)
   images.rs          `chat_image`: a picture an agent's reply shows; any path, but only real raster images (by their bytes)
   notify.rs          `notify`: one system notification (the frontend decides when, `composables/notify.ts`)
   pty.rs, shells.rs  terminals; discovery of installed shells
@@ -215,8 +224,13 @@ mobile/              the iOS app (Expo SDK 58, React Native, expo-router): its o
   send the key to its base URL. Tools, hooks and MCP servers get the key scrubbed from their environment
   (`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`) in every mode but Full auto, where the scrub would make Claude Code ask before each command.
   Which providers have a key is a marker in `providers.json`: only a run and the balance read the keychain itself. Endpoints and env live only in `providers.rs`'s presets (the
-  frontend names an id; vendor values checked against their own docs, keep the date in the comment). Providers run only locally:
-  a remote run's environment travels on the ssh command line. A provider is Claude Code (`cliOf`): use `cliOf(agent)` wherever
+  frontend names an id; vendor values checked against their own docs, keep the date in the comment). A provider runs in a remote
+  project only when the user turned that on for it (Settings > Agents, the provider's page, "Use in remote environments": off by default,
+  `remote` in `providers.json`, `providers.canRunIn`). Then the key goes to the remote process as the first line of the SSH connection's
+  standard input, which a fixed wrapper reads and exports before it runs the CLI (`prepare_remote_run`, `REMOTE_WRAP`), and to a coordinator
+  in the handoff line (`coordinator.rs`): never on a command line (a remote run's other variables do travel there), never in a file on
+  the server, and it lives only in that process's memory. Anyone who shares the environment can read it from the running process: the
+  switch says so, and that warning must stay. The phone has no keys and never runs a provider chat. A provider is Claude Code (`cliOf`): use `cliOf(agent)` wherever
   the code means the CLI, `isProvider` where Claude's own account is meant (usage, sign-in, cost: Claude Code's cost for another
   vendor's model is a guess). Saving or clearing a key or the custom endpoint calls `releaseAgents` for that provider.
 - Installing works the same way: `setup.rs` picks the vendor's own installer per OS and runs it in a PTY the
@@ -279,7 +293,8 @@ mobile/              the iOS app (Expo SDK 58, React Native, expo-router): its o
   models, reuse a model URI, trust markdown or let a link run a command. When upgrading Monaco check its deep imports
   (`monaco.ts`, `lsp/tsWorker.ts`), the suggest-controller internals in `editorFeel.ts`, and the TypeScript and
   tokenization internals in `lsp/builtins.ts`.
-- Remote environments (`src-tauri/src/envs/`): nothing of Mango's runs on the server; each action is one `ssh … incus …`
+- Remote environments (`src-tauri/src/envs/`): nothing of Mango's runs on the server, with one exception the owner chose: an
+  Orchestrator run's coordinator (below). Everything else is one `ssh … incus …`
   call with the user's own keys (`BatchMode` unless a terminal is shown). Every value from the webview passes a validator in
   `envs/mod.rs` and reaches the remote shell only through `ssh::quote`; install scripts are constants in `recipes.rs`.
   Remote projects are keyed `env://<hostId>/<instance>/<dir>` (`utils/envPath.ts`). The `git_*`, `fs_*` and `gh_*`
@@ -325,10 +340,39 @@ mobile/              the iOS app (Expo SDK 58, React Native, expo-router): its o
   through `ChatMarkdown` or as plain text. A persona's standing instructions (`systemPromptFor`) go on the CLI's command line: they stay short and on one
   line for Claude Code, and a brief or goal too long for them goes with the first job (`firstJobLead`). Only the window that holds a run's project drives
   and saves it. Prove engine changes with `tests/orchestrationEngine.test.ts` and a simulated run in `pnpm dev` (`utils/mockTeam.ts`).
+- A reviewer's strictness (`Persona.strictness`, `STRICTNESS_LEVELS`) changes behaviour, not only wording: which of its findings force a fix round
+  (`blocksAt`). Review rounds still cap it. With `settings.freshPhases` a persona starts a new conversation with its first job of each phase
+  (`o.talks`, `startsFresh`), so a long run neither fills a context window nor re-reads the whole run each turn: every job's prompt must give a
+  persona that remembers nothing what it needs (the plan, what finished phases built, deferred findings), and stay short.
+- Planning on GitHub (`Orchestration.tracker`, `utils/orchestrationTracker.ts`, `gh_issue_*`): chosen in the draft, never turned on later. Mango
+  writes the plan as issues (one per phase, one for the run) and keeps them current; the agents never do. The record stays the source of what
+  happens next, and every write is idempotent from it (`phase.issue`, `tracker.issue`). A phase's issue is read back before the phase starts:
+  that is text from GitHub entering an agent that may run in Full auto, so only comments by people with write access (`OWNER`, `MEMBER`,
+  `COLLABORATOR`) without Mango's marker are taken, capped, and given to the lead as people's notes, never as Mango's instructions. Failing to
+  write the plan pauses the run; a failed comment or close is kept in `tracker.problem` and tried again. Text reaches `gh` on stdin. A
+  repository is created only by the person's click (`gh_repo_create`: owner and name checked in the backend, private unless asked, an existing
+  `origin` refused before anything is made); never by Start or Resume, and never in a test.
+- A remote project's runs are mirrored into its environment like its chats (`runs/` beside `chats/`, `utils/sharedRuns.ts`): the envelope names the
+  computer driving a run, a run driven elsewhere is shown and never driven, edited or saved here, and one whose driver has been silent for ten
+  minutes loads paused so Resume takes it over. Everything on a run goes through `normalizeOrchestration`, which the mirror reads through.
+- The coordinator (`app/coordinator/`, `coordinator.rs`, `settings.where: 'environment'`): a remote project's run can be driven inside its
+  environment, so the team keeps working with Mango closed. It is one more computer in the sync above, not a second design: the same `drive`,
+  prompts and adapters, built into one Node script with no dependencies, writing the run and its team's chats straight into the shared folders
+  in the formats and with the revision rules of `chats_remote.rs` (keep `coordinator/shared.ts` in step with those scripts, and
+  `coordinator/turn.ts` in step with `runAgentTurn`'s `emit` and the phone's `createTurn`: each names the other two). Its driver in the envelope
+  is `environment`. A run there is Full auto only (nobody answers an approval; questions are dismissed), needs Node 20 and the team's CLIs in
+  the environment (`coordinator_check`), plans on GitHub through `gh` signed in there, and has no browser tools, `mango-agents` or user MCP
+  servers. While it drives, no desktop or phone writes the run or its team's chats (`chatReadOnly`); Pause and Stop are a control file any
+  computer can write; a coordinator that went away (`.alive` stale) leaves the run paused, and every Start or Resume starts a new process, which
+  is also how it gets provider keys again. Every exit path saves a truthful status. The built script is committed
+  (`tests/coordinatorBuild.test.ts` fails when a source it bundles changed: run `pnpm coordinator:build`, and rebuild the desktop, which embeds
+  it). Prove changes with `tests/coordinator.test.ts` and, for real, the built script as a plain process with `HOME` and `--dir` pointed at
+  scratch folders outside this repo and a tiny goal.
 - Calling another agent (`utils/callAgent.ts`, `threads.callAgent`, `stores/agentCalls.ts`, `agents_mcp.rs`): a called chat (`Thread.callOf`) is an ordinary
   chat of the other agent in the caller's folder, listed under its caller; called chats never call on (no chains). The person asks with `/ask`; the
   exchange reaches the caller's own agent once, ahead of its next message (`Thread.carry`). The agent asks through `mango-agents`, which is off until the
-  user turns it on (Settings > Agents: it spends the other agent's account), local runs of top-level chats only. That server binds 127.0.0.1 with a secret
+  user turns it on (Settings > Agents: it spends the other agent's account), for top-level chats only; a remote run reaches it through the same
+  reverse forward as the browser tools (`browser_remote::agent_port`). That server binds 127.0.0.1 with a secret
   URL per chat like the browser's (`mcp_http.rs`); a call is an event the window holding the chat answers, the agent and model are checked there against
   what can run, and nothing from a call reaches a command line. Requests are held under each CLI's own limit and collected with `wait_agent`.
 - The browser preview has no backend to run CLIs; it simulates replies and labels them "Simulated".

@@ -21,14 +21,27 @@
  *   apply their results, then the run pauses. Stop discards the results of the turns in flight (the store
  *   interrupts them), puts their tasks back to pending and pauses the run as stopped.
  * - Everything is bounded by the record's caps: every turn advances the record, or pauses it.
+ * - With `settings.freshPhases` a persona's first job in each phase (and the lead's check and wrap-up) starts a new
+ *   conversation: `runTurn` is told (`fresh`), and the record notes which part of the run each conversation belongs to
+ *   (`o.talks`) as the job starts, so a resume in the same phase goes on in the same one.
+ * - Planning on GitHub (`o.tracker`, with `deps.tracker`): between jobs, while nothing is in flight, the engine writes the
+ *   plan's issues (once, from the record: `phase.issue`, `tracker.issue`), comments on and closes the issues of finished
+ *   phases, and reads the next phase's issue before its first job (`utils/orchestrationTracker.ts`). Failing to write
+ *   the plan pauses the run (`trackerFailed`); a failed comment, close or read is kept in `tracker.problem` and the work
+ *   goes on (a close is tried again after the next job). When the run is done its issue gets the summary and closes; a
+ *   run that pauses or fails by itself says so on its issue once.
  */
 
 import type { Orchestration, OrchestrationNote } from '../types/orchestration.ts'
 import {
   applyBuild, applyCheck, applyFix, applyPlan, applyReview, applyTaskReport, applyTasks, applyWrap, beginJob, closePhase,
-  fail, failTask, leadOf, nextJob, parseCheck, parsePlan, parseReview, parseTasks, pause, personaOf, promptFor, repairPrompt,
-  replyTagOf, type Job, type ReplyTag,
+  fail, failTask, leadOf, nextJob, noteTalk, parseCheck, parsePlan, parseReview, parseTasks, pause, personaOf, promptFor,
+  repairPrompt, replyTagOf, startsFresh, startsTalk, talkKey, type Job, type ReplyTag,
 } from './orchestration.ts'
+import {
+  applyPhaseIssue, needsPublish, pausedComment, phaseDoneComment, phaseIssue, phaseToRead, phasesToClose, readPhaseIssue,
+  runDoneComment, runIssue, type TrackerDeps,
+} from './orchestrationTracker.ts'
 
 /**
  * The runs this window is driving now (the store adds and removes them). Their chats count as busy, so their project
@@ -76,12 +89,18 @@ export function createControl(): Control {
 }
 
 export interface EngineDeps {
-  /** One turn in the persona's chat with `prompt`; resolves when it is over. May reject (taken as an error). */
-  runTurn(personaId: string, prompt: string): Promise<TurnResult>
+  /**
+   * One turn in the persona's chat with `prompt`; resolves when it is over. May reject (taken as an error). `fresh`: the
+   * chat starts a new conversation first (`settings.freshPhases`), for `part` of the run (`talkKey`: -1 the plan, a
+   * phase's index, `AFTER_PHASES` the check and wrap-up).
+   */
+  runTurn(personaId: string, prompt: string, opts?: { fresh?: boolean; part?: number }): Promise<TurnResult>
   /** The record changed: save it (debounced by the store). */
   save(): void
   control: Control
   now?(): number
+  /** GitHub's issues, for a run that plans there (`o.tracker`); without it the run ignores its tracker. */
+  tracker?: TrackerDeps
 }
 
 /** How a `drive` ended. `paused` by `engine`: a problem (its note is on the run); by `person`: Pause. */
@@ -108,6 +127,8 @@ export function noteText(code: OrchestrationNote, name: (persona: string | undef
     case 'turnStopped': return `${who}'s turn was stopped in its chat. Resume to send the job again.`
     case 'unreadable': return `${who} replied twice without a readable ${code.tag ?? 'result'} block. Look at its chat, then resume to ask again.`
     case 'noLead': return 'The team has no lead to give the next job to.'
+    case 'coordinatorGone': return 'The coordinator in the environment is no longer running (the server may have restarted). Resume to start it again.'
+    case 'trackerFailed': return `Could not write the plan's issues on GitHub${code.detail ? `: ${code.detail.replace(/\.$/, '')}` : ''}. Resume to try again.`
   }
 }
 
@@ -131,6 +152,8 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
         if (ctl.stopping) return
         if ('problem' in out) { problem ??= out.problem; return }
         out.apply()
+        // A job landed: closes that failed are worth another try.
+        closeTried.clear()
         deps.save()
       },
       (e) => { if (!ctl.stopping) problem ??= problemOf({ code: 'turnError', persona: unit.persona, detail: errorText(e) }) },
@@ -141,6 +164,8 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
   /** Starts what the next job allows now (nothing while the lead's own job, or anything it waits for, runs). */
   const startJobs = () => {
     for (let guard = 0; guard < 64; guard++) {
+      // GitHub goes first (the plan's issues, a finished phase's, the next phase's to read): the loop syncs, then comes back.
+      if (trackerDue()) return
       const job = nextJob(o)
       switch (job.kind) {
         case 'done':
@@ -191,9 +216,117 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
     }
   }
 
+  // ---- GitHub (see the top of the file). Nothing here is kept beyond this drive but what was tried.
+  const gh = o.tracker && deps.tracker ? deps.tracker : null
+  /** Phases (ids) whose issue was read in this drive, and whose close was tried since the last job landed. */
+  const read = new Set<string>()
+  const closeTried = new Set<string>()
+  let bodyChecked = false
+  const trackerDue = () => !!gh && !inflight.size && (
+    needsPublish(o)
+    || phasesToClose(o).some(i => !closeTried.has(o.phases[i]!.id))
+    || (() => { const i = phaseToRead(o); return i !== null && !read.has(o.phases[i]!.id) })()
+    || (!bodyChecked && !!o.tracker?.issue && !o.tracker.issueClosed))
+  const said = (e: unknown) => errorText(e).replace(/\s+/g, ' ').slice(0, 300)
+  const wrote = () => { if (o.tracker?.problem) delete o.tracker.problem }
+  const trouble = (what: string, e: unknown) => { if (o.tracker) o.tracker.problem = `${what}: ${said(e)}` }
+
+  /** Writes the plan's missing issues, then the run's. A failure is the run's problem (it pauses). */
+  const publish = async (): Promise<boolean> => {
+    let added = false
+    for (const [i, p] of o.phases.entries()) {
+      if (p.issue) continue
+      const { title, body } = phaseIssue(o, i)
+      try {
+        p.issue = await gh!.create(title, body)
+      } catch (e) {
+        problem ??= problemOf({ code: 'trackerFailed', detail: said(e) })
+        return false
+      }
+      added = true
+      wrote()
+      deps.save()
+    }
+    const t = o.tracker!
+    const { title, body } = runIssue(o)
+    if (!t.issue) {
+      try {
+        t.issue = await gh!.create(title, body)
+      } catch (e) {
+        problem ??= problemOf({ code: 'trackerFailed', detail: said(e) })
+        return false
+      }
+      bodyChecked = true
+      wrote()
+      deps.save()
+    } else if (added) await rewriteRunIssue()
+    return true
+  }
+
+  /** The run's issue lists every phase (after a check added some, or once per drive in case a write was cut off). */
+  const rewriteRunIssue = async () => {
+    const t = o.tracker!
+    if (!t.issue || t.issueClosed) return
+    bodyChecked = true
+    try {
+      await gh!.edit(t.issue.number, runIssue(o).body)
+      wrote()
+    } catch (e) { trouble(`Could not update issue #${t.issue.number}`, e) }
+    deps.save()
+  }
+
+  /** A finished phase's issue: its summary as a comment, then closed. Kept for later when it fails. */
+  const closePhaseIssues = async () => {
+    for (const i of phasesToClose(o)) {
+      const p = o.phases[i]!
+      if (closeTried.has(p.id)) continue
+      closeTried.add(p.id)
+      try {
+        if (!commented.has(p.id)) {
+          await gh!.comment(p.issue!.number, phaseDoneComment(o, i))
+          commented.add(p.id)
+        }
+        await gh!.close(p.issue!.number)
+        p.issueClosed = true
+        wrote()
+      } catch (e) { trouble(`Could not close issue #${p.issue!.number}`, e) }
+      deps.save()
+    }
+  }
+  /** Comments written in this drive whose close failed: not written twice while the drive lasts. */
+  const commented = new Set<string>()
+
+  /** The next phase's issue, read once before its first job: edits, a close (skip) and the people's notes. */
+  const readNext = async () => {
+    for (let guard = 0; guard <= o.phases.length; guard++) {
+      const i = phaseToRead(o)
+      if (i === null || read.has(o.phases[i]!.id)) return
+      const p = o.phases[i]!
+      read.add(p.id)
+      try {
+        applyPhaseIssue(o, i, readPhaseIssue(p, await gh!.read(p.issue!.number)), now())
+      } catch (e) { trouble(`Could not read issue #${p.issue!.number} (the phase goes on as planned)`, e) }
+      deps.save()
+    }
+  }
+
+  const sync = async () => {
+    if (needsPublish(o) && !(await publish())) return
+    if (!bodyChecked) await rewriteRunIssue()
+    await closePhaseIssues()
+    await readNext()
+  }
+
   for (;;) {
     if (ctl.stopping || o.status !== 'running') break
-    if (!problem && !ctl.pausing) startJobs()
+    if (!problem && !ctl.pausing) {
+      if (trackerDue()) {
+        await sync()
+        continue
+      }
+      startJobs()
+      if (trackerDue() && !problem) continue
+    }
     if (!inflight.size) break
     await Promise.race([...inflight.values(), ctl.changed()])
   }
@@ -210,19 +343,48 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
     deps.save()
     return { kind: 'stopped' }
   }
-  if (o.status === 'done') return { kind: 'done' }
+  if (o.status === 'done') {
+    if (gh) await finishTracker()
+    return { kind: 'done' }
+  }
   if (o.status !== 'running') return o.status === 'failed' ? { kind: 'failed' } : { kind: 'paused', by: 'person' }
   const p = problem as Problem | null
   if (p?.fail) {
     fail(o, p.note, now(), p.code)
     deps.save()
+    await sayPaused()
     return { kind: 'failed' }
   }
   if (p) {
     pause(o, p.note, now(), false, p.code)
     deps.save()
+    await sayPaused()
     return { kind: 'paused', by: 'engine' }
   }
+  /** The run is done: the finished phases' issues close, and the run's gets the summary and closes. */
+  async function finishTracker() {
+    closeTried.clear()
+    await closePhaseIssues()
+    const t = o.tracker!
+    if (!t.issue || t.issueClosed) return
+    try {
+      await gh!.comment(t.issue.number, runDoneComment(o))
+      await gh!.close(t.issue.number)
+      t.issueClosed = true
+      wrote()
+    } catch (e) { trouble(`Could not close issue #${t.issue.number}`, e) }
+    deps.save()
+  }
+
+  /** It paused or failed by itself: one comment on the run's issue (the issues stay open). */
+  async function sayPaused() {
+    const t = o.tracker
+    if (!gh || !t?.issue || t.issueClosed) return
+    try {
+      await gh.comment(t.issue.number, pausedComment(o))
+    } catch { /* the note is in Mango; GitHub may be what failed */ }
+  }
+
   // Paused by the person, or (defensively) nothing left that could start.
   pause(o, undefined, now())
   deps.save()
@@ -239,7 +401,12 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
     ? problemOf({ code: 'turnStopped', persona: unit.persona })
     : problemOf({ code: 'turnError', persona: unit.persona, ...(r.error?.trim() ? { detail: r.error.trim() } : {}) })
 
-  let r = await deps.runTurn(unit.persona, promptFor(o, job, persona, unit.task ? { task: unit.task } : {}))
+  // A new conversation for this part of the run (`freshPhases`); noted as the job starts, so a resume goes on in it.
+  const fresh = startsFresh(o, job, unit.persona)
+  const anew = startsTalk(o, job, unit.persona)
+  noteTalk(o, job, unit.persona)
+  deps.save()
+  let r = await deps.runTurn(unit.persona, promptFor(o, job, persona, { ...(unit.task ? { task: unit.task } : {}), fresh: anew }), fresh ? { fresh, part: talkKey(job) ?? undefined } : undefined)
   if (r.status !== 'done') {
     // A worker's task that failed goes to the lead's build instead (see the top of the file).
     if (job.kind === 'work' && unit.task && r.status === 'error') {

@@ -14,8 +14,19 @@ import { t } from '../i18n/index.ts'
 export const CLI_AGENT_IDS: readonly CliAgentId[] = ['claude', 'codex', 'opencode']
 /** The CLIs that report a plan's limits: OpenCode only with an OpenCode account (Go's allowance). */
 export const USAGE_AGENT_IDS: readonly CliAgentId[] = ['claude', 'codex', 'opencode']
-/** Agents that run only on this computer: providers (their key stays in this computer's keychain). */
+/**
+ * Providers: their key lives in this computer's keychain, so they run in remote environments only when the user
+ * allows it per provider ("Use in remote environments"). Prefer `runsRemotely`, which knows that choice.
+ */
 export const localOnly = (agent: AgentId): boolean => (PROVIDER_IDS as readonly string[]).includes(agent)
+
+/**
+ * Whether `agent` may run in a remote project (`env://…`): a CLI always; a provider only when it is in
+ * `allowedRemote` (the providers the user let run in remote environments, `ProviderInfo.remote`). The one place
+ * that decides it: the store's `providers.canRunIn(agent, projectPath)` wraps it with the saved choices.
+ */
+export const runsRemotely = (agent: AgentId, allowedRemote: readonly ProviderId[]): boolean =>
+  !localOnly(agent) || (allowedRemote as readonly string[]).includes(agent)
 
 /** A provider a chat can run: its key is saved, and a custom one has its endpoint and models. */
 export function providerReady(info: Pick<ProviderInfo, 'id' | 'keySet' | 'custom'> | null | undefined): boolean {
@@ -25,12 +36,13 @@ export function providerReady(info: Pick<ProviderInfo, 'id' | 'keySet' | 'custom
 }
 
 /**
- * The agents to offer for a project: the CLIs, and the providers that are ready, but only on this computer
- * (`remote`: the project is in an environment, where a provider never runs). `current` (the chat's own
+ * The agents to offer for a project: the CLIs, and the providers that are ready; in a remote project (`remote`)
+ * only those of them the user allows there (`allowedRemote`, see `runsRemotely`). `current` (the chat's own
  * agent) stays listed even when it no longer would be, so the picker can show what the chat runs.
  */
-export function offeredAgents(ready: readonly ProviderId[], remote: boolean, current?: AgentId | null): AgentId[] {
-  const ids: AgentId[] = [...CLI_AGENT_IDS.filter(id => !remote || !localOnly(id)), ...(remote ? [] : PROVIDER_IDS.filter(id => ready.includes(id)))]
+export function offeredAgents(ready: readonly ProviderId[], remote: boolean, current?: AgentId | null, allowedRemote: readonly ProviderId[] = []): AgentId[] {
+  const fits = (id: AgentId) => !remote || runsRemotely(id, allowedRemote)
+  const ids: AgentId[] = [...CLI_AGENT_IDS.filter(fits), ...PROVIDER_IDS.filter(id => ready.includes(id) && fits(id))]
   if (current && !ids.includes(current)) ids.push(current)
   return ids
 }

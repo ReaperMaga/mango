@@ -1940,6 +1940,57 @@ pub(crate) fn remote_list(at: &At) -> Result<Option<String>, String> {
     Ok(out.ok().then(|| out.text()))
 }
 
+/// What `gh_repo_create` needs to know about a folder on this computer before it makes a GitHub repository for it.
+pub(crate) struct RepoStart {
+    /// The folder is (inside) a git repository.
+    pub is_repo: bool,
+    /// It has a commit to push.
+    pub has_commit: bool,
+    /// Its remotes' names.
+    pub remotes: Vec<String>,
+}
+
+/// Reads (never changes) whether the folder is a git repository, has a commit, and which remotes it has. In an
+/// environment the three reads go in one SSH call.
+pub(crate) fn repo_start(at: &At) -> Result<RepoStart, String> {
+    let outs = run_all(vec![
+        git(at).read_only().args(["rev-parse", "--is-inside-work-tree"]),
+        git(at).read_only().args(["rev-parse", "--verify", "-q", "HEAD"]),
+        remotes_cmd(at),
+    ])?;
+    let is_repo = outs[0].ok() && outs[0].text().trim() == "true";
+    Ok(RepoStart {
+        is_repo,
+        has_commit: is_repo && outs[1].ok(),
+        remotes: if is_repo && outs[2].ok() { parse_remotes(&outs[2]) } else { Vec::new() },
+    })
+}
+
+/// The git commands that tie a folder in an environment to a GitHub repository just made for it: `git init` when it is
+/// none yet, `git remote add origin <url>`, and a push of the current branch when there is a commit.
+fn attach_cmds<'a>(at: &'a At, init: bool, url: &str, push: bool) -> Vec<Git<'a>> {
+    let mut cmds = Vec::new();
+    if init {
+        cmds.push(git(at).arg("init"));
+    }
+    cmds.push(git(at).args(["remote", "add", "origin", url]));
+    if push {
+        cmds.push(git(at).args(["push", "-u", "origin", "HEAD"]).slow());
+    }
+    cmds
+}
+
+/// Runs [`attach_cmds`] (in an environment, one SSH call in its login shell, where its credentials are). Err when the
+/// folder could not be made a repository or given the remote; Ok(Some(why)) when only the push failed.
+pub(crate) fn repo_attach(at: &At, init: bool, url: &str, push: bool) -> Result<Option<String>, String> {
+    let outs = run_all(attach_cmds(at, init, url, push))?;
+    let setup = outs.len() - usize::from(push);
+    if let Some(bad) = outs[..setup].iter().find(|o| !o.ok()) {
+        return Err(format!("Could not add the repository as the remote origin: {}", tidy_output(&bad.combined())));
+    }
+    Ok(push.then(|| outs.last()).flatten().filter(|o| !o.ok()).map(|o| explain_sync_failure(tidy_output(&o.combined()))))
+}
+
 const NO_REMOTE: &str =
     "This repository has no remote yet. Add one first:\n  git remote add origin <url>";
 
@@ -3562,6 +3613,17 @@ pub(crate) fn init(at: &At) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn attaching_a_new_github_repository_runs_init_remote_and_push_in_order() {
+        let at = At::local("/tmp/p");
+        let words = |cmds: Vec<Git<'_>>| cmds.iter().map(|c| c.args[5..].join(" ")).collect::<Vec<_>>();
+        assert_eq!(
+            words(attach_cmds(&at, true, "https://github.com/you/p.git", true)),
+            ["init", "remote add origin https://github.com/you/p.git", "push -u origin HEAD"]
+        );
+        assert_eq!(words(attach_cmds(&at, false, "https://github.com/you/p.git", false)), ["remote add origin https://github.com/you/p.git"]);
+    }
 
     #[test]
     fn missing_tools_ask_for_the_login_shell() {

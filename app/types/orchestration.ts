@@ -26,6 +26,11 @@ export interface Persona {
   effort?: string | null
   /** The template it started from (`PERSONA_TEMPLATES`), if any: the interface translates its name and focus by it until edited. */
   template?: string
+  /**
+   * Reviewers only: how strict it is, 1 (relaxed) to 5 (relentless); missing is 3 (`STRICTNESS_LEVELS`). It changes its
+   * prompt and which of its findings force a fix round (`roundNeedsFix`).
+   */
+  strictness?: 1 | 2 | 3 | 4 | 5
 }
 
 export type OrchestrationStatus = 'draft' | 'running' | 'paused' | 'done' | 'failed'
@@ -39,6 +44,18 @@ export interface OrchestrationSettings {
   parallel: number
   /** The lead commits at the end of each phase. */
   commit: boolean
+  /**
+   * Each persona starts a new conversation with its first job of each phase (and the lead once more for the check and
+   * the wrap-up), so a long run neither fills a context window nor re-reads the whole run on every turn. Within a phase a
+   * conversation goes on. Older runs: off for one already started (it keeps the conversations it had), on for a draft.
+   */
+  freshPhases: boolean
+  /**
+   * Where a remote project's run is driven: `here` (this computer's window drives it; missing means this) or
+   * `environment` (a coordinator inside the project's environment drives it, so the team goes on with Mango closed).
+   * Chosen while a draft, changeable while paused. A project on this computer is always `here`.
+   */
+  where?: 'here' | 'environment'
 }
 
 export type FindingSeverity = 'blocker' | 'major' | 'minor'
@@ -95,6 +112,44 @@ export interface Phase {
   added?: true
   startedAt?: number
   endedAt?: number
+  /** The phase's issue, when the run plans on GitHub (`Orchestration.tracker`). */
+  issue?: IssueRef
+  /** Mango closed that issue (with the phase's summary). */
+  issueClosed?: true
+  /** What people with write access wrote on the phase's issue, read when the phase starts: goes to the lead with the phase. */
+  notes?: string
+  /** The person closed the phase's issue before the phase started: it is left out. */
+  skipped?: true
+}
+
+/** An issue on the project's forge, as a run keeps it. */
+export interface IssueRef {
+  number: number
+  url: string
+}
+
+/**
+ * Planning on GitHub: chosen while the run is a draft, never turned on later. The plan is written there as issues (one
+ * per phase, and the run's own with the phases as a task list), kept current as the run goes, and read back when a
+ * phase starts. The record stays the source of what happens next; the issues are how people see and steer it.
+ */
+export interface OrchestrationTracker {
+  kind: 'github'
+  /** `owner/repo` on its host, read from the project's remotes when the run starts. */
+  repo?: string
+  /** The run's own issue. */
+  issue?: IssueRef
+  /** Mango closed the run's issue (with the final summary). */
+  issueClosed?: true
+  /** Why the last write to GitHub failed, in words for the person; cleared by the next one that works. */
+  problem?: string
+}
+
+/** What a new persona of the run starts on (added by hand, from a template, or generated). */
+export interface OrchestrationDefaults {
+  agent: AgentId
+  model: string
+  effort?: string | null
 }
 
 export type OrchestrationEventKind =
@@ -121,8 +176,10 @@ export interface OrchestrationEvent {
  * - `turnStopped`: `persona`'s turn was stopped in its chat.
  * - `unreadable`: `persona` twice replied without a readable `tag` block.
  * - `noLead`: the team has no lead to give the job to.
+ * - `trackerFailed`: writing the plan's issues on GitHub failed; `detail` is why (`gh`'s words).
+ * - `coordinatorGone`: the run was driven in its environment and the coordinator there is no longer running.
  */
-export type OrchestrationNoteCode = 'closed' | 'stopped' | 'turnError' | 'turnStopped' | 'unreadable' | 'noLead'
+export type OrchestrationNoteCode = 'closed' | 'stopped' | 'turnError' | 'turnStopped' | 'unreadable' | 'noLead' | 'trackerFailed' | 'coordinatorGone'
 
 export interface OrchestrationNote {
   code: OrchestrationNoteCode
@@ -160,9 +217,18 @@ export interface Orchestration {
   summary?: string
   /** Persona id -> chat id. */
   chats: Record<string, string>
+  /**
+   * Persona id -> the part of the run its current conversation belongs to (`talkKey`): -1 the plan, a phase's index,
+   * `AFTER_PHASES` the check and wrap-up. Recorded when a job starts, so a resume in the same phase goes on talking.
+   */
+  talks?: Record<string, number>
   /** Newest last, capped (`MAX_EVENTS`). */
   events: OrchestrationEvent[]
   archived?: true
+  /** Present: the run plans on GitHub. */
+  tracker?: OrchestrationTracker
+  /** What new personas start on; missing in older runs (then the project's chat defaults). */
+  defaults?: OrchestrationDefaults
   createdAt: number
   updatedAt: number
   startedAt?: number

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Orchestration, Persona, PersonaRole } from '~/types/orchestration'
 import { useOrchestrator, type PersonaPatch } from '~/stores/orchestrator'
+import { STRICTNESS_LEVELS, clampStrictness, strictnessOf } from '~/utils/orchestration'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
 
 /**
@@ -28,6 +29,14 @@ const set = (patch: PersonaPatch) => orch.updatePersona(props.run.id, props.pers
 function setText(patch: { name?: string; focus?: string }) {
   set(props.persona.template ? { name: personaName(props.persona), focus: personaFocus(props.persona), ...patch } : patch)
 }
+/* A reviewer's strictness: the level's name beside the slider and what it means in practice under it. */
+const level = computed(() => strictnessOf(props.persona))
+const levelId = computed(() => STRICTNESS_LEVELS.find(l => l.level === level.value)!.id)
+function setStrictness(n: number) {
+  const s = clampStrictness(n)
+  if (s && s !== level.value) set({ strictness: s })
+}
+
 const nameField = ref<HTMLInputElement | null>(null)
 onMounted(() => nextTick(() => nameField.value?.focus()))
 </script>
@@ -73,6 +82,24 @@ onMounted(() => nextTick(() => nameField.value?.focus()))
         @input="set({ brief: ($event.target as HTMLTextAreaElement).value })"
       />
     </UiField>
+    <div v-if="persona.role === 'reviewer'" class="pe__strict">
+      <span :id="`${id}-strict`" class="pe__strict-label">{{ t('orchestrator.strictness.label') }}</span>
+      <div class="pe__strict-row">
+        <UiSlider
+          class="pe__slider"
+          :model-value="level"
+          :min="1"
+          :max="5"
+          :step="1"
+          :labelledby="`${id}-strict`"
+          :describedby="`${id}-strict-what`"
+          :value-text="t(`orchestrator.strictness.levels.${levelId}.name`)"
+          @update:model-value="setStrictness"
+        />
+        <span class="pe__strict-name" aria-hidden="true">{{ t(`orchestrator.strictness.levels.${levelId}.name`) }}</span>
+      </div>
+      <p :id="`${id}-strict-what`" class="pe__strict-what" aria-live="polite">{{ t(`orchestrator.strictness.levels.${levelId}.what`) }}</p>
+    </div>
     <UiField :label="t('orchestrator.setup.runsOn')">
       <OrchestratorRunPicker
         :project-path="run.projectPath"
@@ -107,6 +134,12 @@ onMounted(() => nextTick(() => nameField.value?.focus()))
 .pe__input:focus { outline: none; border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
 .pe__brief { height: auto; min-height: 120px; padding: var(--space-2) var(--space-3); line-height: var(--leading-normal); resize: vertical; }
 .pe__foot { display: flex; justify-content: flex-end; }
+/* Strictness: the field label, the slider with the level's name beside it, one line of what that means under it. */
+.pe__strict { display: grid; gap: 6px; }
+.pe__strict-label { font-size: var(--text-xs); font-weight: 560; color: var(--fg-muted); }
+.pe__strict-row { display: grid; grid-template-columns: minmax(120px, 260px) auto; align-items: center; gap: var(--space-3); justify-content: start; }
+.pe__strict-name { min-width: 10ch; font-size: var(--text-sm); font-weight: 560; color: var(--fg); }
+.pe__strict-what { margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); max-width: 70ch; }
 @container orc (max-width: 560px) {
   .pe { padding-left: var(--space-3); }
   .pe__row { grid-template-columns: minmax(0, 1fr); }

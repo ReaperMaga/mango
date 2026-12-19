@@ -1,0 +1,202 @@
+/**
+ * Planning on GitHub (`Orchestration.tracker`): what Mango writes to the project's issues and what it reads back, as
+ * plain functions. Mango writes the plan itself, deterministically (the agents never touch the issues): one issue per
+ * phase, then the run's own issue with the phases as a task list; a comment and a close when a phase or the run is done.
+ * Before a phase starts its issue is read once: an edited title or goal is taken over, an issue the person closed skips
+ * the phase, and comments by the project's people (write access) become notes for the lead.
+ *
+ * Security: issue text is untrusted and may reach an agent running in Full auto. Only comments whose author has write
+ * access (`OWNER`, `MEMBER`, `COLLABORATOR`) are read, never Mango's own (its marker), and everything is cut to size.
+ * Prompts present them as the people's notes, not as instructions from Mango (`promptFor`).
+ *
+ * Plain TypeScript, runnable in Node (`tests/orchestrationTracker.test.ts`); the engine calls these at its sync points
+ * (`utils/orchestrationEngine.ts`), the store gives it the `gh` commands.
+ */
+
+import type { IssueRef, Orchestration, Phase } from '../types/orchestration.ts'
+import { findingsOf, titleOf } from './orchestration.ts'
+
+export { normalizeIssueRef, parseRepo, repoText as repoName } from './orchestration.ts'
+
+/** What the engine needs to write and read issues (the store's `gh_issue_*` commands; a fake in tests). */
+export interface TrackerDeps {
+  create(title: string, body: string): Promise<IssueRef>
+  comment(number: number, body: string): Promise<void>
+  close(number: number): Promise<void>
+  /** Replaces the issue's body. */
+  edit(number: number, body: string): Promise<void>
+  read(number: number): Promise<IssueThread>
+}
+
+/** An issue with its comments, as `gh_issue_read` returns it. */
+export interface IssueThread {
+  number: number
+  url: string
+  title: string
+  body: string
+  state: 'open' | 'closed'
+  comments: IssueComment[]
+}
+
+export interface IssueComment {
+  author: string
+  /** GitHub's `authorAssociation`: `OWNER`, `MEMBER`, `COLLABORATOR`, `CONTRIBUTOR`, `NONE`, … */
+  association: string
+  body: string
+  createdAt: string
+}
+
+/** The hidden line that marks what Mango wrote: its issues' bodies and its comments. */
+export const MARKER = '<!-- mango-orchestrator -->'
+
+/** Who may steer a phase through its issue's comments: people with write access to the repository. */
+const TRUSTED = new Set(['OWNER', 'MEMBER', 'COLLABORATOR'])
+
+const LEN = { title: 120, goal: 1500, comment: 1500, notes: 4000, issueTitle: 250, body: 60_000, author: 40 }
+
+/** Mango wrote this (an issue body or a comment): it carries the marker. */
+export const isMine = (text: string) => typeof text === 'string' && text.includes(MARKER)
+
+/** The footer under what Mango writes: who wrote it, for which run, and the marker. */
+function footer(o: Orchestration): string {
+  const name = titleOf(o) || 'Untitled'
+  return `---\n<sub>Written by Mango's Orchestrator for the run “${oneLine(name, 120)}”.</sub>\n${MARKER}`
+}
+
+const sign = (o: Orchestration, text: string) => `${text.trim()}\n\n${footer(o)}`
+
+/** A phase's issue: its goal, then the footer. */
+export function phaseIssue(o: Orchestration, i: number): { title: string; body: string } {
+  const p = o.phases[i]!
+  return { title: oneLine(p.title, LEN.issueTitle) || `Phase ${i + 1}`, body: sign(o, p.goal || p.title) }
+}
+
+/** The run's issue: the goal and the phases as a task list GitHub ticks as their issues close. */
+export function runIssue(o: Orchestration): { title: string; body: string } {
+  const lines = o.phases.flatMap(p => (p.issue ? [`- [${p.issueClosed || p.skipped || p.status === 'done' ? 'x' : ' '}] #${p.issue.number}`] : []))
+  const body = [cut(o.goal.trim(), 20_000), lines.length ? `### Phases\n\n${lines.join('\n')}` : ''].filter(Boolean).join('\n\n')
+  return { title: oneLine(titleOf(o), LEN.issueTitle) || 'Orchestrator run', body: sign(o, body) }
+}
+
+/** The comment that closes a phase's issue: the lead's summary, the review rounds, what was left open. */
+export function phaseDoneComment(o: Orchestration, i: number): string {
+  const p = o.phases[i]!
+  const name = (id: string) => o.personas.find(x => x.id === id)?.name || 'A reviewer'
+  const rounds = p.rounds.map((r, k) => {
+    const said = r.reviews.map(v => `${name(v.persona)} ${v.verdict === 'approve' ? 'approved' : `asked for changes (${v.findings.length} finding${v.findings.length === 1 ? '' : 's'})`}`)
+    return `- Round ${k + 1}: ${said.join('; ') || 'no reviews'}${r.fixed !== undefined ? '; the lead fixed them' : ''}`
+  })
+  const deferred = findingsOf(p).filter(f => f.status === 'deferred')
+  return sign(o, [
+    `**Phase ${i + 1} is done.**`,
+    p.summary ? cut(p.summary, 4000) : '',
+    rounds.length ? `**Reviews**\n\n${rounds.join('\n')}` : '',
+    deferred.length ? `**Left open**\n\n${deferred.slice(0, 30).map(f => `- ${f.severity}: ${oneLine(f.title, 160)}${f.where ? ` (\`${oneLine(f.where, 200).replace(/`/g, '')}\`)` : ''}`).join('\n')}` : '',
+  ].filter(Boolean).join('\n\n'))
+}
+
+/** The comment that closes the run's issue: the final summary. */
+export function runDoneComment(o: Orchestration): string {
+  return sign(o, [`**The run is done.**`, o.summary ? cut(o.summary, 6000) : ''].filter(Boolean).join('\n\n'))
+}
+
+/** A short comment on the run's issue when it paused or failed by itself (its note, in English). */
+export function pausedComment(o: Orchestration): string {
+  return sign(o, `**The run ${o.status === 'failed' ? 'failed' : 'paused'}.**${o.note ? ` ${oneLine(o.note, 500)}` : ''} Its issues stay open; it goes on when resumed in Mango.`)
+}
+
+/** An issue body without Mango's footer (and marker): what the person may have edited. */
+export function bodyText(body: string): string {
+  let text = (typeof body === 'string' ? body : '').replace(/\r\n?/g, '\n').split(MARKER).join('')
+  const at = text.lastIndexOf('\n---\n')
+  if (at >= 0 && /Mango's Orchestrator/.test(text.slice(at)) && text.length - at < 600) text = text.slice(0, at)
+  else text = text.replace(/\n<sub>Written by Mango's Orchestrator[^\n]*<\/sub>\s*$/, '')
+  return text.trim()
+}
+
+/** The comments that count as the people's notes: by someone with write access, and not Mango's own. */
+export function trustedComments(comments: IssueComment[]): IssueComment[] {
+  return (Array.isArray(comments) ? comments : []).filter(c =>
+    !!c && typeof c.body === 'string' && TRUSTED.has(String(c.association).toUpperCase()) && !isMine(c.body) && !!c.body.trim())
+}
+
+/** The notes for the lead from those comments: oldest first, each and all cut to size; null when there are none. */
+export function notesFrom(comments: IssueComment[]): string | null {
+  const lines = trustedComments(comments).map((c) => {
+    const who = oneLine(String(c.author ?? ''), LEN.author).replace(/[^\w.-]/g, '') || 'someone'
+    return `- ${who}: ${cut(c.body.trim(), LEN.comment).replace(/\n/g, '\n  ')}`
+  })
+  // The newest notes matter most: keep them when there are too many.
+  const kept: string[] = []
+  let size = 0
+  for (const line of lines.reverse()) {
+    if (size + line.length > LEN.notes && kept.length) break
+    kept.unshift(cut(line, LEN.notes))
+    size += line.length + 1
+  }
+  return kept.length ? kept.join('\n') : null
+}
+
+/** What reading a phase's issue changes in the phase, before it starts. */
+export interface PhaseIssueChange {
+  title?: string
+  goal?: string
+  /** The person closed the issue: the phase is skipped. */
+  skip?: true
+  /** The people's notes (replacing earlier ones), or null to clear them. */
+  notes: string | null
+}
+
+export function readPhaseIssue(p: Phase, issue: IssueThread): PhaseIssueChange {
+  const out: PhaseIssueChange = { notes: notesFrom(issue.comments) }
+  const title = oneLine(String(issue.title ?? ''), LEN.title)
+  if (title && title !== p.title) out.title = title
+  const goal = cut(bodyText(issue.body), LEN.goal)
+  if (goal && goal !== p.goal.trim()) out.goal = goal
+  if (issue.state === 'closed') out.skip = true
+  return out
+}
+
+/**
+ * Applies what was read to a phase that has not started: its title and goal follow the issue, its notes are the
+ * people's latest, and a closed issue skips it (done, `skipped`: `nextJob` and the statistics count it as done).
+ */
+export function applyPhaseIssue(o: Orchestration, i: number, change: PhaseIssueChange, now = Date.now()) {
+  const p = o.phases[i]
+  if (!p || p.status !== 'pending') return
+  if (change.title) p.title = change.title
+  if (change.goal) p.goal = change.goal
+  if (change.notes) p.notes = change.notes
+  else delete p.notes
+  if (change.skip) {
+    p.status = 'done'
+    p.skipped = true
+    p.endedAt = now
+    o.events.push({ at: now, kind: 'phase-done', phase: i, text: `${oneLine(p.title, 120)} (skipped: its issue was closed)` })
+  }
+  o.updatedAt = Math.max(o.updatedAt, now)
+}
+
+/** The plan still has issues to write (or the run's issue to rewrite after phases were added). */
+export const needsPublish = (o: Orchestration) =>
+  !!o.tracker && !!o.planned && o.phases.length > 0 && (o.phases.some(p => !p.issue) || !o.tracker.issue)
+
+/** Done phases whose issue Mango still has to comment on and close. */
+export const phasesToClose = (o: Orchestration): number[] =>
+  o.phases.flatMap((p, i) => (p.status === 'done' && !p.skipped && p.issue && !p.issueClosed ? [i] : []))
+
+/** The phase whose issue is read before its first job: the current one, while it has not started. */
+export function phaseToRead(o: Orchestration): number | null {
+  if (!o.tracker || !o.planned) return null
+  const i = o.phases.findIndex(p => p.status !== 'done')
+  const p = o.phases[i]
+  return p && p.status === 'pending' && p.startedAt === undefined && p.issue ? i : null
+}
+
+function oneLine(s: string, max: number): string {
+  return cut(String(s ?? '').replace(/\s*\n\s*/g, ' ').trim(), max)
+}
+
+function cut(s: string, max: number): string {
+  return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s
+}
