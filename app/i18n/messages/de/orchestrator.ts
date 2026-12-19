@@ -3,6 +3,9 @@ export const orchestrator = {
   /** What the engine itself says: why a run paused, and its notifications. */
   engine: {
     notes: {
+      daybreak: 'Codex hat einen Schritt von {persona} wegen eines möglichen Cybersicherheitsrisikos blockiert. Hinweise zu Daybreak stehen im Chat.',
+      daybreakOption: 'Um ohne diese Prüfung fortzufahren, aktiviere „Nach blockierten Prüfungen fortfahren“ in den Einstellungen und setze den Lauf fort.',
+      daybreakContinue: 'Beim Fortsetzen wird diese Prüfung als unvollständig markiert.',
       closed: 'Mango wurde geschlossen, während das Team arbeitete. Fortsetzen, um weiterzumachen.',
       stopped: 'Angehalten. Fortsetzen, um dort weiterzumachen.',
       turnError: 'Der Zug von {persona} ist fehlgeschlagen: {detail}. Fortsetzen, um die Aufgabe erneut zu senden.',
@@ -103,7 +106,7 @@ export const orchestrator = {
       'fair': { name: 'Fair', what: 'Meldet echte Fehler und einige nützliche Kleinigkeiten. Blocker und wichtige Befunde halten die Phase für eine Korrektur an.' },
       'strict': { name: 'Streng', what: 'Meldet alles Falsche in seinem Bereich, auch Randfälle, und führt Build, Tests und App aus. Blocker und wichtige Befunde halten die Phase an.' },
       'very-strict': { name: 'Sehr streng', what: 'Wie streng, und jeder eigene Befund hält die Phase an, auch geringe: Solange einer offen ist, gibt es nicht frei.' },
-      'relentless': { name: 'Unerbittlich', what: 'Sehr streng, und es versucht, die Arbeit zu brechen: feindliche Eingaben, Ausfälle, Grenzen. Was es nicht prüfen kann, ist ein Befund.' },
+      'relentless': { name: 'Unerbittlich', what: 'Sehr streng. Prüft ungültige Eingaben, Ausfälle, Nebenläufigkeit und Grenzwerte in isolierten Tests. Was sich nicht prüfen lässt, ist ein Befund.' },
     },
   },
   /** Where a remote project's run runs (`settings.where`), and what running in the environment needs. */
@@ -185,6 +188,8 @@ export const orchestrator = {
     mode: 'Berechtigungen',
     askNote: 'Bei „Erst fragen“ wartet jede Freigabe auf dich: Die Persona hält an, bis du in ihrem Chat antwortest.',
     rounds: 'Review-Runden',
+    continueBlocked: 'Nach blockierten Prüfungen fortfahren',
+    continueBlockedHint: 'In diesem Lauf werden durch Codex Daybreak blockierte Prüfungen als unvollständig markiert und nicht wiederholt. Frühere Befunde bleiben ungeklärt.',
     roundsHint: 'Pro Phase. 0 lässt das Review aus.',
     parallel: 'Gleichzeitige Aufgaben',
     parallelHint: 'Aufgaben, die gleichzeitig im Projektordner laufen.',
@@ -338,7 +343,8 @@ export const orchestrator = {
     plansOn: 'Plant auf GitHub, {repo}',
     plansOnPlain: 'Plant auf GitHub',
     added: 'Von einer Prüfung ergänzt',
-    noFindings: 'Keine Befunde.',
+    uniqueFindings: '{n} Befund | {n} unterschiedliche Befunde',
+    reportCount: '{n} Meldung | {n} Meldungen',
     phaseState: {
       pending: 'Ausstehend',
       working: 'In Arbeit',
@@ -353,7 +359,9 @@ export const orchestrator = {
       done: 'Fertig',
       failed: 'Fehlgeschlagen',
     },
+    incompleteReview: 'Prüfung unvollständig',
     verdict: {
+      incomplete: 'Unvollständig (Daybreak)',
       approve: 'Freigegeben',
       changes: 'Änderungen verlangt',
     },

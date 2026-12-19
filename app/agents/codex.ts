@@ -3,6 +3,7 @@ import type { AgentCommand, AgentModel, DiffLine, ToolKind } from '~/types/chat'
 import { elicitationForm, elicitationLink } from './questions.ts'
 import { BROWSER_SERVER, codexMcp } from './mcp.ts'
 import { codexContext, codexTurnUsage } from './context.ts'
+import { isDaybreakError } from './codexErrors.ts'
 
 /**
  * Codex adapter: drives `codex app-server` (JSON-RPC 2.0 over stdio, one JSON
@@ -267,7 +268,9 @@ function errorInfoKey(info: Json): string {
 /** A Codex error (turn error, `error` notification or JSON-RPC error) → one short sentence naming the problem and the fix. */
 function describeError(error: Json, model: string): string {
   const message = String((typeof error === 'string' ? error : error?.message) ?? '').trim()
-  const short = message.length > 300 ? `${message.slice(0, 300)}…` : message
+  // Keep the access guidance at the end of a Daybreak refusal, even in a standalone chat.
+  const limit = isDaybreakError(message) ? 1200 : 300
+  const short = message.length > limit ? `${message.slice(0, limit)}…` : message
   const key = errorInfoKey(error?.codexErrorInfo)
   const has = (re: RegExp) => re.test(message)
   const modelName = model === 'default' ? 'The configured model' : `The model "${model}"`

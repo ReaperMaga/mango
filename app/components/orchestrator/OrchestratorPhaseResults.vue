@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import type { Phase } from '~/types/orchestration'
+import type { FindingGroup } from '~/utils/reviewFindings'
 import { findingsOf } from '~/utils/orchestration'
 import { withFindingTitles } from '~/utils/orchestratorView'
 import { fullDateTime } from '~/utils/time'
 
-const props = defineProps<{ label: string; phase: Phase; base: string }>()
+const props = defineProps<{ label: string; phase: Phase; base: string; deferred: FindingGroup[] }>()
 const { t } = useI18n()
 const findings = computed(() => findingsOf(props.phase))
-const deferred = computed(() => findings.value.filter(f => f.status === 'deferred'))
 const fixes = computed(() => props.phase.rounds.flatMap((round, i) => round.fixed
   ? [{ n: i + 1, text: withFindingTitles(round.fixed, findings.value) }] : []))
 const shot = computed(() => props.phase.screenshot)

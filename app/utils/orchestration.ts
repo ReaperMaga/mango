@@ -36,6 +36,7 @@ import type {
   CheckOutcome, Finding, FindingSeverity, IssueRef, Orchestration, OrchestrationEvent, OrchestrationEventKind, OrchestrationNote, OrchestrationTracker,
   OrchestrationNoteCode, OrchestrationSettings, Persona, PersonaRole, Phase, PhaseTask, ReportScreenshot, Review, ReviewRound, TeamMessage,
 } from '../types/orchestration.ts'
+import { isDaybreakError } from '../agents/codexErrors.ts'
 
 // ---------------------------------------------------------------------------------------------------------
 // Limits
@@ -126,7 +127,7 @@ const STRICTNESS_BAR: Record<Strictness, string> = {
   2: 'Your bar is fair: raise real defects that a user or the next phase would hit, and at most a few of the most useful minors. Blockers and majors hold the phase for a fix.',
   3: `Your bar is strict. ${STRICT_STRICT} Blockers and majors hold the phase for a fix.`,
   4: `Your bar is very strict. ${STRICT_STRICT} ${STRICT_VERY}`,
-  5: `Your bar is relentless. ${STRICT_STRICT} ${STRICT_VERY} Try actively to break the work: unusual and hostile input, failing dependencies, concurrency, limits. Re-check the behaviour of earlier phases your focus depends on. Anything you cannot verify is a finding.`,
+  5: `Your bar is relentless. ${STRICT_STRICT} ${STRICT_VERY} Use isolated tests for invalid input, simulated dependency failures, concurrency and boundary values. Re-check the behaviour of earlier phases your focus depends on. Anything you cannot verify is a finding.`,
 }
 
 export const PERSONA_TEMPLATES: readonly PersonaTemplate[] = [
@@ -158,7 +159,7 @@ export const PERSONA_TEMPLATES: readonly PersonaTemplate[] = [
     strictness: 4,
     name: 'Security',
     focus: 'Vulnerabilities, unsafe input handling and secrets',
-    brief: 'You review for security. Look for injection, missing authentication or authorization checks, unsafe handling of user input and files, secrets in code or logs, and risky dependencies. Point to the exact place and say how it could be exploited. Anything exploitable is a blocker; hardening ideas are minor.',
+    brief: 'Review the project code and its tests for missing authentication or authorization checks, input and file handling, secrets in code or logs, and dependency risks. Identify the affected code, explain the impact and recommend a defensive fix. Treat concrete security defects as blockers and hardening ideas as minor.',
   },
   {
     id: 'code-quality',
@@ -450,6 +451,28 @@ function owedReviews(o: Orchestration, p: Phase, r: number): string[] {
 /** A reviewer's findings in a phase, every round. */
 export const findingsOf = (p: Phase, persona?: string): Finding[] =>
   p.rounds.flatMap(r => r.reviews.filter(v => !persona || v.persona === persona).flatMap(v => v.findings))
+
+/** Unlike applyReview, a missing verdict must never resolve earlier findings by omission. */
+export function incompleteReview(o: Orchestration, phase: number, round: number, persona: string, now: number) {
+  const p = o.phases[phase]!
+  const r = p.rounds[round] ??= { reviews: [] }
+  if (r.reviews.some(v => v.persona === persona)) return
+  r.reviews.push({ persona, verdict: 'incomplete', findings: [], summary: '', at: now })
+  log(o, 'reviewed', now, { phase, persona, text: 'Review incomplete. Codex blocked this turn (Daybreak).' })
+  settle(o, now)
+}
+
+/** Includes runs paused by builds that only recorded the generic turn error. */
+export function daybreakPause(o: Orchestration) {
+  const c = o.noteCode
+  if (o.status !== 'paused' || !c?.persona || personaOf(o, c.persona)?.agent !== 'codex') return
+  if (c.code === 'daybreak' || (c.code === 'turnError' && isDaybreakError(c.detail))) return c.persona
+}
+
+function incompleteNotice(o: Orchestration) {
+  const phases = o.phases.flatMap((p, i) => p.rounds.some(r => r.reviews.some(v => v.verdict === 'incomplete')) ? [i + 1] : [])
+  return phases.length ? `Disclose incomplete reviews in phases ${phases.join(', ')}. These reviews gave no approval. Do not retry them.` : ''
+}
 
 /**
  * Round `r` needs the lead: a review in it asks for changes and that reviewer still has an open finding that holds the
@@ -951,6 +974,16 @@ function setNote(o: Orchestration, note: string | undefined, code: Orchestration
 
 /** Goes on after a pause (or a failure): tasks that were working start again. */
 export function resume(o: Orchestration, now = Date.now()) {
+  if (o.status === 'paused' && o.settings.continueBlockedReviews) {
+    const blocked = new Set([daybreakPause(o), ...(o.noteCode?.blockedReviewers ?? [])])
+    const phase = o.phases.findIndex(p => p.status !== 'done')
+    const job = phase >= 0 ? phaseJob(o, phase) : null
+    if (job?.kind === 'review') {
+      for (const id of job.personas) {
+        if (blocked.has(id) && personaOf(o, id)?.agent === 'codex') incompleteReview(o, phase, job.round, id, now)
+      }
+    }
+  }
   for (const p of o.phases) for (const t of p.tasks ?? []) if (t.status === 'working') t.status = 'pending'
   o.status = 'running'
   o.runningSince = now
@@ -1041,7 +1074,7 @@ export function systemPromptFor(o: Orchestration, persona: Persona): string {
     rules.push('- Do the task you are given and only that. Other workers may be changing other files in this folder at the same time: do not touch their area and never revert changes you did not make.')
     rules.push('- Do not commit, stash or switch branches: the lead commits.')
   } else {
-    rules.push('- Never change, create or delete files, and never commit, stash or switch branches. You may read anything and run the project\'s builds, tests and the app.')
+    rules.push('- Never change, create or delete files, and never commit, stash or switch branches. Review project files and run only isolated local builds, tests and app checks with synthetic data.')
     rules.push('- Judge from your focus and your brief. Report real problems with the exact place, not general advice.')
   }
   if (o.tracker?.push) rules.push('- Mango pushes the current branch after each phase and at the end. Do not push yourself.')
@@ -1284,6 +1317,7 @@ export function promptFor(o: Orchestration, job: Job, persona: Persona, opts: { 
             ].filter(Boolean).join('\n\n')
           : 'Look at what this phase changed (git diff and git log help) and at the code around it, within your focus. Run the tests and the app where that helps.',
         job.round > 0 ? 'Verify each earlier finding yourself, in the code and by running it: never take the lead\'s word for a fix.' : '',
+        'Limit verification to the project code and isolated local tests with synthetic data. Do not probe live services, use real credentials or perform destructive tests. Report any checks outside this scope as unverified.',
         STRICTNESS_BAR[strictnessOf(persona)],
         `Do not change any files. Severity: blocker = broken, insecure or missing a core part of the phase goal; major = a real bug or gap that should be fixed now; minor = polish. ${strictnessOf(persona) >= 4 ? 'Approve only when no finding of yours is left open.' : strictnessOf(persona) <= 1 ? 'Approve when no blocker is left.' : 'Approve when nothing blocker or major is left.'} At most 20 findings, most important first.`,
         `Reply with a short note, then the block:\n\n${REPLY_FORMATS['mango-review']}`,
@@ -1314,6 +1348,7 @@ export function promptFor(o: Orchestration, job: Job, persona: Persona, opts: { 
       const room = Math.max(0, MAX_ADDED_PHASES - o.phases.filter(p => p.added).length)
       return [
         'Every planned phase is done. Check whether the team\'s goal is really met.',
+        incompleteNotice(o),
         opts.fresh ? orientation(o, o.phases.length) : `The phases:\n${o.phases.map((p, n) => `- ${n + 1}. ${p.title}${p.skipped ? ' (skipped: the person closed its issue)' : p.summary ? `: ${firstLine(p.summary)}` : ''}`).join('\n')}`,
         deferred.length ? `Review findings left open:\n${deferred.slice(0, 30).map(f => findingLine(f)).join('\n')}` : '',
         opts.fresh ? '' : messageLines(o),
@@ -1329,6 +1364,7 @@ export function promptFor(o: Orchestration, job: Job, persona: Persona, opts: { 
       const deferred = o.phases.flatMap(p => findingsOf(p).filter(f => f.status === 'deferred'))
       return [
         'The work is finished. Write the final summary for the person who set the goal.',
+        incompleteNotice(o),
         opts.fresh ? orientation(o, o.phases.length).replace(/\n\nReview findings left open so far:[\s\S]*$/, '') : '',
         deferred.length ? `Findings that were left open:\n${deferred.slice(0, 30).map(f => findingLine(f)).join('\n')}` : '',
         o.settings.commit ? 'Commit anything still uncommitted first.' : '',
@@ -1778,7 +1814,7 @@ const EVENT_KINDS: OrchestrationEventKind[] = ['started', 'planned', 'phase-star
   'built', 'reviewed', 'fixed', 'deferred', 'phase-done', 'checked', 'paused', 'resumed', 'stopped', 'done', 'failed', 'message', 'steered']
 const AGENT_IDS = ['claude', 'codex', 'opencode', ...PROVIDERS]
 
-const NOTE_CODES: OrchestrationNoteCode[] = ['closed', 'stopped', 'turnError', 'turnStopped', 'unreadable', 'noLead', 'trackerFailed', 'pushFailed', 'coordinatorGone']
+const NOTE_CODES: OrchestrationNoteCode[] = ['closed', 'stopped', 'daybreak', 'turnError', 'turnStopped', 'unreadable', 'noLead', 'trackerFailed', 'pushFailed', 'coordinatorGone']
 
 /** A note's code as saved, or null when it is not one this build knows. */
 function normalizeNote(v: unknown): OrchestrationNote | null {
@@ -1787,6 +1823,9 @@ function normalizeNote(v: unknown): OrchestrationNote | null {
   if (typeof v.persona === 'string' && v.persona) n.persona = clean(v.persona, 80)
   if (typeof v.tag === 'string' && v.tag) n.tag = clean(v.tag, 40)
   if (typeof v.detail === 'string' && v.detail.trim()) n.detail = clean(v.detail, LEN.note)
+  if (Array.isArray(v.blockedReviewers)) {
+    n.blockedReviewers = v.blockedReviewers.slice(0, MAX_TEAM).filter(id => typeof id === 'string' && id.length <= 80)
+  }
   return n
 }
 
@@ -1886,7 +1925,7 @@ function normalizePhase(v: unknown, personas: Set<string>, lead: string | undefi
       const round: ReviewRound = {
         reviews: (Array.isArray(r.reviews) ? r.reviews : []).filter(isObject).filter(x => personas.has(str(x.persona))).map(x => ({
           persona: str(x.persona),
-          verdict: oneOf(x.verdict, ['approve', 'changes'] as const, 'changes'),
+          verdict: oneOf(x.verdict, ['approve', 'changes', 'incomplete'] as const, 'changes'),
           summary: clean(str(x.summary), 600, true),
           findings: (Array.isArray(x.findings) ? x.findings : []).map(normalizeFinding).filter((f): f is Finding => !!f).slice(0, MAX_FINDINGS),
           at: time(x.at) ?? 0,
@@ -2012,6 +2051,7 @@ export function normalizeOrchestration(value: unknown): Orchestration | null {
       settings: {
         mode: oneOf(s.mode, MODES, DEFAULT_SETTINGS.mode),
         reviewRounds: clampRounds(s.reviewRounds),
+        ...(s.continueBlockedReviews === true ? { continueBlockedReviews: true } : {}),
         parallel: clampParallel(s.parallel),
         commit: typeof s.commit === 'boolean' ? s.commit : DEFAULT_SETTINGS.commit,
         // Missing in older runs: a draft gets the default; a run already under way keeps the one conversation it had.

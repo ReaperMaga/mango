@@ -17,7 +17,7 @@ A reviewer also has a **strictness**, set with a slider in five steps; the team 
 - **Fair**: real defects and a few useful minors; blockers and majors hold the phase.
 - **Strict** (the default): everything wrong within its focus, edge cases included, and it runs the build, the tests and the app; blockers and majors hold the phase.
 - **Very strict**: as strict, and every finding of its own holds the phase, minors too; it does not approve while one is open.
-- **Relentless**: very strict, and it tries to break the work (hostile input, failures, limits); anything it cannot verify is a finding.
+- **Relentless** adds isolated tests for invalid input, simulated failures, concurrency and boundary values. Anything the reviewer cannot verify is a finding.
 
 A stricter reviewer means more fix rounds, more turns and more tokens. **Review rounds** still caps it: when the rounds run out, what is open is deferred and the next phase starts.
 
@@ -34,6 +34,12 @@ Open the Orchestrator from **New chat ▾ > Orchestrator** in the sidebar, the p
 Files stay with the draft. **Generate…** includes them with the description, and each persona gets them when it starts a conversation, including at the start of a fresh phase. You can still see the files under **Goal** after you start. Changing the goal text keeps the original files.
 
 In a remote project, Mango copies files into the environment when you attach them. Removing a file from the goal leaves that copy in the environment.
+
+## Blocked Codex reviews
+
+Mango asks reviewers to check project code and use isolated local tests with synthetic data. If Codex flags a turn for possible cybersecurity risk, Mango pauses by default. Open the affected chat for the provider's Daybreak guidance.
+
+To keep a run moving without those reviews, turn on **Settings → Continue after blocked reviews** for that run. You can do this before starting or while paused. If already paused, select **Resume**. Mango records each blocked review as **Incomplete (Daybreak)** without retrying it or granting approval. Other reviewers still finish their checks. Earlier unresolved findings remain open until the phase closes, when Mango defers them. This option also works for runs driven in an environment. A blocked lead or worker still pauses the run.
 
 ## While it runs
 
@@ -52,6 +58,8 @@ The Orchestrator tab shows:
 - The **team**: each persona's state, turns, tokens, cost when the agent reports it, and the findings it raised. Click one to open its chat.
 - The **numbers**: time running, agents' time at work, turns, tokens in and out, cost, tasks, review rounds and findings.
 - The **activity** log, newest first.
+
+Each round groups likely duplicates from different reviewers using the titles and any reported locations. The round and the run show both the unique issue count and the original report count. A group shows the highest reported severity and stays open while any report is open. Expand it to compare each reviewer's wording, severity, status and evidence. Grouping only affects the display. Each reviewer still verifies their own findings.
 
 Task reports, review summaries and finding details start collapsed. Click a row or focus it and press <kbd>Enter</kbd> or <kbd>Space</kbd> to show or hide its full text. Each row opens independently. Long phase goals, issue notes, the lead's summaries and replies to reviewers also start collapsed.
 

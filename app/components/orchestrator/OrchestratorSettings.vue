@@ -62,6 +62,13 @@ const setParallel = (n: number) => orch.update(props.run.id, { settings: { paral
         <UiIconButton size="sm" :label="t('orchestrator.setup.more')" :disabled="settings.reviewRounds >= MAX_REVIEW_ROUNDS" @click="setRounds(settings.reviewRounds + 1)"><Plus /></UiIconButton>
       </div>
     </div>
+    <div v-if="settings.reviewRounds && run.personas.some(p => p.role === 'reviewer' && p.agent === 'codex')" class="set__line">
+      <div class="set__line-text">
+        <span :id="`${id}-blocked`" class="set__label">{{ t('orchestrator.setup.continueBlocked') }}</span>
+        <span class="set__hint">{{ t('orchestrator.setup.continueBlockedHint') }}</span>
+      </div>
+      <SettingsSwitch :model-value="!!settings.continueBlockedReviews" :labelledby="`${id}-blocked`" @update:model-value="(v: boolean) => orch.update(run.id, { settings: { continueBlockedReviews: v } })" />
+    </div>
     <div class="set__line">
       <div class="set__line-text">
         <span :id="`${id}-parallel`" class="set__label">{{ t('orchestrator.setup.parallel') }}</span>
