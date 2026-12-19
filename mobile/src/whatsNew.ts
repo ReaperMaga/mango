@@ -21,6 +21,18 @@ export interface PhoneRelease {
 /** Newest first. Add the entry when `expo.version` goes up: a test fails until the current version has one. */
 export const RELEASES: readonly PhoneRelease[] = [
   {
+    version: '0.7.0',
+    items: [
+      { kind: 'new', text: 'Start and steer CLI teams in the Orchestrator and follow their progress in Mission Control.' },
+      { kind: 'new', text: 'Open a project to browse files, branches, worktrees, history, workflow runs, a terminal and a development server preview.' },
+      { kind: 'new', text: 'Quote a message, jump to an earlier prompt, ask another agent with /ask and save command rules.' },
+      { kind: 'fix', text: 'Chats from other providers keep their model and team chats remain read-only during review.' },
+      { kind: 'new', text: 'Choose models and effort levels from Claude Code, Codex or OpenCode in each environment and see the Opus version Claude Code reports.' },
+      { kind: 'new', text: 'Choose from nine desktop gradients in Settings > Appearance > Color scheme, in light or dark mode.' },
+      { kind: 'new', text: 'Turn on Mission Control in Settings > Plugins to follow agents across projects, review results and reply from Home.' },
+    ],
+  },
+  {
     version: '0.6.1',
     items: [
       { kind: 'fix', text: 'A large chat with many sub-agents stays in step with your computer instead of stopping partway through syncing.' },
@@ -72,15 +84,7 @@ export const RELEASES: readonly PhoneRelease[] = [
  * Written ahead of the next release: when `expo.version` goes up, move these into `RELEASES` under
  * the new version (and empty this). Never shown to anyone from here.
  */
-export const UNRELEASED: readonly WhatsNewItem[] = [
-  { kind: 'new', text: 'Start and steer CLI teams in the Orchestrator and follow their progress in Mission Control.' },
-  { kind: 'new', text: 'Open a project to browse files, branches, worktrees, history, workflow runs, a terminal and a development server preview.' },
-  { kind: 'new', text: 'Quote a message, jump to an earlier prompt, ask another agent with /ask and save command rules.' },
-  { kind: 'fix', text: 'Chats from other providers keep their model and team chats remain read-only during review.' },
-  { kind: 'new', text: 'Choose models and effort levels from Claude Code, Codex or OpenCode in each environment and see the Opus version Claude Code reports.' },
-  { kind: 'new', text: 'Choose from nine desktop gradients in Settings > Appearance > Color scheme, in light or dark mode.' },
-  { kind: 'new', text: 'Turn on Mission Control in Settings > Plugins to follow agents across projects, review results and reply from Home.' },
-]
+export const UNRELEASED: readonly WhatsNewItem[] = []
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/
 
