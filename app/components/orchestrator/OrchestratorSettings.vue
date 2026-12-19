@@ -91,6 +91,13 @@ const setParallel = (n: number) => orch.update(props.run.id, { settings: { paral
     <!-- A remote project's run: from this computer, or driven by a coordinator in the environment. -->
     <OrchestratorWhere v-if="isEnvPath(run.projectPath)" :run="run" />
     <OrchestratorTracker :run="run" />
+    <div v-if="run.tracker && settings.commit" class="set__line">
+      <div class="set__line-text">
+        <span :id="`${id}-push`" class="set__label">{{ t('orchestrator.setup.push') }}</span>
+        <span class="set__hint">{{ t('orchestrator.setup.pushHint') }}</span>
+      </div>
+      <SettingsSwitch :model-value="!!run.tracker.push" :labelledby="`${id}-push`" @update:model-value="(v: boolean) => orch.setPush(run.id, v)" />
+    </div>
   </div>
 </template>
 

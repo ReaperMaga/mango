@@ -1966,12 +1966,20 @@ pub(crate) fn repo_start(at: &At) -> Result<RepoStart, String> {
     })
 }
 
+fn init_main(at: &At) -> Git<'_> {
+    git(at).args(["init", "--initial-branch=main"])
+}
+
+pub(crate) fn repo_init(at: &At) -> Result<(), String> {
+    init_main(at).run_ok("git init").map(|_| ())
+}
+
 /// The git commands that tie a folder in an environment to a GitHub repository just made for it: `git init` when it is
 /// none yet, `git remote add origin <url>`, and a push of the current branch when there is a commit.
 fn attach_cmds<'a>(at: &'a At, init: bool, url: &str, push: bool) -> Vec<Git<'a>> {
     let mut cmds = Vec::new();
     if init {
-        cmds.push(git(at).arg("init"));
+        cmds.push(init_main(at));
     }
     cmds.push(git(at).args(["remote", "add", "origin", url]));
     if push {
@@ -2234,6 +2242,31 @@ pub(crate) fn pull(at: &At) -> Result<String, String> {
         ));
     }
     Err(explain_sync_failure(out.error("git pull")))
+}
+
+/// The Orchestrator publishes only the current branch to the run's repository. Neither the
+/// branch's upstream nor push.default selects the destination. See also coordinator/tracker.ts.
+pub(crate) fn push_run(at: &At, repo: &str) -> Result<(), String> {
+    at.check()?;
+    let outs = run_all(vec![
+        git(at).args(["remote", "get-url", "--push", "--all", "origin"]),
+        status_cmd(at, false),
+    ])?;
+    if !outs[0].ok() || !crate::github::run_origin_matches(repo, &outs[0].line()) {
+        return Err("Set origin to the run's GitHub repository with a single push URL.".into());
+    }
+    if !outs[1].ok() {
+        return Err(outs[1].error("git status"));
+    }
+    let status = parse_status(&outs[1].stdout);
+    if status.branch.is_none() || status.oid.is_none() {
+        return Err("Check out a branch with at least one commit before pushing.".into());
+    }
+    let mut cmd = git(at).slow().args(["-c", "remote.origin.mirror=false", "push", "--no-follow-tags", "--recurse-submodules=no"]);
+    if status.upstream.is_none() {
+        cmd = cmd.arg("--set-upstream");
+    }
+    cmd.args(["origin", "HEAD"]).run_ok("git push").map(|_| ()).map_err(explain_sync_failure)
 }
 
 pub(crate) fn push(at: &At) -> Result<String, String> {
@@ -3620,7 +3653,7 @@ mod tests {
         let words = |cmds: Vec<Git<'_>>| cmds.iter().map(|c| c.args[5..].join(" ")).collect::<Vec<_>>();
         assert_eq!(
             words(attach_cmds(&at, true, "https://github.com/you/p.git", true)),
-            ["init", "remote add origin https://github.com/you/p.git", "push -u origin HEAD"]
+            ["init --initial-branch=main", "remote add origin https://github.com/you/p.git", "push -u origin HEAD"]
         );
         assert_eq!(words(attach_cmds(&at, false, "https://github.com/you/p.git", false)), ["remote add origin https://github.com/you/p.git"]);
     }
@@ -4336,6 +4369,20 @@ worktree /r/app.worktrees/d y\0HEAD abcdef1abcdef1abcdef1abcdef1abcdef1abcde\0de
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn orchestrator_starts_on_main_and_refuses_a_mismatched_push_url() {
+        if !have_git() {
+            return;
+        }
+        let s = Scratch::new();
+        repo_init(&s.at()).unwrap();
+        assert_eq!(s.git(&["symbolic-ref", "--short", "HEAD"]).line(), "main");
+        s.git(&["remote", "add", "origin", "https://github.com/acme/app.git"]);
+        assert!(push_run(&s.at(), "acme/app").unwrap_err().contains("at least one commit"));
+        s.git(&["remote", "set-url", "--push", "origin", "https://example.invalid/acme/app.git"]);
+        assert!(push_run(&s.at(), "acme/app").unwrap_err().contains("single push URL"));
     }
 
     fn pair(index: Option<&str>, worktree: Option<&str>) -> (Option<String>, Option<String>) {

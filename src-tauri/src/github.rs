@@ -1235,6 +1235,27 @@ fn parse_expected(repo: &str) -> Option<(String, String, String)> {
     }
 }
 
+/// Only one HTTPS or SSH push URL, never a list of destinations or a credential-bearing URL.
+pub(crate) fn run_origin_matches(repo: &str, url: &str) -> bool {
+    let Some((host, owner, name)) = parse_expected(repo) else { return false };
+    let path = format!("{host}/{owner}/{name}");
+    let url = url.trim_end_matches('/');
+    let url = url.strip_suffix(".git").unwrap_or(url);
+    [format!("https://{path}"), format!("ssh://git@{path}"), format!("git@{host}:{owner}/{name}")]
+        .iter().any(|expected| url.eq_ignore_ascii_case(expected))
+}
+
+#[tauri::command]
+pub async fn gh_repo_push(app: AppHandle, path: String, repo: String) -> Result<(), String> {
+    blocking(move || {
+        let at = match crate::vcs::env_at(&app, &path) {
+            Some(env) => At::Env(Box::new(env?)),
+            None => At::local(path),
+        };
+        crate::git::push_run(&at, &repo)
+    }).await
+}
+
 /// The project's GitHub repository, which must still be `expected` (the run's) when one is given: issues never land in
 /// another repository because a remote changed under a paused run.
 fn issue_repo(app: &AppHandle, path: &str, expected: Option<&str>) -> Result<(String, String, String), String> {
@@ -1581,7 +1602,7 @@ fn repo_create(app: &AppHandle, path: &str, owner: &str, name: &str, private: bo
     let owners = owners()?;
     let owner = allowed_owner(owner, &owners)?.to_string();
     if !start.is_repo {
-        crate::projects::git_init_at(&dir).map_err(|e| format!("Could not make the folder a git repository: {e}"))?;
+        crate::git::repo_init(&at).map_err(|e| format!("Could not make the folder a git repository: {e}"))?;
         start = crate::git::repo_start(&at)?;
         if !start.is_repo {
             return Err("Could not make the folder a git repository.".into());
@@ -1655,6 +1676,16 @@ mod tests {
         assert_eq!(t.comments[1].author, "");
         let missing = serde_json::json!({ "data": { "repository": { "issue": null } }, "errors": [{ "message": "Could not resolve to an Issue" }] });
         assert_eq!(issue_thread_from_json(&missing).unwrap_err(), "GitHub: Could not resolve to an Issue");
+    }
+
+    #[test]
+    fn run_push_requires_a_single_origin_matching_the_plan() {
+        assert!(run_origin_matches("acme/app", "https://github.com/Acme/app.git"));
+        assert!(run_origin_matches("acme/app", "git@github.com:acme/app"));
+        assert!(run_origin_matches("work.example/acme/app", "ssh://git@work.example/acme/app.git"));
+        assert!(!run_origin_matches("acme/app", "https://github.com/acme/other.git"));
+        assert!(!run_origin_matches("acme/app", "https://github.com/acme/app.git\nhttps://github.com/acme/app.git"));
+        assert!(!run_origin_matches("acme/app", "https://github.com@other.example/acme/app"));
     }
 
     #[test]

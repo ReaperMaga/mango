@@ -2125,6 +2125,8 @@ export interface Commands {
    * that already has an `origin`. Only ever from the person's own click.
    */
   gh_repo_create: [{ path: string; owner: string; name: string; private: boolean }, GhRepoCreated]
+  /** Publish the current branch only if origin still points at this run's GitHub repository. */
+  gh_repo_push: [{ path: string; repo: string }, void]
   /**
    * Merge a pull request on GitHub, only while its branch still points at `headSha` (otherwise it
    * fails and says the branch moved). The local checkout is not touched.

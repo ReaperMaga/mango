@@ -12,6 +12,26 @@ import { parseRepo } from '../utils/orchestration.ts'
 /** Runs `gh` with `args` (and `input` on stdin), resolving with its stdout; rejects with its error. */
 export type GhExec = (args: string[], input?: string) => Promise<string>
 
+/** Match git::push_run. Check the effective push URL, including pushurl and Git URL rewrites.
+ * Never send the remote URL to the log or a run's record. */
+export async function pushRun(repoText: string, git: (args: string[]) => Promise<string>) {
+  const repo = parseRepo(repoText)
+  if (!repo) throw new Error('The run has no GitHub repository.')
+  const { host, owner, repo: name } = repo
+  const path = `${host}/${owner}/${name}`
+  const urls = [`https://${path}`, `ssh://git@${path}`, `git@${host}:${owner}/${name}`]
+  const url = (await git(['remote', 'get-url', '--push', '--all', 'origin'])).trimEnd().replace(/\/+$/, '').replace(/\.git$/, '')
+  if (!urls.some(u => u.toLowerCase() === url.toLowerCase())) {
+    throw new Error("Set origin to the run's GitHub repository with a single push URL.")
+  }
+  const status = await git(['status', '--porcelain=v2', '--branch', '--untracked-files=no'])
+  if (/^# branch\.(head \(detached\)|oid \(initial\))/m.test(status)) {
+    throw new Error('Check out a branch with at least one commit before pushing.')
+  }
+  const track = /^# branch\.upstream /m.test(status) ? [] : ['--set-upstream']
+  await git(['-c', 'remote.origin.mirror=false', 'push', '--no-follow-tags', '--recurse-submodules=no', ...track, 'origin', 'HEAD'])
+}
+
 const BODY_MAX = 60_000
 const TITLE_MAX = 256
 

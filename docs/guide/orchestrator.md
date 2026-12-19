@@ -77,6 +77,12 @@ It is chosen in the setup and fixed once the run starts. It needs a GitHub repos
 
 A project with no repository on GitHub yet (no remote, or not a git repository at all) is offered one right under the switch: choose **where** (your account or one of its organisations), the **name** (the folder's name to begin with) and whether it is **Private** (the default) or **Public**, then **Create repository**. A public repository asks once more first. Nothing is made except by that click. The repository becomes the project's `origin`; when the folder already has a commit, the current branch is pushed to it. In a remote project the push happens inside the environment; if git there is not signed in to GitHub, the repository is still made and the setup says what is missing for the push. A project whose `origin` is on another host is not offered one. In the overview the phase rows link their issues (`#12`), the header names the repository and links the run's issue, and when a write to GitHub fails the run goes on and the header says what failed.
 
+### Push the team's commits
+
+Turn on **Commit after each phase** and **Plan on GitHub** to see **Push to GitHub**. Pushing is off by default. When you enable it, Mango publishes all commits on the current branch after each phase and again after the final summary. That includes any commits you made before the run. The Orchestrator initializes new Git repositories on `main` and asks the lead to use `main` for the first commit. A project with history keeps its current branch.
+
+Git needs write access in the project's environment. Mango checks that `origin` has a single push URL for the same repository as the plan. It never force-pushes. If a push fails, the run pauses before closing the corresponding issue. Fix the problem and choose **Resume** to retry the push without repeating the team's work. You can also turn off **Push to GitHub** in the paused run's settings to continue locally.
+
 ## The team's chats
 
 Each persona works in a chat of its own. While the run exists, those chats are listed under the run in the sidebar (fold them with the arrow), not among the project's chats; the filter still finds them. A team chat names its persona in the tab strip, and the messages Mango sent read "Task from the Orchestrator". You can open any of them and write in it.

@@ -56,6 +56,7 @@ export interface CoordinatorOptions {
   spawnFor(bin: 'claude' | 'codex' | 'opencode', provider?: HandoffProvider): SpawnFn
   /** `gh` inside the environment, for a run that plans on GitHub. */
   gh?: GhExec
+  push?: (repo: string) => Promise<void>
   log(line: string): void
   now?(): number
   controlPollMs?: number
@@ -383,7 +384,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
   saveRun()
   let end: DriveEnd | null = null
   try {
-    end = await drive(o, { control, save: saveRun, runTurn, now, ...(tracker ? { tracker } : {}) })
+    end = await drive(o, { control, save: saveRun, runTurn, now, push: opts.push, ...(tracker ? { tracker } : {}) })
   } catch (e) {
     log(`The engine stopped on an error: ${e instanceof Error ? e.message : String(e)}`)
   } finally {
