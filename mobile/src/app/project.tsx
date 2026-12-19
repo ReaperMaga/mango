@@ -1,3 +1,4 @@
+import { useStrings } from '@/state/strings'
 import type { PermissionMode } from '~/agents/types'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Linking, View } from 'react-native'
@@ -36,6 +37,7 @@ import { forgeName, siteName } from '~/utils/forge'
  * the agents installed in its environment, and the way to its changes with their count.
  */
 export default function ProjectScreen() {
+  const tr = useStrings()
   const t = useTheme()
   const s = useStyles()
   const router = useRouter()
@@ -107,7 +109,7 @@ export default function ProjectScreen() {
               <Text variant="micro" tone="subtle" numberOfLines={1} maxFontSizeMultiplier={1.2}>{placeOf(path, env)}</Text>
             </View>
           ),
-          headerRight: () => <IconButton icon={SquarePen} label="New chat" onPress={() => setNewChat(true)} />,
+          headerRight: () => <IconButton icon={SquarePen} label={tr('New chat')} onPress={() => setNewChat(true)} />,
         }}
       />
 
@@ -118,7 +120,7 @@ export default function ProjectScreen() {
               icon={MessagesSquare}
               title="No chats in this project yet"
               body="Start one here, or on your computer: chats in an environment show up on every computer that opens it."
-              action={<Button label="New chat" variant="primary" icon={Plus} onPress={() => setNewChat(true)} />}
+              action={<Button label={tr('New chat')} variant="primary" icon={Plus} onPress={() => setNewChat(true)} />}
             />
           )}
 
@@ -149,9 +151,12 @@ export default function ProjectScreen() {
           )
         : null}
 
-      <ListSection title="Project">
+      <ListSection title={tr('Project')}>
+        <ListRow title={tr('Command rules')} onPress={() => router.push({ pathname: '/settings/confirmations', params: { path } })} />
+        <ListRow title={tr('Orchestrator')} onPress={() => router.push({ pathname: "/team", params: { path } })} />
+        {(['git', 'files', 'actions', 'terminal', 'browser'] as const).map(tool => <ListRow key={tool} title={tr({ git: 'Branches and history', files: 'Files', actions: 'Actions', terminal: 'Terminal', browser: 'Browser' }[tool])} onPress={() => router.push({ pathname: '/workspace', params: { path, tool } })} />)}
         <ListRow
-          title="Changes"
+          title={tr('Changes')}
           subtitle={gitError ? gitError : git ? (git.repo ? (git.branch ?? 'Detached HEAD') : 'Not a git repository') : 'Reading git…'}
           subtitleMono={!!git?.repo && !!git.branch && !gitError}
           subtitleTone={gitError ? 'error' : 'subtle'}
@@ -162,7 +167,7 @@ export default function ProjectScreen() {
         {git?.repo
           ? (
               <ListRow
-                title="Releases"
+                title={tr('Releases')}
                 subtitle={releaseLine?.text ?? (releases?.error ? 'Not available' : repo ? `Reading ${forgeName(repo.provider)}…` : 'Reading…')}
                 subtitleTone={releaseLine?.tone ?? 'subtle'}
                 leading={<Tag size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />}
@@ -185,7 +190,7 @@ export default function ProjectScreen() {
             )
           : null}
         <ListRow
-          title="Permissions"
+          title={tr('Permissions')}
           subtitle={ownMode ? 'For new chats in this project' : 'The default from Settings'}
           leading={<ShieldCheck size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />}
           detail={modeLabel(startMode)}
@@ -195,7 +200,7 @@ export default function ProjectScreen() {
 
       <OptionSheet<PermissionMode | 'default'>
         visible={pickingMode}
-        title="Permissions"
+        title={tr('Permissions')}
         options={[{ value: 'default', label: 'Use the default', hint: `Currently ${modeLabel(usePrefs.getState().defaultMode)}, set in Settings > Chats.` }, ...MODES]}
         value={ownMode ?? 'default'}
         onChange={(v) => {

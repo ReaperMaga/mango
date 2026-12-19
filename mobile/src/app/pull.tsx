@@ -1,3 +1,4 @@
+import { useStrings } from '@/state/strings'
 import { useCallback, useEffect, useState } from 'react'
 import { AppState, Linking, StyleSheet, View } from 'react-native'
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
@@ -24,6 +25,7 @@ import { ScreenScroll } from '@/screens/Screen'
  * or closed.
  */
 export default function PullScreen() {
+  const tr = useStrings()
   const t = useTheme()
   const s = useStyles()
   const router = useRouter()
@@ -139,6 +141,7 @@ export default function PullScreen() {
       {header}
       <ScreenScroll refreshing={refreshing} onRefresh={() => load(true)}>
         <PullDetail link={link} detail={detail} onOpenCheck={openCheck} />
+        {projectPath && item?.state === "merged" && item.baseRef ? <ListRow title={tr('Update target branch')} subtitle={item.baseRef} onPress={() => router.push({ pathname: "/workspace", params: { path: projectPath, tool: "git", base: item.baseRef! } })} /> : null}
       </ScreenScroll>
 
       {mergeable && projectPath

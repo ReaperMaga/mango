@@ -7,6 +7,7 @@ import { ArrowDown, ArrowLeft, Camera, ChevronLeft, Ellipsis, FolderOpen, GitCom
 import { AGENTS, type BackgroundTask, type LinkedItem, type Message, type Thread } from '~/types/chat'
 import { makeStyles, space, useTheme } from '@/theme'
 import { Badge, Banner, Button, ButtonRow, EmptyState, IconButton, ListRow, ListSection, Sheet, Text, haptic } from '@/ui'
+import { useStrings } from '@/state/strings'
 import { replyPreview } from '~/utils/replies'
 import { isProvider } from '~/types/chat'
 import { ChatComposer, ChatContextSheet, ChatFind, ChatMessage, ChatMessageActions, ChatWorking } from '@/chat'
@@ -62,6 +63,7 @@ export default function ChatScreen() {
   const queue = useThreads(st => st.queue[id])
   const live = useThreads(st => st.live[id])
   const replyId = useThreads(st => st.replying[id])
+  const tr = useStrings()
   const elsewhere = useThreads(st => st.elsewhere[id] ?? null)
   const toolCalls = usePrefs(st => st.toolCalls)
   const contextPending = useThreads(st => st.contextReading[id])
@@ -153,8 +155,7 @@ export default function ChatScreen() {
   const tasksLeft = live?.idle ? live.tasks.filter(x => x.status === 'running').length : 0
   /**
    * A sub-agent's chat is written by its parent's run. A persona's chat in an Orchestrator run (`team`) is written by
-   * whoever drives that run (a desktop, or the coordinator in the environment): the phone knows nothing of runs, so it
-   * never starts a turn in one, which could land in the middle of the driver's own.
+   * the run's driver. Steer the team through the coordinator instead of sending into a member's chat.
    */
   const quote = thread.messages.find(m => m.id === replyId)
   const teamChat = !!thread.team
@@ -306,7 +307,8 @@ export default function ChatScreen() {
         {files.error
           ? <Banner tone="error" message={files.error} onDismiss={files.clearError} style={s.attachError} />
           : null}
-        {quote ? <ListRow title="Replying · Tap to cancel" subtitle={replyPreview(quote)} accessory="none"
+        {thread.team ? <Button label={tr('Team progress')} onPress={() => router.push({ pathname: '/team', params: { path: thread.projectPath, id: thread.team!.run } })} /> : null}
+        {quote ? <ListRow title={tr('Replying · Tap to cancel')} subtitle={replyPreview(quote)} accessory="none"
           onPress={() => useThreads.setState(s => ({ replying: { ...s.replying, [id]: undefined } }))} /> : null}
         <ChatComposer
           workdir={store.workdirFor(id) ?? thread.projectPath}
@@ -324,7 +326,7 @@ export default function ChatScreen() {
           onEffortChange={effort => store.setEffort(id, effort)}
           disabled={readOnly}
           autoFocus={!readOnly && !thread.messages.length}
-          placeholder={isProvider(thread.agent) ? 'Open this provider chat on your computer to continue.' : teamChat ? 'A chat of an Orchestrator team: its run writes here. Open Mango on a computer to steer it.' : readOnly ? `A sub-agent's chat: ${agentName} writes it from the chat that started it.` : undefined}
+          placeholder={isProvider(thread.agent) ? tr('Open this provider chat on your computer to continue.') : teamChat ? tr('This team chat is read-only.') : readOnly ? `A sub-agent's chat: ${agentName} writes it from the chat that started it.` : undefined}
           attachments={files.files}
           onAttach={readOnly ? undefined : () => setAttachMenu(true)}
           onRemoveAttachment={files.remove}
