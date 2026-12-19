@@ -44,10 +44,12 @@ The Orchestrator tab shows:
 - The state in words ("Phase 2 of 5: reviewing", "Needs you", "Paused", "Done") and a meter with one segment per phase.
 - What happens now: who is working on what.
 - The **goal** and your **messages to the team** (see below).
-- The **phases**, each opening to its goal, the tasks with each worker's report, what the lead built, and the review rounds with every reviewer's verdict and findings (blocker, major or minor; open, fixed or deferred).
+- The **phases**. The current phase opens automatically. You can scan task titles, owners, review verdicts and the severity and status of each finding.
 - The **team**: each persona's state, turns, tokens, cost when the agent reports it, and the findings it raised. Click one to open its chat.
 - The **numbers**: time running, agents' time at work, turns, tokens in and out, cost, tasks, review rounds and findings.
 - The **activity** log, newest first.
+
+Task reports, review summaries and finding details start collapsed. Click a row or focus it and press <kbd>Enter</kbd> or <kbd>Space</kbd> to show or hide its full text. Each row opens independently. Long phase goals, issue notes, the lead's summaries and replies to reviewers also start collapsed.
 
 **Pause** lets the turns under way finish, then stops. **Stop** ends them now (asked twice). **Resume** goes on from where it was, also after a failure or a restart of Mango. While a run is paused (or failed), **Settings** in its header opens the same settings as the setup, and you can change them and edit the personas' names, focus, briefs and models; the team's make-up stays as it was planned.
 

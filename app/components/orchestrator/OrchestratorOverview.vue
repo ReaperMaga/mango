@@ -85,10 +85,10 @@ const eventLine = (text: string) => plainLine(withFindingTitles(text, allFinding
 
       <OrchestratorMessages :run="run" :readonly="readonly" />
 
-      <section v-if="run.summary" class="ov__summary">
-        <h3 class="ov__head">{{ t('orchestrator.overview.summary') }}</h3>
-        <ChatMarkdown class="ov__md selectable" :text="run.summary" />
-      </section>
+      <OrchestratorDisclosure v-if="run.summary" :key="run.id" heading="h3" class="ov__summary">
+        <template #label>{{ t('orchestrator.overview.summary') }}</template>
+        <ChatMarkdown class="ov__md" :text="run.summary" />
+      </OrchestratorDisclosure>
 
       <section v-if="run.phases.length" class="ov__phases">
         <h3 class="ov__head">{{ t('orchestrator.overview.phases') }}</h3>
@@ -191,13 +191,14 @@ const eventLine = (text: string) => plainLine(withFindingTitles(text, allFinding
   scrollbar-width: thin;
 }
 .ov__head { margin: 0 0 var(--space-2); font-size: var(--text-md); font-weight: 620; color: var(--fg); }
+.ov__summary { font-size: var(--text-md); font-weight: 620; color: var(--fg); }
 
 .ov__progress { display: grid; gap: var(--space-2); }
 .ov__progress-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--space-4); font-size: var(--text-sm); }
 .ov__figure { font-weight: 560; color: var(--fg); }
 .ov__job { min-width: 0; color: var(--fg-muted); }
 .ov__job-when { font-weight: 560; color: var(--fg-subtle); margin-right: 2px; }
-.ov__md { font-size: var(--text-md); max-width: 75ch; }
+.ov__md { font-size: var(--text-md); font-weight: 400; max-width: 75ch; }
 .ov__phase-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line-soft); }
 
 .ov__people { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
