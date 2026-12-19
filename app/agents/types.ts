@@ -330,6 +330,12 @@ export interface AgentRun {
   /** Stop one background task or sub-agent: the id of its `task-start` or `subagent-start`. */
   stopTask?(id: string): void
   /**
+   * The agent has answered (`answered`) and only background work keeps the run open: stop that work and end the
+   * turn as `done` now, without waiting for the agent to pick it up. Does nothing at any other moment. For callers
+   * nobody waits on (an Orchestrator job): a dev server left running would otherwise keep the turn open for good.
+   */
+  wrapUp?(): void
+  /**
    * The end of a background command's output (plain text, a few KB at most), or null when the
    * CLI cannot say. Read-only: no turn is run, no quota is spent.
    */

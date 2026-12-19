@@ -1179,6 +1179,19 @@ function run(options: AgentRunOptions): AgentRun {
         end('stopped')
       }, 4000)
     },
+    wrapUp() {
+      // Only while the answer is in and the run merely waits on background work.
+      if (ended || closing || interrupted || !idle) return
+      for (const [id, task] of tasks) {
+        if (!task.shown || task.ended) continue
+        stopTaskById(id)
+        finishTask(id, 'stopped')
+      }
+      end('done')
+      // The answer stands: whatever Claude Code would say about the stopped tasks is not waited for.
+      const t = transport
+      setTimeout(() => t?.kill().catch(() => {}), 5000)
+    },
     stopTask(id) {
       if (ended) return
       const taskId = tasks.has(id) ? id : subagents.get(id)?.taskId

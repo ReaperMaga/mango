@@ -616,7 +616,8 @@ function run(options: AgentRunOptions): AgentRun {
     for (const child of childThreads.values()) if (!child.taskEnded) endChildTask(child, 'stopped')
   }
 
-  const finish = (status: 'done' | 'error' | 'stopped', error?: string) => {
+  /** `stopTasks`: stop what runs in the background first (always, unless the turn ended `done` by itself). */
+  const finish = (status: 'done' | 'error' | 'stopped', error?: string, stopTasks = status !== 'done') => {
     if (ended || closing) return
     awaitingAnswer = false
     for (const id of approvals.keys()) emit({ type: 'approval-cancelled', id })
@@ -625,7 +626,7 @@ function run(options: AgentRunOptions): AgentRun {
     if (stopTimer) { clearTimeout(stopTimer); stopTimer = null }
     const reqs: Promise<unknown>[] = []
     if (threadId && proc && !proc.exited) {
-      if (status === 'done') {
+      if (!stopTasks) {
         // Even with nothing listed (an older Codex without background terminals/list), leave no
         // background terminal behind when the server exits.
         reqs.push(request('thread/backgroundTerminals/clean', { threadId }, 2000).catch(() => {}))
@@ -633,7 +634,7 @@ function run(options: AgentRunOptions): AgentRun {
       else reqs.push(...stopAllTasks())
     }
     closing = { status, ...(error ? { error } : {}) }
-    if (status !== 'done') endLiveTasks()
+    if (stopTasks) endLiveTasks()
     if (!reqs.length) return finishNow(status, error)
     void waitAtMost(reqs, 2000).then(() => {
       const c = closing
@@ -1741,6 +1742,11 @@ function run(options: AgentRunOptions): AgentRun {
       }
       // Nothing is running on Codex's side yet: just stop. (With turn/start on its way, the interrupt follows its answer.)
       if (!turnRequested) finish('stopped')
+    },
+    wrapUp() {
+      // Only while the answer is in and the run merely waits on background work.
+      if (ended || closing || stopRequested || !idle || main.active || main.turnId) return
+      finish('done', undefined, true)
     },
     stopTask(id) {
       if (ended) return

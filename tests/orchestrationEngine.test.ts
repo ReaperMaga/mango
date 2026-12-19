@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Orchestration } from '../app/types/orchestration.ts'
 import { applyPlan, applyReview, newOrchestration, newPersona, nextJob, normalizeOrchestration, resume, startRun } from '../app/utils/orchestration.ts'
-import { createControl, drive, type Control, type TurnResult } from '../app/utils/orchestrationEngine.ts'
+import { backgroundReminder, createControl, drive, watchBackground, type Control, type TurnResult } from '../app/utils/orchestrationEngine.ts'
 import { mockJobOf, mockTeamReply } from '../app/utils/mockTeam.ts'
 
 const D = { agent: 'claude' as const, model: 'opus', effort: 'high' }
@@ -209,6 +209,85 @@ test("a worker's failed turn fails its task and the run goes on to the lead's bu
   assert.match(t.report!, /CLI crashed/)
   const build = f.log.find(l => l.job === 'build')!.prompt
   assert.match(build, /FAILED\.\n {2}The worker's turn failed: CLI crashed/)
+})
+
+test('background work after a reply: one reminder; stopped at the limit; nothing while the agent works', async () => {
+  const wait = (ms: number) => new Promise(r => setTimeout(r, ms))
+  // Reminded, takes it, and its next answer still leaves the server running: stopped at the limit, reminded once.
+  {
+    const seen: string[] = []
+    const w = watchBackground({ endless: () => false, remind: () => { seen.push('remind'); return true }, wrapUp: why => seen.push(why) }, { graceMs: 1, remindMs: 10, limitMs: 60 })
+    w.answered()
+    await wait(25)
+    w.answered()
+    await wait(80)
+    assert.deepEqual(seen, ['remind', 'limit'])
+  }
+  // Working at the limit (it took up a build): stopped only when it answers again with work still running.
+  {
+    const seen: string[] = []
+    const w = watchBackground({ endless: () => false, remind: () => true, wrapUp: why => seen.push(why) }, { graceMs: 1, remindMs: 1000, limitMs: 20 })
+    w.answered()
+    w.resumed()
+    await wait(40)
+    assert.deepEqual(seen, [])
+    w.answered()
+    assert.deepEqual(seen, ['limit'])
+  }
+  // A reminder that cannot go in leaves the limit to it; a turn that ends leaves no timer.
+  {
+    const seen: string[] = []
+    const w = watchBackground({ endless: () => false, remind: async () => { seen.push('remind'); return false }, wrapUp: why => seen.push(why) }, { graceMs: 1, remindMs: 5, limitMs: 30 })
+    w.answered()
+    await wait(50)
+    assert.deepEqual(seen, ['remind', 'limit'])
+    const quiet: string[] = []
+    const q = watchBackground({ endless: () => true, remind: () => { quiet.push('remind'); return true }, wrapUp: why => quiet.push(why) }, { graceMs: 5, remindMs: 5, limitMs: 10 })
+    q.answered()
+    q.end()
+    await wait(30)
+    assert.deepEqual(quiet, [])
+  }
+  // Only a server or watcher left: stopped after the grace, never reminded; one that the agent takes up again is not.
+  {
+    const seen: string[] = []
+    const w = watchBackground({ endless: () => true, remind: () => { seen.push('remind'); return true }, wrapUp: why => seen.push(why) }, { graceMs: 10, remindMs: 1000, limitMs: 5000 })
+    w.answered()
+    w.resumed()
+    await wait(25)
+    assert.deepEqual(seen, [])
+    w.answered()
+    await wait(25)
+    assert.deepEqual(seen, ['endless'])
+  }
+  // A build beside the server: no early stop, the reminder comes.
+  {
+    const seen: string[] = []
+    const w = watchBackground({ endless: () => false, remind: () => { seen.push('remind'); return true }, wrapUp: why => seen.push(why) }, { graceMs: 5, remindMs: 20, limitMs: 5000 })
+    w.answered()
+    await wait(40)
+    w.end()
+    assert.deepEqual(seen, ['remind'])
+  }
+  const reminder = backgroundReminder(['npm run dev', 'a`b'], 25 * 60_000)
+  assert.match(reminder, /`npm run dev`, `a'b`/)
+  assert.match(reminder, /in 25 minutes/)
+})
+
+test('a report whose background work was stopped says so first, and the log notes it', async () => {
+  const o = team(1, 0)
+  startRun(o, 1)
+  const f = fakeTeam(o, (p, prompt) => (p === 'w0' && mockJobOf(prompt) === 'work'
+    ? { status: 'done', text: 'Built the header. Tests are running.', stoppedWork: ['npm test -- --watch'] }
+    : null))
+  assert.deepEqual(await drive(o, deps(f)), { kind: 'done' })
+  const t = o.phases[0]!.tasks!.find(x => x.persona === 'w0')!
+  assert.match(t.report!, /^Mango: background work was still running 30 minutes after this reply and was stopped \(`npm test -- --watch`\)\. .*unverified\.\n\nBuilt the header/)
+  assert.ok(o.events.some(e => e.kind === 'work-stopped' && e.persona === 'w0' && e.phase === 0 && e.text === 'npm test -- --watch'))
+  // The lead's build reads it.
+  assert.match(f.log.find(l => l.job === 'build')!.prompt, /was stopped \(`npm test -- --watch`\)/)
+  // And it survives a reload.
+  assert.ok(normalizeOrchestration(JSON.parse(JSON.stringify(o)))!.events.some(e => e.kind === 'work-stopped'))
 })
 
 test('a reply without its block is asked for once more in the same chat; twice is a pause', async () => {

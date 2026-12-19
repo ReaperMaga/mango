@@ -24,11 +24,12 @@ import type { Message, Thread } from '../types/chat.ts'
 import { cliOf, isProvider } from '../types/chat.ts'
 import type { Orchestration, Persona } from '../types/orchestration.ts'
 import { AFTER_PHASES, firstJobLead, normalizeOrchestration, pause as pauseRun, personaOf, resume as resumeRun, startRun, systemPromptFor, titleOf } from '../utils/orchestration.ts'
-import { createControl, drive, type DriveEnd, type TurnResult } from '../utils/orchestrationEngine.ts'
+import { JOB_BACKGROUND_LIMIT_MS, backgroundReminder, backgroundStoppedNotice, createControl, drive, watchBackground, type DriveEnd, type TurnResult } from '../utils/orchestrationEngine.ts'
 import { finalReply, failureOf } from '../utils/callAgent.ts'
 import type { TrackerDeps } from '../utils/orchestrationTracker.ts'
 import type { Handoff, HandoffProvider } from './providers.ts'
 import { revisions, type CoordinatorStore } from './store.ts'
+import { allEndless } from '../utils/backgroundWork.ts'
 import { msgId, startTurn } from './turn.ts'
 import { ghTracker, type GhExec } from './tracker.ts'
 
@@ -55,6 +56,10 @@ export interface CoordinatorOptions {
   aliveMs?: number
   beatMs?: number
   chatSaveMs?: number
+  /** When a turn left waiting on background work stops a server, reminds its agent, and stops the rest (`watchBackground`). */
+  backgroundGraceMs?: number
+  backgroundRemindMs?: number
+  backgroundLimitMs?: number
 }
 
 /** How the coordinator ended: exit code 0 after a truthful save, 2 when there was nothing it could drive. */
@@ -249,6 +254,44 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
       approval: id => agentRun?.respondApproval(id, false),
       question: id => agentRun?.answerQuestion?.(id, null),
     }, now)
+    // The agent answered and only background work keeps the turn open: bounded, since nobody here can stop it.
+    const running = new Map<string, { title: string; command?: string }>()
+    const commands = new Map<string, string>()
+    const titles = () => [...running.values()].map(x => x.title)
+    let stoppedWork: string[] | undefined
+    const limitMs = opts.backgroundLimitMs ?? JOB_BACKGROUND_LIMIT_MS
+    const watch = watchBackground({
+      endless: () => allEndless([...running.values()].map(x => [x.command, x.title])),
+      async remind(leftMs) {
+        if (turn.ended || !agentRun?.steer) return false
+        const reminder = backgroundReminder(titles(), leftMs)
+        const undo = turn.steered(reminder)
+        const took = await agentRun.steer({ prompt: reminder, images: [], readDirs: [] }).catch(() => false)
+        if (!took) undo()
+        log(`${p.name || p.id}: background work still running after the reply; ${took ? 'reminded' : 'could not remind'} the agent.`)
+        return took
+      },
+      wrapUp(why) {
+        if (turn.ended || !agentRun?.wrapUp) return
+        const what = titles()
+        // A server or watcher proves nothing: only work stopped at the limit leaves the reply unverified.
+        if (why === 'limit') stoppedWork = what
+        turn.messages.at(-1)?.parts.push({ type: 'notice', level: 'info', text: backgroundStoppedNotice(what, why, limitMs) })
+        log(`${p.name || p.id}: ${why === 'endless' ? 'a server or watcher was left running after the reply' : 'background work still running at the limit'}; stopping it.`)
+        agentRun.wrapUp()
+      },
+    }, { graceMs: opts.backgroundGraceMs, remindMs: opts.backgroundRemindMs, limitMs })
+    const emit: typeof turn.emit = (e) => {
+      const mine = !('agent' in e && e.agent)
+      if (mine && e.type === 'tool-start' && e.target) commands.set(e.id, e.target)
+      else if (mine && e.type === 'tool-update' && e.target) commands.set(e.id, e.target)
+      else if (mine && e.type === 'task-start') running.set(e.id, { title: e.title, ...(e.toolId && commands.has(e.toolId) ? { command: commands.get(e.toolId) } : {}) })
+      else if (mine && e.type === 'task-end') running.delete(e.id)
+      else if (e.type === 'answered') watch.answered()
+      else if (e.type === 'resume') watch.resumed()
+      else if (e.type === 'turn-end') watch.end()
+      turn.emit(e)
+    }
     log(`${p.name || p.id}: ${prompt.split('\n', 1)[0]!.slice(0, 80)}`)
     try {
       agentRun = adapter.run({
@@ -257,14 +300,15 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
         ...(sys ? { appendSystemPrompt: cli === 'claude' ? sys.replace(/\s*\n\s*/g, ' ') : sys } : {}),
         ...(provider ? { provider: provider.name } : {}),
         spawn: opts.spawnFor(cli, provider),
-        emit: turn.emit,
+        emit,
       })
       active.add(agentRun)
       if (control.stopping) agentRun.interrupt()
     } catch (e) {
-      turn.emit({ type: 'turn-end', status: 'error', error: e instanceof Error ? e.message : String(e) })
+      emit({ type: 'turn-end', status: 'error', error: e instanceof Error ? e.message : String(e) })
     }
     const how = await turn.finished
+    watch.end()
     if (agentRun) active.delete(agentRun)
     saveChat(t)
     log(`${p.name || p.id}: ${how.status}`)
@@ -275,7 +319,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     const reply = finalReply(mine, askedAt)
     const full = mine.slice(askedAt + 1).filter(m => m.role === 'agent').flatMap(m => m.parts)
       .flatMap(x => (x.type === 'text' && x.text.trim() ? [x.text.trim()] : [])).join('\n\n')
-    return { status: 'done', text: reply, ...(full && full !== reply ? { full } : {}) }
+    return { status: 'done', text: reply, ...(full && full !== reply ? { full } : {}), ...(stoppedWork ? { stoppedWork } : {}) }
   }
 
   // ---- Alive, control, heartbeat.

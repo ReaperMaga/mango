@@ -157,7 +157,7 @@ const eventLine = (text: string) => plainLine(withFindingTitles(text, allFinding
           <li v-for="(e, i) in events" :key="`${e.at}-${i}`" class="ov__event">
             <time class="ov__when tabular" :datetime="new Date(e.at).toISOString()" :title="new Date(e.at).toLocaleString()">{{ shortAgo(e.at, now) }}</time>
             <div class="ov__what">
-              <span class="ov__kind" :class="{ 'is-error': e.kind === 'failed' || e.kind === 'task-failed', 'is-done': e.kind === 'done' || e.kind === 'phase-done' }">{{ eventText(e) }}</span>
+              <span class="ov__kind" :class="{ 'is-error': e.kind === 'failed' || e.kind === 'task-failed' || e.kind === 'work-stopped', 'is-done': e.kind === 'done' || e.kind === 'phase-done' }">{{ eventText(e) }}</span>
               <span v-if="e.persona && persona(e.persona)" class="ov__by">{{ personaName(persona(e.persona)) }}</span>
               <span v-if="e.phase !== undefined && phaseTitle(e.phase) && e.text !== phaseTitle(e.phase)" class="ov__by">{{ phaseTitle(e.phase) }}</span>
               <span v-if="e.text" class="ov__text">{{ eventLine(e.text) }}</span>

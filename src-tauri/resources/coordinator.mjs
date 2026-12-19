@@ -1,5 +1,5 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. 55c9be35caee7f0fdde81a902ff3838a
-// Sources: app/agents/claude.ts app/agents/codex.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/types/chat.ts app/utils/callAgent.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationTracker.ts
+// Built from app/ by `pnpm coordinator:build`. Do not edit. d0b5aae4af8550e54006fb3abca79c0a
+// Sources: app/agents/claude.ts app/agents/codex.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/types/chat.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationTracker.ts
 import { execFile, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -2087,6 +2087,17 @@ function run$3(options) {
 				end("stopped");
 			}, 4e3);
 		},
+		wrapUp() {
+			if (ended || closing || interrupted || !idle) return;
+			for (const [id, task] of tasks) {
+				if (!task.shown || task.ended) continue;
+				stopTaskById(id);
+				finishTask(id, "stopped");
+			}
+			end("done");
+			const t = transport;
+			setTimeout(() => t?.kill().catch(() => {}), 5e3);
+		},
 		stopTask(id) {
 			if (ended) return;
 			const taskId = tasks.has(id) ? id : subagents.get(id)?.taskId;
@@ -3021,7 +3032,8 @@ function run$2(options) {
 		for (const task of terminalTasks.values()) if (!task.ended) endTerminalTask(task, "stopped");
 		for (const child of childThreads.values()) if (!child.taskEnded) endChildTask(child, "stopped");
 	};
-	const finish = (status, error) => {
+	/** `stopTasks`: stop what runs in the background first (always, unless the turn ended `done` by itself). */
+	const finish = (status, error, stopTasks = status !== "done") => {
 		if (ended || closing) return;
 		awaitingAnswer = false;
 		for (const id of approvals.keys()) emit({
@@ -3039,14 +3051,14 @@ function run$2(options) {
 		}
 		const reqs = [];
 		if (threadId && proc && !proc.exited) {
-			if (status === "done") reqs.push(request("thread/backgroundTerminals/clean", { threadId }, 2e3).catch(() => {}));
+			if (!stopTasks) reqs.push(request("thread/backgroundTerminals/clean", { threadId }, 2e3).catch(() => {}));
 			else reqs.push(...stopAllTasks());
 		}
 		closing = {
 			status,
 			...error ? { error } : {}
 		};
-		if (status !== "done") endLiveTasks();
+		if (stopTasks) endLiveTasks();
 		if (!reqs.length) return finishNow(status, error);
 		waitAtMost(reqs, 2e3).then(() => {
 			const c = closing;
@@ -4346,6 +4358,10 @@ function run$2(options) {
 				return;
 			}
 			if (!turnRequested) finish("stopped");
+		},
+		wrapUp() {
+			if (ended || closing || stopRequested || !idle || main.active || main.turnId) return;
+			finish("done", void 0, true);
 		},
 		stopTask(id) {
 			if (ended) return;
@@ -5811,6 +5827,10 @@ function run$1(options) {
 			}, 5e3);
 			if (!promptSent && !transport) finish("stopped");
 		},
+		wrapUp() {
+			if (ended || stopRequested || !promptDone || !idle) return;
+			finish("done");
+		},
 		stopTask(id) {
 			if (ended) return;
 			const child = childByTask.get(id) ?? subagentByScope.get(id);
@@ -6472,6 +6492,14 @@ function applyTaskReport(o, phase, id, reply, now = Date.now()) {
 		phase,
 		persona: t.persona,
 		text: t.title
+	});
+}
+/** A persona's background work was stopped at the limit (`watchBackground`): the log says what, its result unverified. */
+function noteStoppedWork(o, job, persona, titles, now = Date.now()) {
+	log(o, "work-stopped", now, {
+		..."phase" in job ? { phase: job.phase } : {},
+		persona,
+		text: clean(titles.join(", "), LEN$1.event) || "background work"
 	});
 }
 /** A task that could not be done: the build tells the lead. */
@@ -7234,6 +7262,7 @@ var EVENT_KINDS = [
 	"task-started",
 	"task-done",
 	"task-failed",
+	"work-stopped",
 	"built",
 	"reviewed",
 	"fixed",
@@ -7667,7 +7696,100 @@ function oneLine(s, max) {
 function cut$1(s, max) {
 	return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s;
 }
-// app/utils/orchestrationEngine.ts
+var JOB_BACKGROUND_LIMIT_MS = 18e5;
+var minutes = (ms) => {
+	const n = Math.max(1, Math.round(ms / 6e4));
+	return `${n} minute${n === 1 ? "" : "s"}`;
+};
+var listed = (titles) => titles.length ? titles.map((t) => `\`${t.replace(/`/g, "'").slice(0, 120)}\``).join(", ") : "background work";
+/** The one reminder the agent gets, as a message in its turn. `leftMs`: until whatever still runs is stopped. */
+function backgroundReminder(titles, leftMs) {
+	return [
+		`Mango: nobody is watching this job, and background work you started is still running: ${listed(titles)}.`,
+		"Stop what you no longer need (dev servers, watchers, previews). If your report depends on something still running, wait for it to finish.",
+		`Then give your complete final report again. Anything still running in ${minutes(leftMs)} will be stopped.`
+	].join(" ");
+}
+/** What the persona's chat says when its background work was stopped: `endless` right after the reply, else at the limit. */
+function backgroundStoppedNotice(titles, why, limitMs = JOB_BACKGROUND_LIMIT_MS) {
+	return why === "endless" ? `Stopped what was left running in the background after the reply (${listed(titles)}): a server or watcher never ends by itself, and the run goes on.` : `Background work was still running ${minutes(limitMs)} after the reply (${listed(titles)}), so it was stopped and the run went on with the reply. What it was to show is unverified.`;
+}
+/** The line added to a report whose background work was stopped at the limit, so the lead (and whoever reads it) knows. */
+function backgroundStoppedNote(titles, limitMs = JOB_BACKGROUND_LIMIT_MS) {
+	return `Mango: background work was still running ${minutes(limitMs)} after this reply and was stopped (${listed(titles)}). Whatever it was to build, test or show is unverified.`;
+}
+/** The bounded wait above, for one job's turn. Plain timers, no state outside the turn. */
+function watchBackground(hooks, times = {}) {
+	const graceMs = times.graceMs ?? 5e3;
+	const remindMs = times.remindMs ?? 3e5;
+	const limitMs = times.limitMs ?? 18e5;
+	let idle = false;
+	let reminded = false;
+	let overdue = false;
+	let over = false;
+	let firstAt = 0;
+	let graceTimer;
+	let remindTimer;
+	let limitTimer;
+	const clear = () => {
+		clearTimeout(graceTimer);
+		clearTimeout(remindTimer);
+		clearTimeout(limitTimer);
+	};
+	const wrapUp = (why) => {
+		if (over) return;
+		over = true;
+		clear();
+		hooks.wrapUp(why);
+	};
+	const endless = () => {
+		try {
+			return hooks.endless();
+		} catch {
+			return false;
+		}
+	};
+	return {
+		answered() {
+			if (over) return;
+			idle = true;
+			if (overdue) return wrapUp(endless() ? "endless" : "limit");
+			if (!firstAt) {
+				firstAt = Date.now();
+				limitTimer = setTimeout(() => {
+					if (idle) wrapUp(endless() ? "endless" : "limit");
+					else overdue = true;
+				}, limitMs);
+			}
+			clearTimeout(graceTimer);
+			graceTimer = setTimeout(() => {
+				if (idle && endless()) wrapUp("endless");
+			}, graceMs);
+			clearTimeout(remindTimer);
+			if (reminded) return;
+			remindTimer = setTimeout(async () => {
+				if (!idle || reminded || over) return;
+				if (endless()) return wrapUp("endless");
+				reminded = true;
+				idle = false;
+				let took = false;
+				try {
+					took = await hooks.remind(Math.max(0, firstAt + limitMs - Date.now()));
+				} catch {}
+				if (!took && !over) idle = true;
+			}, remindMs);
+		},
+		resumed() {
+			idle = false;
+			clearTimeout(graceTimer);
+			clearTimeout(remindTimer);
+		},
+		end() {
+			over = true;
+			clear();
+		}
+	};
+}
 function createControl() {
 	let pausing = false;
 	let stopping = false;
@@ -8037,8 +8159,19 @@ async function runUnit(o, unit, deps, problemOf) {
 		}
 		return { problem: turnProblem(r) };
 	}
+	const stopped = [...r.stoppedWork ?? []];
+	const noteStopped = () => {
+		if (stopped.length) noteStoppedWork(o, job, unit.persona, stopped, now());
+	};
 	const tag = replyTagOf(job);
-	if (!tag) return { apply: () => applyProse(o, job, unit, r.text || r.full || "", now()) };
+	if (!tag) {
+		const text = r.text || r.full || "";
+		const report = stopped.length ? `${backgroundStoppedNote(stopped)}\n\n${text}` : text;
+		return { apply: () => {
+			noteStopped();
+			applyProse(o, job, unit, report, now());
+		} };
+	}
 	let parsed = parse(o, tag, r);
 	if (parsed === null) {
 		if (deps.control.stopping) return { problem: turnProblem({
@@ -8047,6 +8180,7 @@ async function runUnit(o, unit, deps, problemOf) {
 		}) };
 		r = await deps.runTurn(unit.persona, repairPrompt(tag));
 		if (r.status !== "done") return { problem: turnProblem(r) };
+		stopped.push(...r.stoppedWork ?? []);
 		parsed = parse(o, tag, r);
 		if (parsed === null) return { problem: problemOf({
 			code: "unreadable",
@@ -8055,7 +8189,10 @@ async function runUnit(o, unit, deps, problemOf) {
 		}) };
 	}
 	const value = parsed;
-	return { apply: () => applyTagged(o, job, unit, value, now()) };
+	return { apply: () => {
+		noteStopped();
+		applyTagged(o, job, unit, value, now());
+	} };
 }
 function parse(o, tag, r) {
 	for (const text of [r.text, r.full]) {
@@ -8121,6 +8258,54 @@ function failureOf(messages, askedAt) {
 function revisions(now = Date.now) {
 	let last = 0;
 	return (base) => last = Math.max(now(), base + 1, last + 1);
+}
+// app/utils/backgroundWork.ts
+/**
+* Whether background work an agent left running looks like something that never ends by itself: a dev or preview
+* server, a file watcher, a log follower. An Orchestrator job stops such work right after its reply instead of waiting
+* on it (`watchBackground` in `orchestrationEngine.ts`); anything else may be a build or a test run worth waiting for.
+*
+* Read from what the CLI says about the task: its command line and its description (Claude Code's tasks carry the Bash
+* call's description, "Start the Vite dev server"). Conservative on purpose: a build, a test run or an install is never
+* endless unless it watches. Plain TypeScript, no Node APIs: runnable in tests.
+*/
+/** Commands that serve or follow until stopped. */
+var SERVES = new RegExp([
+	String.raw`\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:dev|start|serve|preview|storybook)\b`,
+	String.raw`\b(?:npx|pnpx|bunx|pnpm\s+exec|pnpm\s+dlx)\s+(?:vite(?!\s+(?:build|optimize)\b)|serve|http-server|live-server|next\s+dev|nuxt\s+dev|astro\s+dev)\b`,
+	String.raw`(?:^|[\s/&;|(])vite(?:\s+(?:dev|serve|preview))?(?:\s+--?\w[\w-]*(?:[ =]\S+)?)*\s*$`,
+	String.raw`\b(?:next|nuxi?|astro|remix|vinxi)\s+(?:dev|start|preview)\b`,
+	String.raw`\bng\s+serve\b`,
+	String.raw`\bwebpack(?:-dev-server|\s+serve)\b`,
+	String.raw`\b(?:hugo|jekyll)\s+serve`,
+	String.raw`\b(?:http-server|live-server|nodemon|browser-sync)\b`,
+	String.raw`\bpython[\d.]*\s+-m\s+http\.server\b`,
+	String.raw`\bphp\s+-S\b`,
+	String.raw`\bmanage\.py\s+runserver\b`,
+	String.raw`\brails\s+s(?:erver)?\b`,
+	String.raw`\bflask\s+run\b`,
+	String.raw`\b(?:uvicorn|gunicorn|hypercorn)\b`,
+	String.raw`\b(?:cargo|dotnet)\s+watch\b`,
+	String.raw`\bdocker[\s-]compose\s+up\b(?!.*\s(?:-d|--detach)\b)`,
+	String.raw`\btail\s+-[a-zA-Z]*[fF]\b`,
+	String.raw`\bjournalctl\b.*\s-f\b`
+].join("|"), "i");
+/** Watch mode, whatever the tool. */
+var WATCHES = /(?:^|\s)--watch(?:All)?(?:[\s=]|$)|\bwatch\s+mode\b/i;
+/** A description of a server or watcher ("Start dev server", "Run the preview server", "Watch for changes"). */
+var DESCRIBED = /\b(?:dev(?:elopment)?|preview|local|static|web|http|file)\s+server\b|\bserve(?:s|ing)?\s+(?:the\s+)?(?:[\w-]+\s+)?(?:app|site|page|build|files|dist|project)\b|\bwatch(?:er|ing)?\b(?!\s*(?:the\s+)?(?:output|result|log))/i;
+/** Work that ends by itself, even with "server" in it ("build the server", "test the dev server"). */
+var FINITE = /\b(?:build|test|tests|lint|typecheck|type-check|check|install|compile|migrate|deploy|bundle|e2e)\b/i;
+/** Whether one task (its command line and description, any of which may be empty) looks like it never ends. */
+function looksEndless(...texts) {
+	const all = texts.filter((t) => !!t && !!t.trim());
+	if (!all.length) return false;
+	if (all.some((t) => WATCHES.test(t) || SERVES.test(t))) return true;
+	return all.some((t) => DESCRIBED.test(t)) && !all.some((t) => FINITE.test(t));
+}
+/** Whether there is work left and every piece of it looks endless. */
+function allEndless(tasks) {
+	return tasks.length > 0 && tasks.every((t) => looksEndless(...t));
 }
 // app/coordinator/turn.ts
 var seq = 0;
@@ -8344,9 +8529,42 @@ function startTurn(t, hooks, now = Date.now) {
 		t.updatedAt = now();
 		hooks.changed();
 	};
+	const steered = (text) => {
+		const asked = {
+			id: msgId(),
+			role: "user",
+			parts: [{
+				type: "text",
+				text
+			}],
+			createdAt: now(),
+			fromAgent: true
+		};
+		const next = {
+			id: msgId(),
+			role: "agent",
+			parts: [],
+			createdAt: now()
+		};
+		const before = current;
+		t.messages.push(asked, next);
+		msgs.push(next);
+		current = next;
+		t.updatedAt = now();
+		hooks.changed();
+		return () => {
+			for (const m of [asked, next]) if (t.messages.includes(m) && (m === asked || !m.parts.length)) t.messages.splice(t.messages.indexOf(m), 1);
+			if (!next.parts.length) {
+				msgs.splice(msgs.indexOf(next), 1);
+				if (current === next) current = before;
+			}
+			hooks.changed();
+		};
+	};
 	return {
 		emit,
 		finished,
+		steered,
 		get ended() {
 			return ended;
 		},
@@ -8709,6 +8927,57 @@ async function run(opts, control, active, stopNow) {
 			approval: (id) => agentRun?.respondApproval(id, false),
 			question: (id) => agentRun?.answerQuestion?.(id, null)
 		}, now);
+		const running = /* @__PURE__ */ new Map();
+		const commands = /* @__PURE__ */ new Map();
+		const titles = () => [...running.values()].map((x) => x.title);
+		let stoppedWork;
+		const limitMs = opts.backgroundLimitMs ?? 18e5;
+		const watch = watchBackground({
+			endless: () => allEndless([...running.values()].map((x) => [x.command, x.title])),
+			async remind(leftMs) {
+				if (turn.ended || !agentRun?.steer) return false;
+				const reminder = backgroundReminder(titles(), leftMs);
+				const undo = turn.steered(reminder);
+				const took = await agentRun.steer({
+					prompt: reminder,
+					images: [],
+					readDirs: []
+				}).catch(() => false);
+				if (!took) undo();
+				log(`${p.name || p.id}: background work still running after the reply; ${took ? "reminded" : "could not remind"} the agent.`);
+				return took;
+			},
+			wrapUp(why) {
+				if (turn.ended || !agentRun?.wrapUp) return;
+				const what = titles();
+				if (why === "limit") stoppedWork = what;
+				turn.messages.at(-1)?.parts.push({
+					type: "notice",
+					level: "info",
+					text: backgroundStoppedNotice(what, why, limitMs)
+				});
+				log(`${p.name || p.id}: ${why === "endless" ? "a server or watcher was left running after the reply" : "background work still running at the limit"}; stopping it.`);
+				agentRun.wrapUp();
+			}
+		}, {
+			graceMs: opts.backgroundGraceMs,
+			remindMs: opts.backgroundRemindMs,
+			limitMs
+		});
+		const emit = (e) => {
+			const mine = !("agent" in e && e.agent);
+			if (mine && e.type === "tool-start" && e.target) commands.set(e.id, e.target);
+			else if (mine && e.type === "tool-update" && e.target) commands.set(e.id, e.target);
+			else if (mine && e.type === "task-start") running.set(e.id, {
+				title: e.title,
+				...e.toolId && commands.has(e.toolId) ? { command: commands.get(e.toolId) } : {}
+			});
+			else if (mine && e.type === "task-end") running.delete(e.id);
+			else if (e.type === "answered") watch.answered();
+			else if (e.type === "resume") watch.resumed();
+			else if (e.type === "turn-end") watch.end();
+			turn.emit(e);
+		};
 		log(`${p.name || p.id}: ${prompt.split("\n", 1)[0].slice(0, 80)}`);
 		try {
 			agentRun = adapter.run({
@@ -8724,18 +8993,19 @@ async function run(opts, control, active, stopNow) {
 				...sys ? { appendSystemPrompt: cli === "claude" ? sys.replace(/\s*\n\s*/g, " ") : sys } : {},
 				...provider ? { provider: provider.name } : {},
 				spawn: opts.spawnFor(cli, provider),
-				emit: turn.emit
+				emit
 			});
 			active.add(agentRun);
 			if (control.stopping) agentRun.interrupt();
 		} catch (e) {
-			turn.emit({
+			emit({
 				type: "turn-end",
 				status: "error",
 				error: e instanceof Error ? e.message : String(e)
 			});
 		}
 		const how = await turn.finished;
+		watch.end();
 		if (agentRun) active.delete(agentRun);
 		saveChat(t);
 		log(`${p.name || p.id}: ${how.status}`);
@@ -8755,7 +9025,8 @@ async function run(opts, control, active, stopNow) {
 		return {
 			status: "done",
 			text: reply,
-			...full && full !== reply ? { full } : {}
+			...full && full !== reply ? { full } : {},
+			...stoppedWork ? { stoppedWork } : {}
 		};
 	};
 	folders.alive(true);

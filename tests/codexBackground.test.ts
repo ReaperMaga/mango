@@ -306,3 +306,31 @@ test('Codex: steering while idle starts a new turn, and interrupting stops backg
   assert.deepEqual(t.events.find(e => e.type === 'task-end'), { type: 'task-end', id: '42', status: 'stopped' })
   assert.deepEqual(t.events.at(-1), { type: 'turn-end', status: 'stopped' })
 })
+
+test('Codex: wrapUp after the answer terminates background terminals and ends the turn done', async () => {
+  let early = true
+  const t = turn(agent((m, fake) => {
+    fake.reply(m.id!, { turn: { id: 'turn_1' } })
+    fake.emit('turn/started', { threadId: MAIN, turn: { id: 'turn_1' } })
+    fake.emit('item/started', itemStarted(MAIN, 'turn_1', {
+      type: 'commandExecution', id: 'cmd_1', command: "bash -lc 'npm run dev'", cwd: '/p',
+      status: 'inProgress', exitCode: null, aggregatedOutput: null, durationMs: null,
+      commandActions: [], processId: '42', source: 'agent', pluginId: null, scriptPath: null,
+    }).params)
+    fake.emit('item/completed', itemCompleted(MAIN, 'turn_1', { type: 'agentMessage', id: 'msg_1', text: 'Done.' }).params)
+    fake.emit('turn/completed', { threadId: MAIN, turn: { id: 'turn_1', status: 'completed' } })
+    fake.terminals = [{ itemId: 'cmd_1', processId: '42', command: "bash -lc 'npm run dev'", cwd: '/p', osPid: null, cpuPercent: null, rssKb: null }]
+  }), {}, (e, run, fake) => {
+    // Before the answer it does nothing.
+    if (e.type === 'task-start' && early) { early = false; run.wrapUp!() }
+    if (e.type === 'answered') fake.later(10, () => run.wrapUp!())
+  })
+  await t.finished
+
+  assert.equal(early, false)
+  // The early call ended nothing: the turn still answered.
+  assert.ok(t.events.some(e => e.type === 'answered'))
+  assert.ok(t.fake.sent.some(m => m.method === 'thread/backgroundTerminals/terminate' && m.params.processId === '42'))
+  assert.deepEqual(t.events.find(e => e.type === 'task-end'), { type: 'task-end', id: '42', status: 'stopped' })
+  assert.deepEqual(t.events.at(-1), { type: 'turn-end', status: 'done' })
+})
