@@ -287,7 +287,7 @@ export const chat: Messages['chat'] = {
     more: 'ещё {n}',
   },
   composer: {
-    tooMany: 'Максимум вложений в сообщении: {n}.',
+    tooMany: 'Можно прикрепить до {n} файлов.',
     attachFailed: 'Не удалось вложить {name}. {error}',
     tooBig: 'Размер файла {size}; максимум {limit}.',
     stopTranscribe: 'Остановить и расшифровать',

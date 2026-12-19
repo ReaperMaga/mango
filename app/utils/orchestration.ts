@@ -30,7 +30,8 @@
  * puts back to pending (their turns were stopped with the pause).
  */
 
-import type { AgentId, Message, PermissionMode, Thread } from '../types/chat.ts'
+import type { AgentId, Attachment, Message, PermissionMode, Thread } from '../types/chat.ts'
+import { attachmentNote, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES } from './attachments/shared.ts'
 import type {
   CheckOutcome, Finding, FindingSeverity, IssueRef, Orchestration, OrchestrationEvent, OrchestrationEventKind, OrchestrationNote, OrchestrationTracker,
   OrchestrationNoteCode, OrchestrationSettings, Persona, PersonaRole, Phase, PhaseTask, Review, ReviewRound, TeamMessage,
@@ -998,6 +999,22 @@ export function firstJobLead(o: Orchestration, persona: Persona): string {
   ].filter(Boolean).join('\n\n')
 }
 
+/** Remote drafts already have copies in the environment. Even a detached coordinator can use those paths. */
+export function withGoalAttachments(o: Orchestration, prompt: string): { prompt: string; attachments?: Attachment[] } {
+  const files = o.goalAttachments
+  if (!files?.length) return { prompt }
+  return o.projectPath.startsWith('env://')
+    ? { prompt: [prompt, attachmentNote(files)].join('\n\n') }
+    : { prompt, attachments: files }
+}
+
+/** Give each new conversation the full brief and goal files once, including fresh phases. */
+export function jobInput(o: Orchestration, persona: Persona, prompt: string, first: boolean) {
+  if (!first) return { prompt, attachments: undefined }
+  const lead = firstJobLead(o, persona)
+  return withGoalAttachments(o, [lead, prompt].filter(Boolean).join('\n\n'))
+}
+
 /** Who the persona is and how the team works: sent once, as the chat's standing instructions. */
 export function systemPromptFor(o: Orchestration, persona: Persona): string {
   const hasWorkers = workersOf(o).length > 0
@@ -1896,6 +1913,33 @@ export function normalizeIssueRef(v: unknown): IssueRef | null {
   return { number, url }
 }
 
+/** Accept only stored copies and embedded previews. Shared runs may come from another computer. */
+function goalFiles(value: unknown, remote: boolean): Attachment[] {
+  if (!Array.isArray(value)) return []
+  const files: Attachment[] = []
+  for (const a of value.slice(0, MAX_ATTACHMENTS)) {
+    if (!isObject(a)) continue
+    const id = str(a.id)
+    const name = str(a.name)
+    const path = str(a.path)
+    const { size, kind } = a
+    if (!/^[\w-]{1,64}$/.test(id) || files.some(f => f.id === id)) continue
+    if (!name || name.length > 255 || /[\x00-\x1f/\\]/.test(name) || /[\x00-\x1f]/.test(path)) continue
+    const normalized = path.replaceAll('\\', '/')
+    const folder = remote ? '/.local/share/mango/attachments/' : '/attachments/'
+    const parent = normalized.slice(0, normalized.lastIndexOf('/') + 1)
+    if (!parent.endsWith(folder + id + '/') || !/^[^.][^/]*$/.test(normalized.slice(parent.length))) continue
+    if (remote && (!path.startsWith('/') || path !== normalized || path.includes('/../'))) continue
+    if (kind !== 'image' && kind !== 'file') continue
+    if (typeof size !== 'number' || !Number.isInteger(size) || size < 0 || size > MAX_ATTACHMENT_BYTES) continue
+    const file: Attachment = { id, name, path, mime: str(a.mime), size, kind }
+    const thumb = str(a.thumb)
+    if (thumb.length <= 512_000 && /^data:image\/(webp|jpeg);base64,[a-zA-Z0-9+/=]+$/.test(thumb)) file.thumb = thumb
+    files.push(file)
+  }
+  return files
+}
+
 const DEFAULT_AGENT_IDS = AGENT_IDS
 
 /**
@@ -1947,6 +1991,8 @@ export function normalizeOrchestration(value: unknown): Orchestration | null {
       updatedAt: time(value.updatedAt) ?? time(value.createdAt) ?? now,
       activeMs: typeof value.activeMs === 'number' && Number.isFinite(value.activeMs) && value.activeMs > 0 ? value.activeMs : 0,
     }
+    const files = goalFiles(value.goalAttachments, projectPath.startsWith('env://'))
+    if (files.length) o.goalAttachments = files
     if (typeof value.note === 'string' && value.note.trim()) {
       o.note = clean(value.note, LEN.note)
       const code = normalizeNote(value.noteCode)

@@ -7,7 +7,7 @@ import {
   activeMsOf, applyBuild, applyCheck, applyFix, applyPlan, applyReview, applyTaskReport, applyTasks, applyWrap, beginJob,
   closePhase, demoDraft, demoOrchestration, domainExpert, fail, failTask, jobPersonas, newOrchestration, newPersona,
   nextJob, normalizeOrchestration, parseCheck, parsePlan, parseReview, parseTasks, parseTeam, pause, promptFor, proseOf,
-  firstJobLead, pushEvent, repairPrompt, replyTagOf, resume, settle, startRun, statsOf, systemPromptFor, taggedJson, teamPrompt,
+  firstJobLead, jobInput, pushEvent, repairPrompt, replyTagOf, resume, settle, startRun, statsOf, systemPromptFor, taggedJson, teamPrompt,
   teamProblems, titleOf, type Job,
 } from '../app/utils/orchestration.ts'
 
@@ -37,6 +37,37 @@ test('a new orchestration is a draft with only a lead, which is enough to start 
   assert.deepEqual(teamProblems(o).map(p => p.code), ['no-goal'])
   o.goal = 'x'
   assert.deepEqual(teamProblems(o), [])
+})
+
+test('goal files survive saving and go to each new conversation, outside the system prompt', () => {
+  const o = team(1, 1)
+  o.goalAttachments = [
+    { id: 'one', name: 'brief.pdf', path: 'C:\\Mango\\attachments\\one\\brief.pdf', size: 23, mime: 'application/pdf', kind: 'file' },
+    { id: 'two', name: 'view.png', path: '/mango/attachments/two/view.png', size: 42, mime: 'image/png', kind: 'image', thumb: 'data:image/webp;base64,AAAA' },
+  ]
+  const saved = normalizeOrchestration(JSON.parse(JSON.stringify(o)))!
+  assert.deepEqual(saved.goalAttachments, o.goalAttachments)
+  for (const persona of saved.personas) {
+    assert.deepEqual(jobInput(saved, persona, 'Plan', true).attachments, o.goalAttachments)
+    assert.equal(jobInput(saved, persona, 'Again', false).attachments, undefined)
+    assert.doesNotMatch(systemPromptFor(saved, persona), /brief\.pdf|view\.png/)
+  }
+})
+
+test('shared goals keep only environment copies and embedded previews', () => {
+  const o = team(0, 0)
+  o.projectPath = 'env://host/dev/work'
+  const file = { id: 'one', name: 'brief.txt', size: 8, mime: 'text/plain', kind: 'file', path: '/home/agent/.local/share/mango/attachments/one/brief.txt' }
+  const saved = normalizeOrchestration({ ...o, goalAttachments: [
+    null, { ...file, path: '/local/attachments/one/brief.txt' }, { ...file, size: -1 },
+    { ...file, thumb: 'https://example.org/track' }, file,
+  ] })!
+  assert.deepEqual(saved.goalAttachments, [file])
+  const p = saved.personas[0]!
+  const first = jobInput(saved, p, 'Plan', true)
+  assert.ok(first.prompt.includes(file.path))
+  assert.equal(first.attachments, undefined)
+  assert.equal(jobInput(saved, p, 'Continue', false).prompt, 'Continue')
 })
 
 test('templates have stable ids, a role, and briefs without em dashes', () => {

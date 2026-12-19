@@ -27,7 +27,7 @@ import type { Message, Thread } from '../types/chat.ts'
 import { cliOf, isProvider } from '../types/chat.ts'
 import type { Orchestration, Persona } from '../types/orchestration.ts'
 import {
-  addMessage, AFTER_PHASES, firstJobLead, leadOf, liveMessagePrompt, normalizeOrchestration, pause as pauseRun, personaOf,
+  addMessage, AFTER_PHASES, jobInput, leadOf, liveMessagePrompt, normalizeOrchestration, pause as pauseRun, personaOf,
   resume as resumeRun, startRun, systemPromptFor, titleOf,
 } from '../utils/orchestration.ts'
 import { JOB_BACKGROUND_LIMIT_MS, backgroundReminder, backgroundStoppedNotice, createControl, drive, watchBackground, type DriveEnd, type TurnResult } from '../utils/orchestrationEngine.ts'
@@ -247,8 +247,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
       const phase = topts.part !== undefined && topts.part >= 0 && topts.part < AFTER_PHASES ? o.phases[topts.part] : undefined
       t.messages.push({ id: msgId(), role: 'agent', parts: [{ type: 'notice', level: 'info', text: phase ? FRESH_PHASE(topts.part! + 1, phase.title) : FRESH_AFTER }], createdAt: now() })
     }
-    const lead = t.sessionId ? '' : firstJobLead(o, p)
-    const text = lead ? `${lead}\n\n${prompt}` : prompt
+    const { prompt: text } = jobInput(o, p, prompt, !t.sessionId)
     const job: Message = { id: msgId(), role: 'user', parts: [{ type: 'text', text }], createdAt: now(), fromAgent: true }
     t.messages.push(job)
     const askedAt = t.messages.length - 1

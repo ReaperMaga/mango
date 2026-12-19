@@ -1,16 +1,13 @@
 import type { Attachment } from '~/types/chat'
 import type { AgentImage } from '~/agents/types'
+import { attachmentNote } from './attachments/shared.ts'
+export { attachmentNote, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES } from './attachments/shared.ts'
 
 /**
  * Attachments on the webview side: what a file is, small previews, and turning
  * stored files into what an agent run needs. Storage itself is the backend's
  * (`attachment_*` commands); the browser preview mocks it in memory.
  */
-
-/** Per message. */
-export const MAX_ATTACHMENTS = 10
-/** Same limit as the backend. */
-export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
 
 const MIMES: Record<string, string> = {
   png: 'image/png',
@@ -119,13 +116,6 @@ async function fitForAgent(mime: string, base64: string): Promise<{ mime: string
     if (data.length * 0.75 <= INLINE_BYTES) return { mime: url.slice(5, url.indexOf(';')), data }
   }
   throw new Error('too large')
-}
-
-/** The paragraph that tells the agent where the attached files are. */
-export function attachmentNote(files: Pick<Attachment, 'name' | 'path'>[]): string {
-  if (!files.length) return ''
-  const one = files.length === 1
-  return `The user attached ${one ? 'a file' : `${files.length} files`}. Read ${one ? 'it' : 'them'} from disk:\n${files.map(f => `- ${f.name}: ${f.path}`).join('\n')}`
 }
 
 /**

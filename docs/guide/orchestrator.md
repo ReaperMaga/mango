@@ -25,11 +25,15 @@ A stricter reviewer means more fix rounds, more turns and more tokens. **Review 
 
 Open the Orchestrator from **New chat ▾ > Orchestrator** in the sidebar, the project's menu, the command palette (**Open the Orchestrator**) or <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>O</kbd>. It opens as a tab beside the chats, one per project, with a new draft that has only the lead.
 
-1. Write the **goal**: what to build, as you would brief a team.
+1. Write what you want the team to build in **Goal**. Use **Attach files**, drop files onto the goal, or paste a screenshot. You can add up to 10 files, each up to 25 MB. Click an image to preview it. Hover over a file and click **×** to remove it before you start.
 2. Build the **team**. **New personas start on** at the head of the team sets the agent, model and effort every persona you add starts on (by hand, from a template or generated); **Apply to all** puts the whole team on them, asking first when that changes personas you set up otherwise. **Add persona** adds a blank worker or reviewer, one from a template (Builder, UI and UX, Security, Code quality, QA and testing, Performance, Accessibility) or a domain expert for a field you name. Nothing is added for you. Click a persona to edit it; the arrows (or <kbd>Alt</kbd> <kbd>↑</kbd> / <kbd>Alt</kbd> <kbd>↓</kbd>) reorder the team.
 3. Or **Generate…**: an agent of your choice designs personas for a description (the goal, to begin with), 1 to 8 of them, replacing the team or adding to it. It uses that agent's quota. The personas it writes start on the team's defaults, and the result is an ordinary team you can edit.
 4. Choose the **settings**: the permission mode the team's chats run in (in Ask first, every approval waits for you in the persona's chat), review rounds per phase (0 to 5), how many tasks run at once (1 to 4), whether the lead commits after each phase, whether each persona starts a **new conversation each phase** (on by default), and whether the run **plans on GitHub** (see below).
 5. **Start**. What still stops a start (no goal, an unnamed persona, two leads…) is listed beside the button and shown on the persona it is about.
+
+Files stay with the draft. **Generate…** includes them with the description, and each persona gets them when it starts a conversation, including at the start of a fresh phase. You can still see the files under **Goal** after you start. Changing the goal text keeps the original files.
+
+In a remote project, Mango copies files into the environment when you attach them. Removing a file from the goal leaves that copy in the environment.
 
 ## While it runs
 

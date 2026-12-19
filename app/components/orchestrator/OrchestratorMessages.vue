@@ -131,6 +131,7 @@ watch(() => props.run.id, () => { text.value = ''; editingGoal.value = false; er
           {{ goalOpen ? t('orchestrator.messages.showLess') : t('orchestrator.messages.showAll') }}
         </button>
       </template>
+      <ChatAttachmentList v-if="run.goalAttachments?.length" :attachments="run.goalAttachments" />
     </div>
 
     <div v-if="list.length || canSend" class="msgs__talk">

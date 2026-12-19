@@ -1,5 +1,5 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. ab6fa35d8612e79e8c21a85c2d6dbe1f
-// Sources: app/agents/claude.ts app/agents/codex.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/types/chat.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationTracker.ts
+// Built from app/ by `pnpm coordinator:build`. Do not edit. a942b5af130ef6eec9107dec9fcd4cc6
+// Sources: app/agents/claude.ts app/agents/codex.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationTracker.ts
 import { execFile, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -6190,6 +6190,12 @@ var PROVIDER_IDS = [
 var isProvider = (agent) => PROVIDER_IDS.includes(agent);
 /** The CLI that runs an agent: a provider runs Claude Code. */
 var cliOf = (agent) => agent === "codex" || agent === "opencode" ? agent : "claude";
+/** The paragraph that tells the agent where the attached files are. */
+function attachmentNote(files) {
+	if (!files.length) return "";
+	const one = files.length === 1;
+	return `The user attached ${one ? "a file" : `${files.length} files`}. Read ${one ? "it" : "them"} from disk:\n${files.map((f) => `- ${f.name}: ${f.path}`).join("\n")}`;
+}
 /** How long one message may be (a goal message: as long as a goal). */
 var MESSAGE_MAX = 4e3;
 var GOAL_MAX = 2e4;
@@ -6967,6 +6973,23 @@ function firstJobLead(o, persona) {
 	const brief = persona.brief.trim();
 	const goal = o.goal.trim();
 	return [brief.length > SYSTEM_BRIEF ? `Your brief, in full:\n${brief}` : "", goal.length > SYSTEM_GOAL ? `The team's goal, in full:\n${goal}` : ""].filter(Boolean).join("\n\n");
+}
+/** Remote drafts already have copies in the environment. Even a detached coordinator can use those paths. */
+function withGoalAttachments(o, prompt) {
+	const files = o.goalAttachments;
+	if (!files?.length) return { prompt };
+	return o.projectPath.startsWith("env://") ? { prompt: [prompt, attachmentNote(files)].join("\n\n") } : {
+		prompt,
+		attachments: files
+	};
+}
+/** Give each new conversation the full brief and goal files once, including fresh phases. */
+function jobInput(o, persona, prompt, first) {
+	if (!first) return {
+		prompt,
+		attachments: void 0
+	};
+	return withGoalAttachments(o, [firstJobLead(o, persona), prompt].filter(Boolean).join("\n\n"));
 }
 /** Who the persona is and how the team works: sent once, as the chat's standing instructions. */
 function systemPromptFor(o, persona) {
@@ -7882,6 +7905,39 @@ function normalizeIssueRef(v) {
 		url
 	};
 }
+/** Accept only stored copies and embedded previews. Shared runs may come from another computer. */
+function goalFiles(value, remote) {
+	if (!Array.isArray(value)) return [];
+	const files = [];
+	for (const a of value.slice(0, 10)) {
+		if (!isObject(a)) continue;
+		const id = str$1(a.id);
+		const name = str$1(a.name);
+		const path = str$1(a.path);
+		const { size, kind } = a;
+		if (!/^[\w-]{1,64}$/.test(id) || files.some((f) => f.id === id)) continue;
+		if (!name || name.length > 255 || /[\x00-\x1f/\\]/.test(name) || /[\x00-\x1f]/.test(path)) continue;
+		const normalized = path.replaceAll("\\", "/");
+		const folder = remote ? "/.local/share/mango/attachments/" : "/attachments/";
+		const parent = normalized.slice(0, normalized.lastIndexOf("/") + 1);
+		if (!parent.endsWith(folder + id + "/") || !/^[^.][^/]*$/.test(normalized.slice(parent.length))) continue;
+		if (remote && (!path.startsWith("/") || path !== normalized || path.includes("/../"))) continue;
+		if (kind !== "image" && kind !== "file") continue;
+		if (typeof size !== "number" || !Number.isInteger(size) || size < 0 || size > 26214400) continue;
+		const file = {
+			id,
+			name,
+			path,
+			mime: str$1(a.mime),
+			size,
+			kind
+		};
+		const thumb = str$1(a.thumb);
+		if (thumb.length <= 512e3 && /^data:image\/(webp|jpeg);base64,[a-zA-Z0-9+/=]+$/.test(thumb)) file.thumb = thumb;
+		files.push(file);
+	}
+	return files;
+}
 var DEFAULT_AGENT_IDS = AGENT_IDS;
 /**
 * A saved orchestration, read defensively: older or damaged data never throws. Settings are clamped, and a run
@@ -7933,6 +7989,8 @@ function normalizeOrchestration(value) {
 			updatedAt: time(value.updatedAt) ?? time(value.createdAt) ?? now,
 			activeMs: typeof value.activeMs === "number" && Number.isFinite(value.activeMs) && value.activeMs > 0 ? value.activeMs : 0
 		};
+		const files = goalFiles(value.goalAttachments, projectPath.startsWith("env://"));
+		if (files.length) o.goalAttachments = files;
 		if (typeof value.note === "string" && value.note.trim()) {
 			o.note = clean(value.note, LEN$1.note);
 			const code = normalizeNote(value.noteCode);
@@ -9569,8 +9627,7 @@ async function run(opts, control, active, stopNow) {
 				createdAt: now()
 			});
 		}
-		const lead = t.sessionId ? "" : firstJobLead(o, p);
-		const text = lead ? `${lead}\n\n${prompt}` : prompt;
+		const { prompt: text } = jobInput(o, p, prompt, !t.sessionId);
 		const job = {
 			id: msgId(),
 			role: "user",

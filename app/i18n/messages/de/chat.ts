@@ -287,7 +287,7 @@ export const chat: Messages['chat'] = {
     more: '+{n} weitere',
   },
   composer: {
-    tooMany: 'Eine Nachricht kann bis zu {n} Anhänge haben.',
+    tooMany: 'Du kannst bis zu {n} Dateien anhängen.',
     attachFailed: '{name} konnte nicht angehängt werden. {error}',
     tooBig: 'Die Datei hat {size}; erlaubt sind {limit}.',
     stopTranscribe: 'Stoppen und transkribieren',

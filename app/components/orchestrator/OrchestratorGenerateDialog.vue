@@ -62,6 +62,7 @@ async function generate() {
     <form class="gen" @submit.prevent="generate">
       <UiField :label="t('orchestrator.generate.description')" :hint="t('orchestrator.generate.descriptionHint')" for="orc-gen-desc">
         <textarea id="orc-gen-desc" v-model="description" class="gen__input gen__desc" rows="5" :disabled="busy" />
+        <ChatAttachmentList v-if="run.goalAttachments?.length" :attachments="run.goalAttachments" />
       </UiField>
       <div class="gen__row">
         <UiField :label="t('orchestrator.generate.count')">
