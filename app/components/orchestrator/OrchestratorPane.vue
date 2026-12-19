@@ -44,7 +44,7 @@ const state = computed(() => (run.value ? runState(run.value, stats.value, !!orc
 const note = computed(() => (run.value ? orch.noteOf(run.value.id) : null))
 /** Another computer drives it (a remote project's run, mirrored into the environment): looked at here, not controlled. */
 const elsewhere = computed(() => !!run.value && orch.drivenElsewhere(run.value.id))
-/** The environment's coordinator drives it (a kind of elsewhere): read only here, but Pause and Stop reach it. */
+/** The environment's coordinator owns the record but accepts Pause, Stop, messages and goal changes. */
 const inEnvironment = computed(() => !!run.value && orch.drivenByEnvironment(run.value.id))
 
 /* A paused or failed run's settings can change (the store allows it); they open under the header. */

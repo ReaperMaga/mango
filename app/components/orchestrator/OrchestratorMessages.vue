@@ -12,13 +12,14 @@ import { useOrchestratorWords } from '~/composables/orchestratorWords'
  * and what the lead answered, and a field to say more. A message waits for the turns in flight, then the lead takes it
  * and may revise the plan (Send); Steer now also hands it to the lead's turn going at the moment.
  */
-const props = defineProps<{ run: Orchestration; readonly?: boolean }>()
+const props = defineProps<{ run: Orchestration }>()
 
 const orch = useOrchestrator()
 const { t, personaName } = useOrchestratorWords()
 const now = useNow(15_000)
 
-const canSend = computed(() => !props.readonly && orch.canMessage(props.run.id))
+// A read-only overview can still send messages and goal changes to the environment's coordinator.
+const canSend = computed(() => orch.canMessage(props.run.id))
 const leadWorking = computed(() => orch.leadWorking(props.run.id))
 const lead = computed(() => personaName(leadOf(props.run)))
 const inEnvironment = computed(() => orch.drivenByEnvironment(props.run.id))
@@ -110,7 +111,7 @@ watch(() => props.run.id, () => { text.value = ''; editingGoal.value = false; er
         <h3 class="msgs__head">{{ t('orchestrator.overview.goal') }}</h3>
         <UiButton v-if="canSend && !editingGoal" size="sm" variant="ghost" @click="editGoal"><Pencil /> {{ t('orchestrator.messages.changeGoal') }}</UiButton>
       </div>
-      <template v-if="editingGoal">
+      <template v-if="canSend && editingGoal">
         <textarea
           ref="goalField"
           v-model="goalDraft"

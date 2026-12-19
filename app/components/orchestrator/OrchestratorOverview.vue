@@ -83,7 +83,7 @@ const eventLine = (text: string) => plainLine(withFindingTitles(text, allFinding
         </div>
       </section>
 
-      <OrchestratorMessages :run="run" :readonly="readonly" />
+      <OrchestratorMessages :run="run" />
 
       <OrchestratorDisclosure v-if="run.summary" :key="run.id" heading="h3" class="ov__summary">
         <template #label>{{ t('orchestrator.overview.summary') }}</template>
