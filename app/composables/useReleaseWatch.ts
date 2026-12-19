@@ -8,7 +8,7 @@ import { focusGate } from '~/utils/focusGate'
  * Keeps the active project's releases current for the Releases button on the tool stripe and the
  * tool window: read when the project comes to the front or the window gets focus (at most every 30
  * seconds), then while a release builds every 15 seconds with the window open and every 30 without,
- * and every two minutes while the window is open otherwise. Never while the app is hidden, and not
+ * and every two minutes while the window is open or a failure is marked. Never while the app is hidden, and not
  * again after a failed read until the project or the focus changes. Only projects whose git remotes name a
  * GitHub or GitLab repository have releases: no button and no reads for the others (Unity VCS and Lore included).
  */
@@ -36,18 +36,17 @@ export function useReleaseWatch() {
     const list = path.value ? releases.lists[path.value] : undefined
     if (!list?.data || list.error) return null
     if (mark.value === 'running') return open.value ? 15_000 : 30_000
-    return open.value ? 120_000 : null
+    return open.value || mark.value === 'failed' ? 120_000 : null
   }
 
   function schedule() {
     clearTimeout(timer)
     const p = path.value
     const list = p ? releases.lists[p] : undefined
-    if (!p || !list || list.loading) return
+    if (!p || !list || list.loading || document.hidden) return
     const wait = delay()
     if (wait === null) return
     timer = setTimeout(() => {
-      if (document.hidden) { schedule(); return }
       void releases.load(p, { force: true, quiet: true })
     }, Math.max(0, wait - (Date.now() - list.fetchedAt)))
   }
@@ -60,11 +59,15 @@ export function useReleaseWatch() {
   watch(() => `${path.value}|${list.value?.loading}|${list.value?.fetchedAt}|${open.value}|${mark.value}`, schedule, { immediate: true })
   // A failed read is tried again on focus: alt-tabbing back and forth does so at most every few seconds.
   const onFocus = focusGate(readNow)
-  onMounted(() => window.addEventListener('focus', onFocus))
+  onMounted(() => {
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', schedule)
+  })
   onBeforeUnmount(() => {
     clearTimeout(timer)
     onFocus.cancel()
     window.removeEventListener('focus', onFocus)
+    document.removeEventListener('visibilitychange', schedule)
   })
 
   return { path, mark }
