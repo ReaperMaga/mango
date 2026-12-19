@@ -53,6 +53,8 @@ The Orchestrator tab shows:
 - The **numbers**: time running, agents' time at work, turns, tokens in and out, cost, tasks, review rounds and findings.
 - The **activity** log, newest first.
 
+Each round groups likely duplicates from different reviewers using the titles and any reported locations. The round and the run show both the unique issue count and the original report count. A group shows the highest reported severity and stays open while any report is open. Expand it to compare each reviewer's wording, severity, status and evidence. Grouping only affects the display. Each reviewer still verifies their own findings.
+
 Task reports, review summaries and finding details start collapsed. Click a row or focus it and press <kbd>Enter</kbd> or <kbd>Space</kbd> to show or hide its full text. Each row opens independently. Long phase goals, issue notes, the lead's summaries and replies to reviewers also start collapsed.
 
 **Pause** lets the turns under way finish, then stops. **Stop** ends them now (asked twice). **Resume** goes on from where it was, also after a failure or a restart of Mango. While a run is paused (or failed), **Settings** in its header opens the same settings as the setup, and you can change them and edit the personas' names, focus, briefs and models; the team's make-up stays as it was planned.

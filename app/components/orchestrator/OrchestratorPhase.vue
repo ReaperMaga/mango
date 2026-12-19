@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ChevronRight, FileText, Image as Picture } from 'lucide-vue-next'
-import type { Orchestration, Phase } from '~/types/orchestration'
+import type { Orchestration, Phase, ReviewRound } from '~/types/orchestration'
+import type { FindingGroup } from '~/utils/reviewFindings'
 import { findingsOf } from '~/utils/orchestration'
 import { phaseState, withFindingTitles } from '~/utils/orchestratorView'
 import { openExternal } from '~/composables/useBackend'
@@ -12,7 +13,7 @@ import { useOrchestratorWords } from '~/composables/orchestratorWords'
  * findings. Everything the agents wrote is untrusted: summaries and reports go through ChatMarkdown, which
  * escapes HTML; titles and details are plain text.
  */
-const props = defineProps<{ run: Orchestration; phase: Phase; index: number; current: boolean }>()
+const props = defineProps<{ run: Orchestration; phase: Phase; index: number; current: boolean; rounds: { round: ReviewRound; groups: FindingGroup[] }[] }>()
 
 const { t, personaName } = useOrchestratorWords()
 const view = ref<'details' | 'results' | null>(props.current ? 'details' : null)
@@ -26,7 +27,8 @@ function toggleDetails() {
 
 const persona = (id: string) => props.run.personas.find(p => p.id === id)
 const findings = computed(() => findingsOf(props.phase))
-const openCount = computed(() => findings.value.filter(f => f.status === 'open').length)
+const groups = computed(() => props.rounds.flatMap(r => r.groups))
+const openCount = computed(() => groups.value.filter(f => f.status === 'open').length)
 const tasks = computed(() => props.phase.tasks ?? [])
 const reports = computed(() => tasks.value.filter(task => task.report || task.screenshot))
 const longGoal = computed(() => props.phase.goal.length > 320 || props.phase.goal.split('\n').length > 4)
@@ -84,6 +86,7 @@ const id = useId()
       class="ph__body"
       :label="resultLabel"
       :phase="phase"
+      :deferred="groups.filter(f => f.status === 'deferred')"
       :base="run.projectPath"
     >
       <OrchestratorTaskReports v-if="reports.length" :run="run" :tasks="reports" reports-only />
@@ -109,7 +112,7 @@ const id = useId()
         <ChatMarkdown class="ph__md" :text="phase.summary" :base="run.projectPath" />
       </OrchestratorDisclosure>
 
-      <section v-for="(round, r) in phase.rounds" :key="r" class="ph__section ph__round">
+      <section v-for="({ round, groups: issues }, r) in rounds" :key="r" class="ph__section ph__round">
         <h4 class="ph__sub">{{ t('orchestrator.overview.round', { n: r + 1 }) }}</h4>
         <article v-for="review in round.reviews" :key="review.persona" class="ph__review">
           <OrchestratorDisclosure :empty="!review.summary" heading="h5">
@@ -119,21 +122,8 @@ const id = useId()
             </template>
             <ChatMarkdown class="ph__md ph__review-summary" :text="review.summary" />
           </OrchestratorDisclosure>
-          <ul v-if="review.findings.length" class="ph__findings" role="list">
-            <li v-for="f in review.findings" :key="f.id" class="ph__finding" :class="`is-${f.status}`">
-              <OrchestratorDisclosure :empty="!f.detail && !f.where">
-                <template #label>
-                  <span class="ph__sev" :class="`is-${f.severity}`">{{ t(`orchestrator.overview.severity.${f.severity}`) }}</span>
-                  <span class="ph__finding-title">{{ f.title }}</span>
-                  <span class="ph__fstate" :class="`is-${f.status}`">{{ t(`orchestrator.overview.findingState.${f.status}`) }}</span>
-                </template>
-                <p v-if="f.detail" class="ph__detail">{{ f.detail }}</p>
-                <code v-if="f.where" class="ph__where">{{ f.where }}</code>
-              </OrchestratorDisclosure>
-            </li>
-          </ul>
-          <p v-else class="ph__quiet">{{ t('orchestrator.overview.noFindings') }}</p>
         </article>
+        <OrchestratorFindings v-if="issues.length" :run="run" :issues="issues" />
         <OrchestratorDisclosure v-if="round.fixed" heading="h5">
           <template #label><span class="ph__sub">{{ t('orchestrator.overview.leadAnswer') }}</span></template>
           <!-- The lead answers by finding id (for the reviewers); here each id reads as its finding's title. -->
@@ -212,24 +202,11 @@ h4.ph__sub { margin-bottom: var(--space-1); }
 .ph__md { font-size: var(--text-sm); max-width: 75ch; }
 .ph__md :deep(p) { margin: 0 0 var(--space-1); }
 
-.ph__findings { list-style: none; margin: 0; padding: 0; }
-.ph__finding-title { min-width: 0; font-size: var(--text-sm); font-weight: 520; color: var(--fg); }
 .ph__who-strong { font-size: var(--text-sm); font-weight: 600; color: var(--fg); }
 
 .ph__review + .ph__review { margin-top: var(--space-1); }
 .ph__verdict { font-size: var(--text-xs); font-weight: 560; }
 .ph__review-summary { color: var(--fg-muted); }
-.ph__findings, .ph__quiet { padding-left: calc(14px + var(--space-2)); }
-.ph__finding.is-fixed .ph__finding-title { color: var(--fg-subtle); }
-.ph__sev { flex: 0 0 8ch; font-size: var(--text-2xs); font-weight: 600; color: var(--fg-subtle); }
-.ph__sev.is-blocker { color: var(--ripe-error-fg); }
-.ph__sev.is-major { color: var(--ripe-waiting-fg); }
-.ph__fstate { flex: none; margin-left: auto; font-size: var(--text-2xs); font-weight: 560; color: var(--fg-faint); }
-.ph__fstate.is-open { color: var(--ripe-waiting-fg); }
-.ph__fstate.is-fixed { color: var(--ripe-done-fg); }
-.ph__detail { margin: 0; font-size: var(--text-xs); color: var(--fg-muted); line-height: var(--leading-normal); max-width: 75ch; white-space: pre-line; }
-.ph__where { display: block; margin-top: var(--space-1); white-space: pre-wrap; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--fg-subtle); }
-.ph__quiet { margin: 0; font-size: var(--text-xs); color: var(--fg-faint); }
 
 @container orc (max-width: 620px) {
   .ph__meta { display: none; }

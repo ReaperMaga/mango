@@ -345,7 +345,8 @@ export const orchestrator = {
     plansOn: 'Plans on GitHub, {repo}',
     plansOnPlain: 'Plans on GitHub',
     added: 'Added by a check',
-    noFindings: 'No findings.',
+    uniqueFindings: '{n} unique issue | {n} unique issues',
+    reportCount: '{n} report | {n} reports',
     phaseState: {
       pending: 'Pending',
       working: 'Working',

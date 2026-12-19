@@ -338,7 +338,8 @@ export const orchestrator = {
     plansOn: 'Plant auf GitHub, {repo}',
     plansOnPlain: 'Plant auf GitHub',
     added: 'Von einer Prüfung ergänzt',
-    noFindings: 'Keine Befunde.',
+    uniqueFindings: '{n} Befund | {n} unterschiedliche Befunde',
+    reportCount: '{n} Meldung | {n} Meldungen',
     phaseState: {
       pending: 'Ausstehend',
       working: 'In Arbeit',

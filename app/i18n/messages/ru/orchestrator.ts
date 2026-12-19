@@ -338,7 +338,8 @@ export const orchestrator = {
     plansOn: 'Планирует на GitHub, {repo}',
     plansOnPlain: 'Планирует на GitHub',
     added: 'Добавлена проверкой',
-    noFindings: 'Замечаний нет.',
+    uniqueFindings: '{n} уникальная проблема | {n} уникальные проблемы | {n} уникальных проблем',
+    reportCount: '{n} сообщение | {n} сообщения | {n} сообщений',
     phaseState: {
       pending: 'Ожидает',
       working: 'В работе',

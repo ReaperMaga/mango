@@ -3,6 +3,7 @@ import { MessageSquare, Pencil } from 'lucide-vue-next'
 import { AGENTS } from '~/types/chat'
 import type { Orchestration, Persona } from '~/types/orchestration'
 import { findingsOf, type OrchestrationStats } from '~/utils/orchestration'
+import { findingCounts, groupFindings } from '~/utils/reviewFindings'
 import type { RunState } from '~/utils/orchestratorView'
 import { formatCost, personaRipeness, plainLine, withFindingTitles } from '~/utils/orchestratorView'
 import { formatTokens } from '~/agents/context'
@@ -43,6 +44,10 @@ function personaLine(s: OrchestrationStats['personas'][number]) {
 }
 
 /* ---------- numbers ---------- */
+const phases = computed(() => props.run.phases.map(phase => ({
+  phase, rounds: phase.rounds.map(round => ({ round, groups: groupFindings(round) })),
+})))
+const counts = computed(() => findingCounts(phases.value.flatMap(p => p.rounds.flatMap(r => r.groups))))
 const numbers = computed(() => {
   const s = props.stats
   if (!s) return []
@@ -55,7 +60,8 @@ const numbers = computed(() => {
     { label: t('orchestrator.overview.cost'), value: formatCost(s.costUsd) ?? t('orchestrator.overview.notReported'), quiet: s.costUsd === null },
     { label: t('orchestrator.overview.tasksLabel'), value: t('orchestrator.overview.tasksValue', { done: s.tasks.done, total: s.tasks.total }), note: s.tasks.failed ? t('orchestrator.overview.failedCount', { n: s.tasks.failed }) : '' },
     { label: t('orchestrator.overview.roundsLabel'), value: String(s.rounds) },
-    { label: t('orchestrator.overview.findings'), value: t('orchestrator.overview.findingsValue', { open: s.findings.open, fixed: s.findings.fixed, deferred: s.findings.deferred }), wide: true },
+    { label: [t('orchestrator.overview.uniqueFindings', counts.value.issues), t('orchestrator.overview.reportCount', counts.value.reports)].join(' · '),
+      value: t('orchestrator.overview.findingsValue', counts.value), wide: true },
   ]
 })
 
@@ -94,10 +100,11 @@ const eventLine = (text: string) => plainLine(withFindingTitles(text, allFinding
         <h3 class="ov__head">{{ t('orchestrator.overview.phases') }}</h3>
         <ol class="ov__phase-list" role="list">
           <OrchestratorPhase
-            v-for="(p, i) in run.phases"
+            v-for="({ phase: p, rounds }, i) in phases"
             :key="p.id"
             :run="run"
             :phase="p"
+            :rounds="rounds"
             :index="i"
             :current="stats?.phase === i && run.status !== 'done'"
           />
