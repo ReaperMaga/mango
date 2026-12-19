@@ -78,7 +78,7 @@ export function ListSection({ title, footer, aside, children, style, folded = fa
       {folded
         ? null
         : (
-            <View style={[s.group, ground === 'raised' && s.groupRaised, tint && s.groupTint]}>
+            <View style={[s.group, ground === 'canvas' && !tint && s.panel, ground === 'raised' && s.groupRaised, tint && s.groupTint]}>
               {rows.map((row, i) => (
                 <RowPosition.Provider key={isValidElement(row) && row.key != null ? row.key : i} value={{ first: i === 0 }}>
                   <Fragment>{row}</Fragment>
@@ -176,6 +176,7 @@ const useStyles = makeStyles(t => ({
     borderColor: t.colors.lineSoft,
     overflow: 'hidden',
   },
+  panel: { backgroundImage: t.paint.island },
   groupTint: { backgroundColor: t.colors.waitingWash },
   lead: { marginHorizontal: 2 },
   groupRaised: { backgroundColor: 'transparent', borderWidth: 1, borderColor: t.colors.line },

@@ -1,4 +1,4 @@
-import { SCHEME_NAMES, type SchemeId } from './schemes.generated'
+import { generated, SCHEME_NAMES, type SchemeId } from './schemes.generated'
 
 /**
  * What Settings > Appearance chooses besides light or dark: the desktop's own options
@@ -34,18 +34,11 @@ export const DEFAULT_LOOK: Look = {
 
 type Choice<T extends string> = ReadonlyArray<{ value: T; label: string }>
 
-export const SCHEMES: Choice<ColorScheme> = [
-  { value: 'mango', label: 'Mango' },
-  { value: 'blue', label: 'Blue' },
-  { value: 'teal', label: 'Teal' },
-  { value: 'green', label: 'Green' },
-  { value: 'purple', label: 'Purple' },
-  { value: 'pink', label: 'Pink' },
-  { value: 'red', label: 'Red' },
-  { value: 'slate', label: 'Slate' },
-  { value: 'uchiha', label: 'Uchiha' },
-  { value: 'graphite', label: 'Graphite' },
-]
+export const SCHEMES = SCHEME_NAMES.map(value => ({
+  value,
+  label: value[0]!.toUpperCase() + value.slice(1),
+  gradient: 'app' in generated[value].dark.paint,
+}))
 
 export const UI_FONTS: Choice<UiFont> = [
   { value: 'inter', label: 'Inter' },

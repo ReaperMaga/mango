@@ -8,7 +8,7 @@ import { buildFonts, familiesFor, type Fonts } from './fonts'
 import { DEFAULT_LOOK, normalizeLook, sameFonts, type Look } from './look'
 import {
   fontSizeFor, motion, paletteFor, radiusFor, typeFor,
-  type Colors, type FontSizes, type Radii, type SchemeName, type Shadows, type TextStyleName, type TextStyleSpec,
+  type Colors, type Paint, type FontSizes, type Radii, type SchemeName, type Shadows, type TextStyleName, type TextStyleSpec,
 } from './tokens'
 
 export * from './tokens'
@@ -28,6 +28,7 @@ export interface Theme {
   /** Names this combination: styles built for a theme are kept under it (`makeStyles`). */
   key: string
   colors: Colors
+  paint: Paint
   shadow: Shadows
   fonts: Fonts
   fontSize: FontSizes

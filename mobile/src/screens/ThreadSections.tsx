@@ -94,7 +94,7 @@ export function ThreadSections({ chats, elsewhere, now, withProject, onOpen, onL
     const actions: SwipeAction[] = acts.map(a => ({ key: a.id, label: a.label, icon: ICONS[a.id], tone: a.id === 'settle' ? 'done' : 'neutral', onPress: () => run(a.id, th) }))
     return (
       <Arrives key={th.id} on={moved.has(th.id)}>
-        <SwipeRow actions={actions} background={key === 'needs' ? t.colors.waitingWash : t.colors.bgPanel}>
+        <SwipeRow actions={actions} background={key === 'needs' ? t.colors.waitingWash : undefined}>
           <ThreadRow
             thread={th}
             elsewhere={elsewhere[th.id]}

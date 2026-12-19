@@ -186,7 +186,7 @@ export default function PullScreen() {
 }
 
 const useStyles = makeStyles(t => ({
-  screen: { flex: 1, backgroundColor: t.colors.bgCanvas },
+  screen: { flex: 1, backgroundColor: t.colors.bgCanvas, backgroundImage: t.paint.app },
   title: { alignItems: 'center', maxWidth: 220 },
   headerButtons: { flexDirection: 'row', alignItems: 'center' },
   bar: {

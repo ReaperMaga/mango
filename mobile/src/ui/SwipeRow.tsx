@@ -31,7 +31,7 @@ const open: { current: { close: () => void } | null } = { current: null }
  * sit behind them. Screen readers get the same actions as accessibility actions on the row itself
  * (the child names them), so nothing depends on the gesture.
  */
-export function SwipeRow({ actions, background, children }: { actions: readonly SwipeAction[]; background: string; children: ReactNode }) {
+export function SwipeRow({ actions, background, children }: { actions: readonly SwipeAction[]; background?: string; children: ReactNode }) {
   const t = useTheme()
   const s = useStyles()
   const reduced = useReducedMotion()
@@ -130,7 +130,7 @@ export function SwipeRow({ actions, background, children }: { actions: readonly 
           )
         })}
       </View>
-      <Animated.View style={[{ backgroundColor: background, transform: [{ translateX: x }] }]} {...pan.panHandlers}>
+      <Animated.View style={[background ? { backgroundColor: background } : s.panel, { transform: [{ translateX: x }] }]} {...pan.panHandlers}>
         {children}
         {shown || dragging ? <Pressable style={StyleSheet.absoluteFill} onPress={() => { if (shown) snap(0) }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" /> : null}
       </Animated.View>
@@ -138,7 +138,8 @@ export function SwipeRow({ actions, background, children }: { actions: readonly 
   )
 }
 
-const useStyles = makeStyles(() => ({
+const useStyles = makeStyles(t => ({
+  panel: { backgroundColor: t.colors.bgPanel, backgroundImage: t.paint.island },
   wrap: { overflow: 'hidden' },
   actions: { position: 'absolute', top: 0, right: 0, bottom: 0, flexDirection: 'row' },
   action: { alignItems: 'center', justifyContent: 'center', gap: 4 },

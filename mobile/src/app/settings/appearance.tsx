@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Platform, View } from 'react-native'
 import { Monitor, Moon, Sun } from 'lucide-react-native'
 import {
-  CORNERS, labelOf, makeStyles, MONO_FONTS, MOTIONS, space, TEXT_SIZES, UI_FONTS, useAppearance,
+  CORNERS, labelOf, makeStyles, MONO_FONTS, MOTIONS, SCHEMES, space, TEXT_SIZES, UI_FONTS, useAppearance,
   type Appearance, type Corners, type MonoFont, type MotionPref, type TextSize, type UiFont,
 } from '@/theme'
 import { ListRow, ListSection, Segmented, Text } from '@/ui'
@@ -40,7 +40,7 @@ export default function AppearanceSettings() {
         />
       </Field>
 
-      <Field title="Color scheme" footer="Tints the background and sets the accent color. Status colors stay the same.">
+      <Field title={`Color scheme · ${labelOf(SCHEMES, look.scheme)}`} footer="Choose a background and accent color. Status colors stay the same.">
         <SchemePicker value={look.scheme} onChange={scheme => void setLook({ scheme })} />
       </Field>
 

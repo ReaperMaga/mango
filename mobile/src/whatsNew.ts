@@ -72,7 +72,9 @@ export const RELEASES: readonly PhoneRelease[] = [
  * Written ahead of the next release: when `expo.version` goes up, move these into `RELEASES` under
  * the new version (and empty this). Never shown to anyone from here.
  */
-export const UNRELEASED: readonly WhatsNewItem[] = []
+export const UNRELEASED: readonly WhatsNewItem[] = [
+  { kind: 'new', text: 'Choose from nine desktop gradients in Settings > Appearance > Color scheme, in light or dark mode.' },
+]
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/
 

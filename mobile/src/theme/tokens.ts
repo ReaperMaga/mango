@@ -4,7 +4,7 @@
  * in camelCase (`--accent-ink` is `accentInk`, `--ripe-waiting-fg` is `ripeWaitingFg`), so a rule
  * in DESIGN.md reads the same here.
  *
- * Colours are every colour scheme of tokens.css (Mango, Blue, … Graphite), dark and light, resolved
+ * Colours are every colour scheme of tokens.css (Mango, Blue, … Grove), dark and light, resolved
  * from OKLCH to sRGB by `scripts/schemes.ts` into `schemes.generated.ts` (CSS Color 4 gamut mapping),
  * because React Native takes hex/rgba only. Translucent tokens keep their alpha as rgba(). The few
  * `color-mix()` values the desktop computes in components (the waiting card's wash, a selected
@@ -124,9 +124,11 @@ export interface Shadows {
   soft: string
 }
 
-/** The colours and shadows of a colour scheme in light or dark: generated from tokens.css (`scripts/schemes.ts`). */
-export function paletteFor(scheme: ColorScheme, mode: SchemeName): { colors: Colors; shadow: Shadows } {
-  return generated[scheme][mode] as unknown as { colors: Colors; shadow: Shadows }
+/** Optional background images. Solid schemes keep the ordinary background colors. */
+export type Paint = Partial<Record<'app' | 'ground' | 'island' | 'accent' | 'accentHover', string>>
+
+export function paletteFor(scheme: ColorScheme, mode: SchemeName): { colors: Colors; shadow: Shadows; paint: Paint } {
+  return generated[scheme][mode]
 }
 
 /** `#rrggbb` at an alpha: the CSS `color-mix(in oklch, X p%, transparent)` the desktop uses for tinted borders and washes. */

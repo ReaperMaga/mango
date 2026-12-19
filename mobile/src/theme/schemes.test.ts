@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { lookSummary, normalizeLook, SCHEMES } from './look'
+import { paletteFor } from './tokens'
 import { generated, SCHEME_NAMES } from './schemes.generated'
 import { darkColors, lightColors } from './shippedMango.fixture'
 
@@ -13,14 +15,37 @@ const channels = (c: string): number[] => {
 }
 
 describe('the generated colour schemes', () => {
-  it('lists every scheme the desktop offers, dark and light', () => {
-    expect(SCHEME_NAMES).toHaveLength(10)
+  const gradients = ['dusk', 'fjord', 'midnight', 'iris', 'ember', 'fern', 'ripen', 'blush', 'grove']
+
+  it('lists the solid and gradient schemes in both modes and restores the chosen scheme', () => {
+    expect(SCHEME_NAMES).toHaveLength(19)
+    expect(SCHEMES.filter(o => o.gradient).map(o => o.value)).toEqual(gradients)
+    for (const { value, label } of SCHEMES) {
+      const look = normalizeLook({ scheme: value })
+      expect(look.scheme).toBe(value)
+      expect(lookSummary(look)).toBe(label)
+    }
     for (const s of SCHEME_NAMES) {
       expect(Object.keys(generated[s])).toEqual(['dark', 'light'])
     }
   })
 
   for (const theme of ['dark', 'light'] as const) {
+    it(`paints all five ${theme} surfaces only for gradient schemes`, () => {
+      for (const scheme of SCHEME_NAMES) {
+        const { paint } = paletteFor(scheme, theme)
+        if (!gradients.includes(scheme)) {
+          expect(paint).toEqual({})
+          continue
+        }
+        expect(Object.keys(paint)).toEqual(['app', 'ground', 'island', 'accent', 'accentHover'])
+        for (const image of Object.values(paint)) {
+          expect(image).toMatch(/^linear-gradient\(\d+deg, #[a-f0-9]{6}, #[a-f0-9]{6}\)$/)
+        }
+        expect(paint.app).not.toEqual(paletteFor(scheme, theme === 'light' ? 'dark' : 'light').paint.app)
+      }
+    })
+
     it(`reproduces the Mango ${theme} palette the phone shipped with`, () => {
       const made = generated.mango[theme].colors as Record<string, string>
       const hand = (theme === 'dark' ? darkColors : lightColors) as unknown as Record<string, string>

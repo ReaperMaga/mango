@@ -434,7 +434,7 @@ function Queued({ q, threadId, running }: { q: QueuedMessage; threadId: string; 
 }
 
 const useStyles = makeStyles(t => ({
-  screen: { flex: 1, backgroundColor: t.colors.bgCanvas },
+  screen: { flex: 1, backgroundColor: t.colors.bgCanvas, backgroundImage: t.paint.app },
   content: { paddingHorizontal: space[4], paddingTop: space[2], paddingBottom: space[4], gap: space[5] },
   emptyContent: { flexGrow: 1, justifyContent: 'center' },
   head: { gap: space[3] },
@@ -456,7 +456,7 @@ const useStyles = makeStyles(t => ({
   jumpPressed: { backgroundColor: t.colors.bgActive },
   title: { alignItems: 'center', maxWidth: 220, minHeight: 44, justifyContent: 'center' },
   headerButtons: { flexDirection: 'row', alignItems: 'center' },
-  composer: { paddingHorizontal: space[3], paddingTop: space[1], backgroundColor: t.colors.bgCanvas },
+  composer: { paddingHorizontal: space[3], paddingTop: space[1] },
   attachError: { marginBottom: space[2] },
   queued: { alignItems: 'flex-end', gap: space[1] },
   queuedBubble: {

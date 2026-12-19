@@ -30,6 +30,7 @@ const useStyles = makeStyles(t => ({
     gap: space[3],
     padding: space[4],
     backgroundColor: t.colors.bgPanel,
+    backgroundImage: t.paint.island,
     borderRadius: t.radius.lg,
     borderCurve: 'continuous',
     borderWidth: 1,
