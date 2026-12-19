@@ -96,7 +96,7 @@ export const files = {
     couldNotStart: 'The editor could not start',
     opening: 'Opening file',
     couldNotOpen: 'Could not open {name}',
-    projectOnly: 'Open this type of file from inside the project folder.',
+    projectOnly: 'No preview is available for this link. Place the file in the project folder and open it from Files.',
     savedPreview: 'Saved Blender preview',
     noPreview: 'No preview available',
     previewHint: 'For an animated preview, save “{name}” in the same folder.',

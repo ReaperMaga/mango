@@ -6,7 +6,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isLocalDevUrl, localFileLink, normalizeAddress, projectLink, projectMarkdownFile } from '../app/utils/browserTabs.ts'
+import { chatFileLocation, isLocalDevUrl, localFileLink, normalizeAddress, projectLink, projectMarkdownFile, chatFilePreview } from '../app/utils/browserTabs.ts'
 
 test('local dev pages open in Mango, but never Mango\'s own origins', () => {
   assert.equal(isLocalDevUrl('http://localhost:3000/'), true)
@@ -69,4 +69,40 @@ test('file tabs from chat links use project-relative paths and decode only once'
     assert.equal(link(bad), null, bad)
   }
   assert.equal(projectLink('', 'Tree.blend'), null)
+})
+
+test('remote chat exports stay on the same machine and use a single file name', () => {
+  const base = 'env://host/dev/work/project'
+  const path = localFileLink('file:///tmp/chat%20export/CC-Discord-Bot-chat.txt')!
+  assert.deepEqual(chatFilePreview(base, path), {
+    kind: 'text', root: 'env://host/dev/tmp/chat export', file: 'CC-Discord-Bot-chat.txt',
+  })
+  assert.equal(chatFilePreview('/work/project', path)?.root, '/tmp/chat export')
+  for (const bad of ['../chat.txt', '/tmp/../chat.txt', '//host/chat.txt', '/tmp/tool.exe', '/tmp/a%00.txt']) {
+    assert.equal(chatFilePreview(base, localFileLink(bad) ?? ''), null)
+  }
+})
+
+test('preview common exports without executing code or crossing machines', () => {
+  for (const ext of ['log', 'MD', 'csv', 'jsonl', 'yaml', 'ts', 'py', 'rs', 'html', 'svg', 'diff']) {
+    assert.equal(chatFilePreview('env://h/dev/project', '/tmp/report.' + ext)?.kind, 'text')
+  }
+  for (const ext of ['PNG', 'jpeg', 'webp', 'avif', 'gif', 'bmp']) {
+    assert.equal(chatFilePreview('env://h/dev/project', '/tmp/report.' + ext)?.kind, 'image')
+  }
+  assert.deepEqual(chatFilePreview('C:\\work', 'D:\\output\\report.json'), {
+    kind: 'text', root: 'D:/output', file: 'report.json',
+  })
+  assert.equal(chatFilePreview('C:/work', 'D:/report.json')?.root, 'D:/')
+  for (const path of ['C:/a.log', '/tmp/a.zip', '/tmp/a.log:stream.txt', '/tmp/./a.txt', '/tmp/a\\b.txt']) {
+    assert.equal(chatFilePreview('env://h/dev/project', path), null)
+  }
+  assert.equal(chatFilePreview('env://broken', '/tmp/a.log'), null)
+})
+
+test('source locations leave the file extension and Windows drive intact', () => {
+  for (const suffix of [':42', ':42:5', '#L42', '#L42-L46', '#L42C5']) {
+    assert.deepEqual(chatFileLocation('D:/src/a.ts' + suffix), { file: 'D:/src/a.ts', line: 42 })
+  }
+  assert.deepEqual(chatFileLocation('a.md#section'), { file: 'a.md#section', line: null })
 })

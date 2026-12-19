@@ -86,6 +86,8 @@ Paste a screenshot or copied files into the message box, pick files with the pap
 
 ### Pictures in replies
 
+Click an absolute file link outside the project to preview common text files such as logs, Markdown, CSV, JSON, configuration files and source code (up to 5 MB of UTF-8 text). Remote chats read these files and pictures from their own environment. The preview is read-only. Remote HTML and SVG open as source text.
+
 When an agent's reply shows a picture with markdown (`![alt](path)`), Mango shows it in the chat if the path is a file on your computer: absolute, `file://`, or relative to the project. In a remote project the path is a file inside the environment (for example a screenshot the agent took with Chromium for agents), read there over SSH; the phone app shows them too (up to 10 MB there). Click it to open it full size. Only real PNG, JPEG, GIF, WebP, AVIF and BMP files (judged by their contents, up to 25 MB) are read, and pictures on the web are never fetched; they stay as text.
 
 ### Pictures from tools

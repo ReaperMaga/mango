@@ -98,7 +98,7 @@ export const files: Messages['files'] = {
     couldNotStart: 'Der Editor konnte nicht gestartet werden',
     opening: 'Datei wird geöffnet',
     couldNotOpen: '{name} konnte nicht geöffnet werden',
-    projectOnly: 'Öffne Dateien dieses Typs aus dem Projektordner.',
+    projectOnly: 'Für diesen Link ist keine Vorschau verfügbar. Lege die Datei im Projektordner ab und öffne sie über „Dateien“.',
     savedPreview: 'Gespeicherte Blender-Vorschau',
     noPreview: 'Keine Vorschau verfügbar',
     previewHint: 'Für eine animierte Vorschau lege „{name}“ im selben Ordner ab.',

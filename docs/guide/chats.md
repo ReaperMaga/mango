@@ -10,6 +10,8 @@ Each dot in the left margin represents one of your prompts, with the oldest at t
 
 With a dot focused, use <kbd>↑</kbd> and <kbd>↓</kbd> to preview nearby prompts or <kbd>Home</kbd> and <kbd>End</kbd> to reach the first and last. Press <kbd>Enter</kbd> to jump.
 
+Click an absolute file link outside the project to preview common text files such as logs, Markdown, CSV, JSON, configuration files and source code (up to 5 MB of UTF-8 text). Remote chats read these files and pictures from their own environment. The preview is read-only. Remote HTML and SVG open as source text.
+
 ## Agents
 
 Mango drives three agent CLIs:

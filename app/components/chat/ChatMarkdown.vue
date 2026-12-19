@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { call } from '~/composables/useBackend'
+import UiDialog from '~/components/ui/UiDialog.vue'
 import { Marked } from 'marked'
 import { h, render } from 'vue'
 import type { Attachment } from '~/types/chat'
@@ -11,7 +13,7 @@ import { useThreads } from '~/stores/threads'
 import { useWorkspace } from '~/stores/workspace'
 import { isEnvPath } from '~/utils/envPath'
 import { isBrowserFile } from '~/utils/fileIcons'
-import { localFileLink, projectLink, projectMarkdownFile } from '~/utils/browserTabs'
+import { chatFileLocation, localFileLink, projectLink, projectMarkdownFile, chatFilePreview } from '~/utils/browserTabs'
 import { copyText } from '~/utils/clipboard'
 import { reg as pluginReg, type Owned } from '~/plugin-host/registry'
 import type { PluginCodeBlockRenderer } from '~/plugin-host/types'
@@ -29,6 +31,7 @@ import PluginViewHost from '~/components/plugins/PluginViewHost.vue'
  * once the reply has finished streaming the plugin's view is mounted into it and gets the code as
  * data (never as HTML).
  */
+defineOptions({ inheritAttrs: false })
 const { t } = useI18n()
 const props = defineProps<{ text: string; streaming?: boolean; base?: string | null; threadId?: string | null }>()
 
@@ -186,7 +189,14 @@ onBeforeUnmount(() => {
   unmountBlocks()
 })
 
-function openChatFile(file: string) {
+const preview = shallowRef<{ path: string; content: string; imageRoot?: string } | null>(null)
+const picture = computed(() => {
+  const item = preview.value
+  return item?.imageRoot ? chatImage(baseName(item.path), item.imageRoot) : null
+})
+
+async function openChatFile(path: string) {
+  const { file, line } = chatFileLocation(path)
   const threads = useThreads()
   const roots = [threads.workdirFor(props.threadId), props.base].filter((r, i, all): r is string => !!r && all.indexOf(r) === i)
   for (const root of roots) {
@@ -209,7 +219,26 @@ function openChatFile(file: string) {
     const files = useFiles()
     const id = files.ensureOpen(root, rel)
     files.pin(id)
+    if (line) files.revealLine(id, line)
     threads.showBeside(id, props.threadId ?? null)
+    return
+  }
+  const target = chatFilePreview(base, file)
+  if (target?.kind === 'image') {
+    preview.value = { path: file, content: t('common.actions.loading'), imageRoot: target.root }
+    return
+  }
+  if (target) {
+    const loading = { path: file, content: t('common.actions.loading') }
+    preview.value = loading
+    try {
+      const result = await call('fs_read_file', { root: target.root, file: target.file })
+      if (preview.value !== loading) return
+      const content = result.text ?? t(result.tooLarge ? 'files.editor.tooLarge' : 'files.editor.binary', { name: target.file })
+      preview.value = { path: file, content }
+    } catch (e) {
+      if (preview.value === loading) preview.value = { path: file, content: e instanceof Error ? e.message : String(e) }
+    }
     return
   }
   useWorkspace().notice(t('files.editor.couldNotOpen', { name: baseName(file) }), t('files.editor.projectOnly'))
@@ -238,7 +267,7 @@ function onClick(e: MouseEvent) {
     e.preventDefault()
     const file = local.dataset.localFile ?? ''
     if (!file) return
-    openChatFile(file)
+    void openChatFile(file)
     return
   }
   const a = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[href]')
@@ -248,10 +277,16 @@ function onClick(e: MouseEvent) {
 
 <template>
   <!-- Filled by paint(): the agent's text as escaped, sanitised HTML (see the renderer above), as v-html would. -->
-  <div ref="root" class="md selectable" :class="{ 'is-streaming': streaming }" @click="onClick" />
+  <div ref="root" v-bind="$attrs" class="md selectable" :class="{ 'is-streaming': streaming }" @click="onClick" />
+  <UiDialog v-if="preview" open :title="baseName(preview.path)" :width="800" @close="preview = null">
+    <img v-if="picture?.status === 'ready'" class="picture-preview" :src="picture.url" :alt="baseName(preview.path)">
+    <pre v-else class="text-preview selectable">{{ picture?.status === 'error' ? picture.error : preview.content }}</pre>
+  </UiDialog>
 </template>
 
 <style scoped>
+.picture-preview { display: block; max-width: 100%; margin: auto; }
+.text-preview { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--text-sm)/1.5 var(--font-mono); }
 .md { font-size: var(--text-md); line-height: var(--leading-chat); color: var(--fg); overflow-wrap: anywhere; }
 .md :deep(> *:first-child) { margin-top: 0; }
 .md :deep(> *:last-child) { margin-bottom: 0; }

@@ -1,6 +1,6 @@
 import { relativeTo } from '../lsp/uri.ts'
 import { localImagePath } from './imagePaths.ts'
-import { parseEnvPath } from './envPath.ts'
+import { envPath, parseEnvPath } from './envPath.ts'
 
 /**
  * Browsers open in the main pane as tabs next to chats, diffs and files. The id
@@ -113,4 +113,33 @@ export function projectLink(root: string, path: string): string | null {
   const rel = /^(?:\/|[a-z]:)/i.test(file) ? relativeTo(folder, file) : file.replace(/^(?:\.\/)+/, '')
   if (!rel || rel.includes(':') || rel.split(/\//).some(part => !part || part === '.' || part === '..')) return null
   return rel
+}
+
+/** Common source locations in links from agents, after URL decoding. */
+export function chatFileLocation(path: string) {
+  const match = /(?:#L(\d+)(?:C\d+)?(?:-L?\d+)?|:(\d+)(?::\d+)?)$/i.exec(path)
+  const line = Number(match?.[1] ?? match?.[2])
+  return match && Number.isSafeInteger(line) && line > 0
+    ? { file: path.slice(0, match.index), line }
+    : { file: path, line: null }
+}
+
+const TEXT_EXPORT = /\.(txt|log|md|mdx|markdown|rst|csv|tsv|json[lc]?|ndjson|ya?ml|toml|xml|ini|conf|diff|patch|sql|html?|svg|css|scss|[cm]?[jt]sx?|vue|svelte|py|rs|go|java|kt|swift|cpp|cc|c|h|hpp|cs|php|rb|sh|ps1)$/i
+const PICTURE_EXPORT = /\.(png|apng|jpe?g|jfif|gif|webp|avif|bmp)$/i
+
+/** Only after a click. Keep the read on the chat's machine and pass a single
+ * file name to the reader. Never add the containing folder as a project. */
+export function chatFilePreview(base: string, path: string) {
+  const loc = parseEnvPath(base)
+  if (!base || (base.startsWith('env://') && !loc) || /[\x00-\x1f]/.test(path)) return null
+  const windows = !loc && /^[a-z]:[\\/]/i.test(base)
+  const full = windows ? path.replace(/\\/g, '/') : path
+  if (windows ? !/^[a-z]:\//i.test(full) : !full.startsWith('/')) return null
+  const parts = full.slice(windows ? 3 : 1).split('/')
+  if (parts.some(part => !part || part === '.' || part === '..' || /[\\:]/.test(part))) return null
+  const file = parts.at(-1)!
+  const kind = TEXT_EXPORT.test(file) ? 'text' : PICTURE_EXPORT.test(file) ? 'image' : null
+  if (!kind) return null
+  const dir = full.slice(0, Math.max(windows ? 3 : 1, full.lastIndexOf('/')))
+  return { kind, root: loc ? envPath({ ...loc, dir }) : dir, file }
 }
