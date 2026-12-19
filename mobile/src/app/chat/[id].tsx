@@ -3,7 +3,7 @@ import { FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, View, ty
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useHeaderHeight } from 'expo-router/react-navigation'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { ArrowDown, Camera, Ellipsis, FolderOpen, GitCompareArrows, Image as ImageIcon } from 'lucide-react-native'
+import { ArrowDown, ArrowLeft, Camera, ChevronLeft, Ellipsis, FolderOpen, GitCompareArrows, Image as ImageIcon } from 'lucide-react-native'
 import { AGENTS, type BackgroundTask, type LinkedItem, type Message, type Thread } from '~/types/chat'
 import { makeStyles, space, useTheme } from '@/theme'
 import { Badge, Banner, Button, ButtonRow, EmptyState, IconButton, ListRow, ListSection, Sheet, Text, haptic } from '@/ui'
@@ -20,6 +20,7 @@ import { useEnvs } from '@/state/envs'
 import { useNetwork } from '@/state/network'
 import { isBusy, useThreads, type QueuedMessage } from '@/state/threads'
 import { usePrefs } from '@/state/prefs'
+import { missionControlReturn } from '@/plugins/mission-control/navigation'
 import type { ToolCalls } from '@/state/prefsModel'
 import { ThreadActions } from '@/screens/ThreadActions'
 import { useAttachments, type AttachSource } from '@/screens/useAttachments'
@@ -43,7 +44,17 @@ export default function ChatScreen() {
   const router = useRouter()
   const insets = useSafeAreaInsets()
   const headerHeight = useHeaderHeight()
-  const { id } = useLocalSearchParams<{ id: string }>()
+  const { id, from } = useLocalSearchParams<{ id: string; from?: string }>()
+  const enabled = usePrefs(st => st.plugins.includes('mission-control'))
+  const board = missionControlReturn(from, enabled)
+  const goBack = () => board ? router.dismissTo(board) : router.back()
+  const backOptions = board ? {
+    headerBackVisible: false,
+    headerLeft: () => (
+      <IconButton icon={Platform.OS === 'ios' ? ChevronLeft : ArrowLeft}
+        label="Back to Mission Control" color={t.colors.accentInk} onPress={goBack} />
+    ),
+  } : {}
   const thread = useThreads(st => st.threads[id] ?? null)
   const draft = useThreads(st => st.drafts[id] ?? '')
   const queue = useThreads(st => st.queue[id])
@@ -128,8 +139,8 @@ export default function ChatScreen() {
   if (!thread) {
     return (
       <View style={s.screen}>
-        <Stack.Screen options={{ title: '' }} />
-        <EmptyState title="This chat is gone" body="It was deleted, here or on another computer." action={<Button label="Go back" onPress={() => router.back()} />} />
+        <Stack.Screen options={{ ...backOptions, title: '' }} />
+        <EmptyState title="This chat is gone" body="It was deleted, here or on another computer." action={<Button label="Go back" onPress={goBack} />} />
       </View>
     )
   }
@@ -177,6 +188,7 @@ export default function ChatScreen() {
   const header = (
     <Stack.Screen
       options={{
+        ...backOptions,
         headerTitle: () => (
           <Pressable
             onLongPress={() => { haptic('select'); setMenu(true) }}
@@ -356,7 +368,7 @@ export default function ChatScreen() {
         threadId={id}
         visible={menu}
         onClose={() => setMenu(false)}
-        onDeleted={() => router.back()}
+        onDeleted={goBack}
         onLinks={() => { setMenu(false); setTimeout(() => setLinksOpen(true), 350) }}
         onFind={() => { setMenu(false); setTimeout(() => setFindOpen(true), 350) }}
       />

@@ -1,3 +1,4 @@
+import { enabledPlugins, type PluginId } from '@/plugins/catalog'
 import type { PermissionMode } from '~/agents/types'
 import { AGENTS, isProvider, type AgentId } from '~/types/chat'
 import { notifyPrefsOf, type NotifyPrefs } from '~/utils/notifications'
@@ -20,6 +21,7 @@ export type SectionKey = 'needs' | 'working' | 'unsettled' | 'settled'
 export const SECTION_KEYS: readonly SectionKey[] = ['needs', 'working', 'unsettled', 'settled']
 
 export interface AppPrefs {
+  plugins: PluginId[]
   homeView: HomeView
   /** The app version whose "What's new" the person has seen or dismissed; null before any. */
   seenVersion: string | null
@@ -60,6 +62,7 @@ export const HOME_VIEWS: ReadonlyArray<{ value: HomeView; label: string; hint: s
 ]
 
 export const DEFAULT_PREFS: AppPrefs = {
+  plugins: [],
   homeView: 'latest',
   // Settled is the quietest group: it starts folded, and keeps what the person chose after that.
   foldedSections: { settled: true },
@@ -113,6 +116,7 @@ export function normalizePrefs(raw: unknown): AppPrefs {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const notify = (o.notify && typeof o.notify === 'object' ? o.notify : {}) as Record<string, unknown>
   return {
+    plugins: enabledPlugins(o.plugins),
     homeView: oneOf(o.homeView, HOME_VIEWS.map(v => v.value), DEFAULT_PREFS.homeView),
     foldedSections: foldedOf(o.foldedSections),
     seenVersion: typeof o.seenVersion === 'string' && /^\d+\.\d+\.\d+$/.test(o.seenVersion) ? o.seenVersion : null,

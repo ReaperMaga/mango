@@ -147,6 +147,18 @@ describe('the chat store', () => {
     expect(store().byId('t-remote')).toBeNull()
   })
 
+  it('marks a result read without opening it or changing a run on another computer', async () => {
+    await store().load(memoryChatFiles())
+    store().remoteSource().adopt([oldChat({ id: 'a', status: 'done' }), oldChat({ id: 'b', status: 'running' })])
+    store().setViewing('other')
+    store().markRead('a')
+    store().markRead('b')
+    expect(store().viewing).toBe('other')
+    expect(store().byId('a')).toMatchObject({ status: 'done', seen: true })
+    expect(store().byId('b')?.seen).toBe(false)
+    store().setViewing(null)
+  })
+
   it('remembers a run another computer has going, until a newer copy says it ended', async () => {
     await store().load(memoryChatFiles())
     const source = vi.mocked(chatSync.attachRemoteChats).mock.calls[0]![0] as ReturnType<ReturnType<typeof store>['remoteSource']>

@@ -3,7 +3,7 @@ import { View } from 'react-native'
 import { Stack, useRouter } from 'expo-router'
 import Constants from 'expo-constants'
 import { useShallow } from 'zustand/react/shallow'
-import { ClipboardPaste, Folder, Folders, MessagesSquare, Plus, QrCode, SearchX, Server, Settings, SquarePen } from 'lucide-react-native'
+import { ClipboardPaste, Folder, Folders, MessagesSquare, Plus, QrCode, Radar, SearchX, Server, Settings, SquarePen } from 'lucide-react-native'
 import { makeStyles, space, useTheme } from '@/theme'
 import { hasUnreadResult } from '~/types/chat'
 import { Badge, Banner, Button, EmptyState, IconButton, ListRow, ListSection, MangoMark, RipenessDot, SearchField, Segmented, Spinner, dotStatus } from '@/ui'
@@ -41,6 +41,7 @@ export default function Home() {
   const router = useRouter()
   const now = useNow()
   const elsewhere = useThreads(st => st.elsewhere)
+  const missionControl = usePrefs(st => st.plugins.includes('mission-control'))
   const homeView = usePrefs(st => st.homeView)
   const seenVersion = usePrefs(st => st.seenVersion)
   const prefsLoaded = usePrefs(st => st.loaded)
@@ -84,6 +85,9 @@ export default function Home() {
   const header = (
     <Stack.Screen
       options={{
+        headerLeft: () => missionControl
+          ? <IconButton icon={Radar} label="Mission Control" onPress={() => router.push('/plugins/mission-control')} />
+          : null,
         headerRight: () => (
           <View style={s.headerButtons}>
             {envs.length ? <IconButton icon={SquarePen} label="New chat" onPress={() => setNewChat(true)} /> : null}

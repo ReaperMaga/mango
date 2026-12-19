@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest'
+import type { Thread } from '~/types/chat'
+import { groupChats, projectLabels, usageLabel } from './board'
+
+const chat = (id: string, over: Partial<Thread> = {}): Thread => ({
+  id, title: id, projectPath: 'env://h/dev/app', status: 'working', agent: 'claude', mode: 'ask',
+  model: 'default', seen: true, messages: [], createdAt: 1, updatedAt: 2, ...over,
+})
+
+describe('Mission Control', () => {
+  it('distinguishes the same project name within an environment', () => {
+    const projects = ['env://a/dev/work/app', 'env://a/dev/demo/app', 'env://b/dev/work/app'].map(path => ({ name: 'app', path }))
+    const labels = projectLabels(projects, path => path.startsWith('env://a/') ? 'A' : 'B')
+    expect([...labels.values()]).toEqual(['app · work', 'app · demo', 'app'])
+  })
+
+  it('distinguishes remote runs from unread results and shows waiting sub-agents', () => {
+    const groups = groupChats([
+      chat('pc', { seen: false }), chat('child', { parentId: 'pc', status: 'error' }),
+      chat('queued', { status: 'queued', createdAt: 3 }), chat('request', { status: 'waiting' }),
+      chat('hidden', { parentId: 'pc' }), chat('archived', { archived: true }),
+      chat('unread', { seen: false, status: 'done' }), chat('read', { status: 'done' }),
+      chat('failed', { status: 'error' }),
+    ], { pc: { status: 'running', at: 1 }, child: { status: 'waiting', at: 2 } })
+    expect(groups.running.map(c => c.id)).toEqual(['pc', 'queued'])
+    expect(groups.waiting.map(c => c.id)).toEqual(['child', 'request'])
+    expect(groups.finished.map(c => c.id)).toEqual(['unread'])
+    expect(groups.settled.map(c => c.id)).toEqual(['read'])
+    expect(groups.error.map(c => c.id)).toEqual(['failed'])
+    expect(Object.values(groups).flat()).toHaveLength(7)
+  })
+
+  it('shows five recent idle chats only once, newest first', () => {
+    const chats = Array.from({ length: 7 }, (_, i) => chat(String(i), { updatedAt: i }))
+    const groups = groupChats(chats, {})
+    expect(groups.recent.map(c => c.id)).toEqual(['6', '5', '4', '3', '2'])
+    expect(groups.idle.map(c => c.id)).toEqual(['1', '0'])
+  })
+
+  it('shows reported usage without inventing costs', () => {
+    const c = chat('a')
+    expect(usageLabel(c)).toBe('')
+    c.messages.push({ id: 'm', createdAt: 2, role: 'agent', parts: [], usage: { input: 12, output: 4 } })
+    expect(usageLabel(c)).toBe('16 tokens')
+    c.context = { used: 50, max: 200, at: 3 }
+    c.messages.push({ id: 'm2', createdAt: 3, role: 'agent', parts: [], usage: { input: 21, output: 5, costUsd: 0 } })
+    expect(usageLabel(c)).toBe('42 tokens · $0.00 · 25% context')
+  })
+})

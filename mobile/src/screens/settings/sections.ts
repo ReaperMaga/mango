@@ -1,13 +1,13 @@
 import type { ComponentType } from 'react'
 import type { Href } from 'expo-router'
-import { Archive, Bell, Bot, Info, ListChecks, MessageSquare, Mic, Server, SunMoon, type LucideProps } from 'lucide-react-native'
+import { Archive, Bell, Bot, Info, ListChecks, MessageSquare, Mic, Puzzle, Server, SunMoon, type LucideProps } from 'lucide-react-native'
 
 /**
  * The settings categories, as the desktop groups them (General, Technical, then the rest): the
  * Settings screen lists them, each opens its own screen, and the tab strip on every one of those
  * screens jumps between them.
  */
-export type SettingsId = 'chats' | 'confirmations' | 'appearance' | 'notifications' | 'voice' | 'environments' | 'agents' | 'archive' | 'about'
+export type SettingsId = 'chats' | 'confirmations' | 'appearance' | 'notifications' | 'voice' | 'environments' | 'agents' | 'plugins' | 'archive' | 'about'
 
 export interface SettingsSection {
   id: SettingsId
@@ -23,13 +23,14 @@ const S: Record<SettingsId, SettingsSection> = {
   voice: { id: 'voice', label: 'Voice', icon: Mic },
   environments: { id: 'environments', label: 'Environments', icon: Server },
   agents: { id: 'agents', label: 'Agents', icon: Bot },
+  plugins: { id: 'plugins', label: 'Plugins', icon: Puzzle },
   archive: { id: 'archive', label: 'Archive', icon: Archive },
   about: { id: 'about', label: 'About', icon: Info },
 }
 
 export const SETTINGS_GROUPS: ReadonlyArray<{ title?: string; items: readonly SettingsSection[] }> = [
   { title: 'General', items: [S.chats, S.confirmations, S.appearance, S.notifications, S.voice] },
-  { title: 'Technical', items: [S.environments, S.agents] },
+  { title: 'Technical', items: [S.environments, S.agents, S.plugins] },
   { items: [S.archive, S.about] },
 ]
 

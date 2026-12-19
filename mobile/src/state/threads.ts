@@ -151,6 +151,7 @@ export interface ThreadsState {
   setEffort(id: string, effort: string | null): void
   setMode(id: string, mode: PermissionMode): void
   setDraft(id: string, text: string): void
+  markRead(id: string): void
   setViewing(id: string | null): void
   setFollowUp(followUp: FollowUp): void
   link(id: string, link: LinkedItem): boolean
@@ -493,6 +494,11 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
 
   setViewing(id) {
     set({ viewing: id })
+    if (id) get().markRead(id)
+  },
+
+  markRead(id) {
+    if (get().elsewhere[id]) return
     const t = get().byId(id)
     if (t && !t.seen && (t.status === 'working' || t.status === 'done')) {
       get().edit(t.id, (d) => { d.seen = true })
