@@ -379,7 +379,7 @@ export function nextJob(o: Orchestration): Job {
   const i = o.phases.findIndex(p => p.status !== 'done')
   const job = i >= 0 ? phaseJob(o, i) : null
   if (job?.kind === 'close') return job
-  if (waiting.length && o.summary === undefined) return { kind: 'steer', at: i >= 0 ? i : AFTER_PHASES, messages: waiting }
+  if (waiting.length) return { kind: 'steer', at: i >= 0 ? i : AFTER_PHASES, messages: waiting }
   if (job) return job
   if (o.checks === 0 || (o.lastCheck === 'added' && o.checks < MAX_CHECKS)) return { kind: 'check' }
   if (o.summary === undefined) return { kind: 'wrap' }
@@ -578,9 +578,8 @@ export function waitingMessages(o: Orchestration): string[] {
   return (o.messages ?? []).filter(m => m.answered === undefined).map(m => m.id)
 }
 
-/** Whether the person can message the team: the run has started and is not over (nor archived). */
-export const canMessage = (o: Orchestration) =>
-  !o.archived && (o.status === 'running' || o.status === 'paused' || o.status === 'failed')
+/** Every started run can take follow-ups until archived. */
+export const canMessage = (o: Orchestration) => !o.archived && o.status !== 'draft'
 
 /**
  * Adds the person's message to the run (null when it is empty or the run takes none). With `goal`, the text is the run's
@@ -595,6 +594,11 @@ export function addMessage(o: Orchestration, text: string, opts: { goal?: boolea
   if (opts.goal) {
     if (body === o.goal.trim()) return null
     o.goal = body
+  }
+  // Leave a resumable record even if the coordinator cannot start. A question alone keeps the summary.
+  if (o.status === 'done') {
+    o.status = 'paused'
+    delete o.endedAt
   }
   const id = opts.id && /^[A-Za-z0-9-]{1,64}$/.test(opts.id) && !o.messages?.some(x => x.id === opts.id) ? opts.id : uid('msg')
   const m: TeamMessage = { id, text: body, at: now, ...(opts.goal ? { goal: true as const } : {}) }
@@ -723,10 +727,11 @@ export function applySteer(o: Orchestration, job: Extract<Job, { kind: 'steer' }
     const moved = kept.some((p, k) => pending[k] !== p) || kept.length !== pending.length
     o.phases.splice(rest, pending.length, ...kept)
     if (o.tracker && (out.changed || out.added || out.dropped || moved)) o.tracker.stale = true
-    // Work added after the completion check is checked again.
-    if (out.added && o.checks && first < 0) {
+    // Work added after the completion check needs a new check and summary.
+    if (out.added && first < 0) {
       o.checks = 0
       delete o.lastCheck
+      delete o.summary
     }
   }
   const parts = [out.changed ? `${counted(out.changed, 'phase')} changed` : '', out.added ? `${out.added} added` : '', out.dropped ? `${out.dropped} dropped` : ''].filter(Boolean)
@@ -892,7 +897,7 @@ export function applyCheck(o: Orchestration, parsed: ParsedCheck, now = Date.now
 export function applyWrap(o: Orchestration, reply: string, now = Date.now()) {
   o.summary = clean(proseOf(reply), LEN.summary, true) || 'Done.'
   if (o.tracker?.push && o.settings.commit) o.tracker.pushPending = true
-  else finishRun(o, now)
+  else if (!waitingMessages(o).length) finishRun(o, now)
 }
 
 export function finishRun(o: Orchestration, now: number) {

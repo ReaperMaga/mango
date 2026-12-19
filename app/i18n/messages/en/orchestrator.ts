@@ -434,6 +434,7 @@ export const orchestrator = {
     steerIdle: '{lead} has no turn going now: Send, and it takes the message before the next job',
     hint: '{lead} takes it once the turns going have ended, before anything new starts, and may revise the plan.',
     hintPaused: '{lead} takes it when the run goes on, before anything else, and may revise the plan.',
+    hintDone: 'Sending resumes this run. {lead} can answer or add phases.',
     saidSteered: '{lead} got it in the turn going now, and is asked about the plan after it.',
     saidNotSteered: '{lead}’s turn could not take it now: it waits for {lead}’s next turn.',
     you: 'You',

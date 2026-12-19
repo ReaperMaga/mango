@@ -1,4 +1,4 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. a942b5af130ef6eec9107dec9fcd4cc6
+// Built from app/ by `pnpm coordinator:build`. Do not edit. e611ae2303f374139606a560bd06b8a2
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationTracker.ts
 import { execFile, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
@@ -6278,7 +6278,7 @@ function nextJob(o) {
 	const i = o.phases.findIndex((p) => p.status !== "done");
 	const job = i >= 0 ? phaseJob(o, i) : null;
 	if (job?.kind === "close") return job;
-	if (waiting.length && o.summary === void 0) return {
+	if (waiting.length) return {
 		kind: "steer",
 		at: i >= 0 ? i : AFTER_PHASES,
 		messages: waiting
@@ -6515,8 +6515,8 @@ var newPhase = (x) => ({
 function waitingMessages(o) {
 	return (o.messages ?? []).filter((m) => m.answered === void 0).map((m) => m.id);
 }
-/** Whether the person can message the team: the run has started and is not over (nor archived). */
-var canMessage = (o) => !o.archived && (o.status === "running" || o.status === "paused" || o.status === "failed");
+/** Every started run can take follow-ups until archived. */
+var canMessage = (o) => !o.archived && o.status !== "draft";
 /**
 * Adds the person's message to the run (null when it is empty or the run takes none). With `goal`, the text is the run's
 * new goal: it replaces the goal at once (new conversations and standing instructions read it) and the lead hears of it
@@ -6530,6 +6530,10 @@ function addMessage(o, text, opts = {}, now = Date.now()) {
 	if (opts.goal) {
 		if (body === o.goal.trim()) return null;
 		o.goal = body;
+	}
+	if (o.status === "done") {
+		o.status = "paused";
+		delete o.endedAt;
 	}
 	const m = {
 		id: opts.id && /^[A-Za-z0-9-]{1,64}$/.test(opts.id) && !o.messages?.some((x) => x.id === opts.id) ? opts.id : uid("msg"),
@@ -6667,9 +6671,10 @@ function applySteer(o, job, parsed, answer, now = Date.now()) {
 		const moved = kept.some((p, k) => pending[k] !== p) || kept.length !== pending.length;
 		o.phases.splice(rest, pending.length, ...kept);
 		if (o.tracker && (out.changed || out.added || out.dropped || moved)) o.tracker.stale = true;
-		if (out.added && o.checks && first < 0) {
+		if (out.added && first < 0) {
 			o.checks = 0;
 			delete o.lastCheck;
+			delete o.summary;
 		}
 	}
 	const parts = [
@@ -6889,7 +6894,7 @@ function applyCheck(o, parsed, now = Date.now()) {
 function applyWrap(o, reply, now = Date.now()) {
 	o.summary = clean(proseOf(reply), LEN$1.summary, true) || "Done.";
 	if (o.tracker?.push && o.settings.commit) o.tracker.pushPending = true;
-	else finishRun(o, now);
+	else if (!waitingMessages(o).length) finishRun(o, now);
 }
 function finishRun(o, now) {
 	stopClock(o, now);
@@ -9747,6 +9752,7 @@ async function run(opts, control, active, stopNow) {
 		live.delete(personaId);
 		if (agentRun) active.delete(agentRun);
 		saveChat(t);
+		takeInbox();
 		log(`${p.name || p.id}: ${how.status}`);
 		const end = t.messages.findIndex((m, i) => i > askedAt && m.role === "agent" && !!m.outcome);
 		const mine = end >= 0 ? t.messages.slice(0, end + 1) : t.messages;

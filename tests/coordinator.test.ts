@@ -104,6 +104,26 @@ test('the coordinator gives every fresh conversation the goal files already in i
   for (const turn of seen) assert.equal(turn.prompt.includes(path), !turn.sessionId)
 })
 
+test('a follow-up arriving during wrap-up reaches the lead before the next inbox poll', async (t) => {
+  const h = home()
+  t.after(() => rmSync(h, { recursive: true, force: true }))
+  const o = team(0, 0)
+  handOver(h, o)
+  const adapter = fake({ hold(prompt) {
+    if (/^The work is finished/m.test(prompt)) {
+      const inbox = coordFile(h, `${o.id}.inbox`)
+      mkdirSync(inbox, { recursive: true })
+      writeFileSync(join(inbox, 'msg-last.json'), JSON.stringify({ v: 1, id: 'msg-last', text: 'What did you test?' }))
+    }
+    return false
+  } })
+  const opts = options(h, o, adapter, { controlPollMs: 60_000 })
+  assert.equal((await startCoordinator(opts).done).end, 'done')
+  const back = readRun(h, o.id).run
+  assert.equal(back.messages[0].id, 'msg-last')
+  assert.ok(back.messages[0].answered)
+})
+
 test('a whole run in the environment: the run and its chats are written as a desktop would, with rising revisions', async () => {
   const h = home()
   const o = team()
