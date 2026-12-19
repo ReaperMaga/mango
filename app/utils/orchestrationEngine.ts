@@ -39,7 +39,7 @@
 import type { Orchestration, OrchestrationNote } from '../types/orchestration.ts'
 import {
   applyBuild, applyCheck, applyFix, applyPlan, applyReview, applySteer, applyTaskReport, applyTasks, applyWrap, beginJob,
-  closePhase, fail, failTask, isFixHandoff, leadOf, nextJob, noteStoppedWork, noteTalk, parseCheck, parsePlan, parseReview, parseSteer, parseTasks,
+  closePhase, fail, failTask, finishRun, isFixHandoff, leadOf, nextJob, noteStoppedWork, noteTalk, parseCheck, parsePlan, parseReview, parseSteer, parseTasks,
   pause, personaOf, promptFor, proseOf, repairPrompt, replyTagOf, startsFresh, startsTalk, talkKey, type Job, type ReplyTag,
 } from './orchestration.ts'
 import {
@@ -229,6 +229,8 @@ export interface EngineDeps {
   now?(): number
   /** GitHub's issues, for a run that plans there (`o.tracker`); without it the run ignores its tracker. */
   tracker?: TrackerDeps
+  /** Push the current branch to the run's verified origin. */
+  push?: (repo: string) => Promise<void>
 }
 
 /** How a `drive` ended. `paused` by `engine`: a problem (its note is on the run); by `person`: Pause. */
@@ -256,6 +258,7 @@ export function noteText(code: OrchestrationNote, name: (persona: string | undef
     case 'unreadable': return `${who} replied twice without a readable ${code.tag ?? 'result'} block. Look at its chat, then resume to ask again.`
     case 'noLead': return 'The team has no lead to give the next job to.'
     case 'coordinatorGone': return 'The coordinator in the environment is no longer running (the server may have restarted). Resume to start it again.'
+    case 'pushFailed': return `Could not push to GitHub: ${code.detail}. Resume to try again.`
     case 'trackerFailed': return `Could not write the plan's issues on GitHub${code.detail ? `: ${code.detail.replace(/\.$/, '')}` : ''}. Resume to try again.`
   }
 }
@@ -296,10 +299,13 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
   const startJobs = () => {
     for (let guard = 0; guard < 64; guard++) {
       // GitHub goes first (the plan's issues, a finished phase's, the next phase's to read): the loop syncs, then comes back.
-      if (trackerDue()) return
+      if (o.tracker?.pushPending || trackerDue()) return
       const job = nextJob(o)
       switch (job.kind) {
         case 'done':
+          // A saved wrap-up whose push succeeded or was switched off while paused.
+          finishRun(o, now())
+          deps.save()
           return
         case 'close':
           closePhase(o, job.phase, now())
@@ -497,12 +503,25 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
   for (;;) {
     if (ctl.stopping || o.status !== 'running') break
     if (!problem && !ctl.pausing) {
+      // Push before closing the corresponding issues. A failure leaves the completed work
+      // and the pending push in the record, so Resume retries only the Git operation.
+      if (o.tracker?.pushPending && !inflight.size) {
+        try {
+          if (!o.tracker.repo || !deps.push) throw new Error('No GitHub push destination is available.')
+          await deps.push(o.tracker.repo)
+          delete o.tracker.pushPending
+          deps.save()
+        } catch (e) {
+          problem = problemOf({ code: 'pushFailed', detail: said(e).replace(/\.$/, '') })
+        }
+        continue
+      }
       if (trackerDue()) {
         await sync()
         continue
       }
       startJobs()
-      if (trackerDue() && !problem) continue
+      if ((o.tracker?.pushPending || trackerDue()) && !problem && !inflight.size) continue
     }
     if (!inflight.size) break
     await Promise.race([...inflight.values(), ctl.changed()])

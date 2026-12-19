@@ -858,6 +858,7 @@ export function closePhase(o: Orchestration, phase: number, now = Date.now()) {
   p.status = 'done'
   p.startedAt ??= now
   p.endedAt = now
+  if (o.tracker?.push && o.settings.commit && !p.skipped) o.tracker.pushPending = true
   log(o, 'phase-done', now, { phase, text: p.title })
 }
 
@@ -886,9 +887,14 @@ export function applyCheck(o: Orchestration, parsed: ParsedCheck, now = Date.now
   log(o, 'checked', now, { persona: leadOf(o)?.id, text })
 }
 
-/** The final summary: the run is done. */
+/** Save the summary before publishing any final commits. Resume never needs another wrap-up turn. */
 export function applyWrap(o: Orchestration, reply: string, now = Date.now()) {
   o.summary = clean(proseOf(reply), LEN.summary, true) || 'Done.'
+  if (o.tracker?.push && o.settings.commit) o.tracker.pushPending = true
+  else finishRun(o, now)
+}
+
+export function finishRun(o: Orchestration, now: number) {
   stopClock(o, now)
   o.status = 'done'
   o.endedAt = now
@@ -1004,6 +1010,7 @@ export function systemPromptFor(o: Orchestration, persona: Persona): string {
   const rules: string[] = []
   if (persona.role === 'lead') {
     rules.push('- You own the plan, the integration and the result. A phase is done when it works, not when the code is written.')
+    if (o.settings.commit) rules.push('- In an empty Git repository, use main for the first commit. If the repository already has commits, keep the current branch.')
     rules.push(o.settings.commit
       ? '- At the end of each phase, and after each round of fixes, commit the work with a Conventional Commit message (feat: ..., fix: ...). You are the only one who commits.'
       : '- Do not commit: the person commits. Nobody else on the team commits either.')
@@ -1014,6 +1021,7 @@ export function systemPromptFor(o: Orchestration, persona: Persona): string {
     rules.push('- Never change, create or delete files, and never commit, stash or switch branches. You may read anything and run the project\'s builds, tests and the app.')
     rules.push('- Judge from your focus and your brief. Report real problems with the exact place, not general advice.')
   }
+  if (o.tracker?.push) rules.push('- Mango pushes the current branch after each phase and at the end. Do not push yourself.')
   rules.push('- Work in the real project: read the code before you judge or change it, and run the checks it has (build, tests, linter).')
   rules.push('- Nobody watches this chat and nobody answers questions. When something is unclear, choose the sensible option and say what you chose.')
   rules.push('- Keep replies brief. When a job asks for a fenced block, put it at the end of your reply exactly in the format shown, with valid JSON.')
@@ -1724,7 +1732,7 @@ const EVENT_KINDS: OrchestrationEventKind[] = ['started', 'planned', 'phase-star
   'built', 'reviewed', 'fixed', 'deferred', 'phase-done', 'checked', 'paused', 'resumed', 'stopped', 'done', 'failed', 'message', 'steered']
 const AGENT_IDS = ['claude', 'codex', 'opencode', ...PROVIDERS]
 
-const NOTE_CODES: OrchestrationNoteCode[] = ['closed', 'stopped', 'turnError', 'turnStopped', 'unreadable', 'noLead', 'trackerFailed', 'coordinatorGone']
+const NOTE_CODES: OrchestrationNoteCode[] = ['closed', 'stopped', 'turnError', 'turnStopped', 'unreadable', 'noLead', 'trackerFailed', 'pushFailed', 'coordinatorGone']
 
 /** A note's code as saved, or null when it is not one this build knows. */
 function normalizeNote(v: unknown): OrchestrationNote | null {
@@ -1963,6 +1971,10 @@ export function normalizeOrchestration(value: unknown): Orchestration | null {
     if (isObject(value.tracker) && value.tracker.kind === 'github') {
       const t = value.tracker
       const tracker: OrchestrationTracker = { kind: 'github' }
+      if (t.push === true && o.settings.commit) {
+        tracker.push = true
+        if (t.pushPending === true && o.status !== 'draft' && o.status !== 'done') tracker.pushPending = true
+      }
       if (typeof t.issueTitle === 'string' && t.issueTitle.trim()) tracker.issueTitle = clean(t.issueTitle, LEN.title)
       const repo = parseRepo(t.repo)
       if (repo) tracker.repo = repoText(repo)

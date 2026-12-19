@@ -152,6 +152,9 @@ export interface OrchestrationTracker {
   issueTitle?: string
   /** `owner/repo` on its host, read from the project's remotes when the run starts. */
   repo?: string
+  /** Explicit opt-in. A failed push stays pending across Pause, Resume and coordinator handoff. */
+  push?: true
+  pushPending?: true
   /** The run's own issue. */
   issue?: IssueRef
   /** Mango closed the run's issue (with the final summary). */
@@ -218,7 +221,7 @@ export interface OrchestrationEvent {
  * - `trackerFailed`: writing the plan's issues on GitHub failed; `detail` is why (`gh`'s words).
  * - `coordinatorGone`: the run was driven in its environment and the coordinator there is no longer running.
  */
-export type OrchestrationNoteCode = 'closed' | 'stopped' | 'turnError' | 'turnStopped' | 'unreadable' | 'noLead' | 'trackerFailed' | 'coordinatorGone'
+export type OrchestrationNoteCode = 'closed' | 'stopped' | 'turnError' | 'turnStopped' | 'unreadable' | 'noLead' | 'trackerFailed' | 'pushFailed' | 'coordinatorGone'
 
 export interface OrchestrationNote {
   code: OrchestrationNoteCode

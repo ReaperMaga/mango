@@ -530,6 +530,7 @@ test('prompts carry what each persona needs and no em dashes', () => {
   assert.match(sys, /Security \(reviewer, you\)/)
   assert.match(sys, /invoicing app/)
   assert.match(systemPromptFor(o, by('p-lead')), /Conventional Commit/)
+  assert.match(systemPromptFor(o, by('p-lead')), /use main for the first commit.*keep the current branch/)
   o.settings.commit = false
   assert.match(systemPromptFor(o, by('p-lead')), /Do not commit/)
   o.settings.commit = true

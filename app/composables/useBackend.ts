@@ -672,6 +672,7 @@ const mock = (() => {
         await new Promise(r => setTimeout(r, 250))
         return mockGhIssue(cmd, args)
       case 'gh_owners': await new Promise(r => setTimeout(r, 300)); return mockGhOwners()
+      case 'gh_repo_push': await mockGit('git_push', { path: args.path }); return
       case 'gh_repo_create': {
         await new Promise(r => setTimeout(r, 1200))
         const hasOrigin = (await mockGit('git_status', { path: args.path })).isRepo

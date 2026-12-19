@@ -115,6 +115,7 @@ export function previewCoordinatorStart(args: { hostId: string; instance: string
     store: envStore(args, args.runId, control, alive, inbox),
     handoff: { v: 1, providers: {} },
     adapters: { claude: sim, codex: sim, opencode: sim },
+    push: async () => {},
     spawnFor: () => async () => ({ async write() {}, async closeStdin() {}, async kill() {} }),
     log: line => console.info(`[coordinator in ${args.instance}] ${line}`),
     chatSaveMs: 1500,

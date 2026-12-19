@@ -18,7 +18,7 @@ import opencodeAdapter from '../agents/opencode.ts'
 import { startCoordinator } from './coordinator.ts'
 import { parseHandoff, providerSpawn, type Handoff, type HandoffProvider } from './providers.ts'
 import { diskStore } from './shared.ts'
-import type { GhExec } from './tracker.ts'
+import { pushRun, type GhExec } from './tracker.ts'
 
 // Not in the app's typecheck (it has no Node types): `nuxt.config.ts` leaves this file and `shared.ts` out.
 
@@ -110,12 +110,12 @@ function spawnFor(dir: string, path: string) {
   }
 }
 
-/** `gh` in the environment: arguments as an array, text on stdin, no prompts, a timeout. */
-function ghExec(path: string): GhExec {
-  return (ghArgs, input) => new Promise((resolve, reject) => {
-    const env = { ...process.env, PATH: path, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', GH_SPINNER_DISABLED: '1', NO_COLOR: '1' }
-    const child = execFile('gh', ghArgs, { env, timeout: 45_000, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (err) reject(new Error((stderr || err.message).trim().split('\n').slice(-3).join(' ').slice(0, 300) || 'gh failed'))
+/** GitHub and Git in the environment: arguments as an array, text on stdin, no prompts, a timeout. */
+function commandExec(bin: 'gh' | 'git', path: string, cwd?: string): GhExec {
+  return (argv, input) => new Promise((resolve, reject) => {
+    const env = { ...process.env, PATH: path, GIT_TERMINAL_PROMPT: '0', GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', GH_SPINNER_DISABLED: '1', NO_COLOR: '1' }
+    const child = execFile(bin, argv, { cwd, env, timeout: bin === 'git' ? 120_000 : 45_000, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (err) reject(new Error((stderr || err.message).trim().split('\n').slice(-3).join(' ').slice(0, 300) || `${bin} failed`))
       else resolve(stdout)
     })
     if (input !== undefined) child.stdin?.end(input)
@@ -147,7 +147,8 @@ async function main() {
     handoff,
     adapters: { claude: claudeAdapter, codex: codexAdapter, opencode: opencodeAdapter },
     spawnFor: spawnFor(a.dir, path),
-    gh: ghExec(path),
+    gh: commandExec('gh', path),
+    push: repo => pushRun(repo, commandExec('git', path, a.dir)),
     log: line => console.log(`${stamp()} ${line}`),
   })
   for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(sig, () => handle.terminate())

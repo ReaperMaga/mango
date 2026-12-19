@@ -403,8 +403,8 @@ pub async fn create_project(
     .await
 }
 
-/// `git init` in `dir`, as a new project gets it (also used when a GitHub repository is made for a folder that has none).
-pub(crate) fn git_init_at(dir: &Path) -> std::io::Result<std::process::ExitStatus> {
+/// `git init` in `dir`, as a new project gets it.
+fn git_init_at(dir: &Path) -> std::io::Result<std::process::ExitStatus> {
     let mut init = Command::new(crate::bin::git());
     crate::bin::hide_console(&mut init);
     init.arg("init").current_dir(dir).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status()

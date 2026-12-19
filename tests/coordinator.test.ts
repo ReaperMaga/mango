@@ -15,7 +15,7 @@ import { mockTeamReply } from '../app/utils/mockTeam.ts'
 import { ENVIRONMENT, startCoordinator, type CoordinatorOptions } from '../app/coordinator/coordinator.ts'
 import { SharedFolders, diskStore } from '../app/coordinator/shared.ts'
 import { CLEARED, parseHandoff, providerSpawn } from '../app/coordinator/providers.ts'
-import { ghTracker, issueThreadFrom } from '../app/coordinator/tracker.ts'
+import { ghTracker, issueThreadFrom, pushRun } from '../app/coordinator/tracker.ts'
 import { startTurn } from '../app/coordinator/turn.ts'
 
 const DIR = '/home/agent/work/shop'
@@ -402,10 +402,34 @@ test('GitHub from the environment: gh gets arrays and stdin, and its answers are
   assert.throws(() => issueThreadFrom({ errors: [{ message: 'nope' }] }), /GitHub: nope/)
 })
 
-test('a run that plans on GitHub writes its issues through gh in the environment', async () => {
+test('environment pushes only the checked out branch to a single matching origin', async () => {
+  const calls: string[][] = []
+  let url = 'https://github.com/You/shop.git\n'
+  let status = '# branch.head main\n'
+  const git = async (args: string[]) => {
+    calls.push(args)
+    return args[0] === 'remote' ? url : args[0] === 'status' ? status : ''
+  }
+  await pushRun('you/shop', git)
+  assert.deepEqual(calls[0], ['remote', 'get-url', '--push', '--all', 'origin'])
+  assert.deepEqual(calls.at(-1), ['-c', 'remote.origin.mirror=false', 'push', '--no-follow-tags', '--recurse-submodules=no', '--set-upstream', 'origin', 'HEAD'])
+  url = 'git@github.com:you/shop.git'
+  status += '# branch.upstream origin/main\n'
+  await pushRun('you/shop', git)
+  assert.ok(!calls.at(-1)!.includes('--set-upstream'))
+  for (status of ['# branch.head (detached)', '# branch.oid (initial)']) {
+    await assert.rejects(pushRun('you/shop', git), /Check out a branch/)
+  }
+  for (url of ['https://github.com/you/other.git', 'https://github.com@other.example/you/shop', url + '\n' + url]) {
+    await assert.rejects(pushRun('you/shop', git), /single push URL/)
+  }
+  assert.equal(calls.filter(c => c.includes('push')).length, 2)
+})
+
+test('a run that plans on GitHub writes its issues and can publish its commits in the environment', async () => {
   const h = home()
   const o = team(0, 0)
-  o.tracker = { kind: 'github', repo: 'you/shop' }
+  o.tracker = { kind: 'github', repo: 'you/shop', push: true }
   handOver(h, o)
   let n = 0
   const made: string[] = []
@@ -414,8 +438,11 @@ test('a run that plans on GitHub writes its issues through gh in the environment
     if (input?.includes('"title"')) { made.push(JSON.parse(input).title); n++; return JSON.stringify({ number: n, html_url: `https://github.com/you/shop/issues/${n}` }) }
     return ''
   }
-  assert.deepEqual(await startCoordinator(options(h, o, fake(), { gh })).done, { code: 0, end: 'done' })
+  const pushed: string[] = []
+  const push = async (repo: string) => { pushed.push(repo) }
+  assert.deepEqual(await startCoordinator(options(h, o, fake(), { gh, push })).done, { code: 0, end: 'done' })
   const run = normalizeOrchestration(readRun(h, o.id).run)!
+  assert.deepEqual(pushed, Array(run.phases.length + 1).fill('you/shop'))
   assert.equal(made.length, run.phases.length + 1)
   assert.ok(run.tracker!.issueClosed && run.phases.every(p => p.issueClosed))
   rmSync(h, { recursive: true })

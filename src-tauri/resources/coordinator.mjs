@@ -1,4 +1,4 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. 3768acfbfc171d2c821243a3b87cd448
+// Built from app/ by `pnpm coordinator:build`. Do not edit. ab6fa35d8612e79e8c21a85c2d6dbe1f
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/types/chat.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationTracker.ts
 import { execFile, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
@@ -6844,6 +6844,7 @@ function closePhase(o, phase, now = Date.now()) {
 	p.status = "done";
 	p.startedAt ??= now;
 	p.endedAt = now;
+	if (o.tracker?.push && o.settings.commit && !p.skipped) o.tracker.pushPending = true;
 	log(o, "phase-done", now, {
 		phase,
 		text: p.title
@@ -6878,9 +6879,13 @@ function applyCheck(o, parsed, now = Date.now()) {
 		text
 	});
 }
-/** The final summary: the run is done. */
+/** Save the summary before publishing any final commits. Resume never needs another wrap-up turn. */
 function applyWrap(o, reply, now = Date.now()) {
 	o.summary = clean(proseOf(reply), LEN$1.summary, true) || "Done.";
+	if (o.tracker?.push && o.settings.commit) o.tracker.pushPending = true;
+	else finishRun(o, now);
+}
+function finishRun(o, now) {
 	stopClock(o, now);
 	o.status = "done";
 	o.endedAt = now;
@@ -6975,6 +6980,7 @@ function systemPromptFor(o, persona) {
 	const rules = [];
 	if (persona.role === "lead") {
 		rules.push("- You own the plan, the integration and the result. A phase is done when it works, not when the code is written.");
+		if (o.settings.commit) rules.push("- In an empty Git repository, use main for the first commit. If the repository already has commits, keep the current branch.");
 		rules.push(o.settings.commit ? "- At the end of each phase, and after each round of fixes, commit the work with a Conventional Commit message (feat: ..., fix: ...). You are the only one who commits." : "- Do not commit: the person commits. Nobody else on the team commits either.");
 	} else if (persona.role === "worker") {
 		rules.push("- Do the task you are given and only that. Other workers may be changing other files in this folder at the same time: do not touch their area and never revert changes you did not make.");
@@ -6983,6 +6989,7 @@ function systemPromptFor(o, persona) {
 		rules.push("- Never change, create or delete files, and never commit, stash or switch branches. You may read anything and run the project's builds, tests and the app.");
 		rules.push("- Judge from your focus and your brief. Report real problems with the exact place, not general advice.");
 	}
+	if (o.tracker?.push) rules.push("- Mango pushes the current branch after each phase and at the end. Do not push yourself.");
 	rules.push("- Work in the real project: read the code before you judge or change it, and run the checks it has (build, tests, linter).");
 	rules.push("- Nobody watches this chat and nobody answers questions. When something is unclear, choose the sensible option and say what you chose.");
 	rules.push("- Keep replies brief. When a job asks for a fenced block, put it at the end of your reply exactly in the format shown, with valid JSON.");
@@ -7698,6 +7705,7 @@ var NOTE_CODES = [
 	"unreadable",
 	"noLead",
 	"trackerFailed",
+	"pushFailed",
 	"coordinatorGone"
 ];
 /** A note's code as saved, or null when it is not one this build knows. */
@@ -7955,6 +7963,10 @@ function normalizeOrchestration(value) {
 		if (isObject(value.tracker) && value.tracker.kind === "github") {
 			const t = value.tracker;
 			const tracker = { kind: "github" };
+			if (t.push === true && o.settings.commit) {
+				tracker.push = true;
+				if (t.pushPending === true && o.status !== "draft" && o.status !== "done") tracker.pushPending = true;
+			}
 			if (typeof t.issueTitle === "string" && t.issueTitle.trim()) tracker.issueTitle = clean(t.issueTitle, LEN$1.title);
 			const repo = parseRepo(t.repo);
 			if (repo) tracker.repo = repoText(repo);
@@ -8360,6 +8372,7 @@ function noteText(code, name) {
 		case "unreadable": return `${who} replied twice without a readable ${code.tag ?? "result"} block. Look at its chat, then resume to ask again.`;
 		case "noLead": return "The team has no lead to give the next job to.";
 		case "coordinatorGone": return "The coordinator in the environment is no longer running (the server may have restarted). Resume to start it again.";
+		case "pushFailed": return `Could not push to GitHub: ${code.detail}. Resume to try again.`;
 		case "trackerFailed": return `Could not write the plan's issues on GitHub${code.detail ? `: ${code.detail.replace(/\.$/, "")}` : ""}. Resume to try again.`;
 	}
 }
@@ -8406,10 +8419,13 @@ async function drive(o, deps) {
 	/** Starts what the next job allows now (nothing while the lead's own job, or anything it waits for, runs). */
 	const startJobs = () => {
 		for (let guard = 0; guard < 64; guard++) {
-			if (trackerDue()) return;
+			if (o.tracker?.pushPending || trackerDue()) return;
 			const job = nextJob(o);
 			switch (job.kind) {
-				case "done": return;
+				case "done":
+					finishRun(o, now());
+					deps.save();
+					return;
 				case "close":
 					closePhase(o, job.phase, now());
 					deps.save();
@@ -8632,12 +8648,26 @@ async function drive(o, deps) {
 	for (;;) {
 		if (ctl.stopping || o.status !== "running") break;
 		if (!problem && !ctl.pausing) {
+			if (o.tracker?.pushPending && !inflight.size) {
+				try {
+					if (!o.tracker.repo || !deps.push) throw new Error("No GitHub push destination is available.");
+					await deps.push(o.tracker.repo);
+					delete o.tracker.pushPending;
+					deps.save();
+				} catch (e) {
+					problem = problemOf({
+						code: "pushFailed",
+						detail: said(e).replace(/\.$/, "")
+					});
+				}
+				continue;
+			}
 			if (trackerDue()) {
 				await sync();
 				continue;
 			}
 			startJobs();
-			if (trackerDue() && !problem) continue;
+			if ((o.tracker?.pushPending || trackerDue()) && !problem && !inflight.size) continue;
 		}
 		if (!inflight.size) break;
 		await Promise.race([...inflight.values(), ctl.changed()]);
@@ -9166,6 +9196,44 @@ function startTurn(t, hooks, now = Date.now) {
 	};
 }
 // app/coordinator/tracker.ts
+/** Match git::push_run. Check the effective push URL, including pushurl and Git URL rewrites.
+* Never send the remote URL to the log or a run's record. */
+async function pushRun(repoText, git) {
+	const repo = parseRepo(repoText);
+	if (!repo) throw new Error("The run has no GitHub repository.");
+	const { host, owner, repo: name } = repo;
+	const path = `${host}/${owner}/${name}`;
+	const urls = [
+		`https://${path}`,
+		`ssh://git@${path}`,
+		`git@${host}:${owner}/${name}`
+	];
+	const url = (await git([
+		"remote",
+		"get-url",
+		"--push",
+		"--all",
+		"origin"
+	])).trimEnd().replace(/\/+$/, "").replace(/\.git$/, "");
+	if (!urls.some((u) => u.toLowerCase() === url.toLowerCase())) throw new Error("Set origin to the run's GitHub repository with a single push URL.");
+	const status = await git([
+		"status",
+		"--porcelain=v2",
+		"--branch",
+		"--untracked-files=no"
+	]);
+	if (/^# branch\.(head \(detached\)|oid \(initial\))/m.test(status)) throw new Error("Check out a branch with at least one commit before pushing.");
+	await git([
+		"-c",
+		"remote.origin.mirror=false",
+		"push",
+		"--no-follow-tags",
+		"--recurse-submodules=no",
+		.../^# branch\.upstream /m.test(status) ? [] : ["--set-upstream"],
+		"origin",
+		"HEAD"
+	]);
+}
 var BODY_MAX = 6e4;
 var TITLE_MAX = 256;
 var ISSUE_QUERY = `query($owner: String!, $name: String!, $number: Int!, $last: Int!) {
@@ -9696,6 +9764,7 @@ async function run(opts, control, active, stopNow) {
 			save: saveRun,
 			runTurn,
 			now,
+			push: opts.push,
 			...tracker ? { tracker } : {}
 		});
 	} catch (e) {
@@ -10063,23 +10132,25 @@ function spawnFor(dir, path) {
 		};
 	};
 }
-/** `gh` in the environment: arguments as an array, text on stdin, no prompts, a timeout. */
-function ghExec(path) {
-	return (ghArgs, input) => new Promise((resolve, reject) => {
+/** GitHub and Git in the environment: arguments as an array, text on stdin, no prompts, a timeout. */
+function commandExec(bin, path, cwd) {
+	return (argv, input) => new Promise((resolve, reject) => {
 		const env = {
 			...process.env,
 			PATH: path,
+			GIT_TERMINAL_PROMPT: "0",
 			GH_PROMPT_DISABLED: "1",
 			GH_NO_UPDATE_NOTIFIER: "1",
 			GH_SPINNER_DISABLED: "1",
 			NO_COLOR: "1"
 		};
-		const child = execFile("gh", ghArgs, {
+		const child = execFile(bin, argv, {
+			cwd,
 			env,
-			timeout: 45e3,
+			timeout: bin === "git" ? 12e4 : 45e3,
 			maxBuffer: 16777216
 		}, (err, stdout, stderr) => {
-			if (err) reject(new Error((stderr || err.message).trim().split("\n").slice(-3).join(" ").slice(0, 300) || "gh failed"));
+			if (err) reject(new Error((stderr || err.message).trim().split("\n").slice(-3).join(" ").slice(0, 300) || `${bin} failed`));
 			else resolve(stdout);
 		});
 		if (input !== void 0) child.stdin?.end(input);
@@ -10121,7 +10192,8 @@ async function main() {
 			opencode: opencodeAdapter
 		},
 		spawnFor: spawnFor(a.dir, path),
-		gh: ghExec(path),
+		gh: commandExec("gh", path),
+		push: (repo) => pushRun(repo, commandExec("git", path, a.dir)),
 		log: (line) => console.log(`${stamp()} ${line}`)
 	});
 	for (const sig of [

@@ -265,6 +265,7 @@ export const useOrchestrator = defineStore('orchestrator', {
             ? t('orchestrator.engine.notes.turnError', { persona, detail: c.detail.replace(/\.$/, '') })
             : t('orchestrator.engine.notes.turnErrorPlain', { persona })
           case 'turnStopped': return t('orchestrator.engine.notes.turnStopped', { persona })
+          case 'pushFailed': return t('orchestrator.engine.notes.pushFailed', { detail: c.detail ?? '' })
           case 'unreadable': return t('orchestrator.engine.notes.unreadable', { persona, tag: c.tag ?? '' })
           case 'trackerFailed': return c.detail
             ? t('orchestrator.engine.notes.trackerFailed', { detail: c.detail.replace(/\.$/, '') })
@@ -345,6 +346,10 @@ export const useOrchestrator = defineStore('orchestrator', {
         if (s.reviewRounds !== undefined) o.settings.reviewRounds = clampRounds(s.reviewRounds)
         if (s.parallel !== undefined) o.settings.parallel = clampParallel(s.parallel)
         if (s.commit !== undefined) o.settings.commit = s.commit
+        if (!o.settings.commit && o.tracker) {
+          delete o.tracker.push
+          delete o.tracker.pushPending
+        }
         if (s.freshPhases !== undefined) o.settings.freshPhases = s.freshPhases
         // Driven here or in the environment: a remote project's choice, while a draft or paused.
         if (s.where !== undefined) o.settings.where = s.where === 'environment' && o.projectPath.startsWith('env://') ? 'environment' : 'here'
@@ -425,6 +430,18 @@ export const useOrchestrator = defineStore('orchestrator', {
       o.updatedAt = Date.now()
       this.persist(id)
       return true
+    },
+
+    setPush(id: string, on: boolean) {
+      const o = this.byId(id)
+      if (!o?.tracker || !editable(o) || !o.settings.commit) return
+      if (on) o.tracker.push = true
+      else {
+        delete o.tracker.push
+        delete o.tracker.pushPending
+      }
+      o.updatedAt = Date.now()
+      this.persist(id)
     },
 
     /** Plan on GitHub (or not): only while the run is a draft. Turning it on checks the project (`checkTracker`). */
@@ -1069,6 +1086,7 @@ export const useOrchestrator = defineStore('orchestrator', {
         end = await drive(o, {
           control,
           save: () => this.persist(id),
+          push: repo => call('gh_repo_push', { path: o.projectPath, repo }),
           runTurn: (persona, prompt, opts) => this._turn(id, persona, prompt, control, started, opts),
           ...(o.tracker ? { tracker: this._tracker(id) } : {}),
         })

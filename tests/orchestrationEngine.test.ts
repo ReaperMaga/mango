@@ -535,6 +535,48 @@ test('the plan is published once, phases close with a comment, and the run issue
   assert.match(f.log.find(l => l.job === 'build')!.prompt, /"Refs #1" in its body/)
 })
 
+test('push failure pauses before closing issues, and resume retries without repeating turns', async () => {
+  const o = planned(team(0, 0))
+  o.tracker!.push = true
+  const gh = fakeGithub()
+  const reject = async () => { throw new Error('Push rejected.') }
+  assert.deepEqual(await drive(o, { ...deps(fakeTeam(o)), tracker: gh.deps, push: reject }), { kind: 'paused', by: 'engine' })
+  assert.equal(o.phases[0]!.status, 'done')
+  assert.ok(!o.phases[0]!.issueClosed)
+  const back = normalizeOrchestration(JSON.parse(JSON.stringify(o)))!
+  assert.equal(back.tracker!.pushPending, true)
+  assert.deepEqual(back.noteCode, { code: 'pushFailed', detail: 'Push rejected' })
+  resume(back)
+  const f = fakeTeam(back)
+  let pushes = 0
+  const push = async (repo: string) => {
+    assert.equal(repo, 'you/p')
+    if (!pushes++) assert.equal(f.log.length, 0)
+    if (back.summary) await reject()
+  }
+  assert.deepEqual(await drive(back, { ...deps(f), tracker: gh.deps, push }), { kind: 'paused', by: 'engine' })
+  assert.equal(pushes, back.phases.length + 1)
+  assert.ok(back.summary && !back.tracker!.issueClosed)
+  const final = normalizeOrchestration(JSON.parse(JSON.stringify(back)))!
+  resume(final)
+  const last = fakeTeam(final)
+  assert.deepEqual(await drive(final, { ...deps(last), tracker: gh.deps, push: async () => { pushes++ } }), { kind: 'done' })
+  assert.equal(last.log.length, 0)
+  assert.equal(pushes, final.phases.length + 2)
+  assert.ok(final.tracker!.issueClosed && !final.tracker!.pushPending)
+})
+
+test('issue tracking alone and runs without commits never push', async () => {
+  for (const commit of [true, false]) {
+    const o = planned(team(0, 0, { commit }))
+    if (!commit) o.tracker!.push = true
+    let pushes = 0
+    await drive(o, { ...deps(fakeTeam(o)), tracker: fakeGithub().deps, push: async () => { pushes++ } })
+    assert.equal(o.status, 'done')
+    assert.equal(pushes, 0)
+  }
+})
+
 test('a failed write of the plan pauses; resume goes on without duplicates', async () => {
   const o = planned(team(0, 0))
   const gh = fakeGithub()
