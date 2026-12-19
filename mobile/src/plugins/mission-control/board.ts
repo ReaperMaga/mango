@@ -60,7 +60,7 @@ export function groupChats(chats: readonly Thread[], elsewhere: Record<string, E
 }
 
 /** Usage comes from saved replies, including an explicit reported zero. */
-export function usageLabel(chat: Thread) {
+export function usageLabel(chat: Pick<Thread, 'messages' | 'context'>) {
   let tokens = 0
   let cost: number | null = null
   for (const { role, usage } of chat.messages) {

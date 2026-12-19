@@ -7,6 +7,7 @@ import { setStatusHook, useThreads } from '@/state/threads'
 import { useLinks } from '@/state/links'
 import { useReleases } from '@/state/releases'
 import { notifyChange } from '@/notify'
+import { setApprovalRules } from '@/agents/turn'
 import { usePrefs } from '@/state/prefs'
 import { backend } from '@/remote'
 import { envOf, flushRemoteChats, syncEnv } from '@/remote/chatSync'
@@ -107,7 +108,9 @@ export function startApp(): Promise<void> {
     setStatusHook(notifyChange)
     // The chat store decides queue or steer inside `send`: hand it the preference now and when it changes.
     useThreads.getState().setFollowUp(usePrefs.getState().followUp)
+    setApprovalRules(usePrefs.getState().rules, usePrefs.getState().projectRules)
     usePrefs.subscribe((now, before) => {
+      if (now.rules !== before.rules || now.projectRules !== before.projectRules) setApprovalRules(now.rules, now.projectRules)
       if (now.followUp !== before.followUp) useThreads.getState().setFollowUp(now.followUp)
     })
     await useEnvs.getState().load()

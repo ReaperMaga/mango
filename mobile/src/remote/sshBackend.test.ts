@@ -1,3 +1,6 @@
+import { componentCommand, components, type ComponentId } from './components'
+import { execFileSync } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { describe, expect, it } from 'vitest'
 import type { ExecHandlers, RunOptions, RunResult, SshApi, SshEndpoint } from '@/ssh/types'
 import { toBase64, utf8Encode } from './bytes'
@@ -681,4 +684,18 @@ describe('ssh backend on GitLab', () => {
     await b.ghRunAction(P, 5, 'rerun-failed')
     expect(calls[4]!.command).toContain(' projects/acme%2Fapps%2Fapp/pipelines/5/retry --method POST')
   })
+})
+
+it('only builds a fixed component command for an owned Incus instance', () => {
+  const scripts = createRequire(import.meta.url)('../../scripts/components.cjs')
+  expect(Object.keys(scripts)).toEqual(Object.keys(components))
+  for (const id of Object.keys(components) as ComponentId[]) {
+    expect(() => componentCommand(joined(), 'dev', id, scripts)).toThrow(/owner/)
+    expect(() => componentCommand(server(), '--', id, scripts)).toThrow()
+    const argv = componentCommand(server(), 'dev', id, scripts)
+    expect(argv.slice(0, -1)).toEqual(['incus', 'exec', 'os1:dev', '-T', '--', 'bash', '-c'])
+    expect(argv.at(-1)).not.toContain('tailscale-authkey')
+    if (process.platform === 'linux') execFileSync('bash', ['-n', '-c', argv.at(-1)!])
+  }
+  expect(() => componentCommand(server(), 'dev', 'constructor' as ComponentId, scripts)).toThrow()
 })

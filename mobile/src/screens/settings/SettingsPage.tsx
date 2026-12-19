@@ -1,3 +1,4 @@
+import { useStrings } from '@/state/strings'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native'
 import { Stack, useRouter } from 'expo-router'
@@ -17,10 +18,11 @@ export function SettingsPage({ id, children, refreshing, onRefresh }: {
   refreshing?: boolean
   onRefresh?: () => void
 }) {
+  const tr = useStrings()
   const label = SETTINGS_SECTIONS.find(s => s.id === id)?.label ?? 'Settings'
   return (
     <View style={{ flex: 1 }}>
-      <Stack.Screen options={{ title: label }} />
+      <Stack.Screen options={{ title: tr(label) }} />
       <SettingsTabs current={id} />
       <ScreenScroll refreshing={refreshing} onRefresh={onRefresh}>{children}</ScreenScroll>
     </View>
@@ -29,6 +31,7 @@ export function SettingsPage({ id, children, refreshing, onRefresh }: {
 
 /** A strip of every category; the current one is marked and kept in view. */
 function SettingsTabs({ current }: { current: SettingsId }) {
+  const tr = useStrings()
   const s = useStyles()
   const router = useRouter()
   const scroller = useRef<ScrollViewInstance>(null)
@@ -65,11 +68,11 @@ function SettingsTabs({ current }: { current: SettingsId }) {
               }}
               hitSlop={{ top: 6, bottom: 6 }}
               accessibilityRole="tab"
-              accessibilityLabel={sec.label}
+              accessibilityLabel={tr(sec.label)}
               accessibilityState={{ selected: on }}
               style={({ pressed }) => [s.tab, on && s.tabOn, pressed && !on && s.tabPressed]}
             >
-              <Text variant={on ? 'label' : 'bodySm'} tone={on ? 'accent' : 'muted'} maxFontSizeMultiplier={1.2}>{sec.label}</Text>
+              <Text variant={on ? 'label' : 'bodySm'} tone={on ? 'accent' : 'muted'} maxFontSizeMultiplier={1.2}>{tr(sec.label)}</Text>
             </Pressable>
           )
         })}

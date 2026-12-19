@@ -3,6 +3,14 @@
 const path = require('path')
 const { getDefaultConfig } = require('expo/metro-config')
 
+// Embed the same coordinator as the desktop as source for SSH upload. Never run Node code in Hermes.
+const fs = require('node:fs')
+const coordinator = fs.readFileSync(path.resolve(__dirname, '../src-tauri/resources/coordinator.mjs'), 'utf8')
+fs.mkdirSync(path.join(__dirname, '.expo'), { recursive: true })
+fs.writeFileSync(path.join(__dirname, '.expo/coordinator.js'), 'module.exports = ' + JSON.stringify(coordinator))
+
+fs.writeFileSync(path.join(__dirname, '.expo/components.js'), 'module.exports = ' + JSON.stringify(require('./scripts/components.cjs')))
+
 const config = getDefaultConfig(__dirname)
 const shared = path.resolve(__dirname, '../app')
 

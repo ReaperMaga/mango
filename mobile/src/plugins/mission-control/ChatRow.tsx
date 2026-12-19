@@ -1,8 +1,9 @@
-import { memo, useMemo } from 'react'
+import { useStrings } from '@/state/strings'
+import { memo, useMemo, useState, useEffect } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { useRouter } from 'expo-router'
 import { missionControlChat } from './navigation'
-import { ChevronRight, GitBranch } from 'lucide-react-native'
+import { GitBranch } from 'lucide-react-native'
 import { AGENTS, type Thread } from '~/types/chat'
 import { workdirOf } from '~/utils/worktrees'
 import { useAgentModels } from '@/agents/models'
@@ -16,6 +17,14 @@ import { elsewhereCaption } from '@/chat/elsewhere'
 import { footprintLabel, replyFootprint } from '@/chat/changes'
 import { threadPreview } from '@/chat/preview'
 import { formatDuration, shortAgo, useNow } from '@/chat/time'
+import { ChatTools } from './Tools'
+import { useBoard } from './settings'
+import { topics } from './organizer'
+import { useLinks } from '@/state/links'
+import { checkSummary, isJobUrl } from '@/chat/pulls'
+import { validRef } from '@/remote/forge'
+import { Ellipsis } from 'lucide-react-native'
+import { IconButton } from '@/ui'
 import { finishReview } from './review'
 import { startedAt, usageLabel, type Section } from './board'
 
@@ -35,10 +44,12 @@ function Requests({ chat }: { chat: Thread }) {
   }))
 }
 
-export const ChatRow = memo(function ChatRow({ chat, section, project, place, now, first, onReview }: {
+export const ChatRow = memo(function ChatRow({ chat, section, project, place, now, first, shared, onReview }: {
   chat: Thread; section: Section; project: string; place: string; now: number; first: boolean
+  shared?: string[]
   onReview?: (chat: Thread) => void
 }) {
+  const tr = useStrings()
   const router = useRouter()
   const t = useTheme()
   const s = useStyles()
@@ -48,6 +59,18 @@ export const ChatRow = memo(function ChatRow({ chat, section, project, place, no
   const running = section === 'running'
   const waiting = section === 'waiting'
   const open = () => router.push(missionControlChat(chat.id))
+  const [tools, setTools] = useState(false)
+  const mark = useBoard(st => st.marks[chat.id])
+  const link = chat.links?.find(l => l.kind === 'pr' && validRef(l))
+  const item = useLinks(st => link && st.details[link.key]?.item)
+  useEffect(() => {
+    if (link && !remote && !running && !waiting) void useLinks.getState().load(chat.id, link, chat.projectPath, false, true)
+  }, [link?.key, running, waiting, !!remote, chat.projectPath, chat.id])
+  const checks = item && checkSummary(item)
+  const failures = item?.checkRuns.filter(c => c.state === 'failure') ?? []
+  const failed = failures.length === 1 && failures[0]?.url && isJobUrl(failures[0].url) ? failures[0] : undefined
+  const labels = [mark?.pin && tr('Pinned'), mark?.priority !== 'Normal' && mark?.priority && tr(mark.priority), ...topics(chat, mark), chat.team?.persona,
+    mark?.until && now >= mark.until && tr('Reminder due')].filter(Boolean).join(' · ')
   const agent = AGENTS[chat.agent]
   const { label: model } = useAgentModels(chat.agent, workdirOf(chat), chat.model)
   const footprint = useMemo(() => replyFootprint(chat), [chat.messages])
@@ -64,14 +87,15 @@ export const ChatRow = memo(function ChatRow({ chat, section, project, place, no
 
   return (
     <View style={!first && s.divider}>
-      <Pressable onPress={open} accessibilityRole="button" style={({ pressed }) => [s.row, pressed && s.pressed]}>
+      <View style={s.line}>
+      <Pressable onLongPress={() => setTools(true)} onPress={open} accessibilityRole="button" style={({ pressed }) => [s.row, s.flex, pressed && s.pressed]}>
         <View style={s.line}>
           <RipenessDot status={finished ? 'done' : remote?.status ?? chat.status} unseen={finished || waiting} size={14} />
           <Text variant="label" numberOfLines={2} style={s.flex}>{chat.title}</Text>
           {running || waiting
             ? <RunClock start={startedAt(chat)} />
             : <Text variant="caption" tabular tone="subtle">{shortAgo(chat.updatedAt, now)}</Text>}
-          <ChevronRight size={16} color={t.colors.fgFaint} />
+
         </View>
         <View style={s.details}>
           <View style={s.metadata}>
@@ -82,6 +106,8 @@ export const ChatRow = memo(function ChatRow({ chat, section, project, place, no
               <Text variant="monoSm" tone="subtle" numberOfLines={1} ellipsizeMode="middle" style={s.shrink}>{chat.branch}</Text>
             </View> : null}
           </View>
+          {labels ? <Text variant="captionStrong" tone="muted">{labels}</Text> : null}
+          {shared?.length ? <Text variant="caption" tone="waiting">{tr('Also edited by another run')} · {shared.join(', ')}</Text> : null}
           {activity ? <Text variant="bodySm" tone={running ? 'running' : waiting ? 'waiting' : 'muted'} numberOfLines={2}>{activity}</Text> : null}
           {remote ? <Text variant="caption" tone="subtle">{elsewhereCaption(remote, now)}</Text> : null}
           <View style={[s.metadata, s.stats]}>
@@ -94,11 +120,18 @@ export const ChatRow = memo(function ChatRow({ chat, section, project, place, no
           {usage ? <Text variant="caption" tone="subtle" tabular>{usage}</Text> : null}
         </View>
       </Pressable>
-      {waiting && !remote ? <View style={s.requests}><Requests chat={chat} /></View> : null}
+      <IconButton label={tr('Chat tools')} icon={Ellipsis} onPress={() => setTools(true)} />
+      </View>
+      {chat.team ? <Button variant="ghost" label={tr('Team progress')} onPress={() => router.push({ pathname: "/team", params: { path: chat.projectPath, id: chat.team!.run } })} /> : null}
+      {link ? <Button variant="ghost" size="sm" label={'#' + link.number + ' · ' + (checks?.text ?? link.state ?? tr('Open checks'))}
+        onPress={() => failed?.url ? router.push({ pathname: '/check', params: { chat: chat.id, key: link.key, url: failed.url, name: failed.name, workflow: failed.workflow ?? '' } })
+          : router.push({ pathname: '/pull', params: { chat: chat.id, key: link.key } })} /> : null}
+      {tools ? <ChatTools chat={chat} remote={!!remote} close={() => setTools(false)} open={() => { setTools(false); setTimeout(open, 350) }} /> : null}
+      {waiting && !remote && !chat.team ? <View style={s.requests}><Requests chat={chat} /></View> : null}
       {onReview ? (
         <View style={s.actions}>
-          <Button size="sm" label="Review" onPress={() => onReview(chat)} />
-          <Button size="sm" variant="ghost" label="Mark read" onPress={() => finishReview(useThreads.getState(), chat, 'read')} />
+          <Button size="sm" label={tr('Review')} onPress={() => onReview(chat)} />
+          <Button size="sm" variant="ghost" label={tr('Mark read')} onPress={() => finishReview(useThreads.getState(), chat, 'read')} />
         </View>
       ) : null}
     </View>

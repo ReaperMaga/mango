@@ -16,6 +16,7 @@ import {
 } from './changes'
 
 export interface ChatChangesProps {
+  onNavigate?: () => void
   message: Message
   thread: Thread
 }
@@ -32,7 +33,7 @@ const INDENT = 14
  * has a change for it; once it is committed (or changed back) a sheet shows what the reply's own
  * edits recorded, where the desktop opens the file. "Review" opens Changes for the chat's folder.
  */
-export function ChatChanges({ message, thread }: ChatChangesProps) {
+export function ChatChanges({ message, thread, onNavigate }: ChatChangesProps) {
   const t = useTheme()
   const s = useStyles()
   const router = useRouter()
@@ -66,7 +67,11 @@ export function ChatChanges({ message, thread }: ChatChangesProps) {
     try {
       const git = await backend.gitState(workdir)
       const change = git.repo ? gitChangeFor(git.changes, f.path) : null
-      if (change) router.push({ pathname: '/diff', params: { path: workdir, file: change.path } })
+      if (change) {
+        const go = () => router.push({ pathname: '/diff', params: { path: workdir, file: change.path } })
+        if (onNavigate) { onNavigate(); setTimeout(go, 350) }
+        else go()
+      }
       else setRecorded({ file: f, why: git.repo ? 'committed' : 'untracked-folder' })
     } catch (e) {
       setRecorded({ file: f, why: 'error', error: messageOf(e) })

@@ -247,3 +247,39 @@ describe('what a turn used', () => {
     expect(thread().messages[1]!.usage).toBeUndefined()
   })
 })
+
+it('uses saved command rules and asks manually for unmatched requests', async () => {
+  const { setApprovalRules } = await import('./turn')
+  const t = store().create({ projectPath: PROJECT, agent: 'claude', mode: 'ask' })
+  const first = store()._pushAgentMessage(t.id)!
+  const answer = vi.fn()
+  const turn = createTurn(store(), t.id, first, PROJECT, undefined, undefined, answer)
+  setApprovalRules([{ id: 'a', action: 'allow', kind: 'command', pattern: 'git status' }])
+  try {
+    for (const command of ['git status', 'git status && echo other']) {
+      turn.emit({ type: 'approval', id: command, command, title: 'Run', reason: '', ask: { kind: 'command', command } })
+    }
+    expect(answer.mock.calls).toEqual([['git status', true]])
+    expect(store().byId(t.id)?.status).toBe('waiting')
+  } finally { setApprovalRules([]) }
+})
+
+it('isolates project approval rules, with global denies taking precedence', async () => {
+  const { setApprovalRules } = await import('./turn')
+  const rule = { kind: 'command' as const, pattern: 'git status', id: 'local', action: 'allow' as const }
+  try {
+    for (const projectPath of [PROJECT, PROJECT + '2']) {
+      const t = store().create({ projectPath, agent: 'claude', mode: 'ask' })
+      const first = store()._pushAgentMessage(t.id)!
+      const answer = vi.fn()
+      const turn = createTurn(store(), t.id, first, projectPath, undefined, undefined, answer)
+      const ask = { kind: 'command' as const, command: rule.pattern }
+      setApprovalRules([], { [PROJECT]: [rule] })
+      turn.emit({ type: 'approval', id: 'local', title: 'Run', reason: '', command: ask.command, ask })
+      expect(answer.mock.calls).toEqual(projectPath === PROJECT ? [['local', true]] : [])
+      setApprovalRules([{ ...rule, action: 'deny', id: 'global' }], { [PROJECT]: [rule] })
+      turn.emit({ type: 'approval', id: 'global', title: 'Run', reason: '', command: ask.command, ask })
+      expect(answer).toHaveBeenLastCalledWith('global', false)
+    }
+  } finally { setApprovalRules([]) }
+})

@@ -131,6 +131,10 @@ export interface RemoteBackend {
 
   /** Connect and run a trivial command; rejects with a message a person can act on. */
   check(env: Env): Promise<void>
+  teamRuns(path: string | EnvRemote): Promise<import('./teams').TeamRun[]>
+  teamAction(path: string, action: import('./teams').TeamAction): Promise<void>
+  installComponent(envId: string, instance: string, id: import('./components').ComponentId): Promise<void>
+  power(env: Env, instance: string, action: 'start' | 'stop'): Promise<void>
   instances(env: Env): Promise<Instance[]>
   /** Project folders in an instance (git repositories under the agent's home, as the desktop finds them). */
   projects(env: Env, instance: string): Promise<RemoteProject[]>
@@ -154,6 +158,10 @@ export interface RemoteBackend {
   attachmentPut(at: EnvRemote, id: string, name: string, data: string): Promise<string>
 
   /* Git, in a project folder (`projectPath` is an env:// path). */
+  gitTool(projectPath: string, tool: import('./workspace').GitTool): Promise<string>
+  projectFile(projectPath: string, tool: import('./workspace').FileTool): Promise<import('./workspace').FileResult>
+  forward(projectPath: string, port: number, handlers: import('@/ssh/types').ExecHandlers): Promise<import('@/ssh/types').ExecProcess>
+  terminal(projectPath: string, handlers: import('@/ssh/types').ExecHandlers, setup?: import('./sessions').Setup): Promise<import('@/ssh/types').ExecProcess>
   gitState(projectPath: string): Promise<GitState>
   /** Unified diff of one file (staged and unstaged together, against HEAD; untracked: the whole file). */
   gitDiff(projectPath: string, file: string): Promise<string>
@@ -225,6 +233,7 @@ export interface RemoteBackend {
    */
   ghRepo(projectPath: string): Promise<GhRepoLink | null>
   /** The project's GitHub releases, newest first, up to `count`, with the repository's recent workflow runs. */
+  ghRuns(projectPath: string, branch?: string): Promise<Releases['runs']>
   ghReleases(projectPath: string, count: number): Promise<Releases>
   /** The newest workflow run for a release's tag, with its jobs; null when no workflow ran for it. */
   ghTagRun(projectPath: string, tag: string): Promise<GhRunDetail | null>

@@ -77,6 +77,11 @@ export function releasesArgvs(f: Forge, count: number): [string[], string[], str
   ]
 }
 
+export function pipelinesArgv(f: Forge, branch?: string) {
+  const filter = branch ? '&ref=' + encodeURIComponent(pipelineRef(branch)) : ''
+  return api(f, `pipelines?per_page=${RECENT_RUNS}${filter}`)
+}
+
 /** Where `RUN_READ` puts the jobs after the pipeline. */
 export const JOBS_MARK = 'MANGO-JOBS'
 

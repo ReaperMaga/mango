@@ -441,3 +441,16 @@ describe('restoreMark (the undo of a swipe)', () => {
     expect(store().byId(t.id)!.archived).toBe(true)
   })
 })
+
+it('preserves provider identity and prevents edits or sends to team and provider chats', async () => {
+  const { normalizeLoaded } = await import('./threadModel')
+  for (const raw of [oldChat({ agent: 'kimi', model: 'kimi-k2' }), oldChat({ team: { run: 'r', persona: 'a' } })]) {
+    const chat = normalizeLoaded(raw)
+    expect(chat.agent).toBe(raw.agent)
+    if (chat.agent === 'kimi') expect(chat.model).toBe('kimi-k2')
+    useThreads.setState({ threads: { [chat.id]: chat } })
+    await store().send(chat.id, 'no')
+    await store().regenerate(chat.id, chat.messages[0]!.id)
+    expect(store().byId(chat.id)).toBe(chat)
+  }
+})

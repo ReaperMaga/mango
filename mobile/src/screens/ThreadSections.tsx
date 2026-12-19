@@ -1,3 +1,4 @@
+import { useStrings } from '@/state/strings'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Animated, View } from 'react-native'
 import { Archive, Check, ChevronDown, ChevronUp, Undo2 } from 'lucide-react-native'
@@ -58,6 +59,7 @@ function Arrives({ on, children }: { on: boolean; children: ReactNode }) {
  */
 export function ThreadSections({ chats, elsewhere, now, withProject, onOpen, onLongPress, firstAside, searching = false }: ThreadSectionsProps) {
   const t = useTheme()
+  const tr = useStrings()
   const s = useStyles()
   const foldedSections = usePrefs(st => st.foldedSections)
   const [allSettled, setAllSettled] = useState(false)
@@ -123,7 +125,7 @@ export function ThreadSections({ chats, elsewhere, now, withProject, onOpen, onL
     return (
       <ListSection
         key={key}
-        title={title}
+        title={tr(title)}
         lead={<RipenessDot status={lead} deep={key === 'unsettled'} size={12} />}
         tint={key === 'needs'}
         folded={folded}

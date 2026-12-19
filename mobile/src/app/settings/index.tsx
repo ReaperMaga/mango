@@ -1,8 +1,9 @@
+import { useStrings } from '@/state/strings'
 import { useEffect } from 'react'
 import { useRouter } from 'expo-router'
 import Constants from 'expo-constants'
 import { labelOf, lookSummary, useAppearance } from '@/theme'
-import { ListRow, ListSection } from '@/ui'
+import { ListRow, ListSection, Segmented } from '@/ui'
 import { useEnvs } from '@/state/envs'
 import { usePrefs } from '@/state/prefs'
 import { modeLabel } from '@/state/prefsModel'
@@ -22,6 +23,7 @@ export default function SettingsScreen() {
   const t = useTheme()
   const router = useRouter()
   const { appearance, look } = useAppearance()
+  const tr = useStrings()
   const prefs = usePrefs()
   const envCount = useEnvs(st => st.envs.length)
   const archived = useThreads(st => Object.values(st.threads).filter(c => c.archived && !c.parentId).length)
@@ -43,12 +45,16 @@ export default function SettingsScreen() {
 
   return (
     <ScreenScroll>
+      <ListSection title={tr('Language')}>
+        <Segmented label={tr('Language')} value={prefs.locale} onChange={v => prefs.set('locale', v)}
+          options={[{ value: 'system', label: tr('System') }, { value: 'en', label: 'EN' }, { value: 'de', label: 'DE' }, { value: 'ru', label: 'RU' }]} />
+      </ListSection>
       {SETTINGS_GROUPS.map((group, i) => (
-        <ListSection key={group.title ?? i} title={group.title}>
+        <ListSection key={group.title ?? i} title={group.title && tr(group.title)}>
           {group.items.map(({ id, label, icon: Icon }) => (
             <ListRow
               key={id}
-              title={label}
+              title={tr(label)}
               leading={<Icon size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />}
               detail={detail[id]}
               onPress={() => router.push(settingsHref(id))}

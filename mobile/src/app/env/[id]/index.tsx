@@ -1,3 +1,4 @@
+import { useStrings } from '@/state/strings'
 import { useCallback, useMemo, useState } from 'react'
 import { View } from 'react-native'
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
@@ -5,6 +6,7 @@ import { Box, Ellipsis, Monitor, SquarePen } from 'lucide-react-native'
 import { hasUnreadResult } from '~/types/chat'
 import { space, useTheme } from '@/theme'
 import { Banner, Button, EmptyState, IconButton, ListRow, ListSection, RipenessDot, Spinner, Text, dotStatus } from '@/ui'
+import { backend } from '@/remote'
 import { envOf, syncEnv } from '@/remote/chatSync'
 import { useEnvs } from '@/state/envs'
 import { useNetwork } from '@/state/network'
@@ -22,6 +24,7 @@ import type { Thread } from '~/types/chat'
  * rename, check connection, this phone's key (servers) and remove.
  */
 export default function EnvScreen() {
+  const tr = useStrings()
   const t = useTheme()
   const router = useRouter()
   const { id } = useLocalSearchParams<{ id: string }>()
@@ -30,6 +33,8 @@ export default function EnvScreen() {
   const offline = useNetwork(st => st.online === false)
   const instances = useEnvs(st => st.instances[id])
   const threads = useThreads(st => st.threads)
+  const [power, setPower] = useState<{ name: string; action: 'start' | 'stop' }>()
+  const [problem, setProblem] = useState('')
   const [menu, setMenu] = useState(false)
   const [newChat, setNewChat] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
@@ -94,6 +99,16 @@ export default function EnvScreen() {
         ? <Banner tone="error" title="Can't connect" message={status.message ?? 'The environment did not answer.'} action={<Button label="Try again" size="sm" onPress={refresh} />} />
         : null}
 
+      {problem ? <Banner tone="error" message={problem} /> : null}
+      {power && !env.joined ? <>
+        <Text>{power.name + ' · ' + tr(power.action === 'stop' ? 'Stop this instance and interrupt its running processes?' : 'Start this instance?')}</Text>
+        <Button label={tr('Confirm')} onPress={() => {
+          setPower(undefined)
+          setProblem('')
+          void backend.power(env, power.name, power.action).then(refresh).catch(e => setProblem(String(e)))
+        }} />
+        <Button label={tr('Cancel')} onPress={() => setPower(undefined)} />
+      </> : null}
       {env.joined
         ? (
             <>
@@ -110,7 +125,7 @@ export default function EnvScreen() {
             : !instances.length
                 ? <EmptyState icon={Box} title="No instances on this server" body="Create one from Mango on your computer (Settings > Environments), then pull down to refresh." />
                 : (
-                    <ListSection title="Instances" footer={`${env.endpoint.user}@${env.endpoint.host}${env.endpoint.port === 22 ? '' : `:${env.endpoint.port}`}`}>
+                    <ListSection title={tr('Instances · Hold to start or stop')} footer={`${env.endpoint.user}@${env.endpoint.host}${env.endpoint.port === 22 ? '' : `:${env.endpoint.port}`}`}>
                       {instances.map((inst) => {
                         const st = INSTANCE_STATE[inst.state]
                         const info = topByInstance.get(inst.name)
@@ -127,7 +142,8 @@ export default function EnvScreen() {
                               ? <RipenessDot status={dotStatus(top)} unseen={hasUnreadResult(top) || top.status === 'waiting'} size={14} />
                               : <Icon size={20} strokeWidth={1.75} color={running ? t.colors.fgSubtle : t.colors.fgFaint} />}
                             detail={inst.kind === 'virtual-machine' ? 'VM' : undefined}
-                            accessibilityHint={running ? 'Opens its projects' : 'Start it on your computer to open it'}
+                            accessibilityHint="Long press to start or stop this instance"
+                            onLongPress={() => setPower({ name: inst.name, action: running ? 'stop' : 'start' })}
                             onPress={running ? () => router.push({ pathname: '/env/[id]/[instance]', params: { id: env.id, instance: inst.name } }) : undefined}
                           />
                         )

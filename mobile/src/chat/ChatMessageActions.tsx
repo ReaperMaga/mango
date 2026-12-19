@@ -6,6 +6,7 @@ import { makeStyles, space, useTheme } from '@/theme'
 import { Button, ButtonRow, ListRow, ListSection, Sheet, Text, TextField, haptic } from '@/ui'
 import { ConfirmBox } from '@/screens/ConfirmBox'
 import { isBusy, useThreads } from '@/state/threads'
+import { readOnlyChat } from '@/state/threadModel'
 import { plainText } from './find'
 
 /**
@@ -34,7 +35,7 @@ export function ChatMessageActions({ threadId, messageId, onClose, onBranched }:
   const store = useThreads.getState()
   const busy = isBusy(thread)
   /** A sub-agent's chat is written by its parent's run only, and an Orchestrator team's chat by its run: nothing to edit or ask again there. */
-  const writable = !thread.parentId && !thread.team && !message.fromAgent
+  const writable = !readOnlyChat(thread) && !message.fromAgent
   const cuts = store.cutCount(threadId, message.id)
   const text = plainText(message)
   const user = message.role === 'user'
@@ -70,6 +71,10 @@ export function ChatMessageActions({ threadId, messageId, onClose, onBranched }:
         : (
             <View style={s.body}>
               <ListSection>
+                {writable ? <ListRow title="Reply" accessory="none" onPress={() => {
+                  useThreads.setState(s => ({ replying: { ...s.replying, [threadId]: message.id } }))
+                  onClose()
+                }} /> : null}
                 {text
                   ? (
                       <ListRow

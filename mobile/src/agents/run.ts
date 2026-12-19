@@ -132,7 +132,9 @@ export async function runAgentTurn(threadId: string, text: string, attachments: 
   let current: AgentRun | null = null
   const turn = createTurn(store, threadId, first, workdir, () => {
     if (current && runs.get(threadId)?.run === current) runs.delete(threadId)
-  }, toolPreviews)
+  }, toolPreviews, (id, allow) => queueMicrotask(() => {
+    if (current && runs.get(threadId)?.run === current) current.respondApproval(id, allow)
+  }))
 
   try {
     const adapter = adapters[thread.agent]

@@ -55,6 +55,16 @@ describe('reviewing results in Mission Control', () => {
     expect(store.setDraft).toHaveBeenCalledWith('a', '')
   })
 
+  it('keeps team and provider chats read-only without losing drafts', () => {
+    for (const chat of [{ ...result(), team: { run: 'one', persona: 'tester' } }, { ...result(), agent: 'kimi' as const }]) {
+      const store = storeFor(chat)
+      expect(finishReview(store, chat, 'reply')).toBe(false)
+      expect(finishReview(store, chat, 'settle')).toBe(false)
+      expect(store.setDraft).not.toHaveBeenCalled()
+      expect(store.send).not.toHaveBeenCalled()
+    }
+  })
+
   it('rejects a stale sheet, remote runs and queued work without touching the draft', () => {
     const chat = result()
     const store = storeFor(chat)
