@@ -24,7 +24,7 @@ export function ScreenScroll({ children, refreshing, onRefresh, raised, style }:
   const keyboard = useAndroidKeyboard()
   return (
     <ScrollView
-      style={[s.screen, raised && s.raised, keyboard > 0 && { marginBottom: keyboard }]}
+      style={[s.screen, raised ? s.raised : s.canvas, keyboard > 0 && { marginBottom: keyboard }]}
       // On iOS the automatic inset adjustment already clears the home indicator.
       contentContainerStyle={[s.content, { paddingBottom: (Platform.OS === 'ios' ? 0 : insets.bottom) + space[8] }, style]}
       contentInsetAdjustmentBehavior="automatic"
@@ -58,7 +58,8 @@ export function HeaderButton({ label, onPress, strong, disabled }: { label: stri
 }
 
 const useStyles = makeStyles(t => ({
-  screen: { flex: 1, backgroundColor: t.colors.bgCanvas },
+  screen: { flex: 1 },
+  canvas: { backgroundColor: t.colors.bgCanvas, backgroundImage: t.paint.app },
   raised: { backgroundColor: t.colors.bgRaised },
   content: { paddingHorizontal: space[4], paddingTop: space[3], gap: space[6] },
   headerButton: { minHeight: touch.min, justifyContent: 'center', paddingHorizontal: space[2] },

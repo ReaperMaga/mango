@@ -57,7 +57,7 @@ A list of categories, as on the desktop:
 
 - **Chats:** what new chats start with (permission mode and agent), how much a chat shows of the tools an agent runs (all, only failures, none, or Zen), whether a message sent mid-run queues or steers, and how Home lists chats.
 - **Confirmations:** whether archiving and deleting ask first.
-- **Appearance:** theme, ten colour schemes, interface and code fonts, text size, corners and animations, with a live preview.
+- **Appearance** lets you preview the theme, colour scheme, fonts, text size, corners and animations. Under **Color scheme**, choose **Solid** or **Gradient**, then tap a swatch to apply it. The nine gradients from desktop work in both light and dark mode. Switching between groups keeps your current scheme until you pick another one.
 - **Notifications:** when a chat needs you, finishes or fails, while iOS keeps the app awake.
 - **Plugins** lets you turn [Mission Control](#mission-control) on or off on this device.
 - **Voice**, **Environments**, **Archive** (restore or delete archived chats) and **About**.

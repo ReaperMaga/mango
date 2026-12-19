@@ -43,7 +43,7 @@ export function Segmented<V extends string>({ options, value, onChange, label, s
             hitSlop={{ top: 4, bottom: 4 }}
             accessibilityRole="radio"
             accessibilityLabel={o.label}
-            accessibilityState={{ checked: on }}
+            aria-checked={on}
             style={({ pressed }) => [s.seg, on && s.on, pressed && !on && s.pressed]}
           >
             {Icon ? <Icon size={15} strokeWidth={1.85} color={on ? t.colors.fg : t.colors.fgSubtle} /> : null}

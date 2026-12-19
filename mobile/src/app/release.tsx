@@ -193,7 +193,7 @@ export default function ReleaseScreen() {
 }
 
 const useStyles = makeStyles(t => ({
-  screen: { flex: 1, backgroundColor: t.colors.bgCanvas },
+  screen: { flex: 1, backgroundColor: t.colors.bgCanvas, backgroundImage: t.paint.app },
   title: { alignItems: 'center', maxWidth: 220 },
   bar: {
     gap: space[2],

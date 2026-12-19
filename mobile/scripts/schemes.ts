@@ -17,7 +17,10 @@ import { hex, mixOklch, oklchToRgb, type Oklch } from './oklch.ts'
 const CSS = fileURLToPath(new URL('../../app/assets/css/tokens.css', import.meta.url))
 const OUT = fileURLToPath(new URL('../src/theme/schemes.generated.ts', import.meta.url))
 
-export const SCHEMES = ['mango', 'blue', 'teal', 'green', 'purple', 'pink', 'red', 'slate', 'uchiha', 'graphite'] as const
+export const SCHEMES = [
+  'mango', 'blue', 'teal', 'green', 'purple', 'pink', 'red', 'slate', 'uchiha', 'graphite',
+  'dusk', 'fjord', 'midnight', 'iris', 'ember', 'fern', 'ripen', 'blush', 'grove',
+] as const
 export type Scheme = typeof SCHEMES[number]
 export type Theme = 'dark' | 'light'
 
@@ -113,6 +116,13 @@ function colorToken(value: string, vars: Map<string, string>): string {
   return alpha >= 1 ? hex(rgb) : rgba(rgb, alpha)
 }
 
+/** Keep the desktop angle and resolve both stops to sRGB for React Native's backgroundImage. */
+function gradient(value: string, vars: Map<string, string>) {
+  const m = /^linear-gradient\((\d+deg) in oklab, (oklch\(.+?\)) 0%, (oklch\(.+?\)) 100%\)$/.exec(value)
+  if (!m) throw new Error(`Unsupported gradient: ${value}`)
+  return `linear-gradient(${m[1]}, ${colorToken(m[2]!, vars)}, ${colorToken(m[3]!, vars)})`
+}
+
 /** A box-shadow made of oklch colours: each layer as `x y blur spread rgba()` (React Native's `boxShadow`). */
 function shadowToken(value: string, vars: Map<string, string>): string {
   const layers: string[] = []
@@ -151,7 +161,7 @@ const COLOR_TOKENS = [
 
 export type Palette = Record<string, string>
 
-export function palette(rules: Rule[], theme: Theme, scheme: Scheme): { colors: Palette; shadow: { pop: string; soft: string } } {
+export function palette(rules: Rule[], theme: Theme, scheme: Scheme) {
   const vars = cascade(rules, theme, scheme)
   const get = (n: string) => {
     const v = vars.get(`--${n}`)
@@ -190,7 +200,13 @@ export function palette(rules: Rule[], theme: Theme, scheme: Scheme): { colors: 
   if (!/^#[0-9a-f]{6}$/i.test(term)) throw new Error(`--term-yellow is not #rrggbb: ${term}`)
   colors.termYellowWash = rgba([1, 3, 5].map(i => parseInt(term.slice(i, i + 2), 16)), 0.09)
 
-  return { colors, shadow: { pop: shadowToken(get('shadow-pop'), vars), soft: shadowToken(get('shadow-soft'), vars) } }
+  const paint: Palette = {}
+  if (get('paint-app').startsWith('linear-gradient')) {
+    for (const surface of ['app', 'ground', 'island', 'accent', 'accent-hover']) {
+      paint[camel(surface)] = gradient(get(`paint-${surface}`), vars)
+    }
+  }
+  return { colors, paint, shadow: { pop: shadowToken(get('shadow-pop'), vars), soft: shadowToken(get('shadow-soft'), vars) } }
 }
 
 export function build(css: string) {

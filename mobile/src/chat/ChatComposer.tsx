@@ -473,6 +473,7 @@ const useStyles = makeStyles(t => ({
     paddingLeft: space[3],
     paddingRight: space[2],
     backgroundColor: t.colors.bgPanel,
+    backgroundImage: t.paint.island,
     borderWidth: 1,
     borderColor: t.colors.line,
     borderRadius: t.radius.lg,
@@ -519,8 +520,8 @@ const useStyles = makeStyles(t => ({
     borderRadius: t.radius.md,
     borderCurve: 'continuous',
   },
-  sendOn: { backgroundColor: t.colors.accent },
-  sendPressed: { backgroundColor: t.colors.accentStrong, transform: [{ scale: 0.94 }] },
+  sendOn: { backgroundColor: t.colors.accent, backgroundImage: t.paint.accent },
+  sendPressed: { backgroundColor: t.colors.accentStrong, backgroundImage: t.paint.accentHover, transform: [{ scale: 0.94 }] },
   sendOff: { backgroundColor: t.colors.bgActive },
   stop: { backgroundColor: t.colors.fg },
   /** The microphone: quiet at rest like the chips, Active Wash while it listens (the desktop's). */
