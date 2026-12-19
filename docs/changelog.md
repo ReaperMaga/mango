@@ -2,6 +2,16 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.48.0
+
+### New
+
+- Message the team and change the goal while a run goes on.
+
+### Fixes
+
+- Go on when a reply leaves background work running.
+
 ## 0.47.0
 
 ### New
