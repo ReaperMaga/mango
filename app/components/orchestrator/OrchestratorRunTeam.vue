@@ -91,7 +91,9 @@ function eventIcon(kind: OrchestrationEventKind) {
 .team { color: var(--fg-subtle); font-size: var(--text-sm); }
 h3 { margin: 0 0 var(--space-3); font-size: var(--text-lg); color: var(--fg); font-weight: 620; }
 .people, .log { list-style: none; margin: 0; padding: 0; }
-.person { display: flex; align-items: center; }
+.person { display: flex; align-items: flex-start; gap: var(--space-1); }
+/* The pencil sits on the name line, beside the state, not centred on the two lines. */
+.person > .icon-btn { margin-top: calc(var(--space-2) + var(--text-md) * 0.75 - 11px); }
 .person__row {
   display: flex;
   flex: 1;
