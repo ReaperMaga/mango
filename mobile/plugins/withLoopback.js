@@ -12,8 +12,8 @@ module.exports = config => {
     await fs.mkdir(dir, { recursive: true })
     await fs.writeFile(path.join(dir, 'mango_network.xml'), `<network-security-config>
   <domain-config cleartextTrafficPermitted="true">
-    <domain>127.0.0.1</domain>
-    <domain>localhost</domain>
+    <domain includeSubdomains="false">127.0.0.1</domain>
+    <domain includeSubdomains="false">localhost</domain>
   </domain-config>
 </network-security-config>`)
     return result
