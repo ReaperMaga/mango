@@ -50,8 +50,11 @@ export function ghTracker(repoText: string | undefined, gh: GhExec): TrackerDeps
       return { number: n, url }
     },
     async comment(n, body) { await api(`/${number(n)}/comments`, 'POST', { body: cut(body, BODY_MAX) }) },
-    async close(n) { await api(`/${number(n)}`, 'PATCH', { state: 'closed', state_reason: 'completed' }) },
-    async edit(n, body) { await api(`/${number(n)}`, 'PATCH', { body: cut(body, BODY_MAX) }) },
+    async close(n, notPlanned) { await api(`/${number(n)}`, 'PATCH', { state: 'closed', state_reason: notPlanned ? 'not_planned' : 'completed' }) },
+    async edit(n, body, title) {
+      const t = title ? cut(title.trim(), TITLE_MAX) : ''
+      await api(`/${number(n)}`, 'PATCH', { body: cut(body, BODY_MAX), ...(t ? { title: t } : {}) })
+    },
     async read(n): Promise<IssueThread> {
       const out = await gh(['api', 'graphql', ...host, '-f', `owner=${repo.owner}`, '-f', `name=${repo.repo}`, '-F', `number=${number(n)}`, '-F', 'last=100', '-f', `query=${ISSUE_QUERY}`])
       return issueThreadFrom(JSON.parse(out))

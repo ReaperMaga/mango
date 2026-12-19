@@ -83,6 +83,8 @@ const eventLine = (text: string) => plainLine(withFindingTitles(text, allFinding
         </div>
       </section>
 
+      <OrchestratorMessages :run="run" :readonly="readonly" />
+
       <section v-if="run.summary" class="ov__summary">
         <h3 class="ov__head">{{ t('orchestrator.overview.summary') }}</h3>
         <ChatMarkdown class="ov__md selectable" :text="run.summary" />

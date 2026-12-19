@@ -8,6 +8,8 @@
 //! ~/.local/share/mango/coordinator/coordinator.mjs     the script (uploaded when its hash differs)
 //! ~/.local/share/mango/coordinator/coordinator.sha256  its hash
 //! ~/.local/share/mango/coordinator/<runId>.control     `pause` or `stop`, written here, removed by the coordinator
+//! ~/.local/share/mango/coordinator/<runId>.inbox/       the person's messages to the team, one `<id>.json` each,
+//!                                                       written here, taken (and removed) by the coordinator
 //! ~/.local/share/mango/coordinator/<runId>.alive       touched by the coordinator at least every 30 s while it runs
 //! ```
 //!
@@ -26,7 +28,7 @@
 
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tauri::AppHandle;
@@ -117,6 +119,14 @@ while [ $i -lt "$3" ]; do
   i=$((i + 1))
 done
 echo running
+"#;
+
+/// `$1` = run id, `$2` = message id; stdin = the message (one JSON line). Written into the run's inbox (a temporary
+/// file, then renamed), where the coordinator takes it.
+const MESSAGE: &str = r#"d="$HOME/.local/share/mango/coordinator/$1.inbox"
+mkdir -p "$d" && chmod 700 "$d" || exit 1
+cat > "$d/.$2.tmp" && mv -f "$d/.$2.tmp" "$d/$2.json" || exit 1
+echo ok
 "#;
 
 /// In a login shell as the agent user, so PATH is what agent runs see: Node's version, which CLIs are there, gh's sign-in.
@@ -348,6 +358,53 @@ pub async fn coordinator_control(app: AppHandle, host_id: String, instance: Stri
     .await
 }
 
+/// The person's message to a run's team (`TeamMessage` in `app/types/orchestration.ts`), for its coordinator. `goal`:
+/// the text is the run's new goal. `steer`: hand it to the lead's turn going now too (Steer now).
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoordinatorMessage {
+    id: String,
+    text: String,
+    #[serde(default)]
+    goal: bool,
+    #[serde(default)]
+    steer: bool,
+}
+
+/// The longest text a message carries (a goal's limit in the run).
+const MESSAGE_MAX_CHARS: usize = 20_000;
+
+/// The inbox line for `m`, after its id and text are checked.
+fn message_json(m: &CoordinatorMessage) -> Result<String, String> {
+    if m.id.is_empty() || m.id.len() > 64 || !m.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return Err("Bad message id.".into());
+    }
+    let text = m.text.trim();
+    if text.is_empty() {
+        return Err("The message is empty.".into());
+    }
+    if text.chars().count() > MESSAGE_MAX_CHARS {
+        return Err("The message is too long.".into());
+    }
+    Ok(json!({ "v": 1, "id": m.id, "text": text, "goal": m.goal, "steer": m.steer }).to_string())
+}
+
+/// Hand the person's message to the coordinator driving `run_id`: it lands in the run's inbox there, and the coordinator
+/// adds it to the run within a few seconds (or, if it ended meanwhile, the next one does when the run goes on). The text
+/// travels on standard input, never on a command line.
+#[tauri::command]
+pub async fn coordinator_message(app: AppHandle, host_id: String, instance: String, run_id: String, message: CoordinatorMessage) -> Result<(), String> {
+    valid_run_id(&run_id)?;
+    let line = message_json(&message)?;
+    envs::blocking(move || {
+        let host = host_of(&app, &host_id, &instance)?;
+        let argv = agent_line(&host, &instance, MESSAGE, "mango-message", &[run_id, message.id.clone()])?;
+        let out = ssh::run_input(&host, &argv, format!("{line}\n").into_bytes(), Duration::from_secs(30))?;
+        if out.lines().any(|l| l.trim() == "ok") { Ok(()) } else { Err("The message did not reach the environment.".into()) }
+    })
+    .await
+}
+
 /// The run's coordinator is alive: its `.alive` file is younger than 90 s.
 #[tauri::command]
 pub async fn coordinator_alive(app: AppHandle, host_id: String, instance: String, run_id: String) -> Result<bool, String> {
@@ -484,6 +541,22 @@ mod tests {
         let none = parse_check("node=\n");
         assert_eq!((none.node, none.node_ok, none.gh), (None, false, "missing"));
         assert_eq!(parse_check("gh=ready").gh, "ready");
+    }
+
+    #[test]
+    fn messages_are_checked_and_go_as_one_json_line() {
+        let m = |id: &str, text: &str| CoordinatorMessage { id: id.into(), text: text.into(), goal: false, steer: true };
+        let line = message_json(&m("msg-abc12", "  Use Postgres,\nnot SQLite. $(rm -rf ~)  ")).unwrap();
+        assert!(!line.contains('\n'));
+        let v: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(v, json!({ "v": 1, "id": "msg-abc12", "text": "Use Postgres,\nnot SQLite. $(rm -rf ~)", "goal": false, "steer": true }));
+        assert!(message_json(&m("../x", "hi")).is_err());
+        assert!(message_json(&m("a b", "hi")).is_err());
+        assert!(message_json(&m("msg-1", "   ")).is_err());
+        assert!(message_json(&m("msg-1", &"x".repeat(MESSAGE_MAX_CHARS + 1))).is_err());
+        // The text is never an argument: only the run id and the message id are.
+        let argv = agent_line(&master(), "dev", MESSAGE, "mango-message", &["o-1".into(), "msg-abc12".into()]).unwrap();
+        assert!(!argv.join(" ").contains("Postgres"));
     }
 
     #[test]

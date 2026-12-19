@@ -22,9 +22,10 @@ export { normalizeIssueRef, parseRepo, repoText as repoName } from './orchestrat
 export interface TrackerDeps {
   create(title: string, body: string): Promise<IssueRef>
   comment(number: number, body: string): Promise<void>
-  close(number: number): Promise<void>
-  /** Replaces the issue's body. */
-  edit(number: number, body: string): Promise<void>
+  /** `notPlanned`: closed as not planned (a phase a revised plan dropped), not as completed. */
+  close(number: number, notPlanned?: boolean): Promise<void>
+  /** Replaces the issue's body, and its title when one is given. */
+  edit(number: number, body: string, title?: string): Promise<void>
   read(number: number): Promise<IssueThread>
 }
 
@@ -98,6 +99,11 @@ export function phaseDoneComment(o: Orchestration, i: number): string {
 /** The comment that closes the run's issue: the final summary. */
 export function runDoneComment(o: Orchestration): string {
   return sign(o, [`**The run is done.**`, o.summary ? cut(o.summary, 6000) : ''].filter(Boolean).join('\n\n'))
+}
+
+/** The comment on a phase's issue when a revised plan dropped the phase before it started. */
+export function droppedComment(o: Orchestration): string {
+  return sign(o, '**This phase was dropped.** The lead revised the plan after a message from the person who set the goal; the work left is in the run\'s other issues.')
 }
 
 /** A short comment on the run's issue when it paused or failed by itself (its note, in English). */
@@ -185,13 +191,20 @@ export const needsPublish = (o: Orchestration) =>
 export const phasesToClose = (o: Orchestration): number[] =>
   o.phases.flatMap((p, i) => (p.status === 'done' && !p.skipped && p.issue && !p.issueClosed ? [i] : []))
 
-/** The phase whose issue is read before its first job: the current one, while it has not started. */
+/**
+ * The phase whose issue is read before its first job: the current one, while it has not started. Not while its issue
+ * still has the text from before a revised plan (`issueStale`): read then, it would undo the revision.
+ */
 export function phaseToRead(o: Orchestration): number | null {
   if (!o.tracker || !o.planned) return null
   const i = o.phases.findIndex(p => p.status !== 'done')
   const p = o.phases[i]
-  return p && p.status === 'pending' && p.startedAt === undefined && p.issue ? i : null
+  return p && p.status === 'pending' && p.startedAt === undefined && p.issue && !p.issueStale ? i : null
 }
+
+/** Phases whose issue is written again: a revised plan changed their title or goal, and the issue is still open. */
+export const phasesToRewrite = (o: Orchestration): number[] =>
+  o.tracker ? o.phases.flatMap((p, i) => (p.issueStale && p.issue && !p.issueClosed ? [i] : [])) : []
 
 function oneLine(s: string, max: number): string {
   return cut(String(s ?? '').replace(/\s*\n\s*/g, ' ').trim(), max)

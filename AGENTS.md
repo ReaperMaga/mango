@@ -64,7 +64,8 @@ app/
     chat/            ChatPane, ChatMessage, ChatTool, ChatApproval, ChatComposer, ChatWorking, ChatBreak (offers to compact a large chat after a break)
     orchestrator/    the Orchestrator tab: OrchestratorPane (header; setup or overview), OrchestratorSetup + OrchestratorTeam + OrchestratorPersonaEditor + OrchestratorRunPicker
                      (goal, the team, a persona's agent and model), OrchestratorGenerateDialog (a team written by an agent), OrchestratorOverview + OrchestratorPhase +
-                     OrchestratorMeter + OrchestratorControls (progress, phases, team, numbers, activity), OrchestratorHistory (earlier runs), OrchestratorChatChip;
+                     OrchestratorMeter + OrchestratorControls (progress, phases, team, numbers, activity), OrchestratorMessages (the goal and the person's
+                     messages to the team, Steer now), OrchestratorHistory (earlier runs), OrchestratorChatChip;
                      AppSidebarOrchestrator (a project's run and its team's chats, above the chat sections)
     git/             GitPanel (Changes tool window), GitDiffPane + GitDiff (main-pane diffs), GitBranchPopup, GitLogPanel (the Git log, a bottom panel tab) + GitLogGraph, GitLogRefs, GitLogCommit, GitCommitDiffPane (a commit's file diff in a tab)
     files/           FilesPanel (Files tool window), FilesEditorPane (Monaco editor tab), FilesDecompiledPane (a library's decompiled source, read-only), FilesImageView (pictures, SVG preview)
@@ -352,6 +353,13 @@ mobile/              the iOS app (Expo SDK 58, React Native, expo-router): its o
   write the plan pauses the run; a failed comment or close is kept in `tracker.problem` and tried again. Text reaches `gh` on stdin. A
   repository is created only by the person's click (`gh_repo_create`: owner and name checked in the backend, private unless asked, an existing
   `origin` refused before anything is made); never by Start or Resume, and never in a test.
+- The person's messages to a run's team (`Orchestration.messages`, `addMessage`, `stores/orchestrator.ts` `sendMessage`): kept in the record,
+  so a waiting one is a job like any other (`nextJob` gives `steer` before anything new starts, after the turns in flight) and the lead
+  may revise only what is not done (`applySteer`: the phase under way stays first; on GitHub a changed issue is rewritten before it is
+  read again, `issueStale`, and a dropped one closed as not planned). A goal message replaces the goal. Steer now also hands it to the
+  lead's turn under way (`threads.steerTurn`, never the chat's queue, which would run a turn outside the engine). Later prompts carry
+  the latest messages (`messageLines`), capped. A run its environment's coordinator drives gets them through `<runId>.inbox/`
+  (`coordinator_message`, the text on stdin), which the coordinator reads with its control file.
 - A remote project's runs are mirrored into its environment like its chats (`runs/` beside `chats/`, `utils/sharedRuns.ts`): the envelope names the
   computer driving a run, a run driven elsewhere is shown and never driven, edited or saved here, and one whose driver has been silent for ten
   minutes loads paused so Resume takes it over. Everything on a run goes through `normalizeOrchestration`, which the mirror reads through.

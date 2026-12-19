@@ -13,7 +13,7 @@ import type { CoordinatorStore, Kind, PutResult } from './store.ts'
 const KEYS: Record<Kind, string> = { chats: 'mango.preview.envChats', runs: 'mango.preview.envRuns' }
 type Entry = { at: number; data: string } | { gone: true }
 
-function envStore(env: { hostId: string; instance: string }, runId: string, control: Map<string, string>, alive: Map<string, number>): CoordinatorStore {
+function envStore(env: { hostId: string; instance: string }, runId: string, control: Map<string, string>, alive: Map<string, number>, inbox: Map<string, unknown[]>): CoordinatorStore {
   const key = `${env.hostId}/${env.instance}`
   const all = (kind: Kind): Record<string, Record<string, Entry>> => {
     try { return JSON.parse(localStorage.getItem(KEYS[kind]) || 'null') ?? {} } catch { return {} }
@@ -47,6 +47,11 @@ function envStore(env: { hostId: string; instance: string }, runId: string, cont
       control.delete(runId)
       return word
     },
+    takeMessages() {
+      const list = inbox.get(runId) ?? []
+      inbox.delete(runId)
+      return list
+    },
   }
 }
 
@@ -66,6 +71,7 @@ function simulated(): AgentAdapter {
       }
       void (async () => {
         o.emit({ type: 'session', sessionId: o.sessionId ?? `sim-${Math.random().toString(36).slice(2, 10)}` })
+        o.onSteerReady?.()
         const job = mockJobOf(o.prompt)
         const rows = job === 'work' || job === 'build' || job === 'fix'
           ? [['read', 'src/app.ts'], ['edit', 'src/features/index.ts'], ['bash', 'pnpm test']]
@@ -81,7 +87,16 @@ function simulated(): AgentAdapter {
         o.emit({ type: 'usage', usage: { input: 30_000 + Math.round(Math.random() * 20_000), output: 900 + Math.round(Math.random() * 1500), costUsd: 0.1 } })
         end('done')
       })()
-      return { respondApproval() {}, interrupt() { stopped = true; setTimeout(() => end('stopped'), 50) } }
+      return {
+        respondApproval() {},
+        interrupt() { stopped = true; setTimeout(() => end('stopped'), 50) },
+        // Takes a message while it works, and says so in its reply.
+        async steer() {
+          if (ended || stopped) return false
+          o.emit({ type: 'text', id: `steer-${Date.now()}`, text: 'Noted: I take that into account for the rest of this turn.' })
+          return true
+        },
+      }
     },
   }
 }
@@ -89,6 +104,7 @@ function simulated(): AgentAdapter {
 const handles = new Map<string, CoordinatorHandle>()
 const control = new Map<string, string>()
 const alive = new Map<string, number>()
+const inbox = new Map<string, unknown[]>()
 
 /** `coordinator_start` in the preview: drives the run in the page, as the environment would. */
 export function previewCoordinatorStart(args: { hostId: string; instance: string; dir: string; runId: string }) {
@@ -96,7 +112,7 @@ export function previewCoordinatorStart(args: { hostId: string; instance: string
   const sim = simulated()
   const handle = startCoordinator({
     runId: args.runId, dir: args.dir, host: '@',
-    store: envStore(args, args.runId, control, alive),
+    store: envStore(args, args.runId, control, alive, inbox),
     handoff: { v: 1, providers: {} },
     adapters: { claude: sim, codex: sim, opencode: sim },
     spawnFor: () => async () => ({ async write() {}, async closeStdin() {}, async kill() {} }),
@@ -110,6 +126,13 @@ export function previewCoordinatorStart(args: { hostId: string; instance: string
 /** `coordinator_control` in the preview. */
 export function previewCoordinatorControl(args: { runId: string; command: 'pause' | 'stop' }) {
   control.set(args.runId, args.command)
+}
+
+/** `coordinator_message` in the preview: into the run's inbox, which its coordinator reads about every second. */
+export function previewCoordinatorMessage(args: { runId: string; message: { id: string; text: string; goal?: boolean; steer?: boolean } }) {
+  const list = inbox.get(args.runId) ?? []
+  list.push({ ...args.message })
+  inbox.set(args.runId, list)
 }
 
 /** `coordinator_alive` in the preview: it touched its `.alive` within 90 s (only while this page runs it). */

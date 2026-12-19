@@ -1,7 +1,7 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. d0b5aae4af8550e54006fb3abca79c0a
+// Built from app/ by `pnpm coordinator:build`. Do not edit. 13035f18f0da50173371b0ddc415300e
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/types/chat.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationTracker.ts
 import { execFile, spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 // app/agents/questions.ts
@@ -6190,6 +6190,9 @@ var PROVIDER_IDS = [
 var isProvider = (agent) => PROVIDER_IDS.includes(agent);
 /** The CLI that runs an agent: a provider runs Claude Code. */
 var cliOf = (agent) => agent === "codex" || agent === "opencode" ? agent : "claude";
+/** How long one message may be (a goal message: as long as a goal). */
+var MESSAGE_MAX = 4e3;
+var GOAL_MAX = 2e4;
 var LEN$1 = {
 	name: 40,
 	focus: 160,
@@ -6203,7 +6206,8 @@ var LEN$1 = {
 	summary: 4e3,
 	report: 6e3,
 	note: 500,
-	event: 300
+	event: 300,
+	answer: 2e3
 };
 var DEFAULT_SETTINGS = {
 	mode: "auto",
@@ -6254,11 +6258,26 @@ var PROVIDERS = [
 ];
 var clampParallel = (n) => clampInt(n, 1, 4, DEFAULT_SETTINGS.parallel);
 var clampRounds = (n) => clampInt(n, 0, 5, DEFAULT_SETTINGS.reviewRounds);
-/** What the run does next, from the record alone. */
+/**
+* What the run does next, from the record alone. The person's waiting messages come before anything else but closing
+* a phase (which takes no turn): the lead takes them in the plan, or in a turn of its own (`steer`) once the turns in
+* flight are over, so nothing new starts on a plan they may change.
+*/
 function nextJob(o) {
-	if (!o.planned) return { kind: "plan" };
+	const waiting = waitingMessages(o);
+	if (!o.planned) return waiting.length ? {
+		kind: "plan",
+		messages: waiting
+	} : { kind: "plan" };
 	const i = o.phases.findIndex((p) => p.status !== "done");
-	if (i >= 0) return phaseJob(o, i);
+	const job = i >= 0 ? phaseJob(o, i) : null;
+	if (job?.kind === "close") return job;
+	if (waiting.length && o.summary === void 0) return {
+		kind: "steer",
+		at: i >= 0 ? i : AFTER_PHASES,
+		messages: waiting
+	};
+	if (job) return job;
 	if (o.checks === 0 || o.lastCheck === "added" && o.checks < 2) return { kind: "check" };
 	if (o.summary === void 0) return { kind: "wrap" };
 	return { kind: "done" };
@@ -6376,6 +6395,7 @@ var AFTER_PHASES = 1e3;
 function talkKey(job) {
 	switch (job.kind) {
 		case "plan": return -1;
+		case "steer": return job.at;
 		case "check":
 		case "wrap": return AFTER_PHASES;
 		case "close":
@@ -6440,9 +6460,10 @@ function beginJob(o, job, now = Date.now()) {
 	if (job.kind === "work") for (const id of job.tasks) startTask(o, job.phase, id, now);
 	o.updatedAt = now;
 }
-function applyPlan(o, phases, now = Date.now()) {
+function applyPlan(o, phases, now = Date.now(), taken) {
 	o.phases = phases.slice(0, 12).map(newPhase);
 	o.planned = true;
+	if (taken?.messages.length) answerMessages(o, taken.messages, taken.answer, now);
 	log(o, "planned", now, {
 		persona: leadOf(o)?.id,
 		text: counted(o.phases.length, "phase")
@@ -6455,6 +6476,172 @@ var newPhase = (x) => ({
 	status: "pending",
 	rounds: []
 });
+/** The ids of the messages the lead has not taken yet, oldest first. */
+function waitingMessages(o) {
+	return (o.messages ?? []).filter((m) => m.answered === void 0).map((m) => m.id);
+}
+/** Whether the person can message the team: the run has started and is not over (nor archived). */
+var canMessage = (o) => !o.archived && (o.status === "running" || o.status === "paused" || o.status === "failed");
+/**
+* Adds the person's message to the run (null when it is empty or the run takes none). With `goal`, the text is the run's
+* new goal: it replaces the goal at once (new conversations and standing instructions read it) and the lead hears of it
+* like any message. The oldest answered messages go when there are more than `MAX_MESSAGES`. `id`: the one the message
+* already has (it came from another computer), when it is a usable one.
+*/
+function addMessage(o, text, opts = {}, now = Date.now()) {
+	if (!canMessage(o)) return null;
+	const body = clean(str$1(text), opts.goal ? GOAL_MAX : MESSAGE_MAX, true);
+	if (!body) return null;
+	if (opts.goal) {
+		if (body === o.goal.trim()) return null;
+		o.goal = body;
+	}
+	const m = {
+		id: opts.id && /^[A-Za-z0-9-]{1,64}$/.test(opts.id) && !o.messages?.some((x) => x.id === opts.id) ? opts.id : uid("msg"),
+		text: body,
+		at: now,
+		...opts.goal ? { goal: true } : {}
+	};
+	const list = o.messages ??= [];
+	list.push(m);
+	while (list.length > 50) {
+		const old = list.findIndex((x) => x.answered !== void 0);
+		list.splice(old >= 0 ? old : 0, 1);
+	}
+	log(o, "message", now, { text: opts.goal ? "changed the goal" : firstLine$1(body) });
+	return m;
+}
+/** Marks `ids` taken by the lead, with what it said about them. */
+function answerMessages(o, ids, answer, now = Date.now()) {
+	const said = clean(answer, LEN$1.answer, true);
+	for (const m of o.messages ?? []) {
+		if (!ids.includes(m.id) || m.answered !== void 0) continue;
+		m.answered = now;
+		if (said) m.answer = said;
+	}
+	o.updatedAt = Math.max(o.updatedAt, now);
+}
+/**
+* The message the lead's turn going at the time gets for Steer now: framed as the person's, with the note that Mango
+* still asks about the plan afterwards.
+*/
+function liveMessagePrompt(m) {
+	return [
+		m.goal ? "The person who set the goal just changed the team's goal, while you work. The new goal:" : "A message from the person who set the goal, sent to the team while you work:",
+		m.text,
+		"Take it into account in what you are doing now. Mango asks you separately, after this turn, whether the plan should change."
+	].join("\n\n");
+}
+/** How much of the person's messages later prompts carry: the newest ones, each and all cut. */
+var SAID = {
+	count: 6,
+	each: 600,
+	all: 2e3
+};
+/**
+* The person's latest messages, for a prompt that should follow them (a new conversation, a worker, a reviewer). Empty
+* when there are none. Messages still waiting are left out: the lead decides on them first.
+*/
+function messageLines(o) {
+	const taken = (o.messages ?? []).filter((m) => m.answered !== void 0);
+	if (!taken.length) return "";
+	const lines = [];
+	let room = SAID.all;
+	for (const m of taken.slice(-SAID.count).reverse()) {
+		if (room <= 0) break;
+		const line = m.goal ? `- They changed the team's goal to: ${clean(m.text, Math.min(SAID.each, room))}` : `- ${clean(m.text, Math.min(SAID.each, room), true).replace(/\n/g, "\n  ")}`;
+		lines.unshift(line);
+		room -= line.length;
+	}
+	return `What the person who set the goal told the team during the run (newest last). Where it differs from the goal, the plan or a brief, it wins:\n${lines.join("\n")}`;
+}
+/**
+* The lead's answer to the person's messages (`job.messages`): they are marked taken with its words, and with
+* `parsed.change` the phases not done yet become the ones it listed. A phase under way stays first and only its title
+* and goal may change; phases not started are matched by title, then in order: a match keeps its issue and history
+* (its issue is written again when its text changed, `issueStale`), the rest are added, and the unmatched old ones are
+* dropped (their open issues close later, `tracker.dropped`). Bounded like a check (`MAX_PHASES` twice in all). Phases
+* added after the completion check bring the check back.
+*/
+function applySteer(o, job, parsed, answer, now = Date.now()) {
+	const out = {
+		changed: 0,
+		added: 0,
+		dropped: 0
+	};
+	answerMessages(o, job.messages, answer, now);
+	const first = o.phases.findIndex((p) => p.status !== "done");
+	const from = first < 0 ? o.phases.length : first;
+	const current = o.phases[from];
+	const started = !!current && (current.status !== "pending" || current.startedAt !== void 0);
+	const rest = started ? from + 1 : from;
+	const pending = o.phases.slice(rest);
+	if (parsed.change && pending.every((p) => p.status === "pending" && p.startedAt === void 0)) {
+		const wanted = [...parsed.phases];
+		const edit = (p, x) => {
+			const goal = x.goal || p.goal;
+			if (p.title === x.title && p.goal === goal) return;
+			p.title = x.title;
+			p.goal = goal;
+			out.changed++;
+			if (p.issue && !p.issueClosed) p.issueStale = true;
+		};
+		if (started) {
+			const x = wanted.shift();
+			if (x) edit(current, x);
+		}
+		const next = wanted.slice(0, Math.max(0, 24 - rest));
+		const key = (t) => t.trim().toLowerCase();
+		const used = /* @__PURE__ */ new Set();
+		const picked = next.map((x) => {
+			const same = pending.find((p) => !used.has(p) && key(p.title) === key(x.title));
+			if (same) used.add(same);
+			return same;
+		});
+		for (const [k, x] of next.entries()) {
+			if (picked[k]) continue;
+			const free = pending.find((p) => !used.has(p));
+			if (free) {
+				used.add(free);
+				picked[k] = free;
+			}
+		}
+		const kept = next.map((x, k) => {
+			const p = picked[k];
+			if (p) {
+				edit(p, x);
+				return p;
+			}
+			out.added++;
+			return newPhase({
+				title: x.title,
+				goal: x.goal || x.title
+			});
+		});
+		for (const p of pending) {
+			if (used.has(p)) continue;
+			out.dropped++;
+			if (p.issue && !p.issueClosed && o.tracker) (o.tracker.dropped ??= []).push(p.issue);
+		}
+		const moved = kept.some((p, k) => pending[k] !== p) || kept.length !== pending.length;
+		o.phases.splice(rest, pending.length, ...kept);
+		if (o.tracker && (out.changed || out.added || out.dropped || moved)) o.tracker.stale = true;
+		if (out.added && o.checks && first < 0) {
+			o.checks = 0;
+			delete o.lastCheck;
+		}
+	}
+	const parts = [
+		out.changed ? `${counted(out.changed, "phase")} changed` : "",
+		out.added ? `${out.added} added` : "",
+		out.dropped ? `${out.dropped} dropped` : ""
+	].filter(Boolean);
+	log(o, "steered", now, {
+		persona: leadOf(o)?.id,
+		text: parts.length ? `plan revised: ${parts.join(", ")}` : "plan kept"
+	});
+	return out;
+}
 function applyTasks(o, phase, tasks, now = Date.now()) {
 	const p = o.phases[phase];
 	if (!p) return;
@@ -6767,6 +6954,7 @@ var REPLY_FORMATS = {
 	"mango-tasks": "```mango-tasks\n{\"tasks\": [{\"persona\": \"Worker name\", \"title\": \"Short title\", \"brief\": \"What to do, where, and how to tell it is done\"}]}\n```",
 	"mango-review": "```mango-review\n{\"verdict\": \"approve or changes\", \"summary\": \"One or two sentences\", \"findings\": [{\"severity\": \"blocker, major or minor\", \"title\": \"Short title\", \"detail\": \"What is wrong and what right looks like\", \"where\": \"path/to/file:line\"}], \"fixed\": []}\n```",
 	"mango-check": "```mango-check\n{\"complete\": false, \"phases\": [{\"title\": \"Short title\", \"goal\": \"What this phase delivers\"}]}\n```",
+	"mango-steer": "```mango-steer\n{\"change\": true, \"phases\": [{\"title\": \"Short title\", \"goal\": \"What this phase delivers and how to tell it works\"}]}\n```",
 	"mango-team": "```mango-team\n{\"personas\": [{\"name\": \"Name\", \"role\": \"lead, worker or reviewer\", \"focus\": \"One line\", \"brief\": \"Its instructions\", \"strictness\": 3}]}\n```"
 };
 /** The tag a job's reply must carry; null for replies that are prose (work, build, fix, wrap). */
@@ -6776,6 +6964,7 @@ function replyTagOf(job) {
 		case "assign": return "mango-tasks";
 		case "review": return "mango-review";
 		case "check": return "mango-check";
+		case "steer": return "mango-steer";
 		default: return null;
 	}
 }
@@ -6803,8 +6992,7 @@ var ORIENT = {
 * the phase now (`o.phases.length` after the last).
 */
 function orientation(o, at) {
-	const state = (p, n) => p.skipped ? "skipped" : p.status === "done" ? "done" : n === at ? "now" : n < at ? "open" : "next";
-	const plan = `The plan:\n${o.phases.map((p, n) => `- ${n + 1}. ${p.title} (${state(p, n)})`).join("\n")}`;
+	const plan = planLines(o, at);
 	let room = ORIENT.all;
 	const built = [];
 	for (const [n, p] of o.phases.entries()) {
@@ -6818,8 +7006,14 @@ function orientation(o, at) {
 		"You start this in a new conversation and remember nothing of the run so far: read the code rather than assume what is there.",
 		plan,
 		built.length ? `What the finished phases built:\n${built.join("\n")}` : "",
-		deferred.length ? `Review findings left open so far:\n${deferred.slice(0, ORIENT.findings).map((f) => `- ${f.severity}: ${f.title}${f.where ? ` (${f.where})` : ""}`).join("\n")}${deferred.length > ORIENT.findings ? `\n- and ${deferred.length - ORIENT.findings} more` : ""}` : ""
+		deferred.length ? `Review findings left open so far:\n${deferred.slice(0, ORIENT.findings).map((f) => `- ${f.severity}: ${f.title}${f.where ? ` (${f.where})` : ""}`).join("\n")}${deferred.length > ORIENT.findings ? `\n- and ${deferred.length - ORIENT.findings} more` : ""}` : "",
+		messageLines(o)
 	].filter(Boolean).join("\n\n");
+}
+/** The plan with each phase's state; `at` is the phase now (`o.phases.length` after the last). */
+function planLines(o, at) {
+	const state = (p, n) => p.skipped ? "skipped" : p.status === "done" ? "done" : n === at ? "now" : n < at ? "open" : "next";
+	return `The plan:\n${o.phases.map((p, n) => `- ${n + 1}. ${p.title} (${state(p, n)})`).join("\n")}`;
 }
 /** The people's notes on a phase's issue, for the lead, framed as notes and not as Mango's instructions. */
 function issueNotes(p) {
@@ -6845,11 +7039,12 @@ function promptFor(o, job, persona, opts = {}) {
 	switch (job.kind) {
 		case "plan": return [
 			"Plan the work for the team's goal.",
+			job.messages?.length ? planMessages(o, job.messages) : "",
 			"First look at the project as it is: its files, stack, conventions and what already exists. Do not change any files in this turn.",
 			"Then split the goal into phases, usually 2 to 8. Each phase delivers a working, testable increment that builds on the last one; the first lays the foundation. Phases are done one after another, each one reviewed before the next starts, so order them by dependency and keep each one a meaningful step, neither a single small edit nor half the project.",
 			"Write a goal for each phase that says concretely what it delivers and how to tell it works.",
 			`Reply with a few lines on your approach, then this block:\n\n${REPLY_FORMATS["mango-plan"]}`
-		].join("\n\n");
+		].filter(Boolean).join("\n\n");
 		case "assign": return [
 			phaseHeader(o, job.phase),
 			orient(job.phase) || earlierPhases(o, job.phase),
@@ -6868,6 +7063,7 @@ function promptFor(o, job, persona, opts = {}) {
 				phaseHeader(o, job.phase),
 				opts.fresh && before.length ? `Done before this phase: ${before.map((p) => p.title).join(", ")}. Read the code for how it was built.` : "",
 				`Your task: ${task?.title ?? "the task below"}\n${task?.brief ?? ""}`.trim(),
+				messageLines(o),
 				others.length ? `Working at the same time (stay out of their way):\n${others.map((t) => `- ${personaOf(o, t.persona)?.name ?? "someone"}: ${t.title}`).join("\n")}` : "",
 				"Do the whole task: no stubs, placeholders or TODOs. Follow the conventions already in the code. Run the relevant checks (build, tests, linter) and fix what fails in your area. Do not commit.",
 				"Reply with a short report: what you changed (files), how you checked it, and anything not done or that the lead must know. A few lines, no block."
@@ -6896,6 +7092,7 @@ function promptFor(o, job, persona, opts = {}) {
 			return [
 				`Review ${phaseHeader(o, job.phase).replace(/^Phase/, "phase")}`,
 				`The lead's summary:\n${p.summary ?? "(none)"}`,
+				messageLines(o),
 				job.round > 0 ? [
 					`This is round ${job.round + 1}. The lead answered your earlier findings:\n${answer ?? "(no answer)"}`,
 					mine.length ? `Your findings still open:\n${mine.map((f) => findingLine(f)).join("\n")}` : "",
@@ -6931,6 +7128,7 @@ function promptFor(o, job, persona, opts = {}) {
 				"Every planned phase is done. Check whether the team's goal is really met.",
 				opts.fresh ? orientation(o, o.phases.length) : `The phases:\n${o.phases.map((p, n) => `- ${n + 1}. ${p.title}${p.skipped ? " (skipped: the person closed its issue)" : p.summary ? `: ${firstLine$1(p.summary)}` : ""}`).join("\n")}`,
 				deferred.length ? `Review findings left open:\n${deferred.slice(0, 30).map((f) => findingLine(f)).join("\n")}` : "",
+				opts.fresh ? "" : messageLines(o),
 				"Look at the real project, not the summaries: build it, run the tests, start it and try the main things the goal asks for. Do not change files in this turn.",
 				room ? `If the goal is met, reply "complete": true. If something important is missing or broken, reply "complete": false with up to ${room} phases that finish it (only what the goal needs, not nice-to-haves).` : "If the goal is met, reply \"complete\": true; otherwise \"complete\": false with no phases, and say in a line what is missing.",
 				`Reply with a few lines, then the block:\n\n${REPLY_FORMATS["mango-check"]}`
@@ -6946,9 +7144,32 @@ function promptFor(o, job, persona, opts = {}) {
 				"Cover what was built, how to run and try it, what was checked, and what is left or known to be weak. Under 250 words, plain prose or short lists. Do not change files otherwise. No block."
 			].filter(Boolean).join("\n\n");
 		}
+		case "steer": {
+			const msgs = (o.messages ?? []).filter((m) => job.messages.includes(m.id));
+			const after = job.at >= o.phases.length;
+			const at = after ? o.phases.length : job.at;
+			const cur = o.phases[at];
+			const started = !!cur && (cur.status !== "pending" || cur.startedAt !== void 0);
+			const room = Math.max(0, 24 - (started ? at + 1 : at));
+			return [
+				msgs.length === 1 ? "The person who set the goal sent the team a message while the run goes on." : `The person who set the goal sent the team ${msgs.length} messages while the run goes on (oldest first).`,
+				msgs.map((m) => m.goal ? `They changed the team's goal. The new goal:\n${m.text}` : `${m.steered ? "(You already got this one during your last turn.)\n" : ""}${m.text}`).join("\n\n---\n\n"),
+				opts.fresh ? orientation(o, at) : planLines(o, at),
+				"Their word outranks the original goal, the plan and your brief where they differ. Decide what it means for the work still to do. Do not change any files in this turn: the work happens in the phases' jobs, and their prompts carry these messages from now on.",
+				after ? `Every planned phase is done. If the messages need more work, reply "change": true with the phases to add, in order (at most ${room}); otherwise "change": false.` : started ? `If the plan should change, reply "change": true with the rest of the plan as it should be now, in order: first phase ${at + 1} (in progress: keep it first; you may reword its title and goal, which holds for the rest of the phase), then the phases not started yet. Keep, reword, reorder, drop or add them (at most ${room} after phase ${at + 1}). Otherwise reply "change": false.` : `If the plan should change, reply "change": true with every phase not started yet, as it should be now, in order: keep, reword, reorder, drop or add them (at most ${room}). Otherwise reply "change": false.`,
+				"A phase's goal says concretely what it delivers and how to tell it works. Leave out phases that are done.",
+				`Reply with a few lines for the person: what you understood and what changes. Then the block:\n\n${REPLY_FORMATS["mango-steer"]}`
+			].filter(Boolean).join("\n\n");
+		}
 		case "close":
 		case "done": return "";
 	}
+}
+/** The person's messages that came before the plan, for the plan prompt. */
+function planMessages(o, ids) {
+	const msgs = (o.messages ?? []).filter((m) => ids.includes(m.id) && !m.goal);
+	if (!msgs.length) return "";
+	return `After starting the run, the person who set the goal also wrote (it outranks the goal where they differ):\n${msgs.map((m) => `- ${m.text.replace(/\n/g, "\n  ")}`).join("\n")}`;
 }
 /** Asks again for only the block, when a reply had none that could be read. The engine asks once. */
 function repairPrompt(tag) {
@@ -7218,6 +7439,29 @@ function parseCheck(text) {
 		phases: complete ? [] : phases
 	};
 }
+/**
+* The lead's answer to the person's messages; null when there is none. `change: true` with `[]` reads too: every phase
+* not started is dropped (after the last phase: nothing is added). A phase's `goal` is empty when it came as a title alone.
+*/
+function parseSteer(text) {
+	const v = taggedJson(text, "mango-steer");
+	if (!v || !("change" in v || "phases" in v)) return null;
+	const phases = [];
+	for (const x of Array.isArray(v.phases) ? v.phases : []) {
+		if (phases.length >= 24) break;
+		const title = clean(typeof x === "string" ? x : isObject(x) ? str$1(x.title ?? x.name) : "", LEN$1.title);
+		const goal = isObject(x) ? clean(str$1(x.goal ?? x.description ?? x.summary), LEN$1.goal, true) : "";
+		if (title || goal) phases.push({
+			title: title || clean(goal, LEN$1.title),
+			goal
+		});
+	}
+	const change = v.change === true || v.change === "true" || v.change === void 0 && phases.length > 0;
+	return {
+		change,
+		phases: change ? phases : []
+	};
+}
 var ROLES = [
 	"lead",
 	"worker",
@@ -7273,7 +7517,9 @@ var EVENT_KINDS = [
 	"resumed",
 	"stopped",
 	"done",
-	"failed"
+	"failed",
+	"message",
+	"steered"
 ];
 var AGENT_IDS = [
 	"claude",
@@ -7381,11 +7627,33 @@ function normalizePhase(v, personas, lead) {
 	}
 	if (typeof v.notes === "string" && v.notes.trim()) p.notes = clean(v.notes, 4e3, true);
 	if (v.skipped === true && p.status === "done") p.skipped = true;
+	if (v.issueStale === true && p.issue && !p.issueClosed) p.issueStale = true;
 	const s = time(v.startedAt);
 	if (s) p.startedAt = s;
 	const e = time(v.endedAt);
 	if (e) p.endedAt = e;
 	return p;
+}
+function normalizeMessage(v) {
+	if (!isObject(v)) return null;
+	const goal = v.goal === true;
+	const text = clean(str$1(v.text), goal ? GOAL_MAX : MESSAGE_MAX, true);
+	const id = str$1(v.id);
+	if (!text || !id) return null;
+	const m = {
+		id,
+		text,
+		at: time(v.at) ?? 0
+	};
+	if (goal) m.goal = true;
+	const steered = time(v.steered);
+	if (steered) m.steered = steered;
+	const answered = time(v.answered);
+	if (answered) {
+		m.answered = answered;
+		if (typeof v.answer === "string" && v.answer.trim()) m.answer = clean(v.answer, LEN$1.answer, true);
+	}
+	return m;
 }
 /** `owner/repo` (or `host/owner/repo` off github.com) for a repository, as a run keeps it. */
 function repoText(link) {
@@ -7494,6 +7762,10 @@ function normalizeOrchestration(value) {
 			for (const [k, c] of Object.entries(value.chats)) if ((ids.has(k) || k === "casting") && typeof c === "string" && c) o.chats[k] = c;
 		}
 		if (value.archived === true) o.archived = true;
+		if (Array.isArray(value.messages)) {
+			const messages = value.messages.map(normalizeMessage).filter((m) => !!m).slice(-50);
+			if (messages.length) o.messages = messages;
+		}
 		if (isObject(value.tracker) && value.tracker.kind === "github") {
 			const t = value.tracker;
 			const tracker = { kind: "github" };
@@ -7505,6 +7777,9 @@ function normalizeOrchestration(value) {
 				if (t.issueClosed === true) tracker.issueClosed = true;
 			}
 			if (typeof t.problem === "string" && t.problem.trim()) tracker.problem = clean(t.problem, LEN$1.note);
+			if (t.stale === true) tracker.stale = true;
+			const dropped = (Array.isArray(t.dropped) ? t.dropped : []).map(normalizeIssueRef).filter((x) => !!x).slice(0, 24);
+			if (dropped.length) tracker.dropped = dropped;
 			o.tracker = tracker;
 		}
 		const d = isObject(value.defaults) ? value.defaults : null;
@@ -7616,6 +7891,10 @@ function phaseDoneComment(o, i) {
 function runDoneComment(o) {
 	return sign(o, [`**The run is done.**`, o.summary ? cut$1(o.summary, 6e3) : ""].filter(Boolean).join("\n\n"));
 }
+/** The comment on a phase's issue when a revised plan dropped the phase before it started. */
+function droppedComment(o) {
+	return sign(o, "**This phase was dropped.** The lead revised the plan after a message from the person who set the goal; the work left is in the run's other issues.");
+}
 /** A short comment on the run's issue when it paused or failed by itself (its note, in English). */
 function pausedComment(o) {
 	return sign(o, `**The run ${o.status === "failed" ? "failed" : "paused"}.**${o.note ? ` ${oneLine(o.note, 500)}` : ""} Its issues stay open; it goes on when resumed in Mango.`);
@@ -7683,13 +7962,18 @@ function applyPhaseIssue(o, i, change, now = Date.now()) {
 var needsPublish = (o) => !!o.tracker && !!o.planned && o.phases.length > 0 && (o.phases.some((p) => !p.issue) || !o.tracker.issue);
 /** Done phases whose issue Mango still has to comment on and close. */
 var phasesToClose = (o) => o.phases.flatMap((p, i) => p.status === "done" && !p.skipped && p.issue && !p.issueClosed ? [i] : []);
-/** The phase whose issue is read before its first job: the current one, while it has not started. */
+/**
+* The phase whose issue is read before its first job: the current one, while it has not started. Not while its issue
+* still has the text from before a revised plan (`issueStale`): read then, it would undo the revision.
+*/
 function phaseToRead(o) {
 	if (!o.tracker || !o.planned) return null;
 	const i = o.phases.findIndex((p) => p.status !== "done");
 	const p = o.phases[i];
-	return p && p.status === "pending" && p.startedAt === void 0 && p.issue ? i : null;
+	return p && p.status === "pending" && p.startedAt === void 0 && p.issue && !p.issueStale ? i : null;
 }
+/** Phases whose issue is written again: a revised plan changed their title or goal, and the issue is still open. */
+var phasesToRewrite = (o) => o.tracker ? o.phases.flatMap((p, i) => p.issueStale && p.issue && !p.issueClosed ? [i] : []) : [];
 function oneLine(s, max) {
 	return cut$1(String(s ?? "").replace(/\s*\n\s*/g, " ").trim(), max);
 }
@@ -7856,6 +8140,9 @@ async function drive(o, deps) {
 			}
 			out.apply();
 			closeTried.clear();
+			rewriteTried.clear();
+			droppedTried = false;
+			staleTried = false;
 			deps.save();
 		}, (e) => {
 			if (!ctl.stopping) problem ??= problemOf({
@@ -7944,8 +8231,12 @@ async function drive(o, deps) {
 	/** Phases (ids) whose issue was read in this drive, and whose close was tried since the last job landed. */
 	const read = /* @__PURE__ */ new Set();
 	const closeTried = /* @__PURE__ */ new Set();
+	/** Phases (ids) whose issue rewrite was tried since the last job landed; the same for the dropped issues and the run's. */
+	const rewriteTried = /* @__PURE__ */ new Set();
+	let droppedTried = false;
+	let staleTried = false;
 	let bodyChecked = false;
-	const trackerDue = () => !!gh && !inflight.size && (needsPublish(o) || phasesToClose(o).some((i) => !closeTried.has(o.phases[i].id)) || (() => {
+	const trackerDue = () => !!gh && !inflight.size && (needsPublish(o) || phasesToRewrite(o).some((i) => !rewriteTried.has(o.phases[i].id)) || !droppedTried && !!o.tracker?.dropped?.length || !staleTried && !!o.tracker?.stale && !!o.tracker.issue && !o.tracker.issueClosed || phasesToClose(o).some((i) => !closeTried.has(o.phases[i].id)) || (() => {
 		const i = phaseToRead(o);
 		return i !== null && !read.has(o.phases[i].id);
 	})() || !bodyChecked && !!o.tracker?.issue && !o.tracker.issueClosed);
@@ -7998,13 +8289,52 @@ async function drive(o, deps) {
 		const t = o.tracker;
 		if (!t.issue || t.issueClosed) return;
 		bodyChecked = true;
+		staleTried = true;
 		try {
 			await gh.edit(t.issue.number, runIssue(o).body);
+			delete t.stale;
 			wrote();
 		} catch (e) {
 			trouble(`Could not update issue #${t.issue.number}`, e);
 		}
 		deps.save();
+	};
+	/** Phases whose title or goal a revised plan changed: their issues say so before anything reads them. */
+	const rewritePhaseIssues = async () => {
+		for (const i of phasesToRewrite(o)) {
+			const p = o.phases[i];
+			if (rewriteTried.has(p.id)) continue;
+			rewriteTried.add(p.id);
+			const { title, body } = phaseIssue(o, i);
+			try {
+				await gh.edit(p.issue.number, body, title);
+				delete p.issueStale;
+				wrote();
+			} catch (e) {
+				trouble(`Could not update issue #${p.issue.number}`, e);
+			}
+			deps.save();
+		}
+	};
+	/** Issues of phases a revised plan dropped: a comment saying so, then closed as not planned. */
+	const closeDropped = async () => {
+		const t = o.tracker;
+		droppedTried = true;
+		for (const issue of [...t.dropped ?? []]) {
+			try {
+				if (!commented.has(`drop-${issue.number}`)) {
+					await gh.comment(issue.number, droppedComment(o));
+					commented.add(`drop-${issue.number}`);
+				}
+				await gh.close(issue.number, true);
+				t.dropped = (t.dropped ?? []).filter((x) => x.number !== issue.number);
+				if (!t.dropped.length) delete t.dropped;
+				wrote();
+			} catch (e) {
+				trouble(`Could not close issue #${issue.number}`, e);
+			}
+			deps.save();
+		}
 	};
 	/** A finished phase's issue: its summary as a comment, then closed. Kept for later when it fails. */
 	const closePhaseIssues = async () => {
@@ -8045,7 +8375,9 @@ async function drive(o, deps) {
 	};
 	const sync = async () => {
 		if (needsPublish(o) && !await publish()) return;
-		if (!bodyChecked) await rewriteRunIssue();
+		await rewritePhaseIssues();
+		if (!droppedTried && o.tracker?.dropped?.length) await closeDropped();
+		if (!bodyChecked || o.tracker?.stale && !staleTried) await rewriteRunIssue();
 		await closePhaseIssues();
 		await readNext();
 	};
@@ -8189,23 +8521,30 @@ async function runUnit(o, unit, deps, problemOf) {
 		}) };
 	}
 	const value = parsed;
+	const answer = proseOf(r.text || r.full || "");
 	return { apply: () => {
 		noteStopped();
-		applyTagged(o, job, unit, value, now());
+		applyTagged(o, job, unit, value, answer, now());
 	} };
 }
 function parse(o, tag, r) {
 	for (const text of [r.text, r.full]) {
 		if (!text) continue;
-		const v = tag === "mango-plan" ? parsePlan(text) : tag === "mango-tasks" ? parseTasks(text, o) : tag === "mango-review" ? parseReview(text) : tag === "mango-check" ? parseCheck(text) : null;
+		const v = tag === "mango-plan" ? parsePlan(text) : tag === "mango-tasks" ? parseTasks(text, o) : tag === "mango-review" ? parseReview(text) : tag === "mango-check" ? parseCheck(text) : tag === "mango-steer" ? parseSteer(text) : null;
 		if (v !== null) return v;
 	}
 	return null;
 }
-function applyTagged(o, job, unit, v, now) {
+function applyTagged(o, job, unit, v, answer, now) {
 	switch (job.kind) {
 		case "plan":
-			applyPlan(o, v, now);
+			applyPlan(o, v, now, job.messages?.length ? {
+				messages: job.messages,
+				answer
+			} : void 0);
+			break;
+		case "steer":
+			applySteer(o, job, v, answer, now);
 			break;
 		case "assign":
 			applyTasks(o, job.phase, v, now);
@@ -8625,14 +8964,18 @@ function ghTracker(repoText, gh) {
 		async comment(n, body) {
 			await api(`/${number(n)}/comments`, "POST", { body: cut(body, BODY_MAX) });
 		},
-		async close(n) {
+		async close(n, notPlanned) {
 			await api(`/${number(n)}`, "PATCH", {
 				state: "closed",
-				state_reason: "completed"
+				state_reason: notPlanned ? "not_planned" : "completed"
 			});
 		},
-		async edit(n, body) {
-			await api(`/${number(n)}`, "PATCH", { body: cut(body, BODY_MAX) });
+		async edit(n, body, title) {
+			const t = title ? cut(title.trim(), TITLE_MAX) : "";
+			await api(`/${number(n)}`, "PATCH", {
+				body: cut(body, BODY_MAX),
+				...t ? { title: t } : {}
+			});
 		},
 		async read(n) {
 			const out = await gh([
@@ -8922,6 +9265,7 @@ async function run(opts, control, active, stopNow) {
 		saveChat(t);
 		const sys = systemPromptFor(o, p);
 		let agentRun = null;
+		let steerable = false;
 		const turn = startTurn(t, {
 			changed: () => saveChatSoon(t),
 			approval: (id) => agentRun?.respondApproval(id, false),
@@ -8993,9 +9337,24 @@ async function run(opts, control, active, stopNow) {
 				...sys ? { appendSystemPrompt: cli === "claude" ? sys.replace(/\s*\n\s*/g, " ") : sys } : {},
 				...provider ? { provider: provider.name } : {},
 				spawn: opts.spawnFor(cli, provider),
+				onSteerReady: () => {
+					steerable = true;
+				},
 				emit
 			});
 			active.add(agentRun);
+			const mine = agentRun;
+			live.set(personaId, async (message) => {
+				if (!steerable || turn.ended || !mine.steer) return false;
+				const undo = turn.steered(message);
+				const took = await mine.steer({
+					prompt: message,
+					images: [],
+					readDirs: []
+				}).catch(() => false);
+				if (!took) undo();
+				return took;
+			});
 			if (control.stopping) agentRun.interrupt();
 		} catch (e) {
 			emit({
@@ -9006,6 +9365,7 @@ async function run(opts, control, active, stopNow) {
 		}
 		const how = await turn.finished;
 		watch.end();
+		live.delete(personaId);
 		if (agentRun) active.delete(agentRun);
 		saveChat(t);
 		log(`${p.name || p.id}: ${how.status}`);
@@ -9029,9 +9389,33 @@ async function run(opts, control, active, stopNow) {
 			...stoppedWork ? { stoppedWork } : {}
 		};
 	};
+	/** By persona: hands a message to its turn going now; resolves whether the turn took it. */
+	const live = /* @__PURE__ */ new Map();
+	const takeInbox = () => {
+		for (const raw of folders.takeMessages?.() ?? []) {
+			const m = inboxMessage(raw);
+			if (!m || o.messages?.some((x) => x.id === m.id)) continue;
+			const added = addMessage(o, m.text, {
+				goal: m.goal,
+				id: m.id
+			}, now());
+			if (!added) continue;
+			log(m.goal ? "The person changed the goal." : "A message from the person for the team.");
+			saveRun();
+			const lead = leadOf(o);
+			const hand = m.steer && lead ? live.get(lead.id) : void 0;
+			if (hand) hand(liveMessagePrompt(added)).then((took) => {
+				if (!took) return;
+				added.steered = now();
+				saveRun();
+			}, () => {});
+		}
+	};
+	takeInbox();
 	folders.alive(true);
 	const alive = setInterval(() => folders.alive(true), opts.aliveMs ?? 3e4);
 	const poll = setInterval(() => {
+		takeInbox();
 		const word = folders.takeControl();
 		if (word === null) return;
 		if (word === "stop") {
@@ -9080,6 +9464,20 @@ async function run(opts, control, active, stopNow) {
 	return {
 		code: 0,
 		end: word
+	};
+}
+/** A message from the inbox, checked (`coordinator_message` wrote it); null for anything else. */
+function inboxMessage(v) {
+	if (!v || typeof v !== "object") return null;
+	const m = v;
+	const id = typeof m.id === "string" && /^[A-Za-z0-9-]{1,64}$/.test(m.id) ? m.id : "";
+	const text = typeof m.text === "string" ? m.text.trim() : "";
+	if (!id || !text) return null;
+	return {
+		id,
+		text,
+		goal: m.goal === true,
+		steer: m.steer === true
 	};
 }
 // app/coordinator/providers.ts
@@ -9166,6 +9564,7 @@ function diskStore(home, runId) {
 	const own = join(home, ".local", "share", "mango", "coordinator");
 	const alive = join(own, `${runId}.alive`);
 	const control = join(own, `${runId}.control`);
+	const inbox = join(own, `${runId}.inbox`);
 	return {
 		read: (k, id) => folders.read(k, id),
 		rev: (k, id) => folders.rev(k, id),
@@ -9196,6 +9595,25 @@ function diskStore(home, runId) {
 				rmSync(control, { force: true });
 			} catch {}
 			return word;
+		},
+		takeMessages() {
+			let names;
+			try {
+				names = readdirSync(inbox).filter((n) => /^[A-Za-z0-9-]{1,64}\.json$/.test(n)).sort();
+			} catch {
+				return [];
+			}
+			const out = [];
+			for (const name of names.slice(0, 50)) {
+				const file = join(inbox, name);
+				try {
+					out.push(JSON.parse(readFileSync(file, "utf8")));
+				} catch {}
+				try {
+					rmSync(file, { force: true });
+				} catch {}
+			}
+			return out;
 		}
 	};
 }

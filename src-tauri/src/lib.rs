@@ -176,6 +176,7 @@ pub fn run() {
             coordinator::coordinator_check,
             coordinator::coordinator_start,
             coordinator::coordinator_control,
+            coordinator::coordinator_message,
             coordinator::coordinator_alive,
             auth::agent_auth_status,
             auth::agent_logout,

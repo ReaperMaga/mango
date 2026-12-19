@@ -2,13 +2,14 @@
  * What a simulated persona answers to an Orchestrator job (`utils/orchestration.ts` writes the prompts): a plausible
  * reply with the block the job asks for, so a whole run plays through in the browser preview (`utils/mockAgent.ts`)
  * and in the engine's tests. Plain TypeScript, no Vue: runnable in Node. Reviews ask for changes in their first round
- * and approve after; the completion check finds the goal met.
+ * and approve after; the completion check finds the goal met. A message from the person keeps the plan, unless it
+ * says "phase": then a phase for it is added after the others.
  */
 
 import { MAX_GENERATED } from './orchestration.ts'
 
 /** The kind of job a prompt is, read from its wording. */
-export type MockJob = 'plan' | 'assign' | 'work' | 'build' | 'review' | 'fix' | 'check' | 'wrap' | 'team' | 'repair' | null
+export type MockJob = 'plan' | 'assign' | 'work' | 'build' | 'review' | 'fix' | 'check' | 'wrap' | 'steer' | 'team' | 'repair' | null
 
 export function mockJobOf(prompt: string): MockJob {
   if (/^Your last reply had no `mango-[\w-]+` block/m.test(prompt)) return 'repair'
@@ -18,6 +19,7 @@ export function mockJobOf(prompt: string): MockJob {
   if (/^Your task: /m.test(prompt)) return 'work'
   if (/^Review phase /m.test(prompt)) return 'review'
   if (/^The reviewers asked for changes/m.test(prompt)) return 'fix'
+  if (/^The person who set the goal sent the team/m.test(prompt)) return 'steer'
   if (/^Every planned phase is done/m.test(prompt)) return 'check'
   if (/^The work is finished/m.test(prompt)) return 'wrap'
   if (/^Finish the whole phase/m.test(prompt)) return 'build'
@@ -33,6 +35,7 @@ function blockFor(tag: string, prompt: string): string {
     case 'mango-tasks': return fence(tag, { tasks: tasksFor(prompt) })
     case 'mango-review': return fence(tag, { verdict: 'approve', summary: 'Looks right now.', findings: [], fixed: [] })
     case 'mango-check': return fence(tag, { complete: true, phases: [] })
+    case 'mango-steer': return fence(tag, steerFor(prompt))
     case 'mango-team': return fence(tag, { personas: teamFor(prompt) })
     default: return ''
   }
@@ -44,6 +47,15 @@ const PHASES = [
   { title: 'Polish and edge cases', goal: 'Empty, loading and error states, keyboard use, and the less common paths.' },
   { title: 'Release readiness', goal: 'Tests for the important logic, a clean build, and a README on how to run it.' },
 ]
+
+/** The answer to the person's messages: the plan as it is, plus a phase for them when they mention one. */
+function steerFor(prompt: string): { change: boolean; phases?: Array<{ title: string; goal?: string }> } {
+  const said = (prompt.split(/^The person who set the goal sent the team[^\n]*\n\n/m)[1] ?? '').split(/\n\nThe plan:|\n\nYou start this/)[0]!.trim()
+  if (!/phase/i.test(said)) return { change: false }
+  const open = [...prompt.matchAll(/^- \d+\. (.+) \((now|next|open)\)$/gm)].map(m => ({ title: m[1]! }))
+  const words = said.replace(/\s+/g, ' ').slice(0, 60)
+  return { change: true, phases: [...open, { title: 'What you asked for', goal: `As the person asked: ${words}` }] }
+}
 
 /** The workers a task split prompt lists ("- Name: focus"), each given one task. */
 function tasksFor(prompt: string): Array<{ persona: string; title: string; brief: string }> {
@@ -123,6 +135,10 @@ export function mockTeamReply(prompt: string): string | null {
     case 'fix': {
       const ids = [...prompt.matchAll(/^- \[([\w-]+)\] (\w+)(?: \(([\w ]+)\))?: (.+)$/gm)].map(m => `${m[1]}: ${m[3] === 'optional' ? 'done, it was cheap' : 'fixed, with a test'}.`)
       return `${ids.join('\n') || 'Nothing open to fix.'}\n\nThe build and the tests pass again. ${mock}`
+    }
+    case 'steer': {
+      const answer = steerFor(prompt)
+      return `${answer.change ? 'Understood: I added a phase for it after the others; the rest of the plan stays.' : 'Understood: the plan stays as it is, and the next jobs follow your message.'} ${mock}\n\n${fence('mango-steer', answer)}`
     }
     case 'check':
       return `Built it, ran the tests and tried the main paths: the goal is met.\n\n${fence('mango-check', { complete: true, phases: [] })}`

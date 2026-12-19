@@ -16,6 +16,11 @@ export interface CoordinatorStore {
   alive(on: boolean): void
   /** The word in `<runId>.control`, removed once read; null when there is none. */
   takeControl(): string | null
+  /**
+   * The person's messages in `<runId>.inbox/` (`coordinator_message`), oldest first, each removed once read. Raw: the
+   * coordinator checks them (`inboxMessage`).
+   */
+  takeMessages?(): unknown[]
 }
 
 /** Revisions that only rise: now, but always past the base and the last one handed out. */

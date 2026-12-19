@@ -9,7 +9,7 @@ import { refreshHosting } from '~/composables/hostingStatus'
 import { useForge } from '~/stores/forge'
 import { useProviders } from '~/stores/providers'
 import {
-  type EnvironmentCheck, AFTER_PHASES, CASTING, MAX_TEAM, clampParallel, clampRounds, clampStrictness, demoOrchestration, newOrchestration, newPersona, normalizeOrchestration, repoText,
+  type EnvironmentCheck, AFTER_PHASES, CASTING, MAX_TEAM, addMessage, canMessage, clampParallel, leadOf, liveMessagePrompt, clampRounds, clampStrictness, demoOrchestration, newOrchestration, newPersona, normalizeOrchestration, repoText,
   type TrackerState,
   parseTeam, pause as pauseRun, personaOf, repairPrompt, resume as resumeRun, settle, startRun, statsOf as statsOfRun,
   firstJobLead, systemPromptFor, teamPrompt, teamProblems, titleOf, type OrchestrationStats, type PersonaTemplate, type TeamProblem,
@@ -39,7 +39,12 @@ import { parseEnvPath } from '~/utils/envPath'
  *   `settle`), and a persona's name, focus, brief, agent, model and effort. Not the goal (the plan was made for it)
  *   and not the team's make-up (roles, adding, removing): tasks and review rounds refer to its personas.
  * - `running` and `done`: the title only.
+ * - Once started and until done, the person may message the team (`sendMessage`), which may change the goal too: the
+ *   lead takes it before the next job and may revise the phases not done yet (`nextJob`'s `steer`, `applySteer`).
  */
+
+/** A message sent to a run's coordinator, shown until the run's saved copy has it. */
+export interface OutboxMessage { id: string; text: string; at: number; goal?: true }
 
 /** What `update` takes. */
 export type OrchestrationPatch = Partial<Pick<Orchestration, 'title' | 'goal'>> & { settings?: Partial<OrchestrationSettings> }
@@ -154,6 +159,11 @@ export const useOrchestrator = defineStore('orchestrator', {
     inEnvironment: {} as Record<string, true>,
     /** By project path: what its environment has for a run driven there (`checkCoordinator`). */
     coordinators: {} as Record<string, CoordinatorInfo>,
+    /**
+     * By run: messages sent to the coordinator in its environment that its saved copy does not show yet (`sendMessage`).
+     * Not saved: the run's own `messages` take over once the sync brings them (`outboxOf`).
+     */
+    outbox: {} as Record<string, OutboxMessage[]>,
   }),
 
   getters: {
@@ -216,6 +226,32 @@ export const useOrchestrator = defineStore('orchestrator', {
     },
     /** Whether the project can plan on GitHub, as last checked; `checking` until `checkTracker` has answered. */
     trackerState: s => (projectPath: string): TrackerInfo => s.trackers[projectPath] ?? { state: 'checking' },
+    /** Messages on their way to the run's coordinator, without those its saved copy already has. */
+    outboxOf(): (id: string) => OutboxMessage[] {
+      return (id) => {
+        const have = new Set((this.byId(id)?.messages ?? []).map(m => m.id))
+        return (this.outbox[id] ?? []).filter(m => !have.has(m.id))
+      }
+    },
+    /**
+     * The person can message the run's team from here: it has started and is not over, and this window drives it, may
+     * resume it, or its environment's coordinator drives it. Not while another computer drives it.
+     */
+    canMessage(): (id: string) => boolean {
+      return (id) => {
+        const o = this.byId(id)
+        return !!o && canMessage(o) && (!!this.inEnvironment[id] || !this.elsewhere[id])
+      }
+    },
+    /** The lead's chat has a turn going now: Steer now can reach it. */
+    leadWorking(): (id: string) => boolean {
+      return (id) => {
+        const o = this.byId(id)
+        const lead = o ? leadOf(o) : undefined
+        const chat = lead ? useThreads().byId(o!.chats[lead.id]) : null
+        return !!chat && o!.status === 'running' && isBusy(chat)
+      }
+    },
     /** The run's note (why it paused or failed) in the person's language, or null when it has none. */
     noteOf(): (id: string) => string | null {
       return (id) => {
@@ -814,6 +850,49 @@ export const useOrchestrator = defineStore('orchestrator', {
     },
 
     /**
+     * The person's message to the team (`addMessage`): the lead takes it before the next job and may revise the plan;
+     * later prompts carry it. `now` (Steer now): it also goes into the lead's turn going at the moment, when that turn
+     * can take it. `goal`: the text is the run's new goal. A run its environment's coordinator drives gets it through
+     * the run's inbox there (`coordinator_message`). Resolves `steered` when the lead's turn took it, `sent` when it
+     * waits for the lead, or an error in the person's words.
+     */
+    async sendMessage(id: string, text: string, opts: { now?: boolean; goal?: boolean } = {}): Promise<{ ok: 'sent' | 'steered' } | { error: string }> {
+      const o = this.byId(id)
+      const body = text.trim()
+      if (!o || !body || !this.canMessage(id)) return { error: t('orchestrator.messages.cannot') }
+      if (this.inEnvironment[id]) {
+        const at = parseEnvPath(o.projectPath)
+        if (!at) return { error: t('orchestrator.messages.cannot') }
+        const pending: OutboxMessage = { id: `msg-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, text: body, at: Date.now(), ...(opts.goal ? { goal: true } : {}) }
+        ;(this.outbox[id] ??= []).push(pending)
+        try {
+          await call('coordinator_message', { hostId: at.hostId, instance: at.instance, runId: id, message: { id: pending.id, text: body, goal: !!opts.goal, steer: !!opts.now } })
+        } catch (e) {
+          this.outbox[id] = (this.outbox[id] ?? []).filter(m => m.id !== pending.id)
+          return { error: t('orchestrator.messages.notSent', { detail: errorWords(e) }) }
+        }
+        // The coordinator reads its inbox about every second: its saved copy shows the message soon after.
+        setTimeout(() => void syncRunsOf(o.projectPath).catch(() => {}), 2500)
+        return { ok: 'sent' }
+      }
+      if (!mayWrite(o)) return { error: t('orchestrator.messages.cannot') }
+      const added = addMessage(o, body, { goal: !!opts.goal })
+      if (!added) return { error: t(opts.goal ? 'orchestrator.messages.sameGoal' : 'orchestrator.messages.cannot') }
+      this.persist(id)
+      const lead = leadOf(o)
+      const chat = lead ? o.chats[lead.id] : undefined
+      if (opts.now && controls.has(id) && chat && await useThreads().steerTurn(chat, liveMessagePrompt(added))) {
+        const m = this.byId(id)?.messages?.find(x => x.id === added.id)
+        if (m) {
+          m.steered = Date.now()
+          this.persist(id)
+        }
+        return { ok: 'steered' }
+      }
+      return { ok: 'sent' }
+    },
+
+    /**
      * Asks the run to pause: nothing new starts, the turns still going finish and their results count, then it is
      * paused (`pausing[id]` meanwhile).
      */
@@ -1051,8 +1130,8 @@ export const useOrchestrator = defineStore('orchestrator', {
           return made
         },
         comment: (number, body) => call('gh_issue_comment', { ...at(), number, body }),
-        close: number => call('gh_issue_close', { ...at(), number }),
-        edit: (number, body) => call('gh_issue_edit', { ...at(), number, body }),
+        close: (number, notPlanned) => call('gh_issue_close', { ...at(), number, ...(notPlanned ? { notPlanned: true } : {}) }),
+        edit: (number, body, title) => call('gh_issue_edit', { ...at(), number, body, ...(title ? { title } : {}) }),
         read: number => call('gh_issue_read', { ...at(), number }),
       }
     },

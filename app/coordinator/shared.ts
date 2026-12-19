@@ -7,7 +7,7 @@
  * Plain Node (`node:fs`), no dependencies. Not in the app's typecheck (it has no Node types): `nuxt.config.ts` leaves it out.
  */
 
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import type { CoordinatorStore, Kind, PutResult } from './store.ts'
@@ -18,6 +18,7 @@ export function diskStore(home: string, runId: string): CoordinatorStore {
   const own = join(home, '.local', 'share', 'mango', 'coordinator')
   const alive = join(own, `${runId}.alive`)
   const control = join(own, `${runId}.control`)
+  const inbox = join(own, `${runId}.inbox`)
   return {
     read: (k, id) => folders.read(k, id),
     rev: (k, id) => folders.rev(k, id),
@@ -34,6 +35,17 @@ export function diskStore(home: string, runId: string): CoordinatorStore {
       try { word = readFileSync(control, 'utf8').trim() } catch { return null }
       try { rmSync(control, { force: true }) } catch { /* acted on anyway */ }
       return word
+    },
+    takeMessages() {
+      let names: string[]
+      try { names = readdirSync(inbox).filter(n => /^[A-Za-z0-9-]{1,64}\.json$/.test(n)).sort() } catch { return [] }
+      const out: unknown[] = []
+      for (const name of names.slice(0, 50)) {
+        const file = join(inbox, name)
+        try { out.push(JSON.parse(readFileSync(file, 'utf8'))) } catch { /* unreadable: dropped */ }
+        try { rmSync(file, { force: true }) } catch { /* read already */ }
+      }
+      return out
     },
   }
 }

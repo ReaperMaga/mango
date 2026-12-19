@@ -33,7 +33,7 @@
 import type { AgentId, Message, PermissionMode, Thread } from '../types/chat.ts'
 import type {
   CheckOutcome, Finding, FindingSeverity, IssueRef, Orchestration, OrchestrationEvent, OrchestrationEventKind, OrchestrationNote, OrchestrationTracker,
-  OrchestrationNoteCode, OrchestrationSettings, Persona, PersonaRole, Phase, PhaseTask, Review, ReviewRound,
+  OrchestrationNoteCode, OrchestrationSettings, Persona, PersonaRole, Phase, PhaseTask, Review, ReviewRound, TeamMessage,
 } from '../types/orchestration.ts'
 
 // ---------------------------------------------------------------------------------------------------------
@@ -53,8 +53,13 @@ export const MAX_CHECKS = 2
 export const MAX_ADDED_PHASES = 3
 export const MAX_REVIEW_ROUNDS = 5
 export const MAX_PARALLEL = 4
+/** The person's messages a run keeps (`Orchestration.messages`); the oldest answered ones go first. */
+export const MAX_MESSAGES = 50
+/** How long one message may be (a goal message: as long as a goal). */
+export const MESSAGE_MAX = 4000
+export const GOAL_MAX = 20000
 
-const LEN = { name: 40, focus: 160, brief: 4000, title: 120, goal: 1500, taskBrief: 3000, findingTitle: 160, detail: 1200, where: 200, summary: 4000, report: 6000, note: 500, event: 300 }
+const LEN = { name: 40, focus: 160, brief: 4000, title: 120, goal: 1500, taskBrief: 3000, findingTitle: 160, detail: 1200, where: 200, summary: 4000, report: 6000, note: 500, event: 300, answer: 2000 }
 
 export const DEFAULT_SETTINGS: OrchestrationSettings = { mode: 'auto', reviewRounds: 2, parallel: 2, commit: true, freshPhases: true, where: 'here' }
 
@@ -339,7 +344,13 @@ export function teamProblems(o: Orchestration, ctx: ProblemContext = {}): TeamPr
 // What is next
 
 export type Job =
-  | { kind: 'plan' }
+  /** `messages`: the person's messages that came before the plan (ids), when there are any. */
+  | { kind: 'plan'; messages?: string[] }
+  /**
+   * The lead takes the person's waiting `messages` (ids) and may revise the phases not done yet. `at`: the phase not done
+   * yet (index), or `AFTER_PHASES` when every phase is done.
+   */
+  | { kind: 'steer'; at: number; messages: string[] }
   | { kind: 'assign'; phase: number }
   /** `tasks`: the ids to start now; empty means wait for the working ones. */
   | { kind: 'work'; phase: number; tasks: string[] }
@@ -356,11 +367,19 @@ export type Job =
 export const clampParallel = (n: unknown) => clampInt(n, 1, MAX_PARALLEL, DEFAULT_SETTINGS.parallel)
 export const clampRounds = (n: unknown) => clampInt(n, 0, MAX_REVIEW_ROUNDS, DEFAULT_SETTINGS.reviewRounds)
 
-/** What the run does next, from the record alone. */
+/**
+ * What the run does next, from the record alone. The person's waiting messages come before anything else but closing
+ * a phase (which takes no turn): the lead takes them in the plan, or in a turn of its own (`steer`) once the turns in
+ * flight are over, so nothing new starts on a plan they may change.
+ */
 export function nextJob(o: Orchestration): Job {
-  if (!o.planned) return { kind: 'plan' }
+  const waiting = waitingMessages(o)
+  if (!o.planned) return waiting.length ? { kind: 'plan', messages: waiting } : { kind: 'plan' }
   const i = o.phases.findIndex(p => p.status !== 'done')
-  if (i >= 0) return phaseJob(o, i)
+  const job = i >= 0 ? phaseJob(o, i) : null
+  if (job?.kind === 'close') return job
+  if (waiting.length && o.summary === undefined) return { kind: 'steer', at: i >= 0 ? i : AFTER_PHASES, messages: waiting }
+  if (job) return job
   if (o.checks === 0 || (o.lastCheck === 'added' && o.checks < MAX_CHECKS)) return { kind: 'check' }
   if (o.summary === undefined) return { kind: 'wrap' }
   return { kind: 'done' }
@@ -458,6 +477,7 @@ export const AFTER_PHASES = 1000
 export function talkKey(job: Job): number | null {
   switch (job.kind) {
     case 'plan': return -1
+    case 'steer': return job.at
     case 'check': case 'wrap': return AFTER_PHASES
     case 'close': case 'done': return null
     default: return job.phase
@@ -521,13 +541,172 @@ export function beginJob(o: Orchestration, job: Job, now = Date.now()) {
   o.updatedAt = now
 }
 
-export function applyPlan(o: Orchestration, phases: ParsedPhase[], now = Date.now()) {
+export function applyPlan(o: Orchestration, phases: ParsedPhase[], now = Date.now(), taken?: { messages: readonly string[]; answer: string }) {
   o.phases = phases.slice(0, MAX_PHASES).map(newPhase)
   o.planned = true
+  if (taken?.messages.length) answerMessages(o, taken.messages, taken.answer, now)
   log(o, 'planned', now, { persona: leadOf(o)?.id, text: counted(o.phases.length, 'phase') })
 }
 
 const newPhase = (x: ParsedPhase): Phase => ({ id: uid('ph'), title: x.title, goal: x.goal, status: 'pending', rounds: [] })
+
+// ---------------------------------------------------------------------------------------------------------
+// The person's messages to the team
+
+/** The ids of the messages the lead has not taken yet, oldest first. */
+export function waitingMessages(o: Orchestration): string[] {
+  return (o.messages ?? []).filter(m => m.answered === undefined).map(m => m.id)
+}
+
+/** Whether the person can message the team: the run has started and is not over (nor archived). */
+export const canMessage = (o: Orchestration) =>
+  !o.archived && (o.status === 'running' || o.status === 'paused' || o.status === 'failed')
+
+/**
+ * Adds the person's message to the run (null when it is empty or the run takes none). With `goal`, the text is the run's
+ * new goal: it replaces the goal at once (new conversations and standing instructions read it) and the lead hears of it
+ * like any message. The oldest answered messages go when there are more than `MAX_MESSAGES`. `id`: the one the message
+ * already has (it came from another computer), when it is a usable one.
+ */
+export function addMessage(o: Orchestration, text: string, opts: { goal?: boolean; id?: string } = {}, now = Date.now()): TeamMessage | null {
+  if (!canMessage(o)) return null
+  const body = clean(str(text), opts.goal ? GOAL_MAX : MESSAGE_MAX, true)
+  if (!body) return null
+  if (opts.goal) {
+    if (body === o.goal.trim()) return null
+    o.goal = body
+  }
+  const id = opts.id && /^[A-Za-z0-9-]{1,64}$/.test(opts.id) && !o.messages?.some(x => x.id === opts.id) ? opts.id : uid('msg')
+  const m: TeamMessage = { id, text: body, at: now, ...(opts.goal ? { goal: true as const } : {}) }
+  const list = (o.messages ??= [])
+  list.push(m)
+  while (list.length > MAX_MESSAGES) {
+    const old = list.findIndex(x => x.answered !== undefined)
+    list.splice(old >= 0 ? old : 0, 1)
+  }
+  log(o, 'message', now, { text: opts.goal ? 'changed the goal' : firstLine(body) })
+  return m
+}
+
+/** Marks `ids` taken by the lead, with what it said about them. */
+export function answerMessages(o: Orchestration, ids: readonly string[], answer: string, now = Date.now()) {
+  const said = clean(answer, LEN.answer, true)
+  for (const m of o.messages ?? []) {
+    if (!ids.includes(m.id) || m.answered !== undefined) continue
+    m.answered = now
+    if (said) m.answer = said
+  }
+  o.updatedAt = Math.max(o.updatedAt, now)
+}
+
+/**
+ * The message the lead's turn going at the time gets for Steer now: framed as the person's, with the note that Mango
+ * still asks about the plan afterwards.
+ */
+export function liveMessagePrompt(m: Pick<TeamMessage, 'text' | 'goal'>): string {
+  return [
+    m.goal
+      ? 'The person who set the goal just changed the team\'s goal, while you work. The new goal:'
+      : 'A message from the person who set the goal, sent to the team while you work:',
+    m.text,
+    'Take it into account in what you are doing now. Mango asks you separately, after this turn, whether the plan should change.',
+  ].join('\n\n')
+}
+
+/** How much of the person's messages later prompts carry: the newest ones, each and all cut. */
+const SAID = { count: 6, each: 600, all: 2000 }
+
+/**
+ * The person's latest messages, for a prompt that should follow them (a new conversation, a worker, a reviewer). Empty
+ * when there are none. Messages still waiting are left out: the lead decides on them first.
+ */
+export function messageLines(o: Orchestration): string {
+  const taken = (o.messages ?? []).filter(m => m.answered !== undefined)
+  if (!taken.length) return ''
+  const lines: string[] = []
+  let room = SAID.all
+  for (const m of taken.slice(-SAID.count).reverse()) {
+    if (room <= 0) break
+    const line = m.goal ? `- They changed the team's goal to: ${clean(m.text, Math.min(SAID.each, room))}` : `- ${clean(m.text, Math.min(SAID.each, room), true).replace(/\n/g, '\n  ')}`
+    lines.unshift(line)
+    room -= line.length
+  }
+  return `What the person who set the goal told the team during the run (newest last). Where it differs from the goal, the plan or a brief, it wins:\n${lines.join('\n')}`
+}
+
+/** How a `steer` reply changed the plan. */
+export interface SteerChange { changed: number; added: number; dropped: number }
+
+/**
+ * The lead's answer to the person's messages (`job.messages`): they are marked taken with its words, and with
+ * `parsed.change` the phases not done yet become the ones it listed. A phase under way stays first and only its title
+ * and goal may change; phases not started are matched by title, then in order: a match keeps its issue and history
+ * (its issue is written again when its text changed, `issueStale`), the rest are added, and the unmatched old ones are
+ * dropped (their open issues close later, `tracker.dropped`). Bounded like a check (`MAX_PHASES` twice in all). Phases
+ * added after the completion check bring the check back.
+ */
+export function applySteer(o: Orchestration, job: Extract<Job, { kind: 'steer' }>, parsed: ParsedSteer, answer: string, now = Date.now()): SteerChange {
+  const out: SteerChange = { changed: 0, added: 0, dropped: 0 }
+  answerMessages(o, job.messages, answer, now)
+  const first = o.phases.findIndex(p => p.status !== 'done')
+  const from = first < 0 ? o.phases.length : first
+  const current = o.phases[from]
+  const started = !!current && (current.status !== 'pending' || current.startedAt !== undefined)
+  const rest = started ? from + 1 : from
+  const pending = o.phases.slice(rest)
+  // Defensive: everything after the phase under way has not started (only the current phase is ever begun or skipped).
+  if (parsed.change && pending.every(p => p.status === 'pending' && p.startedAt === undefined)) {
+    const wanted = [...parsed.phases]
+    // A phase listed by its title alone keeps its goal.
+    const edit = (p: Phase, x: ParsedPhase) => {
+      const goal = x.goal || p.goal
+      if (p.title === x.title && p.goal === goal) return
+      p.title = x.title
+      p.goal = goal
+      out.changed++
+      if (p.issue && !p.issueClosed) p.issueStale = true
+    }
+    if (started) {
+      const x = wanted.shift()
+      if (x) edit(current!, x)
+    }
+    const next = wanted.slice(0, Math.max(0, MAX_PHASES * 2 - rest))
+    const key = (t: string) => t.trim().toLowerCase()
+    const used = new Set<Phase>()
+    const picked: (Phase | undefined)[] = next.map((x) => {
+      const same = pending.find(p => !used.has(p) && key(p.title) === key(x.title))
+      if (same) used.add(same)
+      return same
+    })
+    for (const [k, x] of next.entries()) {
+      if (picked[k]) continue
+      const free = pending.find(p => !used.has(p))
+      if (free) { used.add(free); picked[k] = free }
+    }
+    const kept = next.map((x, k) => {
+      const p = picked[k]
+      if (p) { edit(p, x); return p }
+      out.added++
+      return newPhase({ title: x.title, goal: x.goal || x.title })
+    })
+    for (const p of pending) {
+      if (used.has(p)) continue
+      out.dropped++
+      if (p.issue && !p.issueClosed && o.tracker) (o.tracker.dropped ??= []).push(p.issue)
+    }
+    const moved = kept.some((p, k) => pending[k] !== p) || kept.length !== pending.length
+    o.phases.splice(rest, pending.length, ...kept)
+    if (o.tracker && (out.changed || out.added || out.dropped || moved)) o.tracker.stale = true
+    // Work added after the completion check is checked again.
+    if (out.added && o.checks && first < 0) {
+      o.checks = 0
+      delete o.lastCheck
+    }
+  }
+  const parts = [out.changed ? `${counted(out.changed, 'phase')} changed` : '', out.added ? `${out.added} added` : '', out.dropped ? `${out.dropped} dropped` : ''].filter(Boolean)
+  log(o, 'steered', now, { persona: leadOf(o)?.id, text: parts.length ? `plan revised: ${parts.join(', ')}` : 'plan kept' })
+  return out
+}
 
 export function applyTasks(o: Orchestration, phase: number, tasks: ParsedTask[], now = Date.now()) {
   const p = o.phases[phase]
@@ -821,10 +1000,11 @@ export const REPLY_FORMATS: Record<ReplyTag, string> = {
   'mango-tasks': '```mango-tasks\n{"tasks": [{"persona": "Worker name", "title": "Short title", "brief": "What to do, where, and how to tell it is done"}]}\n```',
   'mango-review': '```mango-review\n{"verdict": "approve or changes", "summary": "One or two sentences", "findings": [{"severity": "blocker, major or minor", "title": "Short title", "detail": "What is wrong and what right looks like", "where": "path/to/file:line"}], "fixed": []}\n```',
   'mango-check': '```mango-check\n{"complete": false, "phases": [{"title": "Short title", "goal": "What this phase delivers"}]}\n```',
+  'mango-steer': '```mango-steer\n{"change": true, "phases": [{"title": "Short title", "goal": "What this phase delivers and how to tell it works"}]}\n```',
   'mango-team': '```mango-team\n{"personas": [{"name": "Name", "role": "lead, worker or reviewer", "focus": "One line", "brief": "Its instructions", "strictness": 3}]}\n```',
 }
 
-export type ReplyTag = 'mango-plan' | 'mango-tasks' | 'mango-review' | 'mango-check' | 'mango-team'
+export type ReplyTag = 'mango-plan' | 'mango-tasks' | 'mango-review' | 'mango-check' | 'mango-steer' | 'mango-team'
 
 /** The tag a job's reply must carry; null for replies that are prose (work, build, fix, wrap). */
 export function replyTagOf(job: Job): ReplyTag | null {
@@ -833,6 +1013,7 @@ export function replyTagOf(job: Job): ReplyTag | null {
     case 'assign': return 'mango-tasks'
     case 'review': return 'mango-review'
     case 'check': return 'mango-check'
+    case 'steer': return 'mango-steer'
     default: return null
   }
 }
@@ -857,8 +1038,7 @@ const ORIENT = { summary: 400, all: 2400, findings: 10 }
  * the phase now (`o.phases.length` after the last).
  */
 function orientation(o: Orchestration, at: number): string {
-  const state = (p: Phase, n: number) => (p.skipped ? 'skipped' : p.status === 'done' ? 'done' : n === at ? 'now' : n < at ? 'open' : 'next')
-  const plan = `The plan:\n${o.phases.map((p, n) => `- ${n + 1}. ${p.title} (${state(p, n)})`).join('\n')}`
+  const plan = planLines(o, at)
   let room = ORIENT.all
   const built: string[] = []
   for (const [n, p] of o.phases.entries()) {
@@ -873,7 +1053,14 @@ function orientation(o: Orchestration, at: number): string {
     plan,
     built.length ? `What the finished phases built:\n${built.join('\n')}` : '',
     deferred.length ? `Review findings left open so far:\n${deferred.slice(0, ORIENT.findings).map(f => `- ${f.severity}: ${f.title}${f.where ? ` (${f.where})` : ''}`).join('\n')}${deferred.length > ORIENT.findings ? `\n- and ${deferred.length - ORIENT.findings} more` : ''}` : '',
+    messageLines(o),
   ].filter(Boolean).join('\n\n')
+}
+
+/** The plan with each phase's state; `at` is the phase now (`o.phases.length` after the last). */
+function planLines(o: Orchestration, at: number): string {
+  const state = (p: Phase, n: number) => (p.skipped ? 'skipped' : p.status === 'done' ? 'done' : n === at ? 'now' : n < at ? 'open' : 'next')
+  return `The plan:\n${o.phases.map((p, n) => `- ${n + 1}. ${p.title} (${state(p, n)})`).join('\n')}`
 }
 
 /** The people's notes on a phase's issue, for the lead, framed as notes and not as Mango's instructions. */
@@ -906,11 +1093,12 @@ export function promptFor(o: Orchestration, job: Job, persona: Persona, opts: { 
     case 'plan':
       return [
         'Plan the work for the team\'s goal.',
+        job.messages?.length ? planMessages(o, job.messages) : '',
         'First look at the project as it is: its files, stack, conventions and what already exists. Do not change any files in this turn.',
         'Then split the goal into phases, usually 2 to 8. Each phase delivers a working, testable increment that builds on the last one; the first lays the foundation. Phases are done one after another, each one reviewed before the next starts, so order them by dependency and keep each one a meaningful step, neither a single small edit nor half the project.',
         'Write a goal for each phase that says concretely what it delivers and how to tell it works.',
         `Reply with a few lines on your approach, then this block:\n\n${REPLY_FORMATS['mango-plan']}`,
-      ].join('\n\n')
+      ].filter(Boolean).join('\n\n')
     case 'assign': {
       return [
         phaseHeader(o, job.phase),
@@ -932,6 +1120,7 @@ export function promptFor(o: Orchestration, job: Job, persona: Persona, opts: { 
         phaseHeader(o, job.phase),
         opts.fresh && before.length ? `Done before this phase: ${before.map(p => p.title).join(', ')}. Read the code for how it was built.` : '',
         `Your task: ${task?.title ?? 'the task below'}\n${task?.brief ?? ''}`.trim(),
+        messageLines(o),
         others.length ? `Working at the same time (stay out of their way):\n${others.map(t => `- ${personaOf(o, t.persona)?.name ?? 'someone'}: ${t.title}`).join('\n')}` : '',
         'Do the whole task: no stubs, placeholders or TODOs. Follow the conventions already in the code. Run the relevant checks (build, tests, linter) and fix what fails in your area. Do not commit.',
         'Reply with a short report: what you changed (files), how you checked it, and anything not done or that the lead must know. A few lines, no block.',
@@ -966,6 +1155,7 @@ export function promptFor(o: Orchestration, job: Job, persona: Persona, opts: { 
       return [
         `Review ${phaseHeader(o, job.phase).replace(/^Phase/, 'phase')}`,
         `The lead's summary:\n${p.summary ?? '(none)'}`,
+        messageLines(o),
         job.round > 0
           ? [
               `This is round ${job.round + 1}. The lead answered your earlier findings:\n${answer ?? '(no answer)'}`,
@@ -1004,6 +1194,7 @@ export function promptFor(o: Orchestration, job: Job, persona: Persona, opts: { 
         'Every planned phase is done. Check whether the team\'s goal is really met.',
         opts.fresh ? orientation(o, o.phases.length) : `The phases:\n${o.phases.map((p, n) => `- ${n + 1}. ${p.title}${p.skipped ? ' (skipped: the person closed its issue)' : p.summary ? `: ${firstLine(p.summary)}` : ''}`).join('\n')}`,
         deferred.length ? `Review findings left open:\n${deferred.slice(0, 30).map(f => findingLine(f)).join('\n')}` : '',
+        opts.fresh ? '' : messageLines(o),
         'Look at the real project, not the summaries: build it, run the tests, start it and try the main things the goal asks for. Do not change files in this turn.',
         room
           ? `If the goal is met, reply "complete": true. If something important is missing or broken, reply "complete": false with up to ${room} phases that finish it (only what the goal needs, not nice-to-haves).`
@@ -1021,9 +1212,41 @@ export function promptFor(o: Orchestration, job: Job, persona: Persona, opts: { 
         'Cover what was built, how to run and try it, what was checked, and what is left or known to be weak. Under 250 words, plain prose or short lists. Do not change files otherwise. No block.',
       ].filter(Boolean).join('\n\n')
     }
+    case 'steer': {
+      const msgs = (o.messages ?? []).filter(m => job.messages.includes(m.id))
+      const after = job.at >= o.phases.length
+      const at = after ? o.phases.length : job.at
+      const cur = o.phases[at]
+      const started = !!cur && (cur.status !== 'pending' || cur.startedAt !== undefined)
+      const room = Math.max(0, MAX_PHASES * 2 - (started ? at + 1 : at))
+      return [
+        msgs.length === 1
+          ? 'The person who set the goal sent the team a message while the run goes on.'
+          : `The person who set the goal sent the team ${msgs.length} messages while the run goes on (oldest first).`,
+        msgs.map(m => (m.goal
+          ? `They changed the team's goal. The new goal:\n${m.text}`
+          : `${m.steered ? '(You already got this one during your last turn.)\n' : ''}${m.text}`)).join('\n\n---\n\n'),
+        opts.fresh ? orientation(o, at) : planLines(o, at),
+        'Their word outranks the original goal, the plan and your brief where they differ. Decide what it means for the work still to do. Do not change any files in this turn: the work happens in the phases\' jobs, and their prompts carry these messages from now on.',
+        after
+          ? `Every planned phase is done. If the messages need more work, reply "change": true with the phases to add, in order (at most ${room}); otherwise "change": false.`
+          : started
+            ? `If the plan should change, reply "change": true with the rest of the plan as it should be now, in order: first phase ${at + 1} (in progress: keep it first; you may reword its title and goal, which holds for the rest of the phase), then the phases not started yet. Keep, reword, reorder, drop or add them (at most ${room} after phase ${at + 1}). Otherwise reply "change": false.`
+            : `If the plan should change, reply "change": true with every phase not started yet, as it should be now, in order: keep, reword, reorder, drop or add them (at most ${room}). Otherwise reply "change": false.`,
+        'A phase\'s goal says concretely what it delivers and how to tell it works. Leave out phases that are done.',
+        `Reply with a few lines for the person: what you understood and what changes. Then the block:\n\n${REPLY_FORMATS['mango-steer']}`,
+      ].filter(Boolean).join('\n\n')
+    }
     case 'close': case 'done':
       return ''
   }
+}
+
+/** The person's messages that came before the plan, for the plan prompt. */
+function planMessages(o: Orchestration, ids: readonly string[]): string {
+  const msgs = (o.messages ?? []).filter(m => ids.includes(m.id) && !m.goal)
+  if (!msgs.length) return ''
+  return `After starting the run, the person who set the goal also wrote (it outranks the goal where they differ):\n${msgs.map(m => `- ${m.text.replace(/\n/g, '\n  ')}`).join('\n')}`
 }
 
 /** Asks again for only the block, when a reply had none that could be read. The engine asks once. */
@@ -1181,6 +1404,8 @@ export interface ParsedTask { persona: string; title: string; brief: string }
 export interface ParsedFinding { severity: FindingSeverity; title: string; detail: string; where?: string; /** An earlier finding this one repeats. */ ref?: string }
 export interface ParsedReview { verdict: 'approve' | 'changes'; summary: string; findings: ParsedFinding[]; fixed: string[] }
 export interface ParsedCheck { complete: boolean; phases: ParsedPhase[] }
+/** The lead's answer to the person's messages: `change` false keeps the plan; true replaces what is not done with `phases`. */
+export interface ParsedSteer { change: boolean; phases: ParsedPhase[] }
 
 function phasesFrom(v: unknown, max: number): ParsedPhase[] {
   if (!Array.isArray(v)) return []
@@ -1275,6 +1500,25 @@ export function parseCheck(text: string): ParsedCheck | null {
 }
 
 /**
+ * The lead's answer to the person's messages; null when there is none. `change: true` with `[]` reads too: every phase
+ * not started is dropped (after the last phase: nothing is added). A phase's `goal` is empty when it came as a title alone.
+ */
+export function parseSteer(text: string): ParsedSteer | null {
+  const v = taggedJson(text, 'mango-steer')
+  if (!v || !('change' in v || 'phases' in v)) return null
+  // A phase may come as its title alone (`goal` empty here): a kept phase keeps its goal (`applySteer`).
+  const phases: ParsedPhase[] = []
+  for (const x of Array.isArray(v.phases) ? v.phases : []) {
+    if (phases.length >= MAX_PHASES * 2) break
+    const title = clean(typeof x === 'string' ? x : isObject(x) ? str(x.title ?? x.name) : '', LEN.title)
+    const goal = isObject(x) ? clean(str(x.goal ?? x.description ?? x.summary), LEN.goal, true) : ''
+    if (title || goal) phases.push({ title: title || clean(goal, LEN.title), goal })
+  }
+  const change = v.change === true || v.change === 'true' || (v.change === undefined && phases.length > 0)
+  return { change, phases: change ? phases : [] }
+}
+
+/**
  * A generated team: up to `MAX_GENERATED` personas on the given agent and model, with exactly one lead (the first
  * one named, else a lead from the template is added in front). Null when no persona could be read.
  */
@@ -1324,7 +1568,7 @@ const PHASE_STATUSES = ['pending', 'working', 'reviewing', 'fixing', 'done'] as 
 const TASK_STATUSES = ['pending', 'working', 'done', 'failed'] as const
 const FINDING_STATUSES = ['open', 'fixed', 'deferred'] as const
 const EVENT_KINDS: OrchestrationEventKind[] = ['started', 'planned', 'phase-started', 'assigned', 'task-started', 'task-done', 'task-failed', 'work-stopped',
-  'built', 'reviewed', 'fixed', 'deferred', 'phase-done', 'checked', 'paused', 'resumed', 'stopped', 'done', 'failed']
+  'built', 'reviewed', 'fixed', 'deferred', 'phase-done', 'checked', 'paused', 'resumed', 'stopped', 'done', 'failed', 'message', 'steered']
 const AGENT_IDS = ['claude', 'codex', 'opencode', ...PROVIDERS]
 
 const NOTE_CODES: OrchestrationNoteCode[] = ['closed', 'stopped', 'turnError', 'turnStopped', 'unreadable', 'noLead', 'trackerFailed', 'coordinatorGone']
@@ -1423,9 +1667,27 @@ function normalizePhase(v: unknown, personas: Set<string>, lead: string | undefi
   }
   if (typeof v.notes === 'string' && v.notes.trim()) p.notes = clean(v.notes, 4000, true)
   if (v.skipped === true && p.status === 'done') p.skipped = true
+  if (v.issueStale === true && p.issue && !p.issueClosed) p.issueStale = true
   const s = time(v.startedAt); if (s) p.startedAt = s
   const e = time(v.endedAt); if (e) p.endedAt = e
   return p
+}
+
+function normalizeMessage(v: unknown): TeamMessage | null {
+  if (!isObject(v)) return null
+  const goal = v.goal === true
+  const text = clean(str(v.text), goal ? GOAL_MAX : MESSAGE_MAX, true)
+  const id = str(v.id)
+  if (!text || !id) return null
+  const m: TeamMessage = { id, text, at: time(v.at) ?? 0 }
+  if (goal) m.goal = true
+  const steered = time(v.steered); if (steered) m.steered = steered
+  const answered = time(v.answered)
+  if (answered) {
+    m.answered = answered
+    if (typeof v.answer === 'string' && v.answer.trim()) m.answer = clean(v.answer, LEN.answer, true)
+  }
+  return m
 }
 
 /** `owner/repo` (or `host/owner/repo` off github.com) for a repository, as a run keeps it. */
@@ -1523,6 +1785,10 @@ export function normalizeOrchestration(value: unknown): Orchestration | null {
     }
     if (isObject(value.chats)) for (const [k, c] of Object.entries(value.chats)) if ((ids.has(k) || k === CASTING) && typeof c === 'string' && c) o.chats[k] = c
     if (value.archived === true) o.archived = true
+    if (Array.isArray(value.messages)) {
+      const messages = value.messages.map(normalizeMessage).filter((m): m is TeamMessage => !!m).slice(-MAX_MESSAGES)
+      if (messages.length) o.messages = messages
+    }
     if (isObject(value.tracker) && value.tracker.kind === 'github') {
       const t = value.tracker
       const tracker: OrchestrationTracker = { kind: 'github' }
@@ -1534,6 +1800,9 @@ export function normalizeOrchestration(value: unknown): Orchestration | null {
         if (t.issueClosed === true) tracker.issueClosed = true
       }
       if (typeof t.problem === 'string' && t.problem.trim()) tracker.problem = clean(t.problem, LEN.note)
+      if (t.stale === true) tracker.stale = true
+      const dropped = (Array.isArray(t.dropped) ? t.dropped : []).map(normalizeIssueRef).filter((x): x is IssueRef => !!x).slice(0, MAX_PHASES * 2)
+      if (dropped.length) tracker.dropped = dropped
       o.tracker = tracker
     }
     // What new personas start on; older runs had none: the lead's (or the first persona's).

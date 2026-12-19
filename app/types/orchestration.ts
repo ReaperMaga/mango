@@ -120,6 +120,11 @@ export interface Phase {
   notes?: string
   /** The person closed the phase's issue before the phase started: it is left out. */
   skipped?: true
+  /**
+   * The lead changed the phase's title or goal after its issue was written (`applySteer`): the issue is written again
+   * before it is read, so the issue's old text does not undo the change.
+   */
+  issueStale?: true
 }
 
 /** An issue on the project's forge, as a run keeps it. */
@@ -143,6 +148,30 @@ export interface OrchestrationTracker {
   issueClosed?: true
   /** Why the last write to GitHub failed, in words for the person; cleared by the next one that works. */
   problem?: string
+  /** The run's issue lists phases that changed since it was written (a revised plan): it is written again. */
+  stale?: true
+  /** Issues of phases a revised plan dropped before they started: each gets a comment and is closed, then leaves this list. */
+  dropped?: IssueRef[]
+}
+
+/**
+ * A message from the person to the team while the run goes on (`addMessage`). The lead takes the waiting ones in a turn
+ * of its own (the `steer` job: it may revise the phases not done yet), or in the plan when they came before it. Kept
+ * after that: later prompts carry the latest ones (`messageLines`), since they outrank the goal and the plan.
+ */
+export interface TeamMessage {
+  id: string
+  /** The person's words; for a `goal` message, the new goal. */
+  text: string
+  at: number
+  /** The person changed the goal with it: `text` is the new goal (the run's goal was set to it). */
+  goal?: true
+  /** It was also pushed into the lead's turn going at the time (Steer now): when. */
+  steered?: number
+  /** When the lead took it (its `steer` turn, or the plan). Missing: waiting. */
+  answered?: number
+  /** What the lead said it does about it (that turn's reply, without the block). */
+  answer?: string
 }
 
 /** What a new persona of the run starts on (added by hand, from a template, or generated). */
@@ -155,7 +184,7 @@ export interface OrchestrationDefaults {
 export type OrchestrationEventKind =
   | 'started' | 'planned' | 'phase-started' | 'assigned' | 'task-started' | 'task-done' | 'task-failed' | 'work-stopped'
   | 'built' | 'reviewed' | 'fixed' | 'deferred' | 'phase-done' | 'checked'
-  | 'paused' | 'resumed' | 'stopped' | 'done' | 'failed'
+  | 'paused' | 'resumed' | 'stopped' | 'done' | 'failed' | 'message' | 'steered'
 
 export interface OrchestrationEvent {
   at: number
@@ -227,6 +256,8 @@ export interface Orchestration {
   archived?: true
   /** Present: the run plans on GitHub. */
   tracker?: OrchestrationTracker
+  /** The person's messages to the team, oldest first, capped (`MAX_MESSAGES`). */
+  messages?: TeamMessage[]
   /** What new personas start on; missing in older runs (then the project's chat defaults). */
   defaults?: OrchestrationDefaults
   createdAt: number

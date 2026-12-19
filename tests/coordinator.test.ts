@@ -431,3 +431,66 @@ test('the turn reducer answers what nobody can: approvals denied, questions dism
   assert.equal(t.messages[0].outcome, 'done')
   assert.deepEqual(await turn.finished, { status: 'done' })
 })
+
+test('the person\'s messages: taken from the inbox (left ones too), added with their id, steered into the lead\'s turn, then answered', async () => {
+  const h = home()
+  const o = team(0, 0)
+  handOver(h, o)
+  const inbox = coordFile(h, `${o.id}.inbox`)
+  mkdirSync(inbox, { recursive: true })
+  // Left by a desktop while no coordinator ran: taken at the start, before the plan.
+  writeFileSync(join(inbox, 'msg-a1.json'), JSON.stringify({ v: 1, id: 'msg-a1', text: 'Keep it small', goal: false, steer: false }))
+  writeFileSync(join(inbox, 'junk.json'), 'not json')
+  writeFileSync(join(inbox, 'msg-a0.json'), JSON.stringify({ v: 1, id: 'msg-a0', text: '   ' }))
+  const steered: string[] = []
+  let release: (() => void) | null = null
+  const adapter: AgentAdapter = {
+    id: 'claude',
+    run(r) {
+      let over = false
+      const end = () => {
+        if (over) return
+        over = true
+        r.emit({ type: 'text', id: 'x', text: mockTeamReply(r.prompt) ?? 'ok' })
+        r.emit({ type: 'turn-end', status: 'done' })
+      }
+      void (async () => {
+        r.emit({ type: 'session', sessionId: r.sessionId ?? 's-1' })
+        r.onSteerReady?.()
+        // The first build waits until the test lets it end.
+        if (/^Finish the whole phase|^Build this phase yourself/m.test(r.prompt) && !release) await new Promise<void>(res => (release = res))
+        setTimeout(end, 1)
+      })()
+      return {
+        respondApproval() {},
+        interrupt() { end() },
+        async steer(input) { if (over) return false; steered.push(input.prompt); return true },
+      }
+    },
+  }
+  const opts = options(h, o, adapter)
+  const handle = startCoordinator(opts)
+  for (let i = 0; i < 400 && !release; i++) await tick()
+  assert.ok(release, 'the build started')
+  // Now, during the lead's build: Steer now.
+  writeFileSync(join(inbox, 'msg-b2.json'), JSON.stringify({ v: 1, id: 'msg-b2', text: 'Use Postgres', goal: false, steer: true }))
+  for (let i = 0; i < 400 && !steered.length; i++) await tick()
+  assert.equal(steered.length, 1)
+  assert.match(steered[0]!, /while you work:\n\nUse Postgres/)
+  ;(release as unknown as () => void)()
+  const end = await handle.done
+  assert.deepEqual(end, { code: 0, end: 'done' })
+  const back = normalizeOrchestration(readRun(h, o.id).run)!
+  assert.deepEqual(back.messages!.map(m => m.id), ['msg-a1', 'msg-b2'])
+  assert.ok(back.messages!.every(m => m.answered && m.answer))
+  assert.ok(back.messages![1]!.steered)
+  assert.ok(!back.messages![0]!.steered)
+  // The inbox is empty, and the lead's chat shows the steered message inside its build turn.
+  assert.deepEqual(readdirSync(inbox), [])
+  const chat = JSON.parse(readFileSync(join(h, '.local/share/mango/chats', `${back.chats.lead}.json`), 'utf8'))
+  const at = chat.messages.findIndex((m: { role: string; parts: Array<{ text?: string }> }) => m.role === 'user' && /Use Postgres/.test(m.parts[0]?.text ?? ''))
+  assert.ok(at > 0)
+  assert.equal(chat.messages[at].fromAgent, true)
+  assert.equal(chat.messages[at + 1].role, 'agent')
+  rmSync(h, { recursive: true, force: true })
+})

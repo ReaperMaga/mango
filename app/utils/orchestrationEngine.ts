@@ -24,9 +24,13 @@
  * - With `settings.freshPhases` a persona's first job in each phase (and the lead's check and wrap-up) starts a new
  *   conversation: `runTurn` is told (`fresh`), and the record notes which part of the run each conversation belongs to
  *   (`o.talks`) as the job starts, so a resume in the same phase goes on in the same one.
+ * - The person's messages (`o.messages`) need nothing of the engine: `nextJob` asks the lead about the waiting ones (a
+ *   `steer` job) once the turns in flight are over, and a revised plan is applied like any other result (`applySteer`).
  * - Planning on GitHub (`o.tracker`, with `deps.tracker`): between jobs, while nothing is in flight, the engine writes the
  *   plan's issues (once, from the record: `phase.issue`, `tracker.issue`), comments on and closes the issues of finished
- *   phases, and reads the next phase's issue before its first job (`utils/orchestrationTracker.ts`). Failing to write
+ *   phases, and reads the next phase's issue before its first job (`utils/orchestrationTracker.ts`). After a revised plan
+ *   it writes the changed phases' issues again (`issueStale`), closes the dropped ones (`tracker.dropped`) and rewrites
+ *   the run's (`tracker.stale`). Failing to write
  *   the plan pauses the run (`trackerFailed`); a failed comment, close or read is kept in `tracker.problem` and the work
  *   goes on (a close is tried again after the next job). When the run is done its issue gets the summary and closes; a
  *   run that pauses or fails by itself says so on its issue once.
@@ -34,13 +38,13 @@
 
 import type { Orchestration, OrchestrationNote } from '../types/orchestration.ts'
 import {
-  applyBuild, applyCheck, applyFix, applyPlan, applyReview, applyTaskReport, applyTasks, applyWrap, beginJob, closePhase,
-  fail, failTask, leadOf, nextJob, noteStoppedWork, noteTalk, parseCheck, parsePlan, parseReview, parseTasks, pause, personaOf, promptFor,
-  repairPrompt, replyTagOf, startsFresh, startsTalk, talkKey, type Job, type ReplyTag,
+  applyBuild, applyCheck, applyFix, applyPlan, applyReview, applySteer, applyTaskReport, applyTasks, applyWrap, beginJob,
+  closePhase, fail, failTask, leadOf, nextJob, noteStoppedWork, noteTalk, parseCheck, parsePlan, parseReview, parseSteer, parseTasks,
+  pause, personaOf, promptFor, proseOf, repairPrompt, replyTagOf, startsFresh, startsTalk, talkKey, type Job, type ReplyTag,
 } from './orchestration.ts'
 import {
-  applyPhaseIssue, needsPublish, pausedComment, phaseDoneComment, phaseIssue, phaseToRead, phasesToClose, readPhaseIssue,
-  runDoneComment, runIssue, type TrackerDeps,
+  applyPhaseIssue, droppedComment, needsPublish, pausedComment, phaseDoneComment, phaseIssue, phaseToRead, phasesToClose,
+  phasesToRewrite, readPhaseIssue, runDoneComment, runIssue, type TrackerDeps,
 } from './orchestrationTracker.ts'
 
 /**
@@ -276,8 +280,11 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
         if (ctl.stopping) return
         if ('problem' in out) { problem ??= out.problem; return }
         out.apply()
-        // A job landed: closes that failed are worth another try.
+        // A job landed: closes and rewrites that failed are worth another try.
         closeTried.clear()
+        rewriteTried.clear()
+        droppedTried = false
+        staleTried = false
         deps.save()
       },
       (e) => { if (!ctl.stopping) problem ??= problemOf({ code: 'turnError', persona: unit.persona, detail: errorText(e) }) },
@@ -345,9 +352,16 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
   /** Phases (ids) whose issue was read in this drive, and whose close was tried since the last job landed. */
   const read = new Set<string>()
   const closeTried = new Set<string>()
+  /** Phases (ids) whose issue rewrite was tried since the last job landed; the same for the dropped issues and the run's. */
+  const rewriteTried = new Set<string>()
+  let droppedTried = false
+  let staleTried = false
   let bodyChecked = false
   const trackerDue = () => !!gh && !inflight.size && (
     needsPublish(o)
+    || phasesToRewrite(o).some(i => !rewriteTried.has(o.phases[i]!.id))
+    || (!droppedTried && !!o.tracker?.dropped?.length)
+    || (!staleTried && !!o.tracker?.stale && !!o.tracker.issue && !o.tracker.issueClosed)
     || phasesToClose(o).some(i => !closeTried.has(o.phases[i]!.id))
     || (() => { const i = phaseToRead(o); return i !== null && !read.has(o.phases[i]!.id) })()
     || (!bodyChecked && !!o.tracker?.issue && !o.tracker.issueClosed))
@@ -392,11 +406,48 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
     const t = o.tracker!
     if (!t.issue || t.issueClosed) return
     bodyChecked = true
+    staleTried = true
     try {
       await gh!.edit(t.issue.number, runIssue(o).body)
+      delete t.stale
       wrote()
     } catch (e) { trouble(`Could not update issue #${t.issue.number}`, e) }
     deps.save()
+  }
+
+  /** Phases whose title or goal a revised plan changed: their issues say so before anything reads them. */
+  const rewritePhaseIssues = async () => {
+    for (const i of phasesToRewrite(o)) {
+      const p = o.phases[i]!
+      if (rewriteTried.has(p.id)) continue
+      rewriteTried.add(p.id)
+      const { title, body } = phaseIssue(o, i)
+      try {
+        await gh!.edit(p.issue!.number, body, title)
+        delete p.issueStale
+        wrote()
+      } catch (e) { trouble(`Could not update issue #${p.issue!.number}`, e) }
+      deps.save()
+    }
+  }
+
+  /** Issues of phases a revised plan dropped: a comment saying so, then closed as not planned. */
+  const closeDropped = async () => {
+    const t = o.tracker!
+    droppedTried = true
+    for (const issue of [...(t.dropped ?? [])]) {
+      try {
+        if (!commented.has(`drop-${issue.number}`)) {
+          await gh!.comment(issue.number, droppedComment(o))
+          commented.add(`drop-${issue.number}`)
+        }
+        await gh!.close(issue.number, true)
+        t.dropped = (t.dropped ?? []).filter(x => x.number !== issue.number)
+        if (!t.dropped.length) delete t.dropped
+        wrote()
+      } catch (e) { trouble(`Could not close issue #${issue.number}`, e) }
+      deps.save()
+    }
   }
 
   /** A finished phase's issue: its summary as a comment, then closed. Kept for later when it fails. */
@@ -436,7 +487,9 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
 
   const sync = async () => {
     if (needsPublish(o) && !(await publish())) return
-    if (!bodyChecked) await rewriteRunIssue()
+    await rewritePhaseIssues()
+    if (!droppedTried && o.tracker?.dropped?.length) await closeDropped()
+    if (!bodyChecked || (o.tracker?.stale && !staleTried)) await rewriteRunIssue()
     await closePhaseIssues()
     await readNext()
   }
@@ -560,10 +613,11 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
     if (parsed === null) return { problem: problemOf({ code: 'unreadable', persona: unit.persona, tag }) }
   }
   const value = parsed
-  return { apply: () => { noteStopped(); applyTagged(o, job, unit, value, now()) } }
+  const answer = proseOf(r.text || r.full || '')
+  return { apply: () => { noteStopped(); applyTagged(o, job, unit, value, answer, now()) } }
 }
 
-type Parsed = NonNullable<ReturnType<typeof parsePlan> | ReturnType<typeof parseTasks> | ReturnType<typeof parseReview> | ReturnType<typeof parseCheck>>
+type Parsed = NonNullable<ReturnType<typeof parsePlan> | ReturnType<typeof parseTasks> | ReturnType<typeof parseReview> | ReturnType<typeof parseCheck> | ReturnType<typeof parseSteer>>
 
 function parse(o: Orchestration, tag: ReplyTag, r: TurnResult): Parsed | null {
   for (const text of [r.text, r.full]) {
@@ -572,15 +626,17 @@ function parse(o: Orchestration, tag: ReplyTag, r: TurnResult): Parsed | null {
       : tag === 'mango-tasks' ? parseTasks(text, o)
         : tag === 'mango-review' ? parseReview(text)
           : tag === 'mango-check' ? parseCheck(text)
-            : null
+            : tag === 'mango-steer' ? parseSteer(text)
+              : null
     if (v !== null) return v
   }
   return null
 }
 
-function applyTagged(o: Orchestration, job: Job, unit: Unit, v: Parsed, now: number) {
+function applyTagged(o: Orchestration, job: Job, unit: Unit, v: Parsed, answer: string, now: number) {
   switch (job.kind) {
-    case 'plan': applyPlan(o, v as NonNullable<ReturnType<typeof parsePlan>>, now); break
+    case 'plan': applyPlan(o, v as NonNullable<ReturnType<typeof parsePlan>>, now, job.messages?.length ? { messages: job.messages, answer } : undefined); break
+    case 'steer': applySteer(o, job, v as NonNullable<ReturnType<typeof parseSteer>>, answer, now); break
     case 'assign': applyTasks(o, job.phase, v as NonNullable<ReturnType<typeof parseTasks>>, now); break
     case 'review': applyReview(o, job.phase, job.round, unit.persona, v as NonNullable<ReturnType<typeof parseReview>>, now); break
     case 'check': applyCheck(o, v as NonNullable<ReturnType<typeof parseCheck>>, now); break
