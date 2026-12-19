@@ -3811,8 +3811,11 @@ mod tests {
         s.git(&["remote", "add", "origin", remote.path()]);
         push(&s.at()).unwrap();
         let other = Scratch::new();
-        git(&other.at()).args(["clone", "-q", "-b", main.as_str(), remote.path(), "."]).run_ok("clone").unwrap();
-        for (k, v) in [("user.email", "o@example.com"), ("user.name", "Other"), ("commit.gpgsign", "false"), ("core.autocrlf", "false")] {
+        // Set this before checkout so staging c.txt cannot also record CRLF changes to a.txt.
+        git(&other.at())
+            .args(["clone", "-q", "-c", "core.autocrlf=false", "-b", main.as_str(), remote.path(), "."])
+            .run_ok("clone").unwrap();
+        for (k, v) in [("user.email", "o@example.com"), ("user.name", "Other"), ("commit.gpgsign", "false")] {
             other.git(&["config", k, v]);
         }
 
@@ -3846,7 +3849,7 @@ mod tests {
         let out = after_merge(&s.at(), &main, Some("feat/squashed"), Some(&squash_sha), true).unwrap();
         assert_eq!(
             out,
-            format!("Switched to {main}.\n{main} is already up to date with origin/main.\nDeleted branch feat/squashed.")
+            format!("Switched to {main}.\n{main} is already up to date with origin/{main}.\nDeleted branch feat/squashed.")
         );
         assert!(!branches(&s.at()).unwrap().local.iter().any(|b| b == "feat/squashed"));
 
@@ -3864,11 +3867,11 @@ mod tests {
 
         // Keeping the branch, a branch that is already gone, and a missing base all answer plainly.
         let out = after_merge(&s.at(), &main, Some("feat/ahead"), Some(&ahead_sha), false).unwrap();
-        assert_eq!(out, format!("{main} is already up to date with origin/main."));
+        assert_eq!(out, format!("{main} is already up to date with origin/{main}."));
         assert!(branches(&s.at()).unwrap().local.iter().any(|b| b == "feat/ahead"));
         assert_eq!(
             after_merge(&s.at(), &main, Some("feat/gone"), None, true).unwrap(),
-            format!("{main} is already up to date with origin/main.")
+            format!("{main} is already up to date with origin/{main}.")
         );
         assert!(after_merge(&s.at(), "-x", None, None, false).unwrap_err().contains("not a valid branch name"));
         let err = after_merge(&s.at(), "nope", None, None, false).unwrap_err();
