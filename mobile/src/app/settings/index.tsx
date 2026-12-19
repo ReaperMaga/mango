@@ -36,6 +36,7 @@ export default function SettingsScreen() {
     notifications: prefs.notify.enabled ? 'On' : 'Off',
     voice: languageLabel(language),
     environments: envCount ? String(envCount) : undefined,
+    plugins: prefs.plugins.length ? `${prefs.plugins.length} enabled` : undefined,
     archive: archived ? String(archived) : undefined,
     about: Constants.expoConfig?.version ?? undefined,
   }

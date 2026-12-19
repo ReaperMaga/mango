@@ -8,6 +8,12 @@ describe('normalizePrefs', () => {
     expect(normalizePrefs({})).toEqual(DEFAULT_PREFS)
   })
 
+  it('enables only known phone plugins explicitly selected once', () => {
+    expect(normalizePrefs({}).plugins).toEqual([])
+    expect(normalizePrefs({ plugins: 'mission-control' }).plugins).toEqual([])
+    expect(normalizePrefs({ plugins: ['unknown', 'mission-control', 'mission-control'] }).plugins).toEqual(['mission-control'])
+  })
+
   it('keeps notifications off until the person turns them on, but the rest of them on', () => {
     const n = normalizePrefs({}).notify
     expect(n.enabled).toBe(false)

@@ -74,6 +74,7 @@ export const RELEASES: readonly PhoneRelease[] = [
  */
 export const UNRELEASED: readonly WhatsNewItem[] = [
   { kind: 'new', text: 'Choose from nine desktop gradients in Settings > Appearance > Color scheme, in light or dark mode.' },
+  { kind: 'new', text: 'Turn on Mission Control in Settings > Plugins to follow agents across projects, review results and reply from Home.' },
 ]
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/
