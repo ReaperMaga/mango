@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.50.1
+
+### Fixes
+
+- Restore goal edits and team messages for runs in the environment.
+
 ## 0.50.0
 
 ### New
