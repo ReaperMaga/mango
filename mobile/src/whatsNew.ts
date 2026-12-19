@@ -18,20 +18,21 @@ export interface PhoneRelease {
   items: readonly WhatsNewItem[]
 }
 
+// 0.7.1 fixes Android packaging only. Both builds have the same changes on the phone.
+const changes070: readonly WhatsNewItem[] = [
+  { kind: 'new', text: 'Start and steer CLI teams in the Orchestrator and follow their progress in Mission Control.' },
+  { kind: 'new', text: 'Open a project to browse files, branches, worktrees, history, workflow runs, a terminal and a development server preview.' },
+  { kind: 'new', text: 'Quote a message, jump to an earlier prompt, ask another agent with /ask and save command rules.' },
+  { kind: 'fix', text: 'Chats from other providers keep their model and team chats remain read-only during review.' },
+  { kind: 'new', text: 'Choose models and effort levels from Claude Code, Codex or OpenCode in each environment and see the Opus version Claude Code reports.' },
+  { kind: 'new', text: 'Choose from nine desktop gradients in Settings > Appearance > Color scheme, in light or dark mode.' },
+  { kind: 'new', text: 'Turn on Mission Control in Settings > Plugins to follow agents across projects, review results and reply from Home.' },
+]
+
 /** Newest first. Add the entry when `expo.version` goes up: a test fails until the current version has one. */
 export const RELEASES: readonly PhoneRelease[] = [
-  {
-    version: '0.7.0',
-    items: [
-      { kind: 'new', text: 'Start and steer CLI teams in the Orchestrator and follow their progress in Mission Control.' },
-      { kind: 'new', text: 'Open a project to browse files, branches, worktrees, history, workflow runs, a terminal and a development server preview.' },
-      { kind: 'new', text: 'Quote a message, jump to an earlier prompt, ask another agent with /ask and save command rules.' },
-      { kind: 'fix', text: 'Chats from other providers keep their model and team chats remain read-only during review.' },
-      { kind: 'new', text: 'Choose models and effort levels from Claude Code, Codex or OpenCode in each environment and see the Opus version Claude Code reports.' },
-      { kind: 'new', text: 'Choose from nine desktop gradients in Settings > Appearance > Color scheme, in light or dark mode.' },
-      { kind: 'new', text: 'Turn on Mission Control in Settings > Plugins to follow agents across projects, review results and reply from Home.' },
-    ],
-  },
+  { version: '0.7.1', items: changes070 },
+  { version: '0.7.0', items: changes070 },
   {
     version: '0.6.1',
     items: [
