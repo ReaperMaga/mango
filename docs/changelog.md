@@ -2,6 +2,13 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.47.0
+
+### New
+
+- Orchestrate a team of agents on a project and ask another agent from a chat.
+- Plan on GitHub, run teams inside remote environments, and set each reviewer's strictness.
+
 ## 0.46.0
 
 ### New
