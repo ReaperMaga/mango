@@ -6,7 +6,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { isOrchestratorTab, orchestratorTabId, parseOrchestratorTab } from '../app/utils/orchestratorTabs.ts'
-import { formatCost, meterSegments, personaRipeness, phaseState, repoNameFrom, repoNameProblem, whereChecks, plainLine, runIds, runMatches, runRipeness, runState, runTone, withFindingTitles } from '../app/utils/orchestratorView.ts'
+import { formatCost, meterSegments, personaRipeness, phaseState, selectedPhaseIndex, repoNameFrom, repoNameProblem, whereChecks, plainLine, runIds, runMatches, runRipeness, runState, runTone, withFindingTitles } from '../app/utils/orchestratorView.ts'
 import { demoDraft, demoOrchestration, pushEvent, statsOf } from '../app/utils/orchestration.ts'
 import type { Thread } from '../app/types/chat.ts'
 
@@ -152,4 +152,16 @@ test('a run in the environment lists what it needs there: Node, each team CLI on
   const bad = whereChecks(o, { node: '18.19.0', nodeOk: false, clis: { claude: true, codex: false, opencode: true }, gh: 'signed-out' })
   assert.deepEqual(bad.filter(c => !c.ok).map(c => c.id === 'cli' ? `cli:${c.cli}` : c.id), ['node', 'cli:codex', 'gh'])
   assert.deepEqual(whereChecks(o, { ...fine, node: null, nodeOk: false })[0], { id: 'node', ok: false, version: null })
+})
+
+test('phase selection follows progress, survives reordering and falls back when a phase disappears', () => {
+  const a = { id: 'a' }, b = { id: 'b' }, c = { id: 'c' }
+  assert.equal(selectedPhaseIndex([], null, null), -1)
+  assert.equal(selectedPhaseIndex([a, b, c], 0, null), 0)
+  assert.equal(selectedPhaseIndex([a, b, c], 1, null), 1)
+  assert.equal(selectedPhaseIndex([a, b, c], 1, a.id), 0)
+  assert.equal(selectedPhaseIndex([a, c, b], 0, b.id), 2)
+  assert.equal(selectedPhaseIndex([a, c], 0, b.id), 0)
+  assert.equal(selectedPhaseIndex([a, c], null, null), 1)
+  assert.equal(selectedPhaseIndex([a, c], null, a.id), 0)
 })

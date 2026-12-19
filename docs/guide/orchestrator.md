@@ -11,7 +11,7 @@ Every team has one **lead**. It plans the work in phases, briefs the others, bui
 
 Each persona has a name, a one-line focus, a brief (its instructions, in plain sentences) and its own agent, model and effort, so one team can mix Claude Code, Codex, OpenCode and providers. Providers run only on this computer, so a remote project's team uses the CLIs.
 
-A reviewer also has a **strictness**, set with a slider in five steps; the team list and the overview show it beside the reviewer's name:
+A reviewer also has a **strictness**, set with a slider in five steps; the team list and the overview show it with the reviewer's role:
 
 - **Relaxed**: raises only what breaks the phase's goal or loses data; only a blocker holds the phase for a fix.
 - **Fair**: real defects and a few useful minors; blockers and majors hold the phase.
@@ -26,10 +26,10 @@ A stricter reviewer means more fix rounds, more turns and more tokens. **Review 
 Open the Orchestrator from **New chat ▾ > Orchestrator** in the sidebar, the project's menu, the command palette (**Open the Orchestrator**) or <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>O</kbd>. It opens as a tab beside the chats, one per project, with a new draft that has only the lead.
 
 1. Write what you want the team to build in **Goal**. Use **Attach files**, drop files onto the goal, or paste a screenshot. You can add up to 10 files, each up to 25 MB. Click an image to preview it. Hover over a file and click **×** to remove it before you start.
-2. Build the **team**. **New personas start on** at the head of the team sets the agent, model and effort every persona you add starts on (by hand, from a template or generated); **Apply to all** puts the whole team on them, asking first when that changes personas you set up otherwise. **Add persona** adds a blank worker or reviewer, one from a template (Builder, UI and UX, Security, Code quality, QA and testing, Performance, Accessibility) or a domain expert for a field you name. Nothing is added for you. Click a persona to edit it; the arrows (or <kbd>Alt</kbd> <kbd>↑</kbd> / <kbd>Alt</kbd> <kbd>↓</kbd>) reorder the team.
+2. Build the **team**. Expand **Team defaults** to choose the agent, model and effort for new personas. **Apply to all** updates the whole team and asks for confirmation before replacing different choices. **Add persona** adds a blank worker or reviewer, one from a template (Builder, UI and UX, Security, Code quality, QA and testing, Performance, Accessibility) or a domain expert for a field you name. Nothing is added for you. Click a persona to edit it; the arrows (or <kbd>Alt</kbd> <kbd>↑</kbd> / <kbd>Alt</kbd> <kbd>↓</kbd>) reorder the team.
 3. Or **Generate…**: an agent of your choice designs personas for a description (the goal, to begin with), 1 to 8 of them, replacing the team or adding to it. It uses that agent's quota. The personas it writes start on the team's defaults, and the result is an ordinary team you can edit.
 4. Choose the **settings**: the permission mode the team's chats run in (in Ask first, every approval waits for you in the persona's chat), review rounds per phase (0 to 5), how many tasks run at once (1 to 4), whether the lead commits after each phase, whether each persona starts a **new conversation each phase** (on by default), and whether the run **plans on GitHub** (see below).
-5. **Start**. What still stops a start (no goal, an unnamed persona, two leads…) is listed beside the button and shown on the persona it is about.
+5. Select **Start** in the header. If anything is missing, check the list above the settings and the highlighted persona rows.
 
 Files stay with the draft. **Generate…** includes them with the description, and each persona gets them when it starts a conversation, including at the start of a fresh phase. You can still see the files under **Goal** after you start. Changing the goal text keeps the original files.
 
@@ -49,15 +49,12 @@ The lead can fix the findings directly or give workers one batch of independent 
 
 You can follow each delegated fix in the phase's task list. The lead checks the actual changes, finishes failed or unassigned fixes, runs the build and tests, then commits if enabled. Only the lead's final report goes to the reviewers. Delegation adds worker turns and a final integration turn without using another review round.
 
-The Orchestrator tab shows:
+The header keeps the goal, run state and controls in view while you read a report.
 
-- The state in words ("Phase 2 of 5: reviewing", "Needs you", "Paused", "Done") and a meter with one segment per phase.
-- What happens now: who is working on what.
-- The **goal** and your **messages to the team** (see below).
-- The **phases**. The current phase opens automatically. You can scan task titles, owners, review verdicts and the severity and status of each finding.
-- The **team**: each persona's state, turns, tokens, cost when the agent reports it, and the findings it raised. Click one to open its chat.
-- The **numbers**: time running, agents' time at work, turns, tokens in and out, cost, tasks, review rounds and findings.
-- The **activity** log, newest first.
+- **Phases** shows progress through the plan. Select a phase or use the up and down arrow keys in the list. Mango follows the active phase until you choose another. Select the active phase to follow it again.
+- The center shows the selected phase’s tasks, reports, reviews and findings. The message field stays at the bottom.
+- **Team** shows each persona’s model and status. Select a persona to open its chat. **Activity** shows the newest events first. In a narrow pane, open **Team and activity** to see both.
+- Open **Run usage** for elapsed time, turns, input and output tokens, reported costs, tasks, review rounds and findings. The breakdown includes each persona’s usage.
 
 Each round groups likely duplicates from different reviewers using the titles and any reported locations. The round and the run show both the unique issue count and the original report count. A group shows the highest reported severity and stays open while any report is open. Expand it to compare each reviewer's wording, severity, status and evidence. Grouping only affects the display. Each reviewer still verifies their own findings.
 
@@ -67,9 +64,9 @@ Task reports, review summaries and finding details start collapsed. Click a row 
 
 ### Phase results
 
-Open **Report** on a task as soon as the worker finishes. The report shows what changed, the checks the worker ran and a screenshot when available. The lead can specify which screen to show in the task brief. Mango also asks each worker directly, including workers handling review fixes.
+Select a task to open its report as soon as the worker finishes. The report shows what changed, the checks the worker ran and a screenshot when available. The lead can specify which screen to show in the task brief. Mango also asks each worker directly, including workers handling review fixes.
 
-Choose **Results** beside a completed phase to see what the lead built, when the phase finished, what changed after review and which findings the team deferred. Open several results to compare phases. Select the phase title to return to its tasks and reviews.
+Select a completed phase and choose **Results** to see what the lead built, when the phase finished, what changed after review and which findings the team deferred. Under **Compare results**, expand other phases to read their reports together. Choose **Tasks** to return to the selected phase’s tasks and reviews.
 
 Under **Task reports**, open the workers' reports alongside the lead's summary. Each worker's screenshot shows its own task at the time it finished. The lead can capture a separate picture after integrating the work.
 
@@ -81,15 +78,15 @@ To revisit a previous run, open **Earlier runs**, choose **View**, then select *
 
 ### Steering a run
 
-After you start a run, use **Messages to the team** to ask a question or change priorities. The newest message appears first. Click the heading to collapse the composer and all messages and replies together. Your draft stays in the field when you expand it again.
+After you start a run, use **Messages to the team** to ask a question or change priorities. The newest message appears first. Click the heading to fold the conversation. The composer stays visible and keeps your draft. Use its messages button to return to the conversation.
 
 You can still write when the run says **Done**. Sending a message or saving a changed goal resumes the same run. The lead can answer without repeating any work. If it adds phases, the team runs those phases, checks the result and writes a new summary. For an archived run, restore it from **Earlier runs** first.
 
 **Send** (<kbd>Enter</kbd>) queues your message. Once the current turns finish, the lead answers under your message before any new work starts. It can reword the current phase and revise, reorder, drop or add upcoming phases. Your messages then go with the later jobs (to the workers, the reviewers, and the lead in a new conversation), and they outrank the original goal where the two differ. A message sent while the run is paused waits until **Resume**. One sent before the plan goes into the plan.
 
-**Steer now** (<kbd>Ctrl</kbd> <kbd>Enter</kbd>) also hands the message to the lead's turn under way, without stopping it, so the lead can act on it at once. The lead is still asked about the plan once that turn ends. When the lead has no turn going, or its turn cannot take a message, the message just waits as with **Send**.
+**Steer now** (<kbd>Ctrl</kbd> <kbd>Enter</kbd>) appears while the lead is working. It also hands the message to the lead's turn under way, without stopping it, so the lead can act on it at once. The lead is still asked about the plan once that turn ends. When the lead has no turn going, or its turn cannot take a message, the message just waits as with **Send**.
 
-**Change** beside the goal edits the goal itself. The new goal holds at once, and the lead hears of it like a message and revises the plan before the next job. Every persona's standing instructions carry the goal, so each one's agent starts its next turn afresh (it keeps the conversation).
+Select the pencil beside the goal to edit it. The new goal holds at once, and the lead hears of it like a message and revises the plan before the next job. Every persona's standing instructions carry the goal, so each one's agent starts its next turn afresh (it keeps the conversation).
 
 When the run plans on GitHub, the issues follow a revised plan: a changed phase's issue is rewritten, a dropped phase's issue gets a comment and is closed as not planned, a new phase gets an issue, and the run's issue lists the phases again.
 
@@ -105,7 +102,7 @@ Switch on **Plan on GitHub** in the setup and the plan lives on the project's Gi
 
 It is chosen in the setup and fixed once the run starts. It needs a GitHub repository among the project's remotes and the GitHub CLI signed in (**Settings > Version control**); the setup says which is missing. A repository on GitLab or another host is not supported yet.
 
-A project with no repository on GitHub yet (no remote, or not a git repository at all) is offered one right under the switch: choose **where** (your account or one of its organisations), the **name** (the folder's name to begin with) and whether it is **Private** (the default) or **Public**, then **Create repository**. A public repository asks once more first. Nothing is made except by that click. The repository becomes the project's `origin`; when the folder already has a commit, the current branch is pushed to it. In a remote project the push happens inside the environment; if git there is not signed in to GitHub, the repository is still made and the setup says what is missing for the push. A project whose `origin` is on another host is not offered one. In the overview the phase rows link their issues (`#12`), the header names the repository and links the run's issue, and when a write to GitHub fails the run goes on and the header says what failed.
+A project with no repository on GitHub yet (no remote, or not a git repository at all) is offered one right under the switch: choose **where** (your account or one of its organisations), the **name** (the folder's name to begin with) and whether it is **Private** (the default) or **Public**, then **Create repository**. A public repository asks once more first. Nothing is made except by that click. The repository becomes the project's `origin`; when the folder already has a commit, the current branch is pushed to it. In a remote project the push happens inside the environment; if git there is not signed in to GitHub, the repository is still made and the setup says what is missing for the push. A project whose `origin` is on another host is not offered one. In the overview the selected phase links its issue (`#12`), the header names the repository and links the run's issue, and when a write to GitHub fails the run goes on and the header says what failed.
 
 ### Push the team's commits
 
@@ -121,7 +118,7 @@ In focus mode the rail has an Orchestrator button with the run's state in its co
 
 ## Earlier runs
 
-**New run** puts the current run under **Earlier runs** at the bottom of the tab and starts a new draft. There you can look at an earlier run, restore it (the current one is put away in its place) or delete it, with or without its chats. A run that is deleted leaves its chats as ordinary chats unless you delete them with it.
+**New run** puts the current run under **Earlier runs** in the header and starts a new draft. There you can look at an earlier run, restore it (the current one is put away in its place) or delete it, with or without its chats. A run that is deleted leaves its chats as ordinary chats unless you delete them with it.
 
 ## Good to know
 

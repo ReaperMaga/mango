@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { Check, FilePen, Info, Map as MapIcon, Minus, Plus, ShieldCheck, Zap } from 'lucide-vue-next'
-import type { Component } from 'vue'
+import { Info, Minus, Plus } from 'lucide-vue-next'
 import type { PermissionMode } from '~/types/chat'
 import type { Orchestration } from '~/types/orchestration'
 import { MAX_PARALLEL, MAX_REVIEW_ROUNDS } from '~/utils/orchestration'
@@ -18,10 +17,7 @@ const orch = useOrchestrator()
 const { t } = useI18n()
 const id = useId()
 
-const MODES: { value: PermissionMode; icon: Component }[] = [
-  { value: 'plan', icon: MapIcon }, { value: 'ask', icon: ShieldCheck }, { value: 'edits', icon: FilePen }, { value: 'auto', icon: Zap },
-]
-const modeOptions = computed(() => MODES.map(m => ({ value: m.value, label: t(`general.modes.${m.value}.label`), icon: m.icon, title: t(`general.modes.${m.value}.hint`) })))
+const MODES: PermissionMode[] = ['plan', 'ask', 'edits', 'auto']
 
 const settings = computed(() => props.run.settings)
 const setRounds = (n: number) => orch.update(props.run.id, { settings: { reviewRounds: n } })
@@ -30,23 +26,15 @@ const setParallel = (n: number) => orch.update(props.run.id, { settings: { paral
 
 <template>
   <div class="set">
-    <UiField :label="t('orchestrator.setup.mode')">
-      <!-- One choice per line (icon, name), as the run menu lists the modes: four never fit a row of this column. -->
-      <div class="set__modes" role="radiogroup" :aria-label="t('orchestrator.setup.mode')">
-        <label v-for="m in modeOptions" :key="m.value" class="set__mode" :class="{ 'is-on': settings.mode === m.value }" :title="m.title">
-          <input
-            class="set__mode-input"
-            type="radio"
-            :name="`${id}-mode`"
-            :value="m.value"
-            :checked="settings.mode === m.value"
-            @change="orch.update(run.id, { settings: { mode: m.value } })"
-          >
-          <component :is="m.icon" class="set__mode-icon" aria-hidden="true" />
-          <span class="set__mode-label">{{ m.label }}</span>
-          <Check v-if="settings.mode === m.value" class="set__mode-check" aria-hidden="true" />
-        </label>
-      </div>
+    <UiField :for="`${id}-mode`" :label="t('orchestrator.setup.mode')">
+      <select
+        :id="`${id}-mode`"
+        class="input"
+        :value="settings.mode"
+        @change="orch.update(run.id, { settings: { mode: ($event.target as HTMLSelectElement).value as PermissionMode } })"
+      >
+        <option v-for="mode in MODES" :key="mode" :value="mode">{{ t(`general.modes.${mode}.label`) }}</option>
+      </select>
     </UiField>
     <p v-if="settings.mode === 'ask'" class="set__note" role="note"><Info aria-hidden="true" />{{ t('orchestrator.setup.askNote') }}</p>
     <p v-else class="set__mode-hint">{{ t(`general.modes.${settings.mode}.hint`) }}</p>
@@ -115,30 +103,6 @@ const setParallel = (n: number) => orch.update(props.run.id, { settings: { paral
 .set__note { display: flex; gap: var(--space-2); margin: -4px 0 0; font-size: var(--text-xs); color: var(--fg-muted); }
 /* Advice, not a failure: secondary text with the info mark; red is kept for what stops a start. */
 .set__note svg { width: 14px; height: 14px; flex: none; margin-top: 1px; color: var(--fg-subtle); }
-/* The modes: rows like a menu's, the chosen one on the active wash with a check in accent ink. */
-.set__modes { display: grid; gap: 1px; }
-.set__mode {
-  position: relative;
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) 14px;
-  align-items: center;
-  gap: var(--space-2);
-  height: 28px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  color: var(--fg-muted);
-  cursor: pointer;
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.set__mode:hover { background: var(--bg-hover); color: var(--fg); }
-.set__mode.is-on { background: var(--bg-active); color: var(--fg); font-weight: 540; }
-.set__mode-input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.set__mode:has(.set__mode-input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.set__mode-icon { width: 14px; height: 14px; stroke-width: 1.75; color: var(--fg-subtle); }
-.set__mode.is-on .set__mode-icon { color: var(--fg); }
-.set__mode-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.set__mode-check { width: 14px; height: 14px; stroke-width: 2; color: var(--accent-ink); }
 .set__line { display: flex; align-items: center; gap: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--line-soft); }
 .set__line-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .set__label { font-size: var(--text-sm); font-weight: 560; color: var(--fg); }
