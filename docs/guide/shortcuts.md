@@ -70,6 +70,14 @@ In the menu of the run button under the message box (agent, model, effort, permi
 | Typing | Search (<kbd>Backspace</kbd> edits) |
 | <kbd>Esc</kbd> | Clear the search, then go back, then close |
 
+## Orchestrator
+
+| Keys | Action |
+| --- | --- |
+| <kbd>Enter</kbd> in Messages to the team | Send: the lead takes it before the next job (<kbd>Shift</kbd> <kbd>Enter</kbd> for a new line) |
+| <kbd>Ctrl</kbd> <kbd>Enter</kbd> in Messages to the team | Steer now: also into the lead's turn under way |
+| <kbd>Ctrl</kbd> <kbd>Enter</kbd> / <kbd>Esc</kbd> while changing the goal | Save / cancel the new goal |
+
 ## Sidebar
 
 | Keys | Action |

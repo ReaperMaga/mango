@@ -558,9 +558,12 @@ function issueCall(cmd: string, args: { path: string; repo: string | null; numbe
     case 'gh_issue_close':
       issueOf(args.path, args.repo, args.number!).state = 'closed'
       return undefined
-    case 'gh_issue_edit':
-      issueOf(args.path, args.repo, args.number!).body = args.body ?? ''
+    case 'gh_issue_edit': {
+      const issue = issueOf(args.path, args.repo, args.number!)
+      issue.body = args.body ?? ''
+      if (args.title?.trim()) issue.title = args.title.trim()
       return undefined
+    }
     case 'gh_issue_read':
       return JSON.parse(JSON.stringify(issueOf(args.path, args.repo, args.number!)))
   }

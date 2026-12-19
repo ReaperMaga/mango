@@ -16,6 +16,7 @@ export type RunState =
   | { key: 'planning' }
   | { key: 'phase'; n: number; total: number; doing: PhaseDoing }
   | { key: 'checking' }
+  | { key: 'steering' }
   | { key: 'wrapping' }
   | { key: 'pausing' }
   | { key: 'needs-you' }
@@ -49,13 +50,14 @@ export function runState(o: Orchestration, stats: Pick<OrchestrationStats, 'job'
   if (!job || job.kind === 'plan') return { key: 'planning' }
   if ('phase' in job) return { key: 'phase', n: job.phase + 1, total: o.phases.length, doing: DOING[job.kind] ?? 'working' }
   if (job.kind === 'check') return { key: 'checking' }
+  if (job.kind === 'steer') return { key: 'steering' }
   return { key: 'wrapping' }
 }
 
 /** The ripeness dot a run shows: half and breathing while it works, full blush when it needs the person. */
 export function runRipeness(state: RunState): ThreadStatus {
   switch (state.key) {
-    case 'planning': case 'phase': case 'checking': case 'wrapping': case 'pausing': return 'running'
+    case 'planning': case 'phase': case 'checking': case 'steering': case 'wrapping': case 'pausing': return 'running'
     case 'needs-you': return 'waiting'
     case 'done': return 'done'
     case 'failed': return 'error'

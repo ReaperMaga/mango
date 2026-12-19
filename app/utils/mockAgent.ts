@@ -102,6 +102,16 @@ export async function runMockAgent(store: Store, threadId: string, prompt: strin
   const teamReply = thread()?.team ? mockTeamReply(prompt) : null
   if (teamReply !== null) {
     const job = mockJobOf(prompt)
+    // Steer now (an Orchestrator message for the lead) is taken as the real adapters take it: what follows goes below it.
+    if (thread()?.agent !== 'opencode') {
+      void store._onSteerReady(threadId, async () => {
+        if (stopped()) return false
+        const next = store._pushAgentMessage(threadId)
+        if (!next) return false
+        msg = next
+        return true
+      })
+    }
     const steps: Array<Pick<ToolPart, 'tool' | 'target' | 'summary' | 'label'>> =
       job === 'work' || job === 'build' || job === 'fix'
         ? [

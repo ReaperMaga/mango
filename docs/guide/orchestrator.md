@@ -39,12 +39,23 @@ The Orchestrator tab shows:
 
 - The state in words ("Phase 2 of 5: reviewing", "Needs you", "Paused", "Done") and a meter with one segment per phase.
 - What happens now: who is working on what.
+- The **goal** and your **messages to the team** (see below).
 - The **phases**, each opening to its goal, the tasks with each worker's report, what the lead built, and the review rounds with every reviewer's verdict and findings (blocker, major or minor; open, fixed or deferred).
 - The **team**: each persona's state, turns, tokens, cost when the agent reports it, and the findings it raised. Click one to open its chat.
 - The **numbers**: time running, agents' time at work, turns, tokens in and out, cost, tasks, review rounds and findings.
 - The **activity** log, newest first.
 
-**Pause** lets the turns under way finish, then stops. **Stop** ends them now (asked twice). **Resume** goes on from where it was, also after a failure or a restart of Mango. While a run is paused (or failed), **Settings** in its header opens the same settings as the setup, and you can change them and edit the personas' names, focus, briefs and models; the goal and the team's make-up stay as they were planned.
+**Pause** lets the turns under way finish, then stops. **Stop** ends them now (asked twice). **Resume** goes on from where it was, also after a failure or a restart of Mango. While a run is paused (or failed), **Settings** in its header opens the same settings as the setup, and you can change them and edit the personas' names, focus, briefs and models; the team's make-up stays as it was planned.
+
+### Steering a run
+
+Once a run has started, and until it is done, you can tell the team something under **Messages to the team**: a correction, a new priority, something to leave out. **Send** (<kbd>Enter</kbd>) queues it: the turns under way finish, nothing new starts, and the lead takes your message in a turn of its own. It answers in a few lines, shown under your message, and may revise the plan: reword the phase under way, and keep, reword, reorder, drop or add the phases not started yet. Your messages then go with the later jobs (to the workers, the reviewers, and the lead in a new conversation), and they outrank the original goal where the two differ. A message sent while the run is paused waits until **Resume**. One sent before the plan goes into the plan.
+
+**Steer now** (<kbd>Ctrl</kbd> <kbd>Enter</kbd>) also hands the message to the lead's turn under way, without stopping it, so the lead can act on it at once. The lead is still asked about the plan once that turn ends. When the lead has no turn going, or its turn cannot take a message, the message just waits as with **Send**.
+
+**Change** beside the goal edits the goal itself. The new goal holds at once, and the lead hears of it like a message and revises the plan before the next job. Every persona's standing instructions carry the goal, so each one's agent starts its next turn afresh (it keeps the conversation).
+
+When the run plans on GitHub, the issues follow a revised plan: a changed phase's issue is rewritten, a dropped phase's issue gets a comment and is closed as not planned, a new phase gets an issue, and the run's issue lists the phases again.
 
 ## Planning on GitHub
 
@@ -93,6 +104,6 @@ A remote project's setup asks **Where it runs**:
 
 The choice can be changed while the run is paused (**Settings** on the paused run).
 
-A run driven in the environment reads **Running in the environment** on every computer. **Pause** and **Stop** work from any of them; nothing else can be changed while it runs. Its team's chats are read-only meanwhile: the coordinator is in the middle of their conversations, so the message box gives way to a line saying so; pause the run to write in one. If the server restarts, or the coordinator stops for another reason, the run shows as paused with the reason, and **Resume** starts the coordinator again.
+A run driven in the environment reads **Running in the environment** on every computer. **Pause**, **Stop** and messages to the team (with **Steer now** and a changed goal) work from any of them; nothing else can be changed while it runs. A message shows as "Sending…" until the environment's copy of the run has it, usually within a few seconds. Its team's chats are read-only meanwhile: the coordinator is in the middle of their conversations, so the message box gives way to a line saying so; pause the run to write in one. If the server restarts, or the coordinator stops for another reason, the run shows as paused with the reason, and **Resume** starts the coordinator again.
 
 A run driven from a computer reads **Running on another computer** on the others and can only be looked at there. When that computer has gone quiet for a while, the run shows as paused and **Resume** takes it over from this computer.

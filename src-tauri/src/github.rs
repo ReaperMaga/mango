@@ -1323,26 +1323,40 @@ pub async fn gh_issue_comment(app: AppHandle, path: String, repo: Option<String>
     .await
 }
 
-/// Close an issue of the project's GitHub repository as completed.
+/// Close an issue of the project's GitHub repository as completed, or as not planned (`not_planned`).
 #[tauri::command]
-pub async fn gh_issue_close(app: AppHandle, path: String, repo: Option<String>, number: u64) -> Result<(), String> {
+pub async fn gh_issue_close(app: AppHandle, path: String, repo: Option<String>, number: u64, not_planned: Option<bool>) -> Result<(), String> {
     blocking(move || {
         let target = issue_repo(&app, &path, repo.as_deref())?;
         let n = issue_number(number)?;
-        issue_call(&target, &format!("/{n}"), "PATCH", &serde_json::json!({ "state": "closed", "state_reason": "completed" })).map(|_| ())
+        issue_call(&target, &format!("/{n}"), "PATCH", &close_fields(not_planned.unwrap_or(false))).map(|_| ())
     })
     .await
 }
 
-/// Replace an issue's body.
+/// What closing an issue sends: GitHub's state and why.
+fn close_fields(not_planned: bool) -> serde_json::Value {
+    serde_json::json!({ "state": "closed", "state_reason": if not_planned { "not_planned" } else { "completed" } })
+}
+
+/// Replace an issue's body, and its title when one is given (an empty one is left as it is).
 #[tauri::command]
-pub async fn gh_issue_edit(app: AppHandle, path: String, repo: Option<String>, number: u64, body: String) -> Result<(), String> {
+pub async fn gh_issue_edit(app: AppHandle, path: String, repo: Option<String>, number: u64, body: String, title: Option<String>) -> Result<(), String> {
     blocking(move || {
         let target = issue_repo(&app, &path, repo.as_deref())?;
         let n = issue_number(number)?;
-        issue_call(&target, &format!("/{n}"), "PATCH", &serde_json::json!({ "body": cut(&body, BODY_MAX) })).map(|_| ())
+        issue_call(&target, &format!("/{n}"), "PATCH", &edit_fields(&body, title.as_deref())).map(|_| ())
     })
     .await
+}
+
+/// What editing an issue sends: the body, cut to size, and a title when there is one.
+fn edit_fields(body: &str, title: Option<&str>) -> serde_json::Value {
+    let mut v = serde_json::json!({ "body": cut(body, BODY_MAX) });
+    if let Some(t) = title.map(|t| cut(t.trim(), TITLE_MAX)).filter(|t| !t.is_empty()) {
+        v["title"] = serde_json::Value::String(t);
+    }
+    v
 }
 
 const ISSUE_QUERY: &str = r#"query($owner: String!, $name: String!, $number: Int!, $last: Int!) {
@@ -1588,6 +1602,17 @@ pub async fn gh_repo_create(app: AppHandle, path: String, owner: String, name: S
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn closing_and_editing_issues_send_only_what_was_asked() {
+        assert_eq!(close_fields(false), json!({ "state": "closed", "state_reason": "completed" }));
+        assert_eq!(close_fields(true), json!({ "state": "closed", "state_reason": "not_planned" }));
+        assert_eq!(edit_fields("b", None), json!({ "body": "b" }));
+        assert_eq!(edit_fields("b", Some("  ")), json!({ "body": "b" }));
+        assert_eq!(edit_fields("b", Some(" New title ")), json!({ "body": "b", "title": "New title" }));
+        let long = "x".repeat(TITLE_MAX + 50);
+        assert_eq!(edit_fields("b", Some(&long))["title"].as_str().unwrap().chars().count(), TITLE_MAX);
+    }
 
     #[test]
     fn issue_calls_put_text_on_stdin_and_check_numbers() {

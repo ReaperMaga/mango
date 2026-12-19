@@ -1214,6 +1214,34 @@ export const useThreads = defineStore('threads', {
       if (!isBusy(t)) await this._sendFollowUps(id)
     },
 
+    /**
+     * Hands `text` to the chat's running turn now, as a message from Mango (an Orchestrator message for its lead: Steer
+     * now). True when the turn took it; false when there is no turn that can (nothing is queued then: the run's own job
+     * brings the message to the lead later).
+     */
+    async steerTurn(id: string, text: string): Promise<boolean> {
+      const t = this.byId(id)
+      const live = this.live[id]
+      const steer = live?.steer
+      if (!t || !text.trim() || !isBusy(t) || !live || !steer || held.has(id) || handingOff.has(id)) return false
+      const turn = turns.get(id)
+      const before = t.messages.length
+      const from = live.idle ? undefined : t.messages.findLastIndex(m => m.role === 'user')
+      this._appendUser(t, text, [])
+      const msg = t.messages[t.messages.length - 1]!
+      msg.fromAgent = true
+      if (turns.get(id) === turn && this.live[id]?.steer === steer && await steer(text, [])) {
+        if (from !== undefined) this.live[id]!.steeredFrom ??= from
+        this.persist(id)
+        return true
+      }
+      // Not taken: the message leaves the chat again.
+      const at = t.messages.indexOf(msg)
+      if (at >= before) t.messages.splice(at, 1)
+      this.persist(id)
+      return false
+    },
+
     /** Take a waiting message back without sending it. */
     dropQueued(id: string, queuedId: string) {
       const rest = (this.queue[id] ?? []).filter(q => q.id !== queuedId)

@@ -573,6 +573,7 @@ const mock = (() => {
       case 'coordinator_start': return (await import('~/coordinator/preview')).previewCoordinatorStart(args)
       case 'coordinator_control': return (await import('~/coordinator/preview')).previewCoordinatorControl(args)
       case 'coordinator_alive': return (await import('~/coordinator/preview')).previewCoordinatorAlive(args)
+      case 'coordinator_message': return (await import('~/coordinator/preview')).previewCoordinatorMessage(args)
       case 'provider_custom_save': return mockProviderCustomSave(args.custom)
       case 'provider_balance': return mockProviderBalance(args.provider)
       case 'setup_check': {

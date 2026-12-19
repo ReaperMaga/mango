@@ -13,6 +13,9 @@
  * - Control: `<runId>.control` in the coordinator's folder is read about every second: `pause` lets the turns in flight
  *   end (the engine's Pause), `stop` interrupts them (Stop); the file is removed once acted on. `terminate()` (SIGTERM)
  *   is a Stop. `<runId>.alive` is touched every `aliveMs` while it runs and removed at the end.
+ * - The person's messages: `<runId>.inbox/` is read with the control file (and once at the start, for any left by a
+ *   coordinator that ended): each is added to the run (`addMessage`, the desktop's id kept), and one marked `steer` is
+ *   handed to the lead's turn going now when it can take it (`AgentRun.steer`), as on the desktop.
  * - Every way out saves a truthful status first (done, paused, failed, or stopped), except when the run was taken over.
  *
  * No Node APIs here (the store and the CLIs come in from `main.ts`), so the browser preview runs it too (`preview.ts`).
@@ -23,7 +26,10 @@ import type { AgentAdapter, AgentRun, SpawnFn } from '../agents/types.ts'
 import type { Message, Thread } from '../types/chat.ts'
 import { cliOf, isProvider } from '../types/chat.ts'
 import type { Orchestration, Persona } from '../types/orchestration.ts'
-import { AFTER_PHASES, firstJobLead, normalizeOrchestration, pause as pauseRun, personaOf, resume as resumeRun, startRun, systemPromptFor, titleOf } from '../utils/orchestration.ts'
+import {
+  addMessage, AFTER_PHASES, firstJobLead, leadOf, liveMessagePrompt, normalizeOrchestration, pause as pauseRun, personaOf,
+  resume as resumeRun, startRun, systemPromptFor, titleOf,
+} from '../utils/orchestration.ts'
 import { JOB_BACKGROUND_LIMIT_MS, backgroundReminder, backgroundStoppedNotice, createControl, drive, watchBackground, type DriveEnd, type TurnResult } from '../utils/orchestrationEngine.ts'
 import { finalReply, failureOf } from '../utils/callAgent.ts'
 import type { TrackerDeps } from '../utils/orchestrationTracker.ts'
@@ -249,6 +255,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     saveChat(t)
     const sys = systemPromptFor(o, p)
     let agentRun: AgentRun | null = null
+    let steerable = false
     const turn = startTurn(t, {
       changed: () => saveChatSoon(t),
       approval: id => agentRun?.respondApproval(id, false),
@@ -300,15 +307,25 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
         ...(sys ? { appendSystemPrompt: cli === 'claude' ? sys.replace(/\s*\n\s*/g, ' ') : sys } : {}),
         ...(provider ? { provider: provider.name } : {}),
         spawn: opts.spawnFor(cli, provider),
+        onSteerReady: () => { steerable = true },
         emit,
       })
       active.add(agentRun)
+      const mine = agentRun
+      live.set(personaId, async (message) => {
+        if (!steerable || turn.ended || !mine.steer) return false
+        const undo = turn.steered(message)
+        const took = await mine.steer({ prompt: message, images: [], readDirs: [] }).catch(() => false)
+        if (!took) undo()
+        return took
+      })
       if (control.stopping) agentRun.interrupt()
     } catch (e) {
       emit({ type: 'turn-end', status: 'error', error: e instanceof Error ? e.message : String(e) })
     }
     const how = await turn.finished
     watch.end()
+    live.delete(personaId)
     if (agentRun) active.delete(agentRun)
     saveChat(t)
     log(`${p.name || p.id}: ${how.status}`)
@@ -322,10 +339,35 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     return { status: 'done', text: reply, ...(full && full !== reply ? { full } : {}), ...(stoppedWork ? { stoppedWork } : {}) }
   }
 
+  // ---- The person's messages (see the top of the file).
+  /** By persona: hands a message to its turn going now; resolves whether the turn took it. */
+  const live = new Map<string, (message: string) => Promise<boolean>>()
+  const takeInbox = () => {
+    for (const raw of folders.takeMessages?.() ?? []) {
+      const m = inboxMessage(raw)
+      if (!m || o.messages?.some(x => x.id === m.id)) continue
+      const added = addMessage(o, m.text, { goal: m.goal, id: m.id }, now())
+      if (!added) continue
+      log(m.goal ? 'The person changed the goal.' : 'A message from the person for the team.')
+      saveRun()
+      const lead = leadOf(o)
+      const hand = m.steer && lead ? live.get(lead.id) : undefined
+      if (hand) {
+        void hand(liveMessagePrompt(added)).then((took) => {
+          if (!took) return
+          added.steered = now()
+          saveRun()
+        }, () => {})
+      }
+    }
+  }
+  takeInbox()
+
   // ---- Alive, control, heartbeat.
   folders.alive(true)
   const alive = setInterval(() => folders.alive(true), opts.aliveMs ?? 30_000)
   const poll = setInterval(() => {
+    takeInbox()
     const word = folders.takeControl()
     if (word === null) return
     if (word === 'stop') { log('Asked to stop.'); stopNow() } else if (word === 'pause') { log('Asked to pause: the turns going finish first.'); control.pause() }
@@ -358,4 +400,14 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
   const word = !end ? 'failed' : end.kind === 'paused' ? 'paused' : end.kind
   log(`Ended: ${word}.`)
   return { code: 0, end: word }
+}
+
+/** A message from the inbox, checked (`coordinator_message` wrote it); null for anything else. */
+export function inboxMessage(v: unknown): { id: string; text: string; goal: boolean; steer: boolean } | null {
+  if (!v || typeof v !== 'object') return null
+  const m = v as Record<string, unknown>
+  const id = typeof m.id === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(m.id) ? m.id : ''
+  const text = typeof m.text === 'string' ? m.text.trim() : ''
+  if (!id || !text) return null
+  return { id, text, goal: m.goal === true, steer: m.steer === true }
 }

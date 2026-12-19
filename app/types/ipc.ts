@@ -2111,10 +2111,10 @@ export interface Commands {
    */
   gh_issue_create: [{ path: string; repo: string | null; title: string; body: string }, GhIssueRef]
   gh_issue_comment: [{ path: string; repo: string | null; number: number; body: string }, void]
-  /** Closes the issue as completed. */
-  gh_issue_close: [{ path: string; repo: string | null; number: number }, void]
-  /** Replaces the issue's body. */
-  gh_issue_edit: [{ path: string; repo: string | null; number: number; body: string }, void]
+  /** Closes the issue as completed, or as not planned with `notPlanned`. */
+  gh_issue_close: [{ path: string; repo: string | null; number: number; notPlanned?: boolean }, void]
+  /** Replaces the issue's body, and its title when one is given. */
+  gh_issue_edit: [{ path: string; repo: string | null; number: number; body: string; title?: string }, void]
   /** The issue with its newest 100 comments and each author's association. Untrusted text. */
   gh_issue_read: [{ path: string; repo: string | null; number: number }, GhIssueThread]
   /** Where gh's account can make a GitHub repository: its own login first, then its organisations. */
@@ -2343,11 +2343,14 @@ export interface Commands {
    * Refused while that run's coordinator is alive, and for a provider not allowed in remote environments.
    * `coordinator_control`: writes the control file; `stop` also ends its process tree when it has not ended within ~5 s.
    * `coordinator_alive`: its `.alive` file is younger than 90 s.
+   * `coordinator_message`: the person's message to the team, into the run's inbox there (on stdin); the coordinator adds it
+   * to the run, and with `steer` hands it to the lead's turn going now. `goal`: the text is the run's new goal.
    */
   coordinator_check: [EnvRemote & { dir: string }, CoordinatorCheck]
   coordinator_start: [EnvRemote & { dir: string; runId: string; providers: ProviderId[] }, void]
   coordinator_control: [EnvRemote & { runId: string; command: 'pause' | 'stop' }, void]
   coordinator_alive: [EnvRemote & { runId: string }, boolean]
+  coordinator_message: [EnvRemote & { runId: string; message: { id: string; text: string; goal?: boolean; steer?: boolean } }, void]
   /** The custom provider's endpoint and models, checked (https, or http on this computer only). Returns it as saved. */
   provider_custom_save: [{ custom: CustomProvider }, CustomProvider]
   /**

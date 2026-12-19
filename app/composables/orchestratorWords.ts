@@ -75,6 +75,7 @@ export function useOrchestratorWords() {
       case 'close': return t('orchestrator.overview.job.close', { phase: phaseTitle })
       case 'check': return t('orchestrator.overview.job.check', { lead })
       case 'wrap': return t('orchestrator.overview.job.wrap', { lead })
+      case 'steer': return t('orchestrator.overview.job.steer', { lead, n: job.messages.length }, job.messages.length)
       default: return null
     }
   }
