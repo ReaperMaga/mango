@@ -4,10 +4,13 @@
  * preview (`preview.ts`). Revisions and answers as the SSH scripts in `src-tauri/src/chats_remote.rs` have them.
  */
 
+import type { Attachment } from '../types/chat.ts'
+
 export type Kind = 'chats' | 'runs'
 export type PutResult = 'ok' | 'stale' | 'gone'
 
 export interface CoordinatorStore {
+  saveScreenshot?(dir: string, path: string): Promise<Attachment>
   read(kind: Kind, id: string): { text: string; rev: number } | null
   rev(kind: Kind, id: string): number | null
   /** `PUT`: saves `data` as revision `rev`, unless the copy there is newer than `base` (`stale`) or was deleted (`gone`). */

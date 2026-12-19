@@ -36,11 +36,12 @@
  *   run that pauses or fails by itself says so on its issue once.
  */
 
-import type { Orchestration, OrchestrationNote } from '../types/orchestration.ts'
+import type { Attachment } from '../types/chat.ts'
+import type { Orchestration, OrchestrationNote, ReportScreenshot } from '../types/orchestration.ts'
 import {
   applyBuild, applyCheck, applyFix, applyPlan, applyReview, applySteer, applyTaskReport, applyTasks, applyWrap, beginJob,
   closePhase, fail, failTask, finishRun, isFixHandoff, leadOf, nextJob, noteStoppedWork, noteTalk, parseCheck, parsePlan, parseReview, parseSteer, parseTasks,
-  pause, personaOf, promptFor, proseOf, repairPrompt, replyTagOf, startsFresh, startsTalk, talkKey, type Job, type ReplyTag,
+  pause, personaOf, phaseScreenshot, promptFor, proseOf, repairPrompt, replyTagOf, startsFresh, startsTalk, talkKey, type Job, type ReplyTag,
 } from './orchestration.ts'
 import {
   applyPhaseIssue, droppedComment, needsPublish, pausedComment, phaseDoneComment, phaseIssue, phaseToRead, phasesToClose,
@@ -231,6 +232,8 @@ export interface EngineDeps {
   tracker?: TrackerDeps
   /** Push the current branch to the run's verified origin. */
   push?: (repo: string) => Promise<void>
+  /** Save a private copy before another phase can overwrite the source. */
+  saveScreenshot?: (path: string) => Promise<Attachment>
 }
 
 /** How a `drive` ended. `paused` by `engine`: a problem (its note is on the run); by `person`: Pause. */
@@ -623,7 +626,18 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
     }
     // First, so the cap on a report's length never cuts it off.
     const report = stopped.length ? `${backgroundStoppedNote(stopped)}\n\n${text}` : text
-    return { apply: () => { noteStopped(); applyProse(o, job, unit, report, now()) } }
+    let screenshot: ReportScreenshot | undefined
+    if (!deps.control.stopping && (job.kind === 'work' || job.kind === 'build' || (job.kind === 'fix' && !isFixHandoff(text)))) {
+      const request = phaseScreenshot(text)
+      if (request) {
+        screenshot = { caption: request.caption }
+        try { screenshot.file = await deps.saveScreenshot?.(request.path) } catch { /* the text still stands */ }
+      }
+    }
+    return { apply: () => {
+      noteStopped()
+      applyProse(o, job, unit, report, now(), screenshot)
+    } }
   }
   let parsed = parse(o, tag, r)
   if (parsed === null) {
@@ -666,13 +680,17 @@ function applyTagged(o: Orchestration, job: Job, unit: Unit, v: Parsed, answer: 
   }
 }
 
-function applyProse(o: Orchestration, job: Job, unit: Unit, text: string, now: number) {
+function applyProse(o: Orchestration, job: Job, unit: Unit, text: string, now: number, screenshot?: ReportScreenshot) {
   switch (job.kind) {
-    case 'work': if (unit.task) applyTaskReport(o, job.phase, unit.task, text, now); break
+    case 'work': if (unit.task) applyTaskReport(o, job.phase, unit.task, text, now, screenshot); break
     case 'build': applyBuild(o, job.phase, text, now); break
     case 'fix': applyFix(o, job.phase, job.round, text, now); break
     case 'wrap': applyWrap(o, text, now); break
     default: break
+  }
+  if (screenshot && (job.kind === 'build' || job.kind === 'fix')) {
+    const phase = o.phases[job.phase]!
+    if (screenshot.file || !phase.screenshot?.file) phase.screenshot = { ...screenshot, round: job.kind === 'fix' ? job.round + 1 : 0 }
   }
 }
 

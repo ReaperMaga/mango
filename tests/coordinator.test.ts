@@ -26,6 +26,21 @@ function home() {
   return mkdtempSync(join(tmpdir(), 'mango-coord-'))
 }
 
+test('the coordinator copies a phase picture before its source changes and refuses non-images', async (t) => {
+  const h = home()
+  t.after(() => rmSync(h, { recursive: true, force: true }))
+  const store = diskStore(h, 'run')
+  const source = join(h, 'preview.png')
+  const bytes = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(128 * 1024, 42)])
+  writeFileSync(source, bytes)
+  const file = await store.saveScreenshot!(h, 'preview.png')
+  writeFileSync(source, 'unrelated text')
+  await assert.rejects(store.saveScreenshot!(h, 'preview.png'))
+  assert.deepEqual(readFileSync(file.path), bytes)
+  assert.equal(file.mime, 'image/png')
+  assert.equal(file.path, join(h, '.local', 'share', 'mango', 'attachments', file.id, 'phase.png'))
+})
+
 function team(workers = 1, reviewers = 1): Orchestration {
   const o = newOrchestration(PATH, { agent: 'claude', model: 'haiku', effort: 'low', mode: 'auto' }, 1000)
   o.title = 'Shop'

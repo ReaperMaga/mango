@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronRight, CircleCheck, CircleDashed, CircleX, LoaderCircle } from 'lucide-vue-next'
+import { ChevronRight, FileText, Image as Picture } from 'lucide-vue-next'
 import type { Orchestration, Phase } from '~/types/orchestration'
 import { findingsOf } from '~/utils/orchestration'
 import { phaseState, withFindingTitles } from '~/utils/orchestratorView'
@@ -15,13 +15,20 @@ import { useOrchestratorWords } from '~/composables/orchestratorWords'
 const props = defineProps<{ run: Orchestration; phase: Phase; index: number; current: boolean }>()
 
 const { t, personaName } = useOrchestratorWords()
-const open = ref(props.current)
-watch(() => props.current, (now) => { if (now) open.value = true })
+const view = ref<'details' | 'results' | null>(props.current ? 'details' : null)
+const open = computed(() => view.value === 'details')
+const hasResults = computed(() => props.phase.status === 'done' && !props.phase.skipped && !!(reports.value.length || props.phase.summary || props.phase.screenshot || props.phase.rounds.some(r => r.fixed)))
+const resultLabel = computed(() => t('orchestrator.overview.phaseResults', { n: props.index + 1 }))
+watch(() => props.current, (now) => { if (now) view.value = 'details' })
+function toggleDetails() {
+  view.value = open.value ? null : 'details'
+}
 
 const persona = (id: string) => props.run.personas.find(p => p.id === id)
 const findings = computed(() => findingsOf(props.phase))
 const openCount = computed(() => findings.value.filter(f => f.status === 'open').length)
 const tasks = computed(() => props.phase.tasks ?? [])
+const reports = computed(() => tasks.value.filter(task => task.report || task.screenshot))
 const longGoal = computed(() => props.phase.goal.length > 320 || props.phase.goal.split('\n').length > 4)
 const tasksDone = computed(() => tasks.value.filter(x => x.status === 'done' || x.status === 'failed').length)
 const state = computed(() => phaseState(props.phase))
@@ -31,18 +38,17 @@ function openIssue() {
   const url = props.phase.issue?.url
   if (url && /^https:\/\//i.test(url)) openExternal(url).catch(() => {})
 }
-const taskIcon = { pending: CircleDashed, working: LoaderCircle, done: CircleCheck, failed: CircleX } as const
 const id = useId()
 </script>
 
 <template>
   <li class="ph" :class="{ 'is-open': open, 'is-current': current, 'is-skipped': phase.skipped }">
     <!-- The row: the toggle, then the issue link and the state beside it (a link cannot sit inside the button). -->
-    <div class="ph__head" @click.self="open = !open">
-    <button type="button" class="ph__row" :aria-expanded="open" :aria-controls="id" @click="open = !open">
+    <div class="ph__head" @click.self="toggleDetails">
+    <button type="button" class="ph__row" :aria-expanded="open" :aria-controls="id" @click="toggleDetails">
       <ChevronRight class="ph__caret" :class="{ 'is-open': open }" aria-hidden="true" />
       <span class="ph__n tabular">{{ index + 1 }}</span>
-      <span class="ph__title">{{ phase.title }}</span>
+      <span class="ph__title" :title="phase.title">{{ phase.title }}</span>
       <span v-if="phase.added" class="ph__tag">{{ t('orchestrator.overview.added') }}</span>
       <span class="ph__meta tabular">
         <span v-if="tasks.length">{{ t('orchestrator.overview.tasksDone', { done: tasksDone, total: tasks.length }, tasks.length) }}</span>
@@ -57,9 +63,31 @@ const id = useId()
       :title="t('orchestrator.overview.issue', { n: phase.issue.number })"
       @click.prevent="openIssue"
     >#{{ phase.issue.number }}</a>
-    <span class="ph__state" :class="tone && `is-${tone}`" @click="open = !open">{{ t(`orchestrator.overview.phaseState.${state}`) }}</span>
+    <button
+      v-if="hasResults"
+      type="button"
+      class="ph__results"
+      :aria-label="resultLabel"
+      :aria-expanded="view === 'results'"
+      :aria-controls="id + '-results'"
+      @click="view = view === 'results' ? null : 'results'"
+    >
+      <component :is="phase.screenshot?.file ? Picture : FileText" aria-hidden="true" />
+      {{ t('orchestrator.overview.results') }}
+    </button>
+    <span class="ph__state" :class="tone && `is-${tone}`" @click="toggleDetails">{{ t(`orchestrator.overview.phaseState.${state}`) }}</span>
     </div>
 
+    <OrchestratorPhaseResults
+      v-if="hasResults && view === 'results'"
+      :id="id + '-results'"
+      class="ph__body"
+      :label="resultLabel"
+      :phase="phase"
+      :base="run.projectPath"
+    >
+      <OrchestratorTaskReports v-if="reports.length" :run="run" :tasks="reports" reports-only />
+    </OrchestratorPhaseResults>
     <div v-if="open" :id="id" class="ph__body">
       <p v-if="phase.skipped" class="ph__skipped">{{ t('orchestrator.overview.skippedNote') }}</p>
       <OrchestratorDisclosure v-if="longGoal" heading="h4">
@@ -74,25 +102,11 @@ const id = useId()
         <ChatMarkdown class="ph__md" :text="phase.notes" />
       </OrchestratorDisclosure>
 
-      <section v-if="tasks.length" class="ph__section">
-        <h4 class="ph__sub">{{ t('orchestrator.overview.tasks') }}</h4>
-        <ul class="ph__tasks" role="list">
-          <li v-for="task in tasks" :key="task.id" class="ph__task" :class="`is-${task.status}`">
-            <OrchestratorDisclosure :empty="!task.report && !task.brief">
-              <template #label>
-                <component :is="taskIcon[task.status]" class="ph__task-icon" role="img" :aria-label="t(`orchestrator.overview.taskState.${task.status}`)" />
-                <span class="ph__task-title">{{ task.title }}</span>
-                <span class="ph__who">{{ personaName(persona(task.persona)) }}</span>
-              </template>
-              <ChatMarkdown class="ph__md" :text="task.report || task.brief" />
-            </OrchestratorDisclosure>
-          </li>
-        </ul>
-      </section>
+      <OrchestratorTaskReports v-if="tasks.length" :run="run" :tasks="tasks" />
 
       <OrchestratorDisclosure v-if="phase.summary" heading="h4">
         <template #label><span class="ph__sub">{{ t('orchestrator.overview.leadSummary') }}</span></template>
-        <ChatMarkdown class="ph__md" :text="phase.summary" />
+        <ChatMarkdown class="ph__md" :text="phase.summary" :base="run.projectPath" />
       </OrchestratorDisclosure>
 
       <section v-for="(round, r) in phase.rounds" :key="r" class="ph__section ph__round">
@@ -123,7 +137,7 @@ const id = useId()
         <OrchestratorDisclosure v-if="round.fixed" heading="h5">
           <template #label><span class="ph__sub">{{ t('orchestrator.overview.leadAnswer') }}</span></template>
           <!-- The lead answers by finding id (for the reviewers); here each id reads as its finding's title. -->
-          <ChatMarkdown class="ph__md" :text="withFindingTitles(round.fixed, findings)" />
+          <ChatMarkdown class="ph__md" :text="withFindingTitles(round.fixed, findings)" :base="run.projectPath" />
         </OrchestratorDisclosure>
       </section>
     </div>
@@ -134,7 +148,8 @@ const id = useId()
 .ph { border-bottom: 1px solid var(--line-soft); }
 .ph__head {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
   align-items: center;
   column-gap: var(--space-2);
   padding-right: var(--space-2);
@@ -143,6 +158,20 @@ const id = useId()
   transition: background var(--dur-fast) var(--ease-out);
 }
 .ph__head:hover { background: var(--bg-hover); }
+.ph__results {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-xs);
+  font-size: var(--text-xs);
+  font-weight: 560;
+  color: var(--fg-muted);
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.ph__results svg { width: 14px; height: 14px; }
+.ph__results:hover { background: var(--bg-active); color: var(--fg); }
+.ph__results[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent-ink); }
 .ph__row {
   display: grid;
   grid-template-columns: 14px 2ch minmax(0, 1fr) auto auto;
@@ -183,14 +212,8 @@ h4.ph__sub { margin-bottom: var(--space-1); }
 .ph__md { font-size: var(--text-sm); max-width: 75ch; }
 .ph__md :deep(p) { margin: 0 0 var(--space-1); }
 
-.ph__tasks, .ph__findings { list-style: none; margin: 0; padding: 0; }
-.ph__task-icon { flex: none; width: 14px; height: 14px; color: var(--fg-faint); }
-.ph__task.is-done .ph__task-icon { color: var(--ripe-done); }
-.ph__task.is-working .ph__task-icon { color: var(--ripe-running); animation: ph-spin 1.2s linear infinite; }
-.ph__task.is-failed .ph__task-icon { color: var(--ripe-error); }
-@keyframes ph-spin { to { transform: rotate(360deg); } }
-.ph__task-title, .ph__finding-title { min-width: 0; font-size: var(--text-sm); font-weight: 520; color: var(--fg); }
-.ph__who { flex: none; max-width: 35%; margin-left: auto; font-size: var(--text-xs); color: var(--fg-subtle); text-align: right; }
+.ph__findings { list-style: none; margin: 0; padding: 0; }
+.ph__finding-title { min-width: 0; font-size: var(--text-sm); font-weight: 520; color: var(--fg); }
 .ph__who-strong { font-size: var(--text-sm); font-weight: 600; color: var(--fg); }
 
 .ph__review + .ph__review { margin-top: var(--space-1); }

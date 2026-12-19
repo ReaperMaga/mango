@@ -89,6 +89,12 @@ export interface ReviewRound {
   fixed?: string
 }
 
+/** A captured image is stored separately from the agent's text. A missing file means the copy failed. */
+export interface ReportScreenshot {
+  file?: Attachment
+  caption: string
+}
+
 export interface PhaseTask {
   id: string
   /** The persona doing it: a worker, or the lead. */
@@ -100,6 +106,7 @@ export interface PhaseTask {
   status: 'pending' | 'working' | 'done' | 'failed'
   /** The worker's report (its reply), or why it failed. */
   report?: string
+  screenshot?: ReportScreenshot
 }
 
 export interface Phase {
@@ -115,6 +122,8 @@ export interface Phase {
   tasks?: PhaseTask[]
   /** The lead's summary of what it built (its build reply, without the structured block). */
   summary?: string
+  /** Latest screenshot copied into Mango's attachment store. Round 0 is the build, before fixes. */
+  screenshot?: ReportScreenshot & { round: number }
   rounds: ReviewRound[]
   /** Added by a completion check. */
   added?: true

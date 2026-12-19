@@ -7,8 +7,11 @@
  * Plain Node (`node:fs`), no dependencies. Not in the app's typecheck (it has no Node types): `nuxt.config.ts` leaves it out.
  */
 
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { chmodSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdir, open, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { join, resolve } from 'node:path'
+import { MAX_ATTACHMENT_BYTES } from '../utils/attachments/shared.ts'
 
 import type { CoordinatorStore, Kind, PutResult } from './store.ts'
 
@@ -20,6 +23,30 @@ export function diskStore(home: string, runId: string): CoordinatorStore {
   const control = join(own, `${runId}.control`)
   const inbox = join(own, `${runId}.inbox`)
   return {
+    // Same attachment layout as attachment_put_remote. Never copy arbitrary agent-supplied files.
+    async saveScreenshot(dir, path) {
+      const source = await open(resolve(dir, path), constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW)
+      try {
+        const stat = await source.stat()
+        if (!stat.isFile() || !stat.size || stat.size > MAX_ATTACHMENT_BYTES) throw new Error('Invalid screenshot size')
+        const bytes = Buffer.alloc(stat.size)
+        // A mounted filesystem can return a short read even in the middle of a regular file.
+        for (let offset = 0; offset < bytes.length;) {
+          const { bytesRead } = await source.read(bytes, offset, bytes.length - offset, offset)
+          if (!bytesRead) throw new Error('Incomplete screenshot')
+          offset += bytesRead
+        }
+        const png = bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a'
+        if (!png && bytes.subarray(0, 3).toString('hex') !== 'ffd8ff') throw new Error('Invalid screenshot')
+        const id = randomUUID()
+        const folder = join(home, '.local', 'share', 'mango', 'attachments', id)
+        const name = png ? 'phase.png' : 'phase.jpg'
+        const target = join(folder, name)
+        await mkdir(folder, { recursive: true, mode: 0o700 })
+        await writeFile(target, bytes, { flag: 'wx', mode: 0o600 })
+        return { id, path: target, name, size: bytes.length, kind: 'image', mime: png ? 'image/png' : 'image/jpeg' }
+      } finally { await source.close() }
+    },
     read: (k, id) => folders.read(k, id),
     rev: (k, id) => folders.rev(k, id),
     put: (k, id, base, rev, data) => folders.put(k, id, base, rev, data),

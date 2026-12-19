@@ -107,11 +107,13 @@ export function mockTeamReply(prompt: string): string | null {
       return `Split by area so nobody edits the same files.\n\n${blockFor('mango-tasks', prompt)}`
     case 'work': {
       const task = /^Your task: (.+)$/m.exec(prompt)?.[1] ?? 'the task'
-      return `Done: ${task}.\n\n- Changed the files in my area and added tests for them\n- \`pnpm test\` passes\n\nNothing left open. ${mock}`
+      const shot = task.startsWith('Interface of ') ? '\n\n' + fence('mango-screenshot', { path: 'public/changes-panel.png', caption: 'Simulated interface preview' }) : ''
+      return `Done: ${task}.\n\n- Changed the files in my area and added tests for them\n- \`pnpm test\` passes\n\nNothing left open. ${mock}${shot}`
     }
     case 'build': {
       const phase = /^Phase \d+ of \d+: (.+)$/m.exec(prompt)?.[1] ?? 'The phase'
-      return `${phase} is built and integrated: the build is clean and the tests pass. Try it with \`pnpm dev\`. Known gap: none. ${mock}`
+      const shot = phase === 'Foundation' ? '\n\n' + fence('mango-screenshot', { path: 'public/changes-panel.png', caption: 'Simulated image preview' }) : ''
+      return `${phase} is built and integrated: the build is clean and the tests pass. Try it with \`pnpm dev\`. Known gap: none. ${mock}${shot}`
     }
     case 'review': {
       if (/^This is round \d+/m.test(prompt)) {

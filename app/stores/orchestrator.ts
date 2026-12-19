@@ -1100,6 +1100,15 @@ export const useOrchestrator = defineStore('orchestrator', {
           control,
           save: () => this.persist(id),
           push: repo => call('gh_repo_push', { path: o.projectPath, repo }),
+          async saveScreenshot(path) {
+            const image = await call('chat_image', { path, base: o.projectPath })
+            if (image.mime !== 'image/png' && image.mime !== 'image/jpeg') throw new Error('Unsupported screenshot')
+            const name = image.mime === 'image/png' ? 'phase.png' : 'phase.jpg'
+            const file = await call('attachment_save', { name, data: image.data })
+            const at = parseEnvPath(o.projectPath)
+            if (at) file.path = await call('attachment_put_remote', { hostId: at.hostId, instance: at.instance, path: file.path })
+            return file
+          },
           runTurn: (persona, prompt, opts) => this._turn(id, persona, prompt, control, started, opts),
           ...(o.tracker ? { tracker: this._tracker(id) } : {}),
         })

@@ -57,6 +57,20 @@ Task reports, review summaries and finding details start collapsed. Click a row 
 
 **Pause** lets the turns under way finish, then stops. **Stop** ends them now (asked twice). **Resume** goes on from where it was, also after a failure or a restart of Mango. While a run is paused (or failed), **Settings** in its header opens the same settings as the setup, and you can change them and edit the personas' names, focus, briefs and models; the team's make-up stays as it was planned.
 
+### Phase results
+
+Open **Report** on a task as soon as the worker finishes. The report shows what changed, the checks the worker ran and a screenshot when available. The lead can specify which screen to show in the task brief. Mango also asks each worker directly, including workers handling review fixes.
+
+Choose **Results** beside a completed phase to see what the lead built, when the phase finished, what changed after review and which findings the team deferred. Open several results to compare phases. Select the phase title to return to its tasks and reviews.
+
+Under **Task reports**, open the workers' reports alongside the lead's summary. Each worker's screenshot shows its own task at the time it finished. The lead can capture a separate picture after integrating the work.
+
+The lead reports what it checked, such as a command and its output, an API response or a test result. For visible changes, Mango also asks for a screenshot when the lead has a capture tool. Click the picture to enlarge it. Mango keeps the latest successful capture for each phase and marks it if further fixes followed. If capture fails, the text is still available.
+
+Mango copies the image into its attachment storage, so reusing the original filename in the next phase keeps the earlier picture intact. Remote projects keep a copy in the environment. Mango leaves screenshots out of GitHub issue comments.
+
+To revisit a previous run, open **Earlier runs**, choose **View**, then select **Results** on a phase. Older runs show the reports they already saved.
+
 ### Steering a run
 
 After you start a run, use **Messages to the team** to ask a question or change priorities. The newest message appears first. Click the heading to collapse the composer and all messages and replies together. Your draft stays in the field when you expand it again.
