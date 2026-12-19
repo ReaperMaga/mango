@@ -39,7 +39,7 @@ import { parseEnvPath } from '~/utils/envPath'
  *   `settle`), and a persona's name, focus, brief, agent, model and effort. Not the goal (the plan was made for it)
  *   and not the team's make-up (roles, adding, removing): tasks and review rounds refer to its personas.
  * - `running` and `done`: the title only.
- * - Once started and until done, the person may message the team (`sendMessage`), which may change the goal too: the
+ * - Once started, the person may message the team (`sendMessage`), which may change the goal too: the
  *   lead takes it before the next job and may revise the phases not done yet (`nextJob`'s `steer`, `applySteer`).
  */
 
@@ -234,7 +234,7 @@ export const useOrchestrator = defineStore('orchestrator', {
       }
     },
     /**
-     * The person can message the run's team from here: it has started and is not over, and this window drives it, may
+     * The person can message the run's team from here: it has started, and this window drives it, may
      * resume it, or its environment's coordinator drives it. Not while another computer drives it.
      */
     canMessage(): (id: string) => boolean {
@@ -875,6 +875,8 @@ export const useOrchestrator = defineStore('orchestrator', {
      * waits for the lead, or an error in the person's words.
      */
     async sendMessage(id: string, text: string, opts: { now?: boolean; goal?: boolean } = {}): Promise<{ ok: 'sent' | 'steered' } | { error: string }> {
+      // Another computer may have resumed a finished run since we last saw it.
+      if (this.byId(id)?.status === 'done') await this._syncRemote(id)
       const o = this.byId(id)
       const body = text.trim()
       if (!o || !body || !this.canMessage(id)) return { error: t('orchestrator.messages.cannot') }
@@ -894,9 +896,15 @@ export const useOrchestrator = defineStore('orchestrator', {
         return { ok: 'sent' }
       }
       if (!mayWrite(o)) return { error: t('orchestrator.messages.cannot') }
+      const followUp = o.status === 'done'
       const added = addMessage(o, body, { goal: !!opts.goal })
       if (!added) return { error: t(opts.goal ? 'orchestrator.messages.sameGoal' : 'orchestrator.messages.cannot') }
       this.persist(id)
+      if (followUp) {
+        // If GitHub is still closing the run's issue, _drive resumes it after that last write.
+        if (!drivenRuns.has(id)) void this._resume(id)
+        return { ok: 'sent' }
+      }
       const lead = leadOf(o)
       const chat = lead ? o.chats[lead.id] : undefined
       if (opts.now && controls.has(id) && chat && await useThreads().steerTurn(chat, liveMessagePrompt(added))) {
@@ -939,9 +947,13 @@ export const useOrchestrator = defineStore('orchestrator', {
     async resume(id: string) {
       await this.load()
       await this._syncRemote(id)
-      if (this.byId(id)?.settings.where === 'environment') return this._handOver(id, 'resume')
+      return this._resume(id)
+    },
+
+    async _resume(id: string) {
       const o = this.byId(id)
-      if (!o || (o.status !== 'paused' && o.status !== 'failed') || drivenRuns.has(id) || !mayWrite(o)) return
+      if (!o || o.archived || (o.status !== 'paused' && o.status !== 'failed') || drivenRuns.has(id) || !mayWrite(o)) return
+      if (o.settings.where === 'environment') return this._handOver(id, 'resume')
       resumeRun(o)
       this.persist(id)
       void this._drive(id)
@@ -1002,7 +1014,7 @@ export const useOrchestrator = defineStore('orchestrator', {
       if (!first || !at || drivenRuns.has(id) || this.generating[id] || this.inEnvironment[id] || !mayWrite(first)) return
       const env = await this.checkCoordinator(first.projectPath)
       const o = this.byId(id)
-      if (!o || env.state !== 'ready' || !mayWrite(o)) return
+      if (!o || o.archived || env.state !== 'ready' || !mayWrite(o)) return
       if (how === 'start' ? o.status !== 'draft' : o.status !== 'paused' && o.status !== 'failed') return
       const remoteProviders = useProviders().remoteIds
       if (teamProblems(o, { environment: env.check ?? null, remoteProviders }).length) return
@@ -1112,6 +1124,7 @@ export const useOrchestrator = defineStore('orchestrator', {
         delete this.pausing[id]
         this.persist(id)
       }
+      if (end.kind === 'done' && this.byId(id)?.status === 'paused') return this._resume(id)
       try {
         const title = titleOf(o) || 'Mango'
         if (end.kind === 'done') notifyRun('done', title)

@@ -74,7 +74,7 @@ In the menu of the run button under the message box (agent, model, effort, permi
 
 | Keys | Action |
 | --- | --- |
-| <kbd>Enter</kbd> in Messages to the team | Send: the lead takes it before the next job (<kbd>Shift</kbd> <kbd>Enter</kbd> for a new line) |
+| <kbd>Enter</kbd> in Messages to the team | Send a message, resuming a finished run (<kbd>Shift</kbd> <kbd>Enter</kbd> for a new line) |
 | <kbd>Ctrl</kbd> <kbd>Enter</kbd> in Messages to the team | Steer now: also into the lead's turn under way |
 | <kbd>Ctrl</kbd> <kbd>Enter</kbd> / <kbd>Esc</kbd> while changing the goal | Save / cancel the new goal |
 
