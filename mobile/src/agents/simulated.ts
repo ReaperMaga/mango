@@ -1,4 +1,4 @@
-import type { AgentId } from '~/types/chat'
+import { AGENTS, type AgentId } from '~/types/chat'
 import type { AgentTransport, SpawnFn, SpawnHandlers } from '~/agents/types'
 import { parseEnvPath } from '~/utils/envPath'
 
@@ -134,7 +134,7 @@ export function simulatedSpawn(agent: AgentId, projectPath: string, options: Sim
   const dir = (parseEnvPath(projectPath)?.dir ?? projectPath).replace(/\/+$/, '') || '/'
   const pace = options.pace ?? 35
   return async (args, handlers) => (agent === 'opencode'
-    ? opencodeProcess(handlers, pace)
+    ? opencodeProcess(handlers, pace, args[0] === 'models')
     : agent === 'codex' || args.includes('app-server')
       ? codexProcess(dir, handlers, pace)
       : claudeProcess(dir, args, handlers, pace))
@@ -293,7 +293,11 @@ function claudeProcess(dir: string, args: string[], handlers: SpawnHandlers, pac
       if (sub === 'stop_task') setTimeout(() => endTask(String(m.request?.task_id ?? ''), 'killed'), 0)
       const output = sub === 'get_task_output' ? taskOutput(String(m.request?.task_id ?? '')) : null
       const response = sub === 'initialize'
-        ? { commands: [], models: [{ value: 'default', displayName: 'Default', description: 'Simulated' }] }
+        ? { commands: [], models: AGENTS.claude.models.map(m => ({
+            value: m.id, displayName: m.id === 'opus' ? 'Opus 5.5' : m.label,
+            description: m.id === 'default' ? 'Sonnet (simulated)' : m.hint,
+            supportsEffort: true, supportedEffortLevels: m.efforts,
+          })) }
         : sub === 'get_context_usage'
           ? claudeContextAnswer(contextUsed.get(sessionId) ?? 21_000)
           : output !== null ? { output } : {}
@@ -330,9 +334,10 @@ function claudeProcess(dir: string, args: string[], handlers: SpawnHandlers, pac
 /* OpenCode: `acp` (Agent Client Protocol)                             */
 /* ------------------------------------------------------------------ */
 
-/** Just a reply: no tools, so no approvals. `models` ends at once with no lines; the adapter then offers its own default. */
-function opencodeProcess(handlers: SpawnHandlers, pace: number): AgentTransport {
+/** Just a reply: no tools, so no approvals. */
+function opencodeProcess(handlers: SpawnHandlers, pace: number, models: boolean): AgentTransport {
   const p = processOf(handlers, pace)
+  if (models) handlers.onLine('opencode/simulated')
   const sessionId = `sim-ses-${Math.random().toString(36).slice(2, 10)}`
   let cancelled = false
 
@@ -457,7 +462,10 @@ function codexProcess(dir: string, handlers: SpawnHandlers, pace: number): Agent
       case 'initialize': return ok({ userAgent: 'mango-simulated/0' })
       case 'account/read': return ok({ account: { type: 'chatgpt', email: null, planType: null }, requiresOpenaiAuth: false })
       case 'config/read': return ok({ config: {} })
-      case 'model/list': return ok({ data: [{ id: 'simulated', model: 'simulated', displayName: 'Simulated', isDefault: true, supportedReasoningEfforts: [] }] })
+      case 'model/list': return ok({ data: [
+        { model: 'gpt-6.3-astra', displayName: 'GPT-6.3-Astra', isDefault: true, supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultReasoningEffort: 'medium' },
+        { model: 'gpt-reserve', displayName: 'GPT-Reserve', description: 'Simulated model', supportedReasoningEfforts: ['low', 'medium'] },
+      ] })
       case 'skills/list': return ok({ data: [] })
       case 'thread/start':
       case 'thread/resume':

@@ -4,6 +4,8 @@ import { useRouter } from 'expo-router'
 import { missionControlChat } from './navigation'
 import { ChevronRight, GitBranch } from 'lucide-react-native'
 import { AGENTS, type Thread } from '~/types/chat'
+import { workdirOf } from '~/utils/worktrees'
+import { useAgentModels } from '@/agents/models'
 import { useThreads } from '@/state/threads'
 import { makeStyles, space, useTheme } from '@/theme'
 import { AgentIcon, Button, RipenessDot, Text } from '@/ui'
@@ -47,7 +49,7 @@ export const ChatRow = memo(function ChatRow({ chat, section, project, place, no
   const waiting = section === 'waiting'
   const open = () => router.push(missionControlChat(chat.id))
   const agent = AGENTS[chat.agent]
-  const model = agent.models.find(m => m.id === chat.model)?.label ?? chat.model
+  const { label: model } = useAgentModels(chat.agent, workdirOf(chat), chat.model)
   const footprint = useMemo(() => replyFootprint(chat), [chat.messages])
   const usage = useMemo(() => usageLabel(chat), [chat.messages, chat.context])
   const activity = useMemo(() => {

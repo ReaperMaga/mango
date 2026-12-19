@@ -147,7 +147,6 @@ export default function ChatScreen() {
 
   const busy = isBusy(thread)
   const agentName = AGENTS[thread.agent].name
-  const models = AGENTS[thread.agent].models
   const tasksLeft = live?.idle ? live.tasks.filter(x => x.status === 'running').length : 0
   /**
    * A sub-agent's chat is written by its parent's run. A persona's chat in an Orchestrator run (`team`) is written by
@@ -311,7 +310,7 @@ export default function ChatScreen() {
           model={thread.model}
           mode={thread.mode}
           effort={thread.effort ?? null}
-          onModelChange={model => store.setModel(id, model, models.find(m => m.id === model)?.efforts)}
+          onModelChange={(model, efforts) => store.setModel(id, model, efforts)}
           onModeChange={mode => store.setMode(id, mode)}
           onEffortChange={effort => store.setEffort(id, effort)}
           disabled={readOnly}

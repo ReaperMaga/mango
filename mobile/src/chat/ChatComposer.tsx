@@ -2,11 +2,12 @@ import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNod
 import { Animated, Image, Linking, Platform, Pressable, ScrollView, TextInput, View, type TextInputInstance } from 'react-native'
 import { settingsHref } from '@/screens/settings/sections'
 import { useRouter } from 'expo-router'
-import { ArrowUp, ChevronDown, CircleAlert, FilePen, FileText, Info, Map as MapIcon, Mic, Paperclip, ShieldCheck, Square, X, Zap, type LucideProps } from 'lucide-react-native'
-import { AGENTS, effortLabel, type AgentId, type AgentModel, type ContextUsage, type PermissionMode } from '~/types/chat'
+import { ArrowUp, ChevronDown, CircleAlert, FilePen, FileText, Info, Map as MapIcon, Mic, Paperclip, RefreshCw, ShieldCheck, Square, X, Zap, type LucideProps } from 'lucide-react-native'
+import { AGENTS, effortLabel, type AgentId, type ContextUsage, type PermissionMode } from '~/types/chat'
 import { easeInOut, makeStyles, space, useReducedMotion, useTheme } from '@/theme'
-import { AgentIcon, Badge, ListRow, ListSection, Sheet, Spinner, Text, haptic } from '@/ui'
+import { AgentIcon, Badge, IconButton, ListRow, ListSection, Sheet, Spinner, Text, haptic } from '@/ui'
 import { clock, useDictation } from '@/voice'
+import { useAgentModels } from '@/agents/models'
 import { useAgentCommands } from '@/agents/commands'
 import { ChatCommandMenu } from './ChatCommandMenu'
 import { ContextButton } from './ChatContext'
@@ -34,9 +35,7 @@ export interface ChatComposerProps {
   mode: PermissionMode
   /** The chosen reasoning effort; null leaves it to the CLI. */
   effort?: string | null
-  /** The agent's models (from the CLI when known); `AGENTS[agent].models` otherwise. */
-  models?: AgentModel[]
-  onModelChange?: (model: string) => void
+  onModelChange?: (model: string, efforts: string[]) => void
   onModeChange?: (mode: PermissionMode) => void
   onEffortChange?: (effort: string | null) => void
   placeholder?: string
@@ -104,8 +103,8 @@ export function ChatComposer(props: ChatComposerProps) {
   }
 
   const name = AGENTS[agent].name
-  const models = props.models ?? AGENTS[agent].models
-  const current = models.find(m => m.id === model)
+  const catalog = useAgentModels(agent, props.workdir, model, sheet === 'model')
+  const { current, label } = catalog
   const efforts = current?.efforts ?? []
   const files = props.attachments ?? []
   const uploading = files.some(f => f.state === 'uploading')
@@ -219,9 +218,9 @@ export function ChatComposer(props: ChatComposerProps) {
           : (
               <>
                 <Chip
-                  label={`${current?.label ?? model}${effortText ? ` · ${effortText}` : ''}`}
+                  label={`${label}${effortText ? ` · ${effortText}` : ''}`}
                   lead={<AgentIcon agent={agent} size={13} />}
-                  a11y={`Model: ${current?.label ?? model}${effortText ? `, effort ${effortText}` : ''}`}
+                  a11y={`Model: ${label}${effortText ? `, effort ${effortText}` : ''}`}
                   onPress={() => setSheet('model')}
                   disabled={!onModelChange && !onEffortChange}
                 />
@@ -288,18 +287,23 @@ export function ChatComposer(props: ChatComposerProps) {
           : null}
       </View>
 
-      <Sheet visible={sheet === 'model'} onClose={() => setSheet(null)} title="Model">
+      <Sheet visible={sheet === 'model'} onClose={() => setSheet(null)} title="Model"
+        action={catalog.loading
+          ? <Spinner label="Refreshing models" />
+          : catalog.refresh && <IconButton icon={RefreshCw} size="sm" label="Refresh models" onPress={catalog.refresh} />}>
+        {catalog.failed ? <Text variant="caption" tone="subtle" style={s.modelWarning}>Couldn’t refresh models. Some choices may be missing.</Text> : null}
         <ListSection>
-          {models.map(m => (
+          {!current ? <ListRow title={label} subtitle="Current model" accessory="check" /> : null}
+          {sheet === 'model' && catalog.models.map(m => (
             <ListRow
               key={m.id}
               title={m.label}
               subtitle={m.hint}
+              subtitleLines={2}
               accessory={m.id === model ? 'check' : 'none'}
               onPress={() => {
                 haptic('select')
-                onModelChange?.(m.id)
-                if (effort && !(m.efforts ?? []).includes(effort)) onEffortChange?.(null)
+                onModelChange?.(m.id, m.efforts ?? [])
               }}
             />
           ))}
@@ -544,6 +548,7 @@ const useStyles = makeStyles(t => ({
   noticeText: { flex: 1 },
   noticeAction: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: t.radius.xs, marginTop: -2 },
   stopPressed: { backgroundColor: t.colors.fgMuted, transform: [{ scale: 0.94 }] },
+  modelWarning: { marginBottom: space[2] },
   gap: { marginTop: space[5] },
   attach: {
     width: 32,

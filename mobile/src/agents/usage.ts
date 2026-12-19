@@ -1,14 +1,9 @@
-import type { AgentAdapter, AgentUsage } from '~/agents/types'
-import { claudeAdapter } from '~/agents/claude'
-import { codexAdapter } from '~/agents/codex'
-import { opencodeAdapter } from '~/agents/opencode'
+import type { AgentUsage } from '~/agents/types'
 import type { AgentId } from '~/types/chat'
 import { envPath } from '~/utils/envPath'
 import { backend } from '@/remote'
 import { AGENT_HOME } from '@/remote/shell'
-
-/** The phone runs the agent CLIs only: a provider never runs in an environment. */
-const adapters: Partial<Record<AgentId, AgentAdapter>> = { claude: claudeAdapter, codex: codexAdapter, opencode: opencodeAdapter }
+import { adapters } from './adapters'
 
 /** OpenCode reports the OpenCode Go allowance and Console budgets once its account is connected. */
 export const hasUsage = (agent: AgentId): boolean => !!adapters[agent]?.readUsage
