@@ -1,3 +1,4 @@
+import { useStrings } from '@/state/strings'
 import { memo, useMemo, useState, useEffect } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { useRouter } from 'expo-router'
@@ -48,6 +49,7 @@ export const ChatRow = memo(function ChatRow({ chat, section, project, place, no
   shared?: string[]
   onReview?: (chat: Thread) => void
 }) {
+  const tr = useStrings()
   const router = useRouter()
   const t = useTheme()
   const s = useStyles()
@@ -65,9 +67,10 @@ export const ChatRow = memo(function ChatRow({ chat, section, project, place, no
     if (link && !remote && !running && !waiting) void useLinks.getState().load(chat.id, link, chat.projectPath, false, true)
   }, [link?.key, running, waiting, !!remote, chat.projectPath, chat.id])
   const checks = item && checkSummary(item)
-  const failed = item?.checkRuns.find(c => c.state === 'failure' && c.url && isJobUrl(c.url))
-  const labels = [mark?.pin && 'Pinned', mark?.priority !== 'Normal' && mark?.priority, ...topics(chat, mark), chat.team?.persona,
-    mark?.until && now >= mark.until && 'Reminder due'].filter(Boolean).join(' · ')
+  const failures = item?.checkRuns.filter(c => c.state === 'failure') ?? []
+  const failed = failures.length === 1 && failures[0]?.url && isJobUrl(failures[0].url) ? failures[0] : undefined
+  const labels = [mark?.pin && tr('Pinned'), mark?.priority !== 'Normal' && mark?.priority && tr(mark.priority), ...topics(chat, mark), chat.team?.persona,
+    mark?.until && now >= mark.until && tr('Reminder due')].filter(Boolean).join(' · ')
   const agent = AGENTS[chat.agent]
   const { label: model } = useAgentModels(chat.agent, workdirOf(chat), chat.model)
   const footprint = useMemo(() => replyFootprint(chat), [chat.messages])
@@ -104,7 +107,7 @@ export const ChatRow = memo(function ChatRow({ chat, section, project, place, no
             </View> : null}
           </View>
           {labels ? <Text variant="captionStrong" tone="muted">{labels}</Text> : null}
-          {shared?.length ? <Text variant="caption" tone="waiting">Also edited by another run · {shared.join(', ')}</Text> : null}
+          {shared?.length ? <Text variant="caption" tone="waiting">{tr('Also edited by another run')} · {shared.join(', ')}</Text> : null}
           {activity ? <Text variant="bodySm" tone={running ? 'running' : waiting ? 'waiting' : 'muted'} numberOfLines={2}>{activity}</Text> : null}
           {remote ? <Text variant="caption" tone="subtle">{elsewhereCaption(remote, now)}</Text> : null}
           <View style={[s.metadata, s.stats]}>
@@ -117,17 +120,18 @@ export const ChatRow = memo(function ChatRow({ chat, section, project, place, no
           {usage ? <Text variant="caption" tone="subtle" tabular>{usage}</Text> : null}
         </View>
       </Pressable>
-      <IconButton label="Chat tools" icon={Ellipsis} onPress={() => setTools(true)} />
+      <IconButton label={tr('Chat tools')} icon={Ellipsis} onPress={() => setTools(true)} />
       </View>
-      {link ? <Button variant="ghost" size="sm" label={'#' + link.number + ' · ' + (checks?.text ?? link.state ?? 'Open checks')}
+      {chat.team ? <Button variant="ghost" label={tr('Team progress')} onPress={() => router.push({ pathname: "/team", params: { path: chat.projectPath, id: chat.team!.run } })} /> : null}
+      {link ? <Button variant="ghost" size="sm" label={'#' + link.number + ' · ' + (checks?.text ?? link.state ?? tr('Open checks'))}
         onPress={() => failed?.url ? router.push({ pathname: '/check', params: { chat: chat.id, key: link.key, url: failed.url, name: failed.name, workflow: failed.workflow ?? '' } })
           : router.push({ pathname: '/pull', params: { chat: chat.id, key: link.key } })} /> : null}
       {tools ? <ChatTools chat={chat} remote={!!remote} close={() => setTools(false)} open={() => { setTools(false); setTimeout(open, 350) }} /> : null}
       {waiting && !remote && !chat.team ? <View style={s.requests}><Requests chat={chat} /></View> : null}
       {onReview ? (
         <View style={s.actions}>
-          <Button size="sm" label="Review" onPress={() => onReview(chat)} />
-          <Button size="sm" variant="ghost" label="Mark read" onPress={() => finishReview(useThreads.getState(), chat, 'read')} />
+          <Button size="sm" label={tr('Review')} onPress={() => onReview(chat)} />
+          <Button size="sm" variant="ghost" label={tr('Mark read')} onPress={() => finishReview(useThreads.getState(), chat, 'read')} />
         </View>
       ) : null}
     </View>
