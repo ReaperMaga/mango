@@ -541,14 +541,24 @@ export function beginJob(o: Orchestration, job: Job, now = Date.now()) {
   o.updatedAt = now
 }
 
-export function applyPlan(o: Orchestration, phases: ParsedPhase[], now = Date.now(), taken?: { messages: readonly string[]; answer: string }) {
-  o.phases = phases.slice(0, MAX_PHASES).map(newPhase)
+export const ISSUE_PREFIX = /^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^()\n]{1,40}\))?(!?):\s*/i
+
+/** Some leads put the issue subject in both fields. Keep its prefix out of Mango's phase name. */
+function plannedPhase(o: Orchestration, x: ParsedPhase): ParsedPhase {
+  if (!o.tracker) return { title: x.title, goal: x.goal }
+  const name = x.title.replace(ISSUE_PREFIX, '').trim()
+  return name && name !== x.title ? { ...x, title: name, issueTitle: x.issueTitle || x.title } : x
+}
+
+export function applyPlan(o: Orchestration, plan: ParsedPlan, now = Date.now(), taken?: { messages: readonly string[]; answer: string }) {
+  o.phases = plan.phases.slice(0, MAX_PHASES).map(x => newPhase(plannedPhase(o, x)))
+  if (o.tracker && plan.issueTitle) o.tracker.issueTitle = plan.issueTitle
   o.planned = true
   if (taken?.messages.length) answerMessages(o, taken.messages, taken.answer, now)
   log(o, 'planned', now, { persona: leadOf(o)?.id, text: counted(o.phases.length, 'phase') })
 }
 
-const newPhase = (x: ParsedPhase): Phase => ({ id: uid('ph'), title: x.title, goal: x.goal, status: 'pending', rounds: [] })
+const newPhase = (x: ParsedPhase): Phase => ({ id: uid('ph'), ...x, status: 'pending', rounds: [] })
 
 // ---------------------------------------------------------------------------------------------------------
 // The person's messages to the team
@@ -656,13 +666,19 @@ export function applySteer(o: Orchestration, job: Extract<Job, { kind: 'steer' }
   const pending = o.phases.slice(rest)
   // Defensive: everything after the phase under way has not started (only the current phase is ever begun or skipped).
   if (parsed.change && pending.every(p => p.status === 'pending' && p.startedAt === undefined)) {
-    const wanted = [...parsed.phases]
+    const wanted = parsed.phases.map(x => plannedPhase(o, x))
     // A phase listed by its title alone keeps its goal.
     const edit = (p: Phase, x: ParsedPhase) => {
       const goal = x.goal || p.goal
-      if (p.title === x.title && p.goal === goal) return
+      const issueTitle = x.issueTitle ?? (x.title === p.title && goal === p.goal ? p.issueTitle : undefined)
+      const checks = x.checks ?? (goal === p.goal ? p.checks : undefined)
+      if (p.title === x.title && p.goal === goal && p.issueTitle === issueTitle && checks?.join('\n') === p.checks?.join('\n')) return
       p.title = x.title
       p.goal = goal
+      if (issueTitle) p.issueTitle = issueTitle
+      else delete p.issueTitle
+      if (checks) p.checks = checks
+      else delete p.checks
       out.changed++
       if (p.issue && !p.issueClosed) p.issueStale = true
     }
@@ -687,7 +703,7 @@ export function applySteer(o: Orchestration, job: Extract<Job, { kind: 'steer' }
       const p = picked[k]
       if (p) { edit(p, x); return p }
       out.added++
-      return newPhase({ title: x.title, goal: x.goal || x.title })
+      return newPhase({ ...x, goal: x.goal || x.title })
     })
     for (const p of pending) {
       if (used.has(p)) continue
@@ -843,7 +859,7 @@ export function applyCheck(o: Orchestration, parsed: ParsedCheck, now = Date.now
   if (!parsed.complete) {
     const room = Math.max(0, Math.min(MAX_ADDED_PHASES - o.phases.filter(p => p.added).length, MAX_PHASES * 2 - o.phases.length))
     const phases = parsed.phases.slice(0, room)
-    for (const x of phases) o.phases.push({ ...newPhase(x), added: true })
+    for (const x of phases) o.phases.push({ ...newPhase(plannedPhase(o, x)), added: true })
     added = phases.length
     outcome = added ? 'added' : 'stuck'
   }
@@ -994,6 +1010,18 @@ export function systemPromptFor(o: Orchestration, persona: Persona): string {
   ].filter(Boolean).join('\n\n')
 }
 
+const GITHUB_PHASE = '{"title": "Short phase name", "goal": "What this phase delivers", "issueTitle": "feat(scope): describe the change", "checks": ["Observable result for a specific action"]}'
+const GITHUB_STYLE = 'Keep title a short, natural phase name without a prefix. Only the separate GitHub issueTitle fields use Conventional Commits (feat, fix, docs, style, refactor, perf, test, build, ci, chore or revert, optional scope). Write a short imperative subject in the language of the goal, starting lowercase, without a trailing period. Describe the outcome, never just a URL or a category. For each new or revised phase include 1–4 specific, testable acceptance criteria in checks. Use inline Markdown for code and links, no headings or list markers. Mango formats and publishes the issues.'
+
+function replyFormat(tag: ReplyTag, github: boolean): string {
+  if (github) {
+    if (tag === 'mango-plan') return '```mango-plan\n{"issueTitle": "feat(scope): summarize the whole plan", "phases": [' + GITHUB_PHASE + ']}\n```'
+    if (tag === 'mango-check') return '```mango-check\n{"complete": false, "phases": [' + GITHUB_PHASE + ']}\n```'
+    if (tag === 'mango-steer') return '```mango-steer\n{"change": true, "phases": [' + GITHUB_PHASE + ']}\n```'
+  }
+  return REPLY_FORMATS[tag]
+}
+
 /** The reply formats, by tag: shown in prompts and repair prompts. */
 export const REPLY_FORMATS: Record<ReplyTag, string> = {
   'mango-plan': '```mango-plan\n{"phases": [{"title": "Short title", "goal": "What this phase delivers and how to tell it works"}]}\n```',
@@ -1020,7 +1048,8 @@ export function replyTagOf(job: Job): ReplyTag | null {
 
 function phaseHeader(o: Orchestration, i: number): string {
   const p = o.phases[i]!
-  return `Phase ${i + 1} of ${o.phases.length}: ${p.title}\nGoal of the phase: ${p.goal}`
+  const checks = p.checks?.length ? `\nAcceptance criteria:\n${p.checks.map(c => `- ${c}`).join('\n')}` : ''
+  return `Phase ${i + 1} of ${o.phases.length}: ${p.title}\nGoal of the phase: ${p.goal}${checks}`
 }
 
 function earlierPhases(o: Orchestration, i: number): string {
@@ -1093,11 +1122,13 @@ export function promptFor(o: Orchestration, job: Job, persona: Persona, opts: { 
     case 'plan':
       return [
         'Plan the work for the team\'s goal.',
+        o.tracker && o.title.trim() ? `The person named the run “${clean(o.title, LEN.title)}”. Use that context for the plan issueTitle.` : '',
         job.messages?.length ? planMessages(o, job.messages) : '',
         'First look at the project as it is: its files, stack, conventions and what already exists. Do not change any files in this turn.',
         'Then split the goal into phases, usually 2 to 8. Each phase delivers a working, testable increment that builds on the last one; the first lays the foundation. Phases are done one after another, each one reviewed before the next starts, so order them by dependency and keep each one a meaningful step, neither a single small edit nor half the project.',
         'Write a goal for each phase that says concretely what it delivers and how to tell it works.',
-        `Reply with a few lines on your approach, then this block:\n\n${REPLY_FORMATS['mango-plan']}`,
+        o.tracker ? GITHUB_STYLE : '',
+        `Reply with a few lines on your approach, then this block:\n\n${replyFormat('mango-plan', !!o.tracker)}`,
       ].filter(Boolean).join('\n\n')
     case 'assign': {
       return [
@@ -1199,7 +1230,8 @@ export function promptFor(o: Orchestration, job: Job, persona: Persona, opts: { 
         room
           ? `If the goal is met, reply "complete": true. If something important is missing or broken, reply "complete": false with up to ${room} phases that finish it (only what the goal needs, not nice-to-haves).`
           : 'If the goal is met, reply "complete": true; otherwise "complete": false with no phases, and say in a line what is missing.',
-        `Reply with a few lines, then the block:\n\n${REPLY_FORMATS['mango-check']}`,
+        room && o.tracker ? GITHUB_STYLE : '',
+        `Reply with a few lines, then the block:\n\n${replyFormat('mango-check', !!o.tracker)}`,
       ].filter(Boolean).join('\n\n')
     }
     case 'wrap': {
@@ -1234,7 +1266,8 @@ export function promptFor(o: Orchestration, job: Job, persona: Persona, opts: { 
             ? `If the plan should change, reply "change": true with the rest of the plan as it should be now, in order: first phase ${at + 1} (in progress: keep it first; you may reword its title and goal, which holds for the rest of the phase), then the phases not started yet. Keep, reword, reorder, drop or add them (at most ${room} after phase ${at + 1}). Otherwise reply "change": false.`
             : `If the plan should change, reply "change": true with every phase not started yet, as it should be now, in order: keep, reword, reorder, drop or add them (at most ${room}). Otherwise reply "change": false.`,
         'A phase\'s goal says concretely what it delivers and how to tell it works. Leave out phases that are done.',
-        `Reply with a few lines for the person: what you understood and what changes. Then the block:\n\n${REPLY_FORMATS['mango-steer']}`,
+        o.tracker ? `${GITHUB_STYLE} For unchanged phases repeat only the exact title.` : '',
+        `Reply with a few lines for the person: what you understood and what changes. Then the block:\n\n${replyFormat('mango-steer', !!o.tracker)}`,
       ].filter(Boolean).join('\n\n')
     }
     case 'close': case 'done':
@@ -1250,10 +1283,10 @@ function planMessages(o: Orchestration, ids: readonly string[]): string {
 }
 
 /** Asks again for only the block, when a reply had none that could be read. The engine asks once. */
-export function repairPrompt(tag: ReplyTag): string {
+export function repairPrompt(tag: ReplyTag, github = false): string {
   return [
     `Your last reply had no \`${tag}\` block Mango could read. Do not redo the work and do not change files.`,
-    `Reply with only that block, valid JSON, exactly in this format:\n\n${REPLY_FORMATS[tag]}`,
+    `Reply with only that block, valid JSON, exactly in this format:\n\n${replyFormat(tag, github)}`,
   ].join('\n\n')
 }
 
@@ -1398,7 +1431,22 @@ export function proseOf(text: string): string {
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trim()
 }
 
-export interface ParsedPhase { title: string; goal: string }
+export type ParsedPhase = Pick<Phase, 'title' | 'goal' | 'issueTitle' | 'checks'>
+export interface ParsedPlan { issueTitle?: string; phases: ParsedPhase[] }
+
+function issueFields(x: Record<string, unknown>): Pick<Phase, 'issueTitle' | 'checks'> {
+  const issueTitle = clean(str(x.issueTitle), LEN.title)
+  return { ...(issueTitle ? { issueTitle } : {}), ...phaseChecks(x.checks) }
+}
+
+/** Keep the same bounds on a lead's reply, a saved record and edits from GitHub. */
+export function phaseChecks(value: unknown): Pick<Phase, 'checks'> {
+  if (!Array.isArray(value)) return {}
+  const checks = value.slice(0, 4).map(x => typeof x === 'string'
+    ? clean(x.trim().replace(/^[-*]\s+(?:\[[ xX]\]\s*)?/, ''), 240) : '').filter(Boolean)
+  return checks.length ? { checks } : {}
+}
+
 /** `persona`: a persona id (a worker or the lead). */
 export interface ParsedTask { persona: string; title: string; brief: string }
 export interface ParsedFinding { severity: FindingSeverity; title: string; detail: string; where?: string; /** An earlier finding this one repeats. */ ref?: string }
@@ -1417,16 +1465,17 @@ function phasesFrom(v: unknown, max: number): ParsedPhase[] {
     const title = clean(str(x.title ?? x.name), LEN.title)
     const goal = clean(str(x.goal ?? x.description ?? x.summary), LEN.goal, true)
     if (!title && !goal) continue
-    out.push({ title: title || clean(goal, LEN.title), goal: goal || title })
+    out.push({ title: title || clean(goal, LEN.title), goal: goal || title, ...issueFields(x) })
   }
   return out
 }
 
 /** The lead's plan: up to `MAX_PHASES`; null when no phase could be read. */
-export function parsePlan(text: string): ParsedPhase[] | null {
+export function parsePlan(text: string): ParsedPlan | null {
   const v = taggedJson(text, 'mango-plan')
   const phases = phasesFrom(v?.phases, MAX_PHASES)
-  return phases.length ? phases : null
+  const issueTitle = clean(str(v?.issueTitle), LEN.title)
+  return phases.length ? { ...(issueTitle ? { issueTitle } : {}), phases } : null
 }
 
 /**
@@ -1512,7 +1561,7 @@ export function parseSteer(text: string): ParsedSteer | null {
     if (phases.length >= MAX_PHASES * 2) break
     const title = clean(typeof x === 'string' ? x : isObject(x) ? str(x.title ?? x.name) : '', LEN.title)
     const goal = isObject(x) ? clean(str(x.goal ?? x.description ?? x.summary), LEN.goal, true) : ''
-    if (title || goal) phases.push({ title: title || clean(goal, LEN.title), goal })
+    if (title || goal) phases.push({ title: title || clean(goal, LEN.title), goal, ...(isObject(x) ? issueFields(x) : {}) })
   }
   const change = v.change === true || v.change === 'true' || (v.change === undefined && phases.length > 0)
   return { change, phases: change ? phases : [] }
@@ -1629,6 +1678,7 @@ function normalizePhase(v: unknown, personas: Set<string>, lead: string | undefi
     id: str(v.id) || uid('ph'),
     title: clean(str(v.title), LEN.title) || 'Phase',
     goal: clean(str(v.goal), LEN.goal, true),
+    ...issueFields(v),
     status: oneOf(v.status, PHASE_STATUSES, 'pending'),
     rounds: [],
   }
@@ -1792,6 +1842,7 @@ export function normalizeOrchestration(value: unknown): Orchestration | null {
     if (isObject(value.tracker) && value.tracker.kind === 'github') {
       const t = value.tracker
       const tracker: OrchestrationTracker = { kind: 'github' }
+      if (typeof t.issueTitle === 'string' && t.issueTitle.trim()) tracker.issueTitle = clean(t.issueTitle, LEN.title)
       const repo = parseRepo(t.repo)
       if (repo) tracker.repo = repoText(repo)
       const issue = normalizeIssueRef(t.issue)

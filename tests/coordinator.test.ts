@@ -376,7 +376,7 @@ test('GitHub from the environment: gh gets arrays and stdin, and its answers are
     return input?.includes('"title"') ? JSON.stringify({ number: ++n, html_url: `https://github.com/you/shop/issues/${n}` }) : ''
   }
   const t = ghTracker('you/shop', gh)
-  assert.deepEqual(await t.create('A title; rm -rf /', 'body'), { number: 41, url: 'https://github.com/you/shop/issues/41' })
+  assert.deepEqual(await t.create('A title; rm -rf /', 'body', ['orchestrator: phase', 'bug']), { number: 41, url: 'https://github.com/you/shop/issues/41' })
   await t.comment(41, 'hello')
   await t.close(41)
   await t.edit(41, 'new body')
@@ -384,7 +384,7 @@ test('GitHub from the environment: gh gets arrays and stdin, and its answers are
   assert.equal(read.state, 'closed')
   assert.equal(read.comments[0]!.association, 'COLLABORATOR')
   assert.deepEqual(calls[0]!.args, ['api', 'repos/you/shop/issues', '--method', 'POST', '--input', '-'])
-  assert.deepEqual(JSON.parse(calls[0]!.input!), { title: 'A title; rm -rf /', body: 'body' })
+  assert.deepEqual(JSON.parse(calls[0]!.input!), { title: 'A title; rm -rf /', body: 'body', labels: ['orchestrator: phase', 'bug'] })
   assert.deepEqual(calls[1]!.args.slice(1, 2), ['repos/you/shop/issues/41/comments'])
   assert.deepEqual(JSON.parse(calls[2]!.input!), { state: 'closed', state_reason: 'completed' })
   assert.ok(calls[4]!.args.includes('number=41'))

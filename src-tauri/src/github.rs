@@ -1297,16 +1297,24 @@ fn issue_ref_from_json(v: &Value) -> Result<GhIssueRef, String> {
     Ok(GhIssueRef { number, url: url.to_string() })
 }
 
+/// Only set labels at creation. Replacing them on a plan edit would discard people's labels.
+fn create_fields(title: &str, body: &str, labels: &[String]) -> Value {
+    let labels: Vec<_> = labels.iter().map(|s| s.trim())
+        .filter(|s| !s.is_empty() && s.len() <= 50 && !s.chars().any(char::is_control))
+        .take(2).collect();
+    serde_json::json!({ "title": title, "body": cut(body, BODY_MAX), "labels": labels })
+}
+
 /// Make an issue in the project's GitHub repository (still `repo`, when given).
 #[tauri::command]
-pub async fn gh_issue_create(app: AppHandle, path: String, repo: Option<String>, title: String, body: String) -> Result<GhIssueRef, String> {
+pub async fn gh_issue_create(app: AppHandle, path: String, repo: Option<String>, title: String, body: String, labels: Vec<String>) -> Result<GhIssueRef, String> {
     blocking(move || {
         let target = issue_repo(&app, &path, repo.as_deref())?;
         let title = cut(title.trim(), TITLE_MAX);
         if title.is_empty() {
             return Err("An issue needs a title.".into());
         }
-        let v = issue_call(&target, "", "POST", &serde_json::json!({ "title": title, "body": cut(&body, BODY_MAX) }))?;
+        let v = issue_call(&target, "", "POST", &create_fields(&title, &body, &labels))?;
         issue_ref_from_json(&v)
     })
     .await
@@ -1607,6 +1615,8 @@ mod tests {
     fn closing_and_editing_issues_send_only_what_was_asked() {
         assert_eq!(close_fields(false), json!({ "state": "closed", "state_reason": "completed" }));
         assert_eq!(close_fields(true), json!({ "state": "closed", "state_reason": "not_planned" }));
+        let labels = [" ".into(), "x".repeat(51), "one\ntwo".into(), "orchestrator: phase".into(), " bug ".into(), "extra".into()];
+        assert_eq!(create_fields("fix: save", "b", &labels), json!({ "title": "fix: save", "body": "b", "labels": ["orchestrator: phase", "bug"] }));
         assert_eq!(edit_fields("b", None), json!({ "body": "b" }));
         assert_eq!(edit_fields("b", Some("  ")), json!({ "body": "b" }));
         assert_eq!(edit_fields("b", Some(" New title ")), json!({ "body": "b", "title": "New title" }));

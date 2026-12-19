@@ -61,7 +61,9 @@ When the run plans on GitHub, the issues follow a revised plan: a changed phase'
 
 Switch on **Plan on GitHub** in the setup and the plan lives on the project's GitHub repository as well as in Mango:
 
-- After the lead plans, Mango opens one issue per phase (its goal) and an issue for the run that lists them. Mango writes these itself; the agents never touch the issues.
+- Mango opens one issue per phase and a plan issue with the goal and a linked checklist of phases. Only GitHub titles use Conventional Commits. For example, **Navigation** in Mango might appear as **fix(nav): restore keyboard focus** on GitHub. The lead proposes a title for the whole plan even when the goal starts with a URL.
+- Each phase issue has a **Goal** section and, when supplied, an **Acceptance criteria** checklist. The team uses these checks when building and reviewing the phase. You can edit the checks before the phase starts.
+- Mango requests two labels when it opens an issue, one for its role (`orchestrator: plan` or `orchestrator: phase`) and one for the work (`enhancement` for `feat`, `bug` for `fix`, `documentation` for `docs`, otherwise the commit type). GitHub requires push access to set labels. Later plan edits leave labels alone.
 - Before a phase starts, Mango reads its issue again: an edited title or goal is what the lead works to, comments from people with write access to the repository go to the lead as notes (shown under **Notes from the issue** in the phase), and an issue you closed skips the phase.
 - A finished phase gets a comment with what the lead built and any findings left open, and its issue is closed. The lead's commits for a phase name its issue. When the run is done, its issue gets the final summary and is closed.
 

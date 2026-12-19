@@ -374,9 +374,9 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
     let added = false
     for (const [i, p] of o.phases.entries()) {
       if (p.issue) continue
-      const { title, body } = phaseIssue(o, i)
+      const { title, body, labels } = phaseIssue(o, i)
       try {
-        p.issue = await gh!.create(title, body)
+        p.issue = await gh!.create(title, body, labels)
       } catch (e) {
         problem ??= problemOf({ code: 'trackerFailed', detail: said(e) })
         return false
@@ -386,10 +386,10 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
       deps.save()
     }
     const t = o.tracker!
-    const { title, body } = runIssue(o)
+    const { title, body, labels } = runIssue(o)
     if (!t.issue) {
       try {
-        t.issue = await gh!.create(title, body)
+        t.issue = await gh!.create(title, body, labels)
       } catch (e) {
         problem ??= problemOf({ code: 'trackerFailed', detail: said(e) })
         return false
@@ -606,7 +606,7 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
   let parsed = parse(o, tag, r)
   if (parsed === null) {
     if (deps.control.stopping) return { problem: turnProblem({ status: 'stopped', text: '' }) }
-    r = await deps.runTurn(unit.persona, repairPrompt(tag))
+    r = await deps.runTurn(unit.persona, repairPrompt(tag, !!o.tracker))
     if (r.status !== 'done') return { problem: turnProblem(r) }
     stopped.push(...(r.stoppedWork ?? []))
     parsed = parse(o, tag, r)

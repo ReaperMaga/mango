@@ -1,4 +1,4 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. 13035f18f0da50173371b0ddc415300e
+// Built from app/ by `pnpm coordinator:build`. Do not edit. af746453831bae63ef03073bce191908
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/types/chat.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationTracker.ts
 import { execFile, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
@@ -6460,8 +6460,23 @@ function beginJob(o, job, now = Date.now()) {
 	if (job.kind === "work") for (const id of job.tasks) startTask(o, job.phase, id, now);
 	o.updatedAt = now;
 }
-function applyPlan(o, phases, now = Date.now(), taken) {
-	o.phases = phases.slice(0, 12).map(newPhase);
+var ISSUE_PREFIX = /^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^()\n]{1,40}\))?(!?):\s*/i;
+/** Some leads put the issue subject in both fields. Keep its prefix out of Mango's phase name. */
+function plannedPhase(o, x) {
+	if (!o.tracker) return {
+		title: x.title,
+		goal: x.goal
+	};
+	const name = x.title.replace(ISSUE_PREFIX, "").trim();
+	return name && name !== x.title ? {
+		...x,
+		title: name,
+		issueTitle: x.issueTitle || x.title
+	} : x;
+}
+function applyPlan(o, plan, now = Date.now(), taken) {
+	o.phases = plan.phases.slice(0, 12).map((x) => newPhase(plannedPhase(o, x)));
+	if (o.tracker && plan.issueTitle) o.tracker.issueTitle = plan.issueTitle;
 	o.planned = true;
 	if (taken?.messages.length) answerMessages(o, taken.messages, taken.answer, now);
 	log(o, "planned", now, {
@@ -6471,8 +6486,7 @@ function applyPlan(o, phases, now = Date.now(), taken) {
 }
 var newPhase = (x) => ({
 	id: uid("ph"),
-	title: x.title,
-	goal: x.goal,
+	...x,
 	status: "pending",
 	rounds: []
 });
@@ -6577,12 +6591,18 @@ function applySteer(o, job, parsed, answer, now = Date.now()) {
 	const rest = started ? from + 1 : from;
 	const pending = o.phases.slice(rest);
 	if (parsed.change && pending.every((p) => p.status === "pending" && p.startedAt === void 0)) {
-		const wanted = [...parsed.phases];
+		const wanted = parsed.phases.map((x) => plannedPhase(o, x));
 		const edit = (p, x) => {
 			const goal = x.goal || p.goal;
-			if (p.title === x.title && p.goal === goal) return;
+			const issueTitle = x.issueTitle ?? (x.title === p.title && goal === p.goal ? p.issueTitle : void 0);
+			const checks = x.checks ?? (goal === p.goal ? p.checks : void 0);
+			if (p.title === x.title && p.goal === goal && p.issueTitle === issueTitle && checks?.join("\n") === p.checks?.join("\n")) return;
 			p.title = x.title;
 			p.goal = goal;
+			if (issueTitle) p.issueTitle = issueTitle;
+			else delete p.issueTitle;
+			if (checks) p.checks = checks;
+			else delete p.checks;
 			out.changed++;
 			if (p.issue && !p.issueClosed) p.issueStale = true;
 		};
@@ -6614,7 +6634,7 @@ function applySteer(o, job, parsed, answer, now = Date.now()) {
 			}
 			out.added++;
 			return newPhase({
-				title: x.title,
+				...x,
 				goal: x.goal || x.title
 			});
 		});
@@ -6817,7 +6837,7 @@ function applyCheck(o, parsed, now = Date.now()) {
 		const room = Math.max(0, Math.min(3 - o.phases.filter((p) => p.added).length, 24 - o.phases.length));
 		const phases = parsed.phases.slice(0, room);
 		for (const x of phases) o.phases.push({
-			...newPhase(x),
+			...newPhase(plannedPhase(o, x)),
 			added: true
 		});
 		added = phases.length;
@@ -6948,6 +6968,16 @@ function systemPromptFor(o, persona) {
 		`Rules:\n${rules.join("\n")}`
 	].filter(Boolean).join("\n\n");
 }
+var GITHUB_PHASE = "{\"title\": \"Short phase name\", \"goal\": \"What this phase delivers\", \"issueTitle\": \"feat(scope): describe the change\", \"checks\": [\"Observable result for a specific action\"]}";
+var GITHUB_STYLE = "Keep title a short, natural phase name without a prefix. Only the separate GitHub issueTitle fields use Conventional Commits (feat, fix, docs, style, refactor, perf, test, build, ci, chore or revert, optional scope). Write a short imperative subject in the language of the goal, starting lowercase, without a trailing period. Describe the outcome, never just a URL or a category. For each new or revised phase include 1–4 specific, testable acceptance criteria in checks. Use inline Markdown for code and links, no headings or list markers. Mango formats and publishes the issues.";
+function replyFormat(tag, github) {
+	if (github) {
+		if (tag === "mango-plan") return "```mango-plan\n{\"issueTitle\": \"feat(scope): summarize the whole plan\", \"phases\": [" + GITHUB_PHASE + "]}\n```";
+		if (tag === "mango-check") return "```mango-check\n{\"complete\": false, \"phases\": [" + GITHUB_PHASE + "]}\n```";
+		if (tag === "mango-steer") return "```mango-steer\n{\"change\": true, \"phases\": [" + GITHUB_PHASE + "]}\n```";
+	}
+	return REPLY_FORMATS[tag];
+}
 /** The reply formats, by tag: shown in prompts and repair prompts. */
 var REPLY_FORMATS = {
 	"mango-plan": "```mango-plan\n{\"phases\": [{\"title\": \"Short title\", \"goal\": \"What this phase delivers and how to tell it works\"}]}\n```",
@@ -6970,7 +7000,8 @@ function replyTagOf(job) {
 }
 function phaseHeader(o, i) {
 	const p = o.phases[i];
-	return `Phase ${i + 1} of ${o.phases.length}: ${p.title}\nGoal of the phase: ${p.goal}`;
+	const checks = p.checks?.length ? `\nAcceptance criteria:\n${p.checks.map((c) => `- ${c}`).join("\n")}` : "";
+	return `Phase ${i + 1} of ${o.phases.length}: ${p.title}\nGoal of the phase: ${p.goal}${checks}`;
 }
 function earlierPhases(o, i) {
 	const done = o.phases.slice(0, i).map((p, n) => ({
@@ -7039,11 +7070,13 @@ function promptFor(o, job, persona, opts = {}) {
 	switch (job.kind) {
 		case "plan": return [
 			"Plan the work for the team's goal.",
+			o.tracker && o.title.trim() ? `The person named the run “${clean(o.title, LEN$1.title)}”. Use that context for the plan issueTitle.` : "",
 			job.messages?.length ? planMessages(o, job.messages) : "",
 			"First look at the project as it is: its files, stack, conventions and what already exists. Do not change any files in this turn.",
 			"Then split the goal into phases, usually 2 to 8. Each phase delivers a working, testable increment that builds on the last one; the first lays the foundation. Phases are done one after another, each one reviewed before the next starts, so order them by dependency and keep each one a meaningful step, neither a single small edit nor half the project.",
 			"Write a goal for each phase that says concretely what it delivers and how to tell it works.",
-			`Reply with a few lines on your approach, then this block:\n\n${REPLY_FORMATS["mango-plan"]}`
+			o.tracker ? GITHUB_STYLE : "",
+			`Reply with a few lines on your approach, then this block:\n\n${replyFormat("mango-plan", !!o.tracker)}`
 		].filter(Boolean).join("\n\n");
 		case "assign": return [
 			phaseHeader(o, job.phase),
@@ -7131,7 +7164,8 @@ function promptFor(o, job, persona, opts = {}) {
 				opts.fresh ? "" : messageLines(o),
 				"Look at the real project, not the summaries: build it, run the tests, start it and try the main things the goal asks for. Do not change files in this turn.",
 				room ? `If the goal is met, reply "complete": true. If something important is missing or broken, reply "complete": false with up to ${room} phases that finish it (only what the goal needs, not nice-to-haves).` : "If the goal is met, reply \"complete\": true; otherwise \"complete\": false with no phases, and say in a line what is missing.",
-				`Reply with a few lines, then the block:\n\n${REPLY_FORMATS["mango-check"]}`
+				room && o.tracker ? GITHUB_STYLE : "",
+				`Reply with a few lines, then the block:\n\n${replyFormat("mango-check", !!o.tracker)}`
 			].filter(Boolean).join("\n\n");
 		}
 		case "wrap": {
@@ -7158,7 +7192,8 @@ function promptFor(o, job, persona, opts = {}) {
 				"Their word outranks the original goal, the plan and your brief where they differ. Decide what it means for the work still to do. Do not change any files in this turn: the work happens in the phases' jobs, and their prompts carry these messages from now on.",
 				after ? `Every planned phase is done. If the messages need more work, reply "change": true with the phases to add, in order (at most ${room}); otherwise "change": false.` : started ? `If the plan should change, reply "change": true with the rest of the plan as it should be now, in order: first phase ${at + 1} (in progress: keep it first; you may reword its title and goal, which holds for the rest of the phase), then the phases not started yet. Keep, reword, reorder, drop or add them (at most ${room} after phase ${at + 1}). Otherwise reply "change": false.` : `If the plan should change, reply "change": true with every phase not started yet, as it should be now, in order: keep, reword, reorder, drop or add them (at most ${room}). Otherwise reply "change": false.`,
 				"A phase's goal says concretely what it delivers and how to tell it works. Leave out phases that are done.",
-				`Reply with a few lines for the person: what you understood and what changes. Then the block:\n\n${REPLY_FORMATS["mango-steer"]}`
+				o.tracker ? `${GITHUB_STYLE} For unchanged phases repeat only the exact title.` : "",
+				`Reply with a few lines for the person: what you understood and what changes. Then the block:\n\n${replyFormat("mango-steer", !!o.tracker)}`
 			].filter(Boolean).join("\n\n");
 		}
 		case "close":
@@ -7172,8 +7207,8 @@ function planMessages(o, ids) {
 	return `After starting the run, the person who set the goal also wrote (it outranks the goal where they differ):\n${msgs.map((m) => `- ${m.text.replace(/\n/g, "\n  ")}`).join("\n")}`;
 }
 /** Asks again for only the block, when a reply had none that could be read. The engine asks once. */
-function repairPrompt(tag) {
-	return [`Your last reply had no \`${tag}\` block Mango could read. Do not redo the work and do not change files.`, `Reply with only that block, valid JSON, exactly in this format:\n\n${REPLY_FORMATS[tag]}`].join("\n\n");
+function repairPrompt(tag, github = false) {
+	return [`Your last reply had no \`${tag}\` block Mango could read. Do not redo the work and do not change files.`, `Reply with only that block, valid JSON, exactly in this format:\n\n${replyFormat(tag, github)}`].join("\n\n");
 }
 /** Fenced blocks in order. An unclosed last fence runs to the end. */
 function fencedBlocks(text) {
@@ -7327,6 +7362,19 @@ function proseOf(text) {
 	}
 	return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
+function issueFields(x) {
+	const issueTitle = clean(str$1(x.issueTitle), LEN$1.title);
+	return {
+		...issueTitle ? { issueTitle } : {},
+		...phaseChecks(x.checks)
+	};
+}
+/** Keep the same bounds on a lead's reply, a saved record and edits from GitHub. */
+function phaseChecks(value) {
+	if (!Array.isArray(value)) return {};
+	const checks = value.slice(0, 4).map((x) => typeof x === "string" ? clean(x.trim().replace(/^[-*]\s+(?:\[[ xX]\]\s*)?/, ""), 240) : "").filter(Boolean);
+	return checks.length ? { checks } : {};
+}
 function phasesFrom(v, max) {
 	if (!Array.isArray(v)) return [];
 	const out = [];
@@ -7345,15 +7393,21 @@ function phasesFrom(v, max) {
 		if (!title && !goal) continue;
 		out.push({
 			title: title || clean(goal, LEN$1.title),
-			goal: goal || title
+			goal: goal || title,
+			...issueFields(x)
 		});
 	}
 	return out;
 }
 /** The lead's plan: up to `MAX_PHASES`; null when no phase could be read. */
 function parsePlan(text) {
-	const phases = phasesFrom(taggedJson(text, "mango-plan")?.phases, 12);
-	return phases.length ? phases : null;
+	const v = taggedJson(text, "mango-plan");
+	const phases = phasesFrom(v?.phases, 12);
+	const issueTitle = clean(str$1(v?.issueTitle), LEN$1.title);
+	return phases.length ? {
+		...issueTitle ? { issueTitle } : {},
+		phases
+	} : null;
 }
 /**
 * The lead's tasks for a phase. Each persona is resolved by id or name (any case) among the workers and the lead;
@@ -7453,7 +7507,8 @@ function parseSteer(text) {
 		const goal = isObject(x) ? clean(str$1(x.goal ?? x.description ?? x.summary), LEN$1.goal, true) : "";
 		if (title || goal) phases.push({
 			title: title || clean(goal, LEN$1.title),
-			goal
+			goal,
+			...isObject(x) ? issueFields(x) : {}
 		});
 	}
 	const change = v.change === true || v.change === "true" || v.change === void 0 && phases.length > 0;
@@ -7589,6 +7644,7 @@ function normalizePhase(v, personas, lead) {
 		id: str$1(v.id) || uid("ph"),
 		title: clean(str$1(v.title), LEN$1.title) || "Phase",
 		goal: clean(str$1(v.goal), LEN$1.goal, true),
+		...issueFields(v),
 		status: oneOf(v.status, PHASE_STATUSES, "pending"),
 		rounds: []
 	};
@@ -7769,6 +7825,7 @@ function normalizeOrchestration(value) {
 		if (isObject(value.tracker) && value.tracker.kind === "github") {
 			const t = value.tracker;
 			const tracker = { kind: "github" };
+			if (typeof t.issueTitle === "string" && t.issueTitle.trim()) tracker.issueTitle = clean(t.issueTitle, LEN$1.title);
 			const repo = parseRepo(t.repo);
 			if (repo) tracker.repo = repoText(repo);
 			const issue = normalizeIssueRef(t.issue);
@@ -7843,32 +7900,72 @@ var LEN = {
 	goal: 1500,
 	comment: 1500,
 	notes: 4e3,
-	issueTitle: 250,
-	body: 6e4,
 	author: 40
 };
 /** Mango wrote this (an issue body or a comment): it carries the marker. */
 var isMine = (text) => typeof text === "string" && text.includes("<!-- mango-orchestrator -->");
 /** The footer under what Mango writes: who wrote it, for which run, and the marker. */
 function footer(o) {
-	return `---\n<sub>Written by Mango's Orchestrator for the run “${oneLine(titleOf(o) || "Untitled", 120)}”.</sub>\n${MARKER}`;
+	return `---\n<sub>Written by Mango's Orchestrator for the run “${oneLine(o.title.trim() || o.tracker?.issueTitle || titleOf(o) || "Untitled", 120)}”.</sub>\n${MARKER}`;
 }
 var sign = (o, text) => `${text.trim()}\n\n${footer(o)}`;
-/** A phase's issue: its goal, then the footer. */
+var TYPE_LABELS = {
+	feat: "enhancement",
+	fix: "bug",
+	docs: "documentation"
+};
+/** Older plans and free-form replies can lack a prefix. Never use a pasted URL as the subject. */
+function issueTitle(candidates, fallback) {
+	let host = "";
+	for (const candidate of candidates) {
+		const line = candidate.trim().replace(/^#{1,6}\s+/, "");
+		const prefix = ISSUE_PREFIX.exec(line);
+		const subject = line.slice(prefix?.[0].length ?? 0).replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/gi, "$1").replace(/https?:\/\/\S+/gi, (url) => {
+			try {
+				host ||= new URL(url).hostname;
+			} catch {}
+			return "";
+		}).replace(/\s+/g, " ").trim().replace(/[.。]+$/, "").trimEnd();
+		if (!/[\p{L}\p{N}]/u.test(subject)) continue;
+		return cut$1(`${prefix ? prefix[1].toLowerCase() + (prefix[2] ?? "") + prefix[3] : "feat"}: ${subject.replace(/^\p{Lu}(?=\p{Ll})/u, (c) => c.toLowerCase())}`, LEN.title);
+	}
+	return cut$1(`chore: ${fallback}${host ? ` for ${host}` : ""}`, LEN.title);
+}
+function phaseTitle(p) {
+	return issueTitle([
+		p.issueTitle ?? "",
+		p.title,
+		...p.goal.split("\n")
+	], "complete the planned work");
+}
+/** Labels are derived from a fixed vocabulary, never free-form strings supplied by the agent. */
+function labelsFor(title, kind) {
+	const type = ISSUE_PREFIX.exec(title)[1];
+	return [`orchestrator: ${kind}`, TYPE_LABELS[type] ?? type];
+}
+var GOAL = "## Goal";
+var CRITERIA = "## Acceptance criteria";
+/** A phase's editable goal and the same checks the team uses to verify it. */
 function phaseIssue(o, i) {
 	const p = o.phases[i];
+	const title = phaseTitle(p);
+	const checks = p.checks?.length ? `\n\n${CRITERIA}\n\n${p.checks.map((c) => `- [ ] ${c}`).join("\n")}` : "";
 	return {
-		title: oneLine(p.title, LEN.issueTitle) || `Phase ${i + 1}`,
-		body: sign(o, p.goal || p.title)
+		title,
+		body: sign(o, `${GOAL}\n\n${p.goal || p.title}${checks}`),
+		labels: labelsFor(title, "phase")
 	};
 }
 /** The run's issue: the goal and the phases as a task list GitHub ticks as their issues close. */
 function runIssue(o) {
+	const named = o.title.trim();
+	const proposed = o.tracker?.issueTitle ?? "";
+	const title = issueTitle([...ISSUE_PREFIX.test(named) ? [named, proposed] : [proposed, named], ...o.goal.split("\n")], "complete the project plan");
 	const lines = o.phases.flatMap((p) => p.issue ? [`- [${p.issueClosed || p.skipped || p.status === "done" ? "x" : " "}] #${p.issue.number}`] : []);
-	const body = [cut$1(o.goal.trim(), 2e4), lines.length ? `### Phases\n\n${lines.join("\n")}` : ""].filter(Boolean).join("\n\n");
 	return {
-		title: oneLine(titleOf(o), LEN.issueTitle) || "Orchestrator run",
-		body: sign(o, body)
+		title,
+		body: sign(o, [`${GOAL}\n\n${cut$1(o.goal.trim(), 2e4)}`, lines.length ? `## Phases\n\n${lines.join("\n")}` : ""].filter(Boolean).join("\n\n")),
+		labels: labelsFor(title, "plan")
 	};
 }
 /** The comment that closes a phase's issue: the lead's summary, the review rounds, what was left open. */
@@ -7928,8 +8025,25 @@ function notesFrom(comments) {
 function readPhaseIssue(p, issue) {
 	const out = { notes: notesFrom(issue.comments) };
 	const title = oneLine(String(issue.title ?? ""), LEN.title);
-	if (title && title !== p.title) out.title = title;
-	const goal = cut$1(bodyText(issue.body), LEN.goal);
+	const published = phaseTitle(p);
+	if (title && title !== published) {
+		const subject = title.replace(ISSUE_PREFIX, "").trim();
+		if (subject && subject !== p.title && subject !== published.replace(ISSUE_PREFIX, "")) out.title = subject;
+		if (ISSUE_PREFIX.test(title)) out.issueTitle = title;
+		else if (p.issueTitle) out.issueTitle = "";
+	}
+	let text = bodyText(issue.body);
+	if (text && text !== p.goal.trim()) {
+		let checks = [];
+		if (text.startsWith(GOAL + "\n")) {
+			const lines = text.split("\n").slice(1);
+			const at = lines.lastIndexOf(CRITERIA);
+			if (at >= 0) checks = phaseChecks(lines.splice(at).slice(1).filter((row) => row.trim())).checks ?? [];
+			text = lines.join("\n").trim();
+		}
+		if (checks.join("\n") !== (p.checks ?? []).join("\n")) out.checks = checks;
+	}
+	const goal = cut$1(text, LEN.goal);
 	if (goal && goal !== p.goal.trim()) out.goal = goal;
 	if (issue.state === "closed") out.skip = true;
 	return out;
@@ -7942,7 +8056,11 @@ function applyPhaseIssue(o, i, change, now = Date.now()) {
 	const p = o.phases[i];
 	if (!p || p.status !== "pending") return;
 	if (change.title) p.title = change.title;
+	if (change.issueTitle) p.issueTitle = change.issueTitle;
+	else if (change.issueTitle === "") delete p.issueTitle;
 	if (change.goal) p.goal = change.goal;
+	if (change.checks?.length) p.checks = change.checks;
+	else if (change.checks) delete p.checks;
 	if (change.notes) p.notes = change.notes;
 	else delete p.notes;
 	if (change.skip) {
@@ -8252,9 +8370,9 @@ async function drive(o, deps) {
 		let added = false;
 		for (const [i, p] of o.phases.entries()) {
 			if (p.issue) continue;
-			const { title, body } = phaseIssue(o, i);
+			const { title, body, labels } = phaseIssue(o, i);
 			try {
-				p.issue = await gh.create(title, body);
+				p.issue = await gh.create(title, body, labels);
 			} catch (e) {
 				problem ??= problemOf({
 					code: "trackerFailed",
@@ -8267,10 +8385,10 @@ async function drive(o, deps) {
 			deps.save();
 		}
 		const t = o.tracker;
-		const { title, body } = runIssue(o);
+		const { title, body, labels } = runIssue(o);
 		if (!t.issue) {
 			try {
-				t.issue = await gh.create(title, body);
+				t.issue = await gh.create(title, body, labels);
 			} catch (e) {
 				problem ??= problemOf({
 					code: "trackerFailed",
@@ -8510,7 +8628,7 @@ async function runUnit(o, unit, deps, problemOf) {
 			status: "stopped",
 			text: ""
 		}) };
-		r = await deps.runTurn(unit.persona, repairPrompt(tag));
+		r = await deps.runTurn(unit.persona, repairPrompt(tag, !!o.tracker));
 		if (r.status !== "done") return { problem: turnProblem(r) };
 		stopped.push(...r.stoppedWork ?? []);
 		parsed = parse(o, tag, r);
@@ -8948,10 +9066,11 @@ function ghTracker(repoText, gh) {
 		return n;
 	};
 	return {
-		async create(title, body) {
+		async create(title, body, labels) {
 			const v = await api("", "POST", {
 				title: cut(title.trim(), TITLE_MAX),
-				body: cut(body, BODY_MAX)
+				body: cut(body, BODY_MAX),
+				labels
 			});
 			const n = typeof v.number === "number" && v.number > 0 ? v.number : 0;
 			const url = str(v.html_url);

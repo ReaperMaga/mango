@@ -99,13 +99,17 @@ test('proseOf strips only the mango blocks', () => {
 test('parsePlan validates, trims and caps', () => {
   const many = Array.from({ length: 20 }, (_, i) => ({ title: `  P${i} `, goal: `g${i}` }))
   const plan = parsePlan(block('mango-plan', { phases: [...many] }))!
-  assert.equal(plan.length, MAX_PHASES)
-  assert.deepEqual(plan[0], { title: 'P0', goal: 'g0' })
-  assert.deepEqual(parsePlan(block('mango-plan', { phases: [{ goal: 'only a goal' }, 'A string', 7, null] })), [
+  assert.equal(plan.phases.length, MAX_PHASES)
+  assert.deepEqual(plan.phases[0], { title: 'P0', goal: 'g0' })
+  assert.deepEqual(parsePlan(block('mango-plan', { phases: [{ goal: 'only a goal' }, 'A string', 7, null] }))!.phases, [
     { title: 'only a goal', goal: 'only a goal' }, { title: 'A string', goal: 'A string' },
   ])
   assert.equal(parsePlan(block('mango-plan', { phases: [] })), null)
   assert.equal(parsePlan('no plan'), null)
+  const phases = [{ title: 'test: cover retries', goal: 'Try again', checks: ['- [ ] It retries.\nOnly once.', 'x'.repeat(500), null, 123, 'extra'] }]
+  const expected = ['It retries. Only once.', 'x'.repeat(239) + '…']
+  assert.deepEqual(parsePlan(block('mango-plan', { phases }))!.phases[0]!.checks, expected)
+  assert.deepEqual(parseCheck(block('mango-check', { complete: false, phases }))!.phases[0]!.checks, expected)
 })
 
 test('parseTasks resolves personas by id or name, unknown ones to the lead, never reviewers', () => {
@@ -337,7 +341,7 @@ test('completion checks add phases, at most MAX_ADDED_PHASES and two checks', ()
 
 test('a check that wants more with no room left ends the run', () => {
   const o = team(0, 0)
-  applyPlan(o, [{ title: 'A', goal: 'a' }], 1)
+  applyPlan(o, { phases: [{ title: 'A', goal: 'a' }] }, 1)
   for (let i = 0; i < 3; i++) o.phases.push({ id: `x${i}`, title: 'x', goal: 'x', status: 'done', rounds: [], added: true })
   o.phases[0]!.status = 'done'
   applyCheck(o, { complete: false, phases: [{ title: 'More', goal: 'm' }] }, 2)
@@ -385,7 +389,7 @@ test('pausing at any point and resuming from the saved record gives the same run
 test('a record saved while running loads paused; resume restarts working tasks', () => {
   const o = team(1, 0)
   startRun(o, 10)
-  applyPlan(o, [{ title: 'A', goal: 'a' }], 20)
+  applyPlan(o, { phases: [{ title: 'A', goal: 'a' }] }, 20)
   applyTasks(o, 0, [{ persona: 'w0', title: 't', brief: 'b' }], 30)
   beginJob(o, nextJob(o), 40)
   assert.equal(o.phases[0]!.tasks![0]!.status, 'working')
@@ -400,7 +404,7 @@ test('a record saved while running loads paused; resume restarts working tasks',
 
 test('settings lowered while paused close the phase on resume', () => {
   const o = team(0, 1, { reviewRounds: 2 })
-  applyPlan(o, [{ title: 'A', goal: 'a' }, { title: 'B', goal: 'b' }], 1)
+  applyPlan(o, { phases: [{ title: 'A', goal: 'a' }, { title: 'B', goal: 'b' }] }, 1)
   applyBuild(o, 0, 'built', 2)
   assert.equal(nextJob(o).kind, 'review')
   pause(o, 'x', 3)
@@ -609,7 +613,7 @@ test('statsOf sums the team chats and reads persona states', () => {
 
 test('settle is a no-op mid-phase', () => {
   const o = team(1, 1)
-  applyPlan(o, [{ title: 'A', goal: 'a' }], 1)
+  applyPlan(o, { phases: [{ title: 'A', goal: 'a' }] }, 1)
   settle(o, 2)
   assert.equal(o.phases[0]!.status, 'pending')
   assert.deepEqual(nextJob(o), { kind: 'assign', phase: 0 })

@@ -102,6 +102,10 @@ export interface Phase {
   id: string
   title: string
   goal: string
+  /** Conventional GitHub subject, independent of the short name shown in Mango. */
+  issueTitle?: string
+  /** Observable acceptance criteria from the plan or the phase's issue. */
+  checks?: string[]
   status: 'pending' | 'working' | 'reviewing' | 'fixing' | 'done'
   /** Undefined: not assigned yet (or the team has no workers). Empty: the lead assigned nothing. */
   tasks?: PhaseTask[]
@@ -140,6 +144,8 @@ export interface IssueRef {
  */
 export interface OrchestrationTracker {
   kind: 'github'
+  /** The lead's proposed issue title, separate from the person's run name. */
+  issueTitle?: string
   /** `owner/repo` on its host, read from the project's remotes when the run starts. */
   repo?: string
   /** The run's own issue. */
