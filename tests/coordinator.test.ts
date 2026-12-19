@@ -89,6 +89,21 @@ const readRun = (h: string, id: string) => JSON.parse(readFileSync(join(h, '.loc
 const coordFile = (h: string, name: string) => join(h, '.local/share/mango/coordinator', name)
 const tick = (ms = 5) => new Promise(r => setTimeout(r, ms))
 
+test('the coordinator gives every fresh conversation the goal files already in its environment', async (t) => {
+  const h = home()
+  t.after(() => rmSync(h, { recursive: true, force: true }))
+  const o = team()
+  const path = '/home/agent/.local/share/mango/attachments/spec/brief.txt'
+  o.goalAttachments = [{ id: 'spec', name: 'brief.txt', path, kind: 'file', mime: 'text/plain', size: 20 }]
+  handOver(h, o)
+  const seen: AgentRunOptions[] = []
+  assert.equal((await startCoordinator(options(h, o, fake({ seen }))).done).end, 'done')
+  assert.deepEqual(readRun(h, o.id).run.goalAttachments, o.goalAttachments)
+  assert.ok(seen.some(turn => turn.sessionId))
+  assert.ok(seen.filter(turn => !turn.sessionId).length > o.personas.length)
+  for (const turn of seen) assert.equal(turn.prompt.includes(path), !turn.sessionId)
+})
+
 test('a whole run in the environment: the run and its chats are written as a desktop would, with rising revisions', async () => {
   const h = home()
   const o = team()

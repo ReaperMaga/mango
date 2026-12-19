@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { Play } from 'lucide-vue-next'
+import { Paperclip, Play } from 'lucide-vue-next'
+import type { Attachment } from '~/types/chat'
+import { useAttachmentInput } from '~/composables/useAttachmentInput'
+import { call } from '~/composables/useBackend'
+import { envOf } from '~/utils/envShared'
 import type { Orchestration } from '~/types/orchestration'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
@@ -25,8 +29,24 @@ const showProblems = ref(false)
 
 const generating = ref(false)
 const starting = ref(false)
+const goalField = ref<HTMLTextAreaElement | null>(null)
+const goalZone = ref<HTMLElement | null>(null)
+const attachments = computed<Attachment[]>({
+  get: () => props.run.goalAttachments ?? [],
+  set: goalAttachments => orch.update(props.run.id, { goalAttachments }),
+})
+const remote = computed(() => envOf(props.run.projectPath))
+const { pending, attachError, fileInput, dropping, pick, onFileInput, onPaste, removeAttachment } =
+  useAttachmentInput(attachments, goalField, goalZone, {
+    async prepare(file) {
+      if (!remote.value) return file
+      const path = await call('attachment_put_remote', { ...remote.value, path: file.path })
+      return { ...file, path }
+    },
+  })
+
 async function start() {
-  if (problems.value.length || starting.value) return
+  if (problems.value.length || starting.value || pending.value.length) return
   starting.value = true
   try { await orch.start(props.run.id) } finally { starting.value = false }
 }
@@ -35,20 +55,42 @@ async function start() {
 <template>
   <div class="setup">
     <div class="setup__main">
-      <section class="setup__goal">
-        <UiField :label="t('orchestrator.setup.goal')" :hint="t('orchestrator.setup.goalHint')" :error="showProblems && goalMissing ? t('orchestrator.problems.no-goal') : null" for="orc-goal">
+      <section ref="goalZone" class="setup__goal">
+        <UiField
+          for="orc-goal"
+          :label="t('orchestrator.setup.goal')"
+          :hint="remote ? undefined : t('orchestrator.setup.goalHint')"
+          :error="attachError || (showProblems && goalMissing ? t('orchestrator.problems.no-goal') : null)"
+        >
+          <template #action>
+            <UiButton size="sm" variant="ghost" :title="t('chat.composer.attach')" :disabled="starting" @click="pick">
+              <Paperclip /> {{ t('shell.backend.attach') }}
+            </UiButton>
+          </template>
+          <input ref="fileInput" type="file" multiple hidden @change="onFileInput">
           <textarea
             id="orc-goal"
+            ref="goalField"
             class="setup__goal-field"
             :value="run.goal"
             rows="6"
             :placeholder="t('orchestrator.setup.goalPlaceholder')"
+            @paste="onPaste"
             @input="orch.update(run.id, { goal: ($event.target as HTMLTextAreaElement).value })"
             @blur="showProblems = true"
           />
+          <ChatAttachmentList
+            v-if="attachments.length || pending.length"
+            :attachments="attachments"
+            :pending="pending"
+            :removable="!starting"
+            @remove="removeAttachment"
+          />
+          <p v-if="remote" class="setup__hint">{{ t('orchestrator.setup.remoteFiles') }}</p>
         </UiField>
+        <p v-if="dropping" class="setup__drop" aria-hidden="true">{{ t('chat.composer.drop') }}</p>
       </section>
-      <OrchestratorTeam :run="run" :problems="problems" @generate="generating = true" />
+      <OrchestratorTeam :run="run" :problems="problems" :attaching="!!pending.length" @generate="generating = true" />
     </div>
 
     <aside class="setup__side">
@@ -56,14 +98,14 @@ async function start() {
       <OrchestratorSettings :run="run" />
 
       <div class="setup__start">
-        <UiButton variant="primary" block :loading="starting" :disabled="problems.length > 0" @click="start"><Play /> {{ t('orchestrator.setup.start') }}</UiButton>
+        <UiButton variant="primary" block :loading="starting" :disabled="!!problems.length || !!pending.length" @click="start"><Play /> {{ t('orchestrator.setup.start') }}</UiButton>
         <div v-if="listed.length" class="setup__problems">
           <p class="setup__problems-head">{{ t('orchestrator.setup.toFix') }}</p>
           <ul role="list">
             <li v-for="p in listed" :key="p.key">{{ p.text }}</li>
           </ul>
         </div>
-        <p v-else class="setup__hint">{{ t('orchestrator.setup.ready') }}</p>
+        <p v-else class="setup__hint">{{ pending.length ? t('chat.composer.attaching') : t('orchestrator.setup.ready') }}</p>
       </div>
     </aside>
 
@@ -75,6 +117,19 @@ async function start() {
 /* Two columns where there is room: the goal and team, then the settings and Start; one column below that. */
 .setup { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--space-8); align-items: start; }
 .setup__main { display: grid; gap: var(--space-6); min-width: 0; }
+.setup__goal { position: relative; min-width: 0; }
+.setup__drop {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-md);
+  background: color-mix(in oklab, var(--bg-panel) 88%, transparent);
+  color: var(--accent-ink);
+  pointer-events: none;
+}
 .setup__goal-field {
   width: 100%;
   min-height: 132px;
@@ -96,7 +151,7 @@ async function start() {
 .setup__side { position: sticky; top: 0; display: grid; gap: var(--space-3); min-width: 0; }
 .setup__side :deep(.field + .field) { margin-top: 0; }
 .setup__head { margin: 0; font-size: var(--text-md); font-weight: 620; color: var(--fg); min-height: 28px; display: flex; align-items: center; }
-.setup__hint { font-size: var(--text-xs); color: var(--fg-subtle); }
+.setup__hint { margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); }
 .setup__start { display: grid; gap: var(--space-2); padding-top: var(--space-4); border-top: 1px solid var(--line-soft); }
 .setup__problems { font-size: var(--text-xs); color: var(--ripe-error-fg); }
 .setup__problems-head { margin: 0 0 2px; font-weight: 560; }

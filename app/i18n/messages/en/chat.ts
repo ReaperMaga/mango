@@ -285,7 +285,7 @@ export const chat = {
     more: '+{n} more',
   },
   composer: {
-    tooMany: 'A message can carry up to {n} attachments.',
+    tooMany: 'You can attach up to {n} files.',
     attachFailed: 'Could not attach {name}. {error}',
     tooBig: 'It is {size}; the limit is {limit}.',
     stopTranscribe: 'Stop and transcribe',

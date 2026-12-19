@@ -157,6 +157,7 @@ export const orchestrator = {
   setup: {
     goal: 'Goal',
     goalHint: 'What to build, as you would brief a team. The lead plans the phases from it.',
+    remoteFiles: 'Files are copied to the remote environment as soon as you attach them.',
     goalPlaceholder: 'A small invoicing app for freelancers: clients, invoices with line items and VAT, PDF export…',
     team: 'Team',
     teamHint: 'The lead runs the work. Add workers to share the building, and reviewers for what matters to this product.',

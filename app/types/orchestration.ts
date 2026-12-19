@@ -4,7 +4,7 @@
  * the engine that runs it in `stores/orchestrator.ts`.
  */
 
-import type { AgentId, PermissionMode } from '~/types/chat'
+import type { AgentId, Attachment, PermissionMode } from '~/types/chat'
 
 /**
  * What a persona does in the run. One `lead` (the master worker: plans, briefs, builds, fixes, commits),
@@ -241,6 +241,8 @@ export interface Orchestration {
   projectPath: string
   title: string
   goal: string
+  /** Files for each new conversation. For remote projects the stored copies live in the environment. */
+  goalAttachments?: Attachment[]
   status: OrchestrationStatus
   /** Why it is paused or failed, for the person (English; `noteCode` is the same note for the interface to translate). */
   note?: string

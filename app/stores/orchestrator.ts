@@ -12,7 +12,7 @@ import {
   type EnvironmentCheck, AFTER_PHASES, CASTING, MAX_TEAM, addMessage, canMessage, clampParallel, leadOf, liveMessagePrompt, clampRounds, clampStrictness, demoOrchestration, newOrchestration, newPersona, normalizeOrchestration, repoText,
   type TrackerState,
   parseTeam, pause as pauseRun, personaOf, repairPrompt, resume as resumeRun, settle, startRun, statsOf as statsOfRun,
-  firstJobLead, systemPromptFor, teamPrompt, teamProblems, titleOf, type OrchestrationStats, type PersonaTemplate, type TeamProblem,
+  jobInput, withGoalAttachments, systemPromptFor, teamPrompt, teamProblems, titleOf, type OrchestrationStats, type PersonaTemplate, type TeamProblem,
 } from '~/utils/orchestration'
 import { createControl, drive, drivenRuns, noteText, type Control, type DriveEnd, type TurnResult } from '~/utils/orchestrationEngine'
 import { isBusy, useThreads } from '~/stores/threads'
@@ -47,7 +47,7 @@ import { parseEnvPath } from '~/utils/envPath'
 export interface OutboxMessage { id: string; text: string; at: number; goal?: true }
 
 /** What `update` takes. */
-export type OrchestrationPatch = Partial<Pick<Orchestration, 'title' | 'goal'>> & { settings?: Partial<OrchestrationSettings> }
+export type OrchestrationPatch = Partial<Pick<Orchestration, 'title' | 'goal' | 'goalAttachments'>> & { settings?: Partial<OrchestrationSettings> }
 
 /** What a persona edit takes. `role` only while a draft; `strictness` counts for reviewers only. */
 export type PersonaPatch = Partial<Pick<Persona, 'name' | 'role' | 'focus' | 'brief' | 'agent' | 'model' | 'effort' | 'strictness'>>
@@ -311,7 +311,7 @@ export const useOrchestrator = defineStore('orchestrator', {
       const working = open.find(o => o.status === 'running' || drivenRuns.has(o.id) || this.generating[o.id])
       if (working) return working
       for (const o of open) {
-        if (o.status === 'draft' && !o.goal.trim() && !o.title.trim() && !Object.keys(o.chats).length) this.remove(o.id)
+        if (o.status === 'draft' && !o.goal.trim() && !o.goalAttachments?.length && !o.title.trim() && !Object.keys(o.chats).length) this.remove(o.id)
         else this.archive(o.id)
       }
       return null
@@ -340,6 +340,7 @@ export const useOrchestrator = defineStore('orchestrator', {
       let changed = false
       if (patch.title !== undefined) { o.title = patch.title.slice(0, 200); changed = true }
       if (patch.goal !== undefined && o.status === 'draft') { o.goal = patch.goal; changed = true }
+      if (patch.goalAttachments && o.status === 'draft') { o.goalAttachments = patch.goalAttachments; changed = true }
       if (patch.settings && editable(o)) {
         const s = patch.settings
         if (s.mode !== undefined) o.settings.mode = s.mode
@@ -799,9 +800,9 @@ export const useOrchestrator = defineStore('orchestrator', {
         o.chats[CASTING] = chat.id
         this.persist(id)
         const chatId = chat.id
-        const ask = async (prompt: string) => {
+        const ask = async ({ prompt, attachments }: ReturnType<typeof withGoalAttachments>) => {
           try {
-            return await threads.runJob(chatId, prompt, { onStart: () => casting.set(id, chatId) })
+            return await threads.runJob(chatId, prompt, { attachments, onStart: () => casting.set(id, chatId) })
           } finally {
             casting.delete(id)
           }
@@ -812,11 +813,11 @@ export const useOrchestrator = defineStore('orchestrator', {
         const failed = (r: TurnResult) => failWith(r.status === 'stopped'
           ? t('orchestrator.engine.generate.stopped')
           : r.error ? t('orchestrator.engine.generate.failed', { detail: r.error }) : t('orchestrator.engine.generate.failedPlain'))
-        let r = await ask(teamPrompt(opts.description, opts.count))
+        let r = await ask(withGoalAttachments(o, teamPrompt(opts.description, opts.count)))
         if (r.status !== 'done') return failed(r)
         let team = read(r)
         if (!team) {
-          r = await ask(repairPrompt('mango-team'))
+          r = await ask({ prompt: repairPrompt('mango-team') })
           if (r.status !== 'done') return failed(r)
           team = read(r)
         }
@@ -1116,16 +1117,15 @@ export const useOrchestrator = defineStore('orchestrator', {
       const p = o ? personaOf(o, personaId) : undefined
       if (!o || !p) return { status: 'error', text: '', error: 'This persona is no longer in the team' }
       const chat = this._chatFor(o, p)
-      // A conversation that starts here gets what its standing instructions had to cut (a long brief or goal).
-      const lead = chat.sessionId && !opts.fresh ? '' : firstJobLead(o, p)
-      if (lead) prompt = `${lead}\n\n${prompt}`
+      // Start each conversation with the goal files and anything the standing instructions had to cut.
+      const input = jobInput(o, p, prompt, !chat.sessionId || !!opts.fresh)
       // A new conversation for this part of the run (`settings.freshPhases`): the chat says so, in the person's language.
       const phase = opts.part !== undefined && opts.part >= 0 && opts.part < AFTER_PHASES ? o.phases[opts.part] : undefined
       const fresh = !opts.fresh ? undefined : phase
         ? t('orchestrator.engine.fresh.phase', { n: (opts.part ?? 0) + 1, title: phase.title })
         : t('orchestrator.engine.fresh.after')
       try {
-        return await useThreads().runJob(chat.id, prompt, { cancelled: () => control.stopping, onStart: () => started.add(chat.id), ...(fresh !== undefined ? { fresh } : {}) })
+        return await useThreads().runJob(chat.id, input.prompt, { attachments: input.attachments, cancelled: () => control.stopping, onStart: () => started.add(chat.id), ...(fresh !== undefined ? { fresh } : {}) })
       } finally {
         started.delete(chat.id)
       }

@@ -1974,7 +1974,7 @@ export const useThreads = defineStore('threads', {
      * starts (stopping the chat from then on stops the job). Messages the person queued meanwhile go out after it, as
      * usual. Never rejects.
      */
-    async runJob(id: string, prompt: string, opts: { cancelled?: () => boolean; onStart?: () => void; fresh?: string } = {}): Promise<TurnResult> {
+    async runJob(id: string, prompt: string, opts: { attachments?: Attachment[]; cancelled?: () => boolean; onStart?: () => void; fresh?: string } = {}): Promise<TurnResult> {
       const cancelled = opts.cancelled ?? (() => false)
       for (let t = this.byId(id); t && isBusy(t); t = this.byId(id)) {
         if (cancelled()) return { status: 'stopped', text: '' }
@@ -1986,7 +1986,7 @@ export const useThreads = defineStore('threads', {
       t.archived = false
       // `fresh`: the job starts a new conversation, with this notice in the chat (once the chat is free).
       if (opts.fresh !== undefined) this.startFreshConversation(id, opts.fresh)
-      this._appendUser(t, prompt, [])
+      this._appendUser(t, prompt, opts.attachments ?? [])
       const job = t.messages[t.messages.length - 1]!
       job.fromAgent = true
       this.persist(id)
@@ -1995,7 +1995,7 @@ export const useThreads = defineStore('threads', {
       const jobState: { watch: BackgroundWatch; stopped?: string[] } = { watch }
       jobs.set(id, jobState)
       try {
-        await this._runTurn(id, prompt, [])
+        await this._runTurn(id, prompt, opts.attachments ?? [])
       } finally {
         watch.end()
         if (jobs.get(id) === jobState) jobs.delete(id)

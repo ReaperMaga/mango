@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ArrowUp, ChevronDown, FileText, Mic, Paperclip, Square, X } from 'lucide-vue-next'
-import type { UnlistenFn } from '@tauri-apps/api/event'
+import { ArrowUp, ChevronDown, Mic, Paperclip, Square, X } from 'lucide-vue-next'
+import { useAttachmentInput } from '~/composables/useAttachmentInput'
 import { useWorkspace } from '~/stores/workspace'
 import { useVoice } from '~/stores/voice'
 import { useModels } from '~/stores/models'
@@ -10,11 +10,7 @@ import { askFor } from '~/utils/callAgent'
 import { useDictation } from '~/composables/useDictation'
 import { isMod, modLabel } from '~/composables/useShortcuts'
 import { AGENTS, EFFORT_LABELS, type AgentId, type Attachment, type ContextUsage, type Thread } from '~/types/chat'
-import { call, isTauri, pickFiles } from '~/composables/useBackend'
-import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, blobToBase64, formatSize, makeThumb, pastedName } from '~/utils/attachments'
 import { steerReply } from '~/utils/replies'
-import { baseName } from '~/utils/paths'
-import { openImage } from '~/utils/imageViewer'
 import ChatCommandMenu, { type CommandMatch } from '~/components/chat/ChatCommandMenu.vue'
 import ChatRunMenu, { type RunMenuFrom } from '~/components/chat/ChatRunMenu.vue'
 import ChatContextRing from '~/components/chat/ChatContextRing.vue'
@@ -247,73 +243,9 @@ function onMenuKey(e: KeyboardEvent): boolean {
 /* ---------- attachments: paste, pick or drop; stored on disk by the backend ---------- */
 
 const attachments = defineModel<Attachment[]>('attachments', { default: () => [] })
-/** Files on their way into the store, shown as placeholders. */
-const pending = ref<{ key: number; name: string }[]>([])
-let pendingKey = 0
-const attachError = ref<string | null>(null)
-const fileInput = ref<HTMLInputElement | null>(null)
 const formEl = ref<HTMLFormElement | null>(null)
-const dropping = ref(false)
-
-const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
-
-async function attach(jobs: { name: string; store: () => Promise<Attachment> }[]) {
-  if (!jobs.length) return
-  attachError.value = null
-  const room = Math.max(0, MAX_ATTACHMENTS - attachments.value.length - pending.value.length)
-  if (jobs.length > room) attachError.value = t('chat.composer.tooMany', { n: MAX_ATTACHMENTS })
-  await Promise.all(jobs.slice(0, room).map(async (job) => {
-    const key = ++pendingKey
-    pending.value = [...pending.value, { key, name: job.name }]
-    armFiles()
-    try {
-      const a = await job.store()
-      attachments.value = [...attachments.value, a]
-    } catch (e) {
-      attachError.value = t('chat.composer.attachFailed', { name: job.name, error: errText(e) })
-    } finally {
-      pending.value = pending.value.filter(p => p.key !== key)
-      armFiles()
-    }
-  }))
-  ta.value?.focus()
-}
-
-/** Bytes from the clipboard or the browser's file input. */
-const fromFile = (file: File, index: number) => {
-  const name = pastedName(file, index)
-  return {
-    name,
-    store: async (): Promise<Attachment> => {
-      if (file.size > MAX_ATTACHMENT_BYTES) throw new Error(t('chat.composer.tooBig', { size: formatSize(file.size), limit: formatSize(MAX_ATTACHMENT_BYTES) }))
-      const data = await blobToBase64(file)
-      const info = await call('attachment_save', { name, data })
-      return { ...info, thumb: await makeThumb(info.mime, data) }
-    },
-  }
-}
-
-/** A file on disk, picked natively or dropped on the window. */
-const fromPath = (path: string) => ({
-  name: baseName(path),
-  store: async (): Promise<Attachment> => {
-    const info = await call('attachment_import', { path })
-    const thumb = info.mime.startsWith('image/') ? await makeThumb(info.mime, await call('attachment_read', { path: info.path })) : undefined
-    return { ...info, thumb }
-  },
-})
-
-/** Opens the composer's images in the viewer, at `id`. */
-function viewAttachment(id: string) {
-  const images = attachments.value.filter(a => a.thumb)
-  openImage(images, images.findIndex(a => a.id === id))
-}
-
-function removeAttachment(id: string) {
-  attachments.value = attachments.value.filter(a => a.id !== id)
-  armFiles()
-  ta.value?.focus()
-}
+const { pending, attachError, fileInput, dropping, pick, onFileInput, onPaste, removeAttachment } =
+  useAttachmentInput(attachments, ta, formEl, { changed: armFiles })
 
 /*
  * The attachment strip opens and closes by sliding its height, but only for this composer's own
@@ -351,75 +283,6 @@ function slideFiles(node: Element, open: boolean, done: () => void) {
   // In case no transitionend comes (the element left the document, the height did not change).
   fallback = setTimeout(finish, 600)
 }
-
-/** Pasting files (a screenshot, files copied in the file manager) attaches them; pasted text stays text. */
-function onPaste(e: ClipboardEvent) {
-  const data = e.clipboardData
-  const files = [...(data?.files ?? [])]
-  if (!files.length || data?.getData('text/plain')) return
-  e.preventDefault()
-  void attach(files.map(fromFile))
-}
-
-async function pick() {
-  if (!isTauri()) {
-    fileInput.value?.click()
-    return
-  }
-  try {
-    void attach((await pickFiles()).map(fromPath))
-  } catch (e) {
-    attachError.value = errText(e)
-  }
-}
-
-function onFileInput(e: Event) {
-  const input = e.target as HTMLInputElement
-  void attach([...(input.files ?? [])].map(fromFile))
-  input.value = ''
-}
-
-/*
- * Dropping files from the OS. The desktop webview takes HTML5 drag and drop over (AGENTS.md),
- * so this listens to the window's own drop events and checks whether they land on this
- * composer's pane (the nearest [data-drop-zone], else the composer itself).
- */
-let unlistenDrop: UnlistenFn | undefined
-let unmounted = false
-function overZone(pos: { x: number; y: number }) {
-  const zone = (formEl.value?.closest('[data-drop-zone]') ?? formEl.value) as HTMLElement | null
-  if (!zone) return false
-  const r = zone.getBoundingClientRect()
-  const x = pos.x / window.devicePixelRatio
-  const y = pos.y / window.devicePixelRatio
-  return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
-}
-onMounted(async () => {
-  if (!isTauri()) return
-  const { getCurrentWebview } = await import('@tauri-apps/api/webview')
-  const off = await getCurrentWebview().onDragDropEvent(({ payload: p }) => {
-    if (p.type === 'leave') dropping.value = false
-    else if (p.type === 'enter' || p.type === 'over') dropping.value = overZone(p.position)
-    else if (p.type === 'drop') {
-      const hit = overZone(p.position)
-      dropping.value = false
-      if (hit) void attach(p.paths.map(fromPath))
-    }
-  })
-  if (unmounted) off()
-  else unlistenDrop = off
-})
-onBeforeUnmount(() => {
-  unmounted = true
-  unlistenDrop?.()
-})
-
-let attachErrorTimer: ReturnType<typeof setTimeout> | undefined
-watch(attachError, (msg) => {
-  clearTimeout(attachErrorTimer)
-  if (msg) attachErrorTimer = setTimeout(() => (attachError.value = null), 8000)
-})
-onBeforeUnmount(() => clearTimeout(attachErrorTimer))
 
 /* ---------- voice input ---------- */
 
@@ -601,36 +464,14 @@ const sendTitle = computed(() => (props.busy
   >
     <slot name="reply" />
     <Transition :css="false" @enter="(el, done) => slideFiles(el, true, done)" @leave="(el, done) => slideFiles(el, false, done)">
-      <ul v-if="attachments.length || pending.length" class="cp__files" :aria-label="t('chat.attachments')">
-        <li
-          v-for="a in attachments"
-          :key="a.id"
-          class="cp__file"
-          :class="{ 'cp__file--image': a.thumb }"
-          :title="`${a.name} · ${formatSize(a.size)}`"
-        >
-          <button v-if="a.thumb" type="button" class="cp__thumb-btn" :aria-label="t('chat.view', { name: a.name })" @click="viewAttachment(a.id)">
-            <img class="cp__thumb" :src="a.thumb" alt="">
-          </button>
-          <template v-else>
-            <FileText class="cp__file-icon" aria-hidden="true" />
-            <span class="cp__file-meta">
-              <span class="cp__file-name">{{ a.name }}</span>
-              <span class="cp__file-size tabular">{{ formatSize(a.size) }}</span>
-            </span>
-          </template>
-          <button type="button" class="cp__file-x" :aria-label="t('chat.composer.remove', { name: a.name })" @click="removeAttachment(a.id)">
-            <X />
-          </button>
-        </li>
-        <li v-for="p in pending" :key="p.key" class="cp__file is-pending" :title="t('chat.composer.attachingName', { name: p.name })">
-          <span class="cp__spin" aria-hidden="true" />
-          <span class="cp__file-meta">
-            <span class="cp__file-name">{{ p.name }}</span>
-            <span class="cp__file-size">{{ t('chat.composer.attaching') }}</span>
-          </span>
-        </li>
-      </ul>
+      <ChatAttachmentList
+        v-if="attachments.length || pending.length"
+        class="cp__files"
+        :attachments="attachments"
+        :pending="pending"
+        removable
+        @remove="removeAttachment"
+      />
     </Transition>
     <p v-if="dropping" class="cp__drop" aria-hidden="true">{{ t('chat.composer.drop') }}</p>
     <input ref="fileInput" type="file" multiple hidden @change="onFileInput">
@@ -817,56 +658,7 @@ const sendTitle = computed(() => (props.busy
   pointer-events: none;
 }
 
-.cp__files {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin: 0 0 var(--space-2);
-  padding: 0;
-  list-style: none;
-  cursor: default;
-}
-.cp__file {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 48px;
-  max-width: 220px;
-  padding: 0 var(--space-3) 0 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--bg-raised);
-}
-.cp__file--image { width: 48px; padding: 0; overflow: hidden; background: var(--bg-inset); }
-.cp__thumb-btn { display: block; width: 100%; height: 100%; padding: 0; cursor: zoom-in; }
-.cp__thumb-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--radius-md); }
-.cp__thumb { width: 100%; height: 100%; object-fit: cover; display: block; }
-.cp__file-icon { flex: none; width: 18px; height: 18px; stroke-width: 1.75; color: var(--fg-subtle); }
-.cp__file-meta { display: flex; flex-direction: column; min-width: 0; line-height: var(--leading-tight); }
-.cp__file-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-xs); font-weight: 540; color: var(--fg); }
-.cp__file-size { font-size: var(--text-2xs); color: var(--fg-subtle); }
-.cp__file.is-pending { color: var(--fg-subtle); }
-.cp__file.is-pending .cp__file-name { color: var(--fg-muted); }
-.cp__file-x {
-  position: absolute;
-  top: 3px;
-  right: 3px;
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: var(--radius-pill);
-  background: var(--bg-canvas);
-  border: 1px solid var(--line);
-  color: var(--fg-muted);
-  opacity: 0;
-  transition: opacity var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.cp__file-x svg { width: 11px; height: 11px; stroke-width: 2.25; }
-.cp__file:hover .cp__file-x, .cp__file-x:focus-visible { opacity: 1; }
-.cp__file-x:hover { color: var(--fg); }
-.cp__file-x:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.cp__files { margin-bottom: var(--space-2); }
 
 .cp__input {
   width: 100%;
@@ -1013,7 +805,6 @@ const sendTitle = computed(() => (props.busy
 
 @media (prefers-reduced-motion: reduce) {
   .cp__rec, .cp__spin { animation: none; }
-  .cp__file-x { transition: none; }
 }
 
 .cp__send {

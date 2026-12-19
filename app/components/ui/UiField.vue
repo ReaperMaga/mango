@@ -5,7 +5,11 @@ defineProps<{ label: string; hint?: string; error?: string | null; for?: string 
 
 <template>
   <div class="field" :class="{ 'has-error': !!error }">
-    <label class="field__label" :for="$props.for">{{ label }}</label>
+    <div v-if="$slots.action" class="field__head">
+      <label class="field__label" :for="$props.for">{{ label }}</label>
+      <slot name="action" />
+    </div>
+    <label v-else class="field__label" :for="$props.for">{{ label }}</label>
     <slot />
     <p v-if="error" class="field__msg field__msg--error" role="alert">{{ error }}</p>
     <p v-else-if="hint" class="field__msg">{{ hint }}</p>
@@ -14,6 +18,7 @@ defineProps<{ label: string; hint?: string; error?: string | null; for?: string 
 
 <style scoped>
 .field { display: grid; gap: 6px; }
+.field__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .field + .field { margin-top: var(--space-4); }
 .field__label { font-size: var(--text-xs); font-weight: 600; color: var(--fg-muted); }
 .field__msg { margin: 0; font-size: var(--text-xs); color: var(--fg-faint); line-height: var(--leading-tight); }
