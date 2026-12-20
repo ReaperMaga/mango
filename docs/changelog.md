@@ -2,6 +2,17 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.54.2
+
+### New
+
+- Show the Ask Mango model with its mark and what it costs.
+
+### Fixes
+
+- Keep runs driven in the environment from going back to older copies.
+- Answer Ask Mango questions with Claude again.
+
 ## 0.54.1
 
 ### Fixes
