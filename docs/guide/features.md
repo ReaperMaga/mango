@@ -348,6 +348,8 @@ Home lists your chats in four groups: Needs you (waiting for an answer or an app
 
 **[Mission Control](./ios#mission-control)** is an optional phone plugin. Turn it on in **Settings > Plugins** and tap the radar icon on Home to follow chats across connected environments. Filter by status or project, search chats and see activity, changes and reported usage. Tap **Review** to go through unread results one at a time, reply, mark them read or settle the chat. Answer questions and approval requests from phone runs in the list. For a run on another computer, the board shows its status and you answer on that computer.
 
+Mission Control includes Orchestrator decisions in **Needs you**. Search by phase, branch or `#number`. In **Orchestrator**, choose automatic commits and a pull request per phase, inspect checks and outstanding findings, and open the linked GitHub issues and PRs.
+
 Open [Project tools](./ios#project-tools) for CLI teams with the remote Orchestrator, branch and worktree management, file diffs by commit, workflow runs, file editing and media previews, an SSH terminal and tunneled HTTP previews. Chats support quoted replies, prompt navigation and `/ask`. Save command rules for one project or for all projects on the device. Mission Control adds team progress, pins, tags, priorities, reminders, saved filters, usage summaries and prompt sequences. Settings includes partial German and Russian translations and CLI management.
 
 The phone speaks SSH itself

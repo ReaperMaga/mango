@@ -22,7 +22,7 @@ import { useThreads } from '@/state/threads'
 import { makeStyles, space, touch, useTheme } from '@/theme'
 import { Badge, Banner, Button, EmptyState, ListRow, ListSection, SearchField, Sheet, Text, haptic, type BadgeTone } from '@/ui'
 import { readOnlyChat } from '@/state/threadModel'
-import { groupChats, primary, projectLabels, sections, titles, type Section } from './board'
+import { groupChats, primary, projectLabels, sections, teamSection, titles, type Section } from './board'
 import { useBoard } from './settings'
 import { BoardTools } from './Tools'
 import { groupName, topics, weight, sharedFiles } from './organizer'
@@ -90,7 +90,17 @@ export function MissionControl() {
   const place = (path: string) => placeOf(path, host(path) ?? null)
   const chats = Object.values(threads).filter(c => !c.archived && host(c.projectPath)
     && (!c.parentId || (elsewhere[c.id]?.status ?? c.status) === 'waiting'))
-  const projects = groupByProject(chats)
+  const available = board.teams.flatMap(({ run }) => {
+    const section = host(run.projectPath) && teamSection(run, threads)
+    return section ? [{ run, section }] : []
+  })
+  const projects = groupByProject(chats).map(({ path, name, chats }) => ({ path, name, chats }))
+  const known = new Set(projects.map(p => p.path))
+  for (const { run: { projectPath: path } } of available) {
+    if (known.has(path)) continue
+    known.add(path)
+    projects.push({ path, name: projectName(path), chats: [] })
+  }
   const labels = projectLabels(projects, place)
   const scoped = filterChats(project ? chats.filter(c => c.projectPath === project) : chats, query)
   const matches = scoped.filter(c => !tag || topics(c, marks[c.id]).includes(tag))
@@ -119,9 +129,14 @@ export function MissionControl() {
     block.chats.push(chat)
     blocks.set(id, block)
   }
-  const teams = board.teams.filter(({ run }) => host(run.projectPath) && (!project || project === run.projectPath)
-    && !tag && !filter && !['draft', 'done'].includes(run.status)
-    && titleOf(run).toLowerCase().includes(query.trim().toLowerCase()))
+  const search = query.trim().toLowerCase()
+  const matchingTeams = available.filter(({ run }) => !tag && (!project || project === run.projectPath) &&
+    [titleOf(run), projectName(run.projectPath), ...run.phases.flatMap(p => [p.title, p.delivery?.branch,
+      p.issue && '#' + p.issue.number, p.delivery?.pull && '#' + p.delivery.pull.number])]
+      .some(value => value?.toLowerCase().includes(search)))
+  const teams = matchingTeams.filter(({ section }) => filter ? section === filter
+    : section === 'finished' ? !!search && !focus : section !== 'idle' || !focus)
+  const teamCount = (key: Filter) => matchingTeams.filter(t => t.section === key).length
   const stale = envs.filter(e => ['error', 'reconnecting'].includes(status[e.id]?.state ?? ''))
   const clear = () => { setProject(null); setFilter(null); setQuery(''); setTag(''); setFocus(false) }
   const pick = (path: string | null) => { setProject(path); setPicking(false) }
@@ -160,7 +175,7 @@ export function MissionControl() {
         <SearchField value={query} onChangeText={setQuery} label={tr('Search chats')} />
         <View style={s.filters}>
           {primary.map(key => {
-            const total = groups[key].length
+            const total = groups[key].length + teamCount(key)
             const selected = filter === key
             return (
               <Pressable key={key} accessibilityRole="button" accessibilityState={{ selected }}
@@ -178,11 +193,14 @@ export function MissionControl() {
       {teams.length ? <ListSection title={tr('Team progress')}>
         {teams.map(({ run }) => {
           const path = run.projectPath
-          const phase = run.phases.find(p => p.status !== 'done' && !p.skipped)
+          const phase = run.phases.find(p => p.status !== 'done' && !p.skipped) ?? run.phases.at(-1)
+          const delivery = phase?.delivery
+          const refs = [phase?.issue && '#' + phase.issue.number, delivery?.pull && 'PR #' + delivery.pull.number,
+            delivery?.branch].filter(Boolean).join(' · ')
           const questions = run.decisions?.filter(d => d.status === 'pending') ?? []
           const progress = run.phases.length ? run.phases.filter(p => p.status === 'done' || p.skipped).length + '/' + run.phases.length : ''
           return <ListRow key={path + run.id} title={titleOf(run)}
-            subtitle={[labels.get(path) ?? projectName(path), place(path), progress, run.note || phase?.title].filter(Boolean).join(' · ')}
+            subtitle={[labels.get(path) ?? projectName(path), place(path), progress, refs, run.note || phase?.title].filter(Boolean).join(' · ')}
             subtitleLines={3} subtitleTone={run.status === 'failed' ? 'error' : 'subtle'}
             detail={questions.length ? tr('Needs you') + ' · ' + questions.length : tr(run.status)}
             onPress={() => router.push({ pathname: '/team', params: { path, id: run.id } })} />
@@ -214,7 +232,7 @@ export function MissionControl() {
         <ListSection>
           <ListRow title={tr('All projects')} accessory={project === null ? 'check' : 'none'} onPress={() => pick(null)} />
           {projects.map(({ path, chats }) => (
-            <ListRow key={path} title={labels.get(path)!} subtitle={place(path)} detail={String(chats.length)}
+            <ListRow key={path} title={labels.get(path)!} subtitle={place(path)} detail={String(chats.length + available.filter(t => t.run.projectPath === path).length)}
               accessory={project === path ? 'check' : 'none'} onPress={() => pick(path)} />
           ))}
         </ListSection>
