@@ -13,6 +13,7 @@ export type MockJob = 'plan' | 'assign' | 'work' | 'build' | 'review' | 'fix' | 
 
 export function mockJobOf(prompt: string): MockJob {
   if (/^Your last reply had no `mango-[\w-]+` block/m.test(prompt)) return 'repair'
+  if (/^Design specialist reviewers/m.test(prompt)) return 'team'
   if (/^Design a team of AI agents/m.test(prompt)) return 'team'
   if (/^Plan the work for the team's goal/m.test(prompt)) return 'plan'
   if (/^Split this phase into tasks for the workers/m.test(prompt)) return 'assign'
@@ -31,14 +32,26 @@ const fence = (tag: string, v: unknown) => `\`\`\`${tag}\n${JSON.stringify(v, nu
 /** The block alone, for the tag a repair prompt names. */
 function blockFor(tag: string, prompt: string): string {
   switch (tag) {
-    case 'mango-plan': return fence(tag, prompt.includes('"issueTitle"')
+    case 'mango-plan': if (prompt.includes('Include tasks for each phase')) return fence(tag, {
+      phases: PHASES.map(p => ({ ...p, tasks: [
+        { key: 'logic', title: 'Data model', brief: p.goal, writes: ['src/data.ts'] },
+        { key: 'view', title: 'Interface', brief: p.goal, writes: ['src/view.ts'] },
+        { key: 'test', title: 'Validation', brief: p.checks.join(' '), dependsOn: ['logic', 'view'], writes: ['tests/app.ts'] },
+      ] })),
+    })
+    return fence(tag, prompt.includes('"issueTitle"')
       ? { issueTitle: 'feat(app): build the first working release', phases: PHASES }
       : { phases: PHASES.map(({ title, goal }) => ({ title, goal })) })
     case 'mango-tasks': return fence(tag, { tasks: tasksFor(prompt) })
     case 'mango-review': return fence(tag, { verdict: 'approve', summary: 'Looks right now.', findings: [], fixed: [] })
     case 'mango-check': return fence(tag, { complete: true, phases: [] })
     case 'mango-steer': return fence(tag, steerFor(prompt))
-    case 'mango-team': return fence(tag, { personas: teamFor(prompt) })
+    case 'mango-team': if (prompt.includes('Design specialist reviewers')) {
+      const n = Math.min(11, Number(/Make (\d+) reviewers/.exec(prompt)?.[1] ?? 2))
+      const names = ['Accessibility', 'Quality', 'Reliability', 'Performance', 'Security', 'Localization', 'Architecture', 'Usability', 'Data', 'Compatibility', 'Documentation']
+      return fence(tag, { personas: names.slice(0, n).map(name => ({ role: 'reviewer', name, focus: name, brief: 'Check the proposed work for ' + name.toLowerCase() + ' risks.' })) })
+    }
+    return fence(tag, { personas: teamFor(prompt) })
     default: return ''
   }
 }
@@ -53,7 +66,7 @@ const PHASES = [
 /** The answer to the person's messages: the plan as it is, plus a phase for them when they mention one. */
 function steerFor(prompt: string): { change: boolean; phases?: Array<{ title: string; goal?: string }> } {
   const said = (prompt.split(/^The person who set the goal sent the team[^\n]*\n\n/m)[1] ?? '').split(/\n\nThe plan:|\n\nYou start this/)[0]!.trim()
-  if (!/phase/i.test(said)) return { change: false }
+  if (!/phase/i.test(said.replace(/"phase"\s*:/g, ''))) return { change: false }
   const open = [...prompt.matchAll(/^- \d+\. (.+) \((now|next|open)\)$/gm)].map(m => ({ title: m[1]! }))
   const words = said.replace(/\s+/g, ' ').slice(0, 60)
   const github = prompt.includes('"issueTitle"') ? { issueTitle: 'feat: add the requested change', checks: ['The added workflow works end to end.'] } : {}
@@ -68,6 +81,7 @@ function tasksFor(prompt: string): Array<{ persona: string; title: string; brief
   const parts = ['Data and server side', 'Interface', 'Tests and checks', 'Docs and wiring']
   return names.slice(0, 4).map((persona, i) => ({
     persona,
+    ...(prompt.includes('Mango assigns') ? { key: 'part-' + i, writes: ['src/part' + i + '.ts'] } : {}),
     title: `${parts[i % parts.length]} of ${phase.toLowerCase()}`,
     brief: `Build the ${parts[i % parts.length]!.toLowerCase()} part of ${phase.toLowerCase()}. Own only those files, follow the conventions in the code, and run the checks before you report.`,
   }))

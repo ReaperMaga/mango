@@ -13,6 +13,7 @@ import type { AgentId, Attachment, PermissionMode } from '~/types/chat'
 export type PersonaRole = 'lead' | 'worker' | 'reviewer'
 
 export interface Persona {
+  groupId?: string
   id: string
   name: string
   role: PersonaRole
@@ -36,6 +37,12 @@ export interface Persona {
 export type OrchestrationStatus = 'draft' | 'running' | 'paused' | 'done' | 'failed'
 
 export interface OrchestrationSettings {
+  planFirst?: boolean
+  requireTests?: boolean
+  holdBlockers?: boolean
+  signOff?: boolean
+  extraTurns?: number
+  workspace?: 'shared' | 'isolated' | 'hybrid'
   /** The team's chats run in this mode. */
   mode: PermissionMode
   /** Review rounds per phase, 0..5 (0: no reviews). A fix happens only when another round can look at it. */
@@ -63,6 +70,7 @@ export interface OrchestrationSettings {
 export type FindingSeverity = 'blocker' | 'major' | 'minor'
 
 export interface Finding {
+  recheck?: { at: number; note: string; round: number }
   id: string
   severity: FindingSeverity
   title: string
@@ -98,13 +106,31 @@ export interface ReportScreenshot {
 }
 
 export interface PhaseTask {
+  /** Failed prerequisite retained when the lead takes over the unresolved work. */
+  handoff?: { persona: string; report: string; at: number }
+  workspace?: TaskWorkspace
+  key?: string
+  dependsOn?: string[]
+  reads?: string[]
+  writes?: string[]
+  resources?: string[]
+  criteria?: string[]
+  groupId?: string
+  startedAt?: number
+  endedAt?: number
+  dispatch?: string
+  assigned?: OrchestrationDefaults
+  isolated?: boolean
+  integration?: 'pending' | 'integrating' | 'integrated' | 'conflict'
+  resolvedTree?: string
+  changes?: RunChanges
   id: string
   /** The persona doing it: a worker, or the lead. */
   persona: string
   title: string
   brief: string
   /** A review fix uses the same worker queue and chat as an implementation task. */
-  fix?: { round: number; findings: string[]; files: string[] }
+  fix?: { round: number; findings: string[]; files: string[]; batch?: string }
   status: 'pending' | 'working' | 'done' | 'failed'
   /** The worker's report (its reply), or why it failed. */
   report?: string
@@ -112,6 +138,14 @@ export interface PhaseTask {
 }
 
 export interface Phase {
+  changes?: RunChanges
+  criteria?: Criterion[]
+  evidence?: Evidence[]
+  revision?: number
+  signOff?: boolean
+  closure?: { revision: number; at: number; exception?: string }
+  stage?: string
+  revisionRequested?: string
   id: string
   title: string
   goal: string
@@ -158,6 +192,10 @@ export interface IssueRef {
  * phase starts. The record stays the source of what happens next; the issues are how people see and steer it.
  */
 export interface OrchestrationTracker {
+  /** Durable create intent. Reconcile against its marker before issuing any further writes. */
+  creating?: { token: string; phase?: string; title: string; at: number; candidate?: number }
+  /** One stable marker per issue awaiting a closing comment or confirmation of closure. */
+  closing?: { number: number; token: string }[]
   kind: 'github'
   /** The lead's proposed issue title, separate from the person's run name. */
   issueTitle?: string
@@ -184,6 +222,12 @@ export interface OrchestrationTracker {
  * after that: later prompts carry the latest ones (`messageLines`), since they outrank the goal and the plan.
  */
 export interface TeamMessage {
+  recipient?: string
+  sender?: string
+  task?: string
+  attachments?: Attachment[]
+  delivered?: string[]
+  batch?: string
   id: string
   /** The person's words; for a `goal` message, the new goal. */
   text: string
@@ -250,7 +294,28 @@ export interface OrchestrationNote {
 /** How the last completion check ended: the goal is met, it added phases, or it wanted more and no room was left. */
 export type CheckOutcome = 'complete' | 'added' | 'stuck'
 
+export interface TaskWorkspace {
+  key: string
+  branch: string
+  path: string
+  head: string
+  base: string
+  result?: string
+}
+
 export interface Orchestration {
+  source?: import('./orchestrationSource.ts').RunSource
+  /** Absent in the original, persona-assigned format. */
+  format?: 2
+  revision?: number
+  waiting?: true
+  workerGroups?: WorkerGroup[]
+  workflow?: Workflow
+  decisions?: Decision[]
+  /** Bounded coordinator delivery receipts. Clients can distinguish receipt from merely writing the inbox file. */
+  receipts?: { id: string; accepted: boolean }[]
+  plan?: { revision: number; approved?: number; history: { revision: number; phases: Phase[] }[]; request?: string }
+  batches?: ReviewBatch[]
   id: string
   projectPath: string
   title: string
@@ -297,4 +362,80 @@ export interface Orchestration {
   activeMs: number
   /** While running: when the clock last started. Not meaningful after loading (a saved run loads paused). */
   runningSince?: number
+}
+
+export interface WorkerGroup extends OrchestrationDefaults { id: string; count: number }
+export interface RunChanges { base: string; current: string; patch: string; files: string[] }
+export interface Workflow {
+  id: string
+  name: string
+  version: 1
+  readOnly: boolean
+  stages: { type: string; instructions?: string; signOff?: boolean; checks?: string[] }[]
+}
+export interface Criterion {
+  id: string
+  description: string
+  method: 'manual' | 'test' | 'review'
+  required: boolean
+  result: 'pending' | 'passed' | 'failed' | 'unverified'
+}
+export interface Evidence {
+  id: string
+  criterion?: string
+  task?: string
+  actor: string
+  at: number
+  source: 'agent' | 'manual' | 'tool' | 'reviewer'
+  revision: number
+  summary: string
+  file?: Attachment
+  round?: number
+  stale?: boolean
+  command?: string
+  exit?: number
+}
+export type DecisionAction = 'approve' | 'answer' | 'changes' | 'accept' | 'draft' | 'clarify'
+export interface Decision {
+  deliveredAt?: number
+  /** An optional single advisory turn. An unanswered attempt escalates to the person. */
+  adviser?: string
+  attempted?: number
+  id: string
+  kind: 'plan' | 'question' | 'closure' | 'dependency' | 'publication'
+  revision: number
+  phase?: string
+  task?: string
+  persona?: string
+  question: string
+  options?: string[]
+  at: number
+  status: 'pending' | 'answered' | 'cancelled'
+  answer?: string
+  action?: DecisionAction
+  attachments?: Attachment[]
+  answeredAt?: number
+}
+export interface ReviewBatch { id: string; items: FeedbackItem[]; at: number; delegated?: string }
+export interface FeedbackItem {
+  responseAttachments?: Attachment[]
+  id: string
+  text: string
+  priority: 'low' | 'normal' | 'high'
+  phase?: string
+  task?: string
+  path?: string
+  side?: 'before' | 'after'
+  revision?: string
+  start?: number
+  end?: number
+  context?: string
+  evidence?: string
+  x?: number
+  y?: number
+  width?: number
+  height?: number
+  attachments?: Attachment[]
+  status: 'open' | 'addressed' | 'verified' | 'dismissed'
+  response?: string
 }

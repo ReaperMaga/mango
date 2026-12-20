@@ -144,13 +144,19 @@ fn save_runs(conn: &mut Connection, upsert: &[ChatRow], remove: &[String]) -> Re
             .prepare_cached(
                 "INSERT INTO orchestrations (id, project_path, updated_at, data) VALUES (?1, ?2, ?3, ?4)
                  ON CONFLICT(id) DO UPDATE SET project_path = excluded.project_path,
-                     updated_at = excluded.updated_at, data = excluded.data",
+                     updated_at = excluded.updated_at, data = excluded.data
+                 WHERE orchestrations.data = excluded.data OR
+                     (json_extract(orchestrations.data, '$.format') IS NULL OR
+                       (json_extract(orchestrations.data, '$.format') = 2 AND json_extract(excluded.data, '$.format') = 2
+                        AND json_extract(excluded.data, '$.revision') > coalesce(json_extract(orchestrations.data, '$.revision'), 0)))",
             )
             .map_err(fail)?;
         for row in upsert {
-            put.execute(params![row.id, row.project_path, row.updated_at, row.data]).map_err(fail)?;
+            if put.execute(params![row.id, row.project_path, row.updated_at, row.data]).map_err(fail)? == 0 {
+                return Err("A newer copy of the run exists. Reload Mango before continuing.".into());
+            }
         }
-        let mut del = tx.prepare_cached("DELETE FROM orchestrations WHERE id = ?1").map_err(fail)?;
+        let mut del = tx.prepare_cached("DELETE FROM orchestrations WHERE id = ?1 AND coalesce(json_extract(data, '$.format'), 1) IN (1, 2)").map_err(fail)?;
         for id in remove {
             del.execute([id]).map_err(fail)?;
         }
@@ -242,6 +248,19 @@ mod tests {
     fn empty_database_has_no_layout() {
         let snap = load(&mem()).unwrap();
         assert!(snap.threads.is_empty() && snap.ui.is_none());
+    }
+
+    #[test]
+    fn protects_newer_run_formats_and_revisions() {
+        let mut c = mem();
+        let original = r#"{"id":"run","format":2,"revision":3}"#;
+        save_runs(&mut c, &[row("run", original)], &[]).unwrap();
+        assert!(save_runs(&mut c, &[row("run", r#"{"id":"run"}"#)], &[]).is_err());
+        assert!(save_runs(&mut c, &[row("run", r#"{"id":"run","format":2,"revision":2}"#)], &[]).is_err());
+        assert_eq!(load_runs(&c).unwrap(), [original]);
+        save_runs(&mut c, &[row("newer", r#"{"id":"newer","format":3}"#)], &[]).unwrap();
+        save_runs(&mut c, &[], &["newer".into()]).unwrap();
+        assert_eq!(load_runs(&c).unwrap().len(), 2);
     }
 
     #[test]

@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { importCI } from '~/composables/orchestratorImport'
 import { ChevronDown, ChevronRight, Circle, CircleCheck, CircleDashed, CircleMinus, CircleSlash, CircleX } from 'lucide-vue-next'
-import type { GhJobStep, GhRunState } from '~/types/ipc'
+import type { GhRun, GhItem, GhJobStep, GhRunState } from '~/types/ipc'
 import { jobProvider, useLinks, type OpenCheck } from '~/stores/links'
 import { formatLocale } from '~/i18n'
 import { forgeName } from '~/utils/forge'
@@ -14,7 +15,7 @@ import { formatDuration, useNow } from '~/utils/time'
  * first error scrolls into view. While the job runs, its steps update every few seconds; the forge
  * hands out the log once the job has finished.
  */
-const props = defineProps<{ check: OpenCheck; projectPath?: string | null }>()
+const props = defineProps<{ check: OpenCheck; run?: GhRun | null; head?: GhItem | null; projectPath?: string | null }>()
 
 const { t } = useI18n()
 const links = useLinks()
@@ -140,6 +141,7 @@ watch(() => job.value?.logReady, async (ready) => {
     </div>
 
     <template v-if="job">
+      <UiButton v-if="job.state === 'failure'" size="sm" @click="importCI(projectPath, run, job, head)">{{ t('setupUI.open') }}</UiButton>
       <p v-if="!finished" class="cl__note">
         {{ t('links.log.running') }}
       </p>

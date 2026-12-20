@@ -568,6 +568,12 @@ export interface PluginDataApi {
 /* ---------------------------------------------------------------- the API object */
 
 export interface MangoPluginApi {
+  /** Preview a draft only. A person chooses the destination and confirms every import. */
+  orchestrator: {
+    readonly label: string
+    openDraft(input: { id: string; title: string; goal: string; projectPath?: string }): void
+    registerSource(open: (id: string) => boolean | Promise<boolean>): Disposable
+  }
   plugin: { id: string; manifest: PluginManifest; dir: string; info: unknown }
   version: string
   platform: 'windows' | 'macos' | 'linux' | 'browser'

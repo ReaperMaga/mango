@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { importChat, lastRequest } from '~/composables/orchestratorImport'
 import { AppWindow, Archive, ArrowDownToLine, ArrowRightToLine, CircleCheck, Columns2, Copy, ExternalLink, FileCode, FileDiff, FolderGit2, GitCommitHorizontal, GitMerge, Globe, ListX, Minimize2, Network, Pin, Play, Plus, RotateCw, Route, Server, SquareTerminal, X, XCircle, PanelRightClose } from 'lucide-vue-next'
 import { useWorkspace, type TerminalTab } from '~/stores/workspace'
 import { vcsTerms } from '~/utils/vcs'
@@ -352,6 +353,7 @@ const tabMenuItems = computed<MenuItem[]>(() => {
     items.push(
       splitItem,
       { ...win.moveChatAction(tab.id), icon: AppWindow },
+      { label: t('setupUI.open'), hint: t('setupUI.chatHint'), icon: Network, disabled: !lastRequest(tab.thread), onSelect: () => importChat(tab.thread) },
       { label: t('shell.chat.markSettled'), icon: CircleCheck, divider: true, disabled: busy || tab.thread.status === 'done', onSelect: () => threads.setStatus(tab.id, 'done') },
       { label: t('shell.chat.archive'), icon: Archive, disabled: busy, hint: busy ? t('shell.chat.stillWorking') : undefined, onSelect: () => ws.confirmThen('archive', { title: t('shell.chat.archiveTitle'), body: t('shell.chat.archiveBody', { title: tab.thread.title }), label: t('shell.chat.archiveLabel'), subject: tab.id }, () => threads.archive(tab.id)) },
     )

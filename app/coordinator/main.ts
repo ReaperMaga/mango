@@ -18,6 +18,7 @@ import opencodeAdapter from '../agents/opencode.ts'
 import { startCoordinator } from './coordinator.ts'
 import { parseHandoff, providerSpawn, type Handoff, type HandoffProvider } from './providers.ts'
 import { diskStore } from './shared.ts'
+import { workspaceOperation } from './workspace.ts'
 import { pushRun, type GhExec } from './tracker.ts'
 
 // Not in the app's typecheck (it has no Node types): `nuxt.config.ts` leaves this file and `shared.ts` out.
@@ -68,7 +69,7 @@ function searchPath(): string {
 
 /** Starts a CLI as a child process in the project folder (as `scripts/try-agent.ts` does), in its own process group. */
 function spawnFor(dir: string, path: string) {
-  return (bin: string, provider?: HandoffProvider): SpawnFn => async (cliArgs, handlers, extra) => {
+  return (bin: string, provider?: HandoffProvider, workdir?: string): SpawnFn => async (cliArgs, handlers, extra) => {
     let env: Record<string, string> = {}
     for (const [k, v] of Object.entries(process.env)) if (typeof v === 'string') env[k] = v
     let argv = cliArgs
@@ -78,7 +79,7 @@ function spawnFor(dir: string, path: string) {
       argv = [...cliArgs, ...p.args]
     }
     Object.assign(env, extra ?? {}, { PATH: path })
-    const child = spawn(bin, argv, { cwd: dir, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true })
+    const child = spawn(bin, argv, { cwd: workdir || dir, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true })
     const lines = (stream: NodeJS.ReadableStream | null, cb?: (l: string) => void) => {
       let buf = ''
       stream?.setEncoding?.('utf8')
@@ -124,6 +125,17 @@ function commandExec(bin: 'gh' | 'git', path: string, cwd?: string): GhExec {
 }
 
 async function main() {
+  if (process.argv[2] === '--workspace' && process.env.MANGO_WORKSPACE_REQUEST) {
+    try {
+      const request = JSON.parse(process.env.MANGO_WORKSPACE_REQUEST)
+      delete process.env.MANGO_WORKSPACE_REQUEST
+      process.stdout.write(JSON.stringify(workspaceOperation(process.cwd(), request)))
+    } catch (e) {
+      process.stderr.write(e instanceof Error ? e.message : 'Workspace operation failed.')
+      process.exitCode = 1
+    }
+    return
+  }
   const a = args(process.argv.slice(2))
   if (!a) {
     console.log(USAGE)
@@ -147,6 +159,7 @@ async function main() {
     handoff,
     adapters: { claude: claudeAdapter, codex: codexAdapter, opencode: opencodeAdapter },
     spawnFor: spawnFor(a.dir, path),
+    workspace: async request => workspaceOperation(a.dir, request),
     gh: commandExec('gh', path),
     push: repo => pushRun(repo, commandExec('git', path, a.dir)),
     log: line => console.log(`${stamp()} ${line}`),

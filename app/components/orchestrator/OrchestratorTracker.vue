@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { ChevronDown, Info, TriangleAlert } from 'lucide-vue-next'
+import { Info, TriangleAlert } from 'lucide-vue-next'
 import type { Orchestration } from '~/types/orchestration'
-import type { MenuItem } from '~/types/ui'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { useWorkspace } from '~/stores/workspace'
 import { openExternal } from '~/composables/useBackend'
@@ -66,12 +65,8 @@ watch(showForm, (shown) => {
 watch(() => orch.owners.list, (list) => { if (list?.length && !owner.value) owner.value = list[0]! })
 
 const nameProblem = computed(() => (touched.value ? repoNameProblem(name.value) : null))
-const ownerItems = computed<MenuItem[]>(() => (orch.owners.list ?? []).map((o, i) => ({
-  label: o,
-  hint: i === 0 ? t('orchestrator.setup.repo.you') : undefined,
-  check: 'radio',
-  checked: o === owner.value,
-  onSelect: () => { owner.value = o },
+const ownerItems = computed(() => (orch.owners.list ?? []).map((value, i) => ({
+  value, label: value, hint: i === 0 ? t('orchestrator.setup.repo.you') : undefined,
 })))
 const canCreate = computed(() => !!owner.value && !repoNameProblem(name.value) && !busy.value)
 
@@ -116,7 +111,7 @@ async function create() {
     <div class="trk__line">
       <div class="trk__text">
         <span id="orc-github" class="trk__label">{{ t('orchestrator.setup.github') }}</span>
-        <span class="trk__hint">{{ t('orchestrator.setup.githubHint') }}</span>
+        <span v-if="on" class="trk__hint">{{ t('orchestrator.setup.githubHint') }}</span>
       </div>
       <SettingsSwitch
         :model-value="on"
@@ -126,7 +121,7 @@ async function create() {
       />
     </div>
 
-    <p class="trk__state" :class="tone" role="status">
+    <p v-if="on || !ready" class="trk__state" :class="tone" role="status">
       <TriangleAlert v-if="tone === 'is-waiting'" aria-hidden="true" />
       <span>
         <i18n-t v-if="ready" keypath="orchestrator.setup.githubState.ready" tag="span" scope="global">
@@ -143,24 +138,9 @@ async function create() {
     <form v-if="showForm" class="trk__form" :aria-label="t('orchestrator.setup.repo.title')" @submit.prevent="create">
       <p class="trk__form-head">{{ t('orchestrator.setup.repo.title') }}</p>
       <div class="trk__field">
-        <span id="orc-repo-owner" class="trk__field-label">{{ t('orchestrator.setup.repo.owner') }}</span>
-        <UiMenu :items="ownerItems" :width="240" :max-width="320" :label="t('orchestrator.setup.repo.owner')">
-          <template #default="{ toggle, open }">
-            <button
-              type="button"
-              class="trk__chip"
-              :class="{ 'is-open': open }"
-              :disabled="busy || !orch.owners.list?.length"
-              aria-haspopup="menu"
-              :aria-expanded="open"
-              aria-labelledby="orc-repo-owner"
-              @click="toggle"
-            >
-              <span class="trk__chip-text">{{ owner ?? (orch.owners.loading ? t('orchestrator.setup.repo.loadingOwners') : '—') }}</span>
-              <ChevronDown aria-hidden="true" />
-            </button>
-          </template>
-        </UiMenu>
+        <label for="orc-repo-owner" class="trk__field-label">{{ t('orchestrator.setup.repo.owner') }}</label>
+        <OrchestratorSelect id="orc-repo-owner" v-model="owner" :label="t('orchestrator.setup.repo.owner')"
+          :options="ownerItems" :disabled="busy" :placeholder="orch.owners.loading ? t('orchestrator.setup.repo.loadingOwners') : '—'" />
       </div>
       <p v-if="orch.owners.error" class="trk__error" role="alert">{{ orch.owners.error }}</p>
       <div class="trk__field">
@@ -201,7 +181,7 @@ async function create() {
 </template>
 
 <style scoped>
-.trk { display: grid; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--line-soft); }
+.trk { display: grid; gap: var(--space-2); }
 .trk__line { display: flex; align-items: flex-start; gap: var(--space-3); }
 .trk__text { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .trk__label { font-size: var(--text-sm); font-weight: 560; color: var(--fg); }
@@ -241,24 +221,5 @@ async function create() {
 .trk__input:focus { outline: none; border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
 .trk__input.has-error { border-color: color-mix(in oklch, var(--ripe-error) 60%, transparent); }
 .trk__input:disabled { opacity: 0.55; }
-.trk__chip {
-  display: inline-flex;
-  align-items: center;
-  justify-self: start;
-  gap: 6px;
-  max-width: 100%;
-  height: 28px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-sm);
-  box-shadow: inset 0 0 0 1px var(--line);
-  font-size: var(--text-sm);
-  font-weight: 540;
-  color: var(--fg-muted);
-}
-.trk__chip:hover:not(:disabled), .trk__chip.is-open { background: var(--bg-hover); color: var(--fg); box-shadow: inset 0 0 0 1px var(--line-strong); }
-.trk__chip:disabled { opacity: 0.55; cursor: default; }
-.trk__chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.trk__chip svg { width: 12px; height: 12px; flex: none; color: var(--fg-subtle); }
-.trk__chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trk__error { margin: 0; font-size: var(--text-xs); color: var(--ripe-error-fg); }
 </style>

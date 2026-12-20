@@ -22,6 +22,9 @@ called (task, note, bug) and its properties.
   <kbd>K</kbd> work, and <kbd>Ctrl/⌘</kbd> <kbd>Enter</kbd> checks a to-do. **Edit as Markdown** in the page's menu shows
   the text itself; text that rich text would change (raw HTML, footnotes) opens that way. What you do not edit stays as
   it was written, and pictures are only named, never fetched.
+- **Open in Orchestrator** previews an editable run draft with the item’s title, Markdown notes and checklist.
+  Choose a destination project for shared collections. The saved goal still works if the item is removed or
+  Planner is disabled. Preparing a draft leaves the item unchanged and uses no agent quota.
 - **Add to planner** on a chat makes an item linked to that chat; **Start a chat** on an item opens one with its text in
   the composer. Nothing is sent by itself.
 - CSV in and out, Markdown out.

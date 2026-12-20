@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { importIssue } from '~/composables/orchestratorImport'
 import { ChevronDown, ChevronRight, CircleCheck, CircleDashed, CircleMinus, CircleSlash, CircleX, ExternalLink, MessageSquare } from 'lucide-vue-next'
 import type { LinkedItem } from '~/types/chat'
 import type { GhCheck } from '~/types/ipc'
@@ -94,6 +95,7 @@ function onBodyClick(e: MouseEvent) {
       <p v-if="item?.kind === 'issue'" class="li__issue" :class="`is-${state.tone}`">
         <component :is="state.icon" class="li__state-icon" :class="`is-${state.tone}`" aria-hidden="true" />{{ state.word }}
       </p>
+      <UiButton v-if="item?.kind === 'issue'" size="sm" @click="importIssue(projectPath, item)">{{ t('setupUI.open') }}</UiButton>
     </header>
 
     <LinksVerdict

@@ -10,7 +10,7 @@ export function useAttachmentInput(
   attachments: Ref<Attachment[]>,
   ta: Ref<HTMLTextAreaElement | null>,
   formEl: Ref<HTMLElement | null>,
-  options: { changed?: () => void; prepare?: (file: Attachment) => Promise<Attachment> } = {},
+  options: { disabled?: () => boolean; retryable?: boolean; changed?: () => void; prepare?: (file: Attachment) => Promise<Attachment> } = {},
 ) {
   const { t } = useI18n()
   /** Files on their way into the store, shown as placeholders. */
@@ -18,12 +18,19 @@ export function useAttachmentInput(
   let pendingKey = 0
   const attachError = ref<string | null>(null)
   const fileInput = ref<HTMLInputElement | null>(null)
+  type Job = { name: string; store: () => Promise<Attachment>; prepared?: Attachment }
+  const failed = shallowRef<Job[]>([])
+  function retry() {
+    const jobs = failed.value
+    failed.value = []
+    void attach(jobs)
+  }
   const dropping = ref(false)
 
   const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
-  async function attach(jobs: { name: string; store: () => Promise<Attachment> }[]) {
-    if (!jobs.length) return
+  async function attach(jobs: Job[]) {
+    if (!jobs.length || unmounted || options.disabled?.()) return
     attachError.value = null
     const room = Math.max(0, MAX_ATTACHMENTS - attachments.value.length - pending.value.length)
     if (jobs.length > room) attachError.value = t('chat.composer.tooMany', { n: MAX_ATTACHMENTS })
@@ -32,10 +39,14 @@ export function useAttachmentInput(
       pending.value = [...pending.value, { key, name: job.name }]
       options.changed?.()
       try {
-        const a = await job.store()
+        const a = job.prepared ?? await job.store()
+        if (options.retryable) job.prepared = a
+        if (unmounted && options.retryable) return
         const file = options.prepare ? await options.prepare(a) : a
+        if (unmounted && options.retryable) return
         attachments.value = [...attachments.value, file]
       } catch (e) {
+        if (options.retryable) failed.value = [...failed.value.slice(1 - MAX_ATTACHMENTS), job]
         attachError.value = t('chat.composer.attachFailed', { name: job.name, error: errText(e) })
       } finally {
         pending.value = pending.value.filter(p => p.key !== key)
@@ -144,5 +155,5 @@ export function useAttachmentInput(
   })
   onBeforeUnmount(() => clearTimeout(attachErrorTimer))
 
-  return { pending, attachError, fileInput, dropping, pick, onFileInput, onPaste, removeAttachment }
+  return { failed, retry, pending, attachError, fileInput, dropping, pick, onFileInput, onPaste, removeAttachment }
 }

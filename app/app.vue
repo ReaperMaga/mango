@@ -98,6 +98,7 @@ onBeforeUnmount(() => unlistenJoin?.())
         </template>
       </template>
     </main>
+    <OrchestratorImportDialog />
     <ProjectNewProjectDialog />
     <ProjectCloneDialog />
     <ProjectLoreInitDialog />

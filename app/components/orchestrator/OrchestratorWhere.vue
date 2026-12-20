@@ -15,6 +15,7 @@ import { useEnvironments } from '~/stores/environments'
  */
 const props = defineProps<{ run: Orchestration }>()
 
+const emit = defineEmits<{ auto: [] }>()
 const orch = useOrchestrator()
 const envs = useEnvironments()
 const { t } = useI18n()
@@ -53,7 +54,7 @@ function lineOf(c: WhereCheck): string {
 function actionOf(c: WhereCheck): { label: string; run: () => void } | null {
   if (c.ok) return null
   const l = loc.value
-  if (c.id === 'mode') return { label: t('orchestrator.where.check.toAuto'), run: () => orch.update(props.run.id, { settings: { mode: 'auto' } }) }
+  if (c.id === 'mode') return { label: t('orchestrator.where.check.toAuto'), run: () => emit('auto') }
   if (!l) return null
   if (c.id === 'gh' && c.gh === 'signed-out') return { label: t('orchestrator.where.check.signIn'), run: () => envs.openInstance(l.hostId, l.instance, 'login-gh') }
   return { label: t('orchestrator.where.check.components'), run: () => envs.openInstance(l.hostId, l.instance) }

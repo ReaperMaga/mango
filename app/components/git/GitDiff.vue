@@ -10,7 +10,10 @@ const props = defineProps<{
   fill?: boolean
   /** Old and new side by side. Falls back to one column when only one side has lines. */
   split?: boolean
+  /** Expose line anchors only when the caller can collect review comments. */
+  comments?: boolean
 }>()
+defineEmits<{ comment: [line: { n: number; side: 'before' | 'after'; text: string }] }>()
 
 interface Line {
   kind: 'hunk' | 'add' | 'del' | 'ctx' | 'meta'
@@ -180,7 +183,10 @@ const sideBySide = computed(() => {
       <!-- One box as wide as the longest line, so row tints reach the end when scrolled sideways. -->
       <div class="gd__lines">
         <div v-for="(l, i) in visible" :key="i" class="gd__line" :class="`gd__line--${l.kind}`" role="row">
-          <span class="gd__num tabular" aria-hidden="true">{{ l.n ?? '' }}</span>
+          <button v-if="comments && l.n" type="button" class="gd__num gd__comment tabular"
+            :aria-label="t('runUI.line', { n: l.n })" :title="t('runUI.line', { n: l.n })"
+            @click="$emit('comment', { n: l.n, side: l.kind === 'del' ? 'before' : 'after', text: l.text })">{{ l.n }}</button>
+          <span v-else class="gd__num tabular" aria-hidden="true">{{ l.n ?? '' }}</span>
           <span class="gd__sign" aria-hidden="true">{{ sign[l.kind] }}</span>
           <span class="gd__text" role="cell">{{ l.text || ' ' }}</span>
         </div>
@@ -195,6 +201,8 @@ const sideBySide = computed(() => {
 </template>
 
 <style scoped>
+.gd__line .gd__comment { pointer-events: auto; color: var(--accent-ink); cursor: pointer; }
+.gd__comment:hover { background: var(--accent-soft); }
 .gd {
   margin: 2px 0 var(--space-2);
   border: 1px solid var(--line-soft);

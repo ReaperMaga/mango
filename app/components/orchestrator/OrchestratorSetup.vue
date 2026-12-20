@@ -1,129 +1,117 @@
 <script setup lang="ts">
-import { Paperclip, Play } from 'lucide-vue-next'
-import type { Attachment } from '~/types/chat'
-import { useAttachmentInput } from '~/composables/useAttachmentInput'
-import { call } from '~/composables/useBackend'
-import { envOf } from '~/utils/envShared'
+import { FolderGit2, GitBranch, Play } from 'lucide-vue-next'
 import type { Orchestration } from '~/types/orchestration'
+import { AGENTS, type Attachment } from '~/types/chat'
 import { useOrchestrator } from '~/stores/orchestrator'
+import { useGit } from '~/stores/git'
+import { useAgentCalls } from '~/stores/agentCalls'
+import { useWorkspace } from '~/stores/workspace'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
+import { isMod, modLabel } from '~/composables/useShortcuts'
+import { baseName } from '~/utils/paths'
 
-/**
- * A draft: the goal, the team and how it runs, then Start. What stops a start is said where it belongs
- * (a persona's in its row) and listed above the settings.
- */
 const props = defineProps<{ run: Orchestration }>()
-
 const orch = useOrchestrator()
+const git = useGit()
+const agents = useAgentCalls()
+const ws = useWorkspace()
 const { t, personaName } = useOrchestratorWords()
-
-const nameId = useId()
-const goalId = useId()
-const problems = computed(() => orch.problemsOf(props.run.id))
-const listed = computed(() => problems.value.map((p) => {
-  const text = t(`orchestrator.problems.${p.code}`)
-  const persona = p.persona ? props.run.personas.find(x => x.id === p.persona) : undefined
-  return { key: `${p.code}:${p.persona ?? ''}`, text: persona ? t('orchestrator.problems.persona', { name: personaName(persona), problem: text }) : text }
-}))
-const goalMissing = computed(() => problems.value.some(p => p.code === 'no-goal'))
-/** The goal's own error shows once the field was left empty, not on a fresh draft. */
-const showProblems = ref(false)
-
+const id = useId()
+const branch = computed(() => git.status(props.run.projectPath)?.branch)
 const generating = ref(false)
 const starting = ref(false)
-const goalField = ref<HTMLTextAreaElement | null>(null)
-const goalZone = ref<HTMLElement | null>(null)
+const busy = ref(false)
+const touched = ref(false)
+const team = ref<HTMLElement | null>(null)
+const settings = ref<HTMLElement | null>(null)
+const goal = computed({ get: () => props.run.goal, set: value => orch.update(props.run.id, { goal: value }) })
 const attachments = computed<Attachment[]>({
   get: () => props.run.goalAttachments ?? [],
   set: goalAttachments => orch.update(props.run.id, { goalAttachments }),
 })
-const remote = computed(() => envOf(props.run.projectPath))
-const { pending, attachError, fileInput, dropping, pick, onFileInput, onPaste, removeAttachment } =
-  useAttachmentInput(attachments, goalField, goalZone, {
-    async prepare(file) {
-      if (!remote.value) return file
-      const path = await call('attachment_put_remote', { ...remote.value, path: file.path })
-      return { ...file, path }
-    },
-  })
-
+const problems = computed(() => orch.problemsOf(props.run.id))
+const listed = computed(() => problems.value.filter(p => p.code !== 'no-goal').map(p => {
+  const text = t(`orchestrator.problems.${p.code}`)
+  const persona = props.run.personas.find(x => x.id === p.persona)
+  return { ...p, text: persona ? t('orchestrator.problems.persona', { name: personaName(persona), problem: text }) : text }
+}))
+const codex = computed(() => props.run.settings.planFirst && props.run.personas.some(p => p.role === 'lead' && p.agent !== 'codex')
+  ? 'setupUI.planCodex' : props.run.workflow?.readOnly && props.run.personas.some(p => p.agent !== 'codex') ? 'setupUI.onlyCodex' : null)
+const unavailable = computed(() => {
+  const offered = agents.callable(props.run.projectPath)
+  return [...new Set(props.run.personas.map(p => p.agent))].filter(id => !offered.some(a => a.id === id))
+})
+const blocked = computed(() => !!problems.value.length || !!codex.value || !!unavailable.value.length || !props.run.format ||
+  starting.value || generating.value || busy.value || !!orch.generating[props.run.id])
+function reveal(persona?: string) {
+  const el = persona
+    ? team.value?.querySelector<HTMLElement>(`[data-persona-row="${CSS.escape(persona)}"]`) ?? team.value
+    : settings.value
+  el?.scrollIntoView({ block: 'center' })
+  el?.focus()
+}
 async function start() {
-  if (problems.value.length || starting.value || pending.value.length) return
+  if (blocked.value || document.querySelector('[role="dialog"]')) return
   starting.value = true
   try { await orch.start(props.run.id) } finally { starting.value = false }
 }
+function key(event: KeyboardEvent) {
+  if (!event.isComposing && !event.repeat && isMod(event) && event.key === 'Enter') {
+    event.preventDefault()
+    void start()
+  }
+}
+onMounted(() => {
+  void git.refresh(props.run.projectPath)
+  void agents.refresh()
+})
+watch(() => ws.settings, open => { if (!open) void agents.refresh(true) })
 </script>
 
 <template>
-  <div class="setup">
+  <div class="setup" @keydown="key">
     <header class="island setup__header">
       <h2>{{ t('orchestrator.overview.newRun') }}</h2>
-      <slot />
-      <UiButton variant="primary" :loading="starting" :disabled="!!problems.length || !!pending.length" @click="start"><Play /> {{ t('orchestrator.setup.start') }}</UiButton>
-    </header>
-    <div class="island setup__main">
-      <UiField :for="nameId" :label="t('orchestrator.titleLabel')">
-        <input
-          :id="nameId"
-          class="input setup__name"
-          maxlength="200"
-          autocomplete="off"
-          :value="run.title"
-          :placeholder="t('orchestrator.untitled')"
-          @change="orch.update(run.id, { title: ($event.target as HTMLInputElement).value })"
-        >
-      </UiField>
-      <section ref="goalZone" class="setup__goal">
-        <UiField
-          :for="goalId"
-          :label="t('orchestrator.setup.goal')"
-          :error="attachError || (showProblems && goalMissing ? t('orchestrator.problems.no-goal') : null)"
-        >
-          <template #action>
-            <UiButton size="sm" variant="ghost" :title="t('chat.composer.attach')" :disabled="starting" @click="pick">
-              <Paperclip /> {{ t('shell.backend.attach') }}
-            </UiButton>
-          </template>
-          <input ref="fileInput" type="file" multiple hidden @change="onFileInput">
-          <textarea
-            :id="goalId"
-            ref="goalField"
-            class="setup__goal-field"
-            :value="run.goal"
-            rows="4"
-            :placeholder="t('orchestrator.setup.goalPlaceholder')"
-            :title="t('orchestrator.setup.goalHint')"
-            @paste="onPaste"
-            @input="orch.update(run.id, { goal: ($event.target as HTMLTextAreaElement).value })"
-            @blur="showProblems = true"
-          />
-          <ChatAttachmentList
-            v-if="attachments.length || pending.length"
-            :attachments="attachments"
-            :pending="pending"
-            :removable="!starting"
-            @remove="removeAttachment"
-          />
-          <p v-if="remote" class="setup__hint">{{ t('orchestrator.setup.remoteFiles') }}</p>
-        </UiField>
-        <p v-if="dropping" class="setup__drop" aria-hidden="true">{{ t('chat.composer.drop') }}</p>
-      </section>
-      <OrchestratorTeam :run="run" :problems="problems" :attaching="!!pending.length" @generate="generating = true" />
-    </div>
-
-    <aside class="island setup__side">
-      <h3 class="setup__head">{{ t('orchestrator.setup.settings') }}</h3>
-
-      <div v-if="listed.length" class="setup__problems" role="status">
-        <p class="setup__problems-head">{{ t('orchestrator.setup.toFix') }}</p>
-        <ul role="list">
-          <li v-for="p in listed" :key="p.key">{{ p.text }}</li>
-        </ul>
+      <div class="destination">
+        <span :title="run.projectPath"><FolderGit2 :size="14" /><span>{{ baseName(run.projectPath) }}</span></span>
+        <span v-if="branch" :title="branch"><GitBranch :size="14" /><code>{{ branch }}</code></span>
       </div>
-      <p v-else-if="pending.length" class="setup__hint" role="status">{{ t('chat.composer.attaching') }}</p>
+      <slot />
+      <UiButton variant="primary" :loading="starting" :disabled="blocked" :kbd="modLabel() + ' ↵'" @click="start">
+        <Play /> {{ t(run.settings.planFirst ? 'setupUI.create' : 'setupUI.start') }}
+      </UiButton>
+    </header>
+    <div class="island setup__main" :inert="starting">
+      <div class="line">
+        <UiField :for="id + '-name'" :label="t('setupUI.name') + ' · ' + t('setupUI.optional')">
+          <input :id="id + '-name'" class="input" maxlength="200" autocomplete="off" :value="run.title" :placeholder="t('orchestrator.untitled')"
+            @input="orch.update(run.id, { title: ($event.target as HTMLInputElement).value })">
+        </UiField>
+        <OrchestratorWorkflow :run="run" />
+      </div>
+      <OrchestratorSource v-if="run.source" :key="run.source.id" :source="run.source" removable @remove="orch.update(run.id, { source: null })" />
+      <p v-if="run.source?.branch && run.source.branch !== branch" class="hint">{{ t('setupUI.mismatch', { from: run.source.branch, to: branch || '—' }) }}</p>
+      <UiField :for="id + '-goal'" :label="t('orchestrator.setup.goal')" :error="touched && !goal.trim() ? t('orchestrator.problems.no-goal') : null">
+        <OrchestratorComposer :id="id + '-goal'" v-model="goal" v-model:attachments="attachments" v-model:busy="busy" :run="run"
+          :rows="4" :maxlength="20000" :placeholder="t('orchestrator.setup.goalPlaceholder')" @blur="touched = true" @submit="start" />
+        <p v-if="!touched && !goal.trim()" class="hint">{{ t('orchestrator.problems.no-goal') }}</p>
+      </UiField>
+      <div class="plan">
+        <SettingsSwitch :model-value="!!run.settings.planFirst" :labelledby="id + '-plan'" @update:model-value="planFirst => orch.update(run.id, { settings: { planFirst } })" />
+        <strong :id="id + '-plan'">{{ t('setupUI.plan') }}</strong>
+        <span class="hint">{{ t('setupUI.planHint') }}</span>
+      </div>
+      <div ref="team" tabindex="-1">
+        <OrchestratorTeam :run="run" :problems="problems" :attaching="busy" @generate="generating = true" />
+      </div>
+    </div>
+    <aside ref="settings" class="island setup__side" tabindex="-1" :inert="starting">
+      <p v-if="orch.startErrors[run.id]" role="alert">{{ orch.startErrors[run.id] }}</p>
+      <button v-if="codex" class="problem" @click="team?.focus()">{{ t(codex) }}</button>
+      <button v-for="agent in unavailable" :key="agent" class="problem" @click="ws.openSettings('agents')">{{ t('setupUI.signIn', { agent: AGENTS[agent].name }) }}</button>
+      <button v-for="p in listed" :key="p.code + p.persona" class="problem" @click="reveal(p.persona)">{{ p.text }}</button>
       <OrchestratorSettings :run="run" />
     </aside>
-
     <OrchestratorGenerateDialog :open="generating" :run="run" @close="generating = false" />
   </div>
 </template>
@@ -132,53 +120,46 @@ async function start() {
 .setup {
   display: grid;
   height: 100%;
-  grid-template-columns: minmax(0, 1fr) clamp(292px, 32%, 440px);
+  grid-template-columns: minmax(0, 1fr) clamp(278px, 31%, 440px);
   grid-template-rows: auto minmax(0, 1fr);
   gap: var(--island-gap);
 }
-.setup__header { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-3) var(--orc-pad); }
-.setup__header h2 { margin: 0 auto 0 0; font-size: var(--text-xl); font-weight: 620; }
-.setup__main, .setup__side { display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); overflow: auto; padding: var(--orc-pad); }
-.setup__goal { position: relative; min-width: 0; }
-.setup__drop {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  margin: 0;
-  border: 1px solid var(--accent-line);
-  border-radius: var(--radius-md);
-  background: color-mix(in oklab, var(--bg-panel) 88%, transparent);
-  color: var(--accent-ink);
-  pointer-events: none;
+.setup__header, .plan, .line, .destination { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.setup__header { grid-column: 1 / -1; padding: var(--space-3) var(--orc-pad); gap: var(--space-3); }
+h2 { margin: 0; font-size: var(--text-xl); font-weight: 620; }
+.destination { flex: 1 1 0; min-width: 0; flex-wrap: nowrap; gap: var(--space-3); color: var(--fg-subtle); }
+.destination > span { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
+.destination > span > :last-child { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.destination svg { flex: none; }
+.setup__main, .setup__side { display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); overflow: auto; padding: var(--orc-pad); }
+.setup__main { padding-inline: clamp(var(--space-3), 3cqw, 40px); }
+.setup :deep(.field) { grid-template-columns: minmax(0, 1fr); }
+.setup :deep(.field + .field) { margin-top: 0; }
+.line { align-items: end; gap: var(--space-4); }
+.line > :first-child { flex: 2 1 200px; min-width: 0; }
+.line > :last-child { flex: 1 1 180px; min-width: 0; }
+.plan { margin-bottom: var(--space-2); }
+.hint { color: var(--fg-subtle); font-size: var(--text-xs); margin: 0; }
+.problem, p[role="alert"] { color: var(--ripe-error-fg); text-align: left; font-size: var(--text-sm); margin: 0; overflow-wrap: anywhere; }
+.problem:hover { text-decoration: underline; }
+@container orc (max-width: 800px) {
+  .setup__header { padding: var(--space-2) var(--space-3); gap: var(--space-2); }
+  .setup__header :deep(.secondary-label) { display: none; }
+  .setup__main, .setup__side { padding: var(--space-3); gap: var(--space-3); }
+  .line { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+  .plan { margin-bottom: 0; }
 }
-.setup__goal-field {
-  width: 100%;
-  min-height: 112px;
-  padding: var(--space-3);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--bg-inset);
-  color: var(--fg);
-  font: inherit;
-  font-size: var(--text-md);
-  line-height: var(--leading-chat);
-  resize: vertical;
-  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+@container orc (max-width: 530px) {
+  .setup__header h2 { font-size: var(--text-lg); margin-right: auto; }
+  .setup__header :deep(.btn__keys) { display: none; }
+  .destination { order: 1; flex-basis: calc(100% - 44px); font-size: var(--text-xs); }
+  .setup__header :deep(.hist) { order: 2; }
+  .setup__header :deep(.hist .btn) { padding-inline: var(--space-1); }
 }
-.setup__goal-field::placeholder { color: var(--fg-faint); }
-.setup__goal-field:focus { outline: none; border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
-:deep(.field.has-error) .setup__goal-field { border-color: color-mix(in oklch, var(--ripe-error) 60%, transparent); }
-
-.setup__side { gap: var(--space-3); }
-.setup__side :deep(.field + .field) { margin-top: 0; }
-.setup__head { margin: 0; font-size: var(--text-lg); font-weight: 620; color: var(--fg); min-height: 28px; display: flex; align-items: center; }
-.setup__hint { margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); }
-.setup__problems { font-size: var(--text-xs); color: var(--ripe-error-fg); }
-.setup__problems-head { margin: 0 0 2px; font-weight: 560; }
-.setup__problems ul { margin: 0; padding-left: 16px; display: grid; gap: 2px; }
-
-@container orc (max-width: 790px) {
+@container orc (max-width: 390px) or (609px <= width <= 705px) {
+  .line { grid-template-columns: minmax(0, 1fr); }
+}
+@container orc (max-width: 608px) {
   .setup { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto; height: auto; }
   .setup__header { position: sticky; top: 0; z-index: 1; }
   .setup__main, .setup__side { padding: var(--space-3); }

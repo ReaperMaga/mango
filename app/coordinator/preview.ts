@@ -118,6 +118,7 @@ export function previewCoordinatorStart(args: { hostId: string; instance: string
   const sim = simulated()
   const handle = startCoordinator({
     runId: args.runId, dir: args.dir, host: '@',
+    workspace: async r => (await import('../utils/workerWorktrees.ts')).previewWorkspace(args.dir, r),
     store: envStore(args, args.runId, control, alive, inbox),
     handoff: { v: 1, providers: {} },
     adapters: { claude: sim, codex: sim, opencode: sim },

@@ -1,3 +1,5 @@
+import { proposeRun, sourceReaders } from '~/composables/orchestratorImport'
+import { t as translate } from '~/i18n'
 import * as Vue from 'vue'
 import { markRaw, watch } from 'vue'
 import type { App } from 'vue'
@@ -155,6 +157,23 @@ export function createApi(host: ApiHost): MangoPluginApi {
     version: host.version,
     platform: platform(),
     vue: Vue,
+    orchestrator: {
+      get label() { return translate('setupUI.open') },
+      openDraft(input) {
+        proposeRun({
+          path: input.projectPath,
+          source: { kind: id === 'planner' ? 'planner' : 'plugin', pluginId: id, id: input.id, title: input.title },
+          goal: input.goal,
+        })
+      },
+      registerSource(open) {
+        needFn(open, 'orchestrator.registerSource')
+        sourceReaders.set(id, open)
+        return scope.add(() => {
+          if (sourceReaders.get(id) === open) sourceReaders.delete(id)
+        })
+      },
+    },
 
     /* ---------------------------------------------------------------- commands */
     commands: {

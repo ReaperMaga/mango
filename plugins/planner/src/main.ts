@@ -62,6 +62,16 @@ export function activate(mango: MangoPluginApi) {
     return false
   }
 
+  mango.orchestrator?.registerSource(async (key) => {
+    const [collectionId, itemId] = key.split(':')
+    if (!collectionId || !itemId || !await loaded()) return false
+    if (!store.collections.value.some(c => c.id === collectionId)) return false
+    await store.loadItems(collectionId)
+    if (!store.item(collectionId, itemId)) return false
+    open({ collectionId, itemId })
+    return true
+  })
+
   mango.ui.tabs.register({
     id: VIEW_ID,
     icon: ICON,

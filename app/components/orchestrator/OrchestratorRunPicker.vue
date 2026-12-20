@@ -1,7 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown } from 'lucide-vue-next'
 import { AGENTS, EFFORT_LABELS, cliOf, isProvider, type AgentId } from '~/types/chat'
-import type { MenuItem } from '~/types/ui'
 import { useModels } from '~/stores/models'
 import { useProviders } from '~/stores/providers'
 import { useWorkspace } from '~/stores/workspace'
@@ -46,78 +44,37 @@ function pickModel(id: string) {
   emit('change', { agent: props.agent, model: id, effort: keep })
 }
 
-const agentItems = computed<MenuItem[]>(() => agentIds.value.map(id => ({
-  label: AGENTS[id].name,
-  aside: isProvider(id) ? AGENTS.claude.name : undefined,
-  hint: missing(id) ? t('orchestrator.picker.notInstalled') : undefined,
-  check: 'radio',
-  checked: id === props.agent,
-  onSelect: () => pickAgent(id),
+const agentItems = computed(() => agentIds.value.map(value => ({
+  value, label: AGENTS[value].name,
+  aside: isProvider(value) ? AGENTS.claude.name : undefined,
+  hint: missing(value) ? t('orchestrator.picker.notInstalled') : undefined,
 })))
-const modelItems = computed<MenuItem[]>(() => models.list(props.agent, props.projectPath).map(m => ({
-  label: modelText(props.agent, m.id, props.projectPath),
+const modelItems = computed(() => models.list(props.agent, props.projectPath).map(m => ({
+  value: m.id,
+  label: m.id === 'default' ? t('orchestrator.picker.defaultModel') : modelText(props.agent, m.id, props.projectPath),
   hint: m.hint ?? (m.id === 'default' ? t('chat.run.agentsChoice', { agent: AGENTS[props.agent].name }) : undefined),
-  check: 'radio',
-  checked: m.id === props.model,
-  onSelect: () => pickModel(m.id),
 })))
-const effortItems = computed<MenuItem[]>(() => [
-  { label: t('chat.effort.default'), hint: t('chat.effort.configured', { agent: AGENTS[props.agent].name }), check: 'radio', checked: !props.effort, onSelect: () => emit('change', { agent: props.agent, model: props.model, effort: null }) },
-  ...efforts.value.map((level): MenuItem => ({ label: levelName(level), check: 'radio', checked: props.effort === level, onSelect: () => emit('change', { agent: props.agent, model: props.model, effort: level }) })),
+const effortItems = computed(() => [
+  { value: '', label: t('orchestrator.picker.defaultEffort'), hint: t('chat.effort.configured', { agent: AGENTS[props.agent].name }) },
+  ...efforts.value.map(value => ({ value, label: levelName(value) })),
 ])
 </script>
 
 <template>
   <div class="picks">
-    <UiMenu :items="agentItems" :width="240" :max-width="360" :label="t('orchestrator.picker.agent')">
-      <template #default="{ toggle, open }">
-        <button type="button" class="picks__chip" :class="{ 'is-open': open }" :disabled="disabled" aria-haspopup="menu" :aria-expanded="open" :title="t('orchestrator.picker.agent')" @click="toggle">
-          <UiAgentIcon :agent="agent" class="picks__agent" />
-          <span class="picks__text">{{ AGENTS[agent].name }}</span>
-          <ChevronDown class="picks__caret" aria-hidden="true" />
-        </button>
-      </template>
-    </UiMenu>
-    <UiMenu :items="modelItems" :width="260" :max-width="420" :max-height="360" :search="modelItems.length > 8" :label="t('orchestrator.picker.model')">
-      <template #default="{ toggle, open }">
-        <button type="button" class="picks__chip" :class="{ 'is-open': open }" :disabled="disabled" aria-haspopup="menu" :aria-expanded="open" :title="t('orchestrator.picker.model')" @click="toggle">
-          <span class="picks__text">{{ model === 'default' ? t('orchestrator.picker.defaultModel') : modelText(agent, model, projectPath) }}</span>
-          <ChevronDown class="picks__caret" aria-hidden="true" />
-        </button>
-      </template>
-    </UiMenu>
-    <UiMenu v-if="efforts.length" :items="effortItems" :width="220" :max-width="340" :label="t('orchestrator.picker.effort')">
-      <template #default="{ toggle, open }">
-        <button type="button" class="picks__chip" :class="{ 'is-open': open }" :disabled="disabled" aria-haspopup="menu" :aria-expanded="open" :title="t('orchestrator.picker.effort')" @click="toggle">
-          <span class="picks__text">{{ effort ? t('orchestrator.picker.effortLevel', { level: levelName(effort) }) : t('orchestrator.picker.defaultEffort') }}</span>
-          <ChevronDown class="picks__caret" aria-hidden="true" />
-        </button>
-      </template>
-    </UiMenu>
+    <OrchestratorSelect size="chip" :label="t('orchestrator.picker.agent')" :model-value="agent" :options="agentItems"
+      :disabled="disabled" @update:model-value="pickAgent">
+      <UiAgentIcon :agent="agent" class="picks__agent" />
+    </OrchestratorSelect>
+    <OrchestratorSelect size="chip" :label="t('orchestrator.picker.model')" :model-value="model" :options="modelItems"
+      :placeholder="modelText(agent, model, projectPath)" :disabled="disabled" @update:model-value="pickModel" />
+    <OrchestratorSelect v-if="efforts.length" size="chip" :label="t('orchestrator.picker.effort')" :model-value="effort ?? ''"
+      :options="effortItems" :placeholder="effort ? levelName(effort) : undefined" :disabled="disabled"
+      @update:model-value="value => emit('change', { agent, model, effort: value || null })" />
   </div>
 </template>
 
 <style scoped>
 .picks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); min-width: 0; }
-/* The composer's picker chips, on an outline so they read as fields in a form. */
-.picks__chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 220px;
-  height: 28px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-sm);
-  box-shadow: inset 0 0 0 1px var(--line);
-  font-size: var(--text-sm);
-  font-weight: 540;
-  color: var(--fg-muted);
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
-}
-.picks__chip:hover:not(:disabled), .picks__chip.is-open { background: var(--bg-hover); color: var(--fg); box-shadow: inset 0 0 0 1px var(--line-strong); }
-.picks__chip:disabled { opacity: 0.55; cursor: default; }
-.picks__chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .picks__agent { width: 13px; height: 13px; flex: none; }
-.picks__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.picks__caret { width: 12px; height: 12px; flex: none; color: var(--fg-subtle); }
 </style>

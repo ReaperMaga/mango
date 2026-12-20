@@ -8,6 +8,7 @@ const { t } = useI18n()
 const image = computed(() => props.shot.file && chatImage(props.shot.file.path, props.base))
 const caption = computed(() => props.shot.caption || props.title)
 const broken = ref(false)
+watch(() => props.shot.file?.path, () => { broken.value = false })
 
 function enlarge() {
   const file = props.shot.file
@@ -32,7 +33,7 @@ function enlarge() {
 </template>
 
 <style scoped>
-figure { margin: var(--space-1) 0; }
+figure { margin: var(--space-1) 0; min-width: 0; overflow-wrap: anywhere; }
 button { display: block; max-width: 100%; border-radius: var(--radius-md); cursor: zoom-in; overflow: hidden; }
 button:hover { outline: 1px solid var(--line-strong); }
 img { display: block; max-width: 100%; max-height: 32vh; object-fit: contain; }

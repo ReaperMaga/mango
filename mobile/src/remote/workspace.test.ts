@@ -3,15 +3,33 @@ import { mkdtempSync, rmSync, writeFileSync, symlinkSync, readFileSync, mkdirSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { newOrchestration } from '~/utils/orchestration'
+import { applyPlan, newOrchestration } from '~/utils/orchestration'
 import { wrapRun } from '~/utils/sharedRuns'
-import { readTeam, teamId, LAUNCH, CONTROL_TEAM } from './teams'
+import { pausedAnswer, readTeam, teamId, LAUNCH, CONTROL_TEAM, type TeamAction } from './teams'
 import { fileArgs, gitToolArgs, type FileTool } from './workspace'
 import { RUN_SCRIPT } from './sshBackend'
 
 const scratch = () => mkdtempSync(join(tmpdir(), 'mobile-workspace-'))
 
 describe('project tools', () => {
+  it('saves only a current answer on a paused environment run and leaves it paused', () => {
+    const run = newOrchestration('env://host/dev/home/agent/shop', { agent: 'codex', model: 'default' })
+    run.goal = 'Add receipts'
+    run.settings.where = 'environment'
+    run.settings.planFirst = true
+    applyPlan(run, { phases: [{ title: 'Receipts', goal: run.goal, checks: ['Inspect a receipt'] }] })
+    run.status = 'paused'
+    const d = run.decisions![0]!
+    const team = { run, driver: null, rev: 9 }
+    const action: TeamAction = { kind: 'steer', team, payload: { kind: 'answer', id: d.id, revision: d.revision, answer: '', action: 'approve' } }
+    const answer = pausedAnswer(team, action, 'answer-1')!
+    expect(answer.status).toBe('paused')
+    expect(answer.plan?.approved).toBe(d.revision)
+    expect(d.status).toBe('pending')
+    expect(pausedAnswer({ ...team, rev: 10 }, action, 'late')).toBeNull()
+    expect(pausedAnswer({ ...team, run: answer }, action, 'second')).toBeNull()
+  })
+
   it('refuses traversal, option injection and non-commit arguments', () => {
     expect(() => fileArgs({ kind: 'read', file: '../outside' })).toThrow()
     expect(() => gitToolArgs({ kind: 'switch', branch: '-C' })).toThrow()

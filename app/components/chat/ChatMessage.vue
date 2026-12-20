@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { importChat } from '~/composables/orchestratorImport'
+import { Network } from 'lucide-vue-next'
 import { Check, CircleAlert, Copy, FileText, GitBranch, Pencil, Pin, RefreshCw, Reply } from 'lucide-vue-next'
 import type { Message, Part, Thread } from '~/types/chat'
 import { formatDuration } from '~/utils/time'
@@ -237,6 +239,9 @@ ${a.path}`"
         <UiIconButton v-if="writable && !busy" size="sm" :label="t('chat.message.editAgain')" @click="startEdit">
           <Pencil />
         </UiIconButton>
+        <UiIconButton v-if="plainText" size="sm" :label="t('setupUI.open')" @mousedown.prevent @click="importChat(thread, message, $event)">
+          <Network />
+        </UiIconButton>
         <UiIconButton v-if="plainText" size="sm" :label="copied ? t('common.actions.copied') : t('chat.message.copy')" @click="copy">
           <Check v-if="copied" /><Copy v-else />
         </UiIconButton>
@@ -291,6 +296,7 @@ ${a.path}`"
           <span class="selectable">{{ noticeText(seg.part.text) }}</span>
         </p>
         <ChatMarkdown
+          data-message-text
           v-else-if="seg.part.type === 'text'"
           class="msg__text"
           :text="seg.part.text"
@@ -310,6 +316,9 @@ ${a.path}`"
       <span class="msg__acts">
         <UiIconButton v-if="writable && plainText.trim()" size="sm" class="msg__reply" :label="t('chat.message.reply')" :active="replying" @click="$emit('reply', replying ? undefined : message.id)">
           <Reply />
+        </UiIconButton>
+        <UiIconButton v-if="plainText" size="sm" :label="t('setupUI.open')" @mousedown.prevent @click="importChat(thread, message, $event)">
+          <Network />
         </UiIconButton>
         <UiIconButton v-if="plainText" size="sm" :label="copied ? t('common.actions.copied') : t('chat.message.copy')" @click="copy">
           <Check v-if="copied" /><Copy v-else />

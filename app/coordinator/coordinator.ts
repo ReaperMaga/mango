@@ -38,6 +38,11 @@ import { revisions, type CoordinatorStore } from './store.ts'
 import { allEndless } from '../utils/backgroundWork.ts'
 import { msgId, startTurn } from './turn.ts'
 import { ghTracker, type GhExec } from './tracker.ts'
+import { workspaceSession, type WorkspaceDriver } from '../utils/workerWorktrees.ts'
+import { applyInboxAction, observedChecks, validInboxFiles, type InboxPayload } from '../utils/runInbox.ts'
+import { attachmentNote } from '../utils/attachments/shared.ts'
+import { runEnvelope, supportedEnvelope } from '../utils/sharedRuns.ts'
+import type { EngineDeps } from '../utils/orchestrationEngine.ts'
 
 /** The driver a run driven in its environment names (no computer has it). */
 export const ENVIRONMENT = 'environment'
@@ -53,7 +58,8 @@ export interface CoordinatorOptions {
   handoff: Handoff
   adapters: Partial<Record<'claude' | 'codex' | 'opencode', AgentAdapter>>
   /** How a CLI is started (`bin` is the CLI's name); `provider`: a provider persona's environment. */
-  spawnFor(bin: 'claude' | 'codex' | 'opencode', provider?: HandoffProvider): SpawnFn
+  spawnFor(bin: 'claude' | 'codex' | 'opencode', provider?: HandoffProvider, workdir?: string): SpawnFn
+  workspace?: WorkspaceDriver
   /** `gh` inside the environment, for a run that plans on GitHub. */
   gh?: GhExec
   push?: (repo: string) => Promise<void>
@@ -121,7 +127,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
   let raw: Record<string, unknown> | null = null
   try {
     const env = read ? JSON.parse(read.text) : null
-    if (env && env.mango === 'orchestration' && env.run && typeof env.run === 'object') raw = env.run
+    if (supportedEnvelope(env)) raw = env.run
   } catch { /* unreadable */ }
   const loaded = raw ? normalizeOrchestration(raw) : null
   if (!raw || !loaded || loaded.id !== opts.runId) {
@@ -133,6 +139,11 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     return { code: 2, end: 'unreadable' }
   }
   const o: Orchestration = loaded
+  if (o.format === 2 && (o.settings.planFirst && leadOf(o)?.agent !== 'codex' ||
+    o.workflow?.readOnly && o.personas.some(p => p.agent !== 'codex'))) {
+    log('This coordinator requires Codex for read-only turns.')
+    return { code: 2, end: 'unreadable' }
+  }
   // `normalizeOrchestration` pauses a run saved as running (right after a crash); here the desktop asked for it to run.
   if (raw.status === 'running') {
     o.status = 'running'
@@ -146,12 +157,19 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
   }
   let runRev = read!.rev
   let lost = false
+  let savedOk = false
+  let waiting = false
+  let wake: (() => void) | undefined
 
   /** Saves the run with driver `environment`; a refusal means another computer took it over. */
   const saveRun = () => {
     if (lost) return
+    savedOk = false
     const rev = nextRev(runRev)
-    const data = `{"mango":"orchestration","v":1,"driver":${JSON.stringify(ENVIRONMENT)},"run":${JSON.stringify(o)}}`
+    if (o.format) o.revision = (o.revision ?? 0) + 1
+    // Keep driver ownership while sleeping on a decision. A real pause or stop releases it.
+    const record = o.waiting && o.status === 'paused' && !control.pausing && !control.stopping ? { ...o, status: 'running' } : o
+    const data = runEnvelope(JSON.stringify(record), ENVIRONMENT, o.format)
     let answer
     try {
       answer = folders.put('runs', o.id, runRev, rev, data)
@@ -159,7 +177,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
       log(`Could not save the run: ${e instanceof Error ? e.message : String(e)}`)
       return
     }
-    if (answer === 'ok') { runRev = rev; return }
+    if (answer === 'ok') { runRev = rev; savedOk = true; return }
     lost = true
     log(answer === 'gone' ? 'The run was deleted elsewhere: stopping.' : 'Another computer saved the run since: it is theirs now; stopping.')
     stopNow()
@@ -229,7 +247,12 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     return t
   }
 
-  const runTurn = async (personaId: string, prompt: string, topts: { fresh?: boolean; part?: number } = {}): Promise<TurnResult> => {
+  const checkpoint = async () => {
+    saveRun()
+    if (!savedOk || lost) throw new Error('This coordinator could not save the run.')
+  }
+  const workspace = workspaceSession(o, opts.workspace ?? (async () => { throw new Error('No workspace driver.') }), checkpoint)
+  const runTurn: EngineDeps['runTurn'] = async (personaId, prompt, topts = {}): Promise<TurnResult> => {
     const p = personaOf(o, personaId)
     if (!p) return { status: 'error', text: '', error: 'This persona is no longer in the team' }
     if (control.stopping) return { status: 'stopped', text: '' }
@@ -238,16 +261,23 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     if (!adapter) return { status: 'error', text: '', error: `${cli} cannot run here` }
     const provider = isProvider(p.agent) ? opts.handoff.providers[p.agent] : undefined
     if (isProvider(p.agent) && !provider) return { status: 'error', text: '', error: `No key for ${p.agent} was handed to the environment` }
+    if (topts.readOnly && cli !== 'codex') return { status: 'error', text: '', error: 'Read-only turns require Codex.' }
+    const worktree = await workspace.before(topts.phase, topts.task)
+    if (control.stopping) return { status: 'stopped', text: '' }
     const t = chatFor(p)
-    if (topts.fresh) {
+    const previous = t.worktree
+    t.worktree = worktree ? prefix + worktree.path : undefined
+    t.branch = worktree?.branch ?? null
+    if (topts.readOnly) t.mode = 'plan'
+    if (topts.fresh || (previous ?? null) !== (t.worktree ?? null)) {
       t.sessionId = null
       t.context = undefined
       delete t.carry
       delete t.history
       const phase = topts.part !== undefined && topts.part >= 0 && topts.part < AFTER_PHASES ? o.phases[topts.part] : undefined
-      t.messages.push({ id: msgId(), role: 'agent', parts: [{ type: 'notice', level: 'info', text: phase ? FRESH_PHASE(topts.part! + 1, phase.title) : FRESH_AFTER }], createdAt: now() })
+      if (topts.fresh) t.messages.push({ id: msgId(), role: 'agent', parts: [{ type: 'notice', level: 'info', text: phase ? FRESH_PHASE(topts.part! + 1, phase.title) : FRESH_AFTER }], createdAt: now() })
     }
-    const { prompt: text } = jobInput(o, p, prompt, !t.sessionId)
+    const text = [jobInput(o, p, prompt, !t.sessionId).prompt, attachmentNote(topts.attachments ?? [])].filter(Boolean).join('\n\n')
     const job: Message = { id: msgId(), role: 'user', parts: [{ type: 'text', text }], createdAt: now(), fromAgent: true }
     t.messages.push(job)
     const askedAt = t.messages.length - 1
@@ -299,14 +329,14 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
       else if (e.type === 'turn-end') watch.end()
       turn.emit(e)
     }
-    log(`${p.name || p.id}: ${prompt.split('\n', 1)[0]!.slice(0, 80)}`)
+    log(`${p.name || p.id}: starting turn`)
     try {
       agentRun = adapter.run({
-        cwd: dir, prompt: text, images: [], readDirs: [], model: p.model, mode: 'auto', effort: p.effort ?? null,
+        cwd: worktree?.path ?? dir, prompt: text, images: [], readDirs: [], model: p.model, mode: topts.readOnly ? 'plan' : 'auto', effort: p.effort ?? null,
         sessionId: t.sessionId ?? null, needContext: !(t.context && t.context.max > 0),
         ...(sys ? { appendSystemPrompt: cli === 'claude' ? sys.replace(/\s*\n\s*/g, ' ') : sys } : {}),
         ...(provider ? { provider: provider.name } : {}),
-        spawn: opts.spawnFor(cli, provider),
+        spawn: opts.spawnFor(cli, provider, worktree?.path),
         onSteerReady: () => { steerable = true },
         emit,
       })
@@ -338,7 +368,9 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     const reply = finalReply(mine, askedAt)
     const full = mine.slice(askedAt + 1).filter(m => m.role === 'agent').flatMap(m => m.parts)
       .flatMap(x => (x.type === 'text' && x.text.trim() ? [x.text.trim()] : [])).join('\n\n')
-    return { status: 'done', text: reply, ...(full && full !== reply ? { full } : {}), ...(stoppedWork ? { stoppedWork } : {}) }
+    if (!control.stopping) await workspace.after(topts.phase, topts.task)
+    const checks = !stoppedWork && o.format ? observedChecks(topts.phase, mine.slice(askedAt)) : []
+    return { status: 'done', text: reply, checks, ...(full && full !== reply ? { full } : {}), ...(stoppedWork ? { stoppedWork } : {}) }
   }
 
   // ---- The person's messages (see the top of the file).
@@ -347,13 +379,28 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
   const takeInbox = () => {
     for (const raw of folders.takeMessages?.() ?? []) {
       const m = inboxMessage(raw)
-      if (!m || o.messages?.some(x => x.id === m.id)) continue
-      const added = addMessage(o, m.text, { goal: m.goal, id: m.id }, now())
+      if (!m || o.messages?.some(x => x.id === m.id) || o.receipts?.some(x => x.id === m.id)) continue
+      const payload = m.payload
+      if (payload && payload.kind !== 'message') {
+        let accepted = false
+        try { accepted = applyInboxAction(o, payload, m.id) } catch { log('Ignored an invalid decision or review.') }
+        o.receipts = [...(o.receipts ?? []).slice(-63), { id: m.id, accepted }]
+        o.updatedAt = now()
+        saveRun()
+        if (accepted && savedOk && waiting && payload.kind !== 'plan') wake?.()
+        continue
+      }
+      const files = validInboxFiles(payload?.attachments, true)
+      if (!files || payload?.recipient !== undefined && typeof payload.recipient !== 'string' ||
+        payload?.task !== undefined && typeof payload.task !== 'string') continue
+      const added = addMessage(o, m.text, { goal: m.goal, id: m.id, recipient: payload?.recipient, task: payload?.task,
+        ...(payload?.attachments ? { attachments: files } : {}) }, now())
       if (!added) continue
       log(m.goal ? 'The person changed the goal.' : 'A message from the person for the team.')
       saveRun()
+      if (savedOk && waiting && !added.recipient && !o.decisions?.some(d => d.kind === 'plan' && d.status === 'pending')) wake?.()
       const lead = leadOf(o)
-      const hand = m.steer && lead ? live.get(lead.id) : undefined
+      const hand = m.steer && lead && !added.recipient && !files.length ? live.get(lead.id) : undefined
       if (hand) {
         void hand(liveMessagePrompt(added)).then((took) => {
           if (!took) return
@@ -369,10 +416,12 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
   folders.alive(true)
   const alive = setInterval(() => folders.alive(true), opts.aliveMs ?? 30_000)
   const poll = setInterval(() => {
+    if (control.stopping || control.pausing) wake?.()
     takeInbox()
     const word = folders.takeControl()
     if (word === null) return
     if (word === 'stop') { log('Asked to stop.'); stopNow() } else if (word === 'pause') { log('Asked to pause: the turns going finish first.'); control.pause() }
+    wake?.()
   }, opts.controlPollMs ?? 1000)
   const beat = setInterval(saveRun, opts.beatMs ?? 120_000)
 
@@ -385,10 +434,19 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
   saveRun()
   let end: DriveEnd | null = null
   try {
-    end = await drive(o, {
-      control, save: saveRun, runTurn, now, push: opts.push, tracker,
-      saveScreenshot: folders.saveScreenshot?.bind(folders, dir),
-    })
+    for (;;) {
+      end = await drive(o, {
+        control, save: saveRun, runTurn, now, push: opts.push, tracker, checkpoint, integrate: workspace.integrate,
+        saveScreenshot: folders.saveScreenshot?.bind(folders, dir),
+      })
+      if (!o.waiting || control.pausing || control.stopping || lost || !savedOk) break
+      waiting = true
+      await new Promise<void>(resolve => { wake = resolve })
+      waiting = false
+      wake = undefined
+      if (lost || control.pausing || control.stopping || (o as Orchestration).status === 'draft') break
+      resumeRun(o, now())
+    }
   } catch (e) {
     log(`The engine stopped on an error: ${e instanceof Error ? e.message : String(e)}`)
   } finally {
@@ -397,6 +455,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     clearInterval(beat)
     for (const t of chats.values()) saveChat(t)
     // Never left saying running with nobody driving it.
+    delete o.waiting
     if (o.status === 'running') pauseRun(o, end ? undefined : 'The coordinator in the environment stopped on an error. Resume to go on.', now())
     saveRun()
     folders.alive(false)
@@ -408,11 +467,12 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
 }
 
 /** A message from the inbox, checked (`coordinator_message` wrote it); null for anything else. */
-export function inboxMessage(v: unknown): { id: string; text: string; goal: boolean; steer: boolean } | null {
+export function inboxMessage(v: unknown): { id: string; text: string; goal: boolean; steer: boolean; payload?: InboxPayload } | null {
   if (!v || typeof v !== 'object') return null
   const m = v as Record<string, unknown>
   const id = typeof m.id === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(m.id) ? m.id : ''
   const text = typeof m.text === 'string' ? m.text.trim() : ''
   if (!id || !text) return null
-  return { id, text, goal: m.goal === true, steer: m.steer === true }
+  if (text.length > 20000 || m.payload !== undefined && (!m.payload || typeof m.payload !== 'object')) return null
+  return { id, text, goal: m.goal === true, steer: m.steer === true, ...(m.payload ? { payload: m.payload as InboxPayload } : {}) }
 }

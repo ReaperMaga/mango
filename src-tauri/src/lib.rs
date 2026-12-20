@@ -174,6 +174,8 @@ pub fn run() {
             chats_remote::runs_remote_put,
             chats_remote::runs_remote_remove,
             coordinator::coordinator_check,
+            coordinator::run_workspace,
+            coordinator::run_question,
             coordinator::coordinator_start,
             coordinator::coordinator_control,
             coordinator::coordinator_message,

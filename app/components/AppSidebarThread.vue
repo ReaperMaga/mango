@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { importChat, lastRequest } from '~/composables/orchestratorImport'
+import { Network } from 'lucide-vue-next'
 import { pluginMenuItems } from '~/plugin-host/menus'
 import { defineComponent, h } from 'vue'
 import { Archive, ArchiveRestore, ArrowDown, ArrowUp, CircleCheck, FolderGit2, FolderMinus, MoreHorizontal, Pencil, Trash2, Columns2, AppWindow } from 'lucide-vue-next'
@@ -179,6 +181,7 @@ function threadMenu(): MenuItem[] {
     { label: t('common.actions.rename'), icon: Pencil, onSelect: () => startRename() },
     { label: t('shell.chat.toSide'), icon: Columns2, onSelect: () => threads.split(chat.id) },
     { ...win.moveChatAction(chat.id), icon: AppWindow, divider: false },
+    { label: t('setupUI.open'), hint: t('setupUI.chatHint'), icon: Network, disabled: !lastRequest(chat), onSelect: () => importChat(chat) },
     ...(chat.archived ? [] : [
       { label: t('shell.chat.moveUp'), icon: ArrowUp, kbd: 'Alt+↑', divider: true, disabled: order.indexOf(chat.id) <= 0, onSelect: () => threads.move(chat.id, -1) },
       { label: t('shell.chat.moveDown'), icon: ArrowDown, kbd: 'Alt+↓', disabled: order.indexOf(chat.id) === order.length - 1, onSelect: () => threads.move(chat.id, 1) },

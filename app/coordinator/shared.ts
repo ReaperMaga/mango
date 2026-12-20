@@ -18,6 +18,7 @@ import type { CoordinatorStore, Kind, PutResult } from './store.ts'
 /** The store in the environment: the shared folders and the coordinator's own (`~/.local/share/mango/coordinator`). */
 export function diskStore(home: string, runId: string): CoordinatorStore {
   const folders = new SharedFolders(home)
+  mkdirSync(folders.dir('chats'), { recursive: true, mode: 0o700 })
   const own = join(home, '.local', 'share', 'mango', 'coordinator')
   const alive = join(own, `${runId}.alive`)
   const control = join(own, `${runId}.control`)

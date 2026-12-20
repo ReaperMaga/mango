@@ -332,8 +332,13 @@ mobile/              the iOS app (Expo SDK 58, React Native, expo-router): its o
   Their env values and headers are secrets: never log them or put them on the command line; they go into the CLI's
   environment and the config names the variable (Claude Code `${VAR}`, Codex `env_vars` / `env_http_headers`). Test with
   `pnpm test` (plain Node, `tests/`).
-- The Orchestrator (`utils/orchestration.ts`, `utils/orchestrationEngine.ts`, `stores/orchestrator.ts`): a team of personas the user defines (one lead,
-  workers, reviewers; nothing but the lead is ever added for them) builds from a goal in phases. What happens next is derived from the saved record alone
+- The Orchestrator (`utils/orchestration.ts`, `utils/orchestrationEngine.ts`, `stores/orchestrator.ts`) has one lead, 0–8 general worker
+  slots derived from groups, and up to 11 reviewers. New records use format 2. Keep legacy runs and saved assignments readable.
+  `runWorkflow.ts` validates stages and worker groups, `runTasks.ts` schedules dependencies and file reservations, `runDecisions.ts`
+  gates closure and approval, `runRecord.ts` restores records. `runInbox.ts` validates decisions, reviews, evidence and deliveries.
+  Use `OrchestratorComposer` for draft text, dictation and attachments. The private Ask Mango context stays separate from team messages.
+  The desktop and environment coordinator use `workerWorktrees.ts` and `coordinator/workspace.ts` for isolated Git operations.
+  Keep actual folder validation, the private index and checkpoints on both paths. What happens next comes from the record alone
   (`nextJob`), so a pause, a stop or a restart resumes by asking again; keep it that way: no engine state outside the record. Each persona works in an
   ordinary chat (`Thread.team`, made by `threads.createTeamChat`, driven by `threads.runJob`), so approvals, steering and the person writing in it work as
   in any chat. Everything is bounded (review rounds, completion checks, added phases, one repair ask, a job's wait on background work after its reply: `watchBackground` stops servers and watchers at once, reminds once, then `AgentRun.wrapUp` at `JOB_BACKGROUND_LIMIT_MS` and marks the report unverified) and nothing retries by itself: a failed or stopped

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Activity, CircleCheck, CircleX, MessageSquare, Pencil, Play } from 'lucide-vue-next'
+import { liveTool } from '~/utils/runWorkspace'
 import { AGENTS } from '~/types/chat'
 import type { Orchestration, OrchestrationEventKind } from '~/types/orchestration'
 import { findingsOf, type OrchestrationStats } from '~/utils/orchestration'
@@ -8,7 +9,7 @@ import { shortAgo, useNow } from '~/utils/time'
 import { useThreads } from '~/stores/threads'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
 
-const props = defineProps<{ run: Orchestration; stats: OrchestrationStats | null; editable: boolean }>()
+const props = defineProps<{ run: Orchestration; stats: OrchestrationStats | null; editable: boolean; logOnly?: boolean }>()
 const emit = defineEmits<{ chat: [id: string]; edit: [id: string] }>()
 const threads = useThreads()
 const now = useNow(15_000)
@@ -17,19 +18,38 @@ const persona = (id: string) => props.run.personas.find(p => p.id === id)
 const people = computed(() => (props.stats?.personas ?? []).map(s => {
   const chat = s.chat && threads.byId(s.chat)
   const p = persona(s.id)
+  const decision = props.run.decisions?.find(d => d.status === 'pending' && d.persona === s.id)
+  const tool = chat && liveTool(chat)
+  const task = props.run.phases.flatMap(x => x.tasks ?? []).find(x => x.persona === s.id && x.status === 'working')
+  const activity = decision ? t('runUI.needs')
+    : chat && (chat.status === 'waiting' || chat.status === 'error') ? ''
+    : tool ? t('runUI.' + tool.key, { name: tool.name ?? '' }) : task?.title
   return {
-    ...s,
+    ...s, decision, activity, group: p?.groupId,
     name: personaName(p),
     role: [roleShown(p), strictnessText(p)].filter(Boolean).join(' · '),
     model: modelText(s.agent, s.model, props.run.projectPath),
     chat: chat ? chat.id : null,
-    dot: personaRipeness(s.state, props.run.status, chat ? chat.status : null),
+    dot: decision ? ('waiting' as const) : task && props.run.status === 'running' && (!chat || !['error', 'waiting'].includes(chat.status)) ? ('running' as const) : personaRipeness(s.state, props.run.status, chat ? chat.status : null),
   }
 }))
 
 const LOG = 12
 const allEvents = ref(false)
-const events = computed(() => props.run.events.slice(allEvents.value ? 0 : -LOG).reverse())
+const search = ref('')
+const actor = ref('')
+const phase = ref('')
+const kind = ref('')
+const eventTypes = computed(() => [
+  { value: '', label: t('runUI.event') },
+  ...[...new Map(props.run.events.map(e => [e.kind, e])).values()].map(e => ({ value: e.kind, label: eventText(e) })),
+])
+const events = computed(() => props.run.events.filter(e => !props.logOnly ||
+  ((!actor.value || e.persona === actor.value) && (!kind.value || kind.value === e.kind) &&
+   (!phase.value || String(e.phase) === phase.value) &&
+   [eventText(e), e.text, e.persona && personaName(persona(e.persona)), e.phase != null && props.run.phases[e.phase]?.title]
+     .join(' ').toLowerCase().includes(search.value.trim().toLowerCase())))
+  .slice(props.logOnly || allEvents.value ? 0 : -LOG).reverse())
 const allFindings = computed(() => props.run.phases.flatMap(p => findingsOf(p)))
 const eventLine = (text: string) => plainLine(withFindingTitles(text, allFindings.value))
 function eventIcon(kind: OrchestrationEventKind) {
@@ -45,6 +65,7 @@ function eventIcon(kind: OrchestrationEventKind) {
 
 <template>
   <div class="team">
+    <template v-if="!logOnly">
     <h3>{{ t('orchestrator.overview.team') }}</h3>
     <ul class="people" role="list">
       <li v-for="s in people" :key="s.id" class="person">
@@ -58,18 +79,34 @@ function eventIcon(kind: OrchestrationEventKind) {
           <UiRipenessDot :status="s.dot" :size="13" />
           <span class="person__info">
             <span class="person__name" :title="s.name">{{ s.name }}</span>
+            <span v-if="s.activity" class="person__live" :class="{ 'is-waiting': s.decision }" :title="s.activity">{{ s.activity }}</span>
             <span class="person__model" :title="[AGENTS[s.agent].name, s.model, s.role].filter(Boolean).join(' · ')">
               <UiAgentIcon :agent="s.agent" />
               <span>{{ s.model }}<template v-if="s.role"> · {{ s.role }}</template></span>
             </span>
           </span>
-          <span class="person__state" :class="`is-${s.dot}`">{{ run.status === 'done' ? t('orchestrator.state.done') : t(`orchestrator.overview.personaState.${s.state}`) }}</span>
+          <span v-if="!s.activity" class="person__state" :class="`is-${s.dot}`">{{ run.status === 'done' ? t('orchestrator.state.done') : t(`orchestrator.overview.personaState.${s.state}`) }}</span>
         </button>
-        <UiIconButton v-if="editable" size="sm" :label="t('orchestrator.setup.edit', { name: s.name })" @click="emit('edit', s.id)"><Pencil /></UiIconButton>
+        <UiIconButton v-if="s.decision" size="sm" :label="t('runUI.decide')" @click="showDecisionInbox(run.id)"><MessageSquare /></UiIconButton>
+        <UiIconButton v-if="editable && !s.group" size="sm" :label="t('orchestrator.setup.edit', { name: s.name })" @click="emit('edit', s.id)"><Pencil /></UiIconButton>
       </li>
     </ul>
 
-    <h3 class="activity">{{ t('orchestrator.overview.activity') }}</h3>
+    <span class="run-muted">{{ t('runUI.updated', { time: shortAgo(run.updatedAt, now) }) }}</span>
+    </template>
+    <div v-else class="run-stack">
+      <h3>{{ t('runUI.activity') }}</h3>
+      <input v-model="search" class="run-input" type="search" :placeholder="t('runUI.search')" :aria-label="t('runUI.search')">
+      <div class="filters">
+        <OrchestratorSelect v-model="actor" :label="t('orchestrator.overview.team')"
+          :options="[{ value: '', label: t('orchestrator.overview.team') }, ...run.personas.map(p => ({ value: p.id, label: personaName(p) }))]" />
+        <OrchestratorSelect v-model="phase" :label="t('runUI.phase')"
+          :options="[{ value: '', label: t('orchestrator.overview.phases') }, ...run.phases.map((p, i) => ({ value: String(i), label: p.title }))]" />
+        <OrchestratorSelect v-model="kind" :label="t('runUI.event')" :options="eventTypes" />
+      </div>
+    </div>
+    <div class="activity" />
+    <h3 v-if="!logOnly">{{ t('orchestrator.overview.activity') }}</h3>
     <ol v-if="events.length" class="log selectable" role="list">
       <li v-for="(e, i) in events" :key="`${e.at}-${i}`">
         <component :is="eventIcon(e.kind)" :class="`is-${e.kind}`" aria-hidden="true" />
@@ -83,12 +120,13 @@ function eventIcon(kind: OrchestrationEventKind) {
       </li>
     </ol>
     <p v-else>{{ t('orchestrator.overview.noActivity') }}</p>
-    <UiButton v-if="!allEvents && run.events.length > LOG" size="sm" variant="ghost" @click="allEvents = true">{{ t('orchestrator.overview.showAll', { n: run.events.length }) }}</UiButton>
+    <UiButton v-if="!logOnly && !allEvents && run.events.length > LOG" size="sm" variant="ghost" @click="allEvents = true">{{ t('orchestrator.overview.showAll', { n: run.events.length }) }}</UiButton>
   </div>
 </template>
 
 <style scoped>
 .team { color: var(--fg-subtle); font-size: var(--text-sm); }
+.filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: var(--space-2); }
 h3 { margin: 0 0 var(--space-3); font-size: var(--text-lg); color: var(--fg); font-weight: 620; }
 .people, .log { list-style: none; margin: 0; padding: 0; }
 .person { display: flex; align-items: flex-start; gap: var(--space-1); }
@@ -107,8 +145,9 @@ h3 { margin: 0 0 var(--space-3); font-size: var(--text-lg); color: var(--fg); fo
 }
 .person__row:disabled { opacity: 1; cursor: default; }
 .person__row:enabled:hover { background: var(--bg-hover); }
+.person__row:enabled:active { background: var(--bg-active); }
 .person__info { display: grid; flex: 1; min-width: 0; gap: 2px; font-size: var(--text-xs); }
-.person__name, .person__model span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.person__live, .person__name, .person__model span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .person__name { font-size: var(--text-md); font-weight: 560; color: var(--fg); }
 .person__model { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
 .person__model svg { width: 13px; height: 13px; flex: none; }

@@ -231,11 +231,12 @@ function revealActive() {
   list.value?.querySelector<HTMLElement>('.menu__item.is-active')?.scrollIntoView({ block: 'nearest' })
 }
 
-/* Typing narrows the rows: the first one left is highlighted. */
+/* Filter before show() restores the checked row. A deferred reset would
+   highlight the first row again when reopening after a search. */
 watch(query, () => {
   active.value = enabled.value[0] ?? -1
   nextTick(revealActive)
-})
+}, { flush: 'sync' })
 
 function close(refocus = false) {
   if (!open.value) return
@@ -365,6 +366,7 @@ defineExpose({ show: () => show(), showAt, close, toggle })
           v-if="open"
           ref="list"
           class="menu__pop pop"
+          data-own-escape
           :class="{ 'is-fit': maxWidth, 'is-keyed': keyed, 'is-up': pos.bottom != null }"
           :style="{
             width: lockedWidth ? `${lockedWidth}px` : maxWidth ? 'max-content' : `${Math.min(width, 9999)}px`,

@@ -179,10 +179,12 @@ export function MissionControl() {
         {teams.map(({ run }) => {
           const path = run.projectPath
           const phase = run.phases.find(p => p.status !== 'done' && !p.skipped)
+          const questions = run.decisions?.filter(d => d.status === 'pending') ?? []
           const progress = run.phases.length ? run.phases.filter(p => p.status === 'done' || p.skipped).length + '/' + run.phases.length : ''
           return <ListRow key={path + run.id} title={titleOf(run)}
             subtitle={[labels.get(path) ?? projectName(path), place(path), progress, run.note || phase?.title].filter(Boolean).join(' · ')}
-            subtitleLines={3} subtitleTone={run.status === 'failed' ? 'error' : 'subtle'} detail={tr(run.status)}
+            subtitleLines={3} subtitleTone={run.status === 'failed' ? 'error' : 'subtle'}
+            detail={questions.length ? tr('Needs you') + ' · ' + questions.length : tr(run.status)}
             onPress={() => router.push({ pathname: '/team', params: { path, id: run.id } })} />
         })}
       </ListSection> : null}

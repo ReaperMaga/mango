@@ -43,6 +43,15 @@ export function itemMenu(
   rows.push(...(opts.rows ?? []))
   if (one) {
     rows.push({ label: strings.startChat, icon: 'message-square-plus', onSelect: () => { startChat(planner, collection, one) } })
+    if (mango.orchestrator) rows.push({
+      label: mango.orchestrator.label, icon: 'network',
+      onSelect: () => mango.orchestrator.openDraft({
+        id: collection.id + ':' + one.id,
+        title: one.title,
+        goal: [one.title, one.body].filter(Boolean).join('\n\n'),
+        projectPath: collection.scope.kind === 'project' ? collection.scope.path : undefined,
+      }),
+    })
     const chats = one.chats.flatMap(id => mango.chat.get(id) ?? []).slice(-3)
     for (const t of chats) {
       rows.push({

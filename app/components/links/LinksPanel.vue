@@ -287,7 +287,7 @@ const foreign = (l: LinkedItem) => !!homeRepo.value && `${l.owner}/${l.repo}`.to
 
     <template v-else-if="current && check">
       <div class="lp__scroll">
-        <LinksCheckLog :key="check.url" :check="check" :project-path="projectPath" />
+        <LinksCheckLog :head="currentDetail?.item" :key="check.url" :check="check" :project-path="projectPath" />
       </div>
     </template>
 

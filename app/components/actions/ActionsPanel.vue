@@ -262,7 +262,7 @@ const backLabel = computed(() => (run.value ? `#${run.value.number}` : ''))
     <!-- A job's log -->
     <template v-else-if="actions.job && run">
       <div class="ap__scroll">
-        <LinksCheckLog :key="actions.job.url" :check="actions.job" :project-path="path" />
+        <LinksCheckLog :run="run" :key="actions.job.url" :check="actions.job" :project-path="path" />
       </div>
       <footer class="ap__foot">
         <UiButton size="sm" @click="openExternal(jobDetail?.job?.url || actions.job.url)"><ExternalLink aria-hidden="true" />{{ t('links.openOn', { site }) }}</UiButton>
@@ -273,7 +273,7 @@ const backLabel = computed(() => (run.value ? `#${run.value.number}` : ''))
     <!-- One run -->
     <template v-else-if="focusedId !== null">
       <div class="ap__scroll">
-        <ActionsRun v-if="run" :key="run.id" :run="run" :read="read" :runs="data?.runs ?? []" :repo="repoName" :provider="provider" @open-job="openJob" />
+        <ActionsRun :project-path="path" v-if="run" :key="run.id" :run="run" :read="read" :runs="data?.runs ?? []" :repo="repoName" :provider="provider" @open-job="openJob" />
         <div v-else-if="read?.error" class="ap__quiet"><p class="selectable">{{ read.error }}</p></div>
         <div v-else class="ap__skeleton" aria-busy="true"><span v-for="w in [58, 74, 49]" :key="w"><i /><b :style="{ width: `${w}%` }" /></span></div>
       </div>

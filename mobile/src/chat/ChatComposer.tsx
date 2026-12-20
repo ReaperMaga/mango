@@ -23,6 +23,9 @@ export const PERMISSION_MODES: Record<PermissionMode, { label: string; hint: str
 }
 
 export interface ChatComposerProps {
+  /** Orchestrator fields have their own explicit action below the composer. */
+  draftOnly?: boolean
+  onRecording?: (busy: boolean) => void
   /** The draft. The composer never clears it itself: the parent does after `onSend`. */
   value: string
   onChangeText: (text: string) => void
@@ -89,12 +92,13 @@ export function ChatComposer(props: ChatComposerProps) {
   const [narrow, setNarrow] = useState(false)
   const router = useRouter()
   const selection = useRef<{ start: number; end: number } | null>(null)
-  const dictation = useDictation({ value, onChangeText, onSend, selection: () => selection.current })
+  const dictation = useDictation({ value, onChangeText, onSend: props.draftOnly ? () => {} : onSend, selection: () => selection.current })
+  useEffect(() => { props.onRecording?.(dictation.busy) }, [dictation.busy, props.onRecording])
   const listening = dictation.phase === 'listening' || dictation.phase === 'starting'
   const input = useRef<TextInputInstance>(null)
 
   // Slash commands: `/` at the start of the draft lists the agent's commands until a space ends the name.
-  const query = disabled || dictation.busy ? null : slashQuery(value)
+  const query = props.draftOnly || disabled || dictation.busy ? null : slashQuery(value)
   const live = useAgentCommands(agent, props.workdir, query !== null)
   const matches = useMemo(() => (query === null ? [] : matchCommands(commandsFor(agent, live), query)), [agent, live, query])
   const pickCommand = (m: CommandMatch) => {
@@ -216,7 +220,7 @@ export function ChatComposer(props: ChatComposerProps) {
               </Pressable>
             )
           : null}
-        {dictation.busy
+        {dictation.busy || props.draftOnly
           ? null
           : (
               <>
@@ -273,7 +277,7 @@ export function ChatComposer(props: ChatComposerProps) {
               </Pressable>
             )
           : null}
-        {!running || canSend
+        {!props.draftOnly && (!running || canSend)
           ? (
               <Pressable
                 onPress={send}

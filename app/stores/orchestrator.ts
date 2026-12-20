@@ -1,4 +1,15 @@
 import { defineStore } from 'pinia'
+import type { Attachment } from '~/types/chat'
+import type { WorkerGroup, Phase, PhaseTask, Workflow, FeedbackItem, DecisionAction } from '~/types/orchestration'
+import type { RunSource } from '~/types/orchestrationSource'
+import { cleanExcerpt, normalizeSource } from '~/utils/orchestrationSource'
+import { parseReviewers, reviewerPrompt } from '~/utils/orchestration'
+import { setWorkerGroups, convertDraft, validateWorkflow } from '~/utils/runWorkflow'
+import { editPlan, invalidate } from '~/utils/runDecisions'
+import { applyInboxAction, runContext, observedChecks, type InboxPayload } from '~/utils/runInbox'
+import { workspaceSession, type WorkspaceRequest } from '~/utils/workerWorktrees'
+import { useFiles } from '~/stores/files'
+import { useGit } from '~/stores/git'
 import type { AgentId, Message, ProviderId, Thread } from '~/types/chat'
 import { isProvider } from '~/types/chat'
 import type { IssueRef, Orchestration, OrchestrationDefaults, OrchestrationNote, OrchestrationSettings, Persona, PersonaRole } from '~/types/orchestration'
@@ -11,8 +22,8 @@ import { useProviders } from '~/stores/providers'
 import {
   type EnvironmentCheck, AFTER_PHASES, CASTING, MAX_TEAM, addMessage, canMessage, clampParallel, leadOf, liveMessagePrompt, clampRounds, clampStrictness, demoOrchestration, newOrchestration, newPersona, normalizeOrchestration, repoText,
   type TrackerState, daybreakPause,
-  parseTeam, pause as pauseRun, personaOf, repairPrompt, resume as resumeRun, settle, startRun, statsOf as statsOfRun,
-  jobInput, withGoalAttachments, systemPromptFor, teamPrompt, teamProblems, titleOf, type OrchestrationStats, type PersonaTemplate, type TeamProblem,
+  pause as pauseRun, personaOf, repairPrompt, resume as resumeRun, settle, startRun, statsOf as statsOfRun,
+  jobInput, withGoalAttachments, systemPromptFor, teamProblems, titleOf, type OrchestrationStats, type PersonaTemplate, type TeamProblem,
 } from '~/utils/orchestration'
 import { createControl, drive, drivenRuns, noteText, type Control, type DriveEnd, type TurnResult } from '~/utils/orchestrationEngine'
 import { isBusy, useThreads } from '~/stores/threads'
@@ -20,12 +31,13 @@ import { useWorkspace } from '~/stores/workspace'
 import { useWindows } from '~/stores/windows'
 import { call, isTauri } from '~/composables/useBackend'
 import { seedMockIssues } from '~/composables/mockGithub'
+import { seedDemoScreens } from '~/utils/demoScreens'
 import { notifyRun } from '~/composables/notify'
 import { t } from '~/i18n'
-import { attachRemoteRuns, flushRemoteRuns, noteRunsSaved, syncRunsOf } from '~/utils/remoteRuns'
+import { attachRemoteRuns, flushDriver, noteRunsSaved, syncRunsOf } from '~/utils/remoteRuns'
 import { ENVIRONMENT } from '~/utils/sharedRuns'
 import { envOf } from '~/utils/envShared'
-import { parseEnvPath } from '~/utils/envPath'
+import { envPath, parseEnvPath } from '~/utils/envPath'
 
 /**
  * The Orchestrator: per project, a team of personas that builds software from a goal (`utils/orchestration.ts`
@@ -47,7 +59,9 @@ import { parseEnvPath } from '~/utils/envPath'
 export interface OutboxMessage { id: string; text: string; at: number; goal?: true }
 
 /** What `update` takes. */
-export type OrchestrationPatch = Partial<Pick<Orchestration, 'title' | 'goal' | 'goalAttachments'>> & { settings?: Partial<OrchestrationSettings> }
+export type OrchestrationPatch = Partial<Pick<Orchestration, 'title' | 'goal' | 'goalAttachments'>> & {
+  settings?: Partial<OrchestrationSettings>; source?: RunSource | null; workflow?: Workflow | null
+}
 
 /** What a persona edit takes. `role` only while a draft; `strictness` counts for reviewers only. */
 export type PersonaPatch = Partial<Pick<Persona, 'name' | 'role' | 'focus' | 'brief' | 'agent' | 'model' | 'effort' | 'strictness'>>
@@ -83,6 +97,7 @@ const editable = (o: Orchestration) => o.status === 'draft' || o.status === 'pau
 
 /** What `generateTeam` takes. `merge`: `replace` the team (the default), or `add` the generated personas to it (its lead stays the one). */
 export interface GenerateTeamOptions {
+  attachments?: Attachment[]
   description: string
   count: number
   agent: AgentId
@@ -120,6 +135,8 @@ const casting = new Map<string, string>()
 const SAVE_MS = 400
 const saved = new Map<string, string>()
 const dirty = new Set<string>()
+const importedCopies = new Map<string, string>()
+const saveErrors = new Set<string>()
 /** Runs deleted in this window: only those rows are deleted. */
 const removed = new Set<string>()
 let sweep = false
@@ -138,6 +155,8 @@ const mayWrite = (o: Orchestration) =>
 
 export const useOrchestrator = defineStore('orchestrator', {
   state: () => ({
+    suggestions: {} as Record<string, Persona[]>,
+    startErrors: {} as Record<string, string>,
     runs: [] as Orchestration[],
     /** Run ids whose team is being generated (`generateTeam`). */
     generating: {} as Record<string, boolean>,
@@ -304,6 +323,116 @@ export const useOrchestrator = defineStore('orchestrator', {
   },
 
   actions: {
+    /** A source import is draft-only and does not change delivery or publication preferences. */
+    importDraft(projectPath: string, input: { title: string; goal: string; source: RunSource; attachments?: Attachment[] }, appendToId?: string): boolean {
+      const current = this.current(projectPath)
+      const source = normalizeSource(input.source)
+      if (!projectPath || !source || !input.goal.trim() || appendToId && current?.id !== appendToId) return false
+      if (current && (current.status !== 'draft' || this.generating[current.id] || !mayWrite(current)
+        || !appendToId && (current.goal.trim() || current.title.trim() || current.goalAttachments?.length || current.source))) return false
+      const goal = [current?.goal.trim(), input.goal.trim()].filter(Boolean).join('\n\n')
+      const files = [...new Map([...(current?.goalAttachments ?? []), ...(input.attachments ?? [])].map(f => [f.id, f])).values()]
+      if (files.length > 10 || goal.length > 20000) return false
+      const draft = current ?? this.newRun(projectPath)
+      return this.update(draft.id, { title: draft.title || input.title, goal, source, goalAttachments: files })
+    },
+
+    setGroups(id: string, groups: WorkerGroup[], convert = false): boolean {
+      const o = this.byId(id)
+      if (!o || !mayWrite(o) || this.generating[id] || !(convert ? convertDraft(o, groups) : setWorkerGroups(o, groups))) return false
+      o.updatedAt = Date.now()
+      this.persist(id)
+      return true
+    },
+
+    setWorkerGroups(id: string, groups: WorkerGroup[]) { return this.setGroups(id, groups) },
+
+    setReviewers(id: string, reviewers: Persona[]): boolean {
+      const o = this.byId(id)
+      if (!o || !mayWrite(o) || o.status !== 'draft' || reviewers.length >= MAX_TEAM || reviewers.some(p => p.role !== 'reviewer')) return false
+      const next = [...o.personas.filter(p => p.role !== 'reviewer'), ...reviewers]
+      if (new Set(next.map(p => p.id)).size !== next.length) return false
+      o.personas = next
+      delete this.suggestions[id]
+      o.updatedAt = Date.now()
+      this.persist(id)
+      return true
+    },
+
+    /** A question cannot resume a run, write into a team chat, or create a worker. */
+    async askMango(id: string, question: string, attachments: Attachment[], phaseId: string, model: string,
+      previous: { question: string; text: string }[] = []) {
+      const o = this.byId(id)
+      if (!o || !question.trim() || attachments.length > 10) throw new Error('Choose a run and enter a question.')
+      const context = runContext(o, question, phaseId, previous)
+      const pictures: { mime: string; data: string }[] = []
+      for (const file of attachments) {
+        const remoteCapture = parseEnvPath(o.projectPath) && o.phases.some(p =>
+          p.evidence?.some(e => e.file?.id === file.id && e.file.path === file.path))
+        if (file.kind === 'image' && remoteCapture) {
+          const image = await call('chat_image', { path: file.path, base: o.projectPath })
+          pictures.push({ mime: image.mime, data: image.data })
+          continue
+        }
+        const data = await call('attachment_read', { path: file.path })
+        if (file.kind === 'image') pictures.push({ mime: file.mime, data })
+        else if (file.size <= 100000 && (file.mime.startsWith('text/') || file.mime === 'application/json')) {
+          const excerpt = new TextDecoder().decode(Uint8Array.from(atob(data), c => c.charCodeAt(0)))
+          context.prompt += '\nAttached data\n' + cleanExcerpt(excerpt, 5000)
+        } else throw new Error('Ask Mango supports pictures and text files up to 100 KB.')
+      }
+      const result = await call('run_question', { model, prompt: context.prompt, pictures })
+      return { ...result, phaseId: context.phaseId, taskId: undefined as string | undefined }
+    },
+
+    async savePlan(id: string, revision: number, phases: Phase[]): Promise<boolean> {
+      if (this.inEnvironment[id]) return this._submit(id, { kind: 'plan', revision, phases })
+      const o = this.byId(id)
+      if (!o || !mayWrite(o) || drivenRuns.has(id) || !editPlan(o, revision, phases)) return false
+      o.updatedAt = Date.now()
+      this.persist(id)
+      return true
+    },
+
+    answer(runId: string, id: string, revision: number, answer: string, action: DecisionAction, attachments: Attachment[] = []) {
+      return this._submit(runId, { kind: 'answer', id, revision, answer, action, attachments })
+    },
+
+    sendReview(runId: string, items: FeedbackItem[]) { return this._submit(runId, { kind: 'review', items }) },
+    confirmFeedback(runId: string, id: string, reason?: string, attachments?: Attachment[]) { return this._submit(runId, { kind: 'feedback', id, reason, attachments }) },
+    confirmCriterion(runId: string, phase: string, id: string, summary: string, attachments: Attachment[] = []) {
+      const revision = this.byId(runId)?.phases.find(x => x.id === phase)?.revision ?? 0
+      return this._submit(runId, { kind: 'criterion', phase, revision, id, summary, attachments })
+    },
+
+    async _submit(runId: string, payload: InboxPayload): Promise<boolean> {
+      const o = this.byId(runId)
+      if (!o || !o.format) return false
+      const id = 'msg-' + crypto.randomUUID()
+      if (this.inEnvironment[runId]) {
+        const at = parseEnvPath(o.projectPath)
+        if (!at) return false
+        try {
+          await call('coordinator_message', { hostId: at.hostId, instance: at.instance, runId,
+            message: { id, text: payload.kind, payload } })
+          for (let attempt = 0; attempt < 6; attempt++) {
+            await new Promise(resolve => setTimeout(resolve, attempt ? 850 : 500))
+            await syncRunsOf(o.projectPath)
+            const receipt = this.byId(runId)?.receipts?.find(r => r.id === id)
+            if (receipt) return receipt.accepted
+          }
+          return false
+        } catch { return false }
+      }
+      const resume = o.status === 'done' && payload.kind === 'review' || o.waiting && payload.kind === 'answer'
+      if (!mayWrite(o) || !applyInboxAction(o, payload, id)) return false
+      o.updatedAt = Date.now()
+      this.persist(runId)
+      await this._flush()
+      if (resume && o.status === 'paused' && !drivenRuns.has(runId)) await this._resume(runId)
+      return true
+    },
+
     /** Turns the Orchestrator on for a project: its current run, or a new draft. */
     enable(projectPath: string): Orchestration {
       return this.current(projectPath) ?? this.newRun(projectPath)
@@ -343,8 +472,20 @@ export const useOrchestrator = defineStore('orchestrator', {
      */
     update(id: string, patch: OrchestrationPatch): boolean {
       const o = this.byId(id)
-      if (!o) return false
+      if (!o || !mayWrite(o)) return false
       let changed = false
+      if (o.status === 'draft' && 'source' in patch) { o.source = normalizeSource(patch.source); changed = true }
+      if (o.status === 'draft' && 'workflow' in patch) {
+        const workflow = validateWorkflow(patch.workflow)
+        if (patch.workflow && !workflow) return false
+        o.workflow = workflow ?? undefined
+        if (o.workflow?.readOnly) {
+          o.settings.commit = false
+          o.settings.workspace = 'shared'
+          delete o.tracker
+        }
+        changed = true
+      }
       if (patch.title !== undefined) { o.title = patch.title.slice(0, 200); changed = true }
       if (patch.goal !== undefined && o.status === 'draft') { o.goal = patch.goal; changed = true }
       if (patch.goalAttachments && o.status === 'draft') { o.goalAttachments = patch.goalAttachments; changed = true }
@@ -353,8 +494,17 @@ export const useOrchestrator = defineStore('orchestrator', {
         if (s.mode !== undefined) o.settings.mode = s.mode
         if (s.reviewRounds !== undefined) o.settings.reviewRounds = clampRounds(s.reviewRounds)
         if (s.continueBlockedReviews !== undefined) o.settings.continueBlockedReviews = s.continueBlockedReviews
-        if (s.parallel !== undefined) o.settings.parallel = clampParallel(s.parallel)
-        if (s.commit !== undefined) o.settings.commit = s.commit
+        if (o.format === 2) {
+          if (o.status === 'draft') {
+            if (s.workspace && !o.workflow?.readOnly) o.settings.workspace = s.workspace
+            if (s.planFirst !== undefined) o.settings.planFirst = s.planFirst
+          }
+          if (s.signOff !== undefined) o.settings.signOff = s.signOff
+          if (s.requireTests !== undefined) o.settings.requireTests = s.requireTests
+          if (s.holdBlockers !== undefined) o.settings.holdBlockers = s.holdBlockers
+          if (s.extraTurns !== undefined) o.settings.extraTurns = s.extraTurns
+        } else if (s.parallel !== undefined) o.settings.parallel = clampParallel(s.parallel)
+        if (s.commit !== undefined) o.settings.commit = !o.workflow?.readOnly && s.commit
         if (!o.settings.commit && o.tracker) {
           delete o.tracker.push
           delete o.tracker.pushPending
@@ -375,6 +525,7 @@ export const useOrchestrator = defineStore('orchestrator', {
     addPersona(id: string, role: PersonaRole, template?: string | PersonaTemplate): Persona | null {
       const o = this.byId(id)
       if (!o || o.status !== 'draft') return null
+      if (!mayWrite(o) || o.format && role !== 'reviewer' || o.personas.filter(p => p.role !== 'worker').length >= MAX_TEAM) return null
       if (role === 'lead' && o.personas.some(p => p.role === 'lead')) return null
       // The run's defaults (older runs: the lead's, else the project's).
       const defaults = o.defaults ?? o.personas.find(p => p.role === 'lead') ?? useThreads().defaultsFor(o.projectPath)
@@ -389,7 +540,7 @@ export const useOrchestrator = defineStore('orchestrator', {
     updatePersona(id: string, personaId: string, patch: PersonaPatch): boolean {
       const o = this.byId(id)
       const p = o?.personas.find(x => x.id === personaId)
-      if (!o || !p || !editable(o)) return false
+      if (!o || !p || !editable(o) || !mayWrite(o) || o.format && (p.role === 'worker' || patch.role && patch.role !== p.role)) return false
       const { role, strictness, ...rest } = patch
       if (role !== undefined && o.status === 'draft') p.role = role
       Object.assign(p, rest)
@@ -410,7 +561,7 @@ export const useOrchestrator = defineStore('orchestrator', {
       const o = this.byId(id)
       if (!o || o.status !== 'draft') return false
       const at = o.personas.findIndex(p => p.id === personaId)
-      if (at < 0) return false
+      if (at < 0 || !mayWrite(o) || o.format && o.personas[at]?.role !== 'reviewer') return false
       o.personas.splice(at, 1)
       delete o.chats[personaId]
       o.updatedAt = Date.now()
@@ -434,6 +585,7 @@ export const useOrchestrator = defineStore('orchestrator', {
     setTeam(id: string, personas: Persona[]): boolean {
       const o = this.byId(id)
       if (!o || o.status !== 'draft') return false
+      if (o.format || !mayWrite(o)) return false
       o.personas = personas
       o.chats = {}
       o.updatedAt = Date.now()
@@ -456,7 +608,7 @@ export const useOrchestrator = defineStore('orchestrator', {
     /** Plan on GitHub (or not): only while the run is a draft. Turning it on checks the project (`checkTracker`). */
     setTracker(id: string, on: boolean): boolean {
       const o = this.byId(id)
-      if (!o || o.status !== 'draft') return false
+      if (!o || o.status !== 'draft' || on && o.workflow?.readOnly || !mayWrite(o)) return false
       if (on) {
         o.tracker ??= { kind: 'github' }
         void this.checkTracker(o.projectPath)
@@ -544,6 +696,7 @@ export const useOrchestrator = defineStore('orchestrator', {
       const o = this.byId(id)
       if (!o || !o.defaults || !editable(o)) return false
       for (const p of o.personas) Object.assign(p, { agent: o.defaults.agent, model: o.defaults.model, effort: o.defaults.effort ?? null })
+      if (o.workerGroups) for (const group of o.workerGroups) Object.assign(group, o.defaults)
       o.updatedAt = Date.now()
       this.persist(id)
       return true
@@ -613,8 +766,10 @@ export const useOrchestrator = defineStore('orchestrator', {
       // Its issues exist in the preview's GitHub, so a resumed demo goes on writing to them.
       if (o.tracker && !isTauri()) seedMockIssues(o.projectPath, o)
       this.runs.push(o)
+      const demo = this.byId(o.id) ?? o
+      if (import.meta.dev && !isTauri()) void seedDemoScreens(demo).catch(console.error)
       this.persist(o.id)
-      return this.byId(o.id) ?? o
+      return demo
     },
 
     // ------------------------------------------------------------------------------------------------
@@ -640,6 +795,7 @@ export const useOrchestrator = defineStore('orchestrator', {
         if (at >= 0 && (drivenRuns.has(o.id) || this.runs[at]!.updatedAt >= o.updatedAt)) continue
         if (at >= 0) this.runs[at] = o
         else this.runs.push(o)
+        if (import.meta.dev && !isTauri() && o.id.startsWith('o-demo-')) void seedDemoScreens(this.byId(o.id)!).catch(console.error)
         // As read: a run that loading changed (one that was running) is saved again by the window that owns it.
         saved.set(o.id, json)
         dirty.add(o.id)
@@ -707,6 +863,7 @@ export const useOrchestrator = defineStore('orchestrator', {
         const at = this.runs.findIndex(o => o.id === run.id)
         if (at >= 0) this.runs[at] = run
         else this.runs.push(run)
+        importedCopies.set(run.id, JSON.stringify(run))
         dirty.add(run.id)
         out.push(this.byId(run.id)!)
       }
@@ -754,27 +911,37 @@ export const useOrchestrator = defineStore('orchestrator', {
       for (const id of ids) dirty.delete(id)
       sweep = false
       const upsert: ChatRow[] = []
+      const localChanges: ChatRow[] = []
       const remove: string[] = []
       for (const id of ids) {
         const o = this.byId(id)
+        const imported = importedCopies.get(id)
+        importedCopies.delete(id)
         if (!o) {
           if (removed.has(id)) { remove.push(id); saved.delete(id) }
           continue
         }
         if (!mayWrite(o)) continue
+        const before = JSON.stringify(o)
+        if (saved.get(id) === before) continue
+        if (o.format === 2 && before !== imported) o.revision = (o.revision ?? 0) + 1
         const data = JSON.stringify(o)
-        if (saved.get(id) === data) continue
-        upsert.push({ id, projectPath: o.projectPath, updatedAt: o.updatedAt, data })
+        const row = { id, projectPath: o.projectPath, updatedAt: o.updatedAt, data }
+        upsert.push(row)
+        if (before !== imported) localChanges.push(row)
         saved.set(id, data)
       }
       if (!upsert.length && !remove.length) return queue
-      // A remote project's runs go to its environment too.
-      noteRunsSaved(upsert, remove)
       queue = queue.then(() => call('orchestrations_save', { upsert, remove }).then(
-        () => { for (const id of remove) removed.delete(id) },
+        () => {
+          // A refused local write must never make this window the remote driver.
+          noteRunsSaved(localChanges, remove)
+          for (const id of remove) removed.delete(id)
+          for (const r of upsert) saveErrors.delete(r.id)
+        },
         (e) => {
           // Sent again with the next save.
-          for (const r of upsert) { saved.delete(r.id); dirty.add(r.id) }
+          for (const r of upsert) { saved.delete(r.id); dirty.add(r.id); saveErrors.add(r.id) }
           for (const id of remove) dirty.add(id)
           if (!reported) { reported = true; console.error('Mango could not save the orchestrations:', e) }
         },
@@ -795,7 +962,8 @@ export const useOrchestrator = defineStore('orchestrator', {
       if (!o) return false
       const failWith = (reason: string) => { this.generateError[id] = reason; return false }
       if (o.status !== 'draft' || !mayWrite(o)) return failWith(t('orchestrator.engine.generate.notDraft'))
-      if (opts.merge === 'add' && o.personas.length >= MAX_TEAM) return failWith(t('orchestrator.engine.generate.full'))
+      if (opts.merge === 'add' && o.personas.filter(p => p.role !== 'worker').length >= MAX_TEAM) return failWith(t('orchestrator.engine.generate.full'))
+      delete this.suggestions[id]
       delete this.generateError[id]
       this.generating[id] = true
       try {
@@ -817,11 +985,14 @@ export const useOrchestrator = defineStore('orchestrator', {
         }
         // The writer is the dialog's pick; the personas it writes start on the run's defaults.
         const defaults = o.defaults ?? { agent: opts.agent, model: opts.model, effort: opts.effort ?? null }
-        const read = (r: TurnResult) => parseTeam(r.text, defaults) ?? (r.full ? parseTeam(r.full, defaults) : null)
+        const read = (r: TurnResult) => parseReviewers(r.text, defaults) ?? (r.full ? parseReviewers(r.full, defaults) : null)
         const failed = (r: TurnResult) => failWith(r.status === 'stopped'
           ? t('orchestrator.engine.generate.stopped')
           : r.error ? t('orchestrator.engine.generate.failed', { detail: r.error }) : t('orchestrator.engine.generate.failedPlain'))
-        let r = await ask(withGoalAttachments(o, teamPrompt(opts.description, opts.count)))
+        const files = opts.attachments ?? o.goalAttachments ?? []
+        if (files.length > 10) return failWith(t('orchestrator.engine.generate.full'))
+        const brief = opts.description.trim() || o.goal.trim()
+        let r = await ask(withGoalAttachments({ ...o, goalAttachments: files }, reviewerPrompt(brief, opts.count)))
         if (r.status !== 'done') return failed(r)
         let team = read(r)
         if (!team) {
@@ -832,24 +1003,7 @@ export const useOrchestrator = defineStore('orchestrator', {
         if (!team) return failWith(t('orchestrator.engine.generate.unreadable'))
         const now = this.byId(id)
         if (!now || now.status !== 'draft') return failWith(t('orchestrator.engine.generate.notDraft'))
-        if (opts.merge === 'add') {
-          const names = new Set(now.personas.map(p => p.name.trim().toLowerCase()))
-          const room = Math.max(0, MAX_TEAM - now.personas.length)
-          const added = team.filter(p => p.role !== 'lead' || now.personas.every(x => x.role !== 'lead')).slice(0, room)
-          for (const p of added) {
-            let name = p.name
-            for (let n = 2; names.has(name.trim().toLowerCase()); n++) name = `${p.name} ${n}`
-            names.add(name.trim().toLowerCase())
-            now.personas.push({ ...p, name })
-          }
-          now.updatedAt = Date.now()
-          this.persist(id)
-        } else {
-          this.setTeam(id, team)
-          // The setup chat stays the run's.
-          now.chats[CASTING] = chatId
-          this.persist(id)
-        }
+        this.suggestions[id] = team.slice(0, Math.min(11, Math.max(1, opts.count)))
         return true
       } finally {
         delete this.generating[id]
@@ -864,6 +1018,27 @@ export const useOrchestrator = defineStore('orchestrator', {
       await this.load()
       await this._syncRemote(id)
       const first = this.byId(id)
+      if (!first || first.status !== 'draft' || !mayWrite(first)) return
+      delete this.startErrors[id]
+      if (!first.format && first.personas.some(p => p.role === 'worker')) {
+        this.startErrors[id] = 'Review the worker groups before converting this draft.'
+        return
+      }
+      if (!first.format && !convertDraft(first, [])) return
+      if (first.settings.planFirst && leadOf(first)?.agent !== 'codex' ||
+        first.workflow?.readOnly && first.personas.some(p => p.agent !== 'codex')) {
+        this.startErrors[id] = 'Choose Codex for read-only planning and read-only workflow participants.'
+        return
+      }
+      if (first.workflow && !validateWorkflow(first.workflow)) {
+        this.startErrors[id] = 'Review the workflow stages before starting.'
+        return
+      }
+      if (first.settings.workspace && first.settings.workspace !== 'shared' && first.workerGroups?.length) {
+        try {
+          await this._workspace(first, { op: 'preflight', run: id, phase: 'preflight' })
+        } catch (e) { this.startErrors[id] = errorWords(e); return }
+      }
       // Planning on GitHub: the project is checked again now, and the run keeps the repository it starts on.
       const tracker = first?.tracker ? await this.checkTracker(first.projectPath) : null
       if (first?.settings.where === 'environment') return this._handOver(id, 'start')
@@ -882,19 +1057,24 @@ export const useOrchestrator = defineStore('orchestrator', {
      * the run's inbox there (`coordinator_message`). Resolves `steered` when the lead's turn took it, `sent` when it
      * waits for the lead, or an error in the person's words.
      */
-    async sendMessage(id: string, text: string, opts: { now?: boolean; goal?: boolean } = {}): Promise<{ ok: 'sent' | 'steered' } | { error: string }> {
+    async sendMessage(id: string, text: string, opts: { now?: boolean; goal?: boolean; recipient?: string; task?: string; attachments?: Attachment[] } = {}): Promise<{ ok: 'sent' | 'steered' } | { error: string }> {
       // Another computer may have resumed a finished run since we last saw it.
       if (this.byId(id)?.status === 'done') await this._syncRemote(id)
       const o = this.byId(id)
       const body = text.trim()
-      if (!o || !body || !this.canMessage(id)) return { error: t('orchestrator.messages.cannot') }
+      if (!o || !body || !this.canMessage(id) || body.length > (opts.goal ? 20000 : 4000) || opts.goal && opts.recipient ||
+        opts.recipient && opts.recipient !== 'team' && !personaOf(o, opts.recipient)) return { error: t('orchestrator.messages.cannot') }
+      const { recipient, task, attachments } = opts
+      const steer = !!opts.now && !recipient && !attachments?.length
       if (this.inEnvironment[id]) {
         const at = parseEnvPath(o.projectPath)
         if (!at) return { error: t('orchestrator.messages.cannot') }
         const pending: OutboxMessage = { id: `msg-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, text: body, at: Date.now(), ...(opts.goal ? { goal: true } : {}) }
         ;(this.outbox[id] ??= []).push(pending)
         try {
-          await call('coordinator_message', { hostId: at.hostId, instance: at.instance, runId: id, message: { id: pending.id, text: body, goal: !!opts.goal, steer: !!opts.now } })
+          await call('coordinator_message', { hostId: at.hostId, instance: at.instance, runId: id, message: {
+            id: pending.id, text: body, goal: !!opts.goal, steer, payload: { kind: 'message', recipient, task, attachments },
+          } })
         } catch (e) {
           this.outbox[id] = (this.outbox[id] ?? []).filter(m => m.id !== pending.id)
           return { error: t('orchestrator.messages.notSent', { detail: errorWords(e) }) }
@@ -905,17 +1085,17 @@ export const useOrchestrator = defineStore('orchestrator', {
       }
       if (!mayWrite(o)) return { error: t('orchestrator.messages.cannot') }
       const followUp = o.status === 'done'
-      const added = addMessage(o, body, { goal: !!opts.goal })
+      const added = addMessage(o, body, { goal: !!opts.goal, recipient, task, attachments })
       if (!added) return { error: t(opts.goal ? 'orchestrator.messages.sameGoal' : 'orchestrator.messages.cannot') }
       this.persist(id)
-      if (followUp) {
+      if (followUp || o.waiting && !recipient && !o.decisions?.some(d => d.kind === 'plan' && d.status === 'pending')) {
         // If GitHub is still closing the run's issue, _drive resumes it after that last write.
         if (!drivenRuns.has(id)) void this._resume(id)
         return { ok: 'sent' }
       }
       const lead = leadOf(o)
       const chat = lead ? o.chats[lead.id] : undefined
-      if (opts.now && controls.has(id) && chat && await useThreads().steerTurn(chat, liveMessagePrompt(added))) {
+      if (steer && controls.has(id) && chat && await useThreads().steerTurn(chat, liveMessagePrompt(added))) {
         const m = this.byId(id)?.messages?.find(x => x.id === added.id)
         if (m) {
           m.steered = Date.now()
@@ -1039,7 +1219,8 @@ export const useOrchestrator = defineStore('orchestrator', {
       try {
         // The envelope naming the environment is there before the coordinator reads it.
         await this._flush()
-        await flushRemoteRuns()
+        if (saveErrors.has(id)) throw new Error('Could not save this run on disk.')
+        await flushDriver(o, true)
         // Exactly the providers the team uses that may run in remote environments (`teamProblems` refused any other).
         const providers = [...new Set(o.personas.map(p => p.agent).filter((a): a is ProviderId => isProvider(a) && remoteProviders.includes(a)))]
         await call('coordinator_start', { hostId: at.hostId, instance: at.instance, dir: at.dir, runId: id, providers })
@@ -1093,6 +1274,41 @@ export const useOrchestrator = defineStore('orchestrator', {
       pauseRun(now, GONE_NOTE, Date.now(), false, { code: 'coordinatorGone' })
     },
 
+    /** A manual resolution belongs to one workspace snapshot. Git verifies it again on Resume. */
+    async resolveWorkspace(id: string, phaseId: string, taskId: string, expected?: string) {
+      const o = this.byId(id)
+      const p = o?.phases.find(x => x.id === phaseId)
+      const task = p?.tasks?.find(x => x.id === taskId)
+      if (!o || !mayWrite(o) || drivenRuns.has(id) || o.status !== 'paused' || o.archived || !p ||
+        task?.integration !== 'conflict' || !task.workspace?.result || o.workflow?.readOnly ||
+        o.settings.mode === 'plan' || o.settings.planFirst && (!o.plan || o.plan.approved !== o.plan.revision)) return
+      const { changes } = await this._workspace(o, { op: 'snapshot', run: id, phase: phaseId })
+      if (!changes || this.byId(id) !== o || o.status !== 'paused' || drivenRuns.has(id) || !mayWrite(o)) return
+      p.changes = changes
+      if (!expected) return changes
+      if (expected !== changes.current || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(expected)) return
+      task.resolvedTree = expected
+      task.integration = 'pending'
+      invalidate(p)
+      o.updatedAt = Date.now()
+      this.persist(id)
+      await this._flush()
+      return changes
+    },
+
+    async _workspace(o: Orchestration, request: WorkspaceRequest) {
+      const path = o.projectPath
+      const at = parseEnvPath(path)
+      const paths = [path]
+      const task = o.phases.find(p => p.id === request.phase)?.tasks?.find(t => t.id === request.task)
+      if (task?.workspace) paths.push(at ? envPath({ ...at, dir: task.workspace.path }) : task.workspace.path)
+      const invoke = () => call('run_workspace', { path, request })
+      if (request.op !== 'open' && request.op !== 'integrate') return useFiles().aroundRead(paths, invoke)
+      const result = await useFiles().aroundChange(paths, invoke)
+      await useGit().refresh(path)
+      return result
+    },
+
     /** Drives a running run in this window until it is done, paused or failed, then tells the person when it was not them. */
     async _drive(id: string) {
       const o = this.byId(id)
@@ -1102,10 +1318,21 @@ export const useOrchestrator = defineStore('orchestrator', {
       controls.set(id, control)
       startedChats.set(id, started)
       drivenRuns.add(id)
+      const checkpoint = async () => {
+        if (control.stopping || this.byId(id) !== o || !mayWrite(o)) throw new Error('The active driver changed.')
+        this.persist(id)
+        await this._flush()
+        if (saveErrors.has(id)) throw new Error('Could not save this run. Check available disk space and resume.')
+        if (parseEnvPath(o.projectPath)) await flushDriver(o, false)
+        if (control.stopping || this.byId(id) !== o || !mayWrite(o)) throw new Error('The active driver changed.')
+      }
+      const work = workspaceSession(o, request => this._workspace(o, request), checkpoint)
       let end: DriveEnd
       try {
         end = await drive(o, {
           control,
+          checkpoint,
+          integrate: work.integrate,
           save: () => this.persist(id),
           push: repo => call('gh_repo_push', { path: o.projectPath, repo }),
           async saveScreenshot(path) {
@@ -1117,7 +1344,12 @@ export const useOrchestrator = defineStore('orchestrator', {
             if (at) file.path = await call('attachment_put_remote', { hostId: at.hostId, instance: at.instance, path: file.path })
             return file
           },
-          runTurn: (persona, prompt, opts) => this._turn(id, persona, prompt, control, started, opts),
+          runTurn: async (persona, prompt, opts) => {
+            const workspace = await work.before(opts?.phase, opts?.task)
+            const result = await this._turn(id, persona, prompt, control, started, opts, workspace?.path, workspace?.branch)
+            if (!control.stopping && result.status === 'done') await work.after(opts?.phase, opts?.task)
+            return result
+          },
           ...(o.tracker ? { tracker: this._tracker(id) } : {}),
         })
       } catch (e) {
@@ -1142,11 +1374,23 @@ export const useOrchestrator = defineStore('orchestrator', {
     },
 
     /** One turn of a run's job in the persona's chat (made on first need, following the persona). */
-    async _turn(runId: string, personaId: string, prompt: string, control: Control, started: Set<string>, opts: { fresh?: boolean; part?: number } = {}): Promise<TurnResult> {
+    async _turn(runId: string, personaId: string, prompt: string, control: Control, started: Set<string>,
+      opts: { fresh?: boolean; part?: number; attachments?: Attachment[]; phase?: Phase; task?: PhaseTask; readOnly?: boolean } = {},
+      folder?: string, branch?: string): Promise<TurnResult> {
       const o = this.byId(runId)
       const p = o ? personaOf(o, personaId) : undefined
       if (!o || !p) return { status: 'error', text: '', error: 'This persona is no longer in the team' }
-      const chat = this._chatFor(o, p)
+      if (opts.readOnly && p.agent !== 'codex') return { status: 'error', text: '', error: 'Choose Codex for read-only execution.' }
+      const threads = useThreads()
+      const chat = this._chatFor(o, p, opts.readOnly)
+      const at = parseEnvPath(o.projectPath)
+      const cwd = folder ? (at ? envPath({ ...at, dir: folder }) : folder) : o.projectPath
+      if ((chat.worktree || o.projectPath) !== cwd) {
+        if (isBusy(chat)) throw new Error('Wait for the worker chat to finish before changing worktrees.')
+        threads.startFreshConversation(chat.id, '')
+        await threads.moveToWorktree(chat.id, cwd, branch ?? null)
+      }
+      const offset = chat.messages.length
       // Start each conversation with the goal files and anything the standing instructions had to cut.
       const input = jobInput(o, p, prompt, !chat.sessionId || !!opts.fresh)
       // A new conversation for this part of the run (`settings.freshPhases`): the chat says so, in the person's language.
@@ -1155,7 +1399,11 @@ export const useOrchestrator = defineStore('orchestrator', {
         ? t('orchestrator.engine.fresh.phase', { n: (opts.part ?? 0) + 1, title: phase.title })
         : t('orchestrator.engine.fresh.after')
       try {
-        return await useThreads().runJob(chat.id, input.prompt, { attachments: input.attachments, cancelled: () => control.stopping, onStart: () => started.add(chat.id), ...(fresh !== undefined ? { fresh } : {}) })
+        const job = withGoalAttachments({ ...o, goalAttachments: opts.attachments }, input.prompt)
+        const attachments = [...new Map([...(input.attachments ?? []), ...(job.attachments ?? [])].map(f => [f.id, f])).values()]
+        const result = await threads.runJob(chat.id, job.prompt, { attachments, cancelled: () => control.stopping, onStart: () => started.add(chat.id), ...(fresh !== undefined ? { fresh } : {}) })
+        if (result.status === 'done' && o.format && !result.stoppedWork?.length) result.checks = observedChecks(opts.phase, chat.messages.slice(offset))
+        return result
       } finally {
         started.delete(chat.id)
       }
@@ -1203,12 +1451,13 @@ export const useOrchestrator = defineStore('orchestrator', {
      * The persona's chat in the run: the one it has, else a new one (also when the person deleted it). It follows the
      * persona's name, agent, model and effort and the run's mode (edited while paused).
      */
-    _chatFor(o: Orchestration, p: Persona): Thread {
+    _chatFor(o: Orchestration, p: Persona, readOnly = false): Thread {
       const threads = useThreads()
       let chat = threads.byId(o.chats[p.id])
       if (chat?.team?.run !== o.id || chat.team.persona !== p.id) chat = null
       chat ??= threads.threads.find(x => x.team?.run === o.id && x.team.persona === p.id) ?? null
-      const want = { title: p.name, agent: p.agent, model: p.model, effort: p.effort ?? null, mode: o.settings.mode }
+      if (readOnly && chat && isBusy(chat)) throw new Error('The lead is busy in another turn.')
+      const want = { title: p.name, agent: p.agent, model: p.model, effort: p.effort ?? null, mode: readOnly ? 'plan' as const : o.settings.mode }
       if (!chat) chat = threads.createTeamChat(o.projectPath, { run: o.id, persona: p.id, ...want })
       else threads.syncTeamChat(chat.id, want)
       if (o.chats[p.id] !== chat.id) {

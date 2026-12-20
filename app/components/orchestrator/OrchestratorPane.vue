@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, Network, TriangleAlert } from 'lucide-vue-next'
+import { ArrowLeft, Inbox, Sparkles, Network, TriangleAlert } from 'lucide-vue-next'
 import { openExternal } from '~/composables/useBackend'
 import { isEnvPath } from '~/utils/envPath'
 import { parseOrchestratorTab } from '~/utils/orchestratorTabs'
@@ -30,6 +30,18 @@ watch(() => orch.archivedFor(projectPath.value).map(o => o.id).join(), () => {
   if (viewing.value && !archived.value) viewing.value = null
 })
 const run = computed(() => archived.value ?? current.value)
+const ui = provideRunWorkspace(() => run.value)
+const needs = computed(() => run.value?.decisions?.filter(d => d.status === 'pending') ?? [])
+const inboxCount = computed(() => needs.value.length + (run.value ? teamPrompts(run.value).length : 0))
+watchEffect(() => {
+  const target = decisionTarget.value
+  if (target && props.active && current.value?.id === target.run) {
+    viewing.value = null
+    ui.ask = false
+    decisionTarget.value = null
+    nextTick(() => ui.go({ view: target.view, phase: target.phase }))
+  }
+})
 const header = computed(() => run.value && runHeader(run.value))
 
 /* Time running and relative times move on by themselves. */
@@ -97,8 +109,8 @@ function setUp() {
               @keydown.enter="($event.target as HTMLInputElement).blur()"
             >
             <p class="orc__state" :title="stateText(state)">
-              <UiRipenessDot :status="runRipeness(state)" :size="12" />
-              <span class="orc__state-text" :class="runTone(state) && `is-${runTone(state)}`">{{ stateText(state) }}</span>
+              <UiRipenessDot :status="needs.length ? 'waiting' : runRipeness(state)" :size="12" />
+              <span class="orc__state-text" :class="needs.length ? 'is-waiting' : runTone(state) && `is-${runTone(state)}`">{{ needs.some(d => d.kind === 'plan') ? t('runUI.awaiting') : stateText(state) }}</span>
               <span v-if="elsewhere" class="orc__spent orc__elsewhere">{{ inEnvironment ? t('orchestrator.overview.inEnvironment') : t('orchestrator.overview.elsewhere') }}</span>
               <span v-if="stats && stats.activeMs >= 1000" class="orc__spent tabular">{{ t('orchestrator.overview.spent', { time: formatDuration(stats.activeMs) }) }}</span>
               <!-- Planning on GitHub, chosen at setup: read-only here, with the run's own issue. -->
@@ -114,11 +126,19 @@ function setUp() {
               </span>
             </p>
           </div>
-          <OrchestratorMessages :key="run.id" :run="run" />
-          <OrchestratorHistory :project-path="projectPath" :viewing="viewing" @view="viewing = $event" />
-          <OrchestratorControls v-if="!archived && (!elsewhere || inEnvironment)" :run="run" :settings-open="showSettings" @settings="showSettings = !showSettings" />
+          <div class="orc__actions">
+            <OrchestratorGoal :key="run.id" :run="run" />
+            <OrchestratorMessages :key="'messages-' + run.id" :run="run" />
+            <UiButton class="orc__ask" size="sm" :variant="ui.ask ? 'secondary' : 'ghost'" :title="t('runUI.ask')" :aria-label="t('runUI.ask')" :aria-pressed="ui.ask" @click="ui.ask = !ui.ask"><Sparkles /><span class="action-label">{{ t('runUI.ask') }}</span></UiButton>
+            <UiButton v-if="run.format === 2 || inboxCount" class="orc__needs" :class="{ 'has-needs': inboxCount }" size="sm" :variant="inboxCount ? 'secondary' : 'ghost'" :title="t('runUI.needs')" :aria-label="t('runUI.needs') + ' ' + inboxCount" @click="showDecisionInbox(run.id)">
+              <Inbox /><span v-if="inboxCount" class="action-label">{{ t('runUI.needs') }}</span><span v-if="inboxCount" class="tabular">{{ inboxCount }}</span>
+            </UiButton>
+            <OrchestratorHistory :project-path="projectPath" :viewing="viewing" @view="viewing = $event" />
+            <UiButton v-if="run.waiting && run.status === 'paused' && ui.current.view !== 'plan' && needs.some(d => d.kind === 'plan')" size="sm" @click="ui.go({ view: 'plan' })">{{ t('runUI.reviewPlan') }}</UiButton>
+            <OrchestratorControls v-if="!archived && (!elsewhere || inEnvironment) && !(run.waiting && run.status === 'paused' && needs.length)" :run="run" :settings-open="showSettings" @settings="showSettings = !showSettings" />
+          </div>
         </div>
-        <OrchestratorGoal :key="run.id" :run="run" :preview="header.preview" />
+        <span v-if="!run.format" class="orc__spent">{{ t('runUI.legacy') }}</span>
 
         <div v-if="archived" class="orc__archived" role="note">
           <span>{{ t('orchestrator.history.viewing') }}</span>
@@ -126,7 +146,7 @@ function setUp() {
         </div>
         <!-- The last write to GitHub that failed (the engine's words for it): advice, not a failure of the run. -->
         <p v-if="run.tracker?.problem" class="orc__tracker-problem" role="status"><TriangleAlert aria-hidden="true" /><span>{{ run.tracker.problem }}</span></p>
-        <p v-if="note" class="orc__note selectable" :class="{ 'is-failed': run.status === 'failed' }" role="status">{{ note }}</p>
+        <p v-if="note && !(run.waiting && needs.length)" class="orc__note selectable" :class="{ 'is-failed': run.status === 'failed' }" role="status">{{ note }}</p>
 
         <p v-if="takeOver" class="orc__takeover" role="note">{{ t('orchestrator.overview.takeOver') }}</p>
       </header>
@@ -160,13 +180,17 @@ function setUp() {
   --orc-pad: var(--space-5);
 }
 .orc__col { display: flex; flex-direction: column; height: 100%; gap: var(--island-gap); }
-.orc__head { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: var(--space-4) var(--orc-pad); max-height: max(45%, 148px); overflow: auto; }
+.orc__head { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: var(--space-3) var(--orc-pad); max-height: max(45%, 148px); overflow: auto; }
 .orc__line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.orc__titles { flex: 1 1 300px; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+.orc__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); min-width: 0; }
+.orc__actions .orc__ask[aria-pressed=true] { color: var(--accent-ink); background: var(--accent-soft); border-color: var(--accent-line); }
+.orc__ask svg { transition: transform var(--dur-med) var(--ease-out); }
+.orc__ask[aria-pressed=true] svg { transform: rotate(12deg); }
+.orc__titles { flex: 1 1 280px; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; }
 .orc__title {
   width: fit-content;
   field-sizing: content;
-  max-width: min(100%, 36ch);
+  max-width: 100%;
   min-width: 8ch;
   height: 32px;
   margin-left: calc(var(--space-2) * -1);
@@ -185,9 +209,9 @@ function setUp() {
 .orc__title::placeholder { color: var(--fg); }
 .orc__title:hover { background: var(--bg-hover); }
 .orc__title:focus { outline: none; background: var(--bg-inset); border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
-.orc__state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; min-width: 0; overflow: hidden; font-size: var(--text-sm); }
+.orc__state { display: flex; align-items: center; gap: var(--space-2); margin: 0; min-width: 0; overflow: hidden; font-size: var(--text-sm); }
 /* The state's words stay whole; the time and the GitHub line give way first. */
-.orc__state-text { flex: none; max-width: 100%; font-weight: 560; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.orc__state-text { min-width: 0; font-weight: 560; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .orc__state-text.is-running { color: var(--ripe-running-fg); }
 .orc__state-text.is-waiting { color: var(--ripe-waiting-fg); }
 .orc__state-text.is-done { color: var(--ripe-done-fg); }
@@ -197,11 +221,14 @@ function setUp() {
 .orc__elsewhere { color: var(--fg-muted); white-space: nowrap; }
 .orc__takeover { margin: 0 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
 .orc__gh { display: flex; min-width: 0; align-items: center; }
+.orc__gh:has(a) { flex: none; }
+.orc__gh:has(a)::before { margin-right: 0; }
+.orc__gh:has(a) span { display: none; }
 .orc__gh span { overflow: hidden; text-overflow: ellipsis; }
 .orc__issue { margin-left: 6px; color: var(--fg-subtle); text-decoration: none; padding: 1px 4px; border-radius: var(--radius-xs); }
 .orc__issue:hover { color: var(--accent-ink); background: var(--bg-hover); }
 .orc__issue:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
-.orc__tracker-problem { display: flex; gap: 6px; margin: 0 0 0; font-size: var(--text-sm); color: var(--fg-muted); max-width: 90ch; }
+.orc__tracker-problem { display: flex; gap: 6px; margin: 0; font-size: var(--text-sm); color: var(--fg-muted); max-width: 90ch; overflow-wrap: anywhere; }
 /* A warning the work goes on through: secondary text, the waiting grade only on its mark. */
 .orc__tracker-problem svg { width: 14px; height: 14px; flex: none; margin-top: 3px; color: var(--ripe-waiting); }
 
@@ -216,7 +243,103 @@ function setUp() {
 .orc__empty-title { margin: 0; font-size: var(--text-xl); font-weight: 620; letter-spacing: -0.015em; color: var(--fg); }
 .orc__empty-body { margin: 0 0 var(--space-2); font-size: var(--text-md); line-height: var(--leading-chat); color: var(--fg-muted); max-width: 62ch; }
 
-@container orc (max-width: 900px) or (max-height: 620px) {
+@container orc (max-width: 1320px) {
+  .orc__actions :deep(.ctl .secondary-label), .orc__actions :deep(.hist .secondary-label) { display: none; }
+  .orc__actions :deep(:is(.ctl, .hist) .btn:has(.secondary-label)) { padding-inline: var(--space-1); }
+}
+@container orc (max-width: 1080px) or (max-height: 620px) {
   .orc__head { padding: var(--space-2) var(--space-3); gap: var(--space-1); }
 }
+@container orc (max-width: 1000px) {
+  .orc__titles { flex-basis: 100%; display: flex; gap: var(--space-2); }
+  .orc__line { gap: var(--space-1); }
+  .orc__title { font-size: var(--text-lg); max-width: 50%; height: 26px; }
+  .orc__actions { flex: 1 1 100%; }
+  .orc__actions :deep(.ctl) { margin-left: auto; }
+}
+@container orc (max-width: 820px) {
+  .orc__actions :deep(.secondary-label) { display: none; }
+  .orc__actions :deep(.btn:has(.secondary-label)) { padding-inline: var(--space-1); }
+}
+/* In a short split Ask replaces the workspace. Its Close button returns to the run. */
+@container orc (max-width: 700px) and (max-height: 430px) {
+  .orc__col:has(.ov--asking) .orc__head { display: none; }
+}
+@container orc (max-width: 590px) {
+  .orc__actions :deep(.action-label) { display: none; }
+  .orc__actions :deep(.btn:has(.action-label)) { padding-inline: var(--space-1); gap: var(--space-1); }
+  .orc__state .orc__spent:not(.orc__gh, .orc__elsewhere) { display: none; }
+  .orc__elsewhere { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+}
+@container orc (451px <= width <= 590px) {
+  .orc__actions > .btn[aria-pressed] .action-label { display: inline; }
+}
+@container orc (max-width: 450px) {
+  .orc__head { padding-inline: var(--space-2); }
+  .orc__actions :deep(.control-label) { display: none; }
+  .orc__actions :deep(.btn:has(.control-label)) { padding-inline: var(--space-1); }
+  .orc__title { max-width: 44%; }
+  .orc__archived { flex-wrap: wrap; gap: var(--space-1); }
+}
+.orc__needs.has-needs { color: var(--ripe-waiting-fg); border-color: color-mix(in oklab, var(--ripe-waiting) 55%, transparent); background: color-mix(in oklab, var(--ripe-waiting) 7%, transparent); }
+</style>
+<style>
+/* Keep the outgoing view out of layout and the focus order immediately. */
+.run-swap-leave-active, .run-side-leave-active { display: none !important; }
+.run-swap-enter-active, .run-side-enter-active {
+  transition: opacity var(--dur-med) var(--ease-out), transform var(--dur-med) var(--ease-out);
+}
+.run-swap-enter-from { opacity: 0.35; transform: translateY(var(--space-1)); }
+.run-side-enter-from { opacity: 0.25; transform: translateX(var(--space-3)); }
+:is(.orc, .run-stack) :where(button, summary, a), .run-link,
+:is(.orc, .run-stack) :is(.btn, .icon-btn) {
+  transition-property: color, background-color, border-color, opacity, transform, scale;
+  transition-duration: var(--dur-fast);
+  transition-timing-function: var(--ease-out);
+}
+:is(.orc, .run-stack) :is(.btn, .icon-btn):enabled:active { scale: 0.97; }
+.run-link:active { opacity: 0.7; }
+/* Native expanders keep their usual behavior on older webviews. */
+@supports (interpolate-size: allow-keywords) and selector(details::details-content) {
+  .orc details::details-content {
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    overflow-clip-margin: var(--space-1);
+    transition: block-size var(--dur-med) var(--ease-out), opacity var(--dur-fast) var(--ease-out), content-visibility var(--dur-med) allow-discrete;
+  }
+  .orc details:not([open])::details-content { block-size: 0; opacity: 0; }
+  @media (prefers-reduced-motion: reduce) {
+    .orc details::details-content { transition: none; }
+  }
+}
+.run-stack { display: flex; flex-direction: column; min-width: 0; gap: var(--space-3); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.run-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.run-grow { flex: 1; min-width: 0; }
+.run-muted { color: var(--fg-subtle); font-size: var(--text-xs); }
+.run-title { margin: 0; color: var(--fg); font-size: var(--text-lg); font-weight: 620; }
+.run-note { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; max-width: 75ch; }
+.run-stack :is(p, h3, h4, h5) { margin: 0; }
+.run-section { padding-top: var(--space-3); border-top: 1px solid var(--line-soft); }
+.run-warning { color: var(--ripe-waiting-fg); }
+.run-error { color: var(--ripe-error-fg); }
+.run-ok { color: var(--ripe-done-fg); }
+.run-input {
+  max-width: 100%;
+  min-width: 0;
+  min-height: 30px;
+  padding: 0 var(--space-2);
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--fg);
+  background: var(--bg-inset);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+.run-input:focus { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
+.run-link { color: var(--accent-ink); text-align: left; min-width: 0; overflow-wrap: anywhere; }
+.run-link:hover { text-decoration: underline; }
+.run-stack summary { color: var(--fg-muted); padding-block: var(--space-1); }
+.run-stack summary:hover { color: var(--fg); }
+.run-stack label { display: inline-flex; gap: var(--space-1); align-items: center; min-width: 0; }
 </style>

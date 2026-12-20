@@ -57,7 +57,7 @@ onMounted(() => nextTick(() => nameField.value?.focus()))
           @input="setText({ name: ($event.target as HTMLInputElement).value })"
         >
       </UiField>
-      <UiField :label="t('orchestrator.setup.role')" :hint="draft ? t(`orchestrator.roleHints.${persona.role}`) : t('orchestrator.setup.roleLocked')">
+      <UiField v-if="!run.format" :label="t('orchestrator.setup.role')" :hint="draft ? t(`orchestrator.roleHints.${persona.role}`) : t('orchestrator.setup.roleLocked')">
         <SettingsSegmented :model-value="persona.role" :options="roles" :label="t('orchestrator.setup.role')" @update:model-value="(r: PersonaRole) => set({ role: r })" />
       </UiField>
     </div>
@@ -116,7 +116,7 @@ onMounted(() => nextTick(() => nameField.value?.focus()))
 </template>
 
 <style scoped>
-.pe { display: grid; gap: var(--space-4); padding: var(--space-3) var(--space-3) var(--space-3) var(--space-8); }
+.pe { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); padding: var(--space-3) var(--space-3) var(--space-3) var(--space-8); }
 .pe :deep(.field + .field) { margin-top: 0; }
 .pe__row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-4); align-items: start; }
 .pe__input {
@@ -140,7 +140,7 @@ onMounted(() => nextTick(() => nameField.value?.focus()))
 .pe__strict-row { display: grid; grid-template-columns: minmax(120px, 260px) auto; align-items: center; gap: var(--space-3); justify-content: start; }
 .pe__strict-name { min-width: 10ch; font-size: var(--text-sm); font-weight: 560; color: var(--fg); }
 .pe__strict-what { margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); max-width: 70ch; }
-@container orc (max-width: 560px) {
+@container (max-width: 560px) {
   .pe { padding-left: var(--space-3); }
   .pe__row { grid-template-columns: minmax(0, 1fr); }
 }

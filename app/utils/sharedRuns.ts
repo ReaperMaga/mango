@@ -39,8 +39,8 @@ export const RUN_BEAT_MS = 2 * 60_000
 
 /** What the environment keeps for a run. */
 export interface RunEnvelope {
-  mango: 'orchestration'
-  v: 1
+  mango: 'orchestration' | 'orchestration-v2'
+  v: 1 | 2
   /** The computer driving it when it was saved, or null. */
   driver: string | null
   run: Orchestration
@@ -54,14 +54,28 @@ export interface SharedRun {
 
 /** The envelope for `json` (the run as `JSON.stringify` wrote it), in the shared form for environment `e`. */
 export function wrapRun(json: string, driver: string | null, e: EnvRemote): string {
-  return toShared(`{"mango":"orchestration","v":1,"driver":${JSON.stringify(driver)},"run":${json}}`, e)
+  const format = JSON.parse(json).format
+  return toShared(runEnvelope(json, driver, format), e)
+}
+
+/** Older desktops only check the discriminator. A version number by itself would let them rewrite new runs. */
+export function runEnvelope(json: string, driver: string | null, format?: number): string {
+  if (format !== undefined && format !== 2) throw new Error('Update Mango to edit this run.')
+  return `{"mango":"${format ? 'orchestration-v2' : 'orchestration'}","v":${format ?? 1},"driver":${JSON.stringify(driver)},"run":${json}}`
+}
+
+export function supportedEnvelope(env: Record<string, unknown> | null) {
+  if (!env || !env.run || typeof env.run !== 'object') return false
+  const format = (env.run as Record<string, unknown>).format
+  return env.mango === 'orchestration-v2' && env.v === 2 && format === 2 ||
+    env.mango === 'orchestration' && (env.v === 1 || env.v === undefined) && (format === undefined || format === 2)
 }
 
 /** A run from the environment, if it is one and belongs there (never a folder on this computer). Never throws. */
 export function unwrapRun(text: string, e: EnvRemote): SharedRun | null {
   try {
     const env = JSON.parse(fromShared(text, e)) as Record<string, unknown>
-    if (!env || env.mango !== 'orchestration' || typeof env.run !== 'object' || !env.run) return null
+    if (!supportedEnvelope(env)) return null
     const raw = env.run as Record<string, unknown>
     if (typeof raw.id !== 'string' || !raw.id || !insideEnv(raw.projectPath, e)) return null
     const driver = typeof env.driver === 'string' && env.driver.trim() && env.driver.length <= 64 ? env.driver : null
