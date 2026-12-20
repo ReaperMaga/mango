@@ -28,6 +28,8 @@
  *   (`o.talks`) as the job starts, so a resume in the same phase goes on in the same one.
  * - The person's messages (`o.messages`) need nothing of the engine: `nextJob` asks the lead about the waiting ones (a
  *   `steer` job) once the turns in flight are over, and a revised plan is applied like any other result (`applySteer`).
+ * - Explicit workflow requirements override the best-effort defaults below. Before each job and issue close
+ *   orchestrationWorkflow checks the saved evidence against the checkout and GitHub, pausing on failure.
  * - Planning on GitHub (`o.tracker`, with `deps.tracker`): between jobs, while nothing is in flight, the engine writes the
  *   plan's issues (once, from the record: `phase.issue`, `tracker.issue`), comments on and closes the issues of finished
  *   phases, and reads the next phase's issue before its first job (`utils/orchestrationTracker.ts`). After a revised plan
@@ -39,6 +41,8 @@
  */
 
 import type { Attachment } from '../types/chat.ts'
+import { managed, needsRepository, policyPrompt, preparePolicy, runRepository } from './executionPolicy.ts'
+import { verifyIssue, workflowFor, type Workflow } from './orchestrationWorkflow.ts'
 import type { Orchestration, OrchestrationNote, Phase, PhaseTask, ReportScreenshot } from '../types/orchestration.ts'
 import { ask, awaitingPlan, recordEvidence, taskQuestion } from './runDecisions.ts'
 import { recordId, validateWorkflow } from './runWorkflow.ts'
@@ -46,7 +50,7 @@ import { isDaybreakError } from '../agents/codexErrors.ts'
 import {
   applyBuild, applyCheck, applyFix, applyPlan, applyReview, applySteer, applyTaskReport, applyTasks, applyWrap, beginJob,
   canDelegateFeedback, normalizeIssueRef, addMessage, explicitBlock, validReview, closePhase, fail, failTask, finishRun, incompleteReview, isFixHandoff, leadOf, nextJob, noteStoppedWork, noteTalk, parseCheck, parsePlan, parseReview, parseSteer, parseTasks,
-  pause, personaOf, phaseScreenshot, promptFor, proseOf, repairPrompt, replyTagOf, startsFresh, startsTalk, talkKey, type Job, type ReplyTag,
+  pause, personaOf, phaseScreenshot, promptFor, proseOf, repairPrompt, replyTagOf, startsFresh, startsTalk, talkKey, taggedJson, type Job, type ReplyTag,
 } from './orchestration.ts'
 import {
   applyPhaseIssue, droppedComment, hasSourceIssue, needsPublish, pausedComment, phaseDoneComment, phaseIssue, phaseToRead, phasesToClose,
@@ -239,7 +243,8 @@ export interface EngineDeps {
   now?(): number
   /** GitHub's issues, for a run that plans there (`o.tracker`); without it the run ignores its tracker. */
   tracker?: TrackerDeps
-  /** Push the current branch to the run's verified origin. */
+  /** Execute a checked workflow action on the project's machine. */
+  workflow?: Workflow
   push?: (repo: string) => Promise<void>
   /** Save a private copy before another phase can overwrite the source. */
   saveScreenshot?: (path: string) => Promise<Attachment>
@@ -271,6 +276,7 @@ export function noteText(code: OrchestrationNote, name: (persona: string | undef
     case 'unreadable': return `${who} replied twice without a readable ${code.tag ?? 'result'} block. Look at its chat, then resume to ask again.`
     case 'noLead': return 'The team has no lead to give the next job to.'
     case 'coordinatorGone': return 'The coordinator in the environment is no longer running (the server may have restarted). Resume to start it again.'
+    case 'workflow': return code.detail || 'Workflow verification failed.'
     case 'pushFailed': return `Could not push to GitHub: ${code.detail}. Resume to try again.`
     case 'trackerFailed': return `Could not write the plan's issues on GitHub${code.detail ? `: ${code.detail.replace(/\.$/, '')}` : ''}. Resume to try again.`
   }
@@ -282,6 +288,7 @@ export function noteText(code: OrchestrationNote, name: (persona: string | undef
  */
 export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEnd> {
   const now = () => deps.now?.() ?? Date.now()
+  preparePolicy(o)
   const ctl = deps.control
   const name = (id: string | undefined) => personaOf(o, id)?.name || 'A team member'
   const problemOf = (code: OrchestrationNote, failed = false): Problem => ({ note: noteText(code, name), code, ...(failed ? { fail: true } : {}) })
@@ -326,11 +333,18 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
   }
 
   /** Starts what the next job allows now (nothing while the lead's own job, or anything it waits for, runs). */
-  const startJobs = () => {
+  const startJobs = async () => {
     for (let guard = 0; guard < 64; guard++) {
       // GitHub goes first (the plan's issues, a finished phase's, the next phase's to read): the loop syncs, then comes back.
       if (pushDue() || trackerDue()) return
       const job = nextJob(o)
+      if (managed(o)) {
+        if (inflight.size) return
+        const policy = o.policy
+        if (job.kind !== 'hold') await gate.beforeJob(job)
+        if (ctl.pausing || ctl.stopping) return
+        if (policy !== o.policy || job.kind !== nextJob(o).kind) continue
+      }
       switch (job.kind) {
         case 'hold': {
           if (inflight.size) return
@@ -343,6 +357,11 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
           return
         }
         case 'done':
+          if (managed(o) && gh) {
+            await finishTracker()
+            if (o.tracker?.problem || !o.tracker?.issueClosed) throw new Error(o.tracker?.problem || 'Run issue is still open.')
+            if (nextJob(o).kind !== 'done') return
+          }
           // A saved wrap-up whose push succeeded or was switched off while paused.
           finishRun(o, now())
           deps.save()
@@ -404,7 +423,8 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
 
   // ---- GitHub (see the top of the file). Nothing here is kept beyond this drive but what was tried.
   const gh = o.tracker && deps.tracker ? deps.tracker : null
-  /** Phases (ids) whose issue was read in this drive, and whose close was tried since the last job landed. */
+  const gate = workflowFor(o, deps.workflow, gh, deps.save, () => ctl.stopping || ctl.pausing)
+  /** Phases whose issue was read in this drive, and whose close was tried since the last job landed. */
   const read = new Set<string>()
   const closeTried = new Set<string>()
   /** Phases (ids) whose issue rewrite was tried since the last job landed; the same for the dropped issues and the run's. */
@@ -422,7 +442,10 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
     || (!bodyChecked && !!o.tracker?.issue && !o.tracker.issueClosed))
   const said = (e: unknown) => errorText(e).replace(/\s+/g, ' ').slice(0, 300)
   const wrote = () => { if (o.tracker?.problem) delete o.tracker.problem }
-  const trouble = (what: string, e: unknown) => { if (o.tracker) o.tracker.problem = `${what}: ${said(e)}` }
+  const trouble = (what: string, e: unknown) => {
+    if (o.tracker) o.tracker.problem = `${what}: ${said(e)}`
+    if (managed(o)) throw new Error(o.tracker?.problem)
+  }
 
   // A transport failure may happen after GitHub accepted the write. Never guess whether to repeat it.
   const creationMarker = (token: string) => '<!-- mango-create-' + token + ' -->'
@@ -606,6 +629,17 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
       if (closeTried.has(p.id)) continue
       closeTried.add(p.id)
       try {
+        // A crash can leave a completed phase awaiting its issue close.
+        if (managed(o)) await gate.verifyCompleted(p)
+        if (o.policy?.taskIssues) {
+          for (const task of p.tasks ?? []) {
+            if (task.issueClosed) continue
+            if (!task.issue) throw new Error('Missing issue for ' + task.title)
+            await gh!.close(task.issue.number)
+            task.issueClosed = true
+            deps.save()
+          }
+        }
         await commentAndClose(p.issue!.number, phaseDoneComment(o, i))
         p.issueClosed = true
         wrote()
@@ -624,8 +658,10 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
       const p = o.phases[i]!
       read.add(p.id)
       try {
-        applyPhaseIssue(o, i, readPhaseIssue(p, await gh!.read(p.issue!.number)), now())
-      } catch (e) { trouble(`Could not read issue #${p.issue!.number} (the phase goes on as planned)`, e) }
+        const issue = await gh!.read(p.issue!.number)
+        if (managed(o)) verifyIssue(o, p, issue)
+        applyPhaseIssue(o, i, readPhaseIssue(p, issue), now())
+      } catch (e) { trouble(`Could not read issue #${p.issue!.number}`, e) }
       deps.save()
     }
   }
@@ -644,82 +680,92 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
   for (;;) {
     if (ctl.stopping || o.status !== 'running') break
     if (!problem && !ctl.pausing) {
-      // Push before closing the corresponding issues. A failure leaves the completed work
-      // and the pending push in the record, so Resume retries only the Git operation.
-      if (o.tracker?.creating && !inflight.size && publishable()) {
-        hold = await reconcileCreation()
-        if (hold) break
-        continue
-      }
-      const current = o.phases.find(p => p.status !== 'done')
-      // Only a task that explicitly asked for advice may spend one of the opted-in extra turns.
-      // Mark the attempt durably first. Failed or interrupted advice stays in the person's inbox.
-      const questions = (o.decisions ?? []).filter(d => d.phase === current?.id && d.kind === 'question')
-      const consult = questions.find(d => d.status === 'pending' && d.adviser && d.attempted === undefined &&
-        !current?.tasks?.some(t => t.persona === d.adviser && t.isolated && t.status !== 'done'))
-      if (!inflight.size && !awaitingPlan(o) && current && consult?.adviser && !o.messages?.some(m => !m.answered && !m.recipient) &&
-        questions.filter(d => d.attempted !== undefined).length < Math.min(4, o.settings.extraTurns ?? 0)) {
-        const owner = consult.adviser
-        consult.attempted = now()
-        deps.save()
-        try {
-          await deps.checkpoint?.()
-          if (ctl.stopping || ctl.pausing) break
-          const response = await deps.runTurn(owner, [
-            'A teammate needs one short advisory answer. Do not edit files, delegate, or make product decisions. If unsure, reply NEEDS_USER.',
-            current.title, consult.question,
-          ].join('\n\n'), { phase: current, readOnly: !!o.workflow?.readOnly })
-          if (!ctl.stopping && consult.status === 'pending' && response.status === 'done' &&
-            response.text.trim() && !response.text.includes('NEEDS_USER')) {
-            consult.answer = 'Advisory response from ' + owner + ': ' + response.text.trim().slice(0, 3600)
-            consult.action = 'answer'
-            consult.answeredAt = now()
-            consult.status = 'answered'
-          } else if (response.status !== 'done') {
-            problem = problemOf({ code: response.status === 'stopped' ? 'turnStopped' : 'turnError', persona: owner, detail: response.error })
+      try {
+        if (managed(o)) {
+          if ((o.tracker && !gh) || (needsRepository(o) && !runRepository(o))) throw new Error('Connect this run to its GitHub repository and resume.')
+          if (o.policy?.repo && o.policy.repo.toLowerCase() !== runRepository(o)?.toLowerCase()) throw new Error('Expected GitHub repository ' + o.policy.repo + '.')
+          if (o.phases.some(p => p.status !== 'pending' && !p.delivery)) throw new Error('Work started without verified workflow evidence. Start a new run to deliver it safely.')
+        }
+        // Push before closing the corresponding issues. A failure leaves the completed work
+        // and the pending push in the record, so Resume retries only the Git operation.
+        if (o.tracker?.creating && !inflight.size && publishable()) {
+          hold = await reconcileCreation()
+          if (hold) break
+          continue
+        }
+        const current = o.phases.find(p => p.status !== 'done')
+        // Only a task that explicitly asked for advice may spend one of the opted-in extra turns.
+        // Mark the attempt durably first. Failed or interrupted advice stays in the person's inbox.
+        const questions = (o.decisions ?? []).filter(d => d.phase === current?.id && d.kind === 'question')
+        const consult = questions.find(d => d.status === 'pending' && d.adviser && d.attempted === undefined &&
+          !current?.tasks?.some(t => t.persona === d.adviser && t.isolated && t.status !== 'done'))
+        if (!inflight.size && !awaitingPlan(o) && current && consult?.adviser && !o.messages?.some(m => !m.answered && !m.recipient) &&
+          questions.filter(d => d.attempted !== undefined).length < Math.min(4, o.settings.extraTurns ?? 0)) {
+          const owner = consult.adviser
+          consult.attempted = now()
+          deps.save()
+          try {
+            await deps.checkpoint?.()
+            if (ctl.stopping || ctl.pausing) break
+            const response = await deps.runTurn(owner, [
+              policyPrompt(o, current),
+              'A teammate needs one short advisory answer. Do not edit files, delegate, or make product decisions. If unsure, reply NEEDS_USER.',
+              current.title, consult.question,
+            ].join('\n\n'), { phase: current, readOnly: !!o.workflow?.readOnly })
+            if (!ctl.stopping && consult.status === 'pending' && response.status === 'done' &&
+              response.text.trim() && !response.text.includes('NEEDS_USER')) {
+              consult.answer = 'Advisory response from ' + owner + ': ' + response.text.trim().slice(0, 3600)
+              consult.action = 'answer'
+              consult.answeredAt = now()
+              consult.status = 'answered'
+            } else if (response.status !== 'done') {
+              problem = problemOf({ code: response.status === 'stopped' ? 'turnStopped' : 'turnError', persona: owner, detail: response.error })
+            }
+            deps.save()
+          } catch (e) {
+            problem = problemOf({ code: 'turnError', persona: owner, detail: said(e) })
           }
-          deps.save()
-        } catch (e) {
-          problem = problemOf({ code: 'turnError', persona: owner, detail: said(e) })
+          continue
         }
-        continue
-      }
-      const pending = current?.tasks?.find(t => t.status === 'done' && t.isolated && t.integration !== 'integrated')
-      if (current && pending && !inflight.size && !awaitingPlan(o)) {
-        try {
-          if (!deps.integrate) throw new Error('This driver cannot integrate isolated work.')
-          pending.integration = 'integrating'
-          deps.save()
-          await deps.checkpoint?.()
-          if (ctl.stopping || ctl.pausing) break
-          await deps.integrate(current, pending)
-          pending.integration = 'integrated'
-          deps.save()
-          await deps.checkpoint?.()
-        } catch (e) {
-          pending.integration = 'conflict'
-          problem = problemOf({ code: 'turnError', persona: pending.persona, detail: said(e) })
+        const pending = current?.tasks?.find(t => t.status === 'done' && t.isolated && t.integration !== 'integrated')
+        if (current && pending && !inflight.size && !awaitingPlan(o)) {
+          try {
+            if (!deps.integrate) throw new Error('This driver cannot integrate isolated work.')
+            pending.integration = 'integrating'
+            deps.save()
+            await deps.checkpoint?.()
+            if (ctl.stopping || ctl.pausing) break
+            await deps.integrate(current, pending)
+            pending.integration = 'integrated'
+            deps.save()
+            await deps.checkpoint?.()
+          } catch (e) {
+            pending.integration = 'conflict'
+            problem = problemOf({ code: 'turnError', persona: pending.persona, detail: said(e) })
+          }
+          continue
         }
-        continue
-      }
-      if (pushDue() && o.tracker && !inflight.size) {
-        try {
-          if (!o.tracker.repo || !deps.push) throw new Error('No GitHub push destination is available.')
-          await deps.checkpoint?.()
-          if (!publishable() || ctl.stopping || ctl.pausing) continue
-          await deps.push(o.tracker.repo)
-          delete o.tracker.pushPending
-          deps.save()
-        } catch (e) {
-          problem = problemOf({ code: 'pushFailed', detail: said(e).replace(/\.$/, '') })
+        if (pushDue() && o.tracker && !inflight.size) {
+          try {
+            if (!o.tracker.repo || !deps.push) throw new Error('No GitHub push destination is available.')
+            await deps.checkpoint?.()
+            if (!publishable() || ctl.stopping || ctl.pausing) continue
+            await deps.push(o.tracker.repo)
+            delete o.tracker.pushPending
+            deps.save()
+          } catch (e) {
+            problem = problemOf({ code: 'pushFailed', detail: said(e).replace(/\.$/, '') })
+          }
+          continue
         }
-        continue
+        if (trackerDue()) {
+          await sync()
+          continue
+        }
+        await startJobs()
+      } catch (e) {
+        problem = problemOf({ code: 'workflow', detail: said(e) })
       }
-      if (trackerDue()) {
-        await sync()
-        continue
-      }
-      startJobs()
       if ((pushDue() || trackerDue()) && !problem && !inflight.size) continue
     }
     if (!inflight.size) break
@@ -739,7 +785,7 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
     return { kind: 'stopped' }
   }
   if (o.status === 'done') {
-    if (gh) await finishTracker()
+    if (gh && !managed(o)) await finishTracker()
     return { kind: 'done' }
   }
   if (o.status !== 'running') return o.status === 'failed' ? { kind: 'failed' } : { kind: 'paused', by: 'person' }
@@ -795,7 +841,7 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
   const interrupted = (r: TurnResult): Outcome => {
     if (r.status === 'stopped') return { problem: problemOf({ code: 'turnStopped', persona: unit.persona }) }
     if (persona.agent === 'codex' && isDaybreakError(r.error)) {
-      if (job.kind === 'review' && o.settings.continueBlockedReviews) {
+      if (job.kind === 'review' && o.settings.continueBlockedReviews && !managed(o)) {
         return { apply: () => incompleteReview(o, job.phase, job.round, unit.persona, now()) }
       }
       return { problem: problemOf({ code: 'daybreak', persona: unit.persona }) }
@@ -859,6 +905,7 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
   // Background work stopped at the limit: the log says so, and a report carries the note for the lead.
   const stopped = [...(r.stoppedWork ?? [])]
   const noteStopped = () => { if (stopped.length) noteStoppedWork(o, job, unit.persona, stopped, now()) }
+  if (stopped.length && managed(o)) return { problem: problemOf({ code: 'workflow', detail: backgroundStoppedNote(stopped) }) }
   const tag = replyTagOf(job)
   if (!tag) {
     const text = (job.kind === 'fix' || job.kind === 'build' && o.format) && r.full && isFixHandoff(r.full) ? r.full : r.text || r.full || ''
@@ -867,6 +914,14 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
     }
     if (job.kind === 'fix' && o.phases[job.phase]?.rounds[job.round]?.delegated && isFixHandoff(text)) {
       return { problem: problemOf({ code: 'turnError', persona: unit.persona, detail: 'The lead tried to delegate twice in one review round instead of integrating the fixes.' }) }
+    }
+    let validation: string | undefined
+    if (o.policy?.validation && (job.kind === 'build' || (job.kind === 'fix' && !isFixHandoff(text)))) {
+      const result = taggedJson(text, 'mango-validation')
+      if (result?.passed !== true || typeof result.evidence !== 'string' || !result.evidence.trim()) {
+        return { problem: problemOf({ code: 'workflow', detail: 'The required validation failed or has no evidence. Check the lead’s report before resuming.' }) }
+      }
+      validation = result.evidence.trim().slice(0, 1000)
     }
     // First, so the cap on a report's length never cuts it off.
     const report = stopped.length ? `${backgroundStoppedNote(stopped)}\n\n${text}` : text
@@ -901,6 +956,8 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
             attachments: captures.flatMap(e => refs.includes(e.id) && e.file ? [e.file] : []) }, now())
         }
       }
+      const delivery = 'phase' in job ? o.phases[job.phase]?.delivery : undefined
+      if (validation && delivery) delivery.validation = validation
       applyProse(o, job, unit, report, now(), screenshot)
       if (o.format && phase && !((job.kind === 'fix' || job.kind === 'build') && isFixHandoff(text))) {
         const evidence = { actor: unit.persona, task: unit.task, at: now(), round: job.kind === 'fix' ? job.round + 1 : 0 }
@@ -921,11 +978,12 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
   let parsed = validated()
   if (parsed === null) {
     if (deps.control.stopping) return interrupted({ status: 'stopped', text: '' })
-    r = await deps.runTurn(unit.persona, repairPrompt(tag, !!o.tracker) +
+    r = await deps.runTurn(unit.persona, [policyPrompt(o, phase), repairPrompt(tag, !!o.tracker)].filter(Boolean).join('\n\n') +
       (tag === 'mango-tasks' ? '\nUse unique keys, acyclic dependencies and safe relative paths.' : ''),
       readOnly ? { readOnly } : undefined)
     if (r.status !== 'done') return interrupted(r)
     stopped.push(...(r.stoppedWork ?? []))
+    if (stopped.length && managed(o)) return { problem: problemOf({ code: 'workflow', detail: backgroundStoppedNote(stopped) }) }
     parsed = validated()
     if (parsed === null) return { problem: problemOf({ code: 'unreadable', persona: unit.persona, tag }) }
   }
@@ -941,8 +999,8 @@ function parse(o: Orchestration, tag: ReplyTag, r: TurnResult): Parsed | null {
     if (!text) continue
     const v = tag === 'mango-plan' ? parsePlan(text, o)
       : tag === 'mango-tasks' ? parseTasks(text, o)
-        : tag === 'mango-review' ? parseReview(text)
-          : tag === 'mango-check' ? parseCheck(text)
+        : tag === 'mango-review' ? parseReview(text, managed(o))
+          : tag === 'mango-check' ? parseCheck(text, managed(o))
             : tag === 'mango-steer' ? parseSteer(text)
               : null
     if (v !== null) return v

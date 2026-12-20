@@ -20,6 +20,8 @@ Each reviewer has five **strictness** levels. Higher levels ask for more scrutin
 
 **Review rounds** limits review and fix cycles per phase. Zero skips automated review. At the limit Mango checks whether the phase can close. An unresolved blocker can still need your decision.
 
+Required workflows pause on unresolved findings, even when the option to continue after blocked reviews is on.
+
 ## Set up a run
 
 Open the Orchestrator from **New chat ▾ > Orchestrator** in the sidebar, the project's menu, the command palette (**Open the Orchestrator**) or <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>O</kbd>. It opens as a tab beside the chats, one per project, with a new draft that has only the lead.
@@ -70,7 +72,7 @@ For overlapping changes, compare the worker’s proposal with the project in **C
 
 Mango asks reviewers to check project code and use isolated local tests with synthetic data. If Codex flags a turn for possible cybersecurity risk, Mango pauses by default. Open the affected chat for the provider's Daybreak guidance.
 
-To keep a run moving without those reviews, turn on **Settings → Continue after blocked reviews** for that run. You can do this before starting or while paused. If already paused, select **Resume**. Mango records each blocked review as **Incomplete (Daybreak)** without retrying it or granting approval. Other reviewers still finish their checks. Earlier unresolved findings remain open until the phase closes, when Mango defers them. This option also works for runs driven in an environment. A blocked lead or worker still pauses the run.
+For runs without workflow requirements, to keep a run moving without those reviews, turn on **Settings → Continue after blocked reviews** for that run. You can do this before starting or while paused. If already paused, select **Resume**. Mango records each blocked review as **Incomplete (Daybreak)** without retrying it or granting approval. Other reviewers still finish their checks. Earlier unresolved findings remain open until the phase closes, when Mango defers them. This option also works for runs driven in an environment. A blocked lead or worker still pauses the run.
 
 ## While it runs
 
@@ -116,6 +118,37 @@ Use **Messages** to give the lead instructions, message a particular teammate or
 
 **Send** queues an instruction. **Steer now** can also reach the lead’s active turn when supported. A note to the lead can change priorities while keeping the goal intact. Use **Edit goal** for a changed outcome and review the proposed text before saving. Sending a follow-up to a finished run can restart work and spend quota. Archived runs stay available for reading.
 
+## Required GitHub workflow
+
+Put workflow instructions on separate lines in **Goal**. For example, the following goal requests an issue for each phase and delegated task, plus one pull request per phase.
+
+```text
+Build the notification service.
+Create GitHub issues before committing changes.
+Divide all work into individual issues.
+Commit and push all completed changes.
+Always create pull requests.
+Never push directly to main.
+```
+
+Mango stores the original instructions and the workflow choices with the run. The lead, workers and reviewers receive them with each job, including after a conversation resets. Replacing the goal keeps existing workflow requirements. Explicit switches in team messages such as “Do not push” update the saved policy. Issue edits and agent replies cannot authorize publication.
+
+Mango recognizes English directives. Use the forms above or the following options for predictable results.
+
+- `Repository: owner/name` checks the project against the named repository. `Base branch: develop` selects the starting branch. Otherwise the first PR targets the repository's default branch.
+- `Use dedicated branches` requests a new branch for each phase. Requiring PRs also requires phase issues and dedicated branches. Asking only to push does not turn on issue creation.
+- `Do not commit` leaves commits to you. `Do not push` leaves pushes to you. When a PR still requires that step, the run pauses until you perform it on the indicated branch and choose **Resume**.
+- `Require code review` requires a reviewer on the team and review rounds above zero. `Tests must pass` requires a successful report with evidence from the lead. `CI must pass` additionally checks GitHub check runs on the submitted commit. Missing, pending or failed check runs pause the phase.
+- `Enable automatic merging` lets Mango merge the verified PR at its reviewed commit. Merging is off by default. `Never auto-merge` switches it off.
+
+Start with a clean checkout and a GitHub repository with an initial commit. Mango verifies the open issue and the project's fetch and push URLs, creates `feat/mango-<issue>` at the base commit and checks the active branch before work starts. A later phase builds on the previous unmerged phase's branch. Review fixes stay on the phase branch. Work added after completion gets new phases, issues and PRs.
+
+For these workflows, all findings need explicit resolution by the reviewers. If the review limit is reached, Mango pauses with the issue open. Increase **Review rounds** if another round is needed. A blocked review cannot count as approval. A lead's report alone cannot establish that a commit, push or PR exists.
+
+Mango verifies each integration commit, checks the destination and publishes the exact commit to the dedicated branch. It creates or recovers the PR and checks its repository, source branch, base and commit before closing the issues. **Resume** repeats the outstanding checks. Final success requires a positive completion check and another verification of every phase. An older run that already started work without this evidence needs a new run.
+
+These checks govern Mango's own actions. Agents retain the shell access allowed by their permission mode. Use GitHub branch protections to restrict independent pushes by agents or people.
+
 ## Planning on GitHub
 
 **Plan on GitHub** is optional. Only enable it for material you intend to publish. The goal and plan are public to people with repository access. Check them for sensitive content. Approval in Plan first precedes publication.
@@ -132,7 +165,7 @@ A project with no repository on GitHub yet (no remote, or not a git repository a
 
 ### Push the team's commits
 
-Turn on **Commit after each phase** and **Plan on GitHub** to see **Push to GitHub**. Pushing is off by default. When you enable it, Mango publishes all commits on the current branch after each phase and again after the final summary. That includes any commits you made before the run. The Orchestrator initializes new Git repositories on `main` and asks the lead to use `main` for the first commit. A project with history keeps its current branch.
+Turn on **Commit after each phase** and **Plan on GitHub** to see **Push to GitHub**. Pushing is off by default. Without a required workflow in the goal, enabling this setting publishes all commits on the current branch after each phase and again after the final summary. That includes any commits you made before the run. In this mode, the Orchestrator initializes new Git repositories on `main` and asks the lead to use `main` for the first commit. A project with history keeps its current branch.
 
 Git needs write access in the project's environment. Mango checks that `origin` has a single push URL for the same repository as the plan. It never force-pushes. If a push fails, the run pauses before closing the corresponding issue. Fix the problem and choose **Resume** to retry the push without repeating the team's work. You can also turn off **Push to GitHub** in the paused run's settings to continue locally.
 

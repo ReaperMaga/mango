@@ -2129,6 +2129,7 @@ export interface Commands {
    */
   gh_repo_create: [{ path: string; owner: string; name: string; private: boolean }, GhRepoCreated]
   /** Publish the current branch only if origin still points at this run's GitHub repository. */
+  gh_run_workflow: [{ path: string; repo: string | null; action: import('../utils/orchestrationWorkflow').WorkflowAction }, unknown]
   gh_repo_push: [{ path: string; repo: string }, void]
   /**
    * Merge a pull request on GitHub, only while its branch still points at `headSha` (otherwise it

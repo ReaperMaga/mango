@@ -72,6 +72,8 @@ Agents can do the same by themselves, when you let them (**Settings > Agents > L
 
 ### Orchestrator (a team of agents)
 
+A [required GitHub workflow](./orchestrator#required-github-workflow) in the goal overrides the defaults below. For example, “Always create pull requests” requires a verified issue, a dedicated branch and a PR for each phase. Mango verifies the commit and PR again before reporting success. Open findings, missing evidence and failed publication pause the run. The saved requirements follow the team through retries, new conversations and restarts, including in an environment.
+
 Start from a goal, chat message, linked issue, failed CI job or Planner item. The [Orchestrator](./orchestrator) opens an editable draft with one lead. Choose 0–8 general workers and up to 11 reviewers, generate reviewer suggestions, and set model groups, permissions and review limits. Resize goal and message fields from the bottom-right corner, attach files, and type or dictate. A recording only inserts editable text.
 
 Choose a built-in or saved workflow. Optional **Plan first** with a Codex lead holds implementation and publication for approval. Shared work serializes overlapping tasks. Isolated and Hybrid workspaces use linked Git worktrees. Follow assignments and dependencies in **Tasks** as a list or graph. The lead integrates changes and can delegate a batch of fixes. **Results** distinguishes current evidence from stale or unverified checks. Required tests, unresolved blockers and sign-off can hold a phase open.

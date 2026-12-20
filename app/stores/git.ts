@@ -205,6 +205,17 @@ export const useGit = defineStore('git', {
       return run
     },
 
+    async workflow(path: string, repo: string | null, action: import('~/utils/orchestrationWorkflow').WorkflowAction) {
+      const files = useFiles()
+      const run = () => call('gh_run_workflow', { path, repo, action })
+      if (action.kind !== 'checkout' && action.kind !== 'publish') return files.aroundRead([path], run)
+      try {
+        return await files.aroundChange([path], run)
+      } finally {
+        await this.refresh(path)
+      }
+    },
+
     /** The periodic refresh: skipped while one is already under way or an action runs. */
     poll(path: string) {
       if (!running.has(path) && !this.busy) void this.refresh(path)

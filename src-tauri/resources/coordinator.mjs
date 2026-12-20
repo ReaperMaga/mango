@@ -1,5 +1,5 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. 31eb9071cccaa4962e27e151571edf9c
-// Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/workspace.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/runDecisions.ts app/utils/runInbox.ts app/utils/runRecord.ts app/utils/runTasks.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
+// Built from app/ by `pnpm coordinator:build`. Do not edit. a0eac3d2768e1525596a25988b70a760
+// Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/runDecisions.ts app/utils/runInbox.ts app/utils/runRecord.ts app/utils/runTasks.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -6980,6 +6980,171 @@ function snapshot(p) {
 		}))
 	};
 }
+// app/utils/executionPolicy.ts
+function instructions(text) {
+	const out = {};
+	const clauses = text.replace(/’/g, "'").replace(/[`*]/g, "").split(/[;!\n]|\.(?:\s|$)|(?:,|\band\b|\bbut\b)\s*(?=(?:never|do not|don't|always|no |disable|enable|create |open |require ))/i);
+	for (const raw of clauses) {
+		const line = raw.trim().replace(/^[-#>\d.)\s]+/, "");
+		if (!line || line.endsWith("?")) continue;
+		const no = /\b(?:no|not|never|without|avoid|don't|disable[ds]?|forbid(?:den)?|prohibit(?:ed)?|off|false)\b/i.test(line);
+		const command = line.replace(/^(?:(?:please|always|also|then|and|automatically|you must|you should|enable|disable|never|do not|don't|no)\s+)+/i, "");
+		if (!no && /\b(?:pull[ -]requests?|prs?)\b/i.test(line) && (/^(?:create|open|make|use|require|submit|raise|file) (?:a |one |new |github |individual |separate )*(?:pull[ -]requests?|prs?)\b/i.test(command) || /\b(?:pull[ -]requests?|prs?) (?:are |is )?(?:required|mandatory|only|for (?:each|every))\b|\b(?:via|through|as) (?:a |individual |separate )?(?:pull requests?|prs?)\b/i.test(line))) out.pullRequests = true;
+		if (!no && (/^(?:create|open|use|file|require|make) (?:a |an |one |new |individual |separate |github )*issues?\b/i.test(command) || /\b(?:individual issues|separate issues|issues? (?:are |is )?(?:required|mandatory|first|before|per|for each))\b/i.test(line))) out.issues = true;
+		if (!no && /\b(?:individual issues|separate issues|issue (?:per|for (?:each|every)) task)\b/i.test(line)) out.taskIssues = true;
+		const direct = /\b(?:direct(?:ly)?|(?:push|commit)\w* (?:to|on) (?:the )?(?:main|master|default|protected))\b/i.test(line);
+		if (direct && no || /\b(?:dedicated|feature|new|separate|own) branch(?:es)?\b/i.test(line)) out.branches = true;
+		if (!direct && !/\bbefore (?:you )?commit/i.test(line)) {
+			if (/^(?:auto(?:matic)?[ -]?)?commits?\b/i.test(command)) out.commit = !no;
+			if (/^(?:commit (?:and|or|&) )?(?:auto(?:matic)?[ -]?)?push(?:es)?\b/i.test(command) && (no || !/^push (?:notifications?|messages?)\b/i.test(command))) out.push = !no;
+		}
+		if (no && !direct && /\bpush(?:es)?\b/i.test(command)) out.push = false;
+		if (no && /\b(?:auto[ -]?)?merg(?:e|ing)\b/i.test(line)) out.merge = false;
+		else if (/^(?:(?:please |always )?(?:enable )?auto(?:matic)?[ -]?merg(?:e|ing)(?: (?:is )?(?:enabled|on))?|automatically merge(?: (?:the )?(?:prs?|pull requests?))?|merge (?:the )?(?:prs?|pull requests?) automatically)$/i.test(line)) out.merge = true;
+		if (!no && /\b(?:(?:require|must pass|run|pass) (?:all )?(?:ci|checks|tests|validation)|(?:tests|checks|ci|validation) (?:are |is )?(?:required|must pass))\b/i.test(line)) {
+			if (/\b(?:ci|github checks)\b/i.test(line)) out.ci = true;
+			else out.validation = true;
+		}
+		if (!no && /\b(?:(?:require|mandatory) (?:a |code )*(?:review|approval)|(?:reviews?|approval) (?:is |are )?(?:required|must pass))\b/i.test(line)) out.review = true;
+		const base = /\b(?:base branch|branch (?:off|from)|base (?:prs? )?on)[:= ]+([\w./-]+)/i.exec(line)?.[1];
+		if (base && !no) {
+			out.base = base;
+			out.branches = true;
+		}
+		const repo = /^(?:repo(?:sitory)?|github repo(?:sitory)?)\s*[:=]\s*(?:https:\/\/github.com\/)?([\w.-]+\/[\w.-]+)\/?$/i.exec(line)?.[1];
+		if (repo) out.repo = repo;
+	}
+	return out;
+}
+function preparePolicy(o, message) {
+	const prior = o.policy;
+	const overrides = message ? instructions(message) : {};
+	const original = prior?.original ?? o.goal;
+	const p = {
+		original,
+		issues: false,
+		branches: false,
+		pullRequests: false,
+		merge: false,
+		validation: false,
+		ci: false,
+		review: false,
+		...prior ?? instructions(original),
+		...overrides
+	};
+	if (p.taskIssues) p.issues = true;
+	if (p.merge) p.pullRequests = true;
+	if (p.pullRequests) {
+		p.issues = true;
+		p.branches = true;
+		p.push ??= true;
+	}
+	if (p.push) p.branches = true;
+	o.policy = p;
+	if (p.commit !== void 0) o.settings.commit = p.commit;
+	if (p.issues) o.tracker ??= { kind: "github" };
+	if (o.tracker && p.push !== void 0) {
+		if (p.push) o.tracker.push = true;
+		else delete o.tracker.push;
+	}
+	if (o.tracker && (managed(o) || !o.settings.commit || p.push === false)) delete o.tracker.pushPending;
+}
+function restorePolicy(o, value) {
+	if (o.status === "draft") return;
+	const x = value;
+	if (x && typeof x.original === "string") {
+		const original = x.original.slice(0, 2e4);
+		const p = {
+			original,
+			issues: false,
+			branches: false,
+			pullRequests: false,
+			merge: false,
+			validation: false,
+			ci: false,
+			review: false,
+			...instructions(original)
+		};
+		for (const k of [
+			"issues",
+			"taskIssues",
+			"branches",
+			"pullRequests",
+			"commit",
+			"push",
+			"merge",
+			"validation",
+			"ci",
+			"review"
+		]) if (typeof x[k] === "boolean") p[k] = x[k];
+		for (const k of [
+			"base",
+			"repo",
+			"origin"
+		]) if (typeof x[k] === "string") p[k] = x[k].slice(0, 200);
+		o.policy = p;
+	}
+	preparePolicy(o);
+	if (!x || typeof x.original !== "string") {
+		for (const m of o.messages ?? []) if (!m.sender && !m.batch) preparePolicy(o, m.text);
+	}
+}
+function managed(o) {
+	const p = o.policy;
+	return !!p && (p.issues || p.branches || p.pullRequests || p.review || p.validation || p.ci || p.commit !== void 0 || p.push !== void 0 || !!p.repo);
+}
+function needsRepository(o) {
+	return !!(o.tracker || o.policy?.push || o.policy?.ci || o.policy?.repo);
+}
+function runRepository(o) {
+	return o.tracker?.repo ?? o.policy?.origin;
+}
+function automaticPush(o) {
+	return o.policy?.push ?? !!o.tracker?.push;
+}
+function policyPrompt(o, phase) {
+	const p = o.policy;
+	if (!p) return "";
+	if (!managed(o)) return /(?:AGENTS\.md|repository (?:instructions|rules|conventions))/i.test(p.original) ? "Original repository instructions (later messages take precedence):\n" + p.original : "";
+	const d = phase?.delivery;
+	return [
+		"Run requirements (apply to every task and fix, even after a context reset).",
+		"Original instructions (later messages take precedence):\n" + p.original,
+		p.issues ? "Plan one independent work item per phase. Mango creates and verifies its GitHub issue before work." : "",
+		phase?.issue ? "Phase issue #" + phase.issue.number + "." : "",
+		...(phase?.tasks ?? []).flatMap((t) => t.issue ? ["Task #" + t.issue.number + ": " + t.title] : []),
+		d ? "Stay on " + d.branch + " in " + (runRepository(o) ?? "this project") + ". Base: " + d.base + "." : "",
+		d?.integrating ? "Inspect the commits since " + (d.head ?? d.start) + " before integration. If a previous attempt already committed this work, verify it and report it without duplicating the commit." : "",
+		"Never switch branches, push, merge, or manage issues or PRs yourself. Mango handles publication.",
+		p.pullRequests ? "Every phase requires its own pull request including all fixes. Never push directly to the default or a protected branch." : "",
+		"Automatic commit by lead: " + o.settings.commit + ". Automatic push: " + automaticPush(o) + ". Automatic merge: " + p.merge + ".",
+		"Reviewers must explicitly verify every fix by ID. No unresolved findings are acceptable.",
+		p.validation ? "Run the required checks and report their actual results." : "",
+		p.ci ? "GitHub checks must succeed on the submitted commit." : ""
+	].filter(Boolean).join("\n");
+}
+var sha = (s) => typeof s === "string" && /^[a-f0-9]{40}$/.test(s);
+var workflowRef = (s) => typeof s === "string" && /^[\w][\w./-]{0,199}$/.test(s) && !s.includes("..") && !s.endsWith("/");
+function restoreDelivery(value) {
+	const d = value;
+	if (!d || !workflowRef(d.branch) || !workflowRef(d.base) || !sha(d.start)) return;
+	const out = {
+		branch: d.branch,
+		base: d.base,
+		start: d.start
+	};
+	if (d.integrating === "build" || d.integrating === "fix") out.integrating = d.integrating;
+	if (sha(d.head)) out.head = d.head;
+	if (sha(d.pushed)) out.pushed = d.pushed;
+	if (d.pull && Number.isSafeInteger(d.pull.number) && d.pull.number > 0 && typeof d.pull.url === "string" && /^https:\/\/[^\s]+\/pull\/\d+$/.test(d.pull.url)) out.pull = {
+		number: d.pull.number,
+		url: d.pull.url.slice(0, 500)
+	};
+	if (typeof d.validation === "string") out.validation = d.validation.trim().slice(0, 1e3);
+	if (d.merged === true) out.merged = true;
+	if (d.round !== void 0 && Number.isInteger(d.round) && d.round >= 0 && d.round <= 5) out.round = d.round;
+	return out;
+}
 /** How long one message may be (a goal message: as long as a goal). */
 var MESSAGE_MAX = 4e3;
 var GOAL_MAX = 2e4;
@@ -7253,6 +7418,7 @@ function incompleteNotice(o) {
 * every reviewer counts as the default level.
 */
 function roundNeedsFix(p, r, o) {
+	if (o && managed(o)) return !!p.rounds[r]?.reviews.some((v) => v.verdict === "changes");
 	const level = (id) => o ? strictnessOf(personaOf(o, id)) : 3;
 	return (p.rounds[r]?.reviews ?? []).some((v) => v.verdict === "changes" && findingsOf(p, v.persona).some((f) => f.status === "open" && blocksAt(level(v.persona), f.severity)));
 }
@@ -7322,6 +7488,7 @@ function beginJob(o, job, now = Date.now()) {
 			text: p.title
 		});
 	}
+	if (p.delivery && (job.kind === "build" || job.kind === "fix")) p.delivery.integrating = job.kind;
 	if (job.kind === "work" && p.summary !== void 0) p.status = "fixing";
 	else if (job.kind === "assign" || job.kind === "work" || job.kind === "build") p.status = "working";
 	else if (job.kind === "review") p.status = "reviewing";
@@ -7449,6 +7616,7 @@ function addMessage(o, text, opts = {}, now = Date.now()) {
 		if (opts.attachments) o.goalAttachments = opts.attachments.slice();
 		if (o.planned && o.settings.planFirst) propose(o, now, o.phases);
 	}
+	if (!opts.sender && !opts.batch) preparePolicy(o, body);
 	if (o.status === "done") {
 		o.status = "paused";
 		delete o.endedAt;
@@ -7743,6 +7911,7 @@ function applyBuild(o, phase, reply, now = Date.now()) {
 		}
 		delete p.revisionRequested;
 	}
+	if (p.delivery) delete p.delivery.integrating;
 	p.summary = clean(proseOf(reply), LEN$1.summary, true) || "Built.";
 	log(o, "built", now, {
 		phase,
@@ -7789,7 +7958,7 @@ function applyReview(o, phase, round, persona, parsed, now = Date.now()) {
 	}
 	let fixed = 0;
 	for (const e of earlier) {
-		if (still.has(e.id) || o.format && !parsed.fixed.includes(e.id)) continue;
+		if (still.has(e.id) || (o.format || managed(o)) && !parsed.fixed.includes(e.id)) continue;
 		if (o.format) e.recheck = {
 			at: now,
 			round,
@@ -7798,10 +7967,10 @@ function applyReview(o, phase, round, persona, parsed, now = Date.now()) {
 		e.status = "fixed";
 		fixed++;
 	}
-	const holds = strictnessOf(personaOf(o, persona)) >= 4 ? () => true : (f) => f.severity === "blocker";
+	const holds = managed(o) || strictnessOf(personaOf(o, persona)) >= 4 ? () => true : (f) => f.severity === "blocker";
 	const review = {
 		persona,
-		verdict: raised.some(holds) || earlier.some((f) => (o.format ? f.status === "open" : still.has(f.id)) && holds(f)) ? "changes" : parsed.verdict,
+		verdict: raised.some(holds) || earlier.some((f) => (o.format || managed(o) ? f.status === "open" : still.has(f.id)) && holds(f)) ? "changes" : parsed.verdict,
 		summary: parsed.summary,
 		findings: raised,
 		at: now
@@ -7825,6 +7994,7 @@ function applyFix(o, phase, round, reply, now = Date.now()) {
 	const p = o.phases[phase];
 	const r = p?.rounds[round];
 	if (!p || !r) return;
+	if (p.delivery) delete p.delivery.integrating;
 	if (!r.delegated && workersOf(o).length) {
 		const tasks = parseFixTasks(reply, o, p, round);
 		if (tasks) {
@@ -7865,7 +8035,7 @@ function closePhase(o, phase, now = Date.now()) {
 	p.status = "done";
 	p.startedAt ??= now;
 	p.endedAt = now;
-	if (o.tracker?.push && o.settings.commit && !p.skipped) o.tracker.pushPending = true;
+	if (!managed(o) && o.tracker?.push && o.settings.commit && !p.skipped) o.tracker.pushPending = true;
 	log(o, "phase-done", now, {
 		phase,
 		text: p.title
@@ -7875,7 +8045,7 @@ function closePhase(o, phase, now = Date.now()) {
 function settle(o, now = Date.now()) {
 	for (let guard = 0; guard <= o.phases.length; guard++) {
 		const job = nextJob(o);
-		if (job.kind !== "close") return;
+		if (job.kind !== "close" || managed(o)) return;
 		closePhase(o, job.phase, now);
 	}
 }
@@ -7907,6 +8077,7 @@ function applyCheck(o, parsed, now = Date.now()) {
 /** Save the summary before publishing any final commits. Resume never needs another wrap-up turn. */
 function applyWrap(o, reply, now = Date.now()) {
 	o.summary = clean(proseOf(reply), LEN$1.summary, true) || "Done.";
+	if (managed(o)) return;
 	if (o.tracker?.push && o.settings.commit) o.tracker.pushPending = true;
 	else if (!waitingMessages(o).length) finishRun(o, now);
 }
@@ -7924,6 +8095,7 @@ function stopClock(o, now) {
 }
 /** Starts a draft. */
 function startRun(o, now = Date.now()) {
+	preparePolicy(o);
 	o.status = "running";
 	if (o.planned && awaitingPlan(o)) propose(o, now);
 	o.startedAt ??= now;
@@ -7950,7 +8122,8 @@ function setNote(o, note, code) {
 /** Goes on after a pause (or a failure): tasks that were working start again. */
 function resume(o, now = Date.now()) {
 	delete o.waiting;
-	if (o.status === "paused" && o.settings.continueBlockedReviews) {
+	preparePolicy(o);
+	if (!managed(o) && o.status === "paused" && o.settings.continueBlockedReviews) {
 		const blocked = /* @__PURE__ */ new Set([daybreakPause(o), ...o.noteCode?.blockedReviewers ?? []]);
 		const phase = o.phases.findIndex((p) => p.status !== "done");
 		const job = phase >= 0 ? phaseJob(o, phase) : null;
@@ -8034,7 +8207,7 @@ function systemPromptFor(o, persona) {
 	if (o.workflow?.readOnly) rules.push("- Read-only investigation. Do not edit files, commit, run builds or publish. Return evidence, sources, disagreements and conclusions in chat.");
 	if (persona.role === "lead") {
 		rules.push("- You own the plan, the integration and the result. A phase is done when it works, not when the code is written.");
-		if (o.settings.commit) rules.push("- In an empty Git repository, use main for the first commit. If the repository already has commits, keep the current branch.");
+		if (o.settings.commit && !managed(o)) rules.push("- In an empty Git repository, use main for the first commit. If the repository already has commits, keep the current branch.");
 		rules.push(o.settings.commit ? "- At the end of each phase, and after each round of fixes, commit the work with a Conventional Commit message (feat: ..., fix: ...). You are the only one who commits." : "- Do not commit: the person commits. Nobody else on the team commits either.");
 	} else if (persona.role === "worker") {
 		rules.push("- Do the task you are given and only that. Other workers may be changing other files in this folder at the same time: do not touch their area and never revert changes you did not make.");
@@ -8043,7 +8216,8 @@ function systemPromptFor(o, persona) {
 		rules.push("- Never change, create or delete files, and never commit, stash or switch branches. Review project files and run only isolated local builds, tests and app checks with synthetic data.");
 		rules.push("- Judge from your focus and your brief. Report real problems with the exact place, not general advice.");
 	}
-	if (o.tracker?.push) rules.push("- Mango pushes the current branch after each phase and at the end. Do not push yourself.");
+	if (managed(o)) rules.push("- Mango manages the GitHub workflow. Never push, merge, switch branches, or close issues. Follow the run requirements in every job.");
+	else if (o.tracker?.push) rules.push("- Mango pushes the current branch after each phase and at the end. Do not push yourself.");
 	rules.push("- Work in the real project: read the code before you judge or change it, and run the checks it has (build, tests, linter).");
 	rules.push(o.format ? "- Use a structured task question when a product decision blocks work. A product answer never grants tool permission." : "- Nobody watches this chat and nobody answers questions. When something is unclear, choose the sensible option and say what you chose.");
 	rules.push("- Keep replies brief. When a job asks for a fenced block, put it at the end of your reply exactly in the format shown, with valid JSON.");
@@ -8168,7 +8342,7 @@ function fixOptions(o, p, round) {
 			const work = (p.tasks ?? []).filter((t) => t.persona === w.id && t.status === "done").map((t) => `${t.title} (${clean(t.report || t.brief, 240)})`);
 			return `- ${w.id}: ${w.name} / ${w.focus}${work.length ? ` | completed: ${work.join(", ")}` : ""}`;
 		}).join("\n")}`,
-		`To delegate, do not edit or commit yet. Return ONLY the block below. Assign at most 8 tasks, one per worker, using exact worker and finding IDs. Give each a self-contained brief, verification steps and exclusive project-relative files. Up to ${clampParallel(o.settings.parallel)} tasks run together. Group overlapping fixes together. You will handle the rest, verify and commit after the workers finish.`,
+		`To delegate, do not edit or commit yet. Return ONLY the block below. Assign at most 8 tasks, one per worker, using exact worker and finding IDs. Give each a self-contained brief, verification steps and exclusive project-relative files. Up to ${clampParallel(o.settings.parallel)} tasks run together. Group overlapping fixes together. You will handle the rest and verify the result after the workers finish.`,
 		"```mango-fixes\n{\"tasks\":[{\"persona\":\"worker ID\",\"findings\":[\"finding ID\"],\"files\":[\"path/to/file\"],\"title\":\"Short fix title\",\"brief\":\"What to fix and how to verify it\"}]}\n```",
 		"The remaining instructions apply only if you choose to fix directly."
 	].join("\n\n");
@@ -8181,6 +8355,14 @@ function graphInstructions(o) {
 	return "Give up to 8 self-contained tasks with key, title, brief (objective, constraints, inputs and required checks), dependsOn (array of prerequisite keys), reads and writes (arrays of relative file paths, no globs), resources (shared resource names). Mango assigns available workers. Optional groupId from " + (o.workerGroups?.map((g) => g.id).join(", ") || "none") + ". Workspace mode is " + o.settings.workspace + ".";
 }
 function promptFor(o, job, persona, opts = {}) {
+	const validation = o.policy?.validation && (job.kind === "build" || job.kind === "fix") ? "After integration, include a fenced mango-validation JSON block with \"passed\" (boolean) and \"evidence\" (the commands and observed results). Do not report unverified checks as passed." : "";
+	return [
+		policyPrompt(o, "phase" in job ? o.phases[job.phase] : void 0),
+		jobPrompt(o, job, persona, opts),
+		validation
+	].filter(Boolean).join("\n\n");
+}
+function jobPrompt(o, job, persona, opts) {
 	const workers = workersOf(o);
 	if (o.workflow?.readOnly) {
 		if (job.kind === "work") {
@@ -8292,8 +8474,8 @@ function promptFor(o, job, persona, opts = {}) {
 				job.round > 0 ? "Verify each earlier finding yourself, in the code and by running it: never take the lead's word for a fix." : "",
 				"Limit verification to the project code and isolated local tests with synthetic data. Do not probe live services, use real credentials or perform destructive tests. Report any checks outside this scope as unverified.",
 				o.format ? "Use only earlier IDs raised by you. Do not combine a repeated ID with fixed. For fixed blockers supply the recheck and evidence in summary. Omission leaves a finding unresolved." : "",
-				STRICTNESS_BAR[strictnessOf(persona)],
-				`Do not change any files. Severity: blocker = broken, insecure or missing a core part of the phase goal; major = a real bug or gap that should be fixed now; minor = polish. ${strictnessOf(persona) >= 4 ? "Approve only when no finding of yours is left open." : strictnessOf(persona) <= 1 ? "Approve when no blocker is left." : "Approve when nothing blocker or major is left."} At most 20 findings, most important first.`,
+				managed(o) ? "Approve only after every finding is verified fixed. Include each fixed ID explicitly." : STRICTNESS_BAR[strictnessOf(persona)],
+				`Do not change any files. Severity: blocker = broken, insecure or missing a core part of the phase goal; major = a real bug or gap that should be fixed now; minor = polish. ${managed(o) || strictnessOf(persona) >= 4 ? "Approve only when no finding of yours is left open." : strictnessOf(persona) <= 1 ? "Approve when no blocker is left." : "Approve when nothing blocker or major is left."} At most 20 findings, most important first.`,
 				`Reply with a short note, then the block:\n\n${REPLY_FORMATS["mango-review"]}`
 			].filter(Boolean).join("\n\n");
 		}
@@ -8302,7 +8484,7 @@ function promptFor(o, job, persona, opts = {}) {
 			const groups = (p.rounds[job.round]?.reviews ?? []).filter((v) => v.verdict === "changes").map((v) => {
 				const open = findingsOf(p, v.persona).filter((f) => f.status === "open");
 				const level = strictnessOf(personaOf(o, v.persona));
-				const marked = open.map((f) => findingLine(f, blocksAt(level, f.severity) ? "must fix" : "optional"));
+				const marked = open.map((f) => findingLine(f, managed(o) || blocksAt(level, f.severity) ? "must fix" : "optional"));
 				return open.length ? `${personaOf(o, v.persona)?.name ?? "A reviewer"} (${personaOf(o, v.persona)?.focus ?? "review"}): ${v.summary}\n${marked.join("\n")}` : "";
 			}).filter(Boolean);
 			return [
@@ -8338,7 +8520,7 @@ function promptFor(o, job, persona, opts = {}) {
 				incompleteNotice(o),
 				opts.fresh ? orientation(o, o.phases.length).replace(/\n\nReview findings left open so far:[\s\S]*$/, "") : "",
 				deferred.length ? `Findings that were left open:\n${deferred.slice(0, 30).map((f) => findingLine(f)).join("\n")}` : "",
-				o.settings.commit ? "Commit anything still uncommitted first." : "",
+				managed(o) ? "Read only. Do not commit or make changes. Include each verified PR in the summary.\n" + o.phases.map((p) => p.delivery?.pull?.url).filter(Boolean).join("\n") : o.settings.commit ? "Commit anything still uncommitted first." : "",
 				"Cover what was built, how to run and try it, what was checked, and what is left or known to be weak. Under 250 words, plain prose or short lists. Do not change files otherwise. No block."
 			].filter(Boolean).join("\n\n");
 		}
@@ -8744,9 +8926,10 @@ var SEVERITY = {
 	medium: "major"
 };
 /** A reviewer's review; null when the reply has no review object. */
-function parseReview(text) {
+function parseReview(text, strict = false) {
 	const v = taggedJson(text, "mango-review");
 	if (!v || !("verdict" in v || "findings" in v)) return null;
+	if (strict && (v.verdict !== "approve" && v.verdict !== "changes" || !Array.isArray(v.findings))) return null;
 	const findings = [];
 	for (const x of Array.isArray(v.findings) ? v.findings : []) {
 		if (findings.length >= 20) break;
@@ -8764,6 +8947,7 @@ function parseReview(text) {
 			...ref ? { ref } : {}
 		});
 	}
+	if (strict && Array.isArray(v.findings) && findings.length !== v.findings.length) return null;
 	const said = str$1(v.verdict).trim().toLowerCase();
 	const asked = /change|reject|request|fail|block/.test(said) ? "changes" : /approve|accept|pass|ok|lgtm/.test(said) ? "approve" : null;
 	const verdict = findings.some((f) => f.severity === "blocker") ? "changes" : asked ?? (findings.some((f) => f.severity === "major") ? "changes" : "approve");
@@ -8776,10 +8960,11 @@ function parseReview(text) {
 	};
 }
 /** The completion check; null when there is none. A "not complete" without phases is still an answer. */
-function parseCheck(text) {
+function parseCheck(text, strict = false) {
 	const v = taggedJson(text, "mango-check");
 	if (!v || !("complete" in v || "phases" in v)) return null;
 	const phases = phasesFrom(v.phases, 3);
+	if (strict && (typeof v.complete !== "boolean" || v.complete && phases.length)) return null;
 	const complete = v.complete === true || v.complete === "true" || v.complete === void 0 && !phases.length;
 	return {
 		complete,
@@ -8885,6 +9070,7 @@ var NOTE_CODES = [
 	"noLead",
 	"trackerFailed",
 	"pushFailed",
+	"workflow",
 	"coordinatorGone"
 ];
 /** A note's code as saved, or null when it is not one this build knows. */
@@ -8950,6 +9136,8 @@ function normalizePhase(v, personas, lead, workers, remote) {
 		status: oneOf(v.status, PHASE_STATUSES, "pending"),
 		rounds: []
 	};
+	const delivery = restoreDelivery(v.delivery);
+	if (delivery) p.delivery = delivery;
 	if (Array.isArray(v.tasks)) {
 		const counts = /* @__PURE__ */ new Map();
 		p.tasks = v.tasks.filter(isObject).map((t) => {
@@ -8977,6 +9165,11 @@ function normalizePhase(v, personas, lead, workers, remote) {
 					files,
 					...validRunId(t.fix.batch) ? { batch: t.fix.batch } : {}
 				};
+			}
+			const issue = normalizeIssueRef(t.issue);
+			if (issue) {
+				task.issue = issue;
+				if (t.issueClosed === true) task.issueClosed = true;
 			}
 			const batch = task.fix?.batch ? -2 : task.fix?.round ?? -1;
 			const n = counts.get(batch) ?? 0;
@@ -9243,6 +9436,7 @@ function normalizeOrchestration(value) {
 			}
 		}
 		if (value.format === 2 && !restoreRun(o, value, (value) => storedFiles(value, remote))) return null;
+		restorePolicy(o, value.policy);
 		return o;
 	} catch {
 		return null;
@@ -9340,6 +9534,15 @@ function phaseIssue(o, i) {
 		labels: labelsFor(title, "phase")
 	};
 }
+function taskIssue(o, phase, task) {
+	const subject = task.title.replace(ISSUE_PREFIX, "");
+	const title = issueTitle([task.fix ? "fix: " + subject : task.title], "complete the assigned task");
+	return {
+		title,
+		body: sign(o, "Part of #" + phase.issue.number + "\n\n" + task.brief),
+		labels: labelsFor(title, "phase")
+	};
+}
 /** The run's issue: the goal and the phases as a task list GitHub ticks as their issues close. */
 function runIssue(o) {
 	const named = o.title.trim();
@@ -9366,6 +9569,7 @@ function phaseDoneComment(o, i) {
 	const deferred = findingsOf(p).filter((f) => f.status === "deferred");
 	return sign(o, [
 		`**Phase ${i + 1} is done.**`,
+		p.delivery?.pull ? "Pull request: " + p.delivery.pull.url : "",
 		!o.decisions?.length && !o.batches?.length && !o.messages?.some((m) => m.recipient) && p.summary ? cut$1(p.summary, 4e3) : "",
 		rounds.length ? `**Reviews**\n\n${rounds.join("\n")}` : "",
 		deferred.length ? `**Left open**\n\n${deferred.slice(0, 30).map((f) => `- ${f.severity}: ${oneLine(f.title, 160)}${f.where ? ` (\`${oneLine(f.where, 200).replace(/`/g, "")}\`)` : ""}`).join("\n")}` : ""
@@ -9497,6 +9701,282 @@ function oneLine(s, max) {
 }
 function cut$1(s, max) {
 	return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s;
+}
+// app/utils/orchestrationWorkflow.ts
+function requireThat(condition, why) {
+	if (!condition) throw new Error(why);
+}
+function object(value) {
+	requireThat(value && typeof value === "object" && !Array.isArray(value), "Missing Git or GitHub evidence.");
+	return value;
+}
+function repository(o) {
+	const repo = parseRepo(runRepository(o));
+	requireThat(repo, "Connect the project to its GitHub repository before continuing.");
+	const name = repo.owner + "/" + repo.repo;
+	return {
+		name,
+		url: "https://" + repo.host + "/" + name
+	};
+}
+function verifyIssue(o, p, issue) {
+	const url = repository(o).url + "/issues/" + p.issue?.number;
+	requireThat(p.issue && !p.issueStale && issue.state === "open" && issue.number === p.issue.number && issue.url.toLowerCase() === url.toLowerCase() && p.issue.url.toLowerCase() === url.toLowerCase(), "Expected an open, current phase issue at " + url + ".");
+}
+function reviewGate(o, p) {
+	requireThat(!o.policy.validation || p.delivery?.validation, "Missing successful validation evidence for " + p.title + ".");
+	const reviews = p.rounds.flatMap((r) => r.reviews);
+	const reviewers = reviewersOf(o);
+	const required = o.policy.review || reviewers.length > 0 && o.settings.reviewRounds > 0;
+	requireThat(!findingsOf(p).some((f) => f.status !== "fixed") && !reviews.some((r) => r.verdict === "incomplete") && (!required || reviewers.length && reviewers.every((w) => reviews.filter((v) => v.persona === w.id).at(-1)?.verdict === "approve")) && !p.rounds.at(-1)?.fixed && !p.rounds.at(-1)?.reviews.some((v) => v.verdict !== "approve"), "Review is incomplete or changes remain on “" + p.title + "”. Increase review rounds or resolve the review before continuing.");
+}
+function phaseBranch(p) {
+	const branch = "feat/mango-" + (p.issue ? p.issue.number : p.id);
+	requireThat(/^feat\/mango-[\w-]{1,80}$/.test(branch), "Invalid phase branch.");
+	return branch;
+}
+function workflowFor(o, execute, tracker, save, interrupted) {
+	let activePolicy = o.policy;
+	const call = async (action) => {
+		requireThat(!interrupted() && activePolicy === o.policy, "Workflow interrupted. Resume to verify the current requirements.");
+		requireThat(execute, "Git workflow operations are unavailable.");
+		return execute(runRepository(o), action);
+	};
+	const inspect = async () => {
+		const { branch, head, dirty } = object(await call({ kind: "inspect" }));
+		requireThat(workflowRef(branch) && sha(head) && typeof dirty === "boolean", "Check out a named branch with an initial commit.");
+		return {
+			branch,
+			head,
+			dirty
+		};
+	};
+	const defaultBranch = async () => {
+		const data = object(await call({ kind: "repository" }));
+		requireThat(workflowRef(data.default_branch) && data.full_name === repository(o).name, "Verify the GitHub repository and default branch.");
+		return data.default_branch;
+	};
+	const remoteHead = async (branch) => {
+		const data = object(await call({
+			kind: "branch",
+			branch
+		}));
+		const head = object(data.commit).sha;
+		requireThat(data.name === branch && sha(head), "Could not verify branch " + branch + ".");
+		return head;
+	};
+	async function prepare(i) {
+		const p = o.phases[i];
+		const policy = o.policy;
+		const separate = policy.branches || automaticPush(o);
+		let current = await inspect();
+		if (!p.delivery) {
+			requireThat(p.status === "pending" && !p.startedAt && !p.summary && !p.tasks, "This phase already started without verified workflow evidence. Start a new run for this work.");
+			const previous = o.phases[i - 1]?.delivery;
+			const stack = previous && !previous.merged && previous.pushed;
+			const remote = separate && !!runRepository(o);
+			const base = remote ? stack ? previous.branch : policy.base ?? await defaultBranch() : current.branch;
+			requireThat(workflowRef(base), "Invalid base branch.");
+			if (!remote && !previous && policy.base) requireThat(base === policy.base, "Check out the requested base " + policy.base + " first.");
+			const start = remote ? await remoteHead(base) : current.head;
+			if (stack) requireThat(start === previous.head, "The previous phase branch moved.");
+			const branch = separate ? phaseBranch(p) : current.branch;
+			if (separate) {
+				requireThat(!current.dirty && base !== branch && (!remote || branch !== await defaultBranch()), "A dedicated branch needs a clean working tree and a distinct base.");
+				if (current.branch !== branch) await call({
+					kind: "checkout",
+					branch,
+					base,
+					start,
+					fetch: remote
+				});
+				current = await inspect();
+				requireThat(current.branch === branch && current.head === start && !current.dirty, "Could not verify the new branch at the expected base commit.");
+			}
+			p.delivery = {
+				branch,
+				base,
+				start
+			};
+			save();
+		}
+		const d = p.delivery;
+		requireThat(current.branch === d.branch && (!separate || d.branch === phaseBranch(p) && d.base !== d.branch), "Switch back to the verified phase branch " + d.branch + ".");
+		if (separate && runRepository(o)) requireThat(d.branch !== await defaultBranch(), "The phase branch is now the default branch.");
+		return {
+			d,
+			current
+		};
+	}
+	async function verifyPull(d) {
+		requireThat(d.pull && d.head, "Missing pull request or phase commit.");
+		const v = object(await call({
+			kind: "pull",
+			number: d.pull.number
+		}));
+		const repo = repository(o);
+		const head = object(v.head);
+		const base = object(v.base);
+		requireThat(v.number === d.pull.number && v.html_url === repo.url + "/pull/" + v.number && object(head.repo).full_name === repo.name && object(base.repo).full_name === repo.name && head.ref === d.branch && base.ref === d.base && head.sha === d.head && (v.state === "open" || v.merged === true), "Expected a live pull request for " + d.branch + " at " + d.head + " targeting " + d.base + ".");
+		d.pull.url = v.html_url;
+		if (v.merged === true) d.merged = true;
+		else delete d.merged;
+	}
+	async function deliver(i, d) {
+		const p = o.phases[i];
+		const policy = o.policy;
+		const { branch, head, base } = d;
+		if (!policy.pullRequests && !automaticPush(o) && !policy.ci) return;
+		requireThat(head, "A verified commit is required before publication.");
+		if (automaticPush(o) && d.pushed !== head) {
+			requireThat(branch === phaseBranch(p) && branch !== await defaultBranch(), "Direct pushes are prohibited.");
+			const rules = await call({
+				kind: "rules",
+				branch
+			});
+			requireThat(Array.isArray(rules) && !rules.length, "The phase branch has GitHub protection rules. Publish manually or choose an unprotected branch.");
+			await call({
+				kind: "publish",
+				branch,
+				head
+			});
+		}
+		requireThat(await remoteHead(branch) === head, "Publish " + branch + " at the verified commit before continuing.");
+		d.pushed = head;
+		save();
+		if (policy.pullRequests) {
+			if (!d.pull) {
+				const list = await call({
+					kind: "find",
+					branch
+				});
+				requireThat(Array.isArray(list) && list.length <= 1, "Cannot identify a unique pull request for " + branch + ".");
+				const { title } = phaseIssue(o, i);
+				const refs = [p.issue, ...(p.tasks ?? []).flatMap((t) => t.issue ? [t.issue] : [])].map((x) => "#" + x.number);
+				const made = object(list[0] ?? await call({
+					kind: "open",
+					branch,
+					base,
+					title,
+					body: "Refs " + refs.join(", ") + "\n\n" + p.summary
+				}));
+				requireThat(typeof made.number === "number" && Number.isSafeInteger(made.number) && made.number > 0, "GitHub did not return a PR number.");
+				d.pull = {
+					number: made.number,
+					url: repository(o).url + "/pull/" + made.number
+				};
+				save();
+			}
+			await verifyPull(d);
+		}
+		if (policy.ci) await checks(head);
+		if (policy.merge && !d.merged) {
+			await call({
+				kind: "merge",
+				number: d.pull.number,
+				head
+			});
+			await verifyPull(d);
+			requireThat(d.merged, "GitHub has not merged the verified PR.");
+		}
+		save();
+	}
+	async function checks(head) {
+		const v = object(await call({
+			kind: "checks",
+			head
+		}));
+		const runs = v.check_runs;
+		requireThat(Array.isArray(runs) && runs.length && runs.length === v.total_count && runs.every((x) => x.head_sha === head && x.status === "completed" && x.conclusion === "success"), "Required GitHub checks are missing, pending or failed. Resume after they pass.");
+	}
+	async function verifyCompleted(p) {
+		const policy = o.policy;
+		const d = p.delivery;
+		requireThat(!p.skipped && p.status === "done" && d && (!policy.issues || p.issue), "Missing workflow evidence for " + p.title + ".");
+		reviewGate(o, p);
+		if (o.settings.commit || policy.ci || policy.pullRequests || automaticPush(o)) requireThat(d.head && d.head !== d.start, "Missing commit for " + p.title + ".");
+		if (policy.pullRequests) {
+			requireThat(d.branch === phaseBranch(p) && d.branch !== d.base && d.pushed === d.head, "Missing implementation branch for " + p.title + ".");
+			await verifyPull(d);
+			if (policy.merge) requireThat(d.merged, "A required merge is missing.");
+		} else if (automaticPush(o)) requireThat(d.head === await remoteHead(d.branch), "Published branch changed.");
+		if (policy.ci) await checks(d.head);
+	}
+	async function audit() {
+		const policy = o.policy;
+		requireThat(o.phases.length > 0 && o.lastCheck === "complete", "The lead did not confirm completion. Review the remaining work before continuing.");
+		for (const p of o.phases) {
+			if (policy.taskIssues) requireThat((p.tasks ?? []).every((t) => t.issue && t.issueClosed), "Missing task issue for " + p.title + ".");
+			await verifyCompleted(p);
+		}
+		const last = o.phases.at(-1).delivery;
+		const current = await inspect();
+		requireThat(current.branch === last.branch && current.head === (last.head ?? last.start) && (!last.head || !current.dirty), "The checkout changed after the last phase.");
+	}
+	async function beforeJob(job) {
+		const policy = o.policy;
+		activePolicy = policy;
+		if (policy.review) requireThat(reviewersOf(o).length && o.settings.reviewRounds, "Add a reviewer and enable review rounds.");
+		if (job.kind === "wrap" || job.kind === "done") return audit();
+		if (job.kind === "plan" && runRepository(o)) await inspect();
+		if (!("phase" in job)) return;
+		const p = o.phases[job.phase];
+		if (o.tracker) {
+			requireThat(tracker && p.issue && !p.issueClosed, "An open phase issue is required.");
+			verifyIssue(o, p, await tracker.read(p.issue.number));
+			if (policy.taskIssues) for (const task of p.tasks ?? []) {
+				if (!task.issue) {
+					requireThat(task.status === "pending" && !interrupted(), "Missing issue before task " + task.title);
+					const { title, body, labels } = taskIssue(o, p, task);
+					task.issue = await tracker.create(title, body, labels);
+					save();
+				}
+				if ([
+					"build",
+					"fix",
+					"close"
+				].includes(job.kind) || task.status === "pending") verifyIssue(o, task, await tracker.read(task.issue.number));
+			}
+		}
+		const { d, current } = await prepare(job.phase);
+		const round = p.rounds.filter((r) => r.fixed !== void 0).length;
+		const commit = o.settings.commit || policy.ci || policy.pullRequests || automaticPush(o);
+		if (job.kind === "review" || job.kind === "close") {
+			if (commit) {
+				requireThat(!current.dirty, "Commit all phase changes on " + d.branch + " before continuing.");
+				if (d.round !== round) {
+					const start = d.head ?? d.start;
+					requireThat(current.head !== start, "No new implementation commit on " + d.branch + ".");
+					await call({
+						kind: "verify",
+						branch: d.branch,
+						start,
+						head: current.head
+					});
+					d.head = current.head;
+					d.round = round;
+					save();
+				}
+			}
+			requireThat(current.head === (d.head ?? d.start), "The reviewed commit changed.");
+		} else if (current.head !== (d.head ?? d.start)) {
+			requireThat(o.settings.commit && d.integrating === job.kind, "Unexpected commit before integration.");
+			await call({
+				kind: "verify",
+				branch: d.branch,
+				start: d.head ?? d.start,
+				head: current.head
+			});
+		}
+		if (job.kind === "close") {
+			reviewGate(o, p);
+			await deliver(job.phase, d);
+		}
+	}
+	return {
+		beforeJob,
+		verifyCompleted
+	};
 }
 var JOB_BACKGROUND_LIMIT_MS = 18e5;
 var minutes = (ms) => {
@@ -9631,6 +10111,7 @@ function noteText(code, name) {
 		case "unreadable": return `${who} replied twice without a readable ${code.tag ?? "result"} block. Look at its chat, then resume to ask again.`;
 		case "noLead": return "The team has no lead to give the next job to.";
 		case "coordinatorGone": return "The coordinator in the environment is no longer running (the server may have restarted). Resume to start it again.";
+		case "workflow": return code.detail || "Workflow verification failed.";
 		case "pushFailed": return `Could not push to GitHub: ${code.detail}. Resume to try again.`;
 		case "trackerFailed": return `Could not write the plan's issues on GitHub${code.detail ? `: ${code.detail.replace(/\.$/, "")}` : ""}. Resume to try again.`;
 	}
@@ -9641,6 +10122,7 @@ function noteText(code, name) {
 */
 async function drive(o, deps) {
 	const now = () => deps.now?.() ?? Date.now();
+	preparePolicy(o);
 	const ctl = deps.control;
 	const name = (id) => personaOf(o, id)?.name || "A team member";
 	const problemOf = (code, failed = false) => ({
@@ -9687,10 +10169,17 @@ async function drive(o, deps) {
 		inflight.set(unit.persona, done);
 	};
 	/** Starts what the next job allows now (nothing while the lead's own job, or anything it waits for, runs). */
-	const startJobs = () => {
+	const startJobs = async () => {
 		for (let guard = 0; guard < 64; guard++) {
 			if (pushDue() || trackerDue()) return;
 			const job = nextJob(o);
+			if (managed(o)) {
+				if (inflight.size) return;
+				const policy = o.policy;
+				if (job.kind !== "hold") await gate.beforeJob(job);
+				if (ctl.pausing || ctl.stopping) return;
+				if (policy !== o.policy || job.kind !== nextJob(o).kind) continue;
+			}
 			switch (job.kind) {
 				case "hold": {
 					if (inflight.size) return;
@@ -9708,6 +10197,11 @@ async function drive(o, deps) {
 					return;
 				}
 				case "done":
+					if (managed(o) && gh) {
+						await finishTracker();
+						if (o.tracker?.problem || !o.tracker?.issueClosed) throw new Error(o.tracker?.problem || "Run issue is still open.");
+						if (nextJob(o).kind !== "done") return;
+					}
 					finishRun(o, now());
 					deps.save();
 					return;
@@ -9790,7 +10284,8 @@ async function drive(o, deps) {
 		}
 	};
 	const gh = o.tracker && deps.tracker ? deps.tracker : null;
-	/** Phases (ids) whose issue was read in this drive, and whose close was tried since the last job landed. */
+	const gate = workflowFor(o, deps.workflow, gh, deps.save, () => ctl.stopping || ctl.pausing);
+	/** Phases whose issue was read in this drive, and whose close was tried since the last job landed. */
 	const read = /* @__PURE__ */ new Set();
 	const closeTried = /* @__PURE__ */ new Set();
 	/** Phases (ids) whose issue rewrite was tried since the last job landed; the same for the dropped issues and the run's. */
@@ -9808,6 +10303,7 @@ async function drive(o, deps) {
 	};
 	const trouble = (what, e) => {
 		if (o.tracker) o.tracker.problem = `${what}: ${said(e)}`;
+		if (managed(o)) throw new Error(o.tracker?.problem);
 	};
 	const creationMarker = (token) => "<!-- mango-create-" + token + " -->";
 	const askPublication = (why) => {
@@ -10005,6 +10501,14 @@ async function drive(o, deps) {
 			if (closeTried.has(p.id)) continue;
 			closeTried.add(p.id);
 			try {
+				if (managed(o)) await gate.verifyCompleted(p);
+				if (o.policy?.taskIssues) for (const task of p.tasks ?? []) {
+					if (task.issueClosed) continue;
+					if (!task.issue) throw new Error("Missing issue for " + task.title);
+					await gh.close(task.issue.number);
+					task.issueClosed = true;
+					deps.save();
+				}
 				await commentAndClose(p.issue.number, phaseDoneComment(o, i));
 				p.issueClosed = true;
 				wrote();
@@ -10024,9 +10528,11 @@ async function drive(o, deps) {
 			const p = o.phases[i];
 			read.add(p.id);
 			try {
-				applyPhaseIssue(o, i, readPhaseIssue(p, await gh.read(p.issue.number)), now());
+				const issue = await gh.read(p.issue.number);
+				if (managed(o)) verifyIssue(o, p, issue);
+				applyPhaseIssue(o, i, readPhaseIssue(p, issue), now());
 			} catch (e) {
-				trouble(`Could not read issue #${p.issue.number} (the phase goes on as planned)`, e);
+				trouble(`Could not read issue #${p.issue.number}`, e);
 			}
 			deps.save();
 		}
@@ -10044,92 +10550,105 @@ async function drive(o, deps) {
 	for (;;) {
 		if (ctl.stopping || o.status !== "running") break;
 		if (!problem && !ctl.pausing) {
-			if (o.tracker?.creating && !inflight.size && publishable()) {
-				hold = await reconcileCreation();
-				if (hold) break;
-				continue;
-			}
-			const current = o.phases.find((p) => p.status !== "done");
-			const questions = (o.decisions ?? []).filter((d) => d.phase === current?.id && d.kind === "question");
-			const consult = questions.find((d) => d.status === "pending" && d.adviser && d.attempted === void 0 && !current?.tasks?.some((t) => t.persona === d.adviser && t.isolated && t.status !== "done"));
-			if (!inflight.size && !awaitingPlan(o) && current && consult?.adviser && !o.messages?.some((m) => !m.answered && !m.recipient) && questions.filter((d) => d.attempted !== void 0).length < Math.min(4, o.settings.extraTurns ?? 0)) {
-				const owner = consult.adviser;
-				consult.attempted = now();
-				deps.save();
-				try {
-					await deps.checkpoint?.();
-					if (ctl.stopping || ctl.pausing) break;
-					const response = await deps.runTurn(owner, [
-						"A teammate needs one short advisory answer. Do not edit files, delegate, or make product decisions. If unsure, reply NEEDS_USER.",
-						current.title,
-						consult.question
-					].join("\n\n"), {
-						phase: current,
-						readOnly: !!o.workflow?.readOnly
-					});
-					if (!ctl.stopping && consult.status === "pending" && response.status === "done" && response.text.trim() && !response.text.includes("NEEDS_USER")) {
-						consult.answer = "Advisory response from " + owner + ": " + response.text.trim().slice(0, 3600);
-						consult.action = "answer";
-						consult.answeredAt = now();
-						consult.status = "answered";
-					} else if (response.status !== "done") problem = problemOf({
-						code: response.status === "stopped" ? "turnStopped" : "turnError",
-						persona: owner,
-						detail: response.error
-					});
-					deps.save();
-				} catch (e) {
-					problem = problemOf({
-						code: "turnError",
-						persona: owner,
-						detail: said(e)
-					});
+			try {
+				if (managed(o)) {
+					if (o.tracker && !gh || needsRepository(o) && !runRepository(o)) throw new Error("Connect this run to its GitHub repository and resume.");
+					if (o.policy?.repo && o.policy.repo.toLowerCase() !== runRepository(o)?.toLowerCase()) throw new Error("Expected GitHub repository " + o.policy.repo + ".");
+					if (o.phases.some((p) => p.status !== "pending" && !p.delivery)) throw new Error("Work started without verified workflow evidence. Start a new run to deliver it safely.");
 				}
-				continue;
-			}
-			const pending = current?.tasks?.find((t) => t.status === "done" && t.isolated && t.integration !== "integrated");
-			if (current && pending && !inflight.size && !awaitingPlan(o)) {
-				try {
-					if (!deps.integrate) throw new Error("This driver cannot integrate isolated work.");
-					pending.integration = "integrating";
-					deps.save();
-					await deps.checkpoint?.();
-					if (ctl.stopping || ctl.pausing) break;
-					await deps.integrate(current, pending);
-					pending.integration = "integrated";
-					deps.save();
-					await deps.checkpoint?.();
-				} catch (e) {
-					pending.integration = "conflict";
-					problem = problemOf({
-						code: "turnError",
-						persona: pending.persona,
-						detail: said(e)
-					});
+				if (o.tracker?.creating && !inflight.size && publishable()) {
+					hold = await reconcileCreation();
+					if (hold) break;
+					continue;
 				}
-				continue;
-			}
-			if (pushDue() && o.tracker && !inflight.size) {
-				try {
-					if (!o.tracker.repo || !deps.push) throw new Error("No GitHub push destination is available.");
-					await deps.checkpoint?.();
-					if (!publishable() || ctl.stopping || ctl.pausing) continue;
-					await deps.push(o.tracker.repo);
-					delete o.tracker.pushPending;
+				const current = o.phases.find((p) => p.status !== "done");
+				const questions = (o.decisions ?? []).filter((d) => d.phase === current?.id && d.kind === "question");
+				const consult = questions.find((d) => d.status === "pending" && d.adviser && d.attempted === void 0 && !current?.tasks?.some((t) => t.persona === d.adviser && t.isolated && t.status !== "done"));
+				if (!inflight.size && !awaitingPlan(o) && current && consult?.adviser && !o.messages?.some((m) => !m.answered && !m.recipient) && questions.filter((d) => d.attempted !== void 0).length < Math.min(4, o.settings.extraTurns ?? 0)) {
+					const owner = consult.adviser;
+					consult.attempted = now();
 					deps.save();
-				} catch (e) {
-					problem = problemOf({
-						code: "pushFailed",
-						detail: said(e).replace(/\.$/, "")
-					});
+					try {
+						await deps.checkpoint?.();
+						if (ctl.stopping || ctl.pausing) break;
+						const response = await deps.runTurn(owner, [
+							policyPrompt(o, current),
+							"A teammate needs one short advisory answer. Do not edit files, delegate, or make product decisions. If unsure, reply NEEDS_USER.",
+							current.title,
+							consult.question
+						].join("\n\n"), {
+							phase: current,
+							readOnly: !!o.workflow?.readOnly
+						});
+						if (!ctl.stopping && consult.status === "pending" && response.status === "done" && response.text.trim() && !response.text.includes("NEEDS_USER")) {
+							consult.answer = "Advisory response from " + owner + ": " + response.text.trim().slice(0, 3600);
+							consult.action = "answer";
+							consult.answeredAt = now();
+							consult.status = "answered";
+						} else if (response.status !== "done") problem = problemOf({
+							code: response.status === "stopped" ? "turnStopped" : "turnError",
+							persona: owner,
+							detail: response.error
+						});
+						deps.save();
+					} catch (e) {
+						problem = problemOf({
+							code: "turnError",
+							persona: owner,
+							detail: said(e)
+						});
+					}
+					continue;
 				}
-				continue;
+				const pending = current?.tasks?.find((t) => t.status === "done" && t.isolated && t.integration !== "integrated");
+				if (current && pending && !inflight.size && !awaitingPlan(o)) {
+					try {
+						if (!deps.integrate) throw new Error("This driver cannot integrate isolated work.");
+						pending.integration = "integrating";
+						deps.save();
+						await deps.checkpoint?.();
+						if (ctl.stopping || ctl.pausing) break;
+						await deps.integrate(current, pending);
+						pending.integration = "integrated";
+						deps.save();
+						await deps.checkpoint?.();
+					} catch (e) {
+						pending.integration = "conflict";
+						problem = problemOf({
+							code: "turnError",
+							persona: pending.persona,
+							detail: said(e)
+						});
+					}
+					continue;
+				}
+				if (pushDue() && o.tracker && !inflight.size) {
+					try {
+						if (!o.tracker.repo || !deps.push) throw new Error("No GitHub push destination is available.");
+						await deps.checkpoint?.();
+						if (!publishable() || ctl.stopping || ctl.pausing) continue;
+						await deps.push(o.tracker.repo);
+						delete o.tracker.pushPending;
+						deps.save();
+					} catch (e) {
+						problem = problemOf({
+							code: "pushFailed",
+							detail: said(e).replace(/\.$/, "")
+						});
+					}
+					continue;
+				}
+				if (trackerDue()) {
+					await sync();
+					continue;
+				}
+				await startJobs();
+			} catch (e) {
+				problem = problemOf({
+					code: "workflow",
+					detail: said(e)
+				});
 			}
-			if (trackerDue()) {
-				await sync();
-				continue;
-			}
-			startJobs();
 			if ((pushDue() || trackerDue()) && !problem && !inflight.size) continue;
 		}
 		if (!inflight.size) break;
@@ -10146,7 +10665,7 @@ async function drive(o, deps) {
 		return { kind: "stopped" };
 	}
 	if (o.status === "done") {
-		if (gh) await finishTracker();
+		if (gh && !managed(o)) await finishTracker();
 		return { kind: "done" };
 	}
 	if (o.status !== "running") return o.status === "failed" ? { kind: "failed" } : {
@@ -10212,7 +10731,7 @@ async function runUnit(o, unit, deps, problemOf) {
 			persona: unit.persona
 		}) };
 		if (persona.agent === "codex" && isDaybreakError(r.error)) {
-			if (job.kind === "review" && o.settings.continueBlockedReviews) return { apply: () => incompleteReview(o, job.phase, job.round, unit.persona, now()) };
+			if (job.kind === "review" && o.settings.continueBlockedReviews && !managed(o)) return { apply: () => incompleteReview(o, job.phase, job.round, unit.persona, now()) };
 			return { problem: problemOf({
 				code: "daybreak",
 				persona: unit.persona
@@ -10289,6 +10808,10 @@ async function runUnit(o, unit, deps, problemOf) {
 	const noteStopped = () => {
 		if (stopped.length) noteStoppedWork(o, job, unit.persona, stopped, now());
 	};
+	if (stopped.length && managed(o)) return { problem: problemOf({
+		code: "workflow",
+		detail: backgroundStoppedNote(stopped)
+	}) };
 	const tag = replyTagOf(job);
 	if (!tag) {
 		const text = (job.kind === "fix" || job.kind === "build" && o.format) && r.full && isFixHandoff(r.full) ? r.full : r.text || r.full || "";
@@ -10302,6 +10825,15 @@ async function runUnit(o, unit, deps, problemOf) {
 			persona: unit.persona,
 			detail: "The lead tried to delegate twice in one review round instead of integrating the fixes."
 		}) };
+		let validation;
+		if (o.policy?.validation && (job.kind === "build" || job.kind === "fix" && !isFixHandoff(text))) {
+			const result = taggedJson(text, "mango-validation");
+			if (result?.passed !== true || typeof result.evidence !== "string" || !result.evidence.trim()) return { problem: problemOf({
+				code: "workflow",
+				detail: "The required validation failed or has no evidence. Check the lead’s report before resuming."
+			}) };
+			validation = result.evidence.trim().slice(0, 1e3);
+		}
 		const report = stopped.length ? `${backgroundStoppedNote(stopped)}\n\n${text}` : text;
 		let screenshot;
 		if (!deps.control.stopping && (job.kind === "work" || job.kind === "build" || job.kind === "fix" && !isFixHandoff(text))) {
@@ -10334,6 +10866,8 @@ async function runUnit(o, unit, deps, problemOf) {
 					attachments: captures.flatMap((e) => refs.includes(e.id) && e.file ? [e.file] : [])
 				}, now());
 			}
+			const delivery = "phase" in job ? o.phases[job.phase]?.delivery : void 0;
+			if (validation && delivery) delivery.validation = validation;
 			applyProse(o, job, unit, report, now(), screenshot);
 			if (o.format && phase && !((job.kind === "fix" || job.kind === "build") && isFixHandoff(text))) {
 				const evidence = {
@@ -10373,9 +10907,13 @@ async function runUnit(o, unit, deps, problemOf) {
 			status: "stopped",
 			text: ""
 		});
-		r = await deps.runTurn(unit.persona, repairPrompt(tag, !!o.tracker) + (tag === "mango-tasks" ? "\nUse unique keys, acyclic dependencies and safe relative paths." : ""), readOnly ? { readOnly } : void 0);
+		r = await deps.runTurn(unit.persona, [policyPrompt(o, phase), repairPrompt(tag, !!o.tracker)].filter(Boolean).join("\n\n") + (tag === "mango-tasks" ? "\nUse unique keys, acyclic dependencies and safe relative paths." : ""), readOnly ? { readOnly } : void 0);
 		if (r.status !== "done") return interrupted(r);
 		stopped.push(...r.stoppedWork ?? []);
+		if (stopped.length && managed(o)) return { problem: problemOf({
+			code: "workflow",
+			detail: backgroundStoppedNote(stopped)
+		}) };
 		parsed = validated();
 		if (parsed === null) return { problem: problemOf({
 			code: "unreadable",
@@ -10394,7 +10932,7 @@ async function runUnit(o, unit, deps, problemOf) {
 function parse(o, tag, r) {
 	for (const text of [r.text, r.full]) {
 		if (!text) continue;
-		const v = tag === "mango-plan" ? parsePlan(text, o) : tag === "mango-tasks" ? parseTasks(text, o) : tag === "mango-review" ? parseReview(text) : tag === "mango-check" ? parseCheck(text) : tag === "mango-steer" ? parseSteer(text) : null;
+		const v = tag === "mango-plan" ? parsePlan(text, o) : tag === "mango-tasks" ? parseTasks(text, o) : tag === "mango-review" ? parseReview(text, managed(o)) : tag === "mango-check" ? parseCheck(text, managed(o)) : tag === "mango-steer" ? parseSteer(text) : null;
 		if (v !== null) return v;
 	}
 	return null;
@@ -10911,6 +11449,7 @@ function ghTracker(repoText, gh) {
 function issueThreadFrom(v) {
 	const issue = v?.data?.repository?.issue;
 	if (!issue) throw new Error(v?.errors?.[0]?.message ? `GitHub: ${v.errors[0].message}` : "GitHub has no such issue, or the account gh is signed in with cannot see it.");
+	if (issue.state !== "OPEN" && issue.state !== "CLOSED") throw new Error("GitHub did not report the issue state.");
 	const comments = (Array.isArray(issue.comments?.nodes) ? issue.comments.nodes : []).map((c) => ({
 		author: str(c?.author?.login),
 		association: str(c?.authorAssociation).toUpperCase(),
@@ -11620,6 +12159,7 @@ async function run(opts, control, active, stopNow) {
 				runTurn,
 				now,
 				push: opts.push,
+				workflow: opts.workflow,
 				tracker,
 				checkpoint,
 				integrate: workspace.integrate,
@@ -12380,6 +12920,136 @@ function workspaceOperation(folder, request) {
 		changes: delta
 	};
 }
+// app/coordinator/workflow.ts
+function environmentWorkflow(git, gh) {
+	return async (expected, a) => {
+		const repo = parseRepo(expected);
+		if (expected && !repo) throw new Error("Invalid run repository.");
+		if ("branch" in a && !workflowRef(a.branch) || "base" in a && !workflowRef(a.base) || "head" in a && !sha(a.head) || "start" in a && !sha(a.start) || "number" in a && (!Number.isSafeInteger(a.number) || a.number < 1)) throw new Error("Invalid workflow arguments.");
+		if (repo) {
+			const path = repo.owner + "/" + repo.repo;
+			const urls = [
+				"https://" + repo.host + "/",
+				"git@" + repo.host + ":",
+				"ssh://git@" + repo.host + "/"
+			].map((s) => (s + path).toLowerCase());
+			for (const flags of [[], ["--push"]]) {
+				const url = await git([
+					"remote",
+					"get-url",
+					...flags,
+					"--all",
+					"origin"
+				]);
+				if (!urls.includes(url.trimEnd().replace(/\/+$/, "").replace(/\.git$/, "").toLowerCase())) throw new Error("Set origin and its single push URL to the run repository.");
+			}
+		}
+		const inspect = async () => {
+			const status = await git([
+				"status",
+				"--porcelain=v2",
+				"--branch",
+				"--untracked-files=all"
+			]);
+			return {
+				branch: /^# branch\.head (.+)$/m.exec(status)?.[1],
+				head: /^# branch\.oid (.+)$/m.exec(status)?.[1],
+				dirty: /^[^#\n]/m.test(status)
+			};
+		};
+		if (a.kind === "inspect") return inspect();
+		if (a.kind === "checkout" || a.kind === "publish" || a.kind === "verify") {
+			const current = await inspect();
+			if (current.dirty) throw new Error("Commit or set aside outstanding changes first.");
+			if (a.kind !== "verify" && !/^feat\/mango-[\w-]+$/.test(a.branch)) throw new Error("Expected a dedicated Mango branch.");
+			if (a.kind === "checkout") {
+				if (a.fetch) {
+					if (!repo) throw new Error("Missing origin.");
+					await git([
+						"fetch",
+						"--no-tags",
+						"--no-recurse-submodules",
+						"origin",
+						"refs/heads/" + a.base
+					]);
+					if ((await git(["rev-parse", "FETCH_HEAD"])).trim() !== a.start) throw new Error("Base branch moved. Resume to retry.");
+				}
+				return git([
+					"switch",
+					"--no-track",
+					"-c",
+					a.branch,
+					a.start
+				]);
+			}
+			if (current.head !== a.head || current.branch !== a.branch) throw new Error("The phase checkout changed.");
+			if (a.kind === "verify") {
+				await git([
+					"merge-base",
+					"--is-ancestor",
+					a.start,
+					a.head
+				]);
+				if (!(await git([
+					"diff",
+					"--no-ext-diff",
+					"--name-only",
+					a.start,
+					a.head,
+					"--"
+				])).trim()) throw new Error("The phase commit contains no changes.");
+				return;
+			}
+			if (!repo) throw new Error("Missing push destination.");
+			const target = "refs/heads/" + a.branch;
+			const remote = (await git([
+				"ls-remote",
+				"--refs",
+				"origin",
+				target
+			])).trim();
+			if (remote === a.head + "	" + target) return;
+			if (remote) throw new Error("The remote phase branch already exists at a different commit.");
+			return git([
+				"-c",
+				"remote.origin.mirror=false",
+				"push",
+				"--no-follow-tags",
+				"--recurse-submodules=no",
+				"origin",
+				a.head + ":refs/heads/" + a.branch
+			]);
+		}
+		if (!repo) throw new Error("Missing GitHub repository.");
+		const api = async (suffix, method = "GET", body) => {
+			const host = repo.host === "github.com" ? [] : ["--hostname", repo.host];
+			const path = "repos/" + repo.owner + "/" + repo.repo + suffix;
+			return JSON.parse(await gh([
+				"api",
+				...host,
+				path,
+				"--method",
+				method,
+				...body ? ["--input", "-"] : []
+			], body ? JSON.stringify(body) : void 0));
+		};
+		switch (a.kind) {
+			case "repository": return api("");
+			case "branch": return api("/branches/" + encodeURIComponent(a.branch));
+			case "rules": return api("/rules/branches/" + encodeURIComponent(a.branch));
+			case "find": return api("/pulls?state=all&head=" + repo.owner + ":" + encodeURIComponent(a.branch));
+			case "open": return api("/pulls", "POST", {
+				head: a.branch,
+				base: a.base,
+				title: a.title,
+				body: a.body
+			});
+			case "pull": return api("/pulls/" + a.number);
+			case "merge": return api("/pulls/" + a.number + "/merge", "PUT", { sha: a.head });
+			case "checks": return api("/commits/" + a.head + "/check-runs?per_page=100");
+		}
+	};
+}
 // app/coordinator/main.ts
 /**
 * The coordinator program (`coordinator.ts` has the design), as the backend starts it inside the environment:
@@ -12586,6 +13256,7 @@ async function main() {
 		spawnFor: spawnFor(a.dir, path),
 		workspace: async (request) => workspaceOperation(a.dir, request),
 		gh: commandExec("gh", path),
+		workflow: environmentWorkflow(commandExec("git", path, a.dir), commandExec("gh", path)),
 		push: (repo) => pushRun(repo, commandExec("git", path, a.dir)),
 		log: (line) => console.log(`${stamp()} ${line}`)
 	});

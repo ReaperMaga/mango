@@ -2244,6 +2244,72 @@ pub(crate) fn pull(at: &At) -> Result<String, String> {
     Err(explain_sync_failure(out.error("git pull")))
 }
 
+pub(crate) fn check_run_origin(at: &At, repo: &str) -> Result<(), String> {
+    at.check()?;
+    for out in run_all(vec![
+        git(at).args(["remote", "get-url", "--all", "origin"]),
+        git(at).args(["remote", "get-url", "--push", "--all", "origin"]),
+    ])? {
+        if !out.ok() || !crate::github::run_origin_matches(repo, &out.line()) {
+            return Err("Set origin and its single push URL to the run repository.".into());
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn run_workflow(at: &At, repo: Option<&str>, action: crate::github::workflow::Action) -> Result<serde_json::Value, String> {
+    use crate::github::workflow::{branch_name, dedicated, hash, Action::*};
+    at.check()?;
+    let status = read_status(at, true)?;
+    if matches!(action, Inspect) {
+        return Ok(serde_json::json!({"branch": status.branch, "head": status.oid, "dirty": !status.files.is_empty()}));
+    }
+    if !status.files.is_empty() {
+        return Err("Commit or set aside outstanding changes first.".into());
+    }
+    match action {
+        Checkout { branch, base, start, fetch } => {
+            let branch = dedicated(&branch)?;
+            let start = hash(&start)?;
+            if fetch {
+                repo.ok_or("Missing origin.")?;
+                let source = format!("refs/heads/{}", branch_name(&base)?);
+                git(at).slow().args(["fetch", "--no-tags", "--no-recurse-submodules", "origin", &source]).run_ok("git fetch")?;
+                if git(at).args(["rev-parse", "FETCH_HEAD"]).run_ok("git rev-parse")?.line() != start {
+                    return Err("Base branch moved. Resume to retry.".into());
+                }
+            }
+            git(at).args(["switch", "--no-track", "-c", branch, start]).run_ok("git switch")?;
+        }
+        Verify { ref branch, ref head, .. } | Publish { ref branch, ref head }
+            if status.branch.as_ref() != Some(branch) || status.oid.as_ref() != Some(head) => {
+            return Err("The phase checkout changed.".into());
+        }
+        Verify { start, head, .. } => {
+            git(at).args(["merge-base", "--is-ancestor", hash(&start)?, hash(&head)?]).run_ok("git merge-base")?;
+            if git(at).args(["diff", "--no-ext-diff", "--name-only", &start, &head, "--"]).run_ok("git diff")?.stdout.is_empty() {
+                return Err("The phase commit contains no changes.".into());
+            }
+        }
+        Publish { branch, head } => {
+            let dest = format!("{}:refs/heads/{}", hash(&head)?, dedicated(&branch)?);
+            check_run_origin(at, repo.ok_or("Missing push destination.")?)?;
+            // Phase branches are published once. A lost response can be retried, but
+            // never update a pre-existing remote branch or rely on its upstream.
+            let target = format!("refs/heads/{branch}");
+            let remote = git(at).slow().args(["ls-remote", "--refs", "origin", &target]).run_ok("git ls-remote")?.line();
+            if !remote.is_empty() {
+                if remote == format!("{head}\t{target}") { return Ok(serde_json::Value::Null); }
+                return Err("The remote phase branch already exists at a different commit.".into());
+            }
+            git(at).slow().args(["-c", "remote.origin.mirror=false", "push", "--no-follow-tags", "--recurse-submodules=no", "origin", &dest])
+                .run_ok("git push").map_err(explain_sync_failure)?;
+        }
+        _ => return Err("Unknown Git operation.".into()),
+    }
+    Ok(serde_json::Value::Null)
+}
+
 /// The Orchestrator publishes only the current branch to the run's repository. Neither the
 /// branch's upstream nor push.default selects the destination. See also coordinator/tracker.ts.
 pub(crate) fn push_run(at: &At, repo: &str) -> Result<(), String> {
@@ -4369,6 +4435,35 @@ worktree /r/app.worktrees/d y\0HEAD abcdef1abcdef1abcdef1abcdef1abcdef1abcde\0de
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn orchestrator_verifies_checkout_ancestry_and_clean_work_before_publication() {
+        use crate::github::workflow::Action::*;
+        if !have_git() { return; }
+        let s = Scratch::repo();
+        s.git(&["commit", "--allow-empty", "-m", "chore: start"]);
+        let start = s.git(&["rev-parse", "HEAD"]).line();
+        let base = s.git(&["branch", "--show-current"]).line();
+        let run = |action| run_workflow(&s.at(), None, action);
+        let checkout = |branch: &str| Checkout { branch: branch.into(), base: base.clone(), start: start.clone(), fetch: false };
+        assert!(run(checkout("main")).is_err());
+        assert!(run(checkout("feat/mango-../bad")).is_err());
+        let branch = "feat/mango-8".to_string();
+        run(checkout(&branch)).unwrap();
+        assert_eq!(run(Inspect).unwrap()["branch"], branch);
+        s.write("feature", "implemented");
+        assert!(run(Inspect).unwrap()["dirty"].as_bool().unwrap());
+        assert!(run(checkout("feat/mango-9")).is_err());
+        s.git(&["add", "feature"]);
+        s.git(&["commit", "-m", "feat: implement"]);
+        let head = s.git(&["rev-parse", "HEAD"]).line();
+        let verify = || Verify { branch: branch.clone(), start: start.clone(), head: head.clone() };
+        run(verify()).unwrap();
+        assert!(run(Verify { branch: branch.clone(), start: head.clone(), head: head.clone() }).is_err());
+        s.git(&["switch", &base]);
+        assert!(run(verify()).is_err());
+        assert!(run(Publish { branch: base, head: start }).is_err());
     }
 
     #[test]

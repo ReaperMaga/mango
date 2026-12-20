@@ -5,6 +5,7 @@ import { demoImage } from '~/utils/demoScreens'
 import { baseName } from '~/utils/paths'
 import { mockGit, mockLoreInit, mockLoreInitInfo } from '~/composables/mockGit'
 import { mockBaseFile, mockChatImage, mockFiles } from '~/composables/mockFiles'
+import { previewRepo } from '~/utils/mockWorkflow'
 import { mockGhIssue, mockGhItem, mockGhJob, mockGhMerge, mockGhOpenItems, mockGhOwners, mockGhPrCreate, mockGhRepoCreate, mockGhRepoLink, mockGithubConsole, mockMadeRepoLink } from '~/composables/mockGithub'
 import { mockGhReleases, mockGhRun, mockGhRunAction, mockGhRuns, mockGhTagRun } from '~/composables/mockReleases'
 import { mockPlasticReviewCreate, mockPlasticReviews } from '~/composables/mockReviews'
@@ -681,6 +682,7 @@ const mock = (() => {
         await new Promise(r => setTimeout(r, 250))
         return mockGhIssue(cmd, args)
       case 'gh_owners': await new Promise(r => setTimeout(r, 300)); return mockGhOwners()
+      case 'gh_run_workflow': return previewRepo(args.path).run(args.repo, args.action)
       case 'gh_repo_push': await mockGit('git_push', { path: args.path }); return
       case 'gh_repo_create': {
         await new Promise(r => setTimeout(r, 1200))
