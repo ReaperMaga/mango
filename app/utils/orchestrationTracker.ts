@@ -14,7 +14,9 @@
  */
 
 import type { IssueRef, Orchestration, Phase } from '../types/orchestration.ts'
-import { ISSUE_PREFIX, findingsOf, phaseChecks, titleOf } from './orchestration.ts'
+import { awaitingPlan, propose, syncCriteria } from './runDecisions.ts'
+import { cleanExcerpt } from './orchestrationSource.ts'
+import { ISSUE_PREFIX, parseRepo, findingsOf, phaseChecks, titleOf } from './orchestration.ts'
 
 export { normalizeIssueRef, parseRepo, repoText as repoName } from './orchestration.ts'
 
@@ -61,10 +63,17 @@ export const isMine = (text: string) => typeof text === 'string' && text.include
 /** The footer under what Mango writes: who wrote it, for which run, and the marker. */
 function footer(o: Orchestration): string {
   const name = o.title.trim() || o.tracker?.issueTitle || titleOf(o) || 'Untitled'
-  return `---\n<sub>Written by Mango's Orchestrator for the run “${oneLine(name, 120)}”.</sub>\n${MARKER}`
+  return `---\n<sub>Written by Mango's Orchestrator for the run “${oneLine(publicText(o, name), 120)}”.</sub>\n${MARKER}`
 }
 
-const sign = (o: Orchestration, text: string) => `${text.trim()}\n\n${footer(o)}`
+function publicText(o: Orchestration, text: string) {
+  if (!o.format) return text
+  const cleaned = cleanExcerpt(text, 30000)
+    .replace(/(?:\b[A-Za-z]:[\\/]|\/(?:home|Users|root|tmp|private|var)\/)[^\s`]+/g, '[local path]')
+  return o.projectPath.length > 1 ? cleaned.replaceAll(o.projectPath, '[project]') : cleaned
+}
+
+const sign = (o: Orchestration, text: string) => `${publicText(o, text).trim()}\n\n${footer(o)}`
 
 const TYPE_LABELS: Record<string, string> = { feat: 'enhancement', fix: 'bug', docs: 'documentation' }
 
@@ -101,7 +110,7 @@ const CRITERIA = '## Acceptance criteria'
 /** A phase's editable goal and the same checks the team uses to verify it. */
 export function phaseIssue(o: Orchestration, i: number) {
   const p = o.phases[i]!
-  const title = phaseTitle(p)
+  const title = publicText(o, phaseTitle(p))
   const checks = p.checks?.length ? `\n\n${CRITERIA}\n\n${p.checks.map(c => `- [ ] ${c}`).join('\n')}` : ''
   return { title, body: sign(o, `${GOAL}\n\n${p.goal || p.title}${checks}`), labels: labelsFor(title, 'phase') }
 }
@@ -111,7 +120,7 @@ export function runIssue(o: Orchestration) {
   const named = o.title.trim()
   const proposed = o.tracker?.issueTitle ?? ''
   const titles = ISSUE_PREFIX.test(named) ? [named, proposed] : [proposed, named]
-  const title = issueTitle([...titles, ...o.goal.split('\n')], 'complete the project plan')
+  const title = publicText(o, issueTitle([...titles, ...o.goal.split('\n')], 'complete the project plan'))
   const lines = o.phases.flatMap(p => (p.issue ? [`- [${p.issueClosed || p.skipped || p.status === 'done' ? 'x' : ' '}] #${p.issue.number}`] : []))
   const body = [`${GOAL}\n\n${cut(o.goal.trim(), 20_000)}`, lines.length ? `## Phases\n\n${lines.join('\n')}` : ''].filter(Boolean).join('\n\n')
   return { title, body: sign(o, body), labels: labelsFor(title, 'plan') }
@@ -131,7 +140,7 @@ export function phaseDoneComment(o: Orchestration, i: number): string {
   const deferred = findingsOf(p).filter(f => f.status === 'deferred')
   return sign(o, [
     `**Phase ${i + 1} is done.**`,
-    p.summary ? cut(p.summary, 4000) : '',
+    !o.decisions?.length && !o.batches?.length && !o.messages?.some(m => m.recipient) && p.summary ? cut(p.summary, 4000) : '',
     rounds.length ? `**Reviews**\n\n${rounds.join('\n')}` : '',
     deferred.length ? `**Left open**\n\n${deferred.slice(0, 30).map(f => `- ${f.severity}: ${oneLine(f.title, 160)}${f.where ? ` (\`${oneLine(f.where, 200).replace(/`/g, '')}\`)` : ''}`).join('\n')}` : '',
   ].filter(Boolean).join('\n\n'))
@@ -139,7 +148,7 @@ export function phaseDoneComment(o: Orchestration, i: number): string {
 
 /** The comment that closes the run's issue: the final summary. */
 export function runDoneComment(o: Orchestration): string {
-  return sign(o, [`**The run is done.**`, o.summary ? cut(o.summary, 6000) : ''].filter(Boolean).join('\n\n'))
+  return sign(o, [`**The run is done.**`, !o.decisions?.length && !o.batches?.length && !o.messages?.some(m => m.recipient) && o.summary ? cut(o.summary, 6000) : ''].filter(Boolean).join('\n\n'))
 }
 
 /** The comment on a phase's issue when a revised plan dropped the phase before it started. */
@@ -149,6 +158,9 @@ export function droppedComment(o: Orchestration): string {
 
 /** A short comment on the run's issue when it paused or failed by itself (its note, in English). */
 export function pausedComment(o: Orchestration): string {
+  if (o.format && (o.decisions?.length || o.batches?.length || o.messages?.length || o.goalAttachments?.length)) {
+    return sign(o, `**The run ${o.status === 'failed' ? 'failed' : 'paused'}.** Open Mango to see the details. Its issues stay open.`)
+  }
   return sign(o, `**The run ${o.status === 'failed' ? 'failed' : 'paused'}.**${o.note ? ` ${oneLine(o.note, 500)}` : ''} Its issues stay open; it goes on when resumed in Mango.`)
 }
 
@@ -232,6 +244,8 @@ export function readPhaseIssue(p: Phase, issue: IssueThread): PhaseIssueChange {
 export function applyPhaseIssue(o: Orchestration, i: number, change: PhaseIssueChange, now = Date.now()) {
   const p = o.phases[i]
   if (!p || p.status !== 'pending') return
+  const before = o.settings.planFirst ? JSON.parse(JSON.stringify(o.phases)) : undefined
+  const changed = change.title || change.goal || change.checks || change.notes !== (p.notes ?? null)
   if (change.title) p.title = change.title
   if (change.issueTitle) p.issueTitle = change.issueTitle
   else if (change.issueTitle === '') delete p.issueTitle
@@ -246,23 +260,35 @@ export function applyPhaseIssue(o: Orchestration, i: number, change: PhaseIssueC
     p.endedAt = now
     o.events.push({ at: now, kind: 'phase-done', phase: i, text: `${oneLine(p.title, 120)} (skipped: its issue was closed)` })
   }
+  if (changed && !change.skip && o.format) {
+    syncCriteria(o, p)
+    propose(o, now, before)
+  }
   o.updatedAt = Math.max(o.updatedAt, now)
+}
+
+/** Reuse an imported issue as context. Never rewrite, comment on or close the source itself. */
+export function hasSourceIssue(o: Orchestration) {
+  const source = o.source
+  const repo = parseRepo(o.tracker?.repo)
+  return !!(repo && source?.kind === 'issue' && source.repo?.toLowerCase() === (repo.owner + '/' + repo.repo).toLowerCase() &&
+    /^[1-9]\d*$/.test(source.id) && source.url?.toLowerCase() === ('https://' + repo.host + '/' + source.repo + '/issues/' + source.id).toLowerCase())
 }
 
 /** The plan still has issues to write (or the run's issue to rewrite after phases were added). */
 export const needsPublish = (o: Orchestration) =>
-  !!o.tracker && !!o.planned && o.phases.length > 0 && (o.phases.some(p => !p.issue) || !o.tracker.issue)
+  !awaitingPlan(o) && !!o.tracker && !!o.planned && o.phases.length > 0 && (o.phases.some(p => !p.issue) || !o.tracker.issue && !hasSourceIssue(o))
 
 /** Done phases whose issue Mango still has to comment on and close. */
 export const phasesToClose = (o: Orchestration): number[] =>
-  o.phases.flatMap((p, i) => (p.status === 'done' && !p.skipped && p.issue && !p.issueClosed ? [i] : []))
+  awaitingPlan(o) ? [] : o.phases.flatMap((p, i) => (p.status === 'done' && !p.skipped && p.issue && !p.issueClosed ? [i] : []))
 
 /**
  * The phase whose issue is read before its first job: the current one, while it has not started. Not while its issue
  * still has the text from before a revised plan (`issueStale`): read then, it would undo the revision.
  */
 export function phaseToRead(o: Orchestration): number | null {
-  if (!o.tracker || !o.planned) return null
+  if (!o.tracker || !o.planned || awaitingPlan(o)) return null
   const i = o.phases.findIndex(p => p.status !== 'done')
   const p = o.phases[i]
   return p && p.status === 'pending' && p.startedAt === undefined && p.issue && !p.issueStale ? i : null
@@ -270,7 +296,7 @@ export function phaseToRead(o: Orchestration): number | null {
 
 /** Phases whose issue is written again: a revised plan changed their title or goal, and the issue is still open. */
 export const phasesToRewrite = (o: Orchestration): number[] =>
-  o.tracker ? o.phases.flatMap((p, i) => (p.issueStale && p.issue && !p.issueClosed ? [i] : [])) : []
+  o.tracker && !awaitingPlan(o) ? o.phases.flatMap((p, i) => (p.issueStale && p.issue && !p.issueClosed ? [i] : [])) : []
 
 function oneLine(s: string, max: number): string {
   return cut(String(s ?? '').replace(/\s*\n\s*/g, ' ').trim(), max)

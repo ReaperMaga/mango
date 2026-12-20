@@ -1,0 +1,95 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, renameSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { workspaceOperation } from '../app/coordinator/workspace.ts'
+import type { WorkspaceRequest } from '../app/utils/workerWorktrees.ts'
+
+function scratch(t: { after(f: () => void): void }) {
+  const parent = mkdtempSync(join(tmpdir(), 'mango-workers-'))
+  t.after(() => rmSync(parent, { recursive: true, force: true, maxRetries: 3 }))
+  const dir = join(parent, 'app')
+  mkdirSync(dir)
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', windowsHide: true })
+  git('init', '-q')
+  git('config', 'core.autocrlf', 'false')
+  writeFileSync(join(dir, 'a'), 'start\n')
+  git('add', '--', 'a')
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'test: prepare workspace')
+  const collected = new Map<string, string>()
+  const call = (op: WorkspaceRequest['op'], task?: string, writes?: string[]) => {
+    const data = workspaceOperation(dir, { op, task, writes, run: 'run', phase: 'phase', expectedResult: collected.get(task ?? '') })
+    if (op === 'collect') collected.set(task!, data.workspace!.result!)
+    return data
+  }
+  return { dir, git, call, open: (id: string) => call('open', id).workspace!.path }
+}
+
+test('isolation integrates unstaged results once and passes them to a dependent worker without a commit', t => {
+  const { dir, git, call, open } = scratch(t)
+  call('preflight')
+  call('snapshot')
+  const a = open('one')
+  writeFileSync(join(a, 'a'), 'worker\n')
+  assert.equal(open('one'), a)
+  const b = open('two')
+  writeFileSync(join(b, 'file with spaces'), 'new\n')
+  assert.deepEqual(call('collect', 'one').changes!.files, ['a'])
+  call('collect', 'two')
+  assert.throws(() => workspaceOperation(dir, { op: 'integrate', run: 'run', phase: 'phase', task: 'one', expectedResult: 'stale' }), /moved/)
+  assert.equal(readFileSync(join(dir, 'a'), 'utf8'), 'start\n')
+  call('integrate', 'one')
+  call('integrate', 'one')
+  call('integrate', 'two')
+  const c = open('three')
+  assert.equal(readFileSync(join(c, 'a'), 'utf8'), 'worker\n')
+  renameSync(join(c, 'file with spaces'), join(c, 'renamed'))
+  call('collect', 'three')
+  call('integrate', 'three')
+  assert.equal(readFileSync(join(dir, 'renamed'), 'utf8'), 'new\n')
+  assert.deepEqual(call('snapshot').changes!.files, ['a', 'renamed'])
+  assert.equal(git('diff', '--cached'), '')
+})
+
+test('isolation refuses ambiguous integration and never drops a competing edit', t => {
+  const { dir, git, call, open } = scratch(t)
+  for (const id of ['one', 'two']) {
+    writeFileSync(join(open(id), 'a'), id + '\n')
+    call('collect', id)
+  }
+  assert.throws(() => call('integrate', 'one', ['b']), /outside/)
+  writeFileSync(join(dir, 'a'), 'mine\n')
+  assert.throws(() => call('preflight'), /Shared/)
+  assert.throws(() => call('integrate', 'one'), /outside/)
+  assert.equal(readFileSync(join(dir, 'a'), 'utf8'), 'mine\n')
+  writeFileSync(join(dir, 'a'), 'start\n')
+  call('integrate', 'one')
+  assert.throws(() => call('integrate', 'two'), /overlap/)
+  assert.equal(readFileSync(join(dir, 'a'), 'utf8'), 'one\n')
+  const expectedResult = call('collect', 'two').workspace!.result
+  const resolve = (acceptCurrent: string) => workspaceOperation(dir, { op: 'integrate', task: 'two', run: 'run', phase: 'phase', expectedResult, acceptCurrent })
+  const stale = call('snapshot').changes!.current
+  writeFileSync(join(dir, 'a'), 'combined\n')
+  assert.throws(() => resolve(stale), /resolution changed/)
+  const combined = call('snapshot').changes!.current
+  resolve(combined)
+  call('integrate', 'two')
+  assert.equal(readFileSync(join(dir, 'a'), 'utf8'), 'combined\n')
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qam', 'test: change the base')
+  assert.throws(() => call('integrate', 'two'), /base changed/)
+  assert.throws(() => open('../bad'), /identity/)
+})
+
+test('the bundled desktop workspace entrypoint reads a request on a disposable Git repository', t => {
+  const { dir } = scratch(t)
+  const input = readFileSync(new URL('../src-tauri/resources/coordinator.mjs', import.meta.url))
+  const request = { op: 'snapshot', run: 'test', phase: 'phase' }
+  const result = execFileSync(process.execPath, ['--input-type=module', '-', '--workspace'], {
+    cwd: dir, input, env: { ...process.env, MANGO_WORKSPACE_REQUEST: JSON.stringify(request) }, windowsHide: true,
+  })
+  const { changes } = JSON.parse(result.toString())
+  assert.equal(changes.base, changes.current)
+  assert.deepEqual(changes.files, [])
+})

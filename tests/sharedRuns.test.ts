@@ -31,7 +31,12 @@ test('the place is written as env://@ and each computer puts its own back', () =
 test('a run goes in an envelope naming its driver, and only a run of that environment comes back', () => {
   const o = run()
   const text = wrapRun(JSON.stringify(o), 'computer-a', env)
-  assert.ok(text.startsWith('{"mango":"orchestration","v":1,"driver":"computer-a","run":{'))
+  assert.ok(text.startsWith('{"mango":"orchestration-v2","v":2,"driver":"computer-a","run":{'))
+  assert.equal(unwrapRun(text.replace('"v":2', '"v":3'), env), null)
+  assert.equal(unwrapRun(text.replace('"format":2', '"format":3'), env), null)
+  const legacy = wrapRun(JSON.stringify({ ...o, format: undefined }), 'computer-a', env)
+  assert.equal(JSON.parse(legacy).mango, 'orchestration')
+  assert.equal(unwrapRun(legacy, env)?.raw.id, o.id)
   assert.ok(!text.includes('env://h1/'))
   const back = unwrapRun(text, env)!
   assert.equal(back.driver, 'computer-a')

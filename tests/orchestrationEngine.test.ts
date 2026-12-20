@@ -628,6 +628,7 @@ test('the simulated team answers every job with a readable block', () => {
 
 import type { IssueThread, TrackerDeps } from '../app/utils/orchestrationTracker.ts'
 import { AFTER_PHASES, noteTalk, promptFor, startsFresh, talkKey } from '../app/utils/orchestration.ts'
+import { answerDecision } from '../app/utils/runDecisions.ts'
 
 /** GitHub in memory: issues, comments, closes; `failCreate` / `failComment` make those calls fail. */
 function fakeGithub() {
@@ -690,6 +691,26 @@ test('the plan is published once, phases close with a comment, and the run issue
   assert.match(f.log.find(l => l.job === 'build')!.prompt, /"Refs #1" in its body/)
 })
 
+test('a lost closing comment response is reconciled before another summary is posted', async () => {
+  const o = planned(team(0, 0))
+  const gh = fakeGithub()
+  const post = gh.deps.comment
+  let interrupted = false
+  gh.deps.comment = async (n, body) => {
+    await post(n, body)
+    if (n === 1 && !interrupted) {
+      interrupted = true
+      assert.equal(o.tracker!.closing?.[0]?.number, 1)
+      throw new Error('Lost the response')
+    }
+  }
+  assert.deepEqual(await drive(o, { ...deps(fakeTeam(o)), tracker: gh.deps }), { kind: 'done' })
+  assert.equal(interrupted, true)
+  assert.equal(gh.issues.get(1)!.comments.length, 1)
+  assert.equal(gh.issues.get(1)!.state, 'closed')
+  assert.equal(o.tracker!.closing, undefined)
+})
+
 test('push failure pauses before closing issues, and resume retries without repeating turns', async () => {
   const o = planned(team(0, 0))
   o.tracker!.push = true
@@ -742,12 +763,52 @@ test('a failed write of the plan pauses; resume goes on without duplicates', asy
   assert.deepEqual(o.noteCode, { code: 'trackerFailed', detail: 'HTTP 502: Bad gateway.' })
   assert.match(o.note!, /^Could not write the plan's issues on GitHub: HTTP 502: Bad gateway\. Resume/)
   assert.deepEqual(o.phases.map(p => p.issue?.number), [1, 2, undefined, undefined])
-  // Saved, reloaded, resumed.
+  // A transport failure can mean a successful create. Resume alone never repeats it.
   const back = normalizeOrchestration(JSON.parse(JSON.stringify(o)))!
   resume(back, 2)
+  assert.deepEqual(await drive(back, { ...deps(fakeTeam(back)), tracker: gh.deps }), { kind: 'paused', by: 'person' })
+  assert.equal(made, 3)
+  const pending = back.decisions!.at(-1)!
+  assert.equal(pending.kind, 'publication')
+  assert.ok(answerDecision(back, pending.id, pending.revision, 'retry', 'answer'))
+  resume(back, 3)
   assert.deepEqual(await drive(back, { ...deps(fakeTeam(back)), tracker: gh.deps }), { kind: 'done' })
   assert.equal(gh.issues.size, 5)
   assert.deepEqual(back.phases.map(p => p.issue?.number), [1, 2, 3, 4])
+})
+
+test('a crash after remote creation reconnects only to the issue bearing its saved marker', async () => {
+  const o = planned(team(0, 0))
+  const gh = fakeGithub()
+  const create = gh.deps.create
+  let saved: Orchestration | undefined
+  let beforeWrite = false
+  const tracker = { ...gh.deps, async create(...args: Parameters<typeof create>) {
+    beforeWrite = !!saved?.tracker?.creating
+    await create(...args)
+    throw new Error('connection lost')
+  } }
+  await drive(o, { ...deps(fakeTeam(o)), tracker, async checkpoint() { saved = structuredClone(o) } })
+  assert.ok(beforeWrite)
+  assert.equal(gh.issues.size, 1)
+  const recovered = normalizeOrchestration(saved)!
+  const next = () => drive(recovered, { ...deps(fakeTeam(recovered)), tracker: gh.deps })
+  resume(recovered)
+  await next()
+  assert.equal(recovered.waiting, true)
+  const d = recovered.decisions!.at(-1)!
+  gh.issues.set(99, { ...gh.issues.get(1)!, number: 99, body: 'Some other issue' })
+  assert.ok(answerDecision(recovered, d.id, d.revision, '99', 'answer'))
+  resume(recovered)
+  await next()
+  assert.equal(recovered.phases[0]!.issue, undefined)
+  const again = recovered.decisions!.at(-1)!
+  assert.ok(answerDecision(recovered, again.id, again.revision, '#1', 'answer'))
+  resume(recovered)
+  assert.deepEqual(await next(), { kind: 'done' })
+  assert.equal(recovered.phases[0]!.issue?.number, 1)
+  assert.equal(gh.calls.filter(c => c.startsWith('create')).length, 5)
+  assert.equal(gh.issues.get(99)?.state, 'open')
 })
 
 test('edits and the people\'s notes reach the lead; a stranger\'s comment does not; a closed issue skips its phase', async () => {
@@ -872,7 +933,7 @@ function strictRun(level: 1 | 2 | 3 | 4 | 5, findings: Array<{ severity: string;
     const again = /^This is round \d+/m.test(prompt)
     const block = never || !again
       ? { verdict: 'changes', summary: 's', findings: findings.map((x, i) => ({ ...x, detail: 'd', ...(again ? { id: [...prompt.matchAll(/^- \[([\w-]+)\]/gm)][i]?.[1] } : {}) })), fixed: [] }
-      : { verdict: 'approve', summary: 'ok', findings: [], fixed: [] }
+      : { verdict: 'approve', summary: 'verified', findings: [], fixed: [...prompt.matchAll(/^- \[([\w-]+)\]/gm)].map(m => m[1]) }
     return { status: 'done', text: `\`\`\`mango-review\n${JSON.stringify(block)}\n\`\`\`` }
   })
   return { o, f }

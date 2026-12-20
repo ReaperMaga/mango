@@ -574,6 +574,8 @@ const mock = (() => {
       case 'coordinator_control': return (await import('~/coordinator/preview')).previewCoordinatorControl(args)
       case 'coordinator_alive': return (await import('~/coordinator/preview')).previewCoordinatorAlive(args)
       case 'coordinator_message': return (await import('~/coordinator/preview')).previewCoordinatorMessage(args)
+      case 'run_workspace': return (await import('~/utils/workerWorktrees')).previewWorkspace(args.path, args.request)
+      case 'run_question': return { text: 'Preview only. No model was contacted. ' + args.prompt.slice(-240), usage: 0 }
       case 'provider_custom_save': return mockProviderCustomSave(args.custom)
       case 'provider_balance': return mockProviderBalance(args.provider)
       case 'setup_check': {

@@ -304,20 +304,35 @@ test('workers, parallel limits, a failed task, reviews with a fix round and defe
   assert.deepEqual(tasks.map(t => t.status), ['done', 'done', 'failed'])
   assert.equal(o.phases[0]!.summary, 'Summary.')
   const findings = o.phases[0]!.rounds.flatMap(r => r.reviews.flatMap(v => v.findings))
-  // The bug was listed again by id (not raised twice) and is deferred; the nit was not listed again, so it is fixed.
-  assert.deepEqual(findings.map(f => [f.title, f.status]), [['bug', 'deferred'], ['nit', 'fixed']])
+  // Neither repeating a finding nor omitting it counts as explicit verification.
+  assert.deepEqual(findings.map(f => [f.title, f.status]), [['bug', 'deferred'], ['nit', 'deferred']])
   assert.equal(o.phases[1]!.tasks!.length, 0)
   const stats = statsOf(o, [])
   assert.equal(stats.progress, 1)
   assert.deepEqual(stats.tasks, { total: 3, done: 2, failed: 1 })
-  assert.equal(stats.findings.deferred, 1)
-  assert.equal(stats.findings.fixed, 1)
+  assert.equal(stats.findings.deferred, 2)
+  assert.equal(stats.findings.fixed, 0)
   assert.equal(stats.findingsBy.r0!.total, 2)
   assert.equal(stats.rounds, 3)
 })
 
-test('findings not listed again become fixed, and minor-only changes need no fix', () => {
+test('omitting a blocker keeps it open and holds the phase after the final review', () => {
+  const o = team(0, 1, { reviewRounds: 2 })
+  startRun(o)
+  applyPlan(o, { phases: [{ title: 'A', goal: 'a' }] })
+  applyBuild(o, 0, 'built')
+  applyReview(o, 0, 0, 'r0', { verdict: 'changes', summary: 'broken', findings: [{ severity: 'blocker', title: 'x', detail: 'x' }], fixed: [] })
+  applyFix(o, 0, 0, 'fixed')
+  applyReview(o, 0, 1, 'r0', { verdict: 'approve', summary: 'ok', findings: [], fixed: [] })
+  assert.equal(nextJob(o).kind, 'hold')
+  closePhase(o, 0)
+  assert.equal(o.phases[0]!.rounds[0]!.reviews[0]!.findings[0]!.status, 'open')
+  assert.notEqual(o.phases[0]!.status, 'done')
+})
+
+test('legacy runs finish with their saved implicit resolution rules', () => {
   const o = team(0, 1, { reviewRounds: 3 })
+  delete o.format
   let round = 0
   const jobs = drive(o, job => {
     if (job.kind === 'plan') return block('mango-plan', { phases: [{ title: 'A', goal: 'a' }] })
@@ -335,8 +350,8 @@ test('findings not listed again become fixed, and minor-only changes need no fix
   assert.deepEqual(f.map(x => [x.title, x.status]), [['x', 'fixed'], ['y', 'deferred']])
 })
 
-test('one review round means no fix: blocking findings are deferred', () => {
-  const o = team(0, 1, { reviewRounds: 1 })
+test('one review round defers blockers only when holding them is explicitly disabled', () => {
+  const o = team(0, 1, { reviewRounds: 1, holdBlockers: false })
   const jobs = drive(o, job => {
     if (job.kind === 'plan') return block('mango-plan', { phases: [{ title: 'A', goal: 'a' }] })
     if (job.kind === 'review') return block('mango-review', { verdict: 'changes', findings: [{ severity: 'blocker', title: 'x' }] })

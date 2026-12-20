@@ -102,6 +102,43 @@ function options(h: string, o: Orchestration, adapter: AgentAdapter, more: Parti
 
 const readRun = (h: string, id: string) => JSON.parse(readFileSync(join(h, '.local/share/mango/runs', `${id}.json`), 'utf8'))
 const coordFile = (h: string, name: string) => join(h, '.local/share/mango/coordinator', name)
+
+test('a live coordinator waits read-only for a decision, rejects a stale answer and resumes once', { timeout: 12000 }, async t => {
+  const h = home()
+  const o = team(0, 0)
+  o.personas[0]!.agent = 'codex'
+  o.settings.planFirst = true
+  o.settings.where = 'environment'
+  handOver(h, o)
+  const seen: AgentRunOptions[] = []
+  const handle = startCoordinator(options(h, o, fake({ seen })))
+  t.after(async () => { handle.terminate(); await handle.done; rmSync(h, { recursive: true, force: true }) })
+  for (let i = 0; i < 250 && !readRun(h, o.id).run.waiting; i++) await tick()
+  const proposal = readRun(h, o.id).run as Orchestration
+  assert.equal(proposal.status, 'running')
+  assert.equal(proposal.waiting, true)
+  assert.deepEqual(seen.map(turn => turn.mode), ['plan'])
+  const d = proposal.decisions!.find(d => d.status === 'pending')!
+  const folder = coordFile(h, o.id + '.inbox')
+  mkdirSync(folder, { recursive: true })
+  const approve = (id: string, revision: number) => writeFileSync(join(folder, id + '.json'), JSON.stringify({
+    id, text: 'answer', payload: { kind: 'answer', id: d.id, revision, answer: '', action: 'approve' },
+  }))
+  approve('stale', d.revision + 1)
+  await new Promise(resolve => setTimeout(resolve, 50))
+  assert.equal(seen.length, 1)
+  approve('desktop', d.revision)
+  approve('mobile', d.revision)
+  for (let i = 0; i < 300 && readRun(h, o.id).run.status === 'running'; i++) await tick()
+  const result = readRun(h, o.id).run as Orchestration
+  assert.equal(result.status, 'done', result.note)
+  assert.equal(result.plan?.approved, d.revision)
+  assert.equal(result.decisions?.filter(d => d.status === 'answered').length, 1)
+  assert.equal(result.receipts?.find(r => r.id === 'stale')?.accepted, false)
+  assert.equal(result.receipts?.filter(r => r.accepted).length, 1)
+  assert.equal(result.receipts?.length, 3)
+  assert.equal(seen.filter(turn => turn.mode === 'plan').length, 1)
+})
 const tick = (ms = 5) => new Promise(r => setTimeout(r, ms))
 
 test('the coordinator gives every fresh conversation the goal files already in its environment', async (t) => {
@@ -153,7 +190,7 @@ test('a whole run in the environment: the run and its chats are written as a des
   clearInterval(watch)
   assert.deepEqual(end, { code: 0, end: 'done' })
   const env = readRun(h, o.id)
-  assert.equal(env.mango, 'orchestration')
+  assert.equal(env.mango, 'orchestration-v2')
   assert.equal(env.driver, ENVIRONMENT)
   const back = normalizeOrchestration(env.run)!
   assert.equal(back.status, 'done')
@@ -231,7 +268,7 @@ test('a desktop\'s newer save of the run wins: the coordinator stops and writes 
   const o = team(0, 0)
   handOver(h, o)
   let hold = true
-  const handle = startCoordinator(options(h, o, fake({ hold: () => hold })))
+  const handle = startCoordinator(options(h, o, fake({ hold: () => hold }), { beatMs: 100 }))
   const folders = new SharedFolders(h)
   while (!readdirSync(join(h, '.local/share/mango/chats')).length) await tick()
   // Another computer took the run over (Resume there): its save is newer.

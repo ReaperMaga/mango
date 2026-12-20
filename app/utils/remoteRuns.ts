@@ -31,7 +31,7 @@ const FETCH_CHUNK = 20
 const LS_KEY = 'mango.envRuns'
 const ME_KEY = 'mango.computerId'
 
-export interface RunSource {
+export interface RemoteRunSource {
   byId(id: string): Orchestration | null
   runs(): Orchestration[]
   /** This computer drives the run now. */
@@ -60,7 +60,7 @@ interface State {
   seen: Record<string, Seen>
 }
 
-let source: RunSource | null = null
+let source: RemoteRunSource | null = null
 let state: State = read()
 /** Each run's envelope as the environment last got it from here or gave it (this session only). */
 const sent = new Map<string, string>()
@@ -116,7 +116,7 @@ function report(e: EnvRemote, what: string, err: unknown) {
 }
 
 /** Start mirroring: what was left to send goes soon, and runs driven here keep their copy there alive. */
-export function attachRemoteRuns(s: RunSource) {
+export function attachRemoteRuns(s: RemoteRunSource) {
   source = s
   if (state.put.length || Object.keys(state.remove).length) schedule()
   beat ??= setInterval(() => {
@@ -225,6 +225,19 @@ export function flushRemoteRuns(): Promise<void> {
     else if (state.put.length) schedule()
   })().finally(() => { flushing = null })
   return flushing
+}
+
+/** Don't launch a CLI from an unacknowledged revision. An in-flight save may predate this checkpoint. */
+export async function flushDriver(o: Orchestration, environment: boolean) {
+  const env = envOf(o.projectPath)
+  if (!env) return
+  const driver = environment ? ENVIRONMENT : computerId()
+  const expected = wrapRun(JSON.stringify(o), driver, env)
+  if (flushing) await flushing
+  if (sent.get(o.id) !== expected && state.put.includes(o.id)) await flushRemoteRuns()
+  if (sent.get(o.id) === expected || sent.get(o.id) === wrapRun(JSON.stringify(o), driver, env)) return
+  await syncRunsEnv(env)
+  throw new Error('Could not confirm the active run in the environment. Reconnect and check the run before resuming.')
 }
 
 /** The connection to `hostId` is back: send what waits now. */
