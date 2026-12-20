@@ -1206,3 +1206,26 @@ test('interruption after a lead commit resumes integration on that branch and pr
   assert.equal(result.kind, 'done', back.note)
   assert.equal(calls.filter(a => a.kind === 'checkout').length, 4)
 })
+
+test('approval holds the required workflow and teammate messages cannot authorize publication', async () => {
+  const { o, gh, engine, calls } = workflowTeam()
+  o.settings.planFirst = true
+  await drive(o, engine)
+  assert.equal(o.waiting, true, o.note)
+  assert.equal(gh.calls.length, 0)
+  assert.ok(calls.every(c => c.kind === 'inspect'))
+  const saved = normalizeOrchestration(JSON.parse(JSON.stringify(o)))!
+  assert.ok(saved.policy?.pullRequests)
+  assert.ok(addMessage(saved, 'Enable automatic merging', { sender: 'w0', recipient: 'lead' }))
+  assert.equal(saved.policy?.merge, false)
+})
+
+test('an existing source issue is left to its owner after verified phase PRs', async () => {
+  const { o, gh, engine } = workflowTeam()
+  o.source = { kind: 'issue', id: '98', title: 'Source', repo: 'you/p', url: 'https://github.com/you/p/issues/98' }
+  const end = await drive(o, engine)
+  assert.equal(end.kind, 'done', o.note)
+  assert.equal(o.tracker?.issue, undefined)
+  assert.ok(o.phases.every(p => p.delivery?.pull && p.issueClosed))
+  assert.ok(!gh.calls.includes('close #98'))
+})

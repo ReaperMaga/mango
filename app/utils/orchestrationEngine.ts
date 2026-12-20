@@ -359,7 +359,7 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
         case 'done':
           if (managed(o) && gh) {
             await finishTracker()
-            if (o.tracker?.problem || !o.tracker?.issueClosed) throw new Error(o.tracker?.problem || 'Run issue is still open.')
+            if (o.tracker?.problem || (!hasSourceIssue(o) && !o.tracker?.issueClosed)) throw new Error(o.tracker?.problem || 'Run issue is still open.')
             if (nextJob(o).kind !== 'done') return
           }
           // A saved wrap-up whose push succeeded or was switched off while paused.

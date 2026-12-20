@@ -1,4 +1,4 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. a0eac3d2768e1525596a25988b70a760
+// Built from app/ by `pnpm coordinator:build`. Do not edit. 412da446a4cfeedab7947a24ec436db4
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/runDecisions.ts app/utils/runInbox.ts app/utils/runRecord.ts app/utils/runTasks.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -9567,9 +9567,10 @@ function phaseDoneComment(o, i) {
 		return `- Round ${k + 1}: ${said.join("; ") || "no reviews"}${r.fixed !== void 0 ? "; the lead fixed them" : ""}`;
 	});
 	const deferred = findingsOf(p).filter((f) => f.status === "deferred");
-	return sign(o, [
+	const repo = parseRepo(o.tracker?.repo);
+	const number = p.delivery?.pull?.number;
+	return (repo && number && Number.isSafeInteger(number) ? `Pull request: https://${repo.host}/${repo.owner}/${repo.repo}/pull/${number}\n\n` : "") + sign(o, [
 		`**Phase ${i + 1} is done.**`,
-		p.delivery?.pull ? "Pull request: " + p.delivery.pull.url : "",
 		!o.decisions?.length && !o.batches?.length && !o.messages?.some((m) => m.recipient) && p.summary ? cut$1(p.summary, 4e3) : "",
 		rounds.length ? `**Reviews**\n\n${rounds.join("\n")}` : "",
 		deferred.length ? `**Left open**\n\n${deferred.slice(0, 30).map((f) => `- ${f.severity}: ${oneLine(f.title, 160)}${f.where ? ` (\`${oneLine(f.where, 200).replace(/`/g, "")}\`)` : ""}`).join("\n")}` : ""
@@ -10199,7 +10200,7 @@ async function drive(o, deps) {
 				case "done":
 					if (managed(o) && gh) {
 						await finishTracker();
-						if (o.tracker?.problem || !o.tracker?.issueClosed) throw new Error(o.tracker?.problem || "Run issue is still open.");
+						if (o.tracker?.problem || !hasSourceIssue(o) && !o.tracker?.issueClosed) throw new Error(o.tracker?.problem || "Run issue is still open.");
 						if (nextJob(o).kind !== "done") return;
 					}
 					finishRun(o, now());

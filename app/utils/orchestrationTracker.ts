@@ -145,9 +145,13 @@ export function phaseDoneComment(o: Orchestration, i: number): string {
     return `- Round ${k + 1}: ${said.join('; ') || 'no reviews'}${r.fixed !== undefined ? '; the lead fixed them' : ''}`
   })
   const deferred = findingsOf(p).filter(f => f.status === 'deferred')
-  return sign(o, [
+  // Keep the generated URL separate from the path scrubber (a checkout named /p also matches /pull).
+  const repo = parseRepo(o.tracker?.repo)
+  const number = p.delivery?.pull?.number
+  const link = repo && number && Number.isSafeInteger(number)
+    ? `Pull request: https://${repo.host}/${repo.owner}/${repo.repo}/pull/${number}\n\n` : ''
+  return link + sign(o, [
     `**Phase ${i + 1} is done.**`,
-    p.delivery?.pull ? 'Pull request: ' + p.delivery.pull.url : '',
     !o.decisions?.length && !o.batches?.length && !o.messages?.some(m => m.recipient) && p.summary ? cut(p.summary, 4000) : '',
     rounds.length ? `**Reviews**\n\n${rounds.join('\n')}` : '',
     deferred.length ? `**Left open**\n\n${deferred.slice(0, 30).map(f => `- ${f.severity}: ${oneLine(f.title, 160)}${f.where ? ` (\`${oneLine(f.where, 200).replace(/`/g, '')}\`)` : ''}`).join('\n')}` : '',
