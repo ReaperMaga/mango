@@ -133,7 +133,7 @@ Never push directly to main.
 
 Mango stores the original instructions and the workflow choices with the run. The lead, workers and reviewers receive them with each job, including after a conversation resets. Replacing the goal keeps existing workflow requirements. Explicit switches in team messages such as “Do not push” update the saved policy. Issue edits and agent replies cannot authorize publication.
 
-Mango recognizes English directives. Use the forms above or the following options for predictable results.
+For German goals, use explicit commands on separate lines. For example, `GitHub Issues erstellen`, `Committen und pushen` and `Immer einen PR erstellen` request the same publication steps. Use `Nicht pushen` to handle publication yourself. Questions and descriptions do not grant permission. Use English for the additional options below.
 
 - `Repository: owner/name` checks the project against the named repository. `Base branch: develop` selects the starting branch. Otherwise the first PR targets the repository's default branch.
 - `Use dedicated branches` requests a new branch for each phase. Requiring PRs also requires phase issues and dedicated branches. Asking only to push does not turn on issue creation.

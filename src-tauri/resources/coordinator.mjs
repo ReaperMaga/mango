@@ -1,4 +1,4 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. 3578b73bb9b0869a8b144f42ffd96d98
+// Built from app/ by `pnpm coordinator:build`. Do not edit. c1580782fd8b49e121717bad3c01924b
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/runDecisions.ts app/utils/runInbox.ts app/utils/runRecord.ts app/utils/runTasks.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -6981,12 +6981,42 @@ function snapshot(p) {
 	};
 }
 // app/utils/executionPolicy.ts
+function germanWorkflow(line) {
+	const normalized = line.toLowerCase().replace(/\s+/g, " ").replace(/^bitte /, "");
+	const request = normalized.replace(/^(?:ich (?:will|möchte)(?: auch noch)?,? dass? wir |alles soll )/, "");
+	const passive = request !== normalized;
+	if (/^(?:nicht|niemals|nie) (?:committen (?:und|oder) pushen|pushen (?:und|oder) committen)$/.test(request)) return {
+		commit: false,
+		push: false
+	};
+	const rules = {};
+	for (const part of request.split(/,(?! bevor ) *(?:aber )?| und (?:dann )?/)) {
+		const action = passive ? part.replace(/ erstellt (?:wird|werden)$/, " erstellen") : part.replace(/^erstelle (.+)$/, "$1 erstellen");
+		if (/^(?:immer )?(?:ein(?:en)? )?(?:prs?|pull[ -]requests?) erstellen$/.test(action)) rules.pullRequests = true;
+		else if (/^(?:github[ -])?issues erstellen$/.test(action)) rules.issues = true;
+		else if (/^in issues unterteilt werden(?:,? bevor es (?:ge)?committ?(?:ed|et) wird)?$/.test(action)) {
+			rules.issues = true;
+			rules.taskIssues = true;
+		} else if (action === "committen" || passive && /^(?:ge)?committ?(?:ed|et) werden$/.test(action)) rules.commit = true;
+		else if (action === "pushen" || passive && /^gepush(?:t|ed) werden$/.test(action)) rules.push = true;
+		else if (/^(?:nicht|niemals|nie) direkt (?:auf|nach) (?:main|master) pushen$/.test(action)) rules.branches = true;
+		else if (/^(?:nicht|niemals|nie) (?:automatisch )?pushen$/.test(action)) rules.push = false;
+		else if (/^(?:nicht|niemals|nie) (?:automatisch )?committen$/.test(action)) rules.commit = false;
+		else return;
+	}
+	return rules;
+}
 function instructions(text) {
 	const out = {};
 	const clauses = text.replace(/’/g, "'").replace(/[`*]/g, "").split(/[;!\n]|\.(?:\s|$)|(?:,|\band\b|\bbut\b)\s*(?=(?:never|do not|don't|always|no |disable|enable|create |open |require ))/i);
 	for (const raw of clauses) {
 		const line = raw.trim().replace(/^[-#>\d.)\s]+/, "");
 		if (!line || line.endsWith("?")) continue;
+		const german = germanWorkflow(line);
+		if (german) {
+			Object.assign(out, german);
+			continue;
+		}
 		const no = /\b(?:no|not|never|without|avoid|don't|disable[ds]?|forbid(?:den)?|prohibit(?:ed)?|off|false)\b/i.test(line);
 		const command = line.replace(/^(?:(?:please|always|also|then|and|automatically|you must|you should|enable|disable|never|do not|don't|no)\s+)+/i, "");
 		if (!no && /\b(?:pull[ -]requests?|prs?)\b/i.test(line) && (/^(?:create|open|make|use|require|submit|raise|file) (?:a |one |new |github |individual |separate )*(?:pull[ -]requests?|prs?)\b/i.test(command) || /\b(?:pull[ -]requests?|prs?) (?:are |is )?(?:required|mandatory|only|for (?:each|every))\b|\b(?:via|through|as) (?:a |individual |separate )?(?:pull requests?|prs?)\b/i.test(line))) out.pullRequests = true;
