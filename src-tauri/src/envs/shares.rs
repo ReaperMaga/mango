@@ -622,13 +622,16 @@ fn share_command(id: &str) -> String {
     format!("command=\"{}\"", share_command_text(id).replace('"', "\\\""))
 }
 
-/// A new share on a machine (bash, as the agent user). Args: N VIA EP OPTS PRE POST E EXPZ.
+/// A new share on a machine (bash, as the agent user). Args: N VIA EP OPTS PRE POST E EXPZ ADD.
 /// `EP` is `host:port` for `public`; for `tailscale` the script finds the tailnet address and the
-/// SSH server's port. Changes nothing but the agent user's own `authorized_keys`. Chatter goes to
-/// stderr; results are `mango-endpoint …`, `mango-hostkey …` (and `mango-ufw active`) on stdout.
+/// SSH server's port: one Tailscale SSH does not take, which is any but 22 while Tailscale SSH is on.
+/// With only 22 there it refuses (`EnvShareDialog.vue` offers the port on seeing that refusal), unless `ADD` holds
+/// [`MACHINE_TAILNET_PORT`], which it runs as root to add [`TAILNET_PORT`] (the person's click).
+/// Otherwise it changes nothing but the agent user's own `authorized_keys`. Chatter goes to stderr;
+/// results are `mango-endpoint …`, `mango-hostkey …` (and `mango-ufw active`, `mango-port-added`) on stdout.
 pub(super) const MACHINE_CREATE: &str = r##"set -euo pipefail
 exec 3>&1 1>&2
-N=$1 VIA=$2 EP=$3 OPTS=$4 PRE=$5 POST=$6 E=$7 EXPZ=$8
+N=$1 VIA=$2 EP=$3 OPTS=$4 PRE=$5 POST=$6 E=$7 EXPZ=$8 ADD=${9:-}
 fail() { printf 'mango-error: %s\n' "$*" >&2; exit 1; }
 [ "$(id -un)" = agent ] || fail "Mango did not reach $N as the agent user. Set the machine up again."
 kt= hk=
@@ -639,12 +642,21 @@ if [ "$VIA" = tailscale ]; then
   command -v tailscale >/dev/null 2>&1 || fail "Install Tailscale on $N and sign it in first."
   ip=$(tailscale ip -4 2>/dev/null | head -n 1 || true)
   [ -n "$ip" ] || fail "Install Tailscale on $N and sign it in first (it is installed but not on a tailnet)."
-  port=$(sudo -n /usr/sbin/sshd -T 2>/dev/null | awk '$1 == "port" { print $2; exit }' || true)
-  case $port in ''|*[!0-9]*) port=22 ;; esac
+  ports=$(sudo -n /usr/sbin/sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }' || true)
+  port=$(printf '%s\n' "$ports" | grep -x '[0-9][0-9]*' | head -n 1 || true)
   prefs=$(tailscale debug prefs 2>/dev/null || sudo -n tailscale debug prefs 2>/dev/null || true)
-  if [ "$port" = 22 ] && printf '%s\n' "$prefs" | grep -q '"RunSSH": *true'; then
-    fail "Tailscale SSH answers port 22 on the tailnet address of $N, so a link there would not reach its SSH server. Share it over the network instead, or turn Tailscale SSH off there (sudo tailscale set --ssh=false)."
+  if printf '%s\n' "$prefs" | grep -q '"RunSSH": *true'; then
+    # Tailscale SSH answers port 22 on the tailnet address: any other port of the SSH server reaches it.
+    port=$(printf '%s\n' "$ports" | grep -x '[0-9][0-9]*' | grep -vx 22 | head -n 1 || true)
+    if [ -z "$port" ]; then
+      [ -n "$ADD" ] || fail "Tailscale SSH answers port 22 on the tailnet address of $N, so a link there would not reach its SSH server. Mango can have that SSH server also listen on port 22022 (Tailscale SSH stays on), or share it over the network instead."
+      sudo -n true 2>/dev/null || fail "Mango's agent user on $N cannot use sudo, so it could not add the port. Set the machine up again."
+      sudo -n bash -c "$ADD" mango-tailnet-port
+      echo "mango-port-added" >&3
+      port=22022
+    fi
   fi
+  case $port in ''|*[!0-9]*) port=22 ;; esac
   EP="$ip:$port"
 fi
 [ -n "$EP" ] || fail "No address to share $N at."
@@ -672,12 +684,60 @@ touch "$f"
 chmod 0600 "$f"
 if [ -s "$f" ] && [ -n "$(tail -c 1 "$f")" ]; then printf '\n' >> "$f"; fi
 printf '%s %s endpoint=%s %s\n' "$opts" "$PRE" "$EP" "$POST" >> "$f"
-if [ "$VIA" = public ] && command -v ufw >/dev/null 2>&1; then
+if command -v ufw >/dev/null 2>&1; then
   st=$(sudo -n ufw status 2>/dev/null || true)
   case $st in "Status: active"*) echo "mango-ufw active" >&3 ;; esac
 fi
 echo "mango-endpoint $EP" >&3
 echo "mango-hostkey $hk" >&3
+"##;
+
+/// Root, on a machine whose SSH server listens on 22 only while Tailscale SSH takes 22 on the tailnet
+/// address: the server also listens on [`TAILNET_PORT`] (every address, the same settings), through a
+/// drop-in of its own that is all it writes. A `Port` line replaces the default 22, so the drop-in
+/// names 22 too unless the main config already does. The server is reloaded the way it runs (Ubuntu's
+/// ssh.socket, or the service), sessions stay up, and unless both ports answer afterwards the drop-in
+/// goes and the server is put back.
+pub(super) const MACHINE_TAILNET_PORT: &str = r##"set -u
+conf=/etc/ssh/sshd_config.d/10-mango-tailnet.conf
+fail() { printf 'mango-error: %s\n' "$*" >&2; exit 1; }
+ports() { /usr/sbin/sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }' | sort -un | tr '\n' ' '; }
+has() { case " $(ports)" in *" $1 "*) return 0 ;; esac; return 1; }
+socket=
+if systemctl is-enabled --quiet ssh.socket 2>/dev/null || systemctl is-active --quiet ssh.socket 2>/dev/null; then
+  socket=1
+elif systemctl is-active --quiet ssh.service 2>/dev/null; then unit=ssh.service
+elif systemctl is-active --quiet sshd.service 2>/dev/null; then unit=sshd.service
+else fail "Mango could not tell how the SSH server runs on this machine (no ssh.socket, ssh or sshd service), so it added no port."
+fi
+apply() {
+  if [ -n "$socket" ]; then
+    # Socket activation (Ubuntu 24.04+): the ports live in ssh.socket, made from the config at daemon-reload.
+    systemctl daemon-reload && { systemctl stop ssh.service >/dev/null 2>&1 || true; } && systemctl restart ssh.socket
+  else
+    systemctl reload "$unit"
+  fi
+}
+answers() { (exec 5<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+undo() { rm -f "$conf"; apply >/dev/null 2>&1 || true; fail "$@"; }
+[ -d /etc/ssh/sshd_config.d ] || install -d -m 0755 /etc/ssh/sshd_config.d || fail "Could not make /etc/ssh/sshd_config.d."
+# sshd -t and -T want it, and with socket activation it is there only while the service runs.
+install -d -m 0755 /run/sshd
+printf '%s\n' "# Written by Mango: the SSH server also listens on port 22022, for share links over Tailscale" \
+  "# (Tailscale SSH answers port 22 on the tailnet address). Delete this file and reload ssh to undo." \
+  "Port 22022" > "$conf" || fail "Could not write $conf."
+chmod 0644 "$conf"
+has 22 || printf 'Port 22\n' >> "$conf"
+/usr/sbin/sshd -t >/dev/null 2>&1 || undo "The SSH server's settings do not check out with port 22022 added (sshd -t), so Mango left them as they were."
+has 22 && has 22022 || undo "The SSH server ignores /etc/ssh/sshd_config.d (put 'Include /etc/ssh/sshd_config.d/*.conf' at the top of /etc/ssh/sshd_config), so Mango left it as it was."
+apply >/dev/null 2>&1 || undo "Reloading the SSH server with port 22022 failed, so Mango put it back as it was."
+up=
+for _ in $(seq 40); do
+  if answers 22 && answers 22022; then up=1; break; fi
+  sleep 0.5
+done
+[ -n "$up" ] || undo "The SSH server did not answer on ports 22 and 22022 after the change, so Mango put it back as it was."
+echo "The SSH server now also listens on port 22022 ($conf)." >&2
 "##;
 
 /// Lists a machine's share lines (POSIX sh, as the agent user).
@@ -722,8 +782,8 @@ done
 printf 'mango-removed %s\nmango-ended %s\n' "$removed" "$ended"
 "##;
 
-/// The remote argv of a new share on a machine.
-fn machine_create_remote(p: &CreatePlan, endpoint: &str, id: &str) -> Vec<String> {
+/// The remote argv of a new share on a machine; `add_port` lets a tailnet share add [`TAILNET_PORT`].
+fn machine_create_remote(p: &CreatePlan, endpoint: &str, id: &str, add_port: bool) -> Vec<String> {
     vec![
         "bash".into(),
         "-c".into(),
@@ -737,6 +797,7 @@ fn machine_create_remote(p: &CreatePlan, endpoint: &str, id: &str) -> Vec<String
         p.post.clone(),
         p.expires_s.to_string(),
         if p.expires_s > 0 { expiry_timespec(p.expires_s) } else { String::new() },
+        if add_port && p.via == "tailscale" { MACHINE_TAILNET_PORT.into() } else { String::new() },
     ]
 }
 
@@ -750,10 +811,19 @@ pub(super) fn machine_revoke_remote(id: &str, key: Option<&str>) -> Vec<String> 
 /// The note shown with a new link to a machine.
 fn machine_note(host: &EnvHost, via: &str, c: &Created) -> String {
     if via == "tailscale" {
-        return format!(
+        let mut n = format!(
             "The link works for people on your tailnet (or with {} shared to them in Tailscale) whose ACLs let them reach {} on port {}.",
             host.name, c.host, c.port
         );
+        if c.port_added {
+            n.push_str(&format!(
+                " Its SSH server now also listens on port {TAILNET_PORT} (/etc/ssh/sshd_config.d/10-mango-tailnet.conf)."
+            ));
+        }
+        if c.ufw {
+            n.push_str(&format!(" ufw is active on {}; if it limits who may connect, allow the port: sudo ufw allow {}/tcp", host.name, c.port));
+        }
+        return n;
     }
     let mut n = format!("People connect to {} port {}, the SSH server of {}.", c.host, c.port, host.name);
     if private_address(&c.host) {
@@ -816,6 +886,8 @@ struct Created {
     endpoint: String,
     host_key: String,
     ufw: bool,
+    /// A machine's SSH server was given [`TAILNET_PORT`] for this share.
+    port_added: bool,
 }
 
 fn parse_created(out: &str) -> Result<Created, String> {
@@ -824,7 +896,8 @@ fn parse_created(out: &str) -> Result<Created, String> {
     let endpoint = field("mango-endpoint ").ok_or_else(bad)?;
     let (host, port) = split_endpoint(endpoint).ok_or_else(bad)?;
     let host_key = field("mango-hostkey ").ok_or_else(bad)?.to_string();
-    Ok(Created { host, port, endpoint: endpoint.to_string(), host_key, ufw: field("mango-ufw ").is_some() })
+    let flag = |k: &str| out.lines().any(|l| l.trim() == k || l.trim().starts_with(&format!("{k} ")));
+    Ok(Created { host, port, endpoint: endpoint.to_string(), host_key, ufw: flag("mango-ufw"), port_added: flag("mango-port-added") })
 }
 
 /// A readable message from a failed share script: its own `mango-error:` line when it
@@ -906,6 +979,7 @@ pub async fn env_share_create(
     label: String,
     via: String,
     expires_in_days: Option<u32>,
+    tailnet_port: Option<bool>,
 ) -> Result<EnvShareLink, String> {
     blocking(move || {
         valid_instance(&instance)?;
@@ -943,7 +1017,7 @@ pub async fn env_share_create(
         let plan = CreatePlan { instance: &instance, via, endpoint_host, pre, post, expires_s };
 
         let (remote, timeout) = if host.machine.is_some() {
-            (machine_create_remote(&plan, &machine_ep, &id), Duration::from_secs(60))
+            (machine_create_remote(&plan, &machine_ep, &id, tailnet_port.unwrap_or(false)), Duration::from_secs(90))
         } else {
             (create_remote(&host, &plan), Duration::from_secs(600))
         };
@@ -1122,9 +1196,10 @@ mod tests {
             post: post.clone(),
             expires_s: 1_700_086_380,
         };
-        let r = machine_create_remote(&plan, "192.168.1.20:22", "k3j9x2m4pq");
+        let r = machine_create_remote(&plan, "192.168.1.20:22", "k3j9x2m4pq", true);
         assert_eq!(&r[..2], ["bash", "-c"]);
-        assert_eq!(r.len(), 4 + 8, "MACHINE_CREATE reads 8 arguments");
+        assert_eq!(r.len(), 4 + 9, "MACHINE_CREATE reads 9 arguments");
+        assert_eq!(r[12], "", "only a tailnet share adds a port");
         assert_eq!(&r[3..7], ["mango-share", "build-box", "public", "192.168.1.20:22"]);
         assert_eq!(r[7], share_command("k3j9x2m4pq"));
         assert_eq!(r[11], "202311152213Z");
@@ -1138,11 +1213,26 @@ mod tests {
         assert_eq!((s.id.as_str(), s.via.as_str(), s.endpoint.as_str(), s.label.as_str()), ("k3j9x2m4pq", "public", "192.168.1.20:22", "it's $(reboot)"));
         assert_eq!(parse_shares(&format!("ssh-ed25519 AAAA mango-machine:6f1c-22\n{line}\n")).len(), 1);
 
-        let c = Created { host: "192.168.1.20".into(), port: 22, endpoint: "192.168.1.20:22".into(), host_key: "X".into(), ufw: true };
+        let c = Created { host: "192.168.1.20".into(), port: 22, endpoint: "192.168.1.20:22".into(), host_key: "X".into(), ufw: true, port_added: false };
         let n = machine_note(&machine(), "public", &c);
         assert!(n.contains("private network") && n.ends_with("sudo ufw allow 22/tcp"), "{n}");
         let c = Created { host: "box.example.com".into(), ufw: false, ..c };
         assert!(!machine_note(&machine(), "public", &c).contains("private"));
+
+        // Over Tailscale with the port added: the root script goes along, and the note says what changed.
+        let plan = CreatePlan { via: "tailscale", ..plan };
+        let r = machine_create_remote(&plan, "", "k3j9x2m4pq", true);
+        assert_eq!(r[12], MACHINE_TAILNET_PORT);
+        assert!(ssh::line(&r).is_ascii());
+        assert_eq!(machine_create_remote(&plan, "", "k3j9x2m4pq", false)[12], "");
+        // EnvShareDialog.vue offers to add the port when it sees this refusal: keep the two in step.
+        assert!(MACHINE_CREATE.contains("Tailscale SSH answers port 22 on the tailnet address of $N, so"));
+        assert!(MACHINE_TAILNET_PORT.contains(&format!("Port {TAILNET_PORT}")));
+        let c = Created { host: "100.116.31.25".into(), port: TAILNET_PORT, endpoint: "100.116.31.25:22022".into(), host_key: "X".into(), ufw: true, port_added: true };
+        let n = machine_note(&machine(), "tailscale", &c);
+        assert!(n.contains("10-mango-tailnet.conf") && n.ends_with("sudo ufw allow 22022/tcp"), "{n}");
+        let c = parse_created("mango-endpoint 100.116.31.25:22022\nmango-hostkey X\nmango-port-added\n").unwrap();
+        assert!(c.port_added && !c.ufw && c.port == TAILNET_PORT);
     }
 
     /// The revoke script takes only that share's line off, and the file keeps its other lines as they were.
@@ -1367,7 +1457,12 @@ mod tests {
             eprintln!("no sh found; skipping");
         }
         if let Some(bash) = crate::bin::find("bash").filter(real) {
-            for (name, s) in [("instance create", INSTANCE_CREATE), ("instance revoke", INSTANCE_REVOKE), ("machine create", MACHINE_CREATE)] {
+            for (name, s) in [
+                ("instance create", INSTANCE_CREATE),
+                ("instance revoke", INSTANCE_REVOKE),
+                ("machine create", MACHINE_CREATE),
+                ("machine tailnet port", MACHINE_TAILNET_PORT),
+            ] {
                 check_syntax(&bash, name, s);
             }
         } else {
@@ -1408,7 +1503,7 @@ mod tests {
         let (a, p) = machine_endpoint(&host, ssh_g(&host, true).map(|o| parse_ssh_g(&o))).unwrap();
         let ep = format!("{}:{p}", endpoint_host(&a));
         let plan = CreatePlan { instance: "build-box", via: "public", endpoint_host: String::new(), pre, post, expires_s };
-        let out = ssh::run(&host, &machine_create_remote(&plan, &ep, &id), Duration::from_secs(60)).map_err(machine_error);
+        let out = ssh::run(&host, &machine_create_remote(&plan, &ep, &id, false), Duration::from_secs(60)).map_err(machine_error);
         let revoke = || ssh::run(&host, &machine_revoke_remote(&id, None), Duration::from_secs(60)).map_err(machine_error);
 
         let checked = (|| -> Result<(String, bool), String> {

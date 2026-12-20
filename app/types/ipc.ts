@@ -2541,7 +2541,7 @@ export interface Commands {
   /* sharing: give someone full access to one environment (not the server) with a one-line link */
   env_shares: [{ hostId: string; instance: string }, EnvShare[]]
   /** Add an access key to the environment (setting up its SSH server and, for `public`, the forwarded port). */
-  env_share_create: [{ hostId: string; instance: string; label: string; via: EnvShareVia; expiresInDays: number | null }, EnvShareLink]
+  env_share_create: [{ hostId: string; instance: string; label: string; via: EnvShareVia; expiresInDays: number | null; tailnetPort?: boolean }, EnvShareLink]
   /** Remove that key (and the forwarded port when no public share is left). */
   env_share_revoke: [{ hostId: string; instance: string; shareId: string }, void]
   /** Read a pasted link without saving anything. */

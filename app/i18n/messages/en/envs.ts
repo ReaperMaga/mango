@@ -670,6 +670,8 @@ export const envs = {
     machineHint: 'They connect to {host}, the SSH server of {name}, as the agent user. Only the key in the link gets in; nothing on the machine is opened or changed.',
     machineQuiet: 'People reach the machine at another address? Set its public address in its settings.',
     machineTailscaleHint: 'They connect to the tailnet address of {name}, {ip}, so they must be on your tailnet.',
+    addPort: 'Add port 22022 and create link',
+    addPortHint: 'The SSH server of {name} will also listen on port 22022, on every address it listens on now, with the same settings. Tailscale SSH stays on. Mango writes /etc/ssh/sshd_config.d/10-mango-tailnet.conf; delete it to undo.',
     machineSettingUpNote: 'Mango adds a key for this link to the agent user on {name}. This takes a moment.',
     noteMachine: 'Anyone with this link can sign in to {name} as the agent user, which has root on the machine through sudo. Send it privately. This is the only time Mango shows it; revoke it here any time.',
   },

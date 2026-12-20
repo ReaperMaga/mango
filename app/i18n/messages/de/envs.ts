@@ -672,6 +672,8 @@ export const envs: Messages['envs'] = {
     machineHint: 'Sie verbinden sich mit {host}, dem SSH-Server von {name}, als Benutzer agent. Nur der Schlüssel im Link kommt hinein; auf der Maschine wird nichts geöffnet oder geändert.',
     machineQuiet: 'Andere erreichen die Maschine unter einer anderen Adresse? Trag ihre öffentliche Adresse in ihren Einstellungen ein.',
     machineTailscaleHint: 'Sie verbinden sich mit der Tailnet-Adresse von {name}, {ip}, und müssen daher in deinem Tailnet sein.',
+    addPort: 'Port 22022 hinzufügen und Link erstellen',
+    addPortHint: 'Der SSH-Server von {name} lauscht dann auch auf Port 22022, auf allen Adressen, auf denen er jetzt lauscht, mit denselben Einstellungen. Tailscale SSH bleibt an. Mango schreibt /etc/ssh/sshd_config.d/10-mango-tailnet.conf; lösche die Datei, um es rückgängig zu machen.',
     machineSettingUpNote: 'Mango fügt dem Benutzer agent auf {name} einen Schlüssel für diesen Link hinzu. Das dauert einen Moment.',
     noteMachine: 'Wer diesen Link hat, kann sich an {name} als Benutzer agent anmelden, der über sudo Root-Rechte auf der Maschine hat. Schick ihn vertraulich. Mango zeigt ihn nur dieses eine Mal; du kannst ihn hier jederzeit widerrufen.',
   },

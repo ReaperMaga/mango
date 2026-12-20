@@ -77,6 +77,8 @@ interface MockInstance extends Omit<EnvInstance, 'ipv4' | 'tailscaleIp' | 'disk'
   shares?: EnvShare[]
   /** Its own SSH server is set up (the first share does that, slowly). */
   sshd?: boolean
+  /** A machine's SSH server also listens on 22022 (Tailscale SSH takes 22 on the tailnet address). */
+  tailnetPort?: boolean
   /** Where its Lore server is published outside the server (the lore-quic and lore-grpc proxy devices). */
   lorePublished?: { address: string; port: number } | null
   /** Its Lore server's sign-in, once set up (`env_lore_auth`). */
@@ -1296,6 +1298,14 @@ export function createMockEnvs(ctx: MockEnvContext) {
         const via = args.via as EnvShareVia
         if (via === 'tailscale' && !i.tsIp) throw new Error(`Install Tailscale on ${i.name} and sign it in first.`)
         const machine = !!h.host.machine
+        // Like the backend: Tailscale SSH takes port 22 on the tailnet address until the SSH server also listens on 22022.
+        if (machine && via === 'tailscale' && !i.tailnetPort) {
+          if (!args.tailnetPort) {
+            await latency(500)
+            throw new Error(`Tailscale SSH answers port 22 on the tailnet address of ${h.host.name}, so a link there would not reach its SSH server. Mango can have that SSH server also listen on port 22022 (Tailscale SSH stays on), or share it over the network instead.`)
+          }
+          i.tailnetPort = true
+        }
         if (!machine && !i.installed.base) throw new Error(`${i.name} has no agent user yet. Install the Base system component first.`)
         // The first share sets up the environment's own SSH server: slow, once. A machine's answers already.
         await latency(machine ? 700 : i.sshd ? 900 : 4200)
@@ -1306,7 +1316,7 @@ export function createMockEnvs(ctx: MockEnvContext) {
         // A machine's are its own SSH server's port.
         const taken = h.instances.flatMap(x => x.shares ?? []).filter(s => s.via === 'public').map(s => Number(s.endpoint.split(':').pop()))
         const own = shares.find(s => s.via === 'public')
-        const port = machine ? (h.host.port ?? 22) : via === 'tailscale' ? 22022 : own ? Number(own.endpoint.split(':').pop()) : Math.max(22100, ...taken) + 1
+        const port = machine ? (via === 'tailscale' ? 22022 : h.host.port ?? 22) : via === 'tailscale' ? 22022 : own ? Number(own.endpoint.split(':').pop()) : Math.max(22100, ...taken) + 1
         const days = args.expiresInDays as number | null
         const created = Date.now()
         const share: EnvShare = {

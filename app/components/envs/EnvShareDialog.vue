@@ -15,7 +15,9 @@ import EnvQr from './EnvQr.vue'
  *
  * A single machine is shared through its own SSH server, as its agent user: at the
  * address Mango reaches it at (or its public address), or at its tailnet address.
- * Nothing is installed or opened there, so creating a link is quick.
+ * Nothing is installed or opened there, so creating a link is quick. The one exception
+ * is the person's click: where Tailscale SSH takes port 22 on the tailnet address, the
+ * machine's SSH server may also listen on port 22022 (`tailnetPort`).
  */
 const props = defineProps<{ open: boolean; hostId: string; instance: string }>()
 const emit = defineEmits<{ close: [] }>()
@@ -117,7 +119,12 @@ const labelError = computed(() => {
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/\.$/, '')
 
-async function submit() {
+/** The backend's refusal while only Tailscale SSH's port 22 is there (`MACHINE_CREATE` in shares.rs, whose test holds the wording). */
+const offerPort = computed(() => machine.value && via.value === 'tailscale'
+  && !!error.value?.includes('Tailscale SSH answers port 22 on the tailnet address of'))
+
+/** `tailnetPort`: the person chose to add port 22022 to the machine's SSH server. */
+async function submit(tailnetPort = false) {
   if (step.value !== 'form') return
   touched.value = true
   error.value = null
@@ -127,7 +134,7 @@ async function submit() {
   tick = setInterval(() => elapsed.value++, 1000)
   try {
     result.value = await envs.createShare(
-      props.hostId, props.instance, label.value.trim(), via.value, days.value === 'never' ? null : Number(days.value),
+      props.hostId, props.instance, label.value.trim(), via.value, days.value === 'never' ? null : Number(days.value), tailnetPort,
     )
     step.value = 'done'
     // The link, selected: ready to copy with the keyboard too.
@@ -173,7 +180,7 @@ const clock = computed(() => `${Math.floor(elapsed.value / 60)}:${String(elapsed
 <template>
   <UiDialog :open="open" :title="title" :width="620" :dismissible="step !== 'creating'" @close="close">
     <!-- 1. who, how, how long -->
-    <form v-if="step !== 'done'" id="env-share-form" class="sh" novalidate @submit.prevent="submit">
+    <form v-if="step !== 'done'" id="env-share-form" class="sh" novalidate @submit.prevent="submit()">
       <p class="sh__lede">
         {{ machine && host ? t('envs.share.ledeMachine', { name: host.name })
           : host ? t('envs.share.lede', { name: instance, host: host.name }) : t('envs.share.ledeServer', { name: instance }) }}
@@ -241,6 +248,10 @@ const clock = computed(() => `${Math.floor(elapsed.value / 60)}:${String(elapsed
         <CircleAlert aria-hidden="true" />
         <span class="selectable">{{ t('envs.share.failed', { error }) }}</span>
       </p>
+      <template v-if="offerPort">
+        <p class="sh__hint sh__offer">{{ t('envs.share.addPortHint', { name: shownName }) }}</p>
+        <UiButton size="sm" class="sh__fix" @click="submit(true)">{{ t('envs.share.addPort') }}</UiButton>
+      </template>
       <UiButton v-if="error && /public address/i.test(error)" size="sm" class="sh__fix" @click="editServer">
         {{ host ? t('envs.share.editServer', { name: host.name }) : t('envs.share.editServerUnnamed') }}
       </UiButton>
@@ -359,6 +370,7 @@ const clock = computed(() => `${Math.floor(elapsed.value / 60)}:${String(elapsed
 .sh__error :deep(svg) { width: 15px; height: 15px; margin-top: 2px; flex: none; }
 .sh__error span { color: var(--fg); }
 .sh__fix { justify-self: start; margin: calc(var(--space-2) * -1) 0 0 23px; }
+.sh__offer { margin: calc(var(--space-2) * -1) 0 0 23px; }
 
 /* ---- the link ---- */
 .done { display: grid; gap: var(--space-4); }

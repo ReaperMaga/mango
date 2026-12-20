@@ -607,9 +607,10 @@ export const useEnvironments = defineStore('environments', {
     /**
      * A new share and its link: the only time the link exists outside the link itself.
      * The first share of an instance installs an SSH server in it, which can take a minute.
+     * `tailnetPort`: a machine's SSH server may also listen on port 22022, where Tailscale SSH takes 22 (the person's click).
      */
-    async createShare(hostId: string, instance: string, label: string, via: EnvShareVia, expiresInDays: number | null) {
-      const link = await call('env_share_create', { hostId, instance, label, via, expiresInDays })
+    async createShare(hostId: string, instance: string, label: string, via: EnvShareVia, expiresInDays: number | null, tailnetPort = false) {
+      const link = await call('env_share_create', { hostId, instance, label, via, expiresInDays, tailnetPort })
       const key = instanceKey(hostId, instance)
       this.shares[key] = [link.share, ...(this.shares[key] ?? []).filter(s => s.id !== link.share.id)]
       return link
