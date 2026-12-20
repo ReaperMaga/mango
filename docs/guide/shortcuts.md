@@ -74,9 +74,12 @@ In the menu of the run button under the message box (agent, model, effort, permi
 
 | Keys | Action |
 | --- | --- |
-| <kbd>Enter</kbd> in Messages to the team | Send a message, resuming a finished run (<kbd>Shift</kbd> <kbd>Enter</kbd> for a new line) |
-| <kbd>Ctrl</kbd> <kbd>Enter</kbd> in Messages to the team | Steer now: also into the lead's turn under way |
-| <kbd>Ctrl</kbd> <kbd>Enter</kbd> / <kbd>Esc</kbd> while changing the goal | Save / cancel the new goal |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> in a focused composer | Start or stop dictation |
+| <kbd>Esc</kbd> during recording or transcription | Discard the pending transcript and keep existing text and files |
+| <kbd>Enter</kbd> in a multiline composer | Insert a line break |
+| <kbd>Ctrl</kbd> <kbd>Enter</kbd> in Goal on New run | Start or create a plan after validation |
+| <kbd>Ctrl</kbd> <kbd>Enter</kbd> in Messages | Send to the selected recipient, or steer the lead during an active turn when available |
+| <kbd>Ctrl</kbd> <kbd>Enter</kbd> in Ask Mango | Ask a private question about the selected run |
 
 ## Sidebar
 

@@ -1,17 +1,16 @@
 # Orchestrator
 
-A team of agents builds a piece of software from a goal you write. The team is yours: you decide who is on it, what each one looks after and which agent and model each one runs on. Mango coordinates them in phases, with reviews and fix rounds, and you can watch every step and step in at any point.
+Give Mango a goal. One lead plans the work in phases, assigns tasks, integrates changes and owns the result. Add workers for parallel tasks and reviewers for independent checks. You can ask about progress, steer the lead, or require your approval before the team edits files.
 
 ## The team
 
-Every team has one **lead**. It plans the work in phases, briefs the others, builds what is left, oversees review fixes and commits. Beside it you can add:
+The starting draft has just the **lead**. With zero workers the lead does the work. **Enable workers** proposes two. Choose 0–8 in total. The count is also the maximum number of concurrent worker assignments. Idle workers use no turns.
 
-- **Workers**, who take the tasks the lead hands out in each phase.
-- **Reviewers**, who inspect each phase and never change files. Each looks after one concern: security, the interface, the accounting rules of an invoicing app, whatever matters for this product.
+Workers are generalists. A numbered worker takes one task at a time and can take another when its work is ready. Its first assignment creates its chat. Set the agent, model and effort once, or split the count into groups under **Advanced**. This lets you mix models without writing job descriptions for individual workers.
 
-Each persona has a name, a one-line focus, a brief (its instructions, in plain sentences) and its own agent, model and effort, so one team can mix Claude Code, Codex, OpenCode and providers. Providers run only on this computer, so a remote project's team uses the CLIs.
+Add up to eleven **reviewers** independently of that count. Each has a name, focus, instructions, agent and model. **Generate reviewers** uses an agent turn to propose reviewers from the goal and attachments. Inspect the suggestions before adding them to the list or replacing existing reviewers. The lead and workers stay as configured.
 
-A reviewer also has a **strictness**, set with a slider in five steps; the team list and the overview show it with the reviewer's role:
+Each reviewer has five **strictness** levels. Higher levels ask for more scrutiny and can lead to more fix rounds and higher usage.
 
 - **Relaxed**: raises only what breaks the phase's goal or loses data; only a blocker holds the phase for a fix.
 - **Fair**: real defects and a few useful minors; blockers and majors hold the phase.
@@ -19,21 +18,53 @@ A reviewer also has a **strictness**, set with a slider in five steps; the team 
 - **Very strict**: as strict, and every finding of its own holds the phase, minors too; it does not approve while one is open.
 - **Relentless** adds isolated tests for invalid input, simulated failures, concurrency and boundary values. Anything the reviewer cannot verify is a finding.
 
-A stricter reviewer means more fix rounds, more turns and more tokens. **Review rounds** still caps it: when the rounds run out, what is open is deferred and the next phase starts.
+**Review rounds** limits review and fix cycles per phase. Zero skips automated review. At the limit Mango checks whether the phase can close. An unresolved blocker can still need your decision.
 
 ## Set up a run
 
 Open the Orchestrator from **New chat ▾ > Orchestrator** in the sidebar, the project's menu, the command palette (**Open the Orchestrator**) or <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>O</kbd>. It opens as a tab beside the chats, one per project, with a new draft that has only the lead.
 
-1. Write what you want the team to build in **Goal**. Use **Attach files**, drop files onto the goal, or paste a screenshot. You can add up to 10 files, each up to 25 MB. Click an image to preview it. Hover over a file and click **×** to remove it before you start.
-2. Build the **team**. Expand **Team defaults** to choose the agent, model and effort for new personas. **Apply to all** updates the whole team and asks for confirmation before replacing different choices. **Add persona** adds a blank worker or reviewer, one from a template (Builder, UI and UX, Security, Code quality, QA and testing, Performance, Accessibility) or a domain expert for a field you name. Nothing is added for you. Click a persona to edit it; the arrows (or <kbd>Alt</kbd> <kbd>↑</kbd> / <kbd>Alt</kbd> <kbd>↓</kbd>) reorder the team.
-3. Or **Generate…**: an agent of your choice designs personas for a description (the goal, to begin with), 1 to 8 of them, replacing the team or adding to it. It uses that agent's quota. The personas it writes start on the team's defaults, and the result is an ordinary team you can edit.
-4. Choose the **settings**: the permission mode the team's chats run in (in Ask first, every approval waits for you in the persona's chat), review rounds per phase (0 to 5), how many tasks run at once (1 to 4), whether the lead commits after each phase, whether each persona starts a **new conversation each phase** (on by default), and whether the run **plans on GitHub** (see below).
-5. Select **Start** in the header. If anything is missing, check the list above the settings and the highlighted persona rows.
+1. Give the run an optional name. In **Goal**, describe the outcome and how to check it. Attach examples or screenshots.
+2. Choose a workflow, a lead, workers and reviewers. Select the workspace and check the branch. Decide whether to commit after each phase.
+3. Choose permissions. In **Ask first**, open the relevant chat for tool approvals. **Full auto** lets agents edit files and run commands unattended. Running inside the environment needs Full auto.
+4. Choose required tests, how blockers affect completion, and any sign-off points. Enable **Plan first** if you want to review the plan before implementation.
+5. Select **Start** or **Create plan**. The setup shows any missing requirements. Starting uses the chosen agents’ quota.
 
-Files stay with the draft. **Generate…** includes them with the description, and each persona gets them when it starts a conversation, including at the start of a fresh phase. You can still see the files under **Goal** after you start. Changing the goal text keeps the original files.
+### Start from existing work
 
-In a remote project, Mango copies files into the environment when you attach them. Removing a file from the goal leaves that copy in the environment.
+Create a draft from a chat message, a linked issue, a failed CI job or a Planner item. Check the preview, project and branch. Importing keeps a snapshot and a link back to its source. It leaves branches, source items, CI and GitHub publishing settings alone. Selected CI output becomes a redacted text attachment. Check the preview for private information before sharing it with an agent.
+
+If there is a draft, preview the combined goal before appending. Appending replaces the previous source link. If work is already running, open the active run or copy the proposed goal. Nothing is sent to that team automatically.
+
+### Dictation and attachments
+
+Drag the bottom-right corner of a goal or message field to give the text more room. The attachment and dictation controls stay below the text.
+
+Use **Dictate** or <kbd>Ctrl</kbd>/<kbd>⌘</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> in a focused composer. Set up the local model in **Settings → Voice**. Stop to insert editable text at the selection, or press <kbd>Esc</kbd> to discard the recording. Audio stays on the device. Read the transcript before submitting. Dictating never starts a run or sends a message.
+
+Use **Attach files**, paste a screenshot, drop files or choose available captures. Review the recipient and remove anything unnecessary before sending. Wait for preparation to finish. Remote attachments are copied to the environment. Removing an attachment from a draft leaves its prepared copy there. Goal files are available to the team. Files attached to a question, message or review travel with that item.
+
+### Plan first
+
+This switch is optional and requires a Codex lead for read-only planning. In **Needs you**, review the phases, checks, planned edits and dependencies. Approve the exact revision, request changes, or edit the proposal on desktop. Plan revisions can cost another planning turn. Implementation, worker worktrees and publishing wait for approval. Approving leaves the run’s permission mode untouched.
+
+A changed scope can require a new approval. Completed work remains in the record. A stale answer cannot approve a newer proposal. Closing the window and resuming cannot skip the decision.
+
+### Workflows
+
+Choose **Build a feature**, **Fix a bug**, **Research**, **Code audit**, **UI development** or **Refactor**. Research and audit require Codex in every role and disable edits and publication. Preview the stages and required outputs, reorder stages, add instructions and checks, or request sign-off at particular stages. Changes need a verification stage before delivery.
+
+Save named workflows locally or preview JSON definitions under `.mango/workflows/`. A definition has `version` set to 1, an `id`, a `name`, a `readOnly` flag and an ordered `stages` array. Each stage has a known `type` and optional `instructions`, `checks` and `signOff`. Mango validates the definition and saves a copy with the run. Editing the definition later leaves that run intact.
+
+### Worker workspaces
+
+**Shared** uses the project folder. Mango schedules independent tasks together and serializes overlapping or unknown file scopes. Use Shared with existing edits, non-Git projects, Unity Version Control or Lore.
+
+**Isolated** uses a linked Git worktree per worker task. **Hybrid** shares independent work and isolates risky scopes where possible. Both need Node.js 20 or newer and a clean Git repository root with a commit. Ignored files such as a local `.env` stay in the original folder. Prepare any required dependencies separately.
+
+Mango records the base and proposed changes, then applies compatible changes one at a time without staging them. Dependent tasks receive integrated inputs even with automatic commits off. A changed base, external edits or a conflict can pause the run. Worktrees are retained for inspection. Use the existing Git worktree controls to remove a tree when you no longer need its edits.
+
+For overlapping changes, compare the worker’s proposal with the project in **Changes**. Resolve the conflict in the project folder and save your files. In the blocked task, choose **Check saved files**, then **Use these files**. Resume verifies the exact snapshot and leaves the worker patch unapplied. Set aside unrelated edits first. A changed branch or commit requires restoring the original base.
 
 ## Blocked Codex reviews
 
@@ -43,64 +74,57 @@ To keep a run moving without those reviews, turn on **Settings → Continue afte
 
 ## While it runs
 
-The lead plans the phases first. Then, phase by phase: the lead splits the phase into tasks, the workers do them (several at once, in the same folder), the lead integrates and builds the rest, and the reviewers check it. When findings require changes and another round is left, the lead decides how to fix them. The reviewers who asked for changes check the result again. What is still open when the rounds run out is deferred, and the next phase starts. Once every phase is done, the lead checks the goal is met (and may add a few phases), then writes a final summary.
+Select a phase to inspect it. The **Back** arrow beside the phase title returns to the previous view.
 
-The lead can fix the findings directly or give workers one batch of independent fixes per round. It groups duplicate findings and favors the worker who built the affected part or a specialist. Small changes and fixes that span several areas stay with the lead. Workers get specific findings and files, work in their existing phase chats, and follow the same parallel task limit. Mango checks for overlapping file assignments. Workers share a folder and must follow their file assignments. Mango does not lock the files.
+**Tasks** shows one progress segment per task. Each row lists the owner and status. Expand it to read the brief, see what’s holding up the work or open the worker’s report. Switch between **List** and **Graph** without losing your selection. A free worker can take an independent task while another waits for a decision. A dependent task waits for its inputs to be integrated.
 
-You can follow each delegated fix in the phase's task list. The lead checks the actual changes, finishes failed or unassigned fixes, runs the build and tests, then commits if enabled. Only the lead's final report goes to the reviewers. Delegation adds worker turns and a final integration turn without using another review round.
+Open the worker’s chat to see its tools and permission prompts. **Team** shows live activity when available. Run usage lists elapsed time, turns, reported tokens and costs. Missing usage stays unknown. Compact windows put secondary views in the view menu.
 
-The header keeps the run name, state and controls in view while you read a report. Select **Goal** to expand the full text and see attachments. Select it again to return to the one-line preview.
+**Reviews** lists open findings first. When findings have different statuses, select a status to filter the list. Expand a finding to see the reviewer’s explanation, linked files, follow-up tasks and rechecks. Below the findings, open a review round to read the verdicts and the lead’s reply. The latest round appears first.
 
-Click the run name to rename it. For unnamed runs, Mango uses a short first line from the goal. If that line is long, the header and sidebar use the GitHub plan title when available, or the project folder name.
+Reviewers check their own findings. A missing finding in a later reply stays unresolved until the reviewer explicitly confirms its fix. Duplicate reports are grouped for display. A group stays open while any report remains open. The lead can fix issues directly or delegate one batch of repairs per round.
 
-- **Phases** shows progress through the plan. Select a phase or use the up and down arrow keys in the list. Mango follows the active phase until you choose another. Select the active phase to follow it again.
-- The center shows the selected phase’s tasks, reports, reviews and findings. The message field stays at the bottom.
-- **Team** shows each persona’s model and status. Select a persona to open its chat. **Activity** shows the newest events first. In a narrow pane, open **Team and activity** to see both.
-- Open **Run usage** for elapsed time, turns, input and output tokens, reported costs, tasks, review rounds and findings. The breakdown includes each persona’s usage.
+**Needs you** is available in the titlebar, run header and command palette. Open a question, choose an option, answer in your own words or ask for clarification. An answer can unblock a task or sign off a phase. For a tool permission, choose **Review permission in chat** to open the original prompt. An explicitly paused run waits for Resume even after a decision.
 
-Each round groups likely duplicates from different reviewers using the titles and any reported locations. The round and the run show both the unique issue count and the original report count. A group shows the highest reported severity and stays open while any report is open. Expand it to compare each reviewer's wording, severity, status and evidence. Grouping only affects the display. Each reviewer still verifies their own findings.
-
-Task reports, review summaries and finding details start collapsed. Click a row or focus it and press <kbd>Enter</kbd> or <kbd>Space</kbd> to show or hide its full text. Each row opens independently. Long phase goals, issue notes, the lead's summaries and replies to reviewers also start collapsed.
-
-**Pause** lets the turns under way finish, then stops. **Stop** ends them now (asked twice). **Resume** goes on from where it was, also after a failure or a restart of Mango. While a run is paused (or failed), **Settings** in its header opens the same settings as the setup, and you can change them and edit the personas' names, focus, briefs and models; the team's make-up stays as it was planned.
+**Pause** lets current turns finish. **Stop** interrupts them. **Resume** continues saved work after a pause, failure or restart. While paused you can change models for future turns. The team’s membership remains fixed.
 
 ### Phase results
 
-Select a task to open its report as soon as the worker finishes. The report shows what changed, the checks the worker ran and a screenshot when available. The lead can specify which screen to show in the task brief. Mango also asks each worker directly, including workers handling review fixes.
+**Results** starts with the phase status and a short summary. Use **Show all** to read a longer summary. Deferred work, accepted exceptions and changes after review appear just below it. Expand a check, test or report for its evidence. **Open task** takes you to the assignment. Use **Compare results** to inspect another completed phase without leaving this one.
 
-Select a completed phase and choose **Results** to see what the lead built, when the phase finished, what changed after review and which findings the team deferred. Under **Compare results**, expand other phases to read their reports together. Choose **Tasks** to return to the selected phase’s tasks and reviews.
+A reported success and an observed test run are different kinds of evidence. A required automated test needs a matching completed tool result. A manual check needs human confirmation. Missing or stopped checks remain unverified. A change can make earlier evidence stale.
 
-Under **Task reports**, open the workers' reports alongside the lead's summary. Each worker's screenshot shows its own task at the time it finished. The lead can capture a separate picture after integrating the work.
+If a requirement is unmet, inspect its evidence, request changes or accept with a reason where allowed. An exception stays visible separately from a pass. A held phase prevents the next phase, issue closure and push.
 
-The lead reports what it checked, such as a command and its output, an API response or a test result. For visible changes, Mango also asks for a screenshot when the lead has a capture tool. Click the picture to enlarge it. Mango keeps the latest successful capture for each phase and marks it if further fixes followed. If capture fails, the text is still available.
+In **Changes**, choose a task, the phase or the entire run to see changed files and line counts. Expand a file to read its diff and feedback. A file link from a finding opens the matching diff when available.
 
-Mango copies the image into its attachment storage, so reusing the original filename in the next phase keeps the earlier picture intact. Remote projects keep a copy in the environment. Mango leaves screenshots out of GitHub issue comments.
+Select a recorded source or base commit to open the Git log. For a run imported from CI or an issue, the source link returns to that job or issue. Isolated proposals and integrated changes have separate bases. Shared changes may have several contributors. Missing, binary or oversized diffs can have limited detail. Snapshot capture requires Git and Node.js 20 or newer.
+
+Artifacts are files and evidence produced by a run. Open a capture in **Results** or browse phases in **Run gallery**. Compare a before-and-after pair or select multiple images. Earlier captures keep their original revision when available. The run can show an unavailable capture if saving or loading it failed.
+
+### Give feedback
+
+Use **Your review → Add feedback** for a general note about the run, phase, task or file. Choose a priority. You can also select a line or range in a diff, or mark a point or rectangle on a screenshot. Preview and send the drafts together. The lead receives one batch. Follow each item from open to addressed, then verify it or dismiss with a reason. If the original anchor is outdated, attach a new draft to the current evidence. A closed phase keeps its original result.
 
 To revisit a previous run, open **Earlier runs**, choose **View**, then select **Results** on a phase. Older runs show the reports they already saved.
 
 ### Steering a run
 
-Select **Messages** in the run header to ask a question or change priorities. The count covers the whole run. The newest message appears first, with the lead’s reply beneath it. Tags mark goal changes and show which messages are waiting, in progress or answered. Press <kbd>Esc</kbd> to return to the phase. Your draft stays in the dialog while you switch phases.
+Use **Ask Mango** for a private question such as “What is Phase 1 doing?” or “Show me the screenshots from Phase 2.” The local view uses saved reports and captures without an agent turn. An optional Claude Code model uses quota when you ask. It receives a bounded run summary, recent exchanges with that model and the attachments you choose. It cannot run commands or change the run. Private history lasts for this window. Select **Message lead** or **Add to review** to prepare a draft. Check the text, recipient and selected files before sending.
 
-You can still write when the run says **Done**. Sending a message or saving a changed goal resumes the same run. The lead can answer without repeating any work. If it adds phases, the team runs those phases, checks the result and writes a new summary. For an archived run, restore it from **Earlier runs** first.
+Use **Messages** to give the lead instructions, message a particular teammate or address the whole team. Attach a task for context. A direct message reaches the recipient on their next turn. Team announcements leave idle agents idle. The optional extra-turn limit allows bounded questions between agents and can spend additional quota. Unresolved questions come back to you.
 
-**Send** (<kbd>Enter</kbd>) queues your message. Once the current turns finish, the lead answers under your message before any new work starts. It can reword the current phase and revise, reorder, drop or add upcoming phases. Your messages then go with the later jobs (to the workers, the reviewers, and the lead in a new conversation), and they outrank the original goal where the two differ. A message sent while the run is paused waits until **Resume**. One sent before the plan goes into the plan.
-
-**Steer now** (<kbd>Ctrl</kbd> <kbd>Enter</kbd>) appears while the lead is working. It also hands the message to the lead's turn under way, without stopping it, so the lead can act on it at once. The lead is still asked about the plan once that turn ends. When the lead has no turn going, or its turn cannot take a message, the message just waits as with **Send**.
-
-Select the pencil beside the goal to edit it. The new goal holds at once, and the lead hears of it like a message and revises the plan before the next job. Every persona's standing instructions carry the goal, so each one's agent starts its next turn afresh (it keeps the conversation).
-
-When the run plans on GitHub, the issues follow a revised plan: a changed phase's issue is rewritten, a dropped phase's issue gets a comment and is closed as not planned, a new phase gets an issue, and the run's issue lists the phases again.
+**Send** queues an instruction. **Steer now** can also reach the lead’s active turn when supported. A note to the lead can change priorities while keeping the goal intact. Use **Edit goal** for a changed outcome and review the proposed text before saving. Sending a follow-up to a finished run can restart work and spend quota. Archived runs stay available for reading.
 
 ## Planning on GitHub
 
-Switch on **Plan on GitHub** in the setup and the plan lives on the project's GitHub repository as well as in Mango:
+**Plan on GitHub** is optional. Only enable it for material you intend to publish. The goal and plan are public to people with repository access. Check them for sensitive content. Approval in Plan first precedes publication.
 
 - Mango opens one issue per phase and a plan issue with the goal and a linked checklist of phases. Only GitHub titles use Conventional Commits. For example, **Navigation** in Mango might appear as **fix(nav): restore keyboard focus** on GitHub. The lead proposes a title for the whole plan even when the goal starts with a URL.
 - Each phase issue has a **Goal** section and, when supplied, an **Acceptance criteria** checklist. The team uses these checks when building and reviewing the phase. You can edit the checks before the phase starts.
 - Mango requests two labels when it opens an issue, one for its role (`orchestrator: plan` or `orchestrator: phase`) and one for the work (`enhancement` for `feat`, `bug` for `fix`, `documentation` for `docs`, otherwise the commit type). GitHub requires push access to set labels. Later plan edits leave labels alone.
 - Before a phase starts, Mango reads its issue again: an edited title or goal is what the lead works to, comments from people with write access to the repository go to the lead as notes (shown under **Notes from the issue** in the phase), and an issue you closed skips the phase.
-- A finished phase gets a comment with what the lead built and any findings left open, and its issue is closed. The lead's commits for a phase name its issue. When the run is done, its issue gets the final summary and is closed.
+- Once a phase meets its completion requirements, Mango comments on its issue and closes it. Private conversations, attached files and screenshot annotations stay out of issue comments. If creation was interrupted, check GitHub for the proposed issue. Enter its number in **Needs you** to reconnect a matching issue, or type `retry` only after confirming the issue was never created.
 
 It is chosen in the setup and fixed once the run starts. It needs a GitHub repository among the project's remotes and the GitHub CLI signed in (**Settings > Version control**); the setup says which is missing. A repository on GitLab or another host is not supported yet.
 
@@ -126,8 +150,8 @@ In focus mode the rail has an Orchestrator button with the run's state in its co
 
 - A run uses each persona's own account, for every turn. Nothing retries by itself: a turn that fails or is stopped pauses the run with the reason, and **Resume** sends that job again. A worker's failed task is the exception: the lead finishes it when it integrates the phase or its fixes.
 - The work is bounded: review rounds per phase are what you set, the lead may add at most three phases when it checks the goal, and it checks at most twice. A persona that replies while something it started still runs in the background never holds the run up for long: a dev server or a watcher is stopped a few seconds after the reply, since it never ends by itself. Anything else, such as a long build, gets one reminder after 5 minutes asking the agent to stop what it doesn't need and wait for what its report needs; whatever still runs 30 minutes after the reply is stopped, and the report the lead reads says its result is unverified.
-- The whole team works in the project folder, on the branch it is on. Workers running at once are told to keep to their own files; set **Workers at once** to 1 if their tasks tend to overlap.
-- Reviewers are told never to change files; nothing stops an agent that ignores it, so with **Commit after each phase** on, each phase is one commit you can look at or revert.
+- Shared workspaces use the current project branch. Isolated task branches remain local. See [Worker workspaces](#worker-workspaces).
+- Reviewers are instructed to inspect the work. Use the enforced read-only workflows for research and audit.
 - **New conversation each phase** keeps a long run cheaper: each persona starts the phase with a summary of what the earlier phases built instead of its whole history, so its context stays small and costs fewer tokens. The cost is that it re-reads code it would otherwise remember. Switch it off and each persona keeps one conversation for the whole run.
 - A run is saved on this computer with the chats (with **Plan on GitHub**, its plan and progress are also on GitHub as issues, but Mango goes on from its own record). In a remote project the run is also kept in the environment, with its team's chats (see below).
 - Only the window that has the project drives its run.
@@ -143,10 +167,12 @@ The run's record travels with the environment, like the chats, so another comput
 A remote project's setup asks **Where it runs**:
 
 - **From this computer**: Mango on this computer drives the run, and the team works while Mango is open here. With Mango closed no new job starts (a turn already under way may finish in the environment), and **Resume** goes on.
-- **In the environment**: a small coordinator Mango starts inside the environment drives the run, so the team keeps working with Mango closed. It runs in **Full auto** (nobody is there to answer an approval; the setup offers to switch), and without the browser tools, without agents asking each other and without your MCP servers. It needs Node.js 20 or newer there, the CLI of every agent on the team installed there, and, when the run plans on GitHub, the GitHub CLI signed in there. The setup checks these and says what is missing, with the way to the environment's components or its sign-in; the same things stop a start.
+- **In the environment** keeps the team working when Mango is closed. The coordinator requires Full auto, Node.js 20 or newer, and each team CLI installed in the environment. GitHub publishing also needs the GitHub CLI signed in there. The setup checks these requirements. Structured questions and messages work through the run itself. Desktop browser tools, the desktop agent-calling service and the user’s MCP servers are unavailable.
 
 The choice can be changed while the run is paused (**Settings** on the paused run).
 
-A run driven in the environment reads **Running in the environment** on every computer. **Pause**, **Stop** and messages to the team (with **Steer now** and a changed goal) work from any of them; nothing else can be changed while it runs. A message shows as "Sending…" until the environment's copy of the run has it, usually within a few seconds. Its team's chats are read-only meanwhile: the coordinator is in the middle of their conversations, so the message box gives way to a line saying so; pause the run to write in one. If the server restarts, or the coordinator stops for another reason, the run shows as paused with the reason, and **Resume** starts the coordinator again.
+A run driven in the environment can receive messages, decisions, Pause and Stop from connected devices. Its chats remain read-only during execution. The first valid decision wins. If your connection drops, refresh before resending. If the coordinator exits, reconnect and use **Resume** to continue. Update the desktop and phone together before sharing new runs.
+
+New runs use a versioned format. Started legacy runs keep their original worker assignments and limits. When opening an older unstarted draft with custom workers, review the proposed groups before accepting conversion. Individual worker instructions are replaced by the lead’s task briefs. Earlier reports remain readable.
 
 A run driven from a computer reads **Running on another computer** on the others and can only be looked at there. When that computer has gone quiet for a while, the run shows as paused and **Resume** takes it over from this computer.
