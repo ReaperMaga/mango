@@ -1,3 +1,7 @@
+import { Linking } from 'react-native'
+import { prepareTeam, teamOptions, teamLink } from '@/remote/teamWorkflow'
+import { runRepository } from '~/utils/executionPolicy'
+import type { Orchestration } from '~/types/orchestration'
 import { useStrings } from '@/state/strings'
 import { OptionSheet } from '@/screens/OptionSheet'
 import { useAgentModels } from '@/agents/models'
@@ -6,7 +10,7 @@ import { useState, useCallback, useRef } from 'react'
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { AGENTS, type Attachment, type CliAgentId } from '~/types/chat'
 import type { Decision, DecisionAction } from '~/types/orchestration'
-import { newOrchestration, newPersona, titleOf } from '~/utils/orchestration'
+import { findingsOf, newOrchestration, newPersona, titleOf } from '~/utils/orchestration'
 import { setWorkerGroups } from '~/utils/runWorkflow'
 import { taskState } from '~/utils/runTasks'
 import { backend } from '@/remote'
@@ -18,7 +22,7 @@ import { messageOf, projectName } from '@/screens/names'
 import { Banner, Button, ButtonRow, RipenessDot, ListRow, ListSection, Segmented, Text, ToggleRow } from '@/ui'
 import { TeamInput } from '@/screens/TeamInput'
 
-const options = (['claude', 'codex', 'opencode'] as const).map(value => ({ value, label: value === 'claude' ? 'Claude' : AGENTS[value].name }))
+const agents = (['claude', 'codex', 'opencode'] as const).map(value => ({ value, label: value === 'claude' ? 'Claude' : AGENTS[value].name }))
 
 export default function Team() {
   const { path = '', id } = useLocalSearchParams<{ path: string; id?: string }>()
@@ -32,7 +36,11 @@ export default function Team() {
   const [recipient, setRecipient] = useState('')
   const [picking, setPicking] = useState(false)
   const [count, setCount] = useState(0)
-  const [review, setReview] = useState(false)
+  const [wantReview, setReview] = useState(false)
+  const [commit, setCommit] = useState(false)
+  const [pulls, setPulls] = useState(false)
+  const options = teamOptions(goal, commit, pulls, wantReview)
+  const review = options.review
   const [planFirst, setPlanFirst] = useState(false)
   const [members, setMembers] = useState<{ agent: CliAgentId; model: string }[]>([
     { agent: 'codex', model: 'default' }, { agent: 'claude', model: 'default' }, { agent: 'codex', model: 'default' },
@@ -61,12 +69,13 @@ export default function Team() {
     setError('')
     setConfirm('')
     try {
+      if (action.kind === 'start') await prepareTeam(action.run, options.pulls, p => backend.ghRepo(p))
       await backend.teamAction(path, action)
-      if (action.kind === 'start') { select(action.run.id); setGoal('') }
+      if (action.kind === 'start') { select(action.run.id); setGoal(''); setCommit(false); setPulls(false) }
       if (action.kind === 'steer' && action.payload?.kind === 'message') setNote('')
       sent?.()
       await load()
-    } catch (e) { setError(messageOf(e)) }
+    } catch (e) { setError(tr(messageOf(e))) }
     finally { setBusy(false) }
   }
   const start = (files: Attachment[], clear: () => void) => {
@@ -75,7 +84,7 @@ export default function Team() {
     draft.settings.planFirst = planFirst
     draft.goal = goal.trim()
     draft.settings.where = 'environment'
-    draft.settings.commit = false
+    draft.settings.commit = options.commit
     if (count) setWorkerGroups(draft, [{ id: 'group-mobile', count, ...members[1]! }])
     if (review) draft.personas.push(newPersona('reviewer', members[2]!, 'code-quality'))
     void act({ kind: 'start', run: draft }, clear)
@@ -93,6 +102,11 @@ export default function Team() {
       <Text>{tr(run.status)}{run.phases.length
         ? ' · ' + run.phases.filter(p => p.status === 'done' || p.skipped).length + '/' + run.phases.length + ' ' + tr('Phases complete')
         : run.status === 'running' ? ' · ' + tr('Planning') : ''}</Text>
+      {runRepository(run) ? <ListSection title="GitHub">
+        <ListRow title={runRepository(run)!} subtitle={[run.settings.commit && tr('Automatic commits'),
+          run.policy?.pullRequests && tr('Pull request per phase'), run.policy?.merge && tr('Automatic merge')].filter(Boolean).join(' · ')} subtitleLines={3} />
+        {run.tracker?.issue ? <TeamReference run={run} number={run.tracker.issue.number} /> : null}
+      </ListSection> : null}
       {run.note ? <Banner message={run.note} /> : null}
       {run.settings.where === 'environment' && (run.status === 'paused' || current.driver === 'environment' && run.status === 'running')
         ? run.decisions?.filter(d => d.status === 'pending').map(d =>
@@ -128,9 +142,18 @@ export default function Team() {
       </ListSection>
       {run.phases.map(p => <ListSection key={p.id} title={p.title}>
         <ListRow title={tr(p.status)} subtitle={p.summary || p.goal} subtitleLines={4} />
+        {p.delivery ? <ListRow title={p.delivery.branch} mono subtitle={p.delivery.head?.slice(0, 12)} detail={'→ ' + p.delivery.base} /> : null}
+        {p.issue ? <TeamReference run={run} number={p.issue.number} /> : null}
+        {p.delivery?.pull ? <TeamReference run={run} number={p.delivery.pull.number} pull merged={p.delivery.merged} /> : null}
+        {p.delivery?.validation ? <ListRow title={tr('Validation')} subtitle={p.delivery.validation} subtitleLines={4} /> : null}
+        {findingsOf(p).filter(f => f.status !== 'fixed').map(f =>
+          <ListRow key={f.id} title={f.title} subtitle={f.where} detail={tr(f.severity)} subtitleTone="error" />)}
         {p.tasks?.map(task => {
           const state = taskState(run, p, task)
-          return <ListRow key={task.id} title={task.title} subtitle={state.reason || task.report || task.brief} detail={tr(state.status)} />
+          const url = task.issue && teamLink(run, 'issues', task.issue.number)
+          return <ListRow key={task.id} title={(task.issue ? `#${task.issue.number} · ` : '') + task.title}
+            subtitle={state.reason || task.report || task.brief} detail={tr(state.status)}
+            onPress={url ? () => { Linking.openURL(url).catch(() => {}) } : undefined} />
         })}
         {p.criteria?.map(c => <ListRow key={c.id} title={c.description} detail={tr(c.result)} />)}
         {p.evidence?.slice(-6).map(e => <ListRow key={e.id} title={e.summary} subtitle={e.file?.name} detail={e.stale ? tr('Outdated') : tr(e.source)} />)}
@@ -147,7 +170,14 @@ export default function Team() {
           {count > 0 ? <Button size="sm" label={tr('Fewer')} onPress={() => { setCount(count - 1); setConfirm('') }} /> : null}
           <Button size="sm" label={tr(count ? 'More' : 'Enable two workers')} disabled={count >= 8} onPress={() => { setCount(count ? count + 1 : 2); setConfirm('') }} />
         </ButtonRow>} />
-        <ToggleRow title={tr('Code review')} value={review} onChange={on => { setReview(on); setConfirm('') }} />
+        <ToggleRow title={tr('Code review')} value={review} disabled={options.fixedReview || busy} onChange={on => { setReview(on); setConfirm('') }} />
+      </ListSection>
+      <ListSection title="Git">
+        <ToggleRow title={tr('Automatic commits')} disabled={busy || options.fixedCommit} value={options.commit}
+          onChange={on => { setCommit(on); setConfirm('') }} />
+        <ToggleRow title={tr('Pull request per phase')} disabled={busy || options.fixedPulls} value={options.pulls}
+          subtitle={tr('Create a GitHub issue and a dedicated branch before work starts.')}
+          onChange={on => { setPulls(on); setConfirm('') }} />
       </ListSection>
       {members.map(({ agent, model }, index) => {
         if (index === 1 && !count || index === 2 && !review) return null
@@ -158,11 +188,18 @@ export default function Team() {
           setMembers(members.map((member, i) => i === index ? { agent: a, model: m } : member))
         }
         return <ListSection title={tr(role)} key={role}>
-          <Segmented label={tr(role)} options={options} value={agent} onChange={a => change(a, 'default')} />
+          <Segmented label={tr(role)} options={agents} value={agent} onChange={a => change(a, 'default')} />
           <TeamModel agent={agent} path={path} model={model} change={m => change(agent, m)} />
         </ListSection>
       })}
-      <Banner message={tr('Full auto. The team can edit files and run commands without asking. It spends agent quota and continues when you close Mango. Automatic commits are off.')} />
+      <Banner message={[
+        tr('Full auto uses agent quota and can edit files and run commands while Mango is closed.'),
+        options.issues && !options.pulls && tr('Mango will create GitHub issues.'),
+        !options.commit && (options.pulls || options.push) && tr('Commit the changes yourself before publication.'),
+        options.push && tr('Mango will push each phase branch.'),
+        !options.push && options.pulls && tr('Push each branch yourself before Mango opens the PR.'),
+        options.merge && tr('Mango will merge verified pull requests automatically.'),
+      ].filter(Boolean).join(' ')} />
       {runs.some(r => !r.run.archived && r.run.status !== 'done') ? <Banner message={tr('Open the existing run to continue.')} /> :
         <Button variant="primary" label={tr(confirm === 'start' ? 'Confirm full auto' : planFirst ? 'Create plan' : 'Start team')} loading={busy}
           disabled={blocked || !goal.trim() || members.some(m => !/^[a-zA-Z0-9][a-zA-Z0-9_./:+-]{0,127}$/.test(m.model))} onPress={() => start(files, clear)} />}
@@ -170,6 +207,13 @@ export default function Team() {
       </TeamInput>
     </>}
   </ScreenScroll>
+}
+
+function TeamReference({ run, number, pull, merged }: { run: Orchestration; number: number; pull?: boolean; merged?: boolean }) {
+  const tr = useStrings()
+  const url = teamLink(run, pull ? 'pull' : 'issues', number)
+  return <ListRow title={tr(pull ? 'Pull request' : 'Issue') + ' #' + number} detail={merged ? tr('Merged') : undefined}
+    onPress={url ? () => { Linking.openURL(url).catch(() => {}) } : undefined} />
 }
 
 function TeamDecision({ decision: d, team, busy, act }: {

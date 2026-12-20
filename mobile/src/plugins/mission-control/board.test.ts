@@ -1,6 +1,7 @@
+import { applyPlan, newOrchestration } from '~/utils/orchestration'
 import { describe, expect, it } from 'vitest'
 import type { Thread } from '~/types/chat'
-import { groupChats, projectLabels, usageLabel } from './board'
+import { groupChats, projectLabels, teamSection, usageLabel } from './board'
 
 const chat = (id: string, over: Partial<Thread> = {}): Thread => ({
   id, title: id, projectPath: 'env://h/dev/app', status: 'working', agent: 'claude', mode: 'ask',
@@ -46,4 +47,22 @@ describe('Mission Control', () => {
     c.messages.push({ id: 'm2', createdAt: 3, role: 'agent', parts: [], usage: { input: 21, output: 5, costUsd: 0 } })
     expect(usageLabel(c)).toBe('42 tokens · $0.00 · 25% context')
   })
+})
+
+it('filters team decisions before running and hides settled and archived runs', () => {
+  const run = newOrchestration('env://h/dev/app', { agent: 'codex', model: 'default' })
+  run.settings.planFirst = true
+  applyPlan(run, { phases: [{ title: 'Search', goal: 'Find things' }] })
+  run.status = 'running'
+  expect(teamSection(run, {})).toBe('waiting')
+  run.decisions = []
+  expect(teamSection(run, {})).toBe('running')
+  run.status = 'failed'
+  expect(teamSection(run, {})).toBe('error')
+  run.status = 'done'
+  expect(teamSection(run, {})).toBe('finished')
+  run.chats = { lead: 'c' }
+  expect(teamSection(run, { c: chat('c', { status: 'done' }) })).toBeNull()
+  run.archived = true
+  expect(teamSection(run, {})).toBeNull()
 })

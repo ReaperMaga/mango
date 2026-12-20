@@ -85,7 +85,10 @@ export const RELEASES: readonly PhoneRelease[] = [
  * Written ahead of the next release: when `expo.version` goes up, move these into `RELEASES` under
  * the new version (and empty this). Never shown to anyone from here.
  */
-export const UNRELEASED: readonly WhatsNewItem[] = []
+export const UNRELEASED: readonly WhatsNewItem[] = [
+  { kind: 'new', text: 'Choose automatic commits and a pull request per phase on your phone, then open the team’s GitHub issues and pull requests.' },
+  { kind: 'fix', text: 'Mission Control includes team decisions in Needs you and finds runs by branch or issue number.' },
+]
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/
 

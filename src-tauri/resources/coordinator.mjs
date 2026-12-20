@@ -1,4 +1,4 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. 412da446a4cfeedab7947a24ec436db4
+// Built from app/ by `pnpm coordinator:build`. Do not edit. 3578b73bb9b0869a8b144f42ffd96d98
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/runDecisions.ts app/utils/runInbox.ts app/utils/runRecord.ts app/utils/runTasks.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -7050,8 +7050,16 @@ function preparePolicy(o, message) {
 	if (o.tracker && (managed(o) || !o.settings.commit || p.push === false)) delete o.tracker.pushPending;
 }
 function restorePolicy(o, value) {
-	if (o.status === "draft") return;
 	const x = value;
+	if (o.status === "draft") {
+		if (o.settings.where === "environment" && x?.original === o.goal) {
+			preparePolicy(o);
+			if (x.pullRequests === true) o.policy.pullRequests = true;
+			if (typeof x.origin === "string") o.policy.origin = x.origin.slice(0, 200);
+			preparePolicy(o);
+		}
+		return;
+	}
 	if (x && typeof x.original === "string") {
 		const original = x.original.slice(0, 2e4);
 		const p = {
@@ -9772,7 +9780,8 @@ function workflowFor(o, execute, tracker, save, interrupted) {
 		const separate = policy.branches || automaticPush(o);
 		let current = await inspect();
 		if (!p.delivery) {
-			requireThat(p.status === "pending" && !p.startedAt && !p.summary && !p.tasks, "This phase already started without verified workflow evidence. Start a new run for this work.");
+			const untouchedPlan = o.settings.planFirst && o.plan && o.plan.approved === o.plan.revision && p.tasks?.every((t) => t.status === "pending" && !t.startedAt && !t.dispatch && !t.workspace && !t.report);
+			requireThat(p.status === "pending" && !p.startedAt && !p.summary && (!p.tasks || untouchedPlan), "This phase already started without verified workflow evidence. Start a new run for this work.");
 			const previous = o.phases[i - 1]?.delivery;
 			const stack = previous && !previous.merged && previous.pushed;
 			const remote = separate && !!runRepository(o);

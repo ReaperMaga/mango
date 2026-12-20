@@ -75,3 +75,14 @@ export function usageLabel(chat: Pick<Thread, 'messages' | 'context'>) {
     pct != null ? `${pct}% context` : '',
   ].filter(Boolean).join(' · ')
 }
+
+/** Count one run per row. A decision takes precedence over the live coordinator or a pause. */
+export function teamSection(run: import('~/types/orchestration').Orchestration, threads: Record<string, Thread>): Section | null {
+  if (run.archived || run.status === 'draft') return null
+  if (run.decisions?.some(d => d.status === 'pending')) return 'waiting'
+  if (run.status === 'running') return 'running'
+  const ids = Object.values(run.chats)
+  if (ids.length && ids.every(id => threads[id]?.archived || threads[id]?.status === 'done')) return null
+  if (run.status === 'failed') return 'error'
+  return run.status === 'done' ? 'finished' : 'idle'
+}
