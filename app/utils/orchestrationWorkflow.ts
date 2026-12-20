@@ -90,7 +90,10 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
     const separate = policy.branches || automaticPush(o)
     let current = await inspect()
     if (!p.delivery) {
-      requireThat(p.status === 'pending' && !p.startedAt && !p.summary && !p.tasks, 'This phase already started without verified workflow evidence. Start a new run for this work.')
+      // Plan first saves the whole task graph before approval, without dispatching it.
+      const untouchedPlan = o.settings.planFirst && o.plan && o.plan.approved === o.plan.revision &&
+        p.tasks?.every(t => t.status === 'pending' && !t.startedAt && !t.dispatch && !t.workspace && !t.report)
+      requireThat(p.status === 'pending' && !p.startedAt && !p.summary && (!p.tasks || untouchedPlan), 'This phase already started without verified workflow evidence. Start a new run for this work.')
       const previous = o.phases[i - 1]?.delivery
       const stack = previous && !previous.merged && previous.pushed
       const remote = separate && !!runRepository(o)

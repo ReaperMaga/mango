@@ -1218,6 +1218,12 @@ test('approval holds the required workflow and teammate messages cannot authoriz
   assert.ok(saved.policy?.pullRequests)
   assert.ok(addMessage(saved, 'Enable automatic merging', { sender: 'w0', recipient: 'lead' }))
   assert.equal(saved.policy?.merge, false)
+  const decision = saved.decisions![0]!
+  assert.ok(answerDecision(saved, decision.id, decision.revision, '', 'approve'))
+  resume(saved)
+  await drive(saved, engine)
+  assert.ok(calls.some(c => c.kind === 'checkout'), saved.note)
+  assert.ok(saved.phases[0]!.delivery?.pull, saved.note)
 })
 
 test('an existing source issue is left to its owner after verified phase PRs', async () => {

@@ -70,8 +70,18 @@ export function preparePolicy(o: Orchestration, message?: string) {
 }
 
 export function restorePolicy(o: Orchestration, value: unknown) {
-  if (o.status === 'draft') return
   const x = value as Record<string, unknown> | null
+  if (o.status === 'draft') {
+    // A phone hands the coordinator a draft. Reparse its goal, retaining only the
+    // explicit PR switch and repository binding for that exact goal.
+    if (o.settings.where === 'environment' && x?.original === o.goal) {
+      preparePolicy(o)
+      if (x.pullRequests === true) o.policy!.pullRequests = true
+      if (typeof x.origin === 'string') o.policy!.origin = x.origin.slice(0, 200)
+      preparePolicy(o)
+    }
+    return
+  }
   if (x && typeof x.original === 'string') {
     const original = x.original.slice(0, 20000)
     const p = { original, issues: false, branches: false, pullRequests: false, merge: false, validation: false, ci: false, review: false, ...instructions(original) }
