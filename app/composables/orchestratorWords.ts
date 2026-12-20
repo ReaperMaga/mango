@@ -62,6 +62,7 @@ export function useOrchestratorWords() {
     const phaseTitle = 'phase' in job ? o.phases[job.phase]?.title ?? '' : ''
     const names = (ids: string[]) => [...new Set(ids)].map(id => personaName(o.personas.find(p => p.id === id))).join(', ')
     switch (job.kind) {
+      case 'hold': return job.reason
       case 'plan': return t('orchestrator.overview.job.plan', { lead })
       case 'assign': return t('orchestrator.overview.job.assign', { lead, phase: phaseTitle })
       case 'work': {

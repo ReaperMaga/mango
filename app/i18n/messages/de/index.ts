@@ -1,3 +1,5 @@
+import { runUI } from '../runUI.ts'
+import { setupUI } from '../setupUI.ts'
 import type { Messages } from '../en/index.ts'
 import { actions } from './actions.ts'
 import { agents } from './agents.ts'
@@ -39,6 +41,8 @@ export const de: Messages = {
   lore,
   notifications,
   orchestrator,
+  setupUI: setupUI.de,
+  runUI: runUI.de,
   plugins,
   project,
   releases,

@@ -127,7 +127,7 @@ export function useDictation(onText: (text: string) => void, onLive?: (text: str
       rate = ctx.sampleRate
       tapUrl ??= URL.createObjectURL(new Blob([TAP], { type: 'text/javascript' }))
       await ctx.audioWorklet.addModule(tapUrl)
-      if (mine !== session) { release(); return }
+      if (mine !== session) return
       const source = ctx.createMediaStreamSource(s)
       node = new AudioWorkletNode(ctx, 'mango-tap')
       chunks = []
@@ -154,8 +154,8 @@ export function useDictation(onText: (text: string) => void, onLive?: (text: str
       phase.value = 'recording'
       scheduleLive(mine)
     } catch (e) {
-      release()
       if (mine === session) {
+        release()
         error.value = micError(e)
         phase.value = 'idle'
       }
@@ -183,7 +183,7 @@ export function useDictation(onText: (text: string) => void, onLive?: (text: str
     chunks = []
     if (committed || phase.value === 'recording' || phase.value === 'starting') onLive?.(null)
     committed = ''
-    if (phase.value !== 'transcribing') phase.value = 'idle'
+    phase.value = 'idle'
   }
 
   /** Stop recording and transcribe what was said. */

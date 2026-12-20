@@ -29,6 +29,7 @@ const props = withDefaults(defineProps<{
   effort?: string | null
   busy?: boolean
   replying?: boolean
+  explicitSend?: boolean
   autofocus?: boolean
   placeholder?: string
   large?: boolean
@@ -67,7 +68,8 @@ function autosize() {
 }
 watch(text, () => nextTick(autosize))
 
-const canSend = computed(() => !!(text.value.trim() || attachments.value.length) && !pending.value.length)
+const canSend = computed(() => !!(text.value.trim() || attachments.value.length) && !pending.value.length &&
+  (!props.explicitSend || dictationPhase.value === 'idle'))
 
 function submit() {
   if (!canSend.value) return
@@ -337,7 +339,7 @@ function insertText(words: string) {
   nextTick(() => {
     el?.focus()
     el?.setSelectionRange(caret, caret)
-    if (voice.sendAfter) submit()
+    if (voice.sendAfter && !props.explicitSend) submit()
   })
 }
 

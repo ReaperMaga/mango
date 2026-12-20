@@ -24,6 +24,7 @@ const { t, stateText, personaName, roleText, roleShown } = useOrchestratorWords(
 const run = computed(() => orch.current(props.projectPath))
 const title = computed(() => run.value && runHeader(run.value).title)
 const stats = computed(() => (run.value ? orch.statsOf(run.value.id) : null))
+const awaiting = computed(() => run.value?.decisions?.find(d => d.status === 'pending'))
 const state = computed(() => (run.value ? runState(run.value, stats.value, !!orch.pausing[run.value.id]) : null))
 const tabId = computed(() => orchestratorTabId(props.projectPath))
 
@@ -105,7 +106,7 @@ function openChat(chat: Thread) {
         <span class="sbo__title">{{ title || t('orchestrator.name') }}</span>
       </span>
       <span class="sbo__subline">
-        <span class="sbo__state" :class="runTone(state) && `is-${runTone(state)}`">{{ stateText(state) }}</span>
+        <span class="sbo__state" :class="awaiting ? 'is-waiting' : runTone(state) && `is-${runTone(state)}`">{{ awaiting ? t(awaiting.kind === 'plan' ? 'runUI.awaiting' : 'runUI.needs') : stateText(state) }}</span>
         <span v-if="phases" class="sbo__meter" :title="phases">
           <OrchestratorMeter :run="run" :stats="stats" :state="state" size="sm" :max-segments="8" />
         </span>

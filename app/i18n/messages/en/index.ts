@@ -1,3 +1,5 @@
+import { runUI } from '../runUI.ts'
+import { setupUI } from '../setupUI.ts'
 import { actions } from './actions.ts'
 import { agents } from './agents.ts'
 import { appearance } from './appearance.ts'
@@ -39,6 +41,8 @@ export const en = {
   lore,
   notifications,
   orchestrator,
+  setupUI: setupUI.en,
+  runUI: runUI.en,
   plugins,
   project,
   releases,

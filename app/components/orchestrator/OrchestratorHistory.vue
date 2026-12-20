@@ -54,8 +54,8 @@ function remove(id: string) {
 
 <template>
   <section v-if="runs.length" class="hist">
-    <UiButton size="sm" variant="ghost" :title="t('orchestrator.history.title')" @click="open = true">
-      <History /> {{ t('orchestrator.history.title') }}
+    <UiButton size="sm" variant="ghost" :title="t('orchestrator.history.title')" :aria-label="t('orchestrator.history.title')" @click="open = true">
+      <History /><span class="secondary-label">{{ t('orchestrator.history.title') }}</span>
     </UiButton>
     <UiDialog :open="open" :title="t('orchestrator.history.title')" :width="620" @close="open = false; deleting = null">
       <ul class="hist__list" role="list">

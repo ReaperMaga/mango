@@ -1,9 +1,7 @@
 <script setup lang="ts">
-import { FileText, Image as Picture } from 'lucide-vue-next'
+import { ArrowLeft, ClipboardCheck, FileText, GitCompare, ListTodo } from 'lucide-vue-next'
 import type { Orchestration, Phase, ReviewRound } from '~/types/orchestration'
 import type { FindingGroup } from '~/utils/reviewFindings'
-import { findingsOf } from '~/utils/orchestration'
-import { withFindingTitles } from '~/utils/orchestratorView'
 import { openExternal } from '~/composables/useBackend'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
 
@@ -11,13 +9,33 @@ import { useOrchestratorWords } from '~/composables/orchestratorWords'
  * The selected phase, its tasks, reviews and findings. Everything the agents wrote is untrusted: summaries and reports go through ChatMarkdown, which
  * escapes HTML; titles and details are plain text.
  */
-const props = defineProps<{ run: Orchestration; phase: Phase; index: number; results: boolean; rounds: { round: ReviewRound; groups: FindingGroup[] }[] }>()
+const props = defineProps<{ run: Orchestration; phase: Phase; index: number; rounds: { round: ReviewRound; groups: FindingGroup[] }[] }>()
 
-const { t, personaName } = useOrchestratorWords()
-const emit = defineEmits<{ results: [] }>()
+const { t } = useOrchestratorWords()
+const ui = useRunWorkspace()
+const view = computed(() => ui.current.view)
+// Badges, translations and split panes can all change the selected tab's position.
+const tabs = ref<HTMLElement>()
+function alignIndicator() {
+  const bar = tabs.value
+  const active = bar?.querySelector<HTMLElement>('[aria-pressed=true]')
+  if (!bar || !active?.offsetWidth) return
+  bar.style.setProperty('--tab-x', active.offsetLeft + 'px')
+  bar.style.setProperty('--tab-bottom', active.offsetTop + active.offsetHeight + 'px')
+  bar.style.setProperty('--tab-width', active.offsetWidth + 'px')
+}
+watch(view, alignIndicator, { flush: 'post' })
+onMounted(() => {
+  const bar = tabs.value
+  if (!bar) return
+  alignIndicator()
+  const observer = new ResizeObserver(alignIndicator)
+  observer.observe(bar)
+  bar.querySelectorAll('button').forEach(button => observer.observe(button))
+  onBeforeUnmount(() => observer.disconnect())
+})
+const held = computed(() => props.run.decisions?.find(d => d.phase === props.phase.id && d.status === 'pending'))
 const resultLabel = computed(() => t('orchestrator.overview.phaseResults', { n: props.index + 1 }))
-const persona = (id: string) => props.run.personas.find(p => p.id === id)
-const findings = computed(() => findingsOf(props.phase))
 const groups = computed(() => props.rounds.flatMap(r => r.groups))
 const incomplete = computed(() => props.rounds.some(({ round }) => round.reviews.some(v => v.verdict === 'incomplete')))
 const openCount = computed(() => groups.value.filter(f => f.status === 'open').length)
@@ -34,6 +52,7 @@ function openIssue() {
 <template>
   <article class="ph">
     <div class="ph__head">
+      <UiIconButton class="ph__back" size="sm" :label="t('runUI.back')" :disabled="!ui.history.length" @click="ui.back"><ArrowLeft /></UiIconButton>
       <h3 class="ph__title selectable">{{ phase.title }}</h3>
       <a
         v-if="phase.issue"
@@ -42,10 +61,7 @@ function openIssue() {
         :title="t('orchestrator.overview.issue', { n: phase.issue.number })"
         @click.prevent="openIssue"
       >#{{ phase.issue.number }}</a>
-      <UiButton v-if="phase.status === 'done' && !phase.skipped" size="sm" :aria-pressed="results" @click="emit('results')">
-        <component :is="phase.screenshot?.file ? Picture : FileText" />
-        {{ t(results ? 'orchestrator.overview.tasks' : 'orchestrator.overview.results') }}
-      </UiButton>
+
       <span class="ph__position tabular">{{ t('orchestrator.overview.position', { n: index + 1, total: run.phases.length }) }}</span>
     </div>
     <div v-if="incomplete || phase.added || openCount || phase.rounds.length" class="ph__meta">
@@ -54,15 +70,7 @@ function openIssue() {
       <span v-if="openCount" class="is-waiting">{{ t('orchestrator.overview.open', { n: openCount }) }}</span>
       <span v-if="incomplete" class="is-waiting">{{ t('orchestrator.overview.incompleteReview') }}</span>
     </div>
-    <OrchestratorPhaseResults
-      v-if="results"
-      class="ph__results"
-      :label="resultLabel"
-      :phase="phase"
-      :deferred="groups.filter(f => f.status === 'deferred')"
-      :run="run"
-    />
-    <div v-else class="ph__body">
+    <div class="ph__body">
       <p v-if="phase.skipped" class="ph__skipped">{{ t('orchestrator.overview.skippedNote') }}</p>
       <OrchestratorDisclosure v-if="longGoal" heading="h4">
         <template #label><span class="ph__sub">{{ t('orchestrator.overview.goal') }}</span></template>
@@ -76,36 +84,34 @@ function openIssue() {
         <ChatMarkdown class="ph__md" :text="phase.notes" />
       </OrchestratorDisclosure>
 
-      <OrchestratorTaskReports v-if="tasks.length" :run="run" :tasks="tasks" />
-
-      <OrchestratorDisclosure v-if="phase.summary" heading="h4">
-        <template #label><span class="ph__sub">{{ t('orchestrator.overview.leadSummary') }}</span></template>
-        <ChatMarkdown class="ph__md" :text="phase.summary" :base="run.projectPath" />
-      </OrchestratorDisclosure>
-
-      <section v-for="({ round, groups: issues }, r) in rounds" :key="r" class="ph__section ph__round">
-        <h4 class="ph__sub">{{ t('orchestrator.overview.round', { n: r + 1 }) }}</h4>
-        <article v-for="review in round.reviews" :key="review.persona" class="ph__review">
-          <OrchestratorDisclosure :empty="!review.summary" heading="h5">
-            <template #label>
-              <span class="ph__who-strong">{{ personaName(persona(review.persona)) }}</span>
-              <span class="ph__verdict" :class="review.verdict === 'approve' ? 'is-done' : 'is-waiting'">{{ t(`orchestrator.overview.verdict.${review.verdict}`) }}</span>
-            </template>
-            <ChatMarkdown class="ph__md ph__review-summary" :text="review.summary" />
-          </OrchestratorDisclosure>
-        </article>
-        <OrchestratorFindings v-if="issues.length" :run="run" :issues="issues" />
-        <OrchestratorDisclosure v-if="round.fixed" heading="h5">
-          <template #label><span class="ph__sub">{{ t('orchestrator.overview.leadAnswer') }}</span></template>
-          <!-- The lead answers by finding id (for the reviewers); here each id reads as its finding's title. -->
-          <ChatMarkdown class="ph__md" :text="withFindingTitles(round.fixed, findings)" :base="run.projectPath" />
-        </OrchestratorDisclosure>
-      </section>
+      <nav ref="tabs" class="tabs">
+        <button v-for="tab in [
+          { id: 'tasks', label: t('orchestrator.overview.tasks'), icon: ListTodo, count: tasks.length },
+          { id: 'results', label: t('orchestrator.overview.results'), icon: FileText, count: 0 },
+          { id: 'reviews', label: t('runUI.reviews'), icon: ClipboardCheck, count: openCount },
+          { id: 'changes', label: t('runUI.changes'), icon: GitCompare, count: phase.changes?.files.length },
+        ] as const" :key="tab.id" type="button" :aria-pressed="view === tab.id"
+          @click="view !== tab.id && ui.go({ view: tab.id, phase: phase.id }, { stayInPlace: true })">
+          <component :is="tab.icon" :size="14" /> {{ tab.label }} <span v-if="tab.count">{{ tab.count }}</span>
+        </button>
+      </nav>
+      <div v-if="held" class="run-row hold">
+        <span class="run-grow selectable">{{ held.question }}</span>
+        <UiButton size="sm" @click="showDecisionInbox(run.id)">{{ t('runUI.decide') }}</UiButton>
+      </div>
+      <Transition name="run-swap">
+        <OrchestratorTasks v-if="view === 'tasks'" :run="run" :phase="phase" />
+        <OrchestratorPhaseResults v-else-if="view === 'results'" :label="resultLabel" :phase="phase"
+          :deferred="groups.filter(f => f.status === 'deferred')" :run="run" active />
+        <OrchestratorChanges v-else-if="view === 'changes'" :phase="phase" :run="run" />
+        <OrchestratorFindings v-else :run="run" :phase="phase" :rounds="rounds" />
+      </Transition>
     </div>
   </article>
 </template>
 
 <style scoped>
+.ph { container: phase / inline-size; }
 .ph__head, .ph__meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .ph__title { flex: 1 1 160px; min-width: 0; margin: 0; font-size: var(--text-xl); font-weight: 620; line-height: var(--leading-tight); overflow-wrap: anywhere; }
 .ph__position, .ph__meta { color: var(--fg-subtle); font-size: var(--text-sm); }
@@ -114,23 +120,49 @@ function openIssue() {
 .ph__issue { font-size: var(--text-xs); color: var(--fg-subtle); text-decoration: none; padding: 1px 4px; border-radius: var(--radius-xs); }
 .ph__issue:hover { color: var(--accent-ink); background: var(--bg-hover); }
 .ph__issue:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
-.is-done { color: var(--ripe-done-fg); }
 .is-waiting { color: var(--ripe-waiting-fg); }
 
-.ph__results { margin-top: var(--space-3); }
-.ph__body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding-top: var(--space-2); }
+.ph__body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.ph__body { padding-top: var(--space-2); }
 .ph__skipped { margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); }
 .ph__goal { margin: 0; font-size: var(--text-md); color: var(--fg-muted); line-height: var(--leading-chat); max-width: 75ch; overflow-wrap: anywhere; white-space: pre-line; }
 .ph__section { margin-top: var(--space-2); }
 .ph__sub { margin: 0; font-size: var(--text-md); font-weight: 600; color: var(--fg-muted); }
-h4.ph__sub { margin-bottom: var(--space-2); font-size: var(--text-lg); color: var(--fg); }
 .ph__md { font-size: var(--text-md); max-width: 75ch; }
 .ph__md :deep(p) { margin: 0 0 var(--space-1); }
 
-.ph__who-strong { font-size: var(--text-sm); font-weight: 600; color: var(--fg); }
-
-.ph__review + .ph__review { margin-top: var(--space-1); }
-.ph__verdict { font-size: var(--text-xs); font-weight: 560; }
-.ph__review-summary { color: var(--fg-muted); }
-
+.tabs { position: relative; display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--line); gap: var(--space-1); }
+.tabs::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  left: 0;
+  top: -2px;
+  height: 2px;
+  width: var(--tab-width);
+  transform: translate(var(--tab-x), var(--tab-bottom));
+  background: var(--accent-ink);
+  transition: transform var(--dur-med) var(--ease-out), width var(--dur-med) var(--ease-out);
+}
+.tabs button { display: inline-flex; gap: 6px; align-items: center; padding: var(--space-2); color: var(--fg-muted); font-weight: 540; font-size: var(--text-sm); border-bottom: 2px solid transparent; }
+.tabs button:hover { background: var(--bg-hover); }
+.tabs button:active { background: var(--bg-active); }
+.tabs button[aria-pressed=true] { color: var(--accent-ink); }
+.tabs button span { background: var(--bg-active); font-size: var(--text-xs); padding: 0 var(--space-1); border-radius: var(--radius-xs); }
+@container phase (max-width: 490px) {
+  .ph__head { row-gap: var(--space-1); align-items: baseline; }
+  .ph__title { font-size: var(--text-lg); flex-basis: auto; }
+  .ph__issue { padding-inline: 0; }
+  .tabs { gap: 0; }
+  .tabs button { padding: var(--space-2) var(--space-1); gap: var(--space-1); }
+  .tabs button svg { display: none; }
+}
+@container phase (max-width: 375px) {
+  .tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1); border: 0; }
+  .tabs::after { display: none; }
+  .tabs button { border: 0; border-radius: var(--radius-sm); padding: var(--space-1); justify-content: center; }
+  .tabs button[aria-pressed=true] { background: var(--accent-soft); }
+  .tabs button svg { display: block; flex: none; }
+}
+.hold { padding: var(--space-2) var(--space-3); background: color-mix(in oklab, var(--ripe-waiting) 7%, transparent); border-radius: var(--radius-md); font-size: var(--text-sm); overflow-wrap: anywhere; }
 </style>

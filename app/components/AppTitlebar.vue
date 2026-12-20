@@ -284,6 +284,7 @@ const branchTitle = computed(() => {
       <!-- The project's run configurations, like an IDE's: picker, Run, Run proxied (remote), Stop. -->
       <RunWidget v-if="!chatWindow && ws.hasProject" class="tb__grp" />
       <PluginStatusItems location="titlebar" class="tb__grp" />
+      <OrchestratorInbox v-if="!chatWindow" />
       <div class="tb__grp"><AppActivity /></div>
       <div class="tb__grp"><UpdateIndicator /></div>
 

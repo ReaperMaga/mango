@@ -229,6 +229,7 @@ const actions = computed<Item[]>(() => {
     const runName = run ? titleOf(run) || t('orchestrator.untitled') : p.name
     const orchWords = 'orchestrator team personas agents phases goal lead worker reviewer review'
     items.push({ id: 'orchestrator', group: 'Actions', label: t('orchestrator.open'), detail: runName, icon: Network, keys: ws.keyParts('orchestrator'), keywords: orchWords, run: () => openOrchestrator(p.path, { enable: true }) })
+    items.push({ id: 'orchestrator-inbox', group: 'Actions', label: t('runUI.needs'), detail: t('orchestrator.name'), icon: Network, keywords: `${orchWords} inbox decisions needs you`, run: () => { decisionInbox.value = '*' } })
     // A run another computer drives is only looked at here.
     const here = !!run && !orch.drivenElsewhere(run.id)
     // The environment's coordinator takes Pause (and Stop) from any computer.
@@ -239,7 +240,7 @@ const actions = computed<Item[]>(() => {
     if ((here || inEnv) && run?.status === 'running' && !orch.pausing[run.id]) {
       items.push({ id: 'orchestrator-pause', group: 'Actions', label: t('orchestrator.palette.pause'), detail: runName, icon: Pause, keywords: `${orchWords} pause hold`, run: () => void orch.pause(run.id) })
     }
-    if (here && (run?.status === 'paused' || run?.status === 'failed')) {
+    if (here && (run?.status === 'paused' || run?.status === 'failed') && !(run.waiting && run.decisions?.some(d => d.status === 'pending'))) {
       items.push({ id: 'orchestrator-resume', group: 'Actions', label: t('orchestrator.palette.resume'), detail: runName, icon: Play, keywords: `${orchWords} resume continue go on`, run: () => void orch.resume(run.id) })
     }
     if (!isEnvPath(p.path) && p.vcs !== 'lore') {

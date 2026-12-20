@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChartNoAxesColumn, Check, ChevronRight, Users } from 'lucide-vue-next'
+import { Activity, ArrowLeft, Columns2, Images, ListTree, MessageSquarePlus, PanelsTopLeft, ChartNoAxesColumn, Check, ChevronDown, ChevronRight, Users } from 'lucide-vue-next'
 import type { Orchestration } from '~/types/orchestration'
 import type { OrchestrationStats } from '~/utils/orchestration'
 import { findingCounts, groupFindings } from '~/utils/reviewFindings'
@@ -7,6 +7,8 @@ import type { RunState } from '~/utils/orchestratorView'
 import { formatCost, phaseState, selectedPhaseIndex } from '~/utils/orchestratorView'
 import { formatTokens } from '~/agents/context'
 import { formatDuration } from '~/utils/time'
+import { captureGroups, reportTasks } from '~/utils/runWorkspace'
+import { taskComplete } from '~/utils/runTasks'
 import { useThreads } from '~/stores/threads'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
 
@@ -50,10 +52,14 @@ function personaLine(s: OrchestrationStats['personas'][number]) {
 
 /* ---------- numbers ---------- */
 const phases = computed(() => props.run.phases.map((phase, index) => ({
-  index, phase, done: phase.tasks?.filter(t => t.status === 'done').length ?? 0,
+  index, phase, done: phase.tasks?.filter(taskComplete).length ?? 0,
   rounds: phase.rounds.map(round => ({ round, groups: groupFindings(round) })),
 })))
 const counts = computed(() => findingCounts(phases.value.flatMap(p => p.rounds.flatMap(r => r.groups))))
+const phaseChoices = computed(() => phases.value.map(({ index, phase }) => ({
+  value: index, label: `${index + 1} · ${phase.title}`,
+  aside: t(`orchestrator.overview.phaseState.${phaseState(phase)}`),
+})))
 const numbers = computed(() => {
   const s = props.stats
   if (!s) return []
@@ -72,22 +78,48 @@ const numbers = computed(() => {
 })
 
 // Follow the live phase until the person selects another. A revised plan can reorder or drop it.
-const chosen = ref<string | null>(null)
-const results = ref(false)
-const selected = computed(() => phases.value[selectedPhaseIndex(props.run.phases, props.stats?.phase ?? null, chosen.value)])
+const ui = useRunWorkspace()
+const view = computed(() => ui.current.view)
+const selected = computed(() => phases.value[selectedPhaseIndex(props.run.phases, props.stats?.phase ?? null, ui.current.phase ?? null)])
 const others = computed(() => phases.value.filter(p => p.phase.status === 'done' && !p.phase.skipped && p !== selected.value))
 const nav = ref<HTMLElement | null>(null)
-
-function select(index: number) {
-  chosen.value = index === props.stats?.phase ? null : phases.value[index]?.phase.id ?? null
-  results.value = false
+const count = computed(() => captureGroups(ui.shots).length + props.run.phases.reduce((n, p) =>
+  n + reportTasks(p).length + (p.evidence?.filter(e => e.file?.kind !== 'image').length ?? 0), 0))
+const actions = computed(() => [
+  { id: 'overview', icon: PanelsTopLeft },
+  { id: 'plan', icon: ListTree },
+  { id: 'artifacts', icon: Images, count: count.value },
+  { id: 'activity', icon: Activity },
+  ...(props.run.format === 2 ? [{ id: 'review' as const, icon: MessageSquarePlus, count: ui.drafts.length }] : []),
+] as const)
+const currentAction = computed(() => actions.value.find(a => a.id === view.value))
+const menuLabel = computed(() => t('runUI.' + (currentAction.value?.id ?? 'overview')))
+function navigate(id: typeof actions.value[number]['id']) {
+  if (id === 'review') ui.dialog = 'review'
+  else ui.go({ view: id, phase: selected.value?.phase.id })
 }
-
-watch(() => selected.value?.phase.id, (id) => {
-  if (chosen.value !== id) chosen.value = null
-  results.value = false
-  revealSelection()
-}, { flush: 'post' })
+function select(index: number) {
+  ui.go({ view: 'tasks', phase: phases.value[index]?.phase.id })
+}
+watch(() => props.run.decisions?.find(d => d.kind === 'plan' && d.status === 'pending')?.id, id => {
+  if (id && view.value !== 'plan' && !ui.current.phase) ui.current = { view: 'plan' }
+}, { immediate: true })
+watch(() => selected.value?.phase.id, revealSelection, { flush: 'post' })
+const asideWidth = ref(360)
+const resizing = ref(false)
+const clamp = (width: number) => Math.max(300, Math.min(640, width))
+function resize(e: PointerEvent) {
+  const grip = e.currentTarget as HTMLElement
+  const start = grip.parentElement!.getBoundingClientRect().width
+  grip.setPointerCapture(e.pointerId)
+  resizing.value = true
+  grip.onpointermove = move => { asideWidth.value = clamp(start + e.clientX - move.clientX) }
+  grip.onlostpointercapture = () => {
+    resizing.value = false
+    grip.onpointermove = null
+    grip.onlostpointercapture = null
+  }
+}
 function revealSelection() {
   const list = nav.value
   const row = list?.querySelector<HTMLElement>('[aria-pressed="true"]')
@@ -102,12 +134,12 @@ function move(e: KeyboardEvent, index: number) {
   const next = index + (e.key === 'ArrowDown' ? 1 : -1)
   if (!phases.value[next]) return
   select(next)
-  nav.value?.querySelectorAll('button')[next]?.focus()
+  nextTick(() => nav.value?.querySelectorAll('button')[next]?.focus())
 }
 </script>
 
 <template>
-  <div class="ov">
+  <div class="ov" :class="{ 'ov--asking': ui.ask, 'ov--resizing': resizing }" :style="{ '--ask-size': asideWidth + 'px' }">
     <nav class="ov__nav island" :aria-label="t('orchestrator.overview.phases')">
       <div class="ov__progress">
         <h3>{{ t('orchestrator.overview.phases') }}</h3>
@@ -120,7 +152,7 @@ function move(e: KeyboardEvent, index: number) {
             type="button"
             class="step"
             :class="{ 'is-done': phaseState(phase) === 'done', 'is-current': index === stats?.phase }"
-            :aria-pressed="selected?.phase.id === phase.id"
+            :aria-pressed="!currentAction && selected?.phase.id === phase.id"
             :title="phase.title"
             @click="select(index)"
             @keydown.down.prevent="move($event, index)"
@@ -134,14 +166,27 @@ function move(e: KeyboardEvent, index: number) {
                 <template v-if="phase.tasks?.length"> · {{ t('orchestrator.overview.tasksValue', { done, total: phase.tasks.length }) }}</template>
               </span>
             </span>
-            <ChevronRight v-if="selected?.phase.id === phase.id" class="step__caret" aria-hidden="true" />
+            <ChevronRight v-if="!currentAction && selected?.phase.id === phase.id" class="step__caret" aria-hidden="true" />
           </button>
         </li>
       </ol>
-      <select v-if="phases.length" class="ov__pick" :value="selected?.index" :aria-label="t('orchestrator.overview.phases')" @change="select(Number(($event.target as HTMLSelectElement).value))">
-        <option v-for="{ phase, index } in phases" :key="phase.id" :value="index">{{ index + 1 }} · {{ phase.title }} · {{ t(`orchestrator.overview.phaseState.${phaseState(phase)}`) }}</option>
-      </select>
-      <UiButton class="ov__compact" size="sm" @click="team = true"><Users /> {{ t('orchestrator.overview.teamActivity') }}</UiButton>
+      <OrchestratorSelect v-if="phases.length" class="ov__pick" :model-value="currentAction ? undefined : selected?.index"
+        :label="t('orchestrator.overview.phases')" :options="phaseChoices" @update:model-value="select" />
+      <div class="ov__links">
+        <button v-for="link in actions" :key="link.id" type="button" class="step" :aria-pressed="view === link.id" @click="navigate(link.id)">
+          <component :is="link.icon" :size="14" />
+          <span class="run-grow">{{ t('runUI.' + link.id) }}</span>
+          <span v-if="'count' in link" class="run-muted tabular">{{ link.count }}</span>
+        </button>
+      </div>
+      <UiMenu class="ov__more" :label="menuLabel" :items="actions.map(l => ({ label: t('runUI.' + l.id), icon: l.icon, checked: l.id === view, onSelect: () => navigate(l.id) }))">
+        <template #default="{ toggle }">
+          <UiButton class="ov__more" size="sm" :title="menuLabel" :aria-label="menuLabel" @click="toggle">
+            <component :is="currentAction?.icon ?? PanelsTopLeft" /><span>{{ menuLabel }}</span><ChevronDown />
+          </UiButton>
+        </template>
+      </UiMenu>
+      <UiButton class="ov__compact" size="sm" :title="t('orchestrator.overview.teamActivity')" :aria-label="t('orchestrator.overview.teamActivity')" @click="team = true"><Users /><span>{{ t('orchestrator.overview.teamActivity') }}</span></UiButton>
       <div class="ov__usage">
         <button type="button" class="ov__usage-button" :aria-label="t('orchestrator.overview.numbers')" :title="t('orchestrator.overview.numbers')" @click="usage = true">
           <span>{{ t('orchestrator.overview.numbers') }}</span>
@@ -156,25 +201,48 @@ function move(e: KeyboardEvent, index: number) {
       </div>
     </nav>
 
-    <div :key="selected?.phase.id" class="ov__detail island">
-      <OrchestratorDisclosure v-if="run.summary" heading="h3" class="ov__summary" :default-open="!chosen && run.status === 'done'">
+    <div :ref="el => ui.scroll = el as HTMLElement" class="ov__detail island" tabindex="-1">
+      <UiButton v-if="ui.history.length && (currentAction || !selected)" class="ov__back" size="sm" variant="ghost" @click="ui.back"><ArrowLeft /> {{ t('runUI.back') }}</UiButton>
+      <OrchestratorDisclosure v-if="!currentAction && run.summary" heading="h3" class="ov__summary" :default-open="!ui.current.phase && run.status === 'done'">
         <template #label>{{ t('orchestrator.overview.summary') }}</template>
         <ChatMarkdown class="ov__md selectable" :text="run.summary" />
       </OrchestratorDisclosure>
-      <OrchestratorPhase
-        v-if="selected"
-        :run="run"
-        :phase="selected.phase"
-        :rounds="selected.rounds"
-        :index="selected.index"
-        :results="results"
-        @results="results = !results"
-      />
-      <p v-else>{{ t('orchestrator.overview.notPlanned') }}</p>
-      <section v-if="results && others.length" class="ov__compare">
-        <h3>{{ t('orchestrator.overview.compare') }}</h3>
-        <OrchestratorDisclosure v-for="{ phase, index, rounds } in others" :key="phase.id">
-          <template #label>{{ phase.title }}</template>
+      <Transition name="run-swap">
+        <OrchestratorPlan v-if="view === 'plan'" :run="run" />
+        <OrchestratorArtifacts v-else-if="view === 'artifacts'" :run="run" />
+        <OrchestratorRunTeam v-else-if="view === 'activity'" :run="run" :stats="stats" :editable="false" log-only />
+        <section v-else-if="view === 'overview'" class="run-stack">
+          <h3>{{ t('runUI.overview') }}</h3>
+          <div v-if="stats" class="run-row">
+            <span>{{ t('orchestrator.overview.tasks') }} · {{ t('orchestrator.overview.tasksValue', stats.tasks) }}</span>
+            <span>{{ t('orchestrator.overview.rounds', stats.rounds) }}</span>
+            <UiButton size="sm" @click="showDecisionInbox(run.id)">{{ t('runUI.needs') }} {{ (run.decisions?.filter(d => d.status === 'pending').length ?? 0) + teamPrompts(run).length }}</UiButton>
+          </div>
+          <div v-for="{ phase, index } in phases" :key="phase.id" class="run-row run-section ov__phase">
+            <button type="button" class="run-link run-grow" @click="select(index)">{{ phase.title }}</button>
+            <span>{{ t('orchestrator.overview.phaseState.' + phaseState(phase)) }}</span>
+            <UiButton size="sm" @click="ui.go({ view: 'results', phase: phase.id })">
+              <template v-if="phase.criteria?.length">{{ t('runUI.checks') }} {{ phase.criteria.filter(c => c.result === 'passed').length }}/{{ phase.criteria.length }}</template>
+              <template v-else>{{ t('orchestrator.overview.results') }}</template>
+            </UiButton>
+          </div>
+          <ChatMarkdown v-if="run.summary" class="selectable" :text="run.summary" />
+          <details v-for="d in run.decisions?.filter(d => d.status === 'answered')" :key="d.id">
+            <summary>{{ d.question }} · {{ new Date(d.answeredAt ?? d.at).toLocaleString() }}</summary>
+            <p class="run-note selectable">{{ d.answer || t('runUI.sign') }}</p>
+            <ChatAttachmentList v-if="d.attachments?.length" :attachments="d.attachments" />
+          </details>
+        </section>
+        <OrchestratorPhase v-else-if="selected" :key="selected.phase.id" :run="run" :phase="selected.phase" :rounds="selected.rounds" :index="selected.index" />
+        <p v-else>{{ t('orchestrator.overview.notPlanned') }}</p>
+      </Transition>
+      <section v-if="view === 'results' && others.length" class="ov__compare">
+        <h3 v-if="others.length > 1"><Columns2 :size="15" /> {{ t('orchestrator.overview.compare') }}</h3>
+        <OrchestratorDisclosure v-for="{ phase, index, rounds } in others" :key="phase.id" class="ov__other">
+          <template #label>
+            <template v-if="others.length === 1"><Columns2 :size="15" /><strong>{{ t('orchestrator.overview.compare') }}</strong></template>
+            <span class="ov__other-title">{{ phase.title }}</span>
+          </template>
           <OrchestratorPhaseResults
             :label="t('orchestrator.overview.phaseResults', { n: index + 1 })"
             :phase="phase"
@@ -187,8 +255,15 @@ function move(e: KeyboardEvent, index: number) {
     </div>
 
     <aside class="ov__side island">
-      <OrchestratorRunTeam :run="run" :stats="stats" :editable="editable" @chat="openChat" @edit="edit" />
+      <button v-if="ui.ask" class="ov__grip" type="button" :aria-label="t('runUI.resize')" @pointerdown="resize" @dblclick="asideWidth = 360" @keydown.left.prevent="asideWidth = clamp(asideWidth + 24)" @keydown.right.prevent="asideWidth = clamp(asideWidth - 24)" />
+      <Transition name="run-side">
+        <OrchestratorAsk v-show="ui.ask" :run="run" :phase="selected?.phase.id" />
+      </Transition>
+      <Transition name="run-side">
+        <OrchestratorRunTeam v-show="!ui.ask" :run="run" :stats="stats" :editable="editable" @chat="openChat" @edit="edit" />
+      </Transition>
     </aside>
+    <OrchestratorFeedback :run="run" :phase="selected?.phase.id" />
     <UiDialog :open="team" :title="t('orchestrator.overview.teamActivity')" @close="team = false">
       <OrchestratorRunTeam :run="run" :stats="stats" :editable="editable" @chat="openChat" @edit="edit" />
     </UiDialog>
@@ -213,7 +288,7 @@ function move(e: KeyboardEvent, index: number) {
 <style scoped>
 .ov {
   flex: 1;
-  min-height: 260px;
+  min-height: 168px;
   display: grid;
   grid-template-columns: clamp(212px, 21%, 320px) minmax(0, 1fr) clamp(236px, 24%, 380px);
   grid-template-rows: minmax(0, 1fr);
@@ -221,7 +296,11 @@ function move(e: KeyboardEvent, index: number) {
 }
 .ov__nav, .ov__side { padding: var(--orc-pad) var(--space-4); overflow: auto; }
 .ov__detail { padding: var(--orc-pad); overflow: auto; }
+.ov__phase .run-link { flex-basis: 170px; }
+.ov__phase .btn { margin-left: auto; }
+.ov__phase span { font-size: var(--text-xs); color: var(--fg-subtle); }
 .ov__nav { display: flex; flex-direction: column; gap: var(--space-3); }
+.ov__nav > :not(.steps) { flex-shrink: 0; }
 .ov__progress, .ov__usage-button { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1); }
 h3, .ov__summary, .ov__usage-button { margin: 0; font-size: var(--text-lg); color: var(--fg); font-weight: 620; }
 .ov__progress span, .ov__job { font-size: var(--text-sm); color: var(--fg-subtle); }
@@ -229,8 +308,16 @@ h3, .ov__summary, .ov__usage-button { margin: 0; font-size: var(--text-lg); colo
 .ov__job b { color: var(--fg-muted); }
 .ov__summary { margin-bottom: var(--space-4); }
 .ov__md { font-size: var(--text-md); font-weight: 400; max-width: 75ch; }
-.ov__compare { margin-top: var(--space-5); }
-.steps { list-style: none; margin: 0; padding: 0; flex: 1; min-height: 100px; overflow: auto; scrollbar-width: thin; }
+.ov__compare { margin-top: var(--space-5); padding-top: var(--space-2); border-top: 1px solid var(--line); font-size: var(--text-sm); }
+.ov__compare h3 { display: flex; align-items: center; gap: var(--space-2); padding-block: var(--space-2); font-size: var(--text-md); }
+.ov__compare svg { flex: none; color: var(--fg-muted); }
+.ov__other > :deep(.disclosure__head .disclosure__row) { min-height: 34px; padding-inline: var(--space-1); }
+.ov__other > :deep(.disclosure__head .disclosure__caret) { order: 1; }
+.ov__other-title { flex: 1; min-width: 0; color: var(--fg-muted); }
+.ov__other strong { font-weight: 560; }
+.ov__other strong + span { text-align: right; }
+.ov__compare + .ov__job { margin-top: var(--space-2); border-top: 1px solid var(--line-soft); padding-top: var(--space-3); }
+.steps { list-style: none; margin: 0; padding: 0; flex: 0 1 auto; min-height: 100px; overflow: auto; scrollbar-width: thin; }
 .step {
   width: 100%;
   display: flex;
@@ -240,9 +327,9 @@ h3, .ov__summary, .ov__usage-button { margin: 0; font-size: var(--text-lg); colo
   border-radius: var(--radius-md);
   text-align: left;
   color: var(--fg-muted);
-  transition: background var(--dur-fast) var(--ease-out);
 }
 .step:hover, .ov__usage-button:hover { background: var(--bg-hover); }
+.step:active, .ov__usage-button:active { background: var(--bg-active); }
 .step[aria-pressed=true] { background: var(--bg-active); color: var(--fg); }
 .step.is-current[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-ink); }
 .step__mark {
@@ -272,26 +359,28 @@ h3, .ov__summary, .ov__usage-button { margin: 0; font-size: var(--text-lg); colo
 .step__title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 560; }
 .step__meta { font-size: var(--text-xs); color: var(--fg-subtle); }
 .is-current .step__meta { color: var(--accent-ink); }
-.ov__usage { border-top: 1px solid var(--line-soft); padding-top: var(--space-3); }
+.ov__usage { margin-top: auto; border-top: 1px solid var(--line-soft); padding-top: var(--space-3); }
 .ov__usage-button { width: 100%; padding: var(--space-1); border-radius: var(--radius-sm); }
 .ov__usage-button svg { width: 16px; height: 16px; color: var(--fg-muted); }
 .ov__quick { display: grid; grid-template-columns: 1fr minmax(0, auto); margin: var(--space-2) var(--space-1) 0; gap: var(--space-2); font-size: var(--text-sm); color: var(--fg-subtle); }
 .ov__quick dd { margin: 0; overflow-wrap: anywhere; text-align: right; color: var(--fg); }
-.ov__compact, .ov__pick { display: none; }
+.ov__compact, .ov__nav .ov__pick { display: none; }
 /* The numbers: label over value, two to a row, no boxes. */
 .ov__dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3) var(--space-4); margin: 0; }
-.ov__num { display: grid; gap: 1px; min-width: 0; }
+.ov__num { display: grid; gap: 1px; min-width: 0; overflow-wrap: anywhere; }
 .ov__num.is-wide { grid-column: 1 / -1; }
 .ov__num dt { font-size: var(--text-xs); color: var(--fg-subtle); }
 .ov__num dd { margin: 0; font-size: var(--text-md); font-weight: 560; color: var(--fg); }
 .ov__num dd.is-quiet { font-size: var(--text-sm); font-weight: 400; color: var(--fg-faint); }
 .ov__num-note { font-size: var(--text-xs); font-weight: 400; color: var(--ripe-error-fg); }
 
+@container orc (max-height: 880px) {
+  .step { padding-block: var(--space-2); }
+  .steps li:not(:last-child) .step__mark::after { height: 23px; }
+}
 @container orc (max-width: 1080px) or (max-height: 620px) {
   .ov { --orc-pad: var(--space-3); }
   .ov__nav, .ov__side { padding: var(--space-3); }
-  .step { padding-block: var(--space-2); }
-  .steps li:not(:last-child) .step__mark::after { height: 23px; }
 }
 @container orc (max-height: 620px) {
   .ov__quick { display: none; }
@@ -306,11 +395,47 @@ h3, .ov__summary, .ov__usage-button { margin: 0; font-size: var(--text-lg); colo
   .ov__side { display: none; }
   .ov__compact { display: inline-flex; flex: none; white-space: normal; height: auto; min-height: 26px; }
 }
-@container orc (max-width: 599px) {
-  .ov { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); min-height: 274px; }
+@container orc (max-width: 700px) {
+  .ov { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .ov__nav { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--space-1); padding: var(--space-1); }
-  .ov__pick { display: block; min-width: 0; flex: 1; background: var(--bg-panel); color: var(--fg); font: inherit; border: 1px solid var(--line); border-radius: var(--radius-sm); height: 30px; }
+  .ov__nav .ov__pick { display: flex; flex: 1; }
   .steps, .ov__progress, .ov__meter, .ov__quick, .ov__usage-button span { display: none; }
-  .ov__usage { padding: 0; border: 0; }
+  .ov__usage { padding: 0; border: 0; margin: 0; }
+}
+.ov__links { padding-top: var(--space-2); border-top: 1px solid var(--line-soft); }
+.ov__links .step { padding-block: var(--space-1); min-height: 32px; }
+.ov__back { margin: 0 0 var(--space-2); }
+.ov__more { display: none; }
+/* Interpolate matching tracks only. The divider follows the pointer directly. */
+@container orc (width > 930px) {
+  .ov:not(.ov--resizing) { transition: grid-template-columns var(--dur-med) var(--ease-out); }
+}
+.ov--asking { grid-template-columns: clamp(200px, 18%, 270px) minmax(0, 1fr) min(var(--ask-size), 41%); }
+.ov--asking .ov__side { position: relative; overflow: hidden; }
+.ov__grip { position: absolute; inset: 0 auto 0 0; width: 6px; cursor: ew-resize; touch-action: none; }
+.ov__grip:hover, .ov__grip:focus-visible { background: var(--accent-line); }
+@container orc (max-width: 930px) {
+  .ov--asking { grid-template-columns: minmax(0, 1fr) min(var(--ask-size), 48%); }
+  .ov--asking .ov__nav { display: none; }
+  .ov--asking .ov__side { display: block; }
+  .ov__nav { transition: opacity var(--dur-med) var(--ease-out); }
+  @starting-style { .ov__nav { opacity: 0.35; } }
+}
+@container orc (max-width: 700px) {
+  .ov--asking { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  .ov--asking .ov__detail, .ov__grip { display: none; }
+  .ov__detail { transition: opacity var(--dur-med) var(--ease-out), transform var(--dur-med) var(--ease-out); }
+  @starting-style { .ov__detail { opacity: 0.35; transform: translateX(calc(-1 * var(--space-2))); } }
+}
+@container orc (max-width: 700px) or (max-height: 555px) {
+  .ov__links { display: none; }
+  .ov__more { display: inline-flex; }
+}
+@container orc (max-width: 590px) {
+  .ov__compact span { display: none; }
+}
+@container orc (max-width: 460px) {
+  .ov__more span { display: none; }
+  .ov__more, .ov__compact { padding-inline: var(--space-1); gap: var(--space-1); }
 }
 </style>

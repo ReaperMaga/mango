@@ -50,20 +50,20 @@ function newRun() {
   <div class="ctl">
     <template v-if="run.status === 'running'">
       <UiButton v-if="pausing" size="sm" disabled loading>{{ t('orchestrator.overview.pausing') }}</UiButton>
-      <UiButton v-else size="sm" :title="t('orchestrator.overview.pauseHint')" @click="act(() => orch.pause(run.id))"><Pause /> {{ t('orchestrator.overview.pause') }}</UiButton>
-      <UiButton size="sm" :variant="confirming ? 'danger' : 'ghost'" :title="t('orchestrator.overview.stopHint')" @click="stop">
-        <Square /> {{ confirming ? t('orchestrator.overview.stopConfirm') : t('orchestrator.overview.stop') }}
+      <UiButton v-else size="sm" :aria-label="t('orchestrator.overview.pause')" :title="t('orchestrator.overview.pauseHint')" @click="act(() => orch.pause(run.id))"><Pause /><span class="control-label">{{ t('orchestrator.overview.pause') }}</span></UiButton>
+      <UiButton size="sm" :variant="confirming ? 'danger' : 'ghost'" :title="t('orchestrator.overview.stopHint')" :aria-label="confirming ? t('orchestrator.overview.stopConfirm') : t('orchestrator.overview.stop')" @click="stop">
+        <Square /><span :class="confirming ? undefined : 'action-label'">{{ confirming ? t('orchestrator.overview.stopConfirm') : t('orchestrator.overview.stop') }}</span>
       </UiButton>
     </template>
     <template v-else-if="run.status === 'paused' || run.status === 'failed'">
-      <UiButton size="sm" variant="ghost" :aria-expanded="!!settingsOpen" @click="emit('settings')"><Settings2 /> {{ t('orchestrator.setup.settings') }}</UiButton>
-      <UiButton size="sm" variant="primary" :loading="busy" @click="act(() => orch.resume(run.id))"><Play /> {{ t('orchestrator.overview.resume') }}</UiButton>
-      <UiButton size="sm" :title="t('orchestrator.overview.newRunHint')" @click="newRun"><Plus /> {{ t('orchestrator.overview.newRun') }}</UiButton>
-      <UiButton size="sm" variant="ghost" @click="orch.archive(run.id)"><Archive /> {{ t('orchestrator.overview.archive') }}</UiButton>
+      <UiButton size="sm" :aria-label="t('orchestrator.setup.settings')" :title="t('orchestrator.setup.settings')" variant="ghost" :aria-expanded="!!settingsOpen" @click="emit('settings')"><Settings2 /><span class="secondary-label">{{ t('orchestrator.setup.settings') }}</span></UiButton>
+      <UiButton size="sm" :aria-label="t('orchestrator.overview.resume')" :title="t('orchestrator.overview.resume')" variant="primary" :loading="busy" @click="act(() => orch.resume(run.id))"><Play /><span class="control-label">{{ t('orchestrator.overview.resume') }}</span></UiButton>
+      <UiButton size="sm" :aria-label="t('orchestrator.overview.newRun')" :title="t('orchestrator.overview.newRunHint')" @click="newRun"><Plus /><span class="secondary-label">{{ t('orchestrator.overview.newRun') }}</span></UiButton>
+      <UiButton size="sm" :aria-label="t('orchestrator.overview.archive')" :title="t('orchestrator.overview.archive')" variant="ghost" @click="orch.archive(run.id)"><Archive /><span class="secondary-label">{{ t('orchestrator.overview.archive') }}</span></UiButton>
     </template>
     <template v-else-if="run.status === 'done'">
-      <UiButton size="sm" variant="primary" :title="t('orchestrator.overview.newRunHint')" @click="newRun"><Plus /> {{ t('orchestrator.overview.newRun') }}</UiButton>
-      <UiButton size="sm" variant="ghost" @click="orch.archive(run.id)"><Archive /> {{ t('orchestrator.overview.archive') }}</UiButton>
+      <UiButton size="sm" :aria-label="t('orchestrator.overview.newRun')" variant="primary" :title="t('orchestrator.overview.newRunHint')" @click="newRun"><Plus /><span class="control-label">{{ t('orchestrator.overview.newRun') }}</span></UiButton>
+      <UiButton size="sm" :aria-label="t('orchestrator.overview.archive')" :title="t('orchestrator.overview.archive')" variant="ghost" @click="orch.archive(run.id)"><Archive /><span class="secondary-label">{{ t('orchestrator.overview.archive') }}</span></UiButton>
     </template>
   </div>
 </template>
