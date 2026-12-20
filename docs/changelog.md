@@ -2,6 +2,18 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.54.0
+
+### New
+
+- Start an Orchestrator draft from a chat message, linked issue, failed CI job or Planner item. Choose a workflow and, with a Codex lead, turn on **Plan first** to approve the plan before anyone edits files.
+- Assign up to eight workers to independent tasks. Open **Tasks** and switch to **Graph** to see which tasks depend on others.
+- Review changes and test results by phase. Open **Needs you** to answer questions or sign off on a phase.
+
+### Fixes
+
+- Click a link in chat to preview a text file outside the project, including logs, Markdown and source code up to 5 MB. The preview is read-only.
+
 ## 0.53.0
 
 ### New
