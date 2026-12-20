@@ -377,7 +377,11 @@ mobile/              the iOS app (Expo SDK 58, React Native, expo-router): its o
   the environment (`coordinator_check`), plans on GitHub through `gh` signed in there, and has no browser tools, `mango-agents` or user MCP
   servers. While it drives, no desktop or phone writes the run or its team's chats (`chatReadOnly`); Pause and Stop are a control file any
   computer can write; a coordinator that went away (`.alive` stale) leaves the run paused, and every Start or Resume starts a new process, which
-  is also how it gets provider keys again. Every exit path saves a truthful status. The built script is committed
+  is also how it gets provider keys again. One coordinator per run (`<runId>.owner`), and while it is alive the environment refuses
+  every desktop's save of the run (`RUN_PUT`, `busy`); a run's saves take its lock and keep checkpoints (`<id>.history/`). Runs never go
+  backwards: a desktop never sends a copy it only shows (`putDecision`) or one lacking the newest event of the copy there (`historyTip`),
+  saves copies driven elsewhere locally as read, and the coordinator refuses a copy lacking its own last tip (`<id>.tip`), putting the
+  newest checkpoint holding it back (`tests/runRegression.test.ts`). Every exit path saves a truthful status. The built script is committed
   (`tests/coordinatorBuild.test.ts` fails when a source it bundles changed: run `pnpm coordinator:build`, and rebuild the desktop, which embeds
   it). Prove changes with `tests/coordinator.test.ts` and, for real, the built script as a plain process with `HOME` and `--dir` pointed at
   scratch folders outside this repo and a tiny goal.

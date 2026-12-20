@@ -17,7 +17,15 @@
 //! ~/.local/share/mango/runs/<id>.json    the run, in an envelope naming the computer driving it
 //! ~/.local/share/mango/runs/<id>.at      its revision
 //! ~/.local/share/mango/runs/<id>.gone    deleted
+//! ~/.local/share/mango/runs/<id>.history/<rev>.json   earlier copies (checkpoints), the newest 40
+//! ~/.local/share/mango/runs/<id>.tip     the newest event of the copy the coordinator last saved
 //! ```
+//!
+//! A run's save (`RUN_PUT`) differs from a chat's: one writer at a time (a lock the coordinator takes too, so checking
+//! the revision and writing are one step), refused (`busy`) while the run's coordinator is alive (only it writes the
+//! run then: Pause, Stop and messages go through its control file and inbox), and the copy it replaces is kept as a
+//! checkpoint when the newest one is ten minutes older, or when it was the coordinator's. Keep
+//! `app/coordinator/shared.ts` in step.
 //!
 //! The phone app reads and writes `chats/` only (`mobile/src/remote/`): `runs/` is never in its way.
 //!
@@ -53,6 +61,8 @@ pub enum RemotePut {
     Stale,
     /// Not saved: the chat was deleted elsewhere.
     Gone,
+    /// Not saved (runs only): the run's coordinator is alive in the environment and drives it, or another save held it.
+    Busy,
 }
 
 /// What a folder keeps: chats, or Orchestrator runs. Picks the folder in the scripts (fixed words, never input).
@@ -170,6 +180,45 @@ cat > ".$1.tmp" && mv -f ".$1.tmp" "$1.json" && printf '%s\n' "$3" > ".$1.at.tmp
 echo ok
 "#;
 
+/// A run's `PUT`: `$1` = id, `$2` = base, `$3` = rev, stdin = the envelope. As `PUT`, under the run's lock, refused while
+/// its coordinator is alive (as `coordinator.rs` `STATE` judges it: its process, or `.alive` touched within 90 s), and
+/// keeping the copy it replaces in `<id>.history/` (see the module's header).
+const RUN_PUT: &str = r#"
+d="$HOME/.local/share/mango/runs"
+c="$HOME/.local/share/mango/coordinator"
+mkdir -p "$d" && chmod 700 "$d" && cd "$d" || exit 1
+l=".$1.lock"
+i=0
+until mkdir "$l" 2>/dev/null; do
+  if [ $i -ge 50 ]; then
+    if [ -n "$(find "$l" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then rmdir "$l" 2>/dev/null; i=0; continue; fi
+    cat >/dev/null; echo busy; exit 0
+  fi
+  sleep 0.1; i=$((i + 1))
+done
+trap 'rmdir "$l" 2>/dev/null' EXIT
+if [ -f "$1.gone" ]; then cat >/dev/null; echo gone; exit 0; fi
+for p in "$c/$1.owner" "$HOME/.cache/mango/runs/coord-$1/pid"; do
+  if [ -f "$p" ] && kill -0 "$(head -n 1 -- "$p")" 2>/dev/null; then cat >/dev/null; echo busy; exit 0; fi
+done
+if [ -f "$c/$1.alive" ] && [ $(( $(date +%s) - $(stat -c %Y "$c/$1.alive") )) -lt 90 ]; then cat >/dev/null; echo busy; exit 0; fi
+have=
+[ -f "$1.at" ] && have=$(head -n 1 -- "$1.at")
+case "$have" in ''|*[!0-9]*) have= ;; esac
+if [ -n "$have" ] && [ "$have" -gt "$2" ]; then cat >/dev/null; echo stale; exit 0; fi
+if [ -n "$have" ] && [ -f "$1.json" ]; then
+  h="$1.history"
+  mkdir -p "$h" || exit 1
+  last=$(ls "$h" | sed -n 's/^\([0-9][0-9]*\)\.json$/\1/p' | sort -n | tail -n 1)
+  if [ -z "$last" ] || [ $((have - last)) -ge 600000 ] || head -c 200 "$1.json" | grep -q '"driver":"environment"'; then
+    cp -f "$1.json" "$h/.$have.tmp" && mv -f "$h/.$have.tmp" "$h/$have.json" || exit 1
+    ls "$h" | sed -n 's/^\([0-9][0-9]*\)\.json$/\1/p' | sort -rn | awk 'NR > 40' | while read -r r; do rm -f "$h/$r.json"; done
+  fi
+fi
+cat > ".$1.tmp" && mv -f ".$1.tmp" "$1.json" && printf '%s\n' "$3" > ".$1.at.tmp" && mv -f ".$1.at.tmp" "$1.at" || exit 1
+echo ok
+"#;
+
 const REMOVE: &str = r#"
 d="$HOME/.local/share/mango/chats"
 mkdir -p "$d" && chmod 700 "$d" && cd "$d" || exit 1
@@ -207,11 +256,16 @@ fn put_checked(id: &str, base: i64, rev: i64, data: &str) -> Result<(), String> 
 #[allow(clippy::too_many_arguments)]
 fn put_in(app: AppHandle, kind: Kind, host_id: String, instance: String, id: String, base: i64, rev: i64, data: String) -> Result<RemotePut, String> {
     let env = env_at(&app, &host_id, &instance)?;
-    let out = sh(&env, kind, PUT, &[id, base.to_string(), rev.to_string()], Some(data.into_bytes()), 4096, LOCAL_TIMEOUT)?;
+    let script = match kind {
+        Kind::Chats => PUT,
+        Kind::Runs => RUN_PUT,
+    };
+    let out = sh(&env, kind, script, &[id, base.to_string(), rev.to_string()], Some(data.into_bytes()), 4096, LOCAL_TIMEOUT)?;
     match out.line().as_str() {
         "ok" => Ok(RemotePut::Ok),
         "stale" => Ok(RemotePut::Stale),
         "gone" => Ok(RemotePut::Gone),
+        "busy" if kind == Kind::Runs => Ok(RemotePut::Busy),
         other => Err(format!("Saving in {} gave an unexpected answer: {other}", env.instance)),
     }
 }
@@ -378,6 +432,28 @@ mod tests {
         // The chat is untouched.
         assert_eq!(parse_fetch(chats(FETCH, &["t-1"], "").as_bytes()), vec![r#"{"id":"t-1"}"#]);
         assert!(home.join(".local/share/mango/runs/o-1.gone").exists() && home.join(".local/share/mango/chats/t-1.json").exists());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// A run's save: refused while its coordinator is alive, and the coordinator's copy it replaces is kept.
+    /// (`tests/runRegression.test.ts` runs the same script with Node, on Windows too.)
+    #[cfg(unix)]
+    #[test]
+    fn run_saves_wait_for_the_coordinator_and_keep_checkpoints() {
+        let home = std::env::temp_dir().join(format!("mango-remote-run-put-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(home.join(".local/share/mango/coordinator")).unwrap();
+        let put = |args: &[&str], stdin: &str| run_in(&home, Kind::Runs, RUN_PUT, args, stdin);
+        let mine = r#"{"mango":"orchestration","v":1,"driver":"environment","run":{"id":"o-1","title":"coordinator"}}"#;
+        assert_eq!(put(&["o-1", "0", "1000"], mine).trim(), "ok");
+        let owner = home.join(".local/share/mango/coordinator/o-1.owner");
+        std::fs::write(&owner, format!("{}\n", std::process::id())).unwrap();
+        assert_eq!(put(&["o-1", "1000", "2000"], r#"{"run":{"title":"stale"}}"#).trim(), "busy");
+        std::fs::remove_file(&owner).unwrap();
+        assert_eq!(put(&["o-1", "1000", "2000"], r#"{"run":{"title":"resumed"}}"#).trim(), "ok");
+        let kept = std::fs::read_to_string(home.join(".local/share/mango/runs/o-1.history/1000.json")).unwrap();
+        assert_eq!(kept, mine);
+        assert_eq!(put(&["o-1", "1000", "3000"], "{}").trim(), "stale");
+        assert!(!home.join(".local/share/mango/runs/.o-1.lock").exists());
         let _ = std::fs::remove_dir_all(&home);
     }
 

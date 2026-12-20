@@ -4,8 +4,8 @@ import type { Orchestration } from '~/types/orchestration'
 import { envKey, envOf } from '~/utils/envShared'
 import { normalizeOrchestration } from '~/utils/orchestration'
 import {
-  ENVIRONMENT, RUN_BEAT_MS, asRunningElsewhere, drivenElsewhere, lostTo, nextSeen, unwrapRun, wrapRun,
-  type RunMeta, type Seen, type SharedRun,
+  ENVIRONMENT, RUN_BEAT_MS, asRunningElsewhere, drivenElsewhere, historyTip, lostTo, needsFetch, nextSeen, putDecision,
+  unwrapRun, wrapRun, type RunMeta, type Seen, type SharedRun,
 } from '~/utils/sharedRuns'
 
 /**
@@ -19,8 +19,10 @@ import {
  * computer drives and was heard from within `RUN_STALE_MS` shows as running elsewhere and is left alone here; after
  * that it loads paused and Resume here takes it over; everything else is last writer wins by revision.
  *
- * What this window remembers (localStorage, beside the chats' state): the revisions seen, sends and deletes not done
- * yet, where each run lives, and each copy's driver and when its revision last moved. One window drives and saves a
+ * What this window remembers (localStorage, beside the chats' state): the revisions seen and the newest event of the copy
+ * at that revision (its tip, `sharedRuns.ts`), sends and deletes not done yet, where each run lives, and each copy's
+ * driver and when its revision last moved. A copy here that lacks the tip is behind the environment's whatever its
+ * revision says: it is fetched, and never sent. One window drives and saves a
  * run (the one that owns its project), so the entries written are that window's; others only read.
  */
 
@@ -58,6 +60,8 @@ interface State {
   where: Record<string, EnvRemote>
   meta: Record<string, RunMeta>
   seen: Record<string, Seen>
+  /** The newest event of the copy at revision `known` (`historyTip`). */
+  tip: Record<string, string>
 }
 
 let source: RemoteRunSource | null = null
@@ -72,7 +76,7 @@ const reported = new Set<string>()
 let beat: ReturnType<typeof setInterval> | null = null
 
 function read(): State {
-  const empty: State = { known: {}, put: [], remove: {}, where: {}, meta: {}, seen: {} }
+  const empty: State = { known: {}, put: [], remove: {}, where: {}, meta: {}, seen: {}, tip: {} }
   try {
     const raw = JSON.parse(globalThis.localStorage?.getItem(LS_KEY) || 'null')
     if (!raw || typeof raw !== 'object') return empty
@@ -84,6 +88,7 @@ function read(): State {
       where: obj(raw.where),
       meta: obj(raw.meta),
       seen: obj(raw.seen),
+      tip: obj(raw.tip),
     }
   } catch {
     return empty
@@ -182,7 +187,7 @@ export function flushRemoteRuns(): Promise<void> {
     for (const { env, ids } of byEnv.values()) {
       try {
         await call('runs_remote_remove', { ...env, ids })
-        for (const id of ids) { delete state.remove[id]; delete state.known[id]; delete state.where[id]; delete state.meta[id]; delete state.seen[id] }
+        for (const id of ids) { delete state.remove[id]; delete state.known[id]; delete state.where[id]; delete state.meta[id]; delete state.seen[id]; delete state.tip[id] }
         write()
       } catch (e) { failed = true; report(env, 'delete', e) }
     }
@@ -194,7 +199,17 @@ export function flushRemoteRuns(): Promise<void> {
       const done = () => { state.put = state.put.filter(x => x !== id); write() }
       if (!o || !env) { done(); continue }
       const driving = !!source?.drivenHere(id)
-      const driver = source?.handedToEnvironment?.(id) ? ENVIRONMENT : driving ? me : null
+      const handing = !!source?.handedToEnvironment?.(id)
+      const driver = handing ? ENVIRONMENT : driving ? me : null
+      const may = putDecision(o, { driving, handing, meta: state.meta[id], tip: state.tip[id], me })
+      if (may !== 'send') {
+        // Only shown here (another computer or the coordinator drives it), or older than the copy there: never written
+        // over it. The copy there is read again instead, and replaces this one.
+        if (may === 'behind') console.warn(`Mango kept an older copy of the run ${id} from replacing the newer one in ${env.instance}.`)
+        done()
+        stale.set(envKey(env), env)
+        continue
+      }
       const json = JSON.stringify(o)
       const data = wrapRun(json, driver, env)
       if (sent.get(id) === data) { done(); continue }
@@ -205,6 +220,9 @@ export function flushRemoteRuns(): Promise<void> {
         if (JSON.stringify(source?.byId(id)) === json) done()
         if (answer === 'ok') {
           state.known[id] = rev
+          const tip = historyTip(o)
+          if (tip) state.tip[id] = tip
+          else delete state.tip[id]
           state.meta[id] = { driver, running: o.status === 'running' }
           state.seen[id] = { rev, at: Date.now() }
           sent.set(id, data)
@@ -212,7 +230,8 @@ export function flushRemoteRuns(): Promise<void> {
         } else if (answer === 'gone') {
           if (!driving) source?.drop([id])
         } else {
-          // Another computer saved it since: read that copy (which may mean it took the run over).
+          // Another computer saved it since (`stale`), or the environment's coordinator drives it now (`busy`): read that
+          // copy (which may mean it took the run over).
           stale.set(envKey(env), env)
         }
       } catch (e) {
@@ -237,7 +256,7 @@ export async function flushDriver(o: Orchestration, environment: boolean) {
   if (sent.get(o.id) !== expected && state.put.includes(o.id)) await flushRemoteRuns()
   if (sent.get(o.id) === expected || sent.get(o.id) === wrapRun(JSON.stringify(o), driver, env)) return
   await syncRunsEnv(env)
-  throw new Error('Could not confirm the active run in the environment. Reconnect and check the run before resuming.')
+  throw new Error('Mango could not confirm this run in the environment (its copy there is newer, its coordinator is still running, or the environment could not be reached), and read it again. Check the run before resuming')
 }
 
 /** The connection to `hostId` is back: send what waits now. */
@@ -288,13 +307,13 @@ export function syncRunsEnv(env: EnvRemote): Promise<void> {
       const local = s.byId(id)
       if (rev === null) {
         if (local && !s.drivenHere(id)) drop.push(id)
-        delete state.known[id]; delete state.meta[id]; delete state.seen[id]
+        delete state.known[id]; delete state.meta[id]; delete state.seen[id]; delete state.tip[id]
         continue
       }
       state.where[id] = env
       state.seen[id] = nextSeen(state.seen[id], rev, now)
       const elsewhere = drivenElsewhere(state.meta[id], state.seen[id], me, now)
-      if (!local || rev > (state.known[id] ?? 0)) fetch.push(id)
+      if (!local || needsFetch(local, rev, state.known[id], state.tip[id])) fetch.push(id)
       // After a restart the copy here was loaded paused: read again what the driving computer has.
       else if (elsewhere && local.status !== 'running') fetch.push(id)
       else if (!elsewhere && local.status === 'running' && !s.drivenHere(id)) {
@@ -344,6 +363,9 @@ export function syncRunsEnv(env: EnvRemote): Promise<void> {
         const at = state.where[o.id]
         if (at) sent.set(o.id, wrapRun(JSON.stringify(o), null, at))
         state.known[o.id] = there.get(o.id) ?? 0
+        const tip = historyTip(o)
+        if (tip) state.tip[o.id] = tip
+        else delete state.tip[o.id]
         state.put = state.put.filter(id => id !== o.id)
       }
     }
@@ -353,6 +375,7 @@ export function syncRunsEnv(env: EnvRemote): Promise<void> {
       if (!at || envKey(at) !== key || state.remove[o.id] || there.has(o.id)) continue
       state.where[o.id] = at
       delete state.known[o.id]
+      delete state.tip[o.id]
       sent.delete(o.id)
       if (!state.put.includes(o.id)) state.put.push(o.id)
     }

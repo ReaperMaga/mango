@@ -17,6 +17,12 @@
  *   coordinator that ended): each is added to the run (`addMessage`, the desktop's id kept), and one marked `steer` is
  *   handed to the lead's turn going now when it can take it (`AgentRun.steer`), as on the desktop.
  * - Every way out saves a truthful status first (done, paused, failed, or stopped), except when the run was taken over.
+ * - One coordinator per run: it claims the run (`claim`, its pid in `<runId>.owner`) before reading it, and while it
+ *   holds that the environment refuses every desktop's save of the run (`RUN_PUT` in `chats_remote.rs`).
+ * - Never backwards: every save keeps the newest event of the copy saved (`<id>.tip`). A coordinator handed a copy that
+ *   lacks it (an older copy written over the newer one) does not drive it: it puts back the newest checkpoint that holds
+ *   the tip, paused, with the person's messages from the older copy, or, with none left, pauses that copy with a note
+ *   and forgets the tip, so a Resume after reading it goes on from it.
  *
  * No Node APIs here (the store and the CLIs come in from `main.ts`), so the browser preview runs it too (`preview.ts`).
  * Tested with fake adapters and a temporary home (`tests/coordinator.test.ts`); `main.ts` is the program.
@@ -41,7 +47,7 @@ import { ghTracker, type GhExec } from './tracker.ts'
 import { workspaceSession, type WorkspaceDriver } from '../utils/workerWorktrees.ts'
 import { applyInboxAction, observedChecks, validInboxFiles, type InboxPayload } from '../utils/runInbox.ts'
 import { attachmentNote } from '../utils/attachments/shared.ts'
-import { runEnvelope, supportedEnvelope } from '../utils/sharedRuns.ts'
+import { historyTip, holdsTip, runEnvelope, supportedEnvelope } from '../utils/sharedRuns.ts'
 import type { EngineDeps } from '../utils/orchestrationEngine.ts'
 
 /** The driver a run driven in its environment names (no computer has it). */
@@ -102,7 +108,7 @@ export function startCoordinator(opts: CoordinatorOptions): CoordinatorHandle {
   const done = run(opts, control, active, stopNow).catch((e) => {
     opts.log(`The coordinator failed: ${e instanceof Error ? e.message : String(e)}`)
     return { code: 1, end: 'failed' }
-  })
+  }).finally(() => opts.store.release?.())
   return {
     done,
     terminate() {
@@ -122,6 +128,11 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
   const prefix = opts.host.startsWith('env://') ? opts.host : `env://${opts.host || '@'}`
   const dir = opts.dir.replace(/\/+$/, '') || '/'
 
+  if (folders.claim && !folders.claim()) {
+    log(`Another coordinator drives the run ${opts.runId}: nothing to do.`)
+    return { code: 2, end: 'owned' }
+  }
+
   // ---- The run, as the envelope holds it.
   const read = folders.read('runs', opts.runId)
   let raw: Record<string, unknown> | null = null
@@ -138,6 +149,8 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     log(`The run ${opts.runId} belongs to another folder: nothing to drive.`)
     return { code: 2, end: 'unreadable' }
   }
+  const tip = folders.readTip?.() ?? null
+  if (!holdsTip(loaded, tip)) return behind(opts, loaded, read!.rev, tip!, nextRev)
   const o: Orchestration = loaded
   if (o.format === 2 && (o.settings.planFirst && leadOf(o)?.agent !== 'codex' ||
     o.workflow?.readOnly && o.personas.some(p => p.agent !== 'codex'))) {
@@ -177,7 +190,8 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
       log(`Could not save the run: ${e instanceof Error ? e.message : String(e)}`)
       return
     }
-    if (answer === 'ok') { runRev = rev; savedOk = true; return }
+    if (answer === 'ok') { runRev = rev; savedOk = true; folders.writeTip?.(historyTip(record) ?? null); return }
+    if (answer === 'busy') { log('The run is being saved elsewhere this moment: saved with the next step.'); return }
     lost = true
     log(answer === 'gone' ? 'The run was deleted elsewhere: stopping.' : 'Another computer saved the run since: it is theirs now; stopping.')
     stopNow()
@@ -464,6 +478,43 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
   const word = !end ? 'failed' : end.kind === 'paused' ? 'paused' : end.kind
   log(`Ended: ${word}.`)
   return { code: 0, end: word }
+}
+
+/**
+ * The copy handed over lacks the newest event of the copy this run's coordinator saved last (`tip`): an older copy was
+ * written over the newer one. Nothing is driven. The newest checkpoint that holds the tip is put back, paused, with any
+ * message of the person's the older copy has and it lacks; with none, the older copy is paused with a note and the tip
+ * forgotten, so the person decides. Either way the copy replaced is kept as a checkpoint.
+ */
+function behind(opts: CoordinatorOptions, stale: Orchestration, base: number, tip: string, nextRev: (base: number) => number): CoordinatorEnd {
+  const folders = opts.store
+  const now = opts.now?.() ?? Date.now()
+  let newer: Orchestration | null = null
+  for (const text of folders.checkpoints?.() ?? []) {
+    try {
+      const env = JSON.parse(text)
+      const o = supportedEnvelope(env) ? normalizeOrchestration(env.run) : null
+      if (o && o.id === stale.id && o.projectPath === stale.projectPath && holdsTip(o, tip)) { newer = o; break }
+    } catch { /* an unreadable checkpoint is passed over */ }
+  }
+  const o = newer ?? stale
+  if (newer) {
+    const have = new Set((o.messages ?? []).map(m => m.id))
+    const missed = (stale.messages ?? []).filter(m => !have.has(m.id))
+    if (missed.length) o.messages = [...(o.messages ?? []), ...missed]
+  }
+  delete o.waiting
+  pauseRun(o, newer
+    ? 'An older copy of this run had replaced the newer one. Mango put the newer one back: check it, then Resume.'
+    : 'This copy of the run is older than the one the coordinator in the environment saved last, which is gone. Check it, then Resume to go on from it.', now)
+  o.updatedAt = now
+  if (o.format) o.revision = Math.max(o.revision ?? 0, stale.revision ?? 0) + 1
+  opts.log(newer
+    ? `The copy of ${stale.id} handed over is older than the one saved last: the newest checkpoint holding its work is back, paused.`
+    : `The copy of ${stale.id} handed over is older than the one saved last, and no checkpoint holds that one: paused.`)
+  const answer = folders.put('runs', o.id, base, nextRev(base), runEnvelope(JSON.stringify(o), null, o.format), true)
+  if (answer === 'ok') folders.writeTip?.(newer ? historyTip(o) ?? null : null)
+  return { code: 2, end: 'behind' }
 }
 
 /** A message from the inbox, checked (`coordinator_message` wrote it); null for anything else. */

@@ -1,7 +1,7 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. ae552786ca39cec1ca1cefae57e4f418
+// Built from app/ by `pnpm coordinator:build`. Do not edit. 31eb9071cccaa4962e27e151571edf9c
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/workspace.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/runDecisions.ts app/utils/runInbox.ts app/utils/runRecord.ts app/utils/runTasks.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { chmodSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { mkdir, open, writeFile } from "node:fs/promises";
@@ -11094,6 +11094,25 @@ function supportedEnvelope(env) {
 	const format = env.run.format;
 	return env.mango === "orchestration-v2" && env.v === 2 && format === 2 || env.mango === "orchestration" && (env.v === 1 || env.v === void 0) && (format === void 0 || format === 2);
 }
+/** The run's newest event as a key, or undefined when it has none (a draft). */
+function historyTip(o) {
+	const e = o.events?.at(-1);
+	return e ? eventKey(e) : void 0;
+}
+function eventKey(e) {
+	return JSON.stringify([
+		e.at,
+		e.kind,
+		e.phase ?? null,
+		e.persona ?? null,
+		e.text ?? ""
+	]);
+}
+/** The copy holds the event `tip` names (no tip: nothing to hold). */
+function holdsTip(o, tip) {
+	if (!tip) return true;
+	return (o.events ?? []).some((e) => eventKey(e) === tip);
+}
 // app/coordinator/coordinator.ts
 /** The driver a run driven in its environment names (no computer has it). */
 var ENVIRONMENT = "environment";
@@ -11116,7 +11135,7 @@ function startCoordinator(opts) {
 				code: 1,
 				end: "failed"
 			};
-		}),
+		}).finally(() => opts.store.release?.()),
 		terminate() {
 			if (terminated) return;
 			terminated = true;
@@ -11132,6 +11151,13 @@ async function run(opts, control, active, stopNow) {
 	const nextRev = revisions(now);
 	const prefix = opts.host.startsWith("env://") ? opts.host : `env://${opts.host || "@"}`;
 	const dir = opts.dir.replace(/\/+$/, "") || "/";
+	if (folders.claim && !folders.claim()) {
+		log(`Another coordinator drives the run ${opts.runId}: nothing to do.`);
+		return {
+			code: 2,
+			end: "owned"
+		};
+	}
 	const read = folders.read("runs", opts.runId);
 	let raw = null;
 	try {
@@ -11153,6 +11179,8 @@ async function run(opts, control, active, stopNow) {
 			end: "unreadable"
 		};
 	}
+	const tip = folders.readTip?.() ?? null;
+	if (!holdsTip(loaded, tip)) return behind(opts, loaded, read.rev, tip, nextRev);
 	const o = loaded;
 	if (o.format === 2 && (o.settings.planFirst && leadOf(o)?.agent !== "codex" || o.workflow?.readOnly && o.personas.some((p) => p.agent !== "codex"))) {
 		log("This coordinator requires Codex for read-only turns.");
@@ -11203,6 +11231,11 @@ async function run(opts, control, active, stopNow) {
 		if (answer === "ok") {
 			runRev = rev;
 			savedOk = true;
+			folders.writeTip?.(historyTip(record) ?? null);
+			return;
+		}
+		if (answer === "busy") {
+			log("The run is being saved elsewhere this moment: saved with the next step.");
 			return;
 		}
 		lost = true;
@@ -11625,6 +11658,41 @@ async function run(opts, control, active, stopNow) {
 		end: word
 	};
 }
+/**
+* The copy handed over lacks the newest event of the copy this run's coordinator saved last (`tip`): an older copy was
+* written over the newer one. Nothing is driven. The newest checkpoint that holds the tip is put back, paused, with any
+* message of the person's the older copy has and it lacks; with none, the older copy is paused with a note and the tip
+* forgotten, so the person decides. Either way the copy replaced is kept as a checkpoint.
+*/
+function behind(opts, stale, base, tip, nextRev) {
+	const folders = opts.store;
+	const now = opts.now?.() ?? Date.now();
+	let newer = null;
+	for (const text of folders.checkpoints?.() ?? []) try {
+		const env = JSON.parse(text);
+		const o = supportedEnvelope(env) ? normalizeOrchestration(env.run) : null;
+		if (o && o.id === stale.id && o.projectPath === stale.projectPath && holdsTip(o, tip)) {
+			newer = o;
+			break;
+		}
+	} catch {}
+	const o = newer ?? stale;
+	if (newer) {
+		const have = new Set((o.messages ?? []).map((m) => m.id));
+		const missed = (stale.messages ?? []).filter((m) => !have.has(m.id));
+		if (missed.length) o.messages = [...o.messages ?? [], ...missed];
+	}
+	delete o.waiting;
+	pause(o, newer ? "An older copy of this run had replaced the newer one. Mango put the newer one back: check it, then Resume." : "This copy of the run is older than the one the coordinator in the environment saved last, which is gone. Check it, then Resume to go on from it.", now);
+	o.updatedAt = now;
+	if (o.format) o.revision = Math.max(o.revision ?? 0, stale.revision ?? 0) + 1;
+	opts.log(newer ? `The copy of ${stale.id} handed over is older than the one saved last: the newest checkpoint holding its work is back, paused.` : `The copy of ${stale.id} handed over is older than the one saved last, and no checkpoint holds that one: paused.`);
+	if (folders.put("runs", o.id, base, nextRev(base), runEnvelope(JSON.stringify(o), null, o.format), true) === "ok") folders.writeTip?.(newer ? historyTip(o) ?? null : null);
+	return {
+		code: 2,
+		end: "behind"
+	};
+}
 /** A message from the inbox, checked (`coordinator_message` wrote it); null for anything else. */
 function inboxMessage(v) {
 	if (!v || typeof v !== "object") return null;
@@ -11716,7 +11784,9 @@ function providerSpawn(base, p) {
 * `runs/`, in exactly the formats and with the revision rules of the SSH scripts the desktops use
 * (`src-tauri/src/chats_remote.rs`: `PUT`, `FETCH`, `REMOVE`): `<id>.json` the data, `<id>.at` its revision (ms, first
 * line), `<id>.gone` a tombstone. A save writes a temporary file and renames it, then the revision the same way, and is
-* refused when the copy there is newer than the one it was based on (`stale`) or was deleted (`gone`).
+* refused when the copy there is newer than the one it was based on (`stale`) or was deleted (`gone`). A run's save
+* also takes the run's lock (`.<id>.lock`, the one `RUN_PUT` takes) and keeps the copy it replaces in `<id>.history/`
+* by `RUN_PUT`'s rules; the coordinator's own `<id>.owner` is what makes `RUN_PUT` refuse desktops while it drives.
 * Plain Node (`node:fs`), no dependencies. Not in the app's typecheck (it has no Node types): `nuxt.config.ts` leaves it out.
 */
 /** The store in the environment: the shared folders and the coordinator's own (`~/.local/share/mango/coordinator`). */
@@ -11730,6 +11800,8 @@ function diskStore(home, runId) {
 	const alive = join(own, `${runId}.alive`);
 	const control = join(own, `${runId}.control`);
 	const inbox = join(own, `${runId}.inbox`);
+	const owner = join(own, `${runId}.owner`);
+	const tipFile = join(folders.dir("runs"), `${runId}.tip`);
 	return {
 		async saveScreenshot(dir, path) {
 			const source = await open(resolve(dir, path), constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
@@ -11770,7 +11842,47 @@ function diskStore(home, runId) {
 		},
 		read: (k, id) => folders.read(k, id),
 		rev: (k, id) => folders.rev(k, id),
-		put: (k, id, base, rev, data) => folders.put(k, id, base, rev, data),
+		put: (k, id, base, rev, data, checkpoint) => folders.put(k, id, base, rev, data, checkpoint),
+		claim() {
+			mkdirSync(own, {
+				recursive: true,
+				mode: 448
+			});
+			for (let attempt = 0; attempt < 2; attempt++) {
+				try {
+					writeFileSync(owner, `${process.pid}\n`, {
+						flag: "wx",
+						mode: 384
+					});
+					return true;
+				} catch {}
+				const pid = Number(readText(owner)?.split("\n", 1)[0]);
+				if (pid === process.pid) return true;
+				if (Number.isInteger(pid) && pid > 0 && alivePid(pid)) return false;
+				try {
+					rmSync(owner, { force: true });
+				} catch {}
+			}
+			return false;
+		},
+		release() {
+			if (Number(readText(owner)?.split("\n", 1)[0]) !== process.pid) return;
+			try {
+				rmSync(owner, { force: true });
+			} catch {}
+		},
+		readTip: () => readText(tipFile)?.trim() || null,
+		writeTip(tip) {
+			try {
+				if (!tip) {
+					rmSync(tipFile, { force: true });
+					return;
+				}
+				writeFileSync(`${tipFile}.tmp`, `${tip}\n`, { mode: 384 });
+				renameSync(`${tipFile}.tmp`, tipFile);
+			} catch {}
+		},
+		checkpoints: () => folders.checkpoints("runs", runId),
 		alive(on) {
 			if (!on) {
 				try {
@@ -11820,6 +11932,25 @@ function diskStore(home, runId) {
 	};
 }
 var ID = /^[A-Za-z0-9_-]{1,64}$/;
+var LOCK_WAIT_MS = 5e3;
+var LOCK_STALE_MS = 6e4;
+function readText(file) {
+	try {
+		return readFileSync(file, "utf8");
+	} catch {
+		return null;
+	}
+}
+function alivePid(pid) {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (e) {
+		return e.code === "EPERM";
+	}
+}
+var sleeper = new Int32Array(new SharedArrayBuffer(4));
+var sleep = (ms) => Atomics.wait(sleeper, 0, 0, ms);
 var SharedFolders = class {
 	home;
 	constructor(home) {
@@ -11864,18 +11995,83 @@ var SharedFolders = class {
 			return null;
 		}
 	}
-	/** `PUT`: saves `data` as revision `rev`, unless the copy there is newer than `base`, or was deleted. */
-	put(kind, id, base, rev, data) {
+	/** The run's checkpoints (`<id>.history/<rev>.json`), newest first. */
+	checkpoints(kind, id) {
+		if (!ID.test(id)) return [];
+		const h = join(this.dir(kind), `${id}.history`);
+		let names;
+		try {
+			names = readdirSync(h);
+		} catch {
+			return [];
+		}
+		return names.map((n) => /^(\d+)\.json$/.exec(n)?.[1]).filter((r) => !!r).sort((a, b) => Number(b) - Number(a)).map((r) => readText(join(h, `${r}.json`))).filter((t) => t !== null);
+	}
+	/**
+	* `PUT`: saves `data` as revision `rev`, unless the copy there is newer than `base`, or was deleted. A run's save holds
+	* its lock and keeps the replaced copy as a checkpoint (`RUN_PUT`'s rules; always when `checkpoint`).
+	*/
+	put(kind, id, base, rev, data, checkpoint = false) {
 		if (!ID.test(id)) throw new Error(`${JSON.stringify(id)} is not an id.`);
 		const d = this.ready(kind);
+		if (kind !== "runs") return this.write(kind, d, id, base, rev, data);
+		const lock = join(d, `.${id}.lock`);
+		for (let waited = 0;;) {
+			try {
+				mkdirSync(lock);
+				break;
+			} catch {}
+			if (waited >= LOCK_WAIT_MS) {
+				let old = false;
+				try {
+					old = Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS;
+				} catch {}
+				if (!old) return "busy";
+				try {
+					rmdirSync(lock);
+				} catch {}
+				waited = 0;
+				continue;
+			}
+			sleep(100);
+			waited += 100;
+		}
+		try {
+			return this.write(kind, d, id, base, rev, data, checkpoint);
+		} finally {
+			try {
+				rmdirSync(lock);
+			} catch {}
+		}
+	}
+	write(kind, d, id, base, rev, data, checkpoint) {
 		if (existsSync(join(d, `${id}.gone`))) return "gone";
 		const have = this.rev(kind, id);
 		if (have !== null && have > base) return "stale";
+		if (checkpoint !== void 0 && have !== null) this.keep(d, id, have, checkpoint);
 		writeFileSync(join(d, `.${id}.tmp`), data, { mode: 384 });
 		renameSync(join(d, `.${id}.tmp`), join(d, `${id}.json`));
 		writeFileSync(join(d, `.${id}.at.tmp`), `${rev}\n`, { mode: 384 });
 		renameSync(join(d, `.${id}.at.tmp`), join(d, `${id}.at`));
 		return "ok";
+	}
+	/** Keeps the copy about to be replaced (revision `have`) as `RUN_PUT` does: then prunes to the newest `CHECKPOINTS`. */
+	keep(d, id, have, always) {
+		const current = join(d, `${id}.json`);
+		if (!existsSync(current)) return;
+		const h = join(d, `${id}.history`);
+		try {
+			mkdirSync(h, {
+				recursive: true,
+				mode: 448
+			});
+			const revs = readdirSync(h).map((n) => /^(\d+)\.json$/.exec(n)?.[1]).filter((r) => !!r).map(Number).sort((a, b) => b - a);
+			const coordinators = (readText(current) ?? "").slice(0, 200).includes("\"driver\":\"environment\"");
+			if (!always && revs.length && have - revs[0] < 6e5 && !coordinators) return;
+			copyFileSync(current, join(h, `.${have}.tmp`));
+			renameSync(join(h, `.${have}.tmp`), join(h, `${have}.json`));
+			for (const r of [have, ...revs.filter((r) => r !== have)].sort((a, b) => b - a).slice(40)) rmSync(join(h, `${r}.json`), { force: true });
+		} catch {}
 	}
 };
 // app/coordinator/workspace.ts

@@ -18,6 +18,9 @@ import { fromShared, insideEnv, toShared } from './envShared.ts'
  *   refused as stale, it reads the newer copy, sees another driver, and stops driving (`lostTo`).
  * - A run that is paused, done, failed or a draft can be taken up by whoever opens it: last writer wins by revision, as
  *   with chats. A copy this computer drives always wins over what it reads (it is sent again instead).
+ * - A run its environment's coordinator drives (`ENVIRONMENT`) is never taken by the bound: only once its coordinator
+ *   is gone (`.alive`), and the environment itself refuses a desktop's save while it is alive (`busy`, `RUN_PUT` in
+ *   `chats_remote.rs`). No computer sends a copy it only shows (`putDecision`), nor one behind the copy there (tips).
  * Freshness is measured on this computer's clock (when it saw the revision change), so clocks that disagree between
  * computers do no harm; a revision seen for the first time counts from its own time (the writer's clock).
  */
@@ -102,9 +105,66 @@ export interface RunMeta {
   running: boolean
 }
 
-/** Another computer drives the run, and was heard from recently enough. */
+/**
+ * Another computer drives the run, and was heard from recently enough. A run the environment's coordinator drives
+ * stays driven there however long its revision rests (a worker's task can take longer than the bound, and the
+ * coordinator saves the run only between steps): whether that coordinator is still there is told by its `.alive`
+ * (`coordinator_alive`), never by the bound.
+ */
 export function drivenElsewhere(meta: RunMeta | undefined, seen: Seen | undefined, me: string, now: number): boolean {
-  return !!meta && meta.running && !!meta.driver && meta.driver !== me && !!seen && now - seen.at < RUN_STALE_MS
+  if (!meta || !meta.running || !meta.driver || meta.driver === me) return false
+  return meta.driver === ENVIRONMENT || !!seen && now - seen.at < RUN_STALE_MS
+}
+
+/*
+ * HISTORY TIPS. A revision number says which copy a computer last saw, not that the copy it holds is that one: after a
+ * restart its saved copy can be older than the revision it remembers (a copy driven elsewhere used to be shown but never
+ * saved here). Every run's events only grow (the newest `MAX_EVENTS` kept), so the newest event of a copy (its tip)
+ * names it: a copy that does not hold the tip of the copy it would replace is behind it, and must never be written over
+ * it. The coordinator keeps the tip of the last copy it saved (`<id>.tip`) and refuses to drive a copy that lacks it.
+ */
+
+/** The run's newest event as a key, or undefined when it has none (a draft). */
+export function historyTip(o: Pick<Orchestration, 'events'>): string | undefined {
+  const e = o.events?.at(-1)
+  return e ? eventKey(e) : undefined
+}
+
+function eventKey(e: Orchestration['events'][number]): string {
+  return JSON.stringify([e.at, e.kind, e.phase ?? null, e.persona ?? null, e.text ?? ''])
+}
+
+/** The copy holds the event `tip` names (no tip: nothing to hold). */
+export function holdsTip(o: Pick<Orchestration, 'events'>, tip: string | null | undefined): boolean {
+  if (!tip) return true
+  return (o.events ?? []).some(e => eventKey(e) === tip)
+}
+
+/**
+ * Whether this computer may send its copy of a run to the environment now:
+ * - `send`: it drives the run, hands it to the environment's coordinator, or nobody else drives it and its copy holds
+ *   the tip of the copy there as last seen;
+ * - `foreign`: another computer (or the coordinator) drives the copy there; this one is only shown here (a copy loaded
+ *   paused after a restart, or one whose coordinator looked gone), and writing it would end that driver's work;
+ * - `behind`: the copy here lacks events the copy there has: it is older, and the copy there must be read instead.
+ */
+export function putDecision(o: Pick<Orchestration, 'events'>, a: {
+  driving: boolean
+  handing: boolean
+  meta: RunMeta | undefined
+  tip: string | undefined
+  me: string
+}): 'send' | 'foreign' | 'behind' {
+  if (a.driving) return 'send'
+  if (!holdsTip(o, a.tip)) return 'behind'
+  if (a.handing) return 'send'
+  if (a.meta?.running && a.meta.driver && a.meta.driver !== a.me) return 'foreign'
+  return 'send'
+}
+
+/** Whether to fetch a run's copy from the environment: new, newer than the one last seen, or the copy here lacks its tip. */
+export function needsFetch(local: Pick<Orchestration, 'events'> | null, rev: number, known: number | undefined, tip: string | undefined): boolean {
+  return !local || rev > (known ?? 0) || !holdsTip(local, tip)
 }
 
 /** This computer drives the run, and the environment's copy says another computer took it over since. */

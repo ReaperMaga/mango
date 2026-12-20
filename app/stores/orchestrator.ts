@@ -150,8 +150,8 @@ let remoteAttached = false
  * This window may drive and save the run: it owns the run's project (`utils/windows.ts`), and no other computer drives
  * it (a remote project's run, `elsewhere`: see `utils/sharedRuns.ts`).
  */
-const mayWrite = (o: Orchestration) =>
-  useWindows().owns({ projectPath: o.projectPath, rootId: `run:${o.id}` }) && !useOrchestrator().elsewhere[o.id]
+const owns = (o: Orchestration) => useWindows().owns({ projectPath: o.projectPath, rootId: `run:${o.id}` })
+const mayWrite = (o: Orchestration) => owns(o) && !useOrchestrator().elsewhere[o.id]
 
 export const useOrchestrator = defineStore('orchestrator', {
   state: () => ({
@@ -826,6 +826,8 @@ export const useOrchestrator = defineStore('orchestrator', {
         setElsewhere: (id, on) => {
           if (on) this.elsewhere[id] = true
           else delete this.elsewhere[id]
+          // Driven in its environment: whether its coordinator is still there is asked now and then (at most once a minute).
+          if (on && this.inEnvironment[id]) void this._checkAlive(id)
         },
         drop: ids => this._dropRemote(ids),
         lost: (id) => { void this.stop(id) },
@@ -834,7 +836,8 @@ export const useOrchestrator = defineStore('orchestrator', {
 
     /**
      * Copies read from a remote project's environment: new runs, or newer than the ones here (never one driven here).
-     * Saved here like any change (one driven elsewhere is not: `mayWrite`).
+     * Saved here as read, also one driven elsewhere (the window owning its project saves it, `_flush`): the copy on disk
+     * must never fall behind what this computer was shown, or a restart brings back an older one.
      */
     _adoptRemote(items: { run: Orchestration; elsewhere: boolean; driver?: string | null }[]): Orchestration[] {
       const out: Orchestration[] = []
@@ -923,8 +926,9 @@ export const useOrchestrator = defineStore('orchestrator', {
           if (removed.has(id)) { remove.push(id); saved.delete(id) }
           continue
         }
-        if (!mayWrite(o)) continue
         const before = JSON.stringify(o)
+        // A copy driven elsewhere is saved here only as it was read (never sent back: not a local change).
+        if (!mayWrite(o) && !(before === imported && owns(o))) continue
         if (saved.get(id) === before) continue
         if (o.format === 2 && before !== imported) o.revision = (o.revision ?? 0) + 1
         const data = JSON.stringify(o)
@@ -1208,6 +1212,18 @@ export const useOrchestrator = defineStore('orchestrator', {
       if (how === 'start' ? o.status !== 'draft' : o.status !== 'paused' && o.status !== 'failed') return
       const remoteProviders = useProviders().remoteIds
       if (teamProblems(o, { environment: env.check ?? null, remoteProviders }).length) return
+      // A coordinator of this run still there (one Mango thought gone, or another computer's): nothing is written over its
+      // copy, which is read again instead. The environment refuses that write too (`busy`), this only spares the try.
+      const alive = await call('coordinator_alive', { hostId: at.hostId, instance: at.instance, runId: id }).catch(() => false)
+      if (alive) {
+        this.startErrors[id] = 'A coordinator is still running this run in the environment. Mango read its copy again.'
+        goneCoordinators.delete(id)
+        await syncRunsOf(o.projectPath).catch(() => {})
+        return
+      }
+      if (this.byId(id) !== o || !mayWrite(o) || this.inEnvironment[id]) return
+      if (how === 'start' ? o.status !== 'draft' : o.status !== 'paused' && o.status !== 'failed') return
+      delete this.startErrors[id]
       if (o.tracker && !o.tracker.repo) {
         // The repository is read from the project's remotes there, as the coordinator's gh will.
         const link = await call('gh_repo_link', { path: o.projectPath }).catch(() => null)
@@ -1232,7 +1248,8 @@ export const useOrchestrator = defineStore('orchestrator', {
       } catch (e) {
         handed.delete(id)
         const now = this.byId(id)
-        if (now?.status === 'running') {
+        // Only this window's own copy: one read from the environment meanwhile (its coordinator drives it) is left as read.
+        if (now === o && now.status === 'running' && !this.inEnvironment[id]) {
           pauseRun(now, `The coordinator could not start in the environment: ${errorWords(e)}.`)
           this.persist(id)
         }

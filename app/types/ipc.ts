@@ -1616,8 +1616,11 @@ export interface ChatSnapshot { threads: string[]; ui: string | null }
 /** A chat saved inside an environment (`chats_remote_list`): its revision (when it was saved there, ms), null once deleted. */
 export interface RemoteChatEntry { id: string; rev: number | null }
 
-/** What `chats_remote_put` did: saved, refused because the copy there changed since `base`, or because it was deleted there. */
-export type RemotePut = 'ok' | 'stale' | 'gone'
+/**
+ * What `chats_remote_put` / `runs_remote_put` did: saved, refused because the copy there changed since `base`, or because
+ * it was deleted there; `busy` (runs only): the run's coordinator drives it in the environment, which no desktop writes over.
+ */
+export type RemotePut = 'ok' | 'stale' | 'gone' | 'busy'
 
 /** Commands: name -> [args, result] */
 /* ---------- Plugins (src-tauri/src/plugins.rs, app/plugin-host/) ---------- */
