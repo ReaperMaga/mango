@@ -90,6 +90,9 @@ exec glab "$@" --api-host "${api:-$h}" --ssh-hostname "${sshh:-${h%%:*}}""#;
 const OPENCODE_LOGIN: &str = r#"v=$(opencode --version 2>/dev/null); case "$v" in 0.*|1.*) exec opencode auth login ;; *) exec opencode auth login --standalone ;; esac"#;
 const OPENCODE_GO_LOGIN: &str = r#"v=$(opencode --version 2>/dev/null); case "$v" in 0.*|1.*) exec opencode auth login -p opencode-go ;; *) exec opencode auth login opencode-go --standalone ;; esac"#;
 
+/// Ends the Tailscale sign-in when the node is already on the tailnet (`BackendState` Running; no jq needed).
+const TAILSCALE_RUNNING: &str = r#"state=$(tailscale status --json 2>/dev/null | sed -n 's/^ *"BackendState": *"\([A-Za-z]*\)".*/\1/p' | head -n 1); if [ "$state" = Running ]; then echo "Already on the tailnet as $(tailscale ip -4 2>/dev/null | head -n 1). Its Tailscale settings are left as they are."; exit 0; fi; "#;
+
 /// Master-side argv running `tool`'s own sign-in inside the instance. `gitlab_host` is the server
 /// a `glab` sign-in is for (gitlab.com when none); other tools ignore it.
 fn login_line(host: &EnvHost, instance: &str, tool: &str, gitlab_host: Option<&str>) -> Result<Vec<String>, String> {
@@ -116,14 +119,20 @@ fn login_line(host: &EnvHost, instance: &str, tool: &str, gitlab_host: Option<&s
             ssh::as_agent(None, &[], &["bash".into(), "-c".into(), script, "mango-glab".into(), server])
         }
         // Root (incus exec runs as root; sudo in a joined environment): it joins the whole instance to the tailnet.
+        // A machine already on it is left as it is, like the component's installer does: `tailscale up` with
+        // flags refuses to run when the node has settings those flags leave out (a `--hostname`, routes).
+        // Signed out, `tailscale set --ssh` and a bare `tailscale up` keep those settings; with tags, or a
+        // Tailscale too old for `set`, it is `tailscale up --ssh` with the tags.
         "tailscale" => {
-            let mut script = need("tailscale", "Tailscale") + "exec tailscale up --ssh";
             let tags = host.tailscale.as_ref().map(|t| t.tags.clone()).unwrap_or_default();
-            if !tags.is_empty() {
-                for t in &tags {
-                    valid_tag(t)?;
-                }
-                script.push_str(&format!(" --advertise-tags={}", tags.join(",")));
+            for t in &tags {
+                valid_tag(t)?;
+            }
+            let mut script = need("tailscale", "Tailscale") + TAILSCALE_RUNNING;
+            if tags.is_empty() {
+                script.push_str("tailscale set --ssh >/dev/null 2>&1 && exec tailscale up; exec tailscale up --ssh");
+            } else {
+                script.push_str(&format!("exec tailscale up --ssh --advertise-tags={}", tags.join(",")));
             }
             vec!["bash".into(), "-lc".into(), script]
         }
@@ -1017,6 +1026,11 @@ mod tests {
         assert!(l.starts_with("incus exec dev -t -- bash -lc '"), "{l}");
         assert!(!l.contains("runuser"), "{l}");
         assert!(l.ends_with("exec tailscale up --ssh --advertise-tags=tag:mango,tag:dev'"), "{l}");
+        // A node already on the tailnet is left alone: `tailscale up` with flags would refuse its settings.
+        assert!(l.contains("if [ \"$state\" = Running ]; then echo \"Already on the tailnet"), "{l}");
+        // Without tags its other settings are kept: `set --ssh`, then a bare `up`.
+        let l = ssh::line(&login_line(&h, "dev", "tailscale", None).unwrap());
+        assert!(l.ends_with("tailscale set --ssh >/dev/null 2>&1 && exec tailscale up; exec tailscale up --ssh'"), "{l}");
 
         assert!(login_line(&h, "dev", "rm -rf", None).is_err());
         ts.tailscale = Some(EnvTailscale { tags: vec!["tag:x;id".into()], auth_key_file: None });

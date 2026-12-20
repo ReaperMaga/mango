@@ -1173,8 +1173,11 @@ export function createMockEnvs(ctx: MockEnvContext) {
                   out(id, ok(`Logged in as you ${dim('(simulated)')}`))
                 }],
               ],
-          tailscale: [
-            [0, dim(`$ sudo tailscale up${h.host.tailscale?.tags.length ? ` --advertise-tags=${h.host.tailscale.tags.join(',')}` : ''}`)],
+          // Like the backend, a node already on the tailnet is left as it is.
+          tailscale: i.tsIp ? [
+            [300, `Already on the tailnet as ${i.tsIp}. Its Tailscale settings are left as they are. ${dim('(simulated)')}`],
+          ] : [
+            [0, dim(`$ sudo tailscale up --ssh${h.host.tailscale?.tags.length ? ` --advertise-tags=${h.host.tailscale.tags.join(',')}` : ''}`)],
             [700, 'To authenticate, visit:'],
             [200, `\thttps://login.tailscale.com/a/${rid(12)}`],
             [2600, () => {

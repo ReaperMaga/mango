@@ -66,7 +66,7 @@ The setup runs in a terminal you watch, where `sudo` can ask for your password. 
 
 ### Tailscale
 
-Optional, per server. New environments join your tailnet with the tags you set (for example `tag:mango`, so your ACLs keep them on their own network) and with Tailscale SSH. They sign in through a link in the terminal, or with an auth key read from a file on the server. Mango never reads the key itself.
+Optional, per server. New environments join your tailnet with the tags you set (for example `tag:mango`, so your ACLs keep them on their own network) and with Tailscale SSH. They sign in through a link in the terminal, or with an auth key read from a file on the server. Mango never reads the key itself. Signing in to Tailscale on a machine already on your tailnet leaves it as it is, its own settings (such as its hostname) included.
 
 ## Create an environment
 
