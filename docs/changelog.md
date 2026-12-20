@@ -2,6 +2,16 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.56.0
+
+### New
+
+- Share a single machine over Tailscale while Tailscale SSH is on.
+
+### Fixes
+
+- Leave a machine already on the tailnet as it is when signing in to Tailscale.
+
 ## 0.55.0
 
 ### New
