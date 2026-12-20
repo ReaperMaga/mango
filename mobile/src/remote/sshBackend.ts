@@ -2,7 +2,7 @@ import { isProvider } from '~/types/chat'
 import { wrapRun } from '~/utils/sharedRuns'
 import { componentScripts, coordinatorCode } from './coordinatorCode'
 import { componentCommand } from './components'
-import { ACTIVE_TEAMS, LAUNCH, CONTROL_TEAM, readTeam, teamId, type TeamRun } from './teams'
+import { ACTIVE_TEAMS, LAUNCH, CONTROL_TEAM, pausedAnswer, readTeam, teamId, type TeamRun } from './teams'
 import type { AgentId } from '~/types/chat'
 import type { AgentTransport, SpawnFn } from '~/agents/types'
 import { sessionArgs, tunnelArgs } from './sessions'
@@ -1057,11 +1057,34 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
         if (result.code !== 0) throw new Error(result.stderr || 'Coordinator failed to start.')
       } else {
         const latest = (await this.teamRuns(path)).find(t => t.run.id === id)
+        if (latest?.run.status === 'paused' && action.kind === 'steer' && action.payload?.kind === 'answer') {
+          const updated = pausedAnswer(latest, action, teamId(newId()))
+          if (!updated) throw new Error('This question has changed. Refresh the run.')
+          const rev = Math.max(now(), latest.rev + 1)
+          const result = await chatScript(at, PUT.replace('/mango/chats', '/mango/runs'),
+            [id, String(latest.rev), String(rev)], wrapRun(JSON.stringify(updated), null, at))
+          if (result.trim() !== 'ok') throw new Error('The run changed before your answer was saved. Refresh the run.')
+          return
+        }
         if (latest?.driver !== 'environment' || latest.run.status !== 'running' || latest.run.runningSince !== run.runningSince) throw new Error('Refresh this team before controlling it.')
         if (run.status !== 'running' || action.team.driver !== 'environment') throw new Error('This run is controlled elsewhere.')
-        const message = { v: 1, id: teamId(newId()), text: action.text?.trim().slice(0, 4000), goal: false, steer: true }
+        const payload = action.payload
+        if (payload?.kind === 'answer' && !latest.run.decisions?.some(d => d.id === payload.id &&
+          d.status === 'pending' && d.revision === payload.revision)) throw new Error('This question has changed. Refresh the run.')
+        const message = { v: 1, id: teamId(newId()), text: action.text?.trim().slice(0, 4000) || payload?.kind,
+          goal: false, steer: !payload || payload.kind === 'message' && !payload.recipient && !payload.attachments?.length, payload }
         const result = await execRaw(p, false, [], ['sh', '-c', CONTROL_TEAM, 'mango', id, action.kind, message.id], { stdin: JSON.stringify(message) })
         if (result.code !== 0) throw new Error(result.stderr || 'The coordinator did not respond.')
+        if (payload?.kind === 'answer') {
+          for (let attempt = 0; attempt < 6; attempt++) {
+            await new Promise(resolve => setTimeout(resolve, attempt ? 850 : 500))
+            const updated = (await this.teamRuns(path)).find(t => t.run.id === id)
+            const receipt = updated?.run.receipts?.find(r => r.id === message.id)
+            if (receipt?.accepted) return
+            if (receipt) throw new Error('This answer was not accepted. Check the latest decision.')
+          }
+          throw new Error('Your answer was sent. Refresh to check whether the coordinator accepted it.')
+        }
       }
     },
 

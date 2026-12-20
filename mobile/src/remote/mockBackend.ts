@@ -1,4 +1,6 @@
 import type { AgentId, Thread } from '~/types/chat'
+import { addMessage, applyPlan } from '~/utils/orchestration'
+import { applyInboxAction } from '~/utils/runInbox'
 import type { SpawnFn } from '~/agents/types'
 import type { AgentAuth } from './auth'
 import { mockChats } from './mockChats'
@@ -326,8 +328,18 @@ export function createMockBackend(): RemoteBackend {
     async teamRuns(path) { return [...teams.values()].filter(t => typeof path === 'string' ? t.run.projectPath === path : t.run.projectPath.startsWith('env://' + path.hostId + '/' + path.instance + '/')) },
     async teamAction(path, action) {
       const run = action.kind === 'start' ? action.run : action.team.run
-      const status = action.kind === 'pause' || action.kind === 'stop' ? 'paused' : 'running'
-      teams.set(run.id, { driver: 'environment', rev: Date.now(), run: { ...run, status, note: action.kind === 'steer' ? action.text : 'Simulated team' } })
+      const status = action.kind === 'pause' || action.kind === 'stop' || action.kind === 'steer' && run.status === 'paused' ? 'paused' : 'running'
+      if (action.kind === 'start') {
+        applyPlan(run, { phases: [{ title: 'Implementation', goal: run.goal, checks: ['Verify the requested change'] }] })
+        if (run.settings.planFirst) run.waiting = true
+      }
+      if (action.kind === 'steer') {
+        const payload = action.payload
+        if (!payload || payload.kind === 'message') addMessage(run, action.text ?? '', payload)
+        else if (!applyInboxAction(run, payload, 'mobile-' + Date.now())) throw new Error('Refresh the question and try again.')
+        else if (payload.kind === 'answer') delete run.waiting
+      }
+      teams.set(run.id, { driver: 'environment', rev: Date.now(), run: { ...run, status, note: 'Simulated team' } })
     },
 
     async instances(env) {
