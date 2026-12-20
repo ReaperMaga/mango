@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.54.1
+
+### Fixes
+
+- Show personas working while the environment drives the run.
+
 ## 0.54.0
 
 ### New
