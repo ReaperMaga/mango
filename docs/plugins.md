@@ -676,6 +676,21 @@ try {
 
 Without `expectedRev` the last write wins.
 
+### Open a draft in Orchestrator
+
+Use `mango.orchestrator.label` for the localized menu action. Call `openDraft` when someone chooses it. Mango shows a preview, asks for a destination when needed and requires confirmation before appending to an existing draft. It never starts an agent, switches branches or publishes anything. Older hosts lack this API, so check for it first.
+
+```ts
+mango.orchestrator?.openDraft({
+  id: task.id,
+  title: task.title,
+  goal: task.description,
+  projectPath: task.projectPath, // optional, omit for a shared collection
+})
+```
+
+Pass a stable ID of 1–200 letters or digits (ASCII), periods, underscores, hyphens, colons, `!` or `#`. Send only relevant, non-sensitive text. Mango limits the snapshot to 12,000 characters and the title to 200. To let people return to the original item, register one handler with `mango.orchestrator.registerSource(id => openTask(id))`. It returns a disposable. The handler should verify that the item exists and return a boolean or a promise of one. If the task disappears or the plugin is disabled, the editable goal remains available.
+
 ### Events between plugins
 
 ```js

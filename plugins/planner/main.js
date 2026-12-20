@@ -1,4 +1,4 @@
-/* Built from src/ by `pnpm plugins:build`. Do not edit. 09acc74c49bf36b2ab2712921ccde398 */
+/* Built from src/ by `pnpm plugins:build`. Do not edit. 573140c4cbe84de98ec117bfa1c0c596 */
 
 let active = null
 
@@ -15650,7 +15650,7 @@ img.ProseMirror-separator {
 		]);
 	}
 	var s$6 = (e, t) => o$5(e, t);
-	// node_modules/.pnpm/@tiptap+extension-blockquote@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0__@tiptap+pm@3.35.0/node_modules/@tiptap/extension-blockquote/dist/index.js
+	// node_modules/.pnpm/@tiptap+extension-blockquot_e35ea30a2a17670379b3a9dc1d7978aa/node_modules/@tiptap/extension-blockquote/dist/index.js
 	var o$4 = (e, t) => {
 		let { state: n } = e, { selection: a } = n;
 		if (!a.empty) return !1;
@@ -15724,7 +15724,7 @@ img.ProseMirror-separator {
 			})];
 		}
 	});
-	// node_modules/.pnpm/@tiptap+extension-bold@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0_/node_modules/@tiptap/extension-bold/dist/index.js
+	// node_modules/.pnpm/@tiptap+extension-bold@3.35_2717a975dd206978ac5ff29f1386c2fb/node_modules/@tiptap/extension-bold/dist/index.js
 	var a$2 = /(?:^|\s)(\*\*(?!\s+\*\*)((?:[^*]+))\*\*(?!\s+\*\*))$/;
 	var o$3 = /(?:^|\s)(\*\*(?!\s+\*\*)((?:[^*]+))\*\*(?!\s+\*\*))/g;
 	var s$4 = /(?:^|\s)(__(?!\s+__)((?:[^_]+))__(?!\s+__))$/;
@@ -15796,7 +15796,7 @@ img.ProseMirror-separator {
 			})];
 		}
 	});
-	// node_modules/.pnpm/@tiptap+extension-code@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0_/node_modules/@tiptap/extension-code/dist/index.js
+	// node_modules/.pnpm/@tiptap+extension-code@3.35_65d5e0a73a5df0b41e4ff962f6c4d690/node_modules/@tiptap/extension-code/dist/index.js
 	var o$2 = (e) => {
 		let t = /`([^`]+)`(?!`)$/.exec(e);
 		return !t || t.index > 0 && e[t.index - 1] === "`" ? null : {
@@ -15871,7 +15871,7 @@ img.ProseMirror-separator {
 			})];
 		}
 	});
-	// node_modules/.pnpm/@tiptap+extension-code-block@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0__@tiptap+pm@3.35.0/node_modules/@tiptap/extension-code-block/dist/index.js
+	// node_modules/.pnpm/@tiptap+extension-code-bloc_7efec69be33d7b4a8d5e9223308b5bdd/node_modules/@tiptap/extension-code-block/dist/index.js
 	var s$2 = /^```([a-z]+)?[\s\n]$/;
 	var c$1 = /^~~~([a-z]+)?[\s\n]$/;
 	var l$1 = Ja.create({
@@ -16040,7 +16040,7 @@ img.ProseMirror-separator {
 			})];
 		}
 	});
-	// node_modules/.pnpm/@tiptap+extension-document@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0_/node_modules/@tiptap/extension-document/dist/index.js
+	// node_modules/.pnpm/@tiptap+extension-document@_5c60a3947ecc05438f9d6f2e0e0c1540/node_modules/@tiptap/extension-document/dist/index.js
 	var t$3 = Ja.create({
 		name: `doc`,
 		topNode: !0,
@@ -16049,7 +16049,7 @@ img.ProseMirror-separator {
 
 `) : ``
 	});
-	// node_modules/.pnpm/@tiptap+extension-hard-break@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0_/node_modules/@tiptap/extension-hard-break/dist/index.js
+	// node_modules/.pnpm/@tiptap+extension-hard-brea_68c3fc05655b7601b2960a205629e760/node_modules/@tiptap/extension-hard-break/dist/index.js
 	var n$2 = Ja.create({
 		name: `hardBreak`,
 		markdownTokenName: `br`,
@@ -16097,7 +16097,7 @@ img.ProseMirror-separator {
 			};
 		}
 	});
-	// node_modules/.pnpm/@tiptap+extension-heading@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0_/node_modules/@tiptap/extension-heading/dist/index.js
+	// node_modules/.pnpm/@tiptap+extension-heading@3_47e5fab0865adb422d880bd4879a2557/node_modules/@tiptap/extension-heading/dist/index.js
 	var r$2 = Ja.create({
 		name: `heading`,
 		addOptions() {
@@ -16163,7 +16163,7 @@ img.ProseMirror-separator {
 			}));
 		}
 	});
-	// node_modules/.pnpm/@tiptap+extension-horizontal-rule@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0__@tiptap+pm@3.35.0/node_modules/@tiptap/extension-horizontal-rule/dist/index.js
+	// node_modules/.pnpm/@tiptap+extension-horizonta_f636d9c7e71c7fd2a32cf793575b3ffa/node_modules/@tiptap/extension-horizontal-rule/dist/index.js
 	var s$1 = Ja.create({
 		name: `horizontalRule`,
 		addOptions() {
@@ -16207,7 +16207,7 @@ img.ProseMirror-separator {
 			})];
 		}
 	});
-	// node_modules/.pnpm/@tiptap+extension-italic@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0_/node_modules/@tiptap/extension-italic/dist/index.js
+	// node_modules/.pnpm/@tiptap+extension-italic@3._dca8cabe090d2baf74985e1423f88d88/node_modules/@tiptap/extension-italic/dist/index.js
 	var i$1 = /(?:^|\s)(\*(?!\s+\*)((?:[^*]+))\*(?!\s+\*))$/;
 	var a$1 = /(?:^|\s)(\*(?!\s+\*)((?:[^*]+))\*(?!\s+\*))/g;
 	var o$1 = /(?:^|\s)(_(?!\s+_)((?:[^_]+))_(?!\s+_))$/;
@@ -16277,7 +16277,7 @@ img.ProseMirror-separator {
 			})];
 		}
 	});
-	// node_modules/.pnpm/@tiptap+extension-list@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0__@tiptap+pm@3.35.0/node_modules/@tiptap/extension-list/dist/rolldown-runtime-D7D4PA-g.js
+	// node_modules/.pnpm/@tiptap+extension-list@3.35_e16b339ae7d232fcf048ce525afb71d4/node_modules/@tiptap/extension-list/dist/rolldown-runtime-D7D4PA-g.js
 	var e = Object.defineProperty;
 	var t$2 = (t, n) => {
 		let r = {};
@@ -16287,7 +16287,7 @@ img.ProseMirror-separator {
 		});
 		return n || e(r, Symbol.toStringTag, { value: `Module` }), r;
 	};
-	// node_modules/.pnpm/@tiptap+extension-list@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0__@tiptap+pm@3.35.0/node_modules/@tiptap/extension-list/dist/index.js
+	// node_modules/.pnpm/@tiptap+extension-list@3.35_e16b339ae7d232fcf048ce525afb71d4/node_modules/@tiptap/extension-list/dist/index.js
 	var y$2 = `textStyle`;
 	var b$2 = /^\s*([-+*])\s$/;
 	var x$2 = Ja.create({
@@ -17311,7 +17311,7 @@ img.ProseMirror-separator {
 			return this.options.bulletList !== !1 && e.push(x$2.configure(this.options.bulletList)), this.options.listItem !== !1 && e.push(I$2.configure(this.options.listItem)), this.options.listKeymap !== !1 && e.push(G$3.configure(this.options.listKeymap)), this.options.orderedList !== !1 && e.push(Te.configure(this.options.orderedList)), this.options.taskItem !== !1 && e.push(Oe$1.configure(this.options.taskItem)), this.options.taskList !== !1 && e.push($$2.configure(this.options.taskList)), e;
 		}
 	});
-	// node_modules/.pnpm/@tiptap+extension-paragraph@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0_/node_modules/@tiptap/extension-paragraph/dist/index.js
+	// node_modules/.pnpm/@tiptap+extension-paragraph_b3b0738add533b3fd5d9cda2ab73b3cb/node_modules/@tiptap/extension-paragraph/dist/index.js
 	var n$1 = `&nbsp;`;
 	var r$1 = Ja.create({
 		name: `paragraph`,
@@ -17354,7 +17354,7 @@ img.ProseMirror-separator {
 			return { "Mod-Alt-0": () => this.editor.commands.setParagraph() };
 		}
 	});
-	// node_modules/.pnpm/@tiptap+extension-strike@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0_/node_modules/@tiptap/extension-strike/dist/index.js
+	// node_modules/.pnpm/@tiptap+extension-strike@3._06f0fcb3399362676ad27eb25bb7bf56/node_modules/@tiptap/extension-strike/dist/index.js
 	var i = /(?:^|\s)(~~(?!\s+~~)((?:[^~]+))~~(?!\s+~~))$/;
 	var a = /(?:^|\s)(~~(?!\s+~~)((?:[^~]+))~~(?!\s+~~))/g;
 	var o = na.create({
@@ -18756,7 +18756,7 @@ img.ProseMirror-separator {
 			}
 		});
 	}
-	// node_modules/.pnpm/@tiptap+extension-table@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0__@tiptap+pm@3.35.0/node_modules/@tiptap/extension-table/dist/index.js
+	// node_modules/.pnpm/@tiptap+extension-table@3.3_56fac7794b91676622f0de6c002a257c/node_modules/@tiptap/extension-table/dist/index.js
 	function T$1(e) {
 		return e === `left` || e === `right` || e === `center` ? e : null;
 	}
@@ -19302,7 +19302,7 @@ img.ProseMirror-separator {
 			return this.options.table !== !1 && e.push($.configure(this.options.table)), this.options.tableCell !== !1 && e.push(P$1.configure(this.options.tableCell)), this.options.tableHeader !== !1 && e.push(F$1.configure(this.options.tableHeader)), this.options.tableRow !== !1 && e.push(I$1.configure(this.options.tableRow)), e;
 		}
 	});
-	// node_modules/.pnpm/@tiptap+extension-text@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0_/node_modules/@tiptap/extension-text/dist/index.js
+	// node_modules/.pnpm/@tiptap+extension-text@3.35_226b06f9a9e4b06c50a0372d2e0390ec/node_modules/@tiptap/extension-text/dist/index.js
 	var t$1 = Ja.create({
 		name: `text`,
 		group: `inline`,
@@ -21804,6 +21804,16 @@ img.ProseMirror-separator {
 				onSelect: () => {
 					startChat(planner, collection, one);
 				}
+			});
+			if (mango.orchestrator) rows.push({
+				label: mango.orchestrator.label,
+				icon: "network",
+				onSelect: () => mango.orchestrator.openDraft({
+					id: collection.id + ":" + one.id,
+					title: one.title,
+					goal: [one.title, one.body].filter(Boolean).join("\n\n"),
+					projectPath: collection.scope.kind === "project" ? collection.scope.path : void 0
+				})
 			});
 			const chats = one.chats.flatMap((id) => mango.chat.get(id) ?? []).slice(-3);
 			for (const t of chats) rows.push({
@@ -36436,6 +36446,18 @@ img.ProseMirror-separator {
 			});
 			return false;
 		}
+		mango.orchestrator?.registerSource(async (key) => {
+			const [collectionId, itemId] = key.split(":");
+			if (!collectionId || !itemId || !await loaded()) return false;
+			if (!store.collections.value.some((c) => c.id === collectionId)) return false;
+			await store.loadItems(collectionId);
+			if (!store.item(collectionId, itemId)) return false;
+			open({
+				collectionId,
+				itemId
+			});
+			return true;
+		});
 		mango.ui.tabs.register({
 			id: VIEW_ID,
 			icon: ICON,

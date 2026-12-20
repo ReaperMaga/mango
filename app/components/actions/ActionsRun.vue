@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useLinks } from '~/stores/links'
+import { importCI } from '~/composables/orchestratorImport'
 import {
   ArrowRight, CircleCheck, CircleDashed, CircleMinus, CircleSlash, CircleX, Clock,
 } from 'lucide-vue-next'
@@ -15,6 +17,7 @@ import { knownEvent } from '~/utils/actionRuns'
  * window's footer.
  */
 const props = defineProps<{
+  projectPath: string | null
   run: GhRun
   /** Its jobs, as last read. */
   read: RunRead | undefined
@@ -75,6 +78,19 @@ const eta = computed(() => {
 })
 const failed = computed(() => (active.value ? null : firstFailure(jobs.value)))
 
+const links = useLinks()
+const reading = ref(false)
+async function openDraft() {
+  const { projectPath, run } = props
+  const job = failed.value
+  if (!job) return importCI(projectPath, run)
+  reading.value = true
+  try {
+    if (!links.jobs[job.url]?.job?.logReady) await links.loadJob(job.url, projectPath)
+    if (props.run.id === run.id && props.projectPath === projectPath) importCI(projectPath, run, links.jobs[job.url]?.job ?? job)
+  } finally { reading.value = false }
+}
+
 function jobTook(j: GhRunJob): string | null {
   if (j.state === 'queued' || j.state === 'skipped') return t(`actions.state.${j.state}`)
   if (!j.startedAt) return null
@@ -100,6 +116,8 @@ function jobTook(j: GhRunJob): string | null {
       <span class="tabular">#{{ run.number }}</span>
       <span v-if="run.attempt > 1">{{ t('actions.attempt', { n: run.attempt }) }}</span>
     </p>
+
+    <UiButton v-if="run.state === 'failure'" size="sm" :loading="reading" @click="openDraft">{{ t('setupUI.open') }}</UiButton>
 
     <dl class="ar__facts">
       <div v-if="run.headBranch" class="ar__fact">

@@ -255,7 +255,7 @@ const backLabel = computed(() => {
     <!-- A job's log -->
     <template v-else-if="releases.job && entry">
       <div class="rp__scroll">
-        <LinksCheckLog :key="releases.job.url" :check="releases.job" :project-path="path" />
+        <LinksCheckLog :run="run" :key="releases.job.url" :check="releases.job" :project-path="path" />
       </div>
       <footer class="rp__foot">
         <UiButton size="sm" @click="openExternal(jobDetail?.job?.url || releases.job.url)"><ExternalLink aria-hidden="true" />{{ t('links.openOn', { site }) }}</UiButton>
