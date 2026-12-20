@@ -234,7 +234,9 @@ export const useOrchestrator = defineStore('orchestrator', {
     statsOf(): (id: string) => OrchestrationStats | null {
       return (id) => {
         const o = this.byId(id)
-        return o ? statsOfRun(o, this.chatsOf(id)) : null
+        // As shown: a turn the environment's coordinator (or another computer) has under way counts as one.
+        const threads = useThreads()
+        return o ? statsOfRun(o, this.chatsOf(id).map(t => threads.shown(t))) : null
       }
     },
     problemsOf(): (id: string) => TeamProblem[] {

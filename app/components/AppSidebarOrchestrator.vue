@@ -36,7 +36,7 @@ const team = computed(() => {
     const persona = o.personas.find(p => p.id === chat.team?.persona || o.chats[p.id] === chat.id)
     const state = stats.value?.personas.find(s => s.id === persona?.id)?.state
     // The same mark the overview gives it (`personaRipeness`): its state in the run, not its chat's resting status.
-    return { chat, persona, name: personaName(persona), dot: personaRipeness(state, o.status, chat.status) }
+    return { chat, persona, name: personaName(persona), dot: personaRipeness(state, o.status, threads.shown(chat).status) }
   })
 })
 const shownTeam = computed(() => {

@@ -17,7 +17,8 @@ import { useChatFolders } from '~/composables/chatRows'
  * The chat's background tasks sit at its end as one button (ChatTasks); once only they are left, the
  * button is the line.
  */
-const props = defineProps<{ thread: Thread; busy: boolean }>()
+/** `watchOnly`: a turn another computer (or the environment's coordinator) runs, which nothing here can stop. */
+const props = defineProps<{ thread: Thread; busy: boolean; watchOnly?: boolean }>()
 
 const { t } = useI18n()
 const agent = computed(() => AGENTS[props.thread.agent].name)
@@ -121,7 +122,7 @@ const elapsed = computed(() => formatDuration(Math.max(0, now.value - startedAt.
     </div>
     <ChatTasks :thread="thread" />
     <!-- A quick way to stop the run beside the red stop button on the composer. -->
-    <i18n-t v-if="turn && thread.status !== 'waiting'" keypath="chat.working.toStop" tag="button" type="button" scope="global" class="wk__hint" :title="t('chat.composer.stopTitle')" @click="threads.stop(thread.id)"><template #key><kbd>Esc</kbd></template></i18n-t>
+    <i18n-t v-if="turn && !watchOnly && thread.status !== 'waiting'" keypath="chat.working.toStop" tag="button" type="button" scope="global" class="wk__hint" :title="t('chat.composer.stopTitle')" @click="threads.stop(thread.id)"><template #key><kbd>Esc</kbd></template></i18n-t>
   </div>
 </template>
 

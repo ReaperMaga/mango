@@ -36,6 +36,11 @@ const thread = computed(() => threads.byId(props.pane.threadId))
 /** "worktree", or "workspace" for a Unity VCS project. */
 const term = computed(() => t(vcsTerms(ws.openProjects.find(p => p.path === thread.value?.projectPath)?.vcs).pathBranches ? 'chat.terms.workspace' : 'chat.terms.worktree'))
 const busy = computed(() => !!thread.value && ['running', 'queued', 'waiting'].includes(thread.value.status))
+/** A team chat whose run is driven elsewhere, as that driver last saved it (`threads.shown`): only shown, never stopped from here. */
+const drivenTurn = computed(() => {
+  const t = thread.value && orch.chatReadOnly(thread.value.id) ? threads.shown(thread.value) : null
+  return t && ['running', 'queued', 'waiting'].includes(t.status) ? t : null
+})
 /** A sub-agent's chat: filled by its parent's run, so it has no composer of its own. */
 const parent = computed(() => (thread.value?.parentId ? threads.byId(thread.value.parentId) : null))
 
@@ -606,6 +611,9 @@ onBeforeUnmount(unpaint)
 
       <!-- A team chat the environment's coordinator (or another computer) is in the middle of: no composer here. -->
       <div v-else-if="orch.chatReadOnly(thread.id)" class="pane__composer">
+        <Transition name="msg">
+          <ChatWorking v-if="drivenTurn" :thread="drivenTurn" :busy="true" watch-only />
+        </Transition>
         <div class="pane__sub" role="note">
           <p class="pane__sub-text">{{ orch.runOfChat(thread.id) && orch.drivenByEnvironment(orch.runOfChat(thread.id)!.run.id) ? t('orchestrator.chat.inEnvironment') : t('orchestrator.chat.elsewhere') }}</p>
           <UiButton v-if="orch.runOfChat(thread.id)" size="sm" @click="openOrchestrator(orch.runOfChat(thread.id)!.run.projectPath)"><Network /> {{ t('orchestrator.open') }}</UiButton>

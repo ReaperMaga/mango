@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { markRaw } from 'vue'
 import type { AgentId, Attachment, BackgroundTask, LinkedItem, Message, Part, QuestionAnswers, Thread } from '~/types/chat'
 import { AGENTS, PROVIDER_IDS, awaitsUser, cliOf } from '~/types/chat'
 import type { WorktreeEnvCopy } from '~/types/ipc'
@@ -149,10 +150,30 @@ export const useThreads = defineStore('threads', {
     queue: {} as Record<string, QueuedMessage[]>,
     /** Chats whose context window is being read from the CLI (`readContext`). */
     contextReading: {} as Record<string, true>,
+    /**
+     * Per team chat read from its environment: its status and last message as the computer that saved it had them.
+     * Loading settles both (`normalizeLoaded`), which is right for a chat nothing runs; while its run is driven
+     * elsewhere (the environment's coordinator, another computer) that driver may be in the middle of a turn, and
+     * `shown` puts them back. Not saved.
+     */
+    driven: {} as Record<string, { status: Thread['status']; last: Message | null }>,
   }),
 
   getters: {
     byId: s => (id: string | null | undefined) => s.threads.find(t => t.id === id) ?? null,
+    /**
+     * A chat as shown: a team chat whose run is driven elsewhere, with the status and last turn its driver saved
+     * (`driven`), so a turn under way there reads as one here. Any other chat as it is. Only for showing: never mutate it.
+     */
+    shown(): (t: Thread) => Thread {
+      return (t) => {
+        const d = t.team ? this.driven[t.id] : undefined
+        if (!d || !useOrchestrator().chatReadOnly(t.id)) return t
+        const last = t.messages.at(-1)
+        const messages = d.last && last && d.last.id === last.id ? [...t.messages.slice(0, -1), d.last] : t.messages
+        return { ...t, status: d.status, messages }
+      }
+    },
     // The workspace sidebar and command palette can both need every open project's list.
     // A run's team chats are listed under the run (AppSidebarOrchestrator), not among the project's chats.
     projectChats: s => chatsByProject(s.threads, runIds(useOrchestrator().runs)),
@@ -426,6 +447,7 @@ export const useThreads = defineStore('threads', {
       for (const raw of incoming) {
         if (!this.byId(raw.id) && !keep(raw, all)) continue
         const t = normalizeLoaded(raw)
+        if (t.team) this.driven[t.id] = { status: raw.status, last: raw.messages.at(-1) ? markRaw(raw.messages.at(-1)!) : null }
         const i = this.threads.findIndex(x => x.id === t.id)
         if (i === -1) this.threads.push(t)
         else this.threads[i] = t

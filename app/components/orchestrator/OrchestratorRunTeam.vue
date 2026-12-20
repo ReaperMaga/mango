@@ -16,7 +16,9 @@ const now = useNow(15_000)
 const { t, personaName, roleShown, strictnessText, modelText, eventText } = useOrchestratorWords()
 const persona = (id: string) => props.run.personas.find(p => p.id === id)
 const people = computed(() => (props.stats?.personas ?? []).map(s => {
-  const chat = s.chat && threads.byId(s.chat)
+  const own = s.chat && threads.byId(s.chat)
+  // As shown: with the turn a run driven elsewhere has under way (`threads.shown`).
+  const chat = own && threads.shown(own)
   const p = persona(s.id)
   const decision = props.run.decisions?.find(d => d.status === 'pending' && d.persona === s.id)
   const tool = chat && liveTool(chat)
