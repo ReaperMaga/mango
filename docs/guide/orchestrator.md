@@ -171,7 +171,11 @@ Git needs write access in the project's environment. Mango checks that `origin` 
 
 ## The team's chats
 
-Each persona works in a chat of its own. While the run exists, those chats are listed under the run in the sidebar (fold them with the arrow), not among the project's chats; the filter still finds them. A team chat names its persona in the tab strip, and the messages Mango sent read "Task from the Orchestrator". You can open any of them and write in it.
+Each persona works in a chat of its own. The sidebar groups active team chats under the run. Use the arrow to fold the team or the filter to find a chat. A team chat names its persona in the tab strip, and the messages Mango sent read "Task from the Orchestrator". You can open any of them and write in it.
+
+To put away a single chat, right-click its tab and choose **Mark as settled**. It moves to **Settled**. Archived chats go to **Archived**.
+
+When the team is idle, use the check mark on the run in the sidebar to settle all its unarchived chats and close their tabs. Once the last chat is settled, the whole team appears together under **Settled**. Use the same check mark there to bring the team back. This keeps the run's progress and review findings intact. A paused run stays paused until you resume it.
 
 In focus mode the rail has an Orchestrator button with the run's state in its corner; the team's chats stay off the rail, except the one on screen.
 

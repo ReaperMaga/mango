@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Thread } from '../app/types/chat.ts'
 import { projectLabel } from '../app/utils/paths.ts'
-import { chatsByProject, sidebarActivity, sidebarFoldsOf, sidebarSections } from '../app/utils/sidebar.ts'
+import { chatsByProject, sidebarActivity, sidebarFoldsOf, sidebarSections, sidebarTeam } from '../app/utils/sidebar.ts'
 
 const local = 'C:\\work\\api'
 const remote = 'env://host/dev/home/agent/api'
@@ -69,6 +69,33 @@ test('a run\'s team chats are listed under the run, and become ordinary chats on
   // Without the runs (or with none) every chat is listed, as before.
   assert.deepEqual(ids(chatsByProject(all).get(local)!.live).sort(), ['lead', 'old-lead', 'root'])
   assert.deepEqual(sidebarActivity(lists.live), { waiting: 0, failed: 0, running: 0 })
+})
+
+test('settled and archived team chats leave the active block without leaving the run', () => {
+  const chats = [chat('lead', { status: 'done' }), chat('worker'), chat('review', { archived: true, status: 'done' })]
+  const team = sidebarTeam(chats, 'paused')
+  assert.deepEqual(ids(team.members), ['worker'])
+  assert.deepEqual(ids(team.settled), ['lead'])
+  assert.deepEqual(ids(team.archived), ['review'])
+  assert.equal(team.groupSettled, false)
+  assert.deepEqual(ids(chats), ['lead', 'worker', 'review'])
+  assert.equal(sidebarTeam(chats, 'done').groupSettled, false)
+})
+
+test('settling the last chat moves the whole team once, until a resume or a new turn', () => {
+  const chats = [chat('lead', { status: 'done' }), chat('worker', { status: 'done' })]
+  for (const status of ['paused', 'failed', 'done'] as const) {
+    const team = sidebarTeam(JSON.parse(JSON.stringify(chats)), status)
+    assert.equal(team.groupSettled, true)
+    assert.deepEqual(ids(team.members), ['lead', 'worker'])
+    assert.deepEqual(team.settled, [])
+  }
+  assert.equal(sidebarTeam([], 'paused').groupSettled, false)
+  assert.equal(sidebarTeam(chats, 'draft').groupSettled, false)
+  assert.equal(sidebarTeam(chats, 'running').groupSettled, false)
+  chats[0]!.status = 'working'
+  assert.deepEqual(ids(sidebarTeam(chats, 'paused').members), ['lead'])
+  assert.deepEqual(ids(sidebarTeam(chats, 'paused').settled), ['worker'])
 })
 
 test('status summaries count runs and decisions separately from finished chats and search results', () => {

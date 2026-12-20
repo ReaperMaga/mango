@@ -18,6 +18,7 @@ import type { LinkedItem } from '~/types/chat'
 import type { TrackerDeps } from '~/utils/orchestrationTracker'
 import { refreshHosting } from '~/composables/hostingStatus'
 import { managed, needsRepository, pinRepository, preparePolicy, runRepository } from '~/utils/executionPolicy'
+import { orchestratorTabId } from '~/utils/orchestratorTabs'
 import { useGit } from '~/stores/git'
 import { previewRepo } from '~/utils/mockWorkflow'
 import { mockJobOf } from '~/utils/mockTeam'
@@ -234,6 +235,15 @@ export const useOrchestrator = defineStore('orchestrator', {
         return o.personas
           .map(p => threads.byId(o.chats[p.id]) ?? threads.threads.find(t => t.team?.run === o.id && t.team.persona === p.id) ?? null)
           .filter((t): t is Thread => !!t)
+      }
+    },
+    canSettleTeam(): (id: string) => boolean {
+      return (id) => {
+        const o = this.byId(id)
+        if (!o || o.archived || o.status === 'draft' || o.status === 'running' || this.generating[id]
+          || this.inEnvironment[id] || !mayWrite(o)) return false
+        const chats = this.chatsOf(id)
+        return chats.some(c => !c.archived) && !chats.some(isBusy)
       }
     },
     statsOf(): (id: string) => OrchestrationStats | null {
@@ -708,6 +718,17 @@ export const useOrchestrator = defineStore('orchestrator', {
       o.updatedAt = Date.now()
       this.persist(id)
       return true
+    },
+
+    /** Only change sidebar marks. A paused or failed run keeps its outcome and can still resume. */
+    setTeamStatus(id: string, status: 'working' | 'done') {
+      const o = this.byId(id)
+      if (!o || !this.canSettleTeam(id) || drivenRuns.has(id)) return
+      const threads = useThreads()
+      for (const chat of this.chatsOf(id)) {
+        if (!chat.archived) threads.setStatus(chat.id, status)
+      }
+      if (status === 'done') threads.closeTab(orchestratorTabId(o.projectPath))
     },
 
     /** Puts a run away (not while it runs). Its chats stay as they are. */

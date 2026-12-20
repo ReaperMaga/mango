@@ -5,10 +5,10 @@ import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { runMatches } from '~/utils/orchestratorView'
-import { openOrchestrator } from '~/composables/orchestratorWords'
+import { openOrchestrator, useOrchestratorWords } from '~/composables/orchestratorWords'
 import { hasUnreadResult, type Thread } from '~/types/chat'
 import { projectLabel } from '~/utils/paths'
-import { sidebarActivity, sidebarSections, type SidebarFolds } from '~/utils/sidebar'
+import { sidebarActivity, sidebarSections, sidebarTeam, type SidebarFolds } from '~/utils/sidebar'
 import { chatTitle } from '~/utils/chatTexts'
 import { useNow } from '~/utils/time'
 import type { MenuItem } from '~/types/ui'
@@ -20,6 +20,7 @@ const { t } = useI18n()
 const ws = useWorkspace()
 const threads = useThreads()
 const orch = useOrchestrator()
+const { personaName } = useOrchestratorWords()
 const now = useNow()
 
 const width = computed(() => ws.sidebarWidth)
@@ -119,31 +120,43 @@ const groups = computed(() => {
     const searching = !!query.value && !byName
     const expanded = !workspace.value || (temporary?.open ?? (!!query.value || !!folds?.open))
     const live = threads.forProject(path)
-    // The Orchestrator's run, whose team chats are listed in its own block above the sections (AppSidebarOrchestrator).
     const run = orch.current(path)
-    const team = run ? orch.chatsOf(run.id) : []
-    const rows = sidebarSections(live, threads.archivedFor(path), byName ? () => true : matches)
+    const chats = run ? orch.chatsOf(run.id) : []
+    const team = sidebarTeam(chats, run?.status)
+    // A match in a settled or archived chat must not bring the active block back.
+    const match = (chat: Thread) => {
+      if (!searching || matches(chat)) return true
+      if (!run || !chat.team) return false
+      const persona = run.personas.find(p => p.id === chat.team?.persona || run.chats[p.id] === chat.id)
+      return !!persona && [persona.name, personaName(persona)].some(name => name.toLocaleLowerCase().includes(query.value))
+    }
+    const showAll = !!run && (!searching || runMatches(run, [], query.value, chats.length ? [] : undefined))
+    const members = showAll ? team.members : team.members.filter(match)
+    const orchestrated = showAll || members.length > 0
+    const settledRun = orchestrated && team.groupSettled
+    const rows = sidebarSections([...live, ...team.settled], [...threads.archivedFor(path), ...team.archived], match)
     const sections = [
       { id: 'needs' as const, title: t('shell.status.waiting'), threads: rows.needs },
       { id: 'active' as const, title: t('shell.status.working'), threads: rows.active },
-      { id: 'settled' as const, title: t('shell.status.done'), threads: rows.settled },
+      { id: 'settled' as const, title: t('shell.status.done'), threads: rows.settled, run: settledRun },
       { id: 'archived' as const, title: t('shell.status.archived'), threads: rows.archived },
-    ].filter(sec => sec.threads.length || (sec.id === 'active' && !searching && !(workspace.value && rows.needs.length)))
+    ].filter(sec => sec.run || sec.threads.length || (sec.id === 'active' && !searching && !(workspace.value && rows.needs.length)))
       .map(sec => ({
         ...sec,
         foldable: isFoldable(sec.id),
         open: !isFoldable(sec.id) || (workspace.value
           ? temporary?.[sec.id] ?? (searching || !!folds?.[sec.id])
           : searching || !closed.value.has(sec.id)),
-        unseen: sec.threads.filter(hasUnreadResult).length,
+        count: sec.threads.length + (sec.run ? 1 : 0),
+        unseen: sec.threads.filter(hasUnreadResult).length + (sec.run ? members.filter(hasUnreadResult).length : 0),
       }))
     return {
       project, expanded, sections,
       name,
-      activity: sidebarActivity([...live, ...team]),
-      orchestrated: !!run && (byName || runMatches(run, team, query.value)),
-      orchestratorQuery: byName ? '' : query.value,
-      empty: !live.length && !rows.archived.length,
+      activity: sidebarActivity([...live, ...team.members]),
+      orchestrated: orchestrated && !settledRun,
+      orchestrator: { projectPath: path, searching, members, settled: team.groupSettled },
+      empty: !live.length && !rows.archived.length && !run,
     }
   }).filter(group => group.sections.length || group.orchestrated)
 })
@@ -410,7 +423,7 @@ function endResize() {
             @create="newChat(group.project.path)"
           />
           <template v-if="group.expanded">
-            <AppSidebarOrchestrator :project-path="group.project.path" :query="group.orchestratorQuery" />
+            <AppSidebarOrchestrator v-if="group.orchestrated" v-bind="group.orchestrator" />
             <section v-for="sec in group.sections" :key="sec.id" class="sb__group" :class="`sb__group--${sec.id}`">
               <div v-if="!workspace || sec.foldable" class="sb__group-head">
                 <component
@@ -423,7 +436,7 @@ function endResize() {
                 >
                   <ChevronRight v-if="sec.foldable" class="sb__caret" :class="{ 'is-open': sec.open }" />
                   <span class="sb__group-name">{{ sec.title }}</span>
-                  <span v-if="sec.threads.length" class="sb__count tabular">{{ sec.threads.length }}</span>
+                  <span v-if="sec.count" class="sb__count tabular">{{ sec.count }}</span>
                   <span v-if="!sec.open && sec.unseen" class="sb__unseen" :title="t('shell.sidebar.newResults', sec.unseen)" />
                 </component>
                 <div v-if="sec.id === 'active'" class="sb__group-actions">
@@ -448,6 +461,7 @@ function endResize() {
                 </div>
               </div>
 
+              <AppSidebarOrchestrator v-if="sec.open && sec.run" v-bind="group.orchestrator" />
               <TransitionGroup
                 v-if="sec.open"
                 tag="ul"
