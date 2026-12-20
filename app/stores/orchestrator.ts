@@ -31,6 +31,7 @@ import { useWorkspace } from '~/stores/workspace'
 import { useWindows } from '~/stores/windows'
 import { call, isTauri } from '~/composables/useBackend'
 import { seedMockIssues } from '~/composables/mockGithub'
+import { seedDemoScreens } from '~/utils/demoScreens'
 import { notifyRun } from '~/composables/notify'
 import { t } from '~/i18n'
 import { attachRemoteRuns, flushDriver, noteRunsSaved, syncRunsOf } from '~/utils/remoteRuns'
@@ -765,8 +766,10 @@ export const useOrchestrator = defineStore('orchestrator', {
       // Its issues exist in the preview's GitHub, so a resumed demo goes on writing to them.
       if (o.tracker && !isTauri()) seedMockIssues(o.projectPath, o)
       this.runs.push(o)
+      const demo = this.byId(o.id) ?? o
+      if (import.meta.dev && !isTauri()) void seedDemoScreens(demo).catch(console.error)
       this.persist(o.id)
-      return this.byId(o.id) ?? o
+      return demo
     },
 
     // ------------------------------------------------------------------------------------------------
@@ -792,6 +795,7 @@ export const useOrchestrator = defineStore('orchestrator', {
         if (at >= 0 && (drivenRuns.has(o.id) || this.runs[at]!.updatedAt >= o.updatedAt)) continue
         if (at >= 0) this.runs[at] = o
         else this.runs.push(o)
+        if (import.meta.dev && !isTauri() && o.id.startsWith('o-demo-')) void seedDemoScreens(this.byId(o.id)!).catch(console.error)
         // As read: a run that loading changed (one that was running) is saved again by the window that owns it.
         saved.set(o.id, json)
         dirty.add(o.id)

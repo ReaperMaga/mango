@@ -1,6 +1,7 @@
 import type { Commands, Events, ProjectInfo, AgentInfo, AttachmentInfo, LspServer, LspServerId, RunManifest, SetupTool, SetupToolId, VoiceModel, VoiceModelId } from '~/types/ipc'
 import { t } from '~/i18n'
 import { attachmentKind, mimeFromName } from '~/utils/attachments'
+import { demoImage } from '~/utils/demoScreens'
 import { baseName } from '~/utils/paths'
 import { mockGit, mockLoreInit, mockLoreInitInfo } from '~/composables/mockGit'
 import { mockBaseFile, mockChatImage, mockFiles } from '~/composables/mockFiles'
@@ -646,16 +647,18 @@ const mock = (() => {
       case 'attachment_save': return fakeAttachment(args.name, args.data)
       case 'attachment_import': throw new Error('The browser preview cannot read files from disk; paste or pick them instead.')
       case 'attachment_read': {
-        const data = attachments.get(args.path)
+        const data = attachments.get(args.path) ?? (await demoImage(args.path))?.data
         if (data === undefined) throw new Error('The attachment is gone from disk.')
         return data
       }
       case 'attachment_put_remote': {
-        if (!attachments.has(args.path)) throw new Error('The attachment is gone from disk.')
+        if (!attachments.has(args.path) && !await demoImage(args.path)) throw new Error('The attachment is gone from disk.')
         const [id, name] = args.path.split('/').slice(-2)
         return `/home/agent/.local/share/mango/attachments/${id}/${name}`
       }
       case 'chat_image': {
+        const demo = await demoImage(args.path)
+        if (demo) return demo
         // A simulated phase saves the seed project's picture under a fresh attachment id.
         if (/\/attachments\/[\w-]+\/phase\.png$/.test(args.path)) return mockChatImage('public/changes-panel.png', args.base)
         return mockChatImage(args.path, args.base)
