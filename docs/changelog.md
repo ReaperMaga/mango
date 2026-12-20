@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.55.0
+
+### New
+
+- Ask OpenCode models in Ask Mango.
+
 ## 0.54.2
 
 ### New
