@@ -1,0 +1,254 @@
+import type { Orchestration, Phase, PhaseDelivery } from '../types/orchestration.ts'
+import type { IssueThread, TrackerDeps } from './orchestrationTracker.ts'
+import { findingsOf, parseRepo, reviewersOf, type Job } from './orchestration.ts'
+import { automaticPush, workflowRef, runRepository, sha } from './executionPolicy.ts'
+import { phaseIssue, taskIssue } from './orchestrationTracker.ts'
+
+/** The desktop and the environment implement the same narrow set of Git and GitHub operations. */
+export type WorkflowAction =
+  | { kind: 'inspect' }
+  | { kind: 'checkout'; branch: string; base: string; start: string; fetch: boolean }
+  | { kind: 'verify'; branch: string; start: string; head: string }
+  | { kind: 'publish'; branch: string; head: string }
+  | { kind: 'repository' }
+  | { kind: 'branch' | 'rules' | 'find'; branch: string }
+  | { kind: 'open'; branch: string; base: string; title: string; body: string }
+  | { kind: 'pull'; number: number }
+  | { kind: 'merge'; number: number; head: string }
+  | { kind: 'checks'; head: string }
+
+export type Workflow = (repo: string | undefined, action: WorkflowAction) => Promise<unknown>
+
+function requireThat(condition: unknown, why: string): asserts condition {
+  if (!condition) throw new Error(why)
+}
+
+function object(value: unknown): Record<string, unknown> {
+  requireThat(value && typeof value === 'object' && !Array.isArray(value), 'Missing Git or GitHub evidence.')
+  return value as Record<string, unknown>
+}
+
+function repository(o: Orchestration) {
+  const repo = parseRepo(runRepository(o))
+  requireThat(repo, 'Connect the project to its GitHub repository before continuing.')
+  const name = repo.owner + '/' + repo.repo
+  return { name, url: 'https://' + repo.host + '/' + name }
+}
+
+export function verifyIssue(o: Orchestration, p: Pick<Phase, 'issue' | 'issueStale'>, issue: IssueThread) {
+  const url = repository(o).url + '/issues/' + p.issue?.number
+  requireThat(p.issue && !p.issueStale && issue.state === 'open' && issue.number === p.issue.number &&
+    issue.url.toLowerCase() === url.toLowerCase() && p.issue.url.toLowerCase() === url.toLowerCase(),
+  'Expected an open, current phase issue at ' + url + '.')
+}
+
+function reviewGate(o: Orchestration, p: Phase) {
+  requireThat(!o.policy!.validation || p.delivery?.validation, 'Missing successful validation evidence for ' + p.title + '.')
+  const reviews = p.rounds.flatMap(r => r.reviews)
+  const reviewers = reviewersOf(o)
+  const required = o.policy!.review || (reviewers.length > 0 && o.settings.reviewRounds > 0)
+  requireThat(!findingsOf(p).some(f => f.status !== 'fixed') &&
+    !reviews.some(r => r.verdict === 'incomplete') &&
+    (!required || (reviewers.length && reviewers.every(w => reviews.filter(v => v.persona === w.id).at(-1)?.verdict === 'approve'))) &&
+    !p.rounds.at(-1)?.fixed && !p.rounds.at(-1)?.reviews.some(v => v.verdict !== 'approve'),
+  'Review is incomplete or changes remain on “' + p.title + '”. Increase review rounds or resolve the review before continuing.')
+}
+
+function phaseBranch(p: Phase) {
+  const branch = 'feat/mango-' + (p.issue ? p.issue.number : p.id)
+  requireThat(/^feat\/mango-[\w-]{1,80}$/.test(branch), 'Invalid phase branch.')
+  return branch
+}
+
+export function workflowFor(o: Orchestration, execute: Workflow | undefined, tracker: TrackerDeps | null, save: () => void, interrupted: () => boolean) {
+  let activePolicy = o.policy
+  const call = async (action: WorkflowAction) => {
+    requireThat(!interrupted() && activePolicy === o.policy, 'Workflow interrupted. Resume to verify the current requirements.')
+    requireThat(execute, 'Git workflow operations are unavailable.')
+    return execute(runRepository(o), action)
+  }
+  const inspect = async () => {
+    const { branch, head, dirty } = object(await call({ kind: 'inspect' }))
+    requireThat(workflowRef(branch) && sha(head) && typeof dirty === 'boolean', 'Check out a named branch with an initial commit.')
+    return { branch, head, dirty }
+  }
+  const defaultBranch = async () => {
+    const data = object(await call({ kind: 'repository' }))
+    requireThat(workflowRef(data.default_branch) && data.full_name === repository(o).name, 'Verify the GitHub repository and default branch.')
+    return data.default_branch
+  }
+  const remoteHead = async (branch: string) => {
+    const data = object(await call({ kind: 'branch', branch }))
+    const head = object(data.commit).sha
+    requireThat(data.name === branch && sha(head), 'Could not verify branch ' + branch + '.')
+    return head
+  }
+
+  async function prepare(i: number) {
+    const p = o.phases[i]!
+    const policy = o.policy!
+    const separate = policy.branches || automaticPush(o)
+    let current = await inspect()
+    if (!p.delivery) {
+      requireThat(p.status === 'pending' && !p.startedAt && !p.summary && !p.tasks, 'This phase already started without verified workflow evidence. Start a new run for this work.')
+      const previous = o.phases[i - 1]?.delivery
+      const stack = previous && !previous.merged && previous.pushed
+      const remote = separate && !!runRepository(o)
+      const base = remote ? (stack ? previous.branch : policy.base ?? await defaultBranch()) : current.branch
+      requireThat(workflowRef(base), 'Invalid base branch.')
+      if (!remote && !previous && policy.base) requireThat(base === policy.base, 'Check out the requested base ' + policy.base + ' first.')
+      const start = remote ? await remoteHead(base) : current.head
+      if (stack) requireThat(start === previous.head, 'The previous phase branch moved.')
+      const branch = separate ? phaseBranch(p) : current.branch
+      if (separate) {
+        requireThat(!current.dirty && base !== branch && (!remote || branch !== await defaultBranch()), 'A dedicated branch needs a clean working tree and a distinct base.')
+        if (current.branch !== branch) await call({ kind: 'checkout', branch, base, start, fetch: remote })
+        current = await inspect()
+        requireThat(current.branch === branch && current.head === start && !current.dirty, 'Could not verify the new branch at the expected base commit.')
+      }
+      p.delivery = { branch, base, start }
+      save()
+    }
+    const d = p.delivery
+    requireThat(current.branch === d.branch && (!separate || (d.branch === phaseBranch(p) && d.base !== d.branch)),
+      'Switch back to the verified phase branch ' + d.branch + '.')
+    if (separate && runRepository(o)) requireThat(d.branch !== await defaultBranch(), 'The phase branch is now the default branch.')
+    return { d, current }
+  }
+
+  async function verifyPull(d: PhaseDelivery) {
+    requireThat(d.pull && d.head, 'Missing pull request or phase commit.')
+    const v = object(await call({ kind: 'pull', number: d.pull.number }))
+    const repo = repository(o)
+    const head = object(v.head)
+    const base = object(v.base)
+    requireThat(v.number === d.pull.number && v.html_url === repo.url + '/pull/' + v.number &&
+      object(head.repo).full_name === repo.name && object(base.repo).full_name === repo.name &&
+      head.ref === d.branch && base.ref === d.base && head.sha === d.head &&
+      (v.state === 'open' || v.merged === true), 'Expected a live pull request for ' + d.branch + ' at ' + d.head + ' targeting ' + d.base + '.')
+    d.pull.url = v.html_url as string
+    if (v.merged === true) d.merged = true
+    else delete d.merged
+  }
+
+  async function deliver(i: number, d: PhaseDelivery) {
+    const p = o.phases[i]!
+    const policy = o.policy!
+    const { branch, head, base } = d
+    if (!policy.pullRequests && !automaticPush(o) && !policy.ci) return
+    requireThat(head, 'A verified commit is required before publication.')
+    if (automaticPush(o) && d.pushed !== head) {
+      requireThat(branch === phaseBranch(p) && branch !== await defaultBranch(), 'Direct pushes are prohibited.')
+      const rules = await call({ kind: 'rules', branch })
+      requireThat(Array.isArray(rules) && !rules.length, 'The phase branch has GitHub protection rules. Publish manually or choose an unprotected branch.')
+      await call({ kind: 'publish', branch, head })
+    }
+    requireThat(await remoteHead(branch) === head, 'Publish ' + branch + ' at the verified commit before continuing.')
+    d.pushed = head
+    save()
+    if (policy.pullRequests) {
+      if (!d.pull) {
+        const list = await call({ kind: 'find', branch })
+        requireThat(Array.isArray(list) && list.length <= 1, 'Cannot identify a unique pull request for ' + branch + '.')
+        const { title } = phaseIssue(o, i)
+        const refs = [p.issue!, ...(p.tasks ?? []).flatMap(t => t.issue ? [t.issue] : [])].map(x => '#' + x.number)
+        const made = object(list[0] ?? await call({ kind: 'open', branch, base, title, body: 'Refs ' + refs.join(', ') + '\n\n' + p.summary }))
+        requireThat(typeof made.number === 'number' && Number.isSafeInteger(made.number) && made.number > 0, 'GitHub did not return a PR number.')
+        d.pull = { number: made.number, url: repository(o).url + '/pull/' + made.number }
+        save()
+      }
+      await verifyPull(d)
+    }
+    if (policy.ci) await checks(head)
+    if (policy.merge && !d.merged) {
+      await call({ kind: 'merge', number: d.pull!.number, head })
+      await verifyPull(d)
+      requireThat(d.merged, 'GitHub has not merged the verified PR.')
+    }
+    save()
+  }
+
+  async function checks(head: string) {
+    const v = object(await call({ kind: 'checks', head }))
+    const runs = v.check_runs
+    requireThat(Array.isArray(runs) && runs.length && runs.length === v.total_count &&
+      runs.every(x => x.head_sha === head && x.status === 'completed' && x.conclusion === 'success'),
+    'Required GitHub checks are missing, pending or failed. Resume after they pass.')
+  }
+
+  async function verifyCompleted(p: Phase) {
+    const policy = o.policy!
+    const d = p.delivery
+    requireThat(!p.skipped && p.status === 'done' && d && (!policy.issues || p.issue), 'Missing workflow evidence for ' + p.title + '.')
+    reviewGate(o, p)
+    if (o.settings.commit || policy.ci || policy.pullRequests || automaticPush(o)) requireThat(d.head && d.head !== d.start, 'Missing commit for ' + p.title + '.')
+    if (policy.pullRequests) {
+      requireThat(d.branch === phaseBranch(p) && d.branch !== d.base && d.pushed === d.head, 'Missing implementation branch for ' + p.title + '.')
+      await verifyPull(d)
+      if (policy.merge) requireThat(d.merged, 'A required merge is missing.')
+    } else if (automaticPush(o)) requireThat(d.head === await remoteHead(d.branch), 'Published branch changed.')
+    if (policy.ci) await checks(d.head!)
+  }
+
+  async function audit() {
+    const policy = o.policy!
+    requireThat(o.phases.length > 0 && o.lastCheck === 'complete', 'The lead did not confirm completion. Review the remaining work before continuing.')
+    for (const p of o.phases) {
+      if (policy.taskIssues) requireThat((p.tasks ?? []).every(t => t.issue && t.issueClosed), 'Missing task issue for ' + p.title + '.')
+      await verifyCompleted(p)
+    }
+    const last = o.phases.at(-1)!.delivery!
+    const current = await inspect()
+    requireThat(current.branch === last.branch && current.head === (last.head ?? last.start) && (!last.head || !current.dirty), 'The checkout changed after the last phase.')
+  }
+
+  async function beforeJob(job: Job) {
+    const policy = o.policy!
+    activePolicy = policy
+    if (policy.review) requireThat(reviewersOf(o).length && o.settings.reviewRounds, 'Add a reviewer and enable review rounds.')
+    if (job.kind === 'wrap' || job.kind === 'done') return audit()
+    if (job.kind === 'plan' && runRepository(o)) await inspect()
+    if (!('phase' in job)) return
+    const p = o.phases[job.phase]!
+    if (o.tracker) {
+      requireThat(tracker && p.issue && !p.issueClosed, 'An open phase issue is required.')
+      verifyIssue(o, p, await tracker.read(p.issue.number))
+      if (policy.taskIssues) {
+        for (const task of p.tasks ?? []) {
+          if (!task.issue) {
+            requireThat(task.status === 'pending' && !interrupted(), 'Missing issue before task ' + task.title)
+            const { title, body, labels } = taskIssue(o, p, task)
+            task.issue = await tracker.create(title, body, labels)
+            save()
+          }
+          if (['build', 'fix', 'close'].includes(job.kind) || task.status === 'pending') verifyIssue(o, task, await tracker.read(task.issue.number))
+        }
+      }
+    }
+    const { d, current } = await prepare(job.phase)
+    const round = p.rounds.filter(r => r.fixed !== undefined).length
+    const commit = o.settings.commit || policy.ci || policy.pullRequests || automaticPush(o)
+    if (job.kind === 'review' || job.kind === 'close') {
+      if (commit) {
+        requireThat(!current.dirty, 'Commit all phase changes on ' + d.branch + ' before continuing.')
+        if (d.round !== round) {
+          const start = d.head ?? d.start
+          requireThat(current.head !== start, 'No new implementation commit on ' + d.branch + '.')
+          await call({ kind: 'verify', branch: d.branch, start, head: current.head })
+          d.head = current.head
+          d.round = round
+          save()
+        }
+      }
+      requireThat(current.head === (d.head ?? d.start), 'The reviewed commit changed.')
+    } else if (current.head !== (d.head ?? d.start)) {
+      requireThat(o.settings.commit && d.integrating === job.kind, 'Unexpected commit before integration.')
+      await call({ kind: 'verify', branch: d.branch, start: d.head ?? d.start, head: current.head })
+    }
+    if (job.kind === 'close') {
+      reviewGate(o, p)
+      await deliver(job.phase, d)
+    }
+  }
+  return { beforeJob, verifyCompleted }
+}

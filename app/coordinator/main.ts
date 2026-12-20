@@ -19,6 +19,7 @@ import { startCoordinator } from './coordinator.ts'
 import { parseHandoff, providerSpawn, type Handoff, type HandoffProvider } from './providers.ts'
 import { diskStore } from './shared.ts'
 import { workspaceOperation } from './workspace.ts'
+import { environmentWorkflow } from './workflow.ts'
 import { pushRun, type GhExec } from './tracker.ts'
 
 // Not in the app's typecheck (it has no Node types): `nuxt.config.ts` leaves this file and `shared.ts` out.
@@ -161,6 +162,7 @@ async function main() {
     spawnFor: spawnFor(a.dir, path),
     workspace: async request => workspaceOperation(a.dir, request),
     gh: commandExec('gh', path),
+    workflow: environmentWorkflow(commandExec('git', path, a.dir), commandExec('gh', path)),
     push: repo => pushRun(repo, commandExec('git', path, a.dir)),
     log: line => console.log(`${stamp()} ${line}`),
   })

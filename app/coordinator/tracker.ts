@@ -86,6 +86,7 @@ export function ghTracker(repoText: string | undefined, gh: GhExec): TrackerDeps
 export function issueThreadFrom(v: any): IssueThread {
   const issue = v?.data?.repository?.issue
   if (!issue) throw new Error(v?.errors?.[0]?.message ? `GitHub: ${v.errors[0].message}` : 'GitHub has no such issue, or the account gh is signed in with cannot see it.')
+  if (issue.state !== 'OPEN' && issue.state !== 'CLOSED') throw new Error('GitHub did not report the issue state.')
   const comments: IssueComment[] = (Array.isArray(issue.comments?.nodes) ? issue.comments.nodes : []).map((c: any) => ({
     author: str(c?.author?.login),
     association: str(c?.authorAssociation).toUpperCase(),

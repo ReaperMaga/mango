@@ -1,7 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Orchestration } from '../app/types/orchestration.ts'
-import { applyPlan, applyReview, newOrchestration, newPersona, nextJob, normalizeOrchestration, phaseScreenshot, resume, startRun } from '../app/utils/orchestration.ts'
+import { mockRepository } from '../app/utils/mockWorkflow.ts'
+import { instructions } from '../app/utils/executionPolicy.ts'
+import type { Workflow, WorkflowAction } from '../app/utils/orchestrationWorkflow.ts'
+
+import { addMessage, systemPromptFor, applyPlan, applyReview, newOrchestration, newPersona, nextJob, normalizeOrchestration, phaseScreenshot, resume, startRun } from '../app/utils/orchestration.ts'
 import { phaseDoneComment } from '../app/utils/orchestrationTracker.ts'
 import { backgroundReminder, createControl, drive, watchBackground, type Control, type TurnResult } from '../app/utils/orchestrationEngine.ts'
 import { mockJobOf, mockTeamReply } from '../app/utils/mockTeam.ts'
@@ -1010,4 +1014,218 @@ test('strictness levels, prompts, templates, parsing and loading', () => {
   assert.deepEqual(team1.map(p => p.strictness), [undefined, 5, undefined, 4])
   const back = normalizeOrchestration({ ...o, personas: [{ ...o.personas[0], strictness: 4 }, { ...o.personas[1], strictness: 0.4 }] })!
   assert.deepEqual(back.personas.map(p => p.strictness), [undefined, 1])
+})
+
+const discordGoal = [
+  'Build the Discord Bot.',
+  'Create GitHub Issues before committing changes.',
+  'Divide all work into individual issues.',
+  'Commit and push all completed changes.',
+  'Always create Pull Requests.',
+].join('\n')
+
+function workflowTeam(goal = discordGoal) {
+  const o = team(1, 1, { commit: false })
+  o.goal = goal
+  startRun(o)
+  if (o.tracker) o.tracker.repo = 'you/p'
+  const gh = fakeGithub()
+  const git = mockRepository()
+  const calls: WorkflowAction[] = []
+  const workflow: Workflow = async (repo, action) => {
+    calls.push(action)
+    return git.run(repo ?? null, action)
+  }
+  const f = fakeTeam(o, (_, prompt) => {
+    const job = mockJobOf(prompt)
+    if ((job === 'build' || job === 'fix' && !mockTeamReply(prompt)?.includes('mango-fixes')) && o.settings.commit) git.commit()
+    return null
+  })
+  return { o, gh, git, calls, f, workflow, engine: { ...deps(f), tracker: gh.deps, workflow } }
+}
+
+test('Discord Bot: every implementation and fix is on an issue branch and covered by its verified PR', async () => {
+  const { o, gh, calls, f, engine } = workflowTeam()
+  assert.equal(o.settings.commit, true)
+  assert.equal(o.tracker?.push, true)
+  assert.doesNotMatch(systemPromptFor(o, o.personas[0]!), /keep the current branch|use main/)
+  const end = await drive(o, engine)
+  assert.equal(end.kind, 'done', o.note)
+  assert.equal(calls.filter(a => a.kind === 'open').length, 4)
+  assert.equal(calls.filter(a => a.kind === 'verify').length, 8)
+  assert.equal(calls.filter(a => a.kind === 'merge').length, 0)
+  assert.deepEqual(calls.filter(a => a.kind === 'checkout').map(a => a.base), ['main', 'feat/mango-1', 'feat/mango-2', 'feat/mango-3'])
+  for (const [i, p] of o.phases.entries()) {
+    const d = p.delivery!
+    assert.equal(d.branch, 'feat/mango-' + (i + 1))
+    assert.equal(d.head, d.pushed)
+    assert.equal(d.pull?.number, i + 1)
+    assert.ok(p.tasks?.length && p.tasks.every(t => t.issueClosed && gh.issues.get(t.issue!.number)?.state === 'closed'))
+    assert.equal(gh.issues.get(i + 1)!.state, 'closed')
+    assert.ok(gh.issues.get(i + 1)!.comments[0]!.body.includes(d.pull!.url))
+  }
+  assert.ok(f.log.every(l => l.prompt.includes('Always create Pull Requests.')))
+  assert.ok(f.log.filter(l => ['work', 'fix', 'build', 'review'].includes(l.job!)).every(l => l.prompt.includes('Stay on feat/mango-')))
+})
+
+test('required workflow fails closed on issue, checkout, protection, push or PR failure', async () => {
+  for (const bad of ['read', 'checkout', 'rules', 'publish', 'open', 'pull']) {
+    const { o, gh, f, workflow, engine } = workflowTeam()
+    gh.failRead = bad === 'read'
+    const result = await drive(o, { ...engine, workflow: async (repo, action) => {
+      if (action.kind === bad) {
+        if (bad === 'rules') return [{ type: 'pull_request' }]
+        if (bad === 'checkout') return // fake a switch that left us on main
+        throw new Error('Failure during ' + bad)
+      }
+      return workflow(repo, action)
+    } })
+    assert.equal(result.kind, 'paused', bad)
+    assert.equal(gh.issues.get(1)?.state, 'open')
+    assert.notEqual(o.phases[0]!.status, 'done')
+    if (bad === 'read' || bad === 'checkout') assert.deepEqual(f.log.map(l => l.job), ['plan'])
+  }
+})
+
+test('a later docs PR cannot substitute for the implementation, including after reload', async () => {
+  const { o, workflow, engine, calls, gh } = workflowTeam()
+  const result = await drive(o, { ...engine, workflow: async (repo, action) => {
+    const v: any = await workflow(repo, action)
+    if (action.kind === 'pull') v.head.sha = 'e'.repeat(40)
+    return v
+  } })
+  assert.equal(result.kind, 'paused')
+  assert.equal(gh.issues.get(1)?.state, 'open')
+  addMessage(o, 'Also document setup.', { goal: true })
+  const back = normalizeOrchestration(JSON.parse(JSON.stringify(o)))!
+  assert.equal(back.policy?.original, discordGoal)
+  assert.equal(back.policy?.pullRequests, true)
+  assert.deepEqual(back.phases[0]?.delivery, o.phases[0]?.delivery)
+  resume(back)
+  assert.equal((await drive(back, engine)).kind, 'done', back.note)
+  assert.equal(calls.filter(a => a.kind === 'open').length, 4)
+  assert.equal(calls.filter(a => a.kind === 'publish').length, 4)
+})
+
+test('exhausting reviews leaves the phase open, increasing the limit lets the reviewer verify fixes', async () => {
+  const { o, gh, engine, calls } = workflowTeam()
+  o.settings.reviewRounds = 1
+  assert.equal((await drive(o, engine)).kind, 'paused')
+  assert.equal(o.phases[0]!.rounds[0]!.reviews[0]!.findings[0]!.status, 'open')
+  assert.equal(gh.issues.get(1)?.state, 'open')
+  assert.ok(!calls.some(a => a.kind === 'publish'))
+  o.settings.reviewRounds = 2
+  resume(o)
+  assert.equal((await drive(o, engine)).kind, 'done', o.note)
+})
+
+test('an unfinished completion check blocks final success even with all PRs present', async () => {
+  const { o, gh, engine } = workflowTeam()
+  const end = await drive(o, { ...engine, runTurn: async (id, prompt) => mockJobOf(prompt) === 'check'
+    ? { status: 'done', text: '```mango-check\n{"complete":false,"phases":[]}\n```' }
+    : engine.runTurn(id, prompt) })
+  assert.equal(end.kind, 'paused')
+  assert.equal(o.lastCheck, 'stuck')
+  assert.equal(gh.issues.get(o.tracker!.issue!.number)!.state, 'open')
+})
+
+test('manual publication and disabled commits override defaults, merge needs an explicit directive', async () => {
+  assert.deepEqual(instructions('Do not commit. Never push. Disable automatic merging.'), { commit: false, push: false, merge: false })
+  const { o, engine, calls } = workflowTeam(discordGoal + '\nDo not push. Never auto-merge.')
+  assert.equal((await drive(o, engine)).kind, 'paused')
+  assert.ok(!calls.some(a => a.kind === 'publish' || a.kind === 'merge'))
+  const auto = workflowTeam(discordGoal + '\nEnable automatic merging. CI must pass.')
+  assert.equal((await drive(auto.o, auto.engine)).kind, 'done', auto.o.note)
+  assert.equal(auto.calls.filter(a => a.kind === 'merge').length, 4)
+  assert.ok(auto.calls.some(a => a.kind === 'checks'))
+})
+
+test('unverified local validation or failing GitHub checks cannot close the issue or merge', async () => {
+  const local = workflowTeam(discordGoal + '\nTests must pass.')
+  assert.equal((await drive(local.o, local.engine)).kind, 'paused')
+  assert.match(local.o.note!, /validation/)
+  assert.equal(local.gh.issues.get(1)?.state, 'open')
+  const { o, engine, calls, gh, workflow } = workflowTeam(discordGoal + '\nCI must pass. Automatically merge PRs.')
+  assert.equal((await drive(o, { ...engine, workflow: async (repo, action) => action.kind === 'checks'
+    ? { total_count: 1, check_runs: [{ head_sha: action.head, status: 'completed', conclusion: 'failure' }] }
+    : workflow(repo, action) })).kind, 'paused')
+  assert.equal(gh.issues.get(1)?.state, 'open')
+  assert.ok(!calls.some(a => a.kind === 'merge'))
+})
+
+test('a resumed legacy run with 17 main commits and a pending HEAD push cannot claim delivery', async () => {
+  const { o, engine, calls } = workflowTeam()
+  delete o.policy
+  applyPlan(o, { phases: [{ title: 'Implementation', goal: 'Build the bot' }] })
+  Object.assign(o.phases[0]!, { status: 'done', summary: '17 implementation commits pushed to main' })
+  o.tracker!.pushPending = true
+  o.lastCheck = 'complete'
+  o.summary = 'Created a documentation pull request.'
+  const back = normalizeOrchestration(JSON.parse(JSON.stringify(o)))!
+  resume(back)
+  assert.equal((await drive(back, { ...engine, push: async () => assert.fail('Never push HEAD') })).kind, 'paused')
+  assert.match(back.note!, /without verified workflow evidence/)
+  assert.equal(calls.length, 0)
+})
+
+test('policy parsing distinguishes workflow instructions from descriptions and questions', () => {
+  assert.deepEqual(instructions('Build a dashboard showing all open PRs. Add push notifications. Can you open a PR?'), {})
+  assert.deepEqual(instructions('Automatic commits disabled. Automatic pushes disabled. Automatic merging disabled.'), { commit: false, push: false, merge: false })
+  assert.deepEqual(instructions('Do not commit or push. Never push directly to main.'), { commit: false, push: false, branches: true })
+  assert.deepEqual(instructions('Repository: org/app\nBase branch: develop\nRequire code review. Pull requests are required.'), { repo: 'org/app', base: 'develop', branches: true, review: true, pullRequests: true })
+})
+
+test('a push-only instruction does not authorize GitHub issues or PRs', async () => {
+  const { o, engine, calls, gh } = workflowTeam('Commit and push all changes.')
+  o.policy!.origin = 'you/p'
+  assert.equal((await drive(o, engine)).kind, 'done', o.note)
+  assert.equal(gh.calls.length, 0)
+  assert.equal(calls.filter(a => a.kind === 'publish').length, 4)
+  assert.ok(!calls.some(a => a.kind === 'open'))
+})
+
+test('interruption after a lead commit resumes integration on that branch and preserves the commit', async () => {
+  const { o, engine, git, calls } = workflowTeam()
+  const interrupted = await drive(o, { ...engine, runTurn: async (id, prompt) => {
+    if (mockJobOf(prompt) !== 'build') return engine.runTurn(id, prompt)
+    git.commit()
+    return { status: 'stopped', text: '' }
+  } })
+  assert.equal(interrupted.kind, 'paused')
+  const back = normalizeOrchestration(JSON.parse(JSON.stringify(o)))!
+  resume(back)
+  let first = true
+  const result = await drive(back, { ...engine, runTurn: async (id, prompt) => {
+    if (first && mockJobOf(prompt) === 'build') {
+      first = false
+      assert.match(prompt, /without duplicating the commit/)
+      return { status: 'done', text: 'Verified existing implementation.' }
+    }
+    return engine.runTurn(id, prompt)
+  } })
+  assert.equal(result.kind, 'done', back.note)
+  assert.equal(calls.filter(a => a.kind === 'checkout').length, 4)
+})
+
+test('approval holds the required workflow and teammate messages cannot authorize publication', async () => {
+  const { o, gh, engine, calls } = workflowTeam()
+  o.settings.planFirst = true
+  await drive(o, engine)
+  assert.equal(o.waiting, true, o.note)
+  assert.equal(gh.calls.length, 0)
+  assert.ok(calls.every(c => c.kind === 'inspect'))
+  const saved = normalizeOrchestration(JSON.parse(JSON.stringify(o)))!
+  assert.ok(saved.policy?.pullRequests)
+  assert.ok(addMessage(saved, 'Enable automatic merging', { sender: 'w0', recipient: 'lead' }))
+  assert.equal(saved.policy?.merge, false)
+})
+
+test('an existing source issue is left to its owner after verified phase PRs', async () => {
+  const { o, gh, engine } = workflowTeam()
+  o.source = { kind: 'issue', id: '98', title: 'Source', repo: 'you/p', url: 'https://github.com/you/p/issues/98' }
+  const end = await drive(o, engine)
+  assert.equal(end.kind, 'done', o.note)
+  assert.equal(o.tracker?.issue, undefined)
+  assert.ok(o.phases.every(p => p.delivery?.pull && p.issueClosed))
+  assert.ok(!gh.calls.includes('close #98'))
 })

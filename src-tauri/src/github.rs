@@ -1245,6 +1245,13 @@ pub(crate) fn run_origin_matches(repo: &str, url: &str) -> bool {
         .iter().any(|expected| url.eq_ignore_ascii_case(expected))
 }
 
+pub(crate) mod workflow;
+
+#[tauri::command]
+pub async fn gh_run_workflow(app: AppHandle, path: String, repo: Option<String>, action: workflow::Action) -> Result<Value, String> {
+    blocking(move || workflow::run(&app, path, repo, action)).await
+}
+
 #[tauri::command]
 pub async fn gh_repo_push(app: AppHandle, path: String, repo: String) -> Result<(), String> {
     blocking(move || {
@@ -1424,7 +1431,11 @@ fn issue_thread_from_json(v: &Value) -> Result<GhIssueThread, String> {
         url: text(&issue["url"]),
         title: cut(&text(&issue["title"]), TITLE_MAX),
         body: cut(&text(&issue["body"]), BODY_MAX),
-        state: if issue["state"].as_str() == Some("CLOSED") { "closed" } else { "open" },
+        state: match issue["state"].as_str() {
+            Some("CLOSED") => "closed",
+            Some("OPEN") => "open",
+            _ => return Err("GitHub did not report the issue state.".into()),
+        },
         comments,
     })
 }

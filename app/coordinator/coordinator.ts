@@ -68,6 +68,7 @@ export interface CoordinatorOptions {
   workspace?: WorkspaceDriver
   /** `gh` inside the environment, for a run that plans on GitHub. */
   gh?: GhExec
+  workflow?: import('../utils/orchestrationWorkflow.ts').Workflow
   push?: (repo: string) => Promise<void>
   log(line: string): void
   now?(): number
@@ -450,7 +451,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
   try {
     for (;;) {
       end = await drive(o, {
-        control, save: saveRun, runTurn, now, push: opts.push, tracker, checkpoint, integrate: workspace.integrate,
+        control, save: saveRun, runTurn, now, push: opts.push, workflow: opts.workflow, tracker, checkpoint, integrate: workspace.integrate,
         saveScreenshot: folders.saveScreenshot?.bind(folders, dir),
       })
       if (!o.waiting || control.pausing || control.stopping || lost || !savedOk) break

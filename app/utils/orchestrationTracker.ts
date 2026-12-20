@@ -13,7 +13,7 @@
  * (`utils/orchestrationEngine.ts`), the store gives it the `gh` commands.
  */
 
-import type { IssueRef, Orchestration, Phase } from '../types/orchestration.ts'
+import type { IssueRef, Orchestration, Phase, PhaseTask } from '../types/orchestration.ts'
 import { awaitingPlan, propose, syncCriteria } from './runDecisions.ts'
 import { cleanExcerpt } from './orchestrationSource.ts'
 import { ISSUE_PREFIX, parseRepo, findingsOf, phaseChecks, titleOf } from './orchestration.ts'
@@ -115,6 +115,13 @@ export function phaseIssue(o: Orchestration, i: number) {
   return { title, body: sign(o, `${GOAL}\n\n${p.goal || p.title}${checks}`), labels: labelsFor(title, 'phase') }
 }
 
+export function taskIssue(o: Orchestration, phase: Phase, task: PhaseTask) {
+  const subject = task.title.replace(ISSUE_PREFIX, '')
+  const title = issueTitle([task.fix ? 'fix: ' + subject : task.title], 'complete the assigned task')
+  const body = sign(o, 'Part of #' + phase.issue!.number + '\n\n' + task.brief)
+  return { title, body, labels: labelsFor(title, 'phase') }
+}
+
 /** The run's issue: the goal and the phases as a task list GitHub ticks as their issues close. */
 export function runIssue(o: Orchestration) {
   const named = o.title.trim()
@@ -138,7 +145,12 @@ export function phaseDoneComment(o: Orchestration, i: number): string {
     return `- Round ${k + 1}: ${said.join('; ') || 'no reviews'}${r.fixed !== undefined ? '; the lead fixed them' : ''}`
   })
   const deferred = findingsOf(p).filter(f => f.status === 'deferred')
-  return sign(o, [
+  // Keep the generated URL separate from the path scrubber (a checkout named /p also matches /pull).
+  const repo = parseRepo(o.tracker?.repo)
+  const number = p.delivery?.pull?.number
+  const link = repo && number && Number.isSafeInteger(number)
+    ? `Pull request: https://${repo.host}/${repo.owner}/${repo.repo}/pull/${number}\n\n` : ''
+  return link + sign(o, [
     `**Phase ${i + 1} is done.**`,
     !o.decisions?.length && !o.batches?.length && !o.messages?.some(m => m.recipient) && p.summary ? cut(p.summary, 4000) : '',
     rounds.length ? `**Reviews**\n\n${rounds.join('\n')}` : '',

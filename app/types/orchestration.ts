@@ -124,6 +124,8 @@ export interface PhaseTask {
   integration?: 'pending' | 'integrating' | 'integrated' | 'conflict'
   resolvedTree?: string
   changes?: RunChanges
+  issue?: IssueRef
+  issueClosed?: true
   id: string
   /** The persona doing it: a worker, or the lead. */
   persona: string
@@ -137,6 +139,39 @@ export interface PhaseTask {
   screenshot?: ReportScreenshot
 }
 
+/** Parsed only from the user's instructions. Missing switches retain the run settings. */
+export interface ExecutionPolicy {
+  original: string
+  issues: boolean
+  taskIssues?: boolean
+  branches: boolean
+  pullRequests: boolean
+  commit?: boolean
+  push?: boolean
+  merge: boolean
+  validation: boolean
+  ci: boolean
+  review: boolean
+  base?: string
+  /** Requested repository and independently observed project remote. */
+  repo?: string
+  origin?: string
+}
+
+export interface PhaseDelivery {
+  branch: string
+  base: string
+  start: string
+  head?: string
+  round?: number
+  /** Lead turn in flight, possibly interrupted after committing but before reporting. */
+  integrating?: 'build' | 'fix'
+  validation?: string
+  pushed?: string
+  pull?: IssueRef
+  merged?: true
+}
+
 export interface Phase {
   changes?: RunChanges
   criteria?: Criterion[]
@@ -146,6 +181,7 @@ export interface Phase {
   closure?: { revision: number; at: number; exception?: string }
   stage?: string
   revisionRequested?: string
+  delivery?: PhaseDelivery
   id: string
   title: string
   goal: string
@@ -277,7 +313,7 @@ export interface OrchestrationEvent {
  * - `trackerFailed`: writing the plan's issues on GitHub failed; `detail` is why (`gh`'s words).
  * - `coordinatorGone`: the run was driven in its environment and the coordinator there is no longer running.
  */
-export type OrchestrationNoteCode = 'closed' | 'stopped' | 'daybreak' | 'turnError' | 'turnStopped' | 'unreadable' | 'noLead' | 'trackerFailed' | 'pushFailed' | 'coordinatorGone'
+export type OrchestrationNoteCode = 'closed' | 'stopped' | 'daybreak' | 'turnError' | 'turnStopped' | 'unreadable' | 'noLead' | 'trackerFailed' | 'pushFailed' | 'workflow' | 'coordinatorGone'
 
 export interface OrchestrationNote {
   code: OrchestrationNoteCode
@@ -316,6 +352,7 @@ export interface Orchestration {
   receipts?: { id: string; accepted: boolean }[]
   plan?: { revision: number; approved?: number; history: { revision: number; phases: Phase[] }[]; request?: string }
   batches?: ReviewBatch[]
+  policy?: ExecutionPolicy
   id: string
   projectPath: string
   title: string

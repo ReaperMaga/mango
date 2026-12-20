@@ -1,20 +1,15 @@
 <script setup lang="ts">
-import { ChevronRight, Network } from 'lucide-vue-next'
+import { ChevronRight, CircleCheck, Network } from 'lucide-vue-next'
 import { AGENTS, hasUnreadResult, type Thread } from '~/types/chat'
 import { isOrchestratorTab, orchestratorTabId } from '~/utils/orchestratorTabs'
-import { personaRipeness, runHeader, runMatches, runState, runTone } from '~/utils/orchestratorView'
+import { personaRipeness, runHeader, runState, runTone } from '~/utils/orchestratorView'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { useThreads } from '~/stores/threads'
 import { useWorkspace } from '~/stores/workspace'
 import { openOrchestrator, useOrchestratorWords } from '~/composables/orchestratorWords'
 
-/**
- * A project's Orchestrator in the sidebar, above its chats: one row (the run's title, its state in words and
- * a quiet meter) that opens the Orchestrator tab, and under it, folding, the team's chats. Those are listed
- * only here while the run exists (`chatsByProject` leaves them out of the sections). A filter shows the block
- * when it finds the run or one of its chats, and then only the team rows it found.
- */
-const props = defineProps<{ projectPath: string; query: string }>()
+/** The run and the members assigned to this block by the project's sidebar sections. */
+const props = defineProps<{ projectPath: string; searching: boolean; members: Thread[]; settled: boolean }>()
 
 const orch = useOrchestrator()
 const threads = useThreads()
@@ -32,21 +27,12 @@ const tabId = computed(() => orchestratorTabId(props.projectPath))
 const team = computed(() => {
   const o = run.value
   if (!o) return []
-  return orch.chatsOf(o.id).map((chat) => {
+  return props.members.map((chat) => {
     const persona = o.personas.find(p => p.id === chat.team?.persona || o.chats[p.id] === chat.id)
     const state = stats.value?.personas.find(s => s.id === persona?.id)?.state
-    // The same mark the overview gives it (`personaRipeness`): its state in the run, not its chat's resting status.
-    return { chat, persona, name: personaName(persona), dot: personaRipeness(state, o.status, threads.shown(chat).status) }
+    return { chat, persona, name: personaName(persona), dot: props.settled ? chat.status : personaRipeness(state, o.status, threads.shown(chat).status) }
   })
 })
-const shownTeam = computed(() => {
-  if (!props.query || !run.value) return team.value
-  const q = props.query
-  // The run itself matched: its whole team; else only the rows that did.
-  if (runMatches(run.value, [], q)) return team.value
-  return team.value.filter(x => x.name.toLocaleLowerCase().includes(q) || x.chat.title.toLocaleLowerCase().includes(q))
-})
-const visible = computed(() => !!run.value && (!props.query || runMatches(run.value, team.value.map(x => x.chat), props.query, team.value.map(x => x.name))))
 
 /* Folding: the person's choice, kept per run; otherwise open while a team chat works, needs them or is on screen. */
 const FOLD_KEY = 'mango.sidebar.orchestrator.v1'
@@ -55,7 +41,7 @@ const folds = useState<Record<string, boolean>>('orchestrator-sidebar-folds', ()
 })
 const shownIds = computed(() => new Set(threads.panes.map(p => p.threadId)))
 const open = computed(() => {
-  if (props.query) return true
+  if (props.searching) return true
   const chosen = run.value ? folds.value[run.value.id] : undefined
   if (chosen !== undefined) return chosen
   return team.value.some(x => x.chat.status === 'running' || x.chat.status === 'queued' || x.chat.status === 'waiting' || shownIds.value.has(x.chat.id))
@@ -77,7 +63,7 @@ function openChat(chat: Thread) {
 </script>
 
 <template>
-  <div v-if="run && state && visible" class="sbo">
+  <div v-if="run && state" class="sbo">
     <div
       class="sbo__run"
       :class="{ 'is-current': current, 'is-visible': shownTab && !current }"
@@ -111,10 +97,21 @@ function openChat(chat: Thread) {
           <OrchestratorMeter :run="run" :stats="stats" :state="state" size="sm" :max-segments="8" />
         </span>
       </span>
+      <UiIconButton
+        v-if="orch.canSettleTeam(run.id)"
+        class="sbo__settle"
+        size="sm"
+        :label="t(settled ? 'shell.chat.markWorking' : 'shell.chat.markSettled')"
+        :active="settled"
+        @click.stop="orch.setTeamStatus(run.id, settled ? 'working' : 'done')"
+        @keydown.enter.stop
+      >
+        <CircleCheck />
+      </UiIconButton>
     </div>
 
-    <ul v-if="open && shownTeam.length" class="sbo__team" role="list">
-      <li v-for="x in shownTeam" :key="x.chat.id">
+    <ul v-if="open && team.length" class="sbo__team" role="list">
+      <li v-for="x in team" :key="x.chat.id">
         <div
           class="sbo__member"
           :class="{ 'is-current': x.chat.id === threads.activePane.threadId, 'is-visible': shownIds.has(x.chat.id) }"
@@ -148,6 +145,14 @@ function openChat(chat: Thread) {
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease-out);
 }
+.sbo__settle {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.sbo__run:hover .sbo__settle, .sbo__run:focus-within .sbo__settle { opacity: 1; }
+.sbo__settle.is-active { color: var(--ripe-done-fg); background: none; }
 .sbo__run:hover, .sbo__run.is-visible { background: var(--bg-hover); }
 .sbo__run.is-current { background: var(--bg-active); }
 .sbo__run:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }

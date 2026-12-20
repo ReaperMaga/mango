@@ -17,6 +17,10 @@ import type { ChatRow } from '~/types/ipc'
 import type { LinkedItem } from '~/types/chat'
 import type { TrackerDeps } from '~/utils/orchestrationTracker'
 import { refreshHosting } from '~/composables/hostingStatus'
+import { managed, needsRepository, pinRepository, preparePolicy, runRepository } from '~/utils/executionPolicy'
+import { orchestratorTabId } from '~/utils/orchestratorTabs'
+import { previewRepo } from '~/utils/mockWorkflow'
+import { mockJobOf } from '~/utils/mockTeam'
 import { useForge } from '~/stores/forge'
 import { useProviders } from '~/stores/providers'
 import {
@@ -232,6 +236,15 @@ export const useOrchestrator = defineStore('orchestrator', {
           .filter((t): t is Thread => !!t)
       }
     },
+    canSettleTeam(): (id: string) => boolean {
+      return (id) => {
+        const o = this.byId(id)
+        if (!o || o.archived || o.status === 'draft' || o.status === 'running' || this.generating[id]
+          || this.inEnvironment[id] || !mayWrite(o)) return false
+        const chats = this.chatsOf(id)
+        return chats.some(c => !c.archived) && !chats.some(isBusy)
+      }
+    },
     statsOf(): (id: string) => OrchestrationStats | null {
       return (id) => {
         const o = this.byId(id)
@@ -294,6 +307,7 @@ export const useOrchestrator = defineStore('orchestrator', {
             ? t('orchestrator.engine.notes.turnError', { persona, detail: c.detail.replace(/\.$/, '') })
             : t('orchestrator.engine.notes.turnErrorPlain', { persona })
           case 'turnStopped': return t('orchestrator.engine.notes.turnStopped', { persona })
+          case 'workflow': return o.note
           case 'pushFailed': return t('orchestrator.engine.notes.pushFailed', { detail: c.detail ?? '' })
           case 'unreadable': return t('orchestrator.engine.notes.unreadable', { persona, tag: c.tag ?? '' })
           case 'trackerFailed': return c.detail
@@ -490,7 +504,7 @@ export const useOrchestrator = defineStore('orchestrator', {
         changed = true
       }
       if (patch.title !== undefined) { o.title = patch.title.slice(0, 200); changed = true }
-      if (patch.goal !== undefined && o.status === 'draft') { o.goal = patch.goal; changed = true }
+      if (patch.goal !== undefined && o.status === 'draft') { delete o.policy; o.goal = patch.goal; changed = true }
       if (patch.goalAttachments && o.status === 'draft') { o.goalAttachments = patch.goalAttachments; changed = true }
       if (patch.settings && editable(o)) {
         const s = patch.settings
@@ -703,6 +717,17 @@ export const useOrchestrator = defineStore('orchestrator', {
       o.updatedAt = Date.now()
       this.persist(id)
       return true
+    },
+
+    /** Only change sidebar marks. A paused or failed run keeps its outcome and can still resume. */
+    setTeamStatus(id: string, status: 'working' | 'done') {
+      const o = this.byId(id)
+      if (!o || !this.canSettleTeam(id) || drivenRuns.has(id)) return
+      const threads = useThreads()
+      for (const chat of this.chatsOf(id)) {
+        if (!chat.archived) threads.setStatus(chat.id, status)
+      }
+      if (status === 'done') threads.closeTab(orchestratorTabId(o.projectPath))
     },
 
     /** Puts a run away (not while it runs). Its chats stay as they are. */
@@ -1047,11 +1072,12 @@ export const useOrchestrator = defineStore('orchestrator', {
         } catch (e) { this.startErrors[id] = errorWords(e); return }
       }
       // Planning on GitHub: the project is checked again now, and the run keeps the repository it starts on.
-      const tracker = first?.tracker ? await this.checkTracker(first.projectPath) : null
+      if (first?.status === 'draft' && mayWrite(first)) preparePolicy(first)
+      const tracker = first && needsRepository(first) ? await this.checkTracker(first.projectPath) : null
       if (first?.settings.where === 'environment') return this._handOver(id, 'start')
       const o = this.byId(id)
       if (!o || o.status !== 'draft' || teamProblems(o, { tracker: tracker?.state, remoteProviders: useProviders().remoteIds }).length || drivenRuns.has(id) || this.generating[id] || !mayWrite(o)) return
-      if (o.tracker && tracker?.repo) o.tracker.repo = tracker.repo
+      if (tracker?.repo) pinRepository(o, tracker.repo)
       startRun(o)
       this.persist(id)
       void this._drive(id)
@@ -1148,7 +1174,13 @@ export const useOrchestrator = defineStore('orchestrator', {
     async _resume(id: string) {
       const o = this.byId(id)
       if (!o || o.archived || (o.status !== 'paused' && o.status !== 'failed') || drivenRuns.has(id) || !mayWrite(o)) return
+      preparePolicy(o)
       if (o.settings.where === 'environment') return this._handOver(id, 'resume')
+      if (needsRepository(o) && !runRepository(o)) {
+        const link = await this.checkTracker(o.projectPath)
+        if (link.state === 'ready' && link.repo) pinRepository(o, link.repo)
+        if (drivenRuns.has(id) || !mayWrite(o)) return
+      }
       resumeRun(o)
       this.persist(id)
       void this._drive(id)
@@ -1225,10 +1257,10 @@ export const useOrchestrator = defineStore('orchestrator', {
       if (this.byId(id) !== o || !mayWrite(o) || this.inEnvironment[id]) return
       if (how === 'start' ? o.status !== 'draft' : o.status !== 'paused' && o.status !== 'failed') return
       delete this.startErrors[id]
-      if (o.tracker && !o.tracker.repo) {
+      if (needsRepository(o) && !runRepository(o)) {
         // The repository is read from the project's remotes there, as the coordinator's gh will.
         const link = await call('gh_repo_link', { path: o.projectPath }).catch(() => null)
-        if (link?.provider === 'github') o.tracker.repo = repoText(link)
+        if (link?.provider === 'github') pinRepository(o, repoText(link))
       }
       if (how === 'start') startRun(o)
       else resumeRun(o)
@@ -1354,6 +1386,7 @@ export const useOrchestrator = defineStore('orchestrator', {
           checkpoint,
           integrate: work.integrate,
           save: () => this.persist(id),
+          workflow: (repo, action) => useGit().workflow(o.projectPath, repo ?? null, action),
           push: repo => call('gh_repo_push', { path: o.projectPath, repo }),
           async saveScreenshot(path) {
             const image = await call('chat_image', { path, base: o.projectPath })
@@ -1423,6 +1456,9 @@ export const useOrchestrator = defineStore('orchestrator', {
         const attachments = [...new Map([...(input.attachments ?? []), ...(job.attachments ?? [])].map(f => [f.id, f])).values()]
         const result = await threads.runJob(chat.id, job.prompt, { attachments, cancelled: () => control.stopping, onStart: () => started.add(chat.id), ...(fresh !== undefined ? { fresh } : {}) })
         if (result.status === 'done' && o.format && !result.stoppedWork?.length) result.checks = observedChecks(opts.phase, chat.messages.slice(offset))
+        if (!isTauri() && managed(o) && o.settings.commit && result.status === 'done' && !result.text.includes('mango-fixes') && ['build', 'fix'].includes(mockJobOf(prompt) ?? '')) {
+          previewRepo(o.projectPath).commit()
+        }
         return result
       } finally {
         started.delete(chat.id)

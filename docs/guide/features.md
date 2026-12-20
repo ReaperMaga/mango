@@ -72,6 +72,8 @@ Agents can do the same by themselves, when you let them (**Settings > Agents > L
 
 ### Orchestrator (a team of agents)
 
+A [required GitHub workflow](./orchestrator#required-github-workflow) in the goal overrides the defaults below. For example, “Always create pull requests” requires a verified issue, a dedicated branch and a PR for each phase. Mango verifies the commit and PR again before reporting success. Open findings, missing evidence and failed publication pause the run. The saved requirements follow the team through retries, new conversations and restarts, including in an environment.
+
 Start from a goal, chat message, linked issue, failed CI job or Planner item. The [Orchestrator](./orchestrator) opens an editable draft with one lead. Choose 0–8 general workers and up to 11 reviewers, generate reviewer suggestions, and set model groups, permissions and review limits. Resize goal and message fields from the bottom-right corner, attach files, and type or dictate. A recording only inserts editable text.
 
 Choose a built-in or saved workflow. Optional **Plan first** with a Codex lead holds implementation and publication for approval. Shared work serializes overlapping tasks. Isolated and Hybrid workspaces use linked Git worktrees. Follow assignments and dependencies in **Tasks** as a list or graph. The lead integrates changes and can delegate a batch of fixes. **Results** distinguishes current evidence from stale or unverified checks. Required tests, unresolved blockers and sign-off can hold a phase open.
@@ -81,6 +83,8 @@ Use **Needs you** for decisions, **Messages** to give instructions and **Edit go
 Expand a row in **Tasks** to inspect dependencies or read the worker’s report. Compare screenshots in **Results** and **Run gallery**. Filter **Reviews** by status and follow a finding to its file in **Changes**. Choose a task, phase or the entire run to browse diffs. In **Your review**, combine general feedback, line ranges and marked-up screenshots in one batch, then verify or dismiss each item.
 
 Pause, resume or stop work and revisit earlier runs. Existing started runs keep legacy assignments. **Plan on GitHub**, phase commits and pushes are separate choices. A remote run can be driven by this computer or by the environment’s Full auto coordinator. Connected desktop and [mobile](./ios#project-tools) clients can submit decisions and messages to the coordinator. While the coordinator drives a run, only it writes the run: the environment refuses any other computer's save, and a computer that restarts reads the coordinator's copy before it may resume. The environment keeps earlier copies of each run as checkpoints (`~/.local/share/mango/runs/<id>.history/`, the newest 40); if an older copy ever replaces a newer one, the next coordinator puts the newer one back, paused, instead of redoing the work. Generating reviewers, additional agent questions, review rounds, planning revisions and model-backed Ask Mango use quota.
+
+Use the check mark on an idle Orchestrator run to put the team under **Settled** or bring it back. You can also settle a single chat from its tab menu. The sidebar groups the team under **Settled** once all its unarchived chats are settled. These marks leave the run's outcome unchanged.
 
 ### Background tasks and sub-agents (Claude Code, Codex, OpenCode)
 

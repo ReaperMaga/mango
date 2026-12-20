@@ -133,12 +133,12 @@ export function formatCost(usd: number | null): string | null {
 
 /**
  * Whether a sidebar filter (lower-cased, trimmed; empty matches) finds the run: by its title (or goal's first
- * line), a persona's name, or a team chat's title. `names`: more names to look in (translated ones).
+ * line), a persona's name, or a team chat's title. `names`: limit the names to the visible group, including translations.
  */
-export function runMatches(o: Orchestration, chats: readonly { title: string }[], query: string, names: readonly string[] = []): boolean {
+export function runMatches(o: Orchestration, chats: readonly { title: string }[], query: string, names?: readonly string[]): boolean {
   if (!query) return true
   const has = (s: string) => s.toLocaleLowerCase().includes(query)
-  return has(runHeader(o).title) || has(o.goal.split('\n')[0] ?? '') || o.personas.some(p => has(p.name)) || names.some(has) || chats.some(c => has(c.title))
+  return has(runHeader(o).title) || has(o.goal.split('\n')[0] ?? '') || (names ? names.some(has) : o.personas.some(p => has(p.name))) || chats.some(c => has(c.title))
 }
 
 /** What a persona's dot shows: `idle` is the quiet hollow mark (`RipenessDot`'s own `idle`). */

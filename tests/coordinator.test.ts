@@ -616,3 +616,77 @@ test('the person\'s messages: taken from the inbox (left ones too), added with t
   assert.equal(chat.messages[at + 1].role, 'agent')
   rmSync(h, { recursive: true, force: true })
 })
+
+test('the environment publishes only a clean verified phase SHA, with an explicit destination', async () => {
+  const { environmentWorkflow } = await import('../app/coordinator/workflow.ts')
+  const branch = 'feat/mango-8'
+  const head = 'a'.repeat(40)
+  const calls: string[][] = []
+  let current = 'main'
+  let existing = ''
+  let origin = 'git@github.com:you/shop.git'
+  const workflow = environmentWorkflow(async argv => {
+    calls.push(argv)
+    if (argv[0] === 'remote') return origin
+    if (argv[0] === 'status') return '# branch.oid ' + head + '\n# branch.head ' + current + '\n'
+    if (argv[0] === 'ls-remote') return existing
+    return ''
+  }, async () => { throw new Error('No live GitHub access') })
+  const push = () => workflow('you/shop', { kind: 'publish', branch, head })
+  await assert.rejects(push(), /checkout changed/)
+  await assert.rejects(workflow('you/shop', { kind: 'publish', branch: 'main', head }), /dedicated/)
+  current = branch
+  await push()
+  assert.deepEqual(calls.at(-1)?.slice(-2), ['origin', head + ':refs/heads/' + branch])
+  existing = head + '\trefs/heads/' + branch
+  await push()
+  existing = 'b'.repeat(40) + '\trefs/heads/' + branch
+  await assert.rejects(push(), /different commit/)
+  origin = 'git@github.com:you/other.git'
+  await assert.rejects(push(), /origin/)
+  assert.equal(calls.filter(a => a.includes('push')).length, 1)
+})
+
+test('coordinator handoff and recovery retain required PRs and never use the legacy push', async t => {
+  const h = home()
+  t.after(() => rmSync(h, { recursive: true, force: true }))
+  const o = team(0, 0)
+  o.goal = 'Always create PRs. Commit and push all changes.'
+  o.tracker = { kind: 'github', repo: 'you/shop' }
+  handOver(h, o)
+  const { mockRepository } = await import('../app/utils/mockWorkflow.ts')
+  const git = mockRepository()
+  let n = 0
+  let published = 0
+  let builds = 0
+  let lost = true
+  const adapter = fake({ hold(prompt) {
+    if (/^Finish the whole phase/m.test(prompt)) { git.commit(); builds++ }
+    return false
+  } })
+  const opts = options(h, o, adapter, {
+    push: async () => assert.fail('Unexpected HEAD push'),
+    workflow: async (repo, action) => {
+      const result = git.run(repo!, action)
+      if (action.kind === 'publish') published++
+      if (action.kind === 'open' && lost) { lost = false; throw new Error('Reply lost after creation') }
+      return result
+    },
+    gh: async (args, input) => {
+      if (args[1] === 'graphql') {
+        const number = Number(args.find(a => a.startsWith('number='))?.slice(7))
+        return JSON.stringify({ data: { repository: { issue: { number, url: 'https://github.com/you/shop/issues/' + number, title: 'Phase', body: '', state: 'OPEN' } } } })
+      }
+      if (!input?.includes('"title"')) return ''
+      return JSON.stringify({ number: ++n, html_url: 'https://github.com/you/shop/issues/' + n })
+    },
+  })
+  assert.equal((await startCoordinator(opts).done).end, 'paused')
+  const saved = readRun(h, o.id).run
+  assert.ok(saved.policy.pullRequests && saved.phases[0].delivery.pushed)
+  assert.equal((await startCoordinator(opts).done).end, 'done')
+  const done = readRun(h, o.id).run
+  assert.equal(builds, 4)
+  assert.equal(published, 4)
+  assert.equal(done.phases[0].delivery.pull.number, 1)
+})

@@ -250,6 +250,7 @@ pub fn run() {
             github::gh_issue_read,
             github::gh_owners,
             github::gh_repo_create,
+            github::gh_run_workflow,
             github::gh_repo_push,
             github::gh_job,
             gitlab::gitlab_hosts,

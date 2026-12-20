@@ -1,3 +1,4 @@
+import type { OrchestrationStatus } from '../types/orchestration.ts'
 import type { Thread } from '../types/chat.ts'
 
 export type SidebarFolds = { open?: boolean; settled?: boolean; archived?: boolean }
@@ -15,6 +16,26 @@ export function sidebarFoldsOf(value: unknown): Record<string, SidebarFolds> {
     out[path] = folds
   }
   return out
+}
+
+/**
+ * A manual Settled mark belongs to the chat, independently of the run's outcome. Keep a
+ * fully settled team together under Settled. A resumed run needs its header immediately,
+ * even before the first job brings a chat back. Partition before applying the filter.
+ */
+export function sidebarTeam(chats: Thread[], status: OrchestrationStatus | undefined) {
+  const members: Thread[] = []
+  const settled: Thread[] = []
+  const archived: Thread[] = []
+  for (const chat of chats) {
+    if (chat.archived) archived.push(chat)
+    else if (chat.status === 'done') settled.push(chat)
+    else members.push(chat)
+  }
+  const groupSettled = status !== 'running' && status !== 'draft' && !members.length && settled.length > 0
+  return groupSettled
+    ? { members: settled, settled: [], archived, groupSettled }
+    : { members, settled, archived, groupSettled }
 }
 
 /** Partition the project's existing list without changing the order within a section. */
