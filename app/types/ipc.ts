@@ -2357,7 +2357,7 @@ export interface Commands {
   coordinator_alive: [EnvRemote & { runId: string }, boolean]
   coordinator_message: [EnvRemote & { runId: string; message: { id: string; text: string; goal?: boolean; steer?: boolean; payload?: import('../utils/runInbox.ts').InboxPayload } }, void]
   run_workspace: [{ path: string; request: import('../utils/workerWorktrees.ts').WorkspaceRequest }, import('../utils/workerWorktrees.ts').WorkspaceResult]
-  run_question: [{ model: string; prompt: string; pictures: { mime: string; data: string }[] }, { text: string; usage: number }]
+  run_question: [{ agent: 'claude' | 'opencode'; model: string; prompt: string; pictures: { mime: string; data: string }[] }, { text: string; usage: number }]
   /** The custom provider's endpoint and models, checked (https, or http on this computer only). Returns it as saved. */
   provider_custom_save: [{ custom: CustomProvider }, CustomProvider]
   /**

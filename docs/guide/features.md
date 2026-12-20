@@ -76,7 +76,7 @@ Start from a goal, chat message, linked issue, failed CI job or Planner item. Th
 
 Choose a built-in or saved workflow. Optional **Plan first** with a Codex lead holds implementation and publication for approval. Shared work serializes overlapping tasks. Isolated and Hybrid workspaces use linked Git worktrees. Follow assignments and dependencies in **Tasks** as a list or graph. The lead integrates changes and can delegate a batch of fixes. **Results** distinguishes current evidence from stale or unverified checks. Required tests, unresolved blockers and sign-off can hold a phase open.
 
-Use **Needs you** for decisions, **Messages** to give instructions and **Edit goal** for a change in scope. **Ask Mango** answers from the saved run or an explicitly chosen Claude Code model. It uses no worker slot.
+Use **Needs you** for decisions, **Messages** to give instructions and **Edit goal** for a change in scope. **Ask Mango** answers from the saved run or an explicitly chosen Claude Code or OpenCode model (OpenCode's models as this computer's OpenCode lists them; it runs with every tool denied). It uses no worker slot.
 
 Expand a row in **Tasks** to inspect dependencies or read the worker’s report. Compare screenshots in **Results** and **Run gallery**. Filter **Reviews** by status and follow a finding to its file in **Changes**. Choose a task, phase or the entire run to browse diffs. In **Your review**, combine general feedback, line ranges and marked-up screenshots in one batch, then verify or dismiss each item.
 

@@ -38,6 +38,7 @@ import { attachRemoteRuns, flushDriver, noteRunsSaved, syncRunsOf } from '~/util
 import { ENVIRONMENT } from '~/utils/sharedRuns'
 import { envOf } from '~/utils/envShared'
 import { envPath, parseEnvPath } from '~/utils/envPath'
+import { askTarget } from '~/utils/runWorkspace'
 
 /**
  * The Orchestrator: per project, a team of personas that builds software from a goal (`utils/orchestration.ts`
@@ -383,7 +384,7 @@ export const useOrchestrator = defineStore('orchestrator', {
           context.prompt += '\nAttached data\n' + cleanExcerpt(excerpt, 5000)
         } else throw new Error('Ask Mango supports pictures and text files up to 100 KB.')
       }
-      const result = await call('run_question', { model, prompt: context.prompt, pictures })
+      const result = await call('run_question', { ...askTarget(model), prompt: context.prompt, pictures })
       return { ...result, phaseId: context.phaseId, taskId: undefined as string | undefined }
     },
 

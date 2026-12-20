@@ -150,6 +150,21 @@ export const useModels = defineStore('models', {
     refresh(agent: AgentId, cwd: string | null, force = false): Promise<void> {
       // A provider's list is fixed (or the user's own): Claude Code would answer with Anthropic's.
       if (!cwd || isProvider(agent)) return Promise.resolve()
+      return this._fetch(agent, cwd, force)
+    },
+
+    /**
+     * This computer's list when it has none yet, asked in the CLI's home folder: no project needed
+     * (Ask Mango runs here). Without a project OpenCode lists no effort levels, so a list a local
+     * project already fetched (with them) is kept and refreshed by `refresh` as usual.
+     */
+    refreshHere(agent: AgentId): Promise<void> {
+      if (isProvider(agent) || this.lists.local?.[agent]?.length) return Promise.resolve()
+      return this._fetch(agent, '', true, false)
+    },
+
+    /** `stamp`: count the list as fresh (a list without effort levels is not, so a project asks again). */
+    _fetch(agent: AgentId, cwd: string, force: boolean, stamp = true): Promise<void> {
       const place = placeKey(cwd)
       if (!force && Date.now() - (this.fetchedAt[place]?.[agent] ?? 0) < FRESH_MS) return Promise.resolve()
       const key = `${place}\n${agent}`
@@ -159,7 +174,7 @@ export const useModels = defineStore('models', {
         .then((models) => {
           if (!models?.length) return
           ;(this.lists[place] ??= {})[agent] = models.map(tidy)
-          ;(this.fetchedAt[place] ??= {})[agent] = Date.now()
+          ;(this.fetchedAt[place] ??= {})[agent] = stamp ? Date.now() : 0
           this.persist()
         })
         .catch(() => { /* keep what we have */ })

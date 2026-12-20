@@ -6,7 +6,8 @@ import type { Orchestration } from '~/types/orchestration'
 import { AGENTS } from '~/types/chat'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
-import { matchCaptures, questionScope, type Capture } from '~/utils/runWorkspace'
+import { askTarget, matchCaptures, OPENCODE_ASK, questionScope, type Capture } from '~/utils/runWorkspace'
+import { useModels } from '~/stores/models'
 import { taskState } from '~/utils/runTasks'
 import { cleanExcerpt } from '~/utils/orchestrationSource'
 import { formatTokens } from '~/agents/context'
@@ -46,12 +47,20 @@ const suggestions = computed(() => [
   t('runUI.phasePrompt', { n: 1 }), t('runUI.blockedPrompt'), t('runUI.screens'),
 ])
 const usage = computed(() => transcript.value.reduce((sum, r) => sum + (r.usage ?? 0), 0))
-/** Claude's mark as a menu icon (`MenuItem.icon` takes a component without props). */
+/** The agents' marks as menu icons (`MenuItem.icon` takes a component without props). */
 const ClaudeMark = () => h(AgentIcon, { agent: 'claude' })
+const OpenCodeMark = () => h(AgentIcon, { agent: 'opencode' })
+const catalog = useModels()
+// Questions run on this computer, so it is this computer's OpenCode that lists the models.
+watch(() => ui.ask, open => { if (open) void catalog.refreshHere('opencode') }, { immediate: true })
 const models = computed(() => [
   { value: '', label: t('runUI.local'), icon: Database, hint: t('runUI.localOption') },
   ...AGENTS.claude.models.filter(m => m.id !== 'fable').map((m, i) => ({
     value: m.id, label: modelText('claude', m.id, null), icon: ClaudeMark, ...(i ? {} : { group: t('runUI.modelOption') }),
+  })),
+  // Only once OpenCode has answered here: without it the list would offer a CLI that is not installed.
+  ...(catalog.lists.local?.opencode?.length ? catalog.list('opencode', null) : []).map((m, i) => ({
+    value: OPENCODE_ASK + m.id, label: modelText('opencode', m.id, null), icon: OpenCodeMark, ...(i ? {} : { group: t('runUI.opencodeOption') }),
   })),
 ])
 
@@ -182,7 +191,7 @@ function draft(action: 'message' | 'review' | 'goal' | 'request') {
         <span v-if="usage" class="run-muted">{{ t('orchestrator.overview.tokens', { n: formatTokens(usage) }) }}</span>
         <UiButton variant="primary" :loading="sending" :disabled="!question.trim() || busy || !model && !!files.length" :aria-label="t('runUI.ask')" @click="ask"><ArrowUp /></UiButton>
       </div>
-      <p v-if="model || files.length" class="run-muted">{{ t(model ? 'runUI.quota' : 'runUI.noModelFiles') }} {{ model ? t('runUI.modelHistory') : '' }}</p>
+      <p v-if="model || files.length" class="run-muted">{{ t(!model ? 'runUI.noModelFiles' : askTarget(model).agent === 'opencode' ? 'runUI.quotaOpenCode' : 'runUI.quota') }} {{ model ? t('runUI.modelHistory') : '' }}</p>
       <p v-if="error" class="run-error selectable" role="alert">{{ error }}</p>
     </div>
   </div>

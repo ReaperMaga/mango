@@ -336,7 +336,9 @@ mobile/              the iOS app (Expo SDK 58, React Native, expo-router): its o
   slots derived from groups, and up to 11 reviewers. New records use format 2. Keep legacy runs and saved assignments readable.
   `runWorkflow.ts` validates stages and worker groups, `runTasks.ts` schedules dependencies and file reservations, `runDecisions.ts`
   gates closure and approval, `runRecord.ts` restores records. `runInbox.ts` validates decisions, reviews, evidence and deliveries.
-  Use `OrchestratorComposer` for draft text, dictation and attachments. The private Ask Mango context stays separate from team messages.
+  Use `OrchestratorComposer` for draft text, dictation and attachments. The private Ask Mango context stays separate from team messages. Its model call
+  (`run_question`) has no tools: Claude Code with `--tools ""`, OpenCode with every permission denied in `OPENCODE_CONFIG_CONTENT` (it then
+  sends no tool at all; prove with the ignored `coordinator::tests::real_opencode_question`). Codex has no such mode and is not offered.
   The desktop and environment coordinator use `workerWorktrees.ts` and `coordinator/workspace.ts` for isolated Git operations.
   Keep actual folder validation, the private index and checkpoints on both paths. What happens next comes from the record alone
   (`nextJob`), so a pause, a stop or a restart resumes by asking again; keep it that way: no engine state outside the record. Each persona works in an

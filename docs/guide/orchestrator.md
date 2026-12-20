@@ -110,7 +110,7 @@ To revisit a previous run, open **Earlier runs**, choose **View**, then select *
 
 ### Steering a run
 
-Use **Ask Mango** for a private question such as “What is Phase 1 doing?” or “Show me the screenshots from Phase 2.” The local view uses saved reports and captures without an agent turn. An optional Claude Code model uses quota when you ask. It receives a bounded run summary, recent exchanges with that model and the attachments you choose. It cannot run commands or change the run. Private history lasts for this window. Select **Message lead** or **Add to review** to prepare a draft. Check the text, recipient and selected files before sending.
+Use **Ask Mango** for a private question such as “What is Phase 1 doing?” or “Show me the screenshots from Phase 2.” The local view uses saved reports and captures without an agent turn. An optional Claude Code or OpenCode model uses quota when you ask (OpenCode's, its provider's). It receives a bounded run summary, recent exchanges with that model and the attachments you choose. It cannot run commands or change the run. Private history lasts for this window. Select **Message lead** or **Add to review** to prepare a draft. Check the text, recipient and selected files before sending.
 
 Use **Messages** to give the lead instructions, message a particular teammate or address the whole team. Attach a task for context. A direct message reaches the recipient on their next turn. Team announcements leave idle agents idle. The optional extra-turn limit allows bounded questions between agents and can spend additional quota. Unresolved questions come back to you.
 

@@ -122,6 +122,17 @@ export function matchCaptures(shots: Capture[], question: string) {
 }
 
 /** Invalid explicit references must not silently fall back to the currently inspected phase. */
+/**
+ * Ask Mango's model choice: `''` reads the record locally, a bare id is a Claude model, and
+ * `opencode:<provider/model>` (or `opencode:default`) one of OpenCode's.
+ */
+export const OPENCODE_ASK = 'opencode:'
+export function askTarget(choice: string): { agent: 'claude' | 'opencode'; model: string } {
+  return choice.startsWith(OPENCODE_ASK)
+    ? { agent: 'opencode', model: choice.slice(OPENCODE_ASK.length) }
+    : { agent: 'claude', model: choice }
+}
+
 export function questionScope(phases: Phase[], question: string, current?: string) {
   const match = /(?:phase|фаз[еауьы]?|этап[еау]?)\s*#?\s*(\d+)/iu.exec(question)
   if (match) return phases[Number(match[1]) - 1]?.id ?? null
