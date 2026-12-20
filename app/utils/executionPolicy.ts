@@ -1,5 +1,32 @@
 import type { ExecutionPolicy, Orchestration, Phase, PhaseDelivery } from '../types/orchestration.ts'
 
+// Accept a whole instruction or a list of known actions. A conditional suffix,
+// example or unrecognized clause must not grant partial permission to publish.
+function germanWorkflow(line: string): Partial<ExecutionPolicy> | undefined {
+  const normalized = line.toLowerCase().replace(/\s+/g, ' ').replace(/^bitte /, '')
+  const request = normalized.replace(/^(?:ich (?:will|möchte)(?: auch noch)?,? dass? wir |alles soll )/, '')
+  const passive = request !== normalized
+  if (/^(?:nicht|niemals|nie) (?:committen (?:und|oder) pushen|pushen (?:und|oder) committen)$/.test(request)) {
+    return { commit: false, push: false }
+  }
+  const rules: Partial<ExecutionPolicy> = {}
+  for (const part of request.split(/,(?! bevor ) *(?:aber )?| und (?:dann )?/)) {
+    const action = passive ? part.replace(/ erstellt (?:wird|werden)$/, ' erstellen') : part.replace(/^erstelle (.+)$/, '$1 erstellen')
+    if (/^(?:immer )?(?:ein(?:en)? )?(?:prs?|pull[ -]requests?) erstellen$/.test(action)) rules.pullRequests = true
+    else if (/^(?:github[ -])?issues erstellen$/.test(action)) rules.issues = true
+    else if (/^in issues unterteilt werden(?:,? bevor es (?:ge)?committ?(?:ed|et) wird)?$/.test(action)) {
+      rules.issues = true
+      rules.taskIssues = true
+    } else if (action === 'committen' || (passive && /^(?:ge)?committ?(?:ed|et) werden$/.test(action))) rules.commit = true
+    else if (action === 'pushen' || (passive && /^gepush(?:t|ed) werden$/.test(action))) rules.push = true
+    else if (/^(?:nicht|niemals|nie) direkt (?:auf|nach) (?:main|master) pushen$/.test(action)) rules.branches = true
+    else if (/^(?:nicht|niemals|nie) (?:automatisch )?pushen$/.test(action)) rules.push = false
+    else if (/^(?:nicht|niemals|nie) (?:automatisch )?committen$/.test(action)) rules.commit = false
+    else return
+  }
+  return rules
+}
+
 // Only the person's goal and messages enter this parser. Never infer permission
 // to publish from a plan, an issue body, a persona brief or an agent reply.
 export function instructions(text: string): Partial<ExecutionPolicy> {
@@ -8,6 +35,8 @@ export function instructions(text: string): Partial<ExecutionPolicy> {
   for (const raw of clauses) {
     const line = raw.trim().replace(/^[-#>\d.)\s]+/, '')
     if (!line || line.endsWith('?')) continue
+    const german = germanWorkflow(line)
+    if (german) { Object.assign(out, german); continue }
     const no = /\b(?:no|not|never|without|avoid|don't|disable[ds]?|forbid(?:den)?|prohibit(?:ed)?|off|false)\b/i.test(line)
     const command = line.replace(/^(?:(?:please|always|also|then|and|automatically|you must|you should|enable|disable|never|do not|don't|no)\s+)+/i, '')
     // A reference to a product feature (e.g. "show all open PRs") grants no write permission.

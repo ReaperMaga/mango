@@ -28,6 +28,17 @@ describe('phone team handoff', () => {
     expect(teamLink(saved, 'pull', 38)).toBe('https://github.com/org/shop/pull/38')
     expect(teamLink(saved, 'issues', -1)).toBeNull()
   })
+  it('keeps German PR requirements and manual pushes through the coordinator handoff', async () => {
+    const run = draft('Immer einen PR erstellen. Nicht pushen.')
+    const options = teamOptions(run.goal, false, false, false)
+    expect(options).toMatchObject({ pulls: true, fixedPulls: true, push: false, merge: false })
+    await prepareTeam(run, options.pulls, async () => github)
+    const data = wrapRun(JSON.stringify(run), null, { hostId: 'host', instance: 'dev' })
+    const saved = readTeam(path, data, new Map([[run.id, 17]]))!.run
+    startRun(saved)
+    expect(saved.policy).toMatchObject({ issues: true, branches: true, pullRequests: true, push: false })
+    expect(saved.tracker?.push).toBeUndefined()
+  })
   it('pins push-only runs without creating issues and rejects an unexpected repository', async () => {
     const run = draft('Commit and push all changes.')
     await prepareTeam(run, false, async () => github)
