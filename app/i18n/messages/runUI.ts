@@ -126,6 +126,8 @@ const words = {
   share: ['Message lead', 'Leitung anschreiben', 'Написать руководителю'],
   toReview: ['Add to review', 'Zum Feedback hinzufügen', 'Добавить к замечаниям'],
   local: ['Run records', 'Laufdaten', 'Данные запуска'],
+  localOption: ['On this device · no quota', 'Auf diesem Gerät · kein Kontingent', 'На этом устройстве · без квоты'],
+  modelOption: ['Claude Code · uses quota', 'Claude Code · nutzt Kontingent', 'Claude Code · расходует квоту'],
   private: ['Private · Read-only', 'Privat · Nur lesen', 'Приватно · Только чтение'],
   askHint: ['Ask about this run…', 'Frage zu diesem Lauf…', 'Спросите об этом запуске…'],
   privateFiles: ['Only the selected model receives these files when you ask.', 'Beim Fragen erhält nur das ausgewählte Modell diese Dateien.', 'При отправке вопроса файлы получит только выбранная модель.'],

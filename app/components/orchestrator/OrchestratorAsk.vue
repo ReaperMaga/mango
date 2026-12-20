@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ArrowUp, Sparkles, X } from 'lucide-vue-next'
+import { ArrowUp, Database, Sparkles, X } from 'lucide-vue-next'
+import AgentIcon from '~/components/ui/AgentIcon.vue'
 import type { PrivateReply } from '~/composables/runWorkspace'
 import type { Orchestration } from '~/types/orchestration'
 import { AGENTS } from '~/types/chat'
@@ -45,6 +46,14 @@ const suggestions = computed(() => [
   t('runUI.phasePrompt', { n: 1 }), t('runUI.blockedPrompt'), t('runUI.screens'),
 ])
 const usage = computed(() => transcript.value.reduce((sum, r) => sum + (r.usage ?? 0), 0))
+/** Claude's mark as a menu icon (`MenuItem.icon` takes a component without props). */
+const ClaudeMark = () => h(AgentIcon, { agent: 'claude' })
+const models = computed(() => [
+  { value: '', label: t('runUI.local'), icon: Database, hint: t('runUI.localOption') },
+  ...AGENTS.claude.models.filter(m => m.id !== 'fable').map((m, i) => ({
+    value: m.id, label: modelText('claude', m.id, null), icon: ClaudeMark, ...(i ? {} : { group: t('runUI.modelOption') }),
+  })),
+])
 
 async function ask() {
   const text = question.value.trim()
@@ -168,10 +177,8 @@ function draft(action: 'message' | 'review' | 'goal' | 'request') {
       </div>
       <OrchestratorComposer v-if="ui.ask" ref="input" v-model="question" v-model:attachments="files" v-model:busy="busy" :run="run" private-question :disabled="sending" :maxlength="4000" :rows="2" :placeholder="t('runUI.askHint')" @submit="ask" />
       <div class="run-row">
-        <OrchestratorSelect v-model="model" class="run-grow ask-model" :disabled="busy || sending" :label="t('orchestrator.picker.model')"
-          :options="[{ value: '', label: t('runUI.local') }, ...AGENTS.claude.models.filter(m => m.id !== 'fable').map(m => ({
-            value: m.id, label: 'Claude · ' + modelText('claude', m.id, null),
-          }))]" />
+        <OrchestratorSelect v-model="model" class="run-grow ask-model" :class="{ 'ask-model--local': !model }" :disabled="busy || sending"
+          :label="t('orchestrator.picker.model')" :options="models" />
         <span v-if="usage" class="run-muted">{{ t('orchestrator.overview.tokens', { n: formatTokens(usage) }) }}</span>
         <UiButton variant="primary" :loading="sending" :disabled="!question.trim() || busy || !model && !!files.length" :aria-label="t('runUI.ask')" @click="ask"><ArrowUp /></UiButton>
       </div>
@@ -189,6 +196,9 @@ function draft(action: 'message' | 'review' | 'goal' | 'request') {
 .transcript > * { flex: none; }
 .question { align-self: flex-end; max-width: 90%; padding: var(--space-2) var(--space-3); background: var(--bg-panel); border: 1px solid var(--line-soft); border-radius: var(--radius-lg) var(--radius-lg) var(--radius-xs) var(--radius-lg); }
 .compose { flex: none; gap: var(--space-2); }
+.ask-model :deep(.choice) { gap: 7px; padding-left: var(--space-2); font-weight: 520; }
+.ask-model :deep(.choice .icon) { width: 15px; height: 15px; }
+.ask-model--local :deep(.choice .icon) { color: var(--fg-muted); }
 @container ask (max-height: 460px) {
   .suggestions { display: none; }
 }
