@@ -3338,7 +3338,13 @@ pub(crate) fn worktree_remove(at: &At, worktree: &str, force: bool) -> Result<()
     if entry.locked {
         git(&main).args(["worktree", "unlock", "--"]).arg(&entry.path).run_ok("git worktree unlock")?;
     }
-    let mut cmd = git(&main).args(["worktree", "remove"]);
+    // Git for Windows can unregister a tree halfway through deleting a deeply nested
+    // ignored directory (e.g. node_modules). Enable long paths for this command only.
+    let mut cmd = git(&main);
+    if cfg!(windows) && matches!(main, At::Local(_)) {
+        cmd = cmd.args(["-c", "core.longpaths=true"]);
+    }
+    cmd = cmd.args(["worktree", "remove"]);
     if force {
         cmd = cmd.arg("--force");
     }
@@ -4646,6 +4652,24 @@ worktree /r/app.worktrees/d y\0HEAD abcdef1abcdef1abcdef1abcdef1abcdef1abcde\0de
         assert!(worktree_remove(&s.at(), folder.to_str().unwrap(), true).unwrap_err().contains("changed"));
         assert!(folder.join("keep.txt").exists());
         assert!(worktree_cleanup::Receipt::capture(&s.0, &s.0).is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn worktree_remove_handles_long_ignored_paths_on_windows() {
+        let s = Scratch::repo();
+        s.git(&["config", "core.longpaths", "false"]);
+        s.write(".gitignore", "node_modules/\n");
+        s.git(&["add", "."]);
+        s.git(&["commit", "-m", "initial"]);
+        let folder = s.0.join("linked");
+        s.git(&["worktree", "add", "-b", "long-paths", folder.to_str().unwrap()]);
+        s.write(&format!("linked/node_modules/{}index.js", "dependency/".repeat(25)), "ignored");
+
+        worktree_remove(&s.at(), folder.to_str().unwrap(), false).unwrap();
+        assert!(!folder.exists());
+        assert_eq!(worktrees(&s.at()).unwrap().len(), 1);
+        assert_eq!(s.git(&["config", "core.longpaths"]).line(), "false");
     }
 
     #[cfg(windows)]
