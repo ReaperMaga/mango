@@ -30,6 +30,7 @@ import {
   pause as pauseRun, personaOf, repairPrompt, resume as resumeRun, settle, startRun, statsOf as statsOfRun,
   jobInput, withGoalAttachments, systemPromptFor, teamProblems, titleOf, type OrchestrationStats, type PersonaTemplate, type TeamProblem,
 } from '~/utils/orchestration'
+import { interruptAttempts, observeAnswer, type TurnObserver } from '~/utils/runObservations'
 import { createControl, drive, drivenRuns, noteText, type Control, type DriveEnd, type TurnResult } from '~/utils/orchestrationEngine'
 import { isBusy, useThreads } from '~/stores/threads'
 import { useWorkspace } from '~/stores/workspace'
@@ -438,6 +439,7 @@ export const useOrchestrator = defineStore('orchestrator', {
       }
       const resume = o.status === 'done' && payload.kind === 'review' || o.waiting && payload.kind === 'answer'
       if (!mayWrite(o) || !applyInboxAction(o, payload, id)) return false
+      if (payload.kind === 'answer') observeAnswer(o, payload.id)
       o.updatedAt = Date.now()
       this.persist(runId)
       await this._flush()
@@ -815,6 +817,7 @@ export const useOrchestrator = defineStore('orchestrator', {
         let o: Orchestration | null = null
         try { o = normalizeOrchestration(JSON.parse(json)) } catch { /* a damaged row is skipped */ }
         if (!o || removed.has(o.id)) continue
+        if (o.status === 'paused' && mayWrite(o)) interruptAttempts(o)
         const at = this.runs.findIndex(x => x.id === o.id)
         if (at >= 0 && (drivenRuns.has(o.id) || this.runs[at]!.updatedAt >= o.updatedAt)) continue
         if (at >= 0) this.runs[at] = o
@@ -1376,11 +1379,11 @@ export const useOrchestrator = defineStore('orchestrator', {
             if (at) file.path = await call('attachment_put_remote', { hostId: at.hostId, instance: at.instance, path: file.path })
             return file
           },
-          runTurn: async (persona, prompt, opts, current) => {
+          runTurn: async (persona, prompt, opts, current, observer) => {
             const workspace = await work.before(opts?.phase, opts?.task)
             const cancelled = () => control.stopping || control.pausing || this.byId(id) !== o || !mayWrite(o) || !!current && !current()
             if (cancelled()) return { status: 'stopped', text: '', notStarted: true } as TurnResult
-            const result = await this._turn(id, persona, prompt, control, started, opts, workspace?.path, workspace?.branch, cancelled)
+            const result = await this._turn(id, persona, prompt, control, started, opts, workspace?.path, workspace?.branch, cancelled, observer)
             if (!control.stopping && result.status === 'done') await work.after(opts?.phase, opts?.task)
             return result
           },
@@ -1388,6 +1391,7 @@ export const useOrchestrator = defineStore('orchestrator', {
         })
       } catch (e) {
         // The engine itself never throws; this is the last line.
+        interruptAttempts(o)
         console.error('The Orchestrator stopped on an error:', e)
         if (o.status === 'running') pauseRun(o, `Mango hit an error: ${e instanceof Error ? e.message : String(e)}`)
         end = { kind: 'paused', by: 'engine' }
@@ -1413,7 +1417,7 @@ export const useOrchestrator = defineStore('orchestrator', {
     /** One turn of a run's job in the persona's chat (made on first need, following the persona). */
     async _turn(runId: string, personaId: string, prompt: string, control: Control, started: Set<string>,
       opts: { fresh?: boolean; part?: number; attachments?: Attachment[]; phase?: Phase; task?: PhaseTask; readOnly?: boolean } = {},
-      folder?: string, branch?: string, cancelled = () => control.stopping): Promise<TurnResult> {
+      folder?: string, branch?: string, cancelled = () => control.stopping, observer?: TurnObserver): Promise<TurnResult> {
       const o = this.byId(runId)
       const p = o ? personaOf(o, personaId) : undefined
       if (!o || !p) return { status: 'error', text: '', error: 'This persona is no longer in the team' }
@@ -1427,7 +1431,7 @@ export const useOrchestrator = defineStore('orchestrator', {
         threads.startFreshConversation(chat.id, '')
         await threads.moveToWorktree(chat.id, cwd, branch ?? null)
       }
-      const offset = chat.messages.length
+      let offset = chat.messages.length
       // Start each conversation with the goal files and anything the standing instructions had to cut.
       const input = jobInput(o, p, prompt, !chat.sessionId || !!opts.fresh)
       // A new conversation for this part of the run (`settings.freshPhases`): the chat says so, in the person's language.
@@ -1439,10 +1443,19 @@ export const useOrchestrator = defineStore('orchestrator', {
       try {
         const job = withGoalAttachments({ ...o, goalAttachments: opts.attachments }, input.prompt)
         const attachments = [...new Map([...(input.attachments ?? []), ...(job.attachments ?? [])].map(f => [f.id, f])).values()]
-        const result = await threads.runJob(chat.id, job.prompt, { attachments, cancelled, onStart: () => { began = true; started.add(chat.id) }, ...(fresh !== undefined ? { fresh } : {}) })
+        const result = await threads.runJob(chat.id, job.prompt, { attachments, cancelled, onStart: () => {
+          began = true
+          started.add(chat.id)
+          offset = chat.messages.length - 1
+          observer?.started(chat.model ?? undefined)
+        }, ...(fresh !== undefined ? { fresh } : {}) })
         // Refused while waiting for the chat: the job never went in, so no agent ran.
         if (!began && result.status === 'stopped') return { ...result, notStarted: true } as TurnResult
-        if (result.status === 'done' && o.format && !result.stoppedWork?.length) result.checks = observedChecks(opts.phase, chat.messages.slice(offset))
+        const turn = chat.messages.slice(offset)
+        const end = turn.findIndex(m => m.role === 'agent' && !!m.outcome)
+        if (end >= 0) turn.length = end + 1
+        if (began) observer?.ended(result.status, turn[end]?.usage)
+        if (result.status === 'done' && o.format && !result.stoppedWork?.length) result.checks = observedChecks(opts.phase, turn)
         if (!isTauri() && managed(o) && o.settings.commit && result.status === 'done' && !result.text.includes('mango-fixes') && ['build', 'fix'].includes(mockJobOf(prompt) ?? '')) {
           previewRepo(o.projectPath).commit()
         }

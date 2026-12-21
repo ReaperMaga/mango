@@ -1,5 +1,5 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. 692e3f34776128b83377fd8b968b54e2
-// Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/chatSaves.ts app/utils/criterionEvidence.ts app/utils/envPath.ts app/utils/envShared.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/orchestratorView.ts app/utils/runDecisions.ts app/utils/runFacts.ts app/utils/runInbox.ts app/utils/runRecord.ts app/utils/runTasks.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
+// Built from app/ by `pnpm coordinator:build`. Do not edit. 7436623a11763e0955eeac723ad0cafa
+// Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/chatSaves.ts app/utils/criterionEvidence.ts app/utils/envPath.ts app/utils/envShared.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/orchestratorView.ts app/utils/runDecisions.ts app/utils/runFacts.ts app/utils/runInbox.ts app/utils/runObservations.ts app/utils/runRecord.ts app/utils/runTasks.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { accessSync, chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, statfsSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -7312,8 +7312,12 @@ function outdatedEvidence(p, e) {
 	return !!e.stale || e.revision !== (p.revision ?? 0);
 }
 /** Whether the evidence is of a kind that proves the criterion passed. */
+function matchesTest(c, e) {
+	const description = c.description.trim();
+	return !/^(?:(?:npm|pnpm|yarn|bun|cargo|go) (?:run )?test|node --test|pytest|python -m pytest|vitest run)(?:\s|$)/.test(description) || description === e.command?.trim();
+}
 function provesPass(c, e) {
-	return c.method === "test" && e.source === "tool" && exitedRun(e) && e.exit === 0 || c.method === "manual" && e.source === "manual" || c.method === "review" && e.source === "reviewer";
+	return c.method === "test" && e.source === "tool" && matchesTest(c, e) && exitedRun(e) && e.exit === 0 || c.method === "manual" && e.source === "manual" || c.method === "review" && e.source === "reviewer";
 }
 /** A passed criterion with current evidence proving it: what the closure gate accepts. */
 function criterionPasses(p, c) {
@@ -7365,7 +7369,7 @@ function recordEvidence(p, data) {
 	if (list.length >= 200) return;
 	if (c) {
 		for (const older of list) if (older.criterion === c.id) older.stale = true;
-		if (c.method === "test" && data.source === "tool" && exitedRun(data) && !data.stale) c.result = data.exit === 0 ? "passed" : "failed";
+		if (c.method === "test" && data.source === "tool" && matchesTest(c, data) && exitedRun(data) && !data.stale) c.result = data.exit === 0 ? "passed" : "failed";
 		else if (data.source === "manual" && c.method === "manual" || data.source === "reviewer" && c.method === "review") c.result = "passed";
 		else c.result = "unverified";
 	}
@@ -7636,6 +7640,7 @@ function validAttempt(a) {
 	return validRunId(a.id) && only(a, [
 		"id",
 		"kind",
+		"operation",
 		"phase",
 		"task",
 		"persona",
@@ -7676,7 +7681,15 @@ function validAttempt(a) {
 		"superseded",
 		"unverified",
 		"timedOut"
-	].includes(a.status) && [
+	].includes(a.status) && (a.operation === void 0 || a.kind === "publication" && [
+		"create",
+		"comment",
+		"edit",
+		"close",
+		"publish",
+		"open",
+		"merge"
+	].includes(a.operation)) && [
 		a.phase,
 		a.task,
 		a.persona,
@@ -9218,6 +9231,7 @@ function resetCompletion(o) {
 	delete o.checkedRevision;
 	delete o.checkDetail;
 	delete o.recheckRequested;
+	delete o.recheckInFlight;
 	delete o.outcome;
 	delete o.summary;
 }
@@ -9279,6 +9293,16 @@ function checkRoom(o) {
 	if (o.recheckRequested) return 0;
 	return Math.max(0, Math.min(3 - o.phases.filter((p) => p.added).length, 24 - o.phases.length));
 }
+/** A crash between dispatch and acceptance cannot replay a paid manual check.
+* The last checkpoint may be all we have, even with no observation history. */
+function settleInterruptedRecheck(o, now) {
+	if (!o.recheckInFlight) return;
+	delete o.recheckInFlight;
+	if (!o.recheckRequested) return;
+	delete o.recheckRequested;
+	o.checks = 2;
+	recordIncomplete(o, now);
+}
 function applyCheck(o, parsed, now = Date.now(), explanation = "") {
 	if (o.status !== "running" || nextJob(o).kind !== "check" || typeof parsed.complete !== "boolean" || parsed.complete && parsed.phases.length) return;
 	delete o.summary;
@@ -9302,6 +9326,7 @@ function applyCheck(o, parsed, now = Date.now(), explanation = "") {
 		outcome = added ? "added" : "stuck";
 	}
 	delete o.recheckRequested;
+	delete o.recheckInFlight;
 	o.lastCheck = outcome;
 	if (parsed.complete) o.checkedRevision = completionRevision(o);
 	else if (explanation && (!added || o.checks >= 2)) o.checkDetail = cleanExcerpt(explanation, 600);
@@ -9373,6 +9398,7 @@ function setNote(o, note, code) {
 /** Goes on after a pause (or a failure): tasks that were working start again. */
 function resume(o, now = Date.now()) {
 	delete o.waiting;
+	settleInterruptedRecheck(o, now);
 	preparePolicy(o);
 	restoreCompletion(o, now);
 	const next = nextJob(o);
@@ -10669,7 +10695,10 @@ function normalizeOrchestration(value) {
 			if (lastCheck !== void 0) o.lastCheck = lastCheck;
 			if (lastCheck === "complete" && value.checkedRevision !== void 0) o.checkedRevision = typeof value.checkedRevision === "string" ? value.checkedRevision.slice(0, 64) : "";
 			if ((lastCheck === "added" || lastCheck === "stuck") && typeof value.checkDetail === "string") o.checkDetail = cleanExcerpt(value.checkDetail, 600);
-			if (value.recheckRequested === true && !lastCheck && o.checks > 0 && o.checks < 2 && value.summary === void 0 && value.outcome === void 0) o.recheckRequested = true;
+			if (value.recheckRequested === true && !lastCheck && o.checks > 0 && o.checks < 2 && value.summary === void 0 && value.outcome === void 0) {
+				o.recheckRequested = true;
+				if (value.recheckInFlight !== void 0) o.recheckInFlight = true;
+			}
 		} else if (value.format === 2) o.observationsPartial = true;
 		if (typeof value.summary === "string") o.summary = clean(value.summary, LEN.summary, true);
 		if (isObject(value.talks)) {
@@ -10885,6 +10914,134 @@ function workspaceSession(o, driver, checkpoint, cancelled = () => false) {
 		}
 	};
 }
+// app/utils/runObservations.ts
+/** Call only when taking ownership, never when projecting a remote snapshot.
+* The last heartbeat isn't an end time. */
+function interruptAttempts(o) {
+	for (const row of o.attempts ?? []) if (row.status === "running") row.status = "interrupted";
+}
+function attemptScope(phase, task) {
+	return phase ? {
+		phase: phase.id,
+		revision: phase.revision ?? 0,
+		task: task?.id,
+		dispatch: task?.dispatch
+	} : {};
+}
+/** Called only after the inbox accepted an answer. Pending decisions already
+* carry their start time. Waits have no agent or token usage. */
+function observeAnswer(o, id) {
+	const d = o.decisions?.find((x) => x.id === id);
+	if (!o.format || d?.status !== "answered" || d.answeredAt === void 0) return;
+	if (!recordAttempt(o, {
+		kind: "decision",
+		dispatch: d.id,
+		revision: d.revision,
+		phase: d.phase,
+		task: d.task,
+		wait: "decision",
+		startedAt: d.at,
+		endedAt: d.answeredAt,
+		status: "finished"
+	})) o.observationsPartial = true;
+}
+function begin(o, deps, fields, startedAt) {
+	if (!o.format) return;
+	const now = () => deps.now?.() ?? Date.now();
+	if (!recordAttempt(o, {
+		...fields,
+		startedAt: startedAt ?? now(),
+		status: "running"
+	})) {
+		o.observationsPartial = true;
+		return;
+	}
+	const row = o.attempts.at(-1);
+	deps.save();
+	return (status, usage) => {
+		if (row.status !== "running") return;
+		row.status = status;
+		const end = now();
+		if (end >= row.startedAt && Number.isSafeInteger(end)) row.endedAt = end;
+		else {
+			row.status = "interrupted";
+			o.observationsPartial = true;
+		}
+		if (usage) {
+			if (Number.isSafeInteger(usage.input) && usage.input >= 0) row.tokensIn = usage.input;
+			if (Number.isSafeInteger(usage.output) && usage.output >= 0) row.tokensOut = usage.output;
+			if (usage.costUsd !== void 0 && Number.isFinite(usage.costUsd) && usage.costUsd >= 0) row.costUsd = usage.costUsd;
+		}
+		return row;
+	};
+}
+/** Each call is one turn. Rejected replies can still have measured usage. */
+function observeTurns(o, deps, scope) {
+	let latest;
+	let calls = 0;
+	function invalidate(status) {
+		if (latest?.status === "finished") latest.status = status;
+	}
+	const run = async (persona, prompt, opts, current) => {
+		const repair = ++calls > 1;
+		const dispatch = repair ? latest?.id : scope.dispatch;
+		latest = void 0;
+		let close;
+		let settled = false;
+		const observer = {
+			started(model) {
+				if (settled || close) return;
+				close = begin(o, deps, {
+					...scope,
+					dispatch,
+					kind: repair ? "repair" : scope.kind,
+					persona,
+					model: model?.slice(0, 256) || void 0
+				});
+			},
+			ended(status, usage) {
+				if (settled) return;
+				settled = true;
+				latest = close?.(deps.control.stopping || status === "stopped" ? "interrupted" : status === "error" ? "failed" : "finished", usage);
+			}
+		};
+		try {
+			const result = await deps.runTurn(persona, prompt, opts, current, observer);
+			observer.ended(result.status);
+			if (!close && o.format && !result.notStarted) o.observationsPartial = true;
+			if (deps.control.stopping || result.status === "stopped") invalidate("interrupted");
+			else if (result.status === "error") invalidate("failed");
+			else if (result.stoppedWork?.length) invalidate("unverified");
+			return result;
+		} catch (error) {
+			observer.ended("error");
+			invalidate("failed");
+			throw error;
+		}
+	};
+	return {
+		run,
+		invalidate
+	};
+}
+/** Start the guarded operation before saving telemetry. A coordinator save can
+* itself detect lost ownership, so never insert it between a guard and a write.
+* The caller's next checkpoint includes the end of the operation. */
+async function observeOperation(o, deps, scope, execute, result) {
+	const startedAt = o.format ? deps.now?.() ?? Date.now() : void 0;
+	let close;
+	try {
+		const pending = execute();
+		close = begin(o, deps, scope, startedAt);
+		const value = await pending;
+		close?.(deps.control.stopping ? "interrupted" : result?.(value) ?? "finished");
+		return value;
+	} catch (error) {
+		close ??= begin(o, deps, scope, startedAt);
+		close?.(deps.control.stopping || deps.control.pausing ? "interrupted" : error instanceof IntegrationDeferred ? "superseded" : "failed");
+		throw error;
+	}
+}
 var JOB_BACKGROUND_LIMIT_MS = 18e5;
 var minutes = (ms) => {
 	const n = Math.max(1, Math.round(ms / 6e4));
@@ -11096,6 +11253,8 @@ function noteText(code, name) {
 */
 async function drive(o, deps) {
 	const now = () => deps.now?.() ?? Date.now();
+	interruptAttempts(o);
+	if (o.recheckInFlight) settleInterruptedRecheck(o, now());
 	preparePolicy(o);
 	const ctl = deps.control;
 	const name = (id) => personaOf(o, id)?.name || "A team member";
@@ -11112,7 +11271,7 @@ async function drive(o, deps) {
 		code: "turnError",
 		detail: "Invalid workflow or incompatible publication settings."
 	});
-	const publishable = () => !awaitingPlan(o) && !o.workflow?.readOnly;
+	const publishable = () => !awaitingPlan(o) && !o.workflow?.readOnly && !(managed(o) && waitingMessages(o).length);
 	const pushDue = () => publishable() && !managed(o) && o.tracker?.pushPending && o.outcome?.kind !== "incomplete" && !waitingMessages(o).length && !o.decisions?.some((d) => d.status === "pending") && (o.summary === void 0 || canFinalize(o));
 	function stillChecked() {
 		if (!checkSuperseded(o)) return true;
@@ -11123,13 +11282,23 @@ async function drive(o, deps) {
 	let landed = 0;
 	const launch = (unit) => {
 		const current = turnGuard(o, unit.persona, unit.job, unit.task);
-		const startedAt = now();
+		const job = unit.job;
+		const phase = "phase" in job ? o.phases[job.phase] : void 0;
+		const turn = observeTurns(o, deps, {
+			kind: unit.earlyReview ? "earlyReview" : job.kind,
+			...attemptScope(phase, phase?.tasks?.find((t) => t.id === unit.task)),
+			...job.kind === "plan" && o.settings.planFirst ? { revision: (o.plan?.revision ?? 0) + 1 } : {},
+			...job.kind === "check" ? { revision: o.checks + 1 } : {},
+			...job.kind === "steer" ? { dispatch: job.messages[0] } : {},
+			round: "round" in job ? job.round : void 0
+		});
 		if (inflight.has(unit.persona)) throw new Error("A team member already has a turn in progress.");
-		const done = runUnit(o, unit, deps, problemOf, current).then((out) => {
+		const done = runUnit(o, unit, deps, problemOf, current, turn).then((out) => {
 			inflight.delete(unit.persona);
 			landed++;
-			if (ctl.stopping || o.status !== "running") return;
+			if (ctl.stopping || o.status !== "running") return turn.invalidate("interrupted");
 			if (!stillChecked() || !current()) {
+				turn.invalidate("superseded");
 				problem ??= problemOf({
 					code: "turnError",
 					persona: unit.persona,
@@ -11138,28 +11307,17 @@ async function drive(o, deps) {
 				return;
 			}
 			if ("problem" in out) {
-				if (unit.job.kind === "check" && o.recheckRequested) {
-					delete o.recheckRequested;
-					o.checks++;
-					recordIncomplete(o, now());
-				}
+				turn.invalidate("failed");
 				if (problem && unit.job.kind === "review" && out.problem.code.code === "daybreak") (problem.code.blockedReviewers ??= []).push(unit.persona);
 				problem ??= out.problem;
 				return;
 			}
 			if (unit.job.kind === "check" && waitingMessages(o).length && !out.notStarted) {
-				const phase = o.phases.at(-1).id;
-				recordAttempt(o, {
-					kind: "check",
-					phase,
-					persona: unit.persona,
-					startedAt,
-					endedAt: now(),
-					status: "superseded"
-				});
+				turn.invalidate("superseded");
 				o.checks++;
 				o.lastCheck = "superseded";
 				delete o.recheckRequested;
+				delete o.recheckInFlight;
 				recordIncomplete(o, now());
 				deps.save();
 				return;
@@ -11177,6 +11335,11 @@ async function drive(o, deps) {
 				persona: unit.persona,
 				detail: errorText(e)
 			});
+		}).finally(() => {
+			if (job.kind === "check" && o.recheckInFlight) {
+				settleInterruptedRecheck(o, now());
+				deps.save();
+			}
 		});
 		inflight.set(unit.persona, done);
 	};
@@ -11222,7 +11385,14 @@ async function drive(o, deps) {
 			if (managed(o)) {
 				if (inflight.size && (job.kind !== "work" || !job.tasks.length || !o.phases[job.phase]?.delivery)) return;
 				const policy = o.policy;
-				if (job.kind !== "hold") await gate.beforeJob(job);
+				if (job.kind !== "hold") {
+					observingPhase = "phase" in job ? o.phases[job.phase] : void 0;
+					try {
+						await gate.beforeJob(job);
+					} finally {
+						observingPhase = void 0;
+					}
+				}
 				if (problem || ctl.pausing || ctl.stopping || o.status !== "running" || !stillChecked()) return;
 				const current = nextJob(o);
 				if (policy !== o.policy || job.kind !== current.kind || job.kind === "work" && (current.kind !== "work" || current.phase !== job.phase || current.tasks.join() !== job.tasks.join())) continue;
@@ -11323,8 +11493,46 @@ async function drive(o, deps) {
 			}
 		}
 	};
-	const gh = o.tracker && deps.tracker ? deps.tracker : null;
-	const gate = workflowFor(o, deps.workflow, gh, deps.save, () => ctl.stopping || ctl.pausing || o.status !== "running" || o.planned && !o.plan?.request && awaitingPlan(o) || !!o.decisions?.some((d) => d.status === "pending" && d.kind === "publication"), deps.checkpoint);
+	let observingPhase;
+	const tracker = o.tracker && deps.tracker;
+	function observePublication(operation, execute, number) {
+		if (managed(o) && waitingMessages(o).length) throw new WorkflowInterrupted("Publication paused for feedback.");
+		return observeOperation(o, deps, {
+			kind: "publication",
+			operation,
+			...attemptScope(observingPhase ?? (number ? o.phases.find((p) => p.issue?.number === number || p.tasks?.some((t) => t.issue?.number === number)) : o.phases.find((p) => p.id === o.tracker?.creating?.phase)))
+		}, execute);
+	}
+	const gh = tracker ? {
+		read: (n) => tracker.read(n),
+		create: (...args) => observePublication("create", () => tracker.create(...args)),
+		comment: (n, body) => observePublication("comment", () => tracker.comment(n, body), n),
+		close: (n, dropped) => observePublication("close", () => tracker.close(n, dropped), n),
+		edit: (n, ...args) => observePublication("edit", () => tracker.edit(n, ...args), n)
+	} : null;
+	const gate = workflowFor(o, deps.workflow && ((repo, action) => {
+		const execute = () => deps.workflow(repo, action);
+		if (action.kind === "checks") {
+			const phase = observingPhase ?? o.phases.find((p) => p.delivery?.head === action.head);
+			return observeOperation(o, deps, {
+				kind: "ci",
+				...attemptScope(phase)
+			}, execute, (value) => {
+				if (phase?.delivery?.head !== action.head) return "superseded";
+				const data = value;
+				const runs = data?.check_runs;
+				if (!Array.isArray(runs) || !runs.length || runs.length !== data?.total_count || !runs.every((x) => x?.head_sha === action.head)) return "unverified";
+				if (runs.some((x) => x.status === "completed" && x.conclusion === "failure")) return "failed";
+				return runs.every((x) => x.status === "completed" && x.conclusion === "success") ? "finished" : "unverified";
+			});
+		}
+		if (action.kind === "verify") return observeOperation(o, deps, {
+			kind: "verification",
+			...attemptScope(observingPhase)
+		}, execute);
+		if (action.kind === "publish" || action.kind === "open" || action.kind === "merge") return observePublication(action.kind, execute);
+		return execute();
+	}), gh, deps.save, () => ctl.stopping || ctl.pausing || !!observingPhase && waitingMessages(o).length > 0 || o.status !== "running" || o.planned && !o.plan?.request && awaitingPlan(o) || !!o.decisions?.some((d) => d.status === "pending" && d.kind === "publication"), deps.checkpoint);
 	/** Phases whose issue was read in this drive, and whose close was tried since the last job landed. */
 	const read = /* @__PURE__ */ new Set();
 	const closeTried = /* @__PURE__ */ new Set();
@@ -11548,10 +11756,19 @@ async function drive(o, deps) {
 			if (closeTried.has(p.id)) continue;
 			closeTried.add(p.id);
 			try {
-				if (managed(o)) await gate.verifyCompleted(p);
+				if (managed(o)) {
+					observingPhase = p;
+					try {
+						await gate.verifyCompleted(p);
+					} finally {
+						observingPhase = void 0;
+					}
+				}
 				if (o.policy?.taskIssues) for (const task of p.tasks ?? []) {
 					if (task.issueClosed) continue;
 					if (!task.issue) throw new Error("Missing issue for " + task.title);
+					await deps.checkpoint?.();
+					if (!publishable() || ctl.stopping || ctl.pausing) throw new WorkflowInterrupted("Issue closure paused.");
 					await gh.close(task.issue.number);
 					task.issueClosed = true;
 					deps.save();
@@ -11620,7 +11837,13 @@ async function drive(o, deps) {
 					try {
 						await deps.checkpoint?.();
 						if (ctl.stopping || ctl.pausing || !canAdvise()) break;
-						const response = await deps.runTurn(owner, [
+						const advice = observeTurns(o, deps, {
+							kind: "decision",
+							...attemptScope(current),
+							task: consult.task,
+							dispatch: consult.id
+						});
+						const response = await advice.run(owner, [
 							policyPrompt(o, current),
 							"A teammate needs one short advisory answer. Do not edit files, delegate, or make product decisions. If unsure, reply NEEDS_USER.",
 							current.title,
@@ -11629,6 +11852,7 @@ async function drive(o, deps) {
 							phase: current,
 							readOnly: !!o.workflow?.readOnly
 						}, canAdvise);
+						if (!ctl.stopping && !canAdvise()) advice.invalidate("superseded");
 						if (!ctl.stopping && canAdvise() && response.status === "done" && response.text.trim() && !response.text.includes("NEEDS_USER")) {
 							consult.answer = "Advisory response from " + owner + ": " + response.text.trim().slice(0, 3600);
 							consult.action = "answer";
@@ -11659,7 +11883,10 @@ async function drive(o, deps) {
 						deps.save();
 						await deps.checkpoint?.();
 						if (ctl.stopping || ctl.pausing || !due()) throw new IntegrationDeferred("the run changed");
-						await deps.integrate(current, pending);
+						await observeOperation(o, deps, {
+							kind: "integration",
+							...attemptScope(current, pending)
+						}, () => deps.integrate(current, pending));
 						pending.integration = "integrated";
 						deps.save();
 						await deps.checkpoint?.();
@@ -11684,7 +11911,11 @@ async function drive(o, deps) {
 						if (!o.tracker.repo || !deps.push) throw new Error("No GitHub push destination is available.");
 						await deps.checkpoint?.();
 						if (!stillChecked() || !pushDue() || ctl.stopping || ctl.pausing) continue;
-						await deps.push(o.tracker.repo);
+						const repo = o.tracker.repo;
+						await observeOperation(o, deps, {
+							kind: "publication",
+							operation: "publish"
+						}, () => deps.push(repo));
 						delete o.tracker.pushPending;
 						deps.save();
 					} catch (e) {
@@ -11781,7 +12012,7 @@ async function drive(o, deps) {
 	};
 }
 /** One persona's turn for its part of a job, the repair ask when its block did not read, and what to apply. */
-async function runUnit(o, unit, deps, problemOf, current) {
+async function runUnit(o, unit, deps, problemOf, current, turn) {
 	const persona = personaOf(o, unit.persona);
 	if (!persona) return { problem: problemOf({ code: "noLead" }) };
 	const { job } = unit;
@@ -11839,7 +12070,7 @@ async function runUnit(o, unit, deps, problemOf, current) {
 			text: "",
 			notStarted: true
 		});
-		const result = await deps.runTurn(persona.id, prompt, {
+		const result = await turn.run(persona.id, prompt, {
 			readOnly: true,
 			...fresh ? {
 				fresh,
@@ -11890,13 +12121,19 @@ async function runUnit(o, unit, deps, problemOf, current) {
 		phase?.criteria?.length ? "Acceptance criteria: " + JSON.stringify(phase.criteria) : "",
 		readOnly ? "Read only. Do not edit files, commit or publish. Return your result in this conversation." : ""
 	].filter(Boolean).join("\n\n");
-	if (o.format && deps.checkpoint) await deps.checkpoint();
-	if (!canStart()) return interrupted({
-		status: "stopped",
-		text: "",
-		notStarted: true
-	});
-	let r = await deps.runTurn(unit.persona, prompt, Object.keys(opts).length ? opts : void 0, canStart);
+	const manual = job.kind === "check" && o.recheckRequested;
+	if (manual) o.recheckInFlight = true;
+	if ((o.format || manual) && deps.checkpoint) await deps.checkpoint();
+	if (!canStart()) {
+		if (manual) delete o.recheckInFlight;
+		return interrupted({
+			status: "stopped",
+			text: "",
+			notStarted: true
+		});
+	}
+	let r = await turn.run(unit.persona, prompt, Object.keys(opts).length ? opts : void 0, canStart);
+	if (manual && r.notStarted) delete o.recheckInFlight;
 	const delivered = () => {
 		for (const d of decisions) d.deliveredAt = now();
 		for (const m of selected) {
@@ -12006,18 +12243,15 @@ async function runUnit(o, unit, deps, problemOf, current) {
 	};
 	let parsed = validated();
 	if (parsed === null) {
+		turn.invalidate("unverified");
 		const canRepair = () => canStart() && !o.decisions?.some((d) => d.status === "pending");
-		if (job.kind === "check" && o.recheckRequested) return { apply() {
-			delete o.recheckRequested;
-			o.checks++;
-			recordIncomplete(o, now());
-		} };
+		if (job.kind === "check" && o.recheckRequested) return { apply: () => settleInterruptedRecheck(o, now()) };
 		if (!canRepair()) return interrupted({
 			status: "stopped",
 			text: "",
 			notStarted: true
 		}, true);
-		r = await deps.runTurn(unit.persona, [policyPrompt(o, phase), repairPrompt(tag, !!o.tracker, o)].filter(Boolean).join("\n\n") + (tag === "mango-tasks" ? "\nUse unique keys, acyclic dependencies and safe relative paths." : ""), readOnly ? { readOnly } : void 0, canRepair);
+		r = await turn.run(unit.persona, [policyPrompt(o, phase), repairPrompt(tag, !!o.tracker, o)].filter(Boolean).join("\n\n") + (tag === "mango-tasks" ? "\nUse unique keys, acyclic dependencies and safe relative paths." : ""), readOnly ? { readOnly } : void 0, canRepair);
 		if (job.kind === "check" && waitingMessages(o).length && (r.status === "done" || r.notStarted)) return { apply() {} };
 		if (r.status !== "done") return interrupted(r, true);
 		stopped.push(...r.stoppedWork ?? []);
@@ -12795,6 +13029,7 @@ async function run(opts, control, active, stopNow) {
 			end: "not-running"
 		};
 	}
+	interruptAttempts(o);
 	let runRev = read.rev;
 	let lost = false;
 	let savedOk = false;
@@ -12937,7 +13172,7 @@ async function run(opts, control, active, stopNow) {
 		if (lost) throw new Error("Another computer drives this run now.");
 		return workspaceDriver(request);
 	}, checkpoint, () => lost || control.stopping || control.pausing);
-	const runTurn = async (personaId, prompt, topts = {}, current) => {
+	const runTurn = async (personaId, prompt, topts = {}, current, observer) => {
 		const p = personaOf(o, personaId);
 		if (!p) return {
 			status: "error",
@@ -13086,6 +13321,7 @@ async function run(opts, control, active, stopNow) {
 				emit
 			});
 			active.add(agentRun);
+			observer?.started(p.model);
 			const mine = agentRun;
 			live.set(personaId, async (message) => {
 				if (!steerable || turn.ended || !mine.steer) return false;
@@ -13107,6 +13343,7 @@ async function run(opts, control, active, stopNow) {
 			});
 		}
 		const how = await turn.finished;
+		observer?.ended(how.status, turn.messages.at(-1)?.usage);
 		watch.end();
 		live.delete(personaId);
 		if (agentRun) active.delete(agentRun);
@@ -13149,6 +13386,7 @@ async function run(opts, control, active, stopNow) {
 				} catch {
 					log("Ignored an invalid decision or review.");
 				}
+				if (accepted && payload.kind === "answer") observeAnswer(o, payload.id);
 				o.receipts = [...(o.receipts ?? []).slice(-63), {
 					id: m.id,
 					accepted
@@ -13267,6 +13505,7 @@ async function run(opts, control, active, stopNow) {
 		clearInterval(poll);
 		clearInterval(beat);
 		for (const t of chats.values()) saveChat(t);
+		interruptAttempts(o);
 		delete o.waiting;
 		if (o.status === "running") pause(o, end ? void 0 : "The coordinator in the environment stopped on an error. Resume to go on.", now());
 		saveRun();
@@ -13308,6 +13547,7 @@ function behind(opts, stale, base, tip, nextRev) {
 		if (missed.length) o.messages = [...o.messages ?? [], ...missed];
 	}
 	delete o.waiting;
+	interruptAttempts(o);
 	pause(o, newer ? "An older copy of this run had replaced the newer one. Mango put the newer one back: check it, then Resume." : "This copy of the run is older than the one the coordinator in the environment saved last, which is gone. Check it, then Resume to go on from it.", now);
 	o.updatedAt = now;
 	if (o.format) o.revision = Math.max(o.revision ?? 0, stale.revision ?? 0) + 1;

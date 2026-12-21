@@ -1168,6 +1168,7 @@ function resetCompletion(o: Orchestration) {
   delete o.checkedRevision
   delete o.checkDetail
   delete o.recheckRequested
+  delete o.recheckInFlight
   delete o.outcome
   delete o.summary
 }
@@ -1263,6 +1264,17 @@ export function requestRecheck(o: Orchestration) {
   return true
 }
 
+/** A crash between dispatch and acceptance cannot replay a paid manual check.
+ * The last checkpoint may be all we have, even with no observation history. */
+export function settleInterruptedRecheck(o: Orchestration, now: number) {
+  if (!o.recheckInFlight) return
+  delete o.recheckInFlight
+  if (!o.recheckRequested) return
+  delete o.recheckRequested
+  o.checks = MAX_CHECKS
+  recordIncomplete(o, now)
+}
+
 export function applyCheck(o: Orchestration, parsed: ParsedCheck, now = Date.now(), explanation = '') {
   if (o.status !== 'running' || nextJob(o).kind !== 'check' || typeof parsed.complete !== 'boolean' ||
     parsed.complete && parsed.phases.length) return
@@ -1284,6 +1296,7 @@ export function applyCheck(o: Orchestration, parsed: ParsedCheck, now = Date.now
     outcome = added ? 'added' : 'stuck'
   }
   delete o.recheckRequested
+  delete o.recheckInFlight
   o.lastCheck = outcome
   if (parsed.complete) o.checkedRevision = completionRevision(o)
   else if (explanation && (!added || o.checks >= MAX_CHECKS)) o.checkDetail = cleanExcerpt(explanation, 600)
@@ -1361,6 +1374,7 @@ function setNote(o: Orchestration, note: string | undefined, code: Orchestration
 /** Goes on after a pause (or a failure): tasks that were working start again. */
 export function resume(o: Orchestration, now = Date.now()) {
   delete o.waiting
+  settleInterruptedRecheck(o, now)
   preparePolicy(o)
   restoreCompletion(o, now)
   // Raising the round limit replaces the old closure question with a repair
@@ -2655,7 +2669,10 @@ export function normalizeOrchestration(value: unknown): Orchestration | null {
       }
       if ((lastCheck === 'added' || lastCheck === 'stuck') && typeof value.checkDetail === 'string') o.checkDetail = cleanExcerpt(value.checkDetail, 600)
       if (value.recheckRequested === true && !lastCheck && o.checks > 0 && o.checks < MAX_CHECKS &&
-        value.summary === undefined && value.outcome === undefined) o.recheckRequested = true
+        value.summary === undefined && value.outcome === undefined) {
+        o.recheckRequested = true
+        if (value.recheckInFlight !== undefined) o.recheckInFlight = true
+      }
     } else if (value.format === 2) o.observationsPartial = true
     if (typeof value.summary === 'string') o.summary = clean(value.summary, LEN.summary, true)
     if (isObject(value.talks)) {

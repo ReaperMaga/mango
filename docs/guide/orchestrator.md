@@ -96,6 +96,10 @@ Select a phase to inspect it. The **Back** arrow beside the phase title returns 
 
 Open the worker’s chat to see its tools and permission prompts. **Team** shows live activity when available. Run usage lists elapsed time, turns, reported tokens and costs. Missing usage stays unknown. Compact windows put secondary views in the view menu.
 
+New runs keep a bounded history of attempts on both desktop and environment drivers. A worker reservation alone does not start an agent timer. Wall time includes pauses between the start and end of a run. Active time excludes pauses. Agent time adds up observed turns, so two agents working together for a minute can account for two minutes of agent time. Overlap counts that shared minute once. Operations such as integration and CI are timed separately.
+
+The history keeps at most 512 attempts within 128 KiB. Earlier runs can have no timing history, and long or interrupted runs can have gaps. An interrupted attempt with no known end contributes no duration. A stale remote copy cannot confirm current activity. Reading it leaves ownership with the driver.
+
 **Reviews** lists open findings first. When findings have different statuses, select a status to filter the list. Expand a finding to see the reviewer’s explanation, linked files, follow-up tasks and rechecks. Below the findings, open a review round to read the verdicts and the lead’s reply. The latest round appears first.
 
 Reviewers check their own findings. A missing finding in a later reply stays unresolved until the reviewer explicitly confirms its fix. Duplicate reports are grouped for display. A group stays open while any report remains open. The lead can fix issues directly or delegate one batch of repairs per round.
@@ -115,6 +119,8 @@ If you fixed the problem yourself, or a paused older run lacks a verdict, **Rech
 A message during a check takes priority. The team handles it before checking again if a check remains. A check that already started counts toward the limit. Mango saves which revision passed, so changed work cannot use the old verdict after a restart. A pending push survives a temporary hold such as a new sign-off requirement.
 
 For more work, edit the goal or use **Messages** to request a specific change, for example “Add a phase to test saved quantities after reload.” Then choose **Resume**. On the phone, send the follow-up to the paused environment run and confirm Resume. A changed goal or an added follow-up phase starts a fresh cycle of up to two checks. A question alone cannot reset the limit. Each new turn uses quota. Reopening the run leaves it paused. With **Plan first**, a follow-up phase approved without worker assignments stays with the lead.
+
+Mango reserves the manual recheck before sending it. If the run stops or the driver disappears during dispatch, Resume will not automatically spend another turn. If the last check was consumed, start a new run or send revised requirements.
 
 **Done with exceptions** identifies an accepted exception or skipped phase. **Ended unverified** flags missing proof, such as an incomplete review, a deferred finding at the reviewer’s threshold or an old run without a reliable final check. **Earlier runs** keeps these outcomes separate from pauses, stops, interruptions and failures. Start a new run to verify work from a closed record.
 

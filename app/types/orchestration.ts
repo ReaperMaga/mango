@@ -357,6 +357,8 @@ export interface RunOutcome {
  * Missing measurements are unknown. Never store prompts, tool output or private messages here. */
 export interface RunAttempt {
   id: string
+  /** Publication substep. Contains no issue text, URLs or repository coordinates. */
+  operation?: 'create' | 'comment' | 'edit' | 'close' | 'publish' | 'open' | 'merge'
   kind: 'plan' | 'steer' | 'assign' | 'work' | 'build' | 'review' | 'fix' | 'check' | 'wrap'
     | 'earlyReview' | 'integration' | 'verification' | 'ci' | 'publication' | 'repair' | 'decision' | 'idle'
   phase?: string
@@ -431,6 +433,8 @@ export interface Orchestration {
   checkDetail?: string
   /** Explicit consent to use the remaining check without commissioning more work. */
   recheckRequested?: true
+  /** Durable one-shot claim before dispatch. Independent of evictable observations. */
+  recheckInFlight?: true
   /** The final summary. */
   summary?: string
   /** Persona id -> chat id. */

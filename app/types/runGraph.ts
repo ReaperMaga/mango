@@ -7,6 +7,8 @@ export interface RunGraph {
   readonly runId: string
   readonly nodes: readonly GraphNode[]
   readonly edges: readonly GraphEdge[]
+  /** Observed attempt ID to the logical step or historical try that owns it. */
+  readonly attemptNodes?: ReadonlyMap<string, string>
 }
 
 export type GraphNodeKind =
@@ -85,6 +87,7 @@ export interface GraphNodeState {
   readonly personaId: string | null
   readonly model: string | null
   readonly measurements: GraphMeasurements | null
+  readonly operation?: import('./orchestration.ts').RunAttempt['operation']
 }
 
 export interface GraphLiveState {

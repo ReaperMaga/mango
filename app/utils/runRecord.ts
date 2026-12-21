@@ -18,11 +18,12 @@ export const MAX_CI_WAIT_MS = 30 * 60_000
 
 const only = (row: object, keys: string[]) => Object.keys(row).every(k => keys.includes(k))
 export function validAttempt(a: RunAttempt) {
-  return validRunId(a.id) && only(a, ['id', 'kind', 'phase', 'task', 'persona', 'dispatch', 'round', 'revision', 'model',
+  return validRunId(a.id) && only(a, ['id', 'kind', 'operation', 'phase', 'task', 'persona', 'dispatch', 'round', 'revision', 'model',
     'startedAt', 'endedAt', 'status', 'wait', 'tokensIn', 'tokensOut', 'costUsd']) &&
     ['plan', 'steer', 'assign', 'work', 'build', 'review', 'fix', 'check', 'wrap', 'earlyReview', 'integration',
       'verification', 'ci', 'publication', 'repair', 'decision', 'idle'].includes(a.kind) &&
     ['running', 'finished', 'failed', 'interrupted', 'superseded', 'unverified', 'timedOut'].includes(a.status) &&
+    (a.operation === undefined || a.kind === 'publication' && ['create', 'comment', 'edit', 'close', 'publish', 'open', 'merge'].includes(a.operation)) &&
     [a.phase, a.task, a.persona, a.dispatch].every(id => id === undefined || validRunId(id)) &&
     (!a.task || !!a.phase) && (a.round === undefined || !!a.phase && integer(a.round) && a.round < MAX_REVIEW_ROUNDS) &&
     (a.model === undefined || text(a.model, 256)) && integer(a.startedAt) &&

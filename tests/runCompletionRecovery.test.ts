@@ -351,6 +351,39 @@ test('a failed manual recheck cannot buy a retry on ordinary Resume', async () =
   assert.equal(turns, 1)
 })
 
+test('Stop, a stale reply, a thrown turn and a crash cannot replay a paid manual recheck', async () => {
+  for (const action of ['stop', 'stale', 'throw', 'crash']) {
+    const o = run()
+    applyCheck(o, { complete: false, phases: [] })
+    let held = reload(o)
+    assert.ok(requestRecheck(held))
+    resume(held)
+    const control = createControl()
+    let saved: Orchestration | undefined
+    let calls = 0
+    await drive(held, { control, save() {}, async checkpoint() { saved = structuredClone(held) },
+      async runTurn(_, prompt, opts, current, observer) {
+        calls++
+        observer!.started()
+        if (action === 'stop') control.stop()
+        if (action === 'stale') held.personas[0]!.model = 'different'
+        if (action === 'throw' || action === 'crash') throw new Error('unavailable')
+        return { status: 'done', text: checkBlock(true) }
+      } })
+    assert.ok(saved?.recheckInFlight)
+    held = reload(action === 'crash' ? saved : held)
+    resume(held)
+    const end = await drive(held, { control: createControl(), save() {}, async runTurn() {
+      calls++
+      throw new Error('unrequested turn')
+    } })
+    assert.equal(end.kind, 'paused', action)
+    assert.equal(calls, 1, action)
+    assert.equal(held.outcome?.kind, 'incomplete', action)
+    assert.equal(held.checks, 2, action)
+  }
+})
+
 test('interruption clears a saved wake-up while preserving the unanswered decision', () => {
   const o = run()
   o.waiting = true

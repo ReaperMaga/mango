@@ -45,6 +45,7 @@ import { allEndless } from '../utils/backgroundWork.ts'
 import { msgId, startTurn } from './turn.ts'
 import { ghTracker, type GhExec } from './tracker.ts'
 import { workspaceSession, type WorkspaceDriver } from '../utils/workerWorktrees.ts'
+import { interruptAttempts, observeAnswer } from '../utils/runObservations.ts'
 import { applyInboxAction, observedChecks, validInboxFiles, type InboxPayload } from '../utils/runInbox.ts'
 import { attachmentNote } from '../utils/attachments/shared.ts'
 import { historyTip, holdsTip, runEnvelope, supportedEnvelope } from '../utils/sharedRuns.ts'
@@ -171,6 +172,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     log(`The run ${opts.runId} is ${o.status}: nothing to drive.`)
     return { code: 0, end: 'not-running' }
   }
+  interruptAttempts(o)
   let runRev = read!.rev
   let lost = false
   let savedOk = false
@@ -277,7 +279,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     if (lost) throw new Error('Another computer drives this run now.')
     return workspaceDriver(request)
   }, checkpoint, () => lost || control.stopping || control.pausing)
-  const runTurn: EngineDeps['runTurn'] = async (personaId, prompt, topts = {}, current): Promise<TurnResult> => {
+  const runTurn: EngineDeps['runTurn'] = async (personaId, prompt, topts = {}, current, observer): Promise<TurnResult> => {
     const p = personaOf(o, personaId)
     if (!p) return { status: 'error', text: '', error: 'This persona is no longer in the team' }
     if (lost || control.stopping) return NOT_STARTED
@@ -371,6 +373,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
         emit,
       })
       active.add(agentRun)
+      observer?.started(p.model)
       const mine = agentRun
       live.set(personaId, async (message) => {
         if (!steerable || turn.ended || !mine.steer) return false
@@ -384,6 +387,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
       emit({ type: 'turn-end', status: 'error', error: e instanceof Error ? e.message : String(e) })
     }
     const how = await turn.finished
+    observer?.ended(how.status, turn.messages.at(-1)?.usage)
     watch.end()
     live.delete(personaId)
     if (agentRun) active.delete(agentRun)
@@ -414,6 +418,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
       if (payload && payload.kind !== 'message') {
         let accepted = false
         try { accepted = applyInboxAction(o, payload, m.id) } catch { log('Ignored an invalid decision or review.') }
+        if (accepted && payload.kind === 'answer') observeAnswer(o, payload.id)
         o.receipts = [...(o.receipts ?? []).slice(-63), { id: m.id, accepted }]
         o.updatedAt = now()
         saveRun()
@@ -510,6 +515,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     clearInterval(poll)
     clearInterval(beat)
     for (const t of chats.values()) saveChat(t)
+    interruptAttempts(o)
     // Never left saying running with nobody driving it.
     delete o.waiting
     if (o.status === 'running') pauseRun(o, end ? undefined : 'The coordinator in the environment stopped on an error. Resume to go on.', now())
@@ -546,6 +552,7 @@ function behind(opts: CoordinatorOptions, stale: Orchestration, base: number, ti
     if (missed.length) o.messages = [...(o.messages ?? []), ...missed]
   }
   delete o.waiting
+  interruptAttempts(o)
   pauseRun(o, newer
     ? 'An older copy of this run had replaced the newer one. Mango put the newer one back: check it, then Resume.'
     : 'This copy of the run is older than the one the coordinator in the environment saved last, which is gone. Check it, then Resume to go on from it.', now)

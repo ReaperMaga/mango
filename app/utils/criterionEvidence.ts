@@ -24,14 +24,22 @@ export function outdatedEvidence(p: Pick<Phase, 'revision'>, e: Evidence): boole
 }
 
 /** Whether the evidence is of a kind that proves the criterion passed. */
-export function provesPass(c: Pick<Criterion, 'method'>, e: Evidence): boolean {
-  return c.method === 'test' && e.source === 'tool' && exitedRun(e) && e.exit === 0 ||
+export function matchesTest(c: Pick<Criterion, 'description'>, e: Pick<Evidence, 'command'>) {
+  const description = c.description.trim()
+  // Only command-shaped criteria can be matched literally. Older records also
+  // have manually named tests such as "keyboard navigation".
+  return !/^(?:(?:npm|pnpm|yarn|bun|cargo|go) (?:run )?test|node --test|pytest|python -m pytest|vitest run)(?:\s|$)/.test(description) ||
+    description === e.command?.trim()
+}
+
+export function provesPass(c: Pick<Criterion, 'method' | 'description'>, e: Evidence): boolean {
+  return c.method === 'test' && e.source === 'tool' && matchesTest(c, e) && exitedRun(e) && e.exit === 0 ||
     c.method === 'manual' && e.source === 'manual' ||
     c.method === 'review' && e.source === 'reviewer'
 }
 
 /** A passed criterion with current evidence proving it: what the closure gate accepts. */
-export function criterionPasses(p: Pick<Phase, 'evidence' | 'revision'>, c: Pick<Criterion, 'id' | 'method' | 'result'>): boolean {
+export function criterionPasses(p: Pick<Phase, 'evidence' | 'revision'>, c: Criterion): boolean {
   const e = currentEvidence(p, c)
   return c.result === 'passed' && !!e && provesPass(c, e)
 }
@@ -41,11 +49,11 @@ export function criterionPasses(p: Pick<Phase, 'evidence' | 'revision'>, c: Pick
  * run exited non-zero, `pending` when nothing was ever reported, else `unverified` (a stored pass or failure whose
  * evidence is outdated, missing, interrupted or of the wrong kind).
  */
-export function criterionState(p: Pick<Phase, 'evidence' | 'revision'>, c: Pick<Criterion, 'id' | 'method' | 'result'>): Criterion['result'] {
+export function criterionState(p: Pick<Phase, 'evidence' | 'revision'>, c: Criterion): Criterion['result'] {
   if (criterionPasses(p, c)) return 'passed'
   if (c.result === 'pending') return 'pending'
   const e = currentEvidence(p, c)
-  if (c.result === 'failed' && e && e.source === 'tool' && exitedRun(e) && e.exit !== 0) return 'failed'
+  if (c.result === 'failed' && e && e.source === 'tool' && matchesTest(c, e) && exitedRun(e) && e.exit !== 0) return 'failed'
   return 'unverified'
 }
 

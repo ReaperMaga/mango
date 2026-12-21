@@ -1,10 +1,11 @@
 import { call } from '~/composables/useBackend'
 import type { EnvRemote } from '~/types/ipc'
 import type { Orchestration } from '~/types/orchestration'
+import type { GraphLiveState } from '~/types/runGraph'
 import { envKey, envOf } from '~/utils/envShared'
 import { normalizeOrchestration } from '~/utils/orchestration'
 import {
-  ENVIRONMENT, RUN_BEAT_MS, drivenByEnvironment, drivenElsewhere, historyTip, lostTo, needsFetch, nextSeen, putDecision,
+  ENVIRONMENT, RUN_BEAT_MS, RUN_STALE_MS, drivenByEnvironment, drivenElsewhere, historyTip, lostTo, needsFetch, nextSeen, putDecision,
   sharedRunView, unwrapRun, wrapRun, type RunMeta, type Seen,
 } from '~/utils/sharedRuns'
 
@@ -74,6 +75,27 @@ let flushing: Promise<void> | null = null
 const syncing = new Map<string, Promise<void>>()
 const reported = new Set<string>()
 let beat: ReturnType<typeof setInterval> | null = null
+// Display only. Null means the latest poll failed. Never participate in driver election.
+const lastPoll = new Map<string, number | null>()
+
+/** Sample on the view's clock. A silent coordinator can still own the run.
+ * Reading this must never poll, allocate a computer id or refresh a sighting. */
+export function runFreshness(o: Orchestration, now: number): Pick<GraphLiveState, 'freshness' | 'observedAt'> {
+  const env = envOf(o.projectPath)
+  if (!env || source?.drivenHere(o.id)) return { freshness: 'local', observedAt: null }
+  const key = envKey(env)
+  const at = state.where[o.id]
+  const seen = at && envKey(at) === key ? state.seen[o.id] : undefined
+  const observedAt = seen && Number.isSafeInteger(seen.at) && seen.at >= 0 &&
+    Number.isFinite(now) && seen.at <= now ? seen.at : null
+  const poll = lastPoll.get(key)
+  if (poll === null) return { freshness: 'remote-stale', observedAt }
+  if (!seen || observedAt === null) return { freshness: 'unknown', observedAt }
+  const silent = (state.meta[o.id]?.running || o.status === 'running') && now - observedAt >= RUN_STALE_MS
+  if (state.known[o.id] !== seen.rev || silent || poll !== undefined && now - poll >= RUN_STALE_MS)
+    return { freshness: 'remote-stale', observedAt }
+  return { freshness: poll === undefined || poll > now ? 'unknown' : 'remote-current', observedAt }
+}
 
 function read(): State {
   const empty: State = { known: {}, put: [], remove: {}, where: {}, meta: {}, seen: {}, tip: {} }
@@ -289,6 +311,7 @@ export function syncRunsEnv(env: EnvRemote): Promise<void> {
     try {
       list = await call('runs_remote_list', env)
     } catch (e) {
+      lastPoll.set(key, null)
       report(env, 'read', e)
       return
     }
@@ -331,11 +354,13 @@ export function syncRunsEnv(env: EnvRemote): Promise<void> {
       for (const id of drop) sent.delete(id)
       s.drop(drop)
     }
+    let failed = false
     for (let i = 0; i < fetch.length; i += FETCH_CHUNK) {
       let texts: string[]
       try {
         texts = await call('runs_remote_fetch', { ...env, ids: fetch.slice(i, i + FETCH_CHUNK) })
       } catch (e) {
+        failed = true
         report(env, 'read', e)
         break
       }
@@ -371,6 +396,7 @@ export function syncRunsEnv(env: EnvRemote): Promise<void> {
         state.put = state.put.filter(id => id !== o.id)
       }
     }
+    lastPoll.set(key, failed ? null : now)
     // What the environment lacks: runs made here (or before this mirror existed).
     for (const o of s.runs()) {
       const at = envOf(o.projectPath)

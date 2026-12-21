@@ -5,7 +5,7 @@ import { managed } from './executionPolicy.ts'
 import { managedReviewComplete } from './orchestrationWorkflow.ts'
 import { recordId, validRunId } from './runWorkflow.ts'
 import { safeScope, validGraph } from './runTasks.ts'
-import { criterionPasses, exitedRun } from './criterionEvidence.ts'
+import { criterionPasses, exitedRun, matchesTest } from './criterionEvidence.ts'
 
 export function syncCriteria(o: Orchestration, p: Phase, supplied = p.criteria) {
   if (!o.format) return
@@ -54,7 +54,7 @@ export function recordEvidence(p: Phase, data: Omit<Evidence, 'id' | 'revision'>
   if (list.length >= 200) return
   if (c) {
     for (const older of list) if (older.criterion === c.id) older.stale = true
-    if (c.method === 'test' && data.source === 'tool' && exitedRun(data) && !data.stale) c.result = data.exit === 0 ? 'passed' : 'failed'
+    if (c.method === 'test' && data.source === 'tool' && matchesTest(c, data) && exitedRun(data) && !data.stale) c.result = data.exit === 0 ? 'passed' : 'failed'
     else if (data.source === 'manual' && c.method === 'manual' || data.source === 'reviewer' && c.method === 'review') c.result = 'passed'
     else c.result = 'unverified'
   }
