@@ -17,7 +17,7 @@ import type { ChatRow } from '~/types/ipc'
 import type { LinkedItem } from '~/types/chat'
 import type { TrackerDeps } from '~/utils/orchestrationTracker'
 import { refreshHosting } from '~/composables/hostingStatus'
-import { managed, needsRepository, pinRepository, preparePolicy, runRepository } from '~/utils/executionPolicy'
+import { managed, needsRepository, pinRepository, preparePolicy } from '~/utils/executionPolicy'
 import { orchestratorTabId } from '~/utils/orchestratorTabs'
 import { previewRepo } from '~/utils/mockWorkflow'
 import { mockJobOf } from '~/utils/mockTeam'
@@ -1177,10 +1177,13 @@ export const useOrchestrator = defineStore('orchestrator', {
       if (!o || o.archived || (o.status !== 'paused' && o.status !== 'failed') || drivenRuns.has(id) || !mayWrite(o)) return
       preparePolicy(o)
       if (o.settings.where === 'environment') return this._handOver(id, 'resume')
-      if (needsRepository(o) && !runRepository(o)) {
+      if (needsRepository(o)) {
         const link = await this.checkTracker(o.projectPath)
-        if (link.state === 'ready' && link.repo) pinRepository(o, link.repo)
-        if (drivenRuns.has(id) || !mayWrite(o)) return
+        if (link.state === 'ready' && link.repo) {
+          if (o.tracker) o.tracker.repo = link.repo
+          if (o.policy) o.policy.origin = link.repo
+        }
+        if ((o.status !== 'paused' && o.status !== 'failed') || drivenRuns.has(id) || !mayWrite(o)) return
       }
       resumeRun(o)
       this.persist(id)
@@ -1258,10 +1261,15 @@ export const useOrchestrator = defineStore('orchestrator', {
       if (this.byId(id) !== o || !mayWrite(o) || this.inEnvironment[id]) return
       if (how === 'start' ? o.status !== 'draft' : o.status !== 'paused' && o.status !== 'failed') return
       delete this.startErrors[id]
-      if (needsRepository(o) && !runRepository(o)) {
-        // The repository is read from the project's remotes there, as the coordinator's gh will.
+      if (needsRepository(o)) {
+        // The repository is read from the project's remotes there, as the coordinator's gh will. Read again on Resume:
+        // the project may have been renamed or transferred since the run started.
         const link = await call('gh_repo_link', { path: o.projectPath }).catch(() => null)
-        if (link?.provider === 'github') pinRepository(o, repoText(link))
+        if (link?.provider === 'github') {
+          const repo = repoText(link)
+          if (o.tracker) o.tracker.repo = repo
+          if (o.policy) o.policy.origin = repo
+        }
       }
       if (how === 'start') startRun(o)
       else resumeRun(o)
