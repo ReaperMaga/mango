@@ -1,7 +1,7 @@
 import { applyPlan, newOrchestration } from '~/utils/orchestration'
 import { describe, expect, it } from 'vitest'
 import type { Thread } from '~/types/chat'
-import { groupChats, projectLabels, teamSection, usageLabel } from './board'
+import { addCounts, countsLabel, groupChats, projectLabels, runCounts, teamChats, teamSection, usageLabel } from './board'
 
 const chat = (id: string, over: Partial<Thread> = {}): Thread => ({
   id, title: id, projectPath: 'env://h/dev/app', status: 'working', agent: 'claude', mode: 'ask',
@@ -49,20 +49,34 @@ describe('Mission Control', () => {
   })
 })
 
-it('filters team decisions before running and hides settled and archived runs', () => {
+it('ranks a decision before the run status and hides archived runs', () => {
   const run = newOrchestration('env://h/dev/app', { agent: 'codex', model: 'default' })
   run.settings.planFirst = true
   applyPlan(run, { phases: [{ title: 'Search', goal: 'Find things' }] })
   run.status = 'running'
-  expect(teamSection(run, {})).toBe('waiting')
+  expect(teamSection(run)).toBe('waiting')
   run.decisions = []
-  expect(teamSection(run, {})).toBe('running')
+  expect(teamSection(run)).toBe('running')
   run.status = 'failed'
-  expect(teamSection(run, {})).toBe('error')
+  expect(teamSection(run)).toBe('error')
   run.status = 'done'
-  expect(teamSection(run, {})).toBe('finished')
-  run.chats = { lead: 'c' }
-  expect(teamSection(run, { c: chat('c', { status: 'done' }) })).toBeNull()
+  expect(teamSection(run)).toBe('finished')
   run.archived = true
-  expect(teamSection(run, {})).toBeNull()
+  expect(teamSection(run)).toBeNull()
+})
+
+it('keeps member chats on their orchestrator and counts what they hold', () => {
+  const run = newOrchestration('env://h/dev/app', { agent: 'codex', model: 'default' })
+  run.chats = { lead: 'lead', a: 'a', b: 'b', c: 'c', d: 'd' }
+  const threads = Object.fromEntries([
+    chat('lead', { status: 'waiting' }), chat('a', { status: 'done', seen: false }), chat('b', { status: 'done', seen: false }),
+    chat('c', { status: 'error' }), chat('d'), chat('sub', { parentId: 'd', status: 'waiting' }),
+    chat('own', { status: 'done', seen: false }),
+  ].map(c => [c.id, c]))
+  expect([...teamChats([run], threads)].sort()).toEqual(['a', 'b', 'c', 'd', 'lead', 'sub'])
+  const counts = runCounts(run, threads, { d: { status: 'running', at: 1 } })
+  expect(counts).toEqual({ waiting: 2, finished: 2, running: 1, error: 1 })
+  expect(countsLabel(counts, k => k)).toBe('2 waiting · 1 error · 2 finished')
+  expect(countsLabel(addCounts([counts, { waiting: 0, finished: 1, running: 0, error: 1 }]), k => k)).toBe('2 waiting · 2 errors · 3 finished')
+  expect(countsLabel(addCounts([]), k => k)).toBe('')
 })

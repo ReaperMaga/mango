@@ -2,6 +2,7 @@ import { projectLabel } from '~/utils/paths'
 import { hasUnreadResult, type Thread } from '~/types/chat'
 import { contextPercent, formatCost, formatTokens } from '~/agents/context'
 import type { ElsewhereRun } from '@/state/threadModel'
+import type { Orchestration } from '~/types/orchestration'
 
 export const primary = ['waiting', 'finished', 'running', 'error'] as const
 export const sections = [...primary, 'recent', 'idle', 'settled'] as const
@@ -36,19 +37,23 @@ export function startedAt(chat: Thread) {
 }
 
 /** A remote run is saved locally as Working. Its live state takes precedence over the read flag. */
+export function chatSection(chat: Thread, elsewhere: Record<string, ElsewhereRun>): Exclude<Section, 'recent'> {
+  const status = elsewhere[chat.id]?.status ?? chat.status
+  if (status === 'waiting' || status === 'error') return status
+  if (status === 'running' || status === 'queued') return 'running'
+  if (hasUnreadResult(chat)) return 'finished'
+  return status === 'done' ? 'settled' : 'idle'
+}
+
 export function groupChats(chats: readonly Thread[], elsewhere: Record<string, ElsewhereRun>) {
   const groups: Record<Section, Thread[]> = {
     waiting: [], finished: [], running: [], error: [], recent: [], idle: [], settled: [],
   }
   for (const chat of chats) {
     if (chat.archived) continue
-    const status = elsewhere[chat.id]?.status ?? chat.status
-    if (chat.parentId && status !== 'waiting') continue
-    if (status === 'waiting' || status === 'error') groups[status].push(chat)
-    else if (status === 'running' || status === 'queued') groups.running.push(chat)
-    else if (hasUnreadResult(chat)) groups.finished.push(chat)
-    else if (status === 'done') groups.settled.push(chat)
-    else groups.idle.push(chat)
+    const section = chatSection(chat, elsewhere)
+    if (chat.parentId && section !== 'waiting') continue
+    groups[section].push(chat)
   }
   for (const key of sections) {
     const list = groups[key]
@@ -77,12 +82,46 @@ export function usageLabel(chat: Pick<Thread, 'messages' | 'context'>) {
 }
 
 /** Count one run per row. A decision takes precedence over the live coordinator or a pause. */
-export function teamSection(run: import('~/types/orchestration').Orchestration, threads: Record<string, Thread>): Section | null {
+export function teamSection(run: Orchestration): Section | null {
   if (run.archived || run.status === 'draft') return null
   if (run.decisions?.some(d => d.status === 'pending')) return 'waiting'
   if (run.status === 'running') return 'running'
-  const ids = Object.values(run.chats)
-  if (ids.length && ids.every(id => threads[id]?.archived || threads[id]?.status === 'done')) return null
   if (run.status === 'failed') return 'error'
   return run.status === 'done' ? 'finished' : 'idle'
+}
+
+/** Member chats, and their sub-agents, show on their orchestrator instead of the board. */
+export function teamChats(runs: readonly Orchestration[], threads: Record<string, Thread>) {
+  const ids = new Set(runs.flatMap(run => Object.values(run.chats)))
+  for (const chat of Object.values(threads)) if (chat.parentId && ids.has(chat.parentId)) ids.add(chat.id)
+  return ids
+}
+
+export type RunCounts = Record<typeof primary[number], number>
+
+/** What an orchestrator holds: pending decisions and requests, unread results, working and failed chats. The label leaves out working ones. */
+export function runCounts(run: Orchestration, threads: Record<string, Thread>, elsewhere: Record<string, ElsewhereRun>): RunCounts {
+  const counts: RunCounts = { waiting: run.decisions?.filter(d => d.status === 'pending').length ?? 0, finished: 0, running: 0, error: 0 }
+  const members = new Set(Object.values(run.chats))
+  for (const chat of Object.values(threads)) {
+    if (chat.archived || !(members.has(chat.id) || chat.parentId && members.has(chat.parentId))) continue
+    const section = chatSection(chat, elsewhere)
+    if (chat.parentId && section !== 'waiting') continue
+    if (section === 'waiting' || section === 'error' || section === 'finished' || section === 'running') counts[section]++
+  }
+  return counts
+}
+
+export function addCounts(list: readonly RunCounts[]): RunCounts {
+  const sum: RunCounts = { waiting: 0, finished: 0, running: 0, error: 0 }
+  for (const counts of list) for (const key of primary) sum[key] += counts[key]
+  return sum
+}
+
+export function countsLabel(counts: RunCounts, tr: (key: string) => string) {
+  return [
+    counts.waiting && counts.waiting + ' ' + tr('waiting'),
+    counts.error && counts.error + ' ' + tr(counts.error === 1 ? 'error' : 'errors'),
+    counts.finished && counts.finished + ' ' + tr('finished'),
+  ].filter(Boolean).join(' · ')
 }
