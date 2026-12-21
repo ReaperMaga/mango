@@ -1,8 +1,8 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. b6a66fde94ed89770ceb51d31900cd5c
+// Built from app/ by `pnpm coordinator:build`. Do not edit. d3208927afefcfda996ef232dc0e22df
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/runDecisions.ts app/utils/runInbox.ts app/utils/runRecord.ts app/utils/runTasks.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { accessSync, chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, statfsSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { mkdir, open, writeFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
@@ -8336,6 +8336,7 @@ function systemPromptFor(o, persona) {
 	if (managed(o)) rules.push("- Mango manages the GitHub workflow. Never push, merge, switch branches, or close issues. Follow the run requirements in every job.");
 	else if (o.tracker?.push) rules.push("- Mango pushes the current branch after each phase and at the end. Do not push yourself.");
 	rules.push("- Work in the real project: read the code before you judge or change it, and run the checks it has (build, tests, linter).");
+	if (o.settings.where === "environment") rules.push("- For scratch builds use mktemp -d so it respects TMPDIR. Hard-coded /tmp paths can exhaust RAM. Check free space first and clean up only your own temporary build files.");
 	rules.push(o.format ? "- Use a structured task question when a product decision blocks work. A product answer never grants tool permission." : "- Nobody watches this chat and nobody answers questions. When something is unclear, choose the sensible option and say what you chose.");
 	rules.push("- Keep replies brief. When a job asks for a fenced block, put it at the end of your reply exactly in the format shown, with valid JSON.");
 	return [
@@ -12533,6 +12534,24 @@ function providerSpawn(base, p) {
 * by `RUN_PUT`'s rules; the coordinator's own `<id>.owner` is what makes `RUN_PUT` refuse desktops while it drives.
 * Plain Node (`node:fs`), no dependencies. Not in the app's typecheck (it has no Node types): `nuxt.config.ts` leaves it out.
 */
+/** Large scratch builds on Linux tmpfs count against the same memory limit as the coordinator.
+* Keep an existing disk-backed temp directory. If no writable alternative exists, leave it alone. */
+function diskTemp(home, temp, fsType = (path) => statfsSync(path).type) {
+	const inMemory = (path) => [16914836, 2240043254].includes(fsType(path) >>> 0);
+	try {
+		if (!inMemory(temp)) return;
+		const dir = join(home, ".cache", "mango", "tmp");
+		mkdirSync(dir, {
+			recursive: true,
+			mode: 448
+		});
+		if (inMemory(dir)) return;
+		accessSync(dir, constants.W_OK | constants.X_OK);
+		return dir;
+	} catch {
+		return;
+	}
+}
 /** The store in the environment: the shared folders and the coordinator's own (`~/.local/share/mango/coordinator`). */
 function diskStore(home, runId) {
 	const folders = new SharedFolders(home);
@@ -13468,6 +13487,8 @@ async function main() {
 		process.exit(2);
 	}
 	let handoff = parseHandoff(await firstLine());
+	const scratch = diskTemp(homedir(), tmpdir());
+	if (scratch) process.env.TMPDIR = scratch;
 	const path = searchPath();
 	const stamp = () => (/* @__PURE__ */ new Date()).toISOString().slice(11, 19);
 	const tag = process.env.MANGO_RUN;

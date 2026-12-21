@@ -124,12 +124,6 @@ const controls = new Map<string, Control>()
 const startedChats = new Map<string, Set<string>>()
 /** Runs this window is handing to their environment's coordinator: the copy it sends names `ENVIRONMENT` as driver. */
 const handed = new Set<string>()
-/** When a coordinator's `.alive` was last asked about, by run. */
-const aliveAsked = new Map<string, number>()
-const ALIVE_EVERY_MS = 60_000
-/** Runs whose environment's coordinator was found gone: their copies (still saying running there) read paused here. */
-const goneCoordinators = new Set<string>()
-const GONE_NOTE = 'The coordinator in the environment is no longer running (the server may have restarted). Resume to start it again.'
 /** The "Team setup" chat whose turn is writing a run's team now. */
 const casting = new Map<string, string>()
 
@@ -853,8 +847,6 @@ export const useOrchestrator = defineStore('orchestrator', {
         setElsewhere: (id, on) => {
           if (on) this.elsewhere[id] = true
           else delete this.elsewhere[id]
-          // Driven in its environment: whether its coordinator is still there is asked now and then (at most once a minute).
-          if (on && this.inEnvironment[id]) void this._checkAlive(id)
         },
         drop: ids => this._dropRemote(ids),
         lost: (id) => { void this.stop(id) },
@@ -870,21 +862,8 @@ export const useOrchestrator = defineStore('orchestrator', {
       const out: Orchestration[] = []
       for (const { run, elsewhere, driver } of items) {
         if (drivenRuns.has(run.id) || removed.has(run.id)) continue
-        // Driven by the environment's coordinator: read only here, and asked now and then whether it is still there.
-        if (driver === ENVIRONMENT && run.status === 'running' && goneCoordinators.has(run.id)) {
-          // Its coordinator is gone: paused here until Resume starts another.
-          pauseRun(run, GONE_NOTE, Date.now(), false, { code: 'coordinatorGone' })
-          delete this.inEnvironment[run.id]
-          delete this.elsewhere[run.id]
-          const at = this.runs.findIndex(o => o.id === run.id)
-          if (at >= 0) this.runs[at] = run
-          else this.runs.push(run)
-          out.push(this.byId(run.id)!)
-          continue
-        }
         if (driver === ENVIRONMENT && run.status === 'running' && elsewhere) {
           this.inEnvironment[run.id] = true
-          void this._checkAlive(run.id)
         } else {
           delete this.inEnvironment[run.id]
           handed.delete(run.id)
@@ -1254,7 +1233,6 @@ export const useOrchestrator = defineStore('orchestrator', {
       const alive = await call('coordinator_alive', { hostId: at.hostId, instance: at.instance, runId: id }).catch(() => false)
       if (alive) {
         this.startErrors[id] = 'A coordinator is still running this run in the environment. Mango read its copy again.'
-        goneCoordinators.delete(id)
         await syncRunsOf(o.projectPath).catch(() => {})
         return
       }
@@ -1274,7 +1252,6 @@ export const useOrchestrator = defineStore('orchestrator', {
       if (how === 'start') startRun(o)
       else resumeRun(o)
       handed.add(id)
-      goneCoordinators.delete(id)
       this.persist(id)
       try {
         // The envelope naming the environment is there before the coordinator reads it.
@@ -1286,7 +1263,7 @@ export const useOrchestrator = defineStore('orchestrator', {
         await call('coordinator_start', { hostId: at.hostId, instance: at.instance, dir: at.dir, runId: id, providers })
         this.inEnvironment[id] = true
         this.elsewhere[id] = true
-        aliveAsked.set(id, Date.now())
+        handed.delete(id)
       } catch (e) {
         handed.delete(id)
         const now = this.byId(id)
@@ -1312,27 +1289,6 @@ export const useOrchestrator = defineStore('orchestrator', {
       // Its saved copy says how it ended: look sooner than the minute.
       const env = envOf(this.byId(id)?.projectPath)
       if (env) setTimeout(() => void syncRunsOf(this.byId(id)?.projectPath ?? ''), command === 'stop' ? 3000 : 1500)
-    },
-
-    /**
-     * Whether the coordinator of a run driven in its environment is still there (its `.alive`, at most once a minute). A
-     * run whose coordinator is gone (the server restarted) reads paused here, with a note, and Resume starts a new one.
-     */
-    async _checkAlive(id: string) {
-      const o = this.byId(id)
-      const at = parseEnvPath(o?.projectPath)
-      if (!o || !at || Date.now() - (aliveAsked.get(id) ?? 0) < ALIVE_EVERY_MS) return
-      aliveAsked.set(id, Date.now())
-      let alive = true
-      try { alive = await call('coordinator_alive', { hostId: at.hostId, instance: at.instance, runId: id }) } catch { return }
-      const now = this.byId(id)
-      if (alive || !now || now.status !== 'running' || !this.inEnvironment[id]) return
-      delete this.inEnvironment[id]
-      delete this.elsewhere[id]
-      delete this.pausing[id]
-      handed.delete(id)
-      goneCoordinators.add(id)
-      pauseRun(now, GONE_NOTE, Date.now(), false, { code: 'coordinatorGone' })
     },
 
     /** A manual resolution belongs to one workspace snapshot. Git verifies it again on Resume. */

@@ -13,7 +13,7 @@ import type { Orchestration } from '../app/types/orchestration.ts'
 import { newOrchestration, newPersona, normalizeOrchestration, startRun } from '../app/utils/orchestration.ts'
 import { mockTeamReply } from '../app/utils/mockTeam.ts'
 import { ENVIRONMENT, startCoordinator, type CoordinatorOptions } from '../app/coordinator/coordinator.ts'
-import { SharedFolders, diskStore } from '../app/coordinator/shared.ts'
+import { SharedFolders, diskStore, diskTemp } from '../app/coordinator/shared.ts'
 import { CLEARED, parseHandoff, providerSpawn } from '../app/coordinator/providers.ts'
 import { ghTracker, issueThreadFrom, pushRun } from '../app/coordinator/tracker.ts'
 import { startTurn } from '../app/coordinator/turn.ts'
@@ -25,6 +25,19 @@ const KEY = 'sk-secret-0123456789abcdef'
 function home() {
   return mkdtempSync(join(tmpdir(), 'mango-coord-'))
 }
+
+test('scratch builds leave a memory-backed temp directory only when disk storage is available', t => {
+  const h = home()
+  t.after(() => rmSync(h, { recursive: true, force: true }))
+  const dir = join(h, '.cache', 'mango', 'tmp')
+  const ram = 0x01021994, disk = 0xef53
+  assert.equal(diskTemp(h, '/custom', () => disk), undefined)
+  assert.ok(!existsSync(dir))
+  assert.equal(diskTemp(h, '/tmp', path => path === '/tmp' ? ram : disk), dir)
+  assert.ok(existsSync(dir))
+  assert.equal(diskTemp(h, '/tmp', () => ram), undefined)
+  assert.equal(diskTemp(h, '/tmp', () => { throw Error('unavailable') }), undefined)
+})
 
 test('the coordinator copies a phase picture before its source changes and refuses non-images', async (t) => {
   const h = home()

@@ -1300,6 +1300,7 @@ export function systemPromptFor(o: Orchestration, persona: Persona): string {
   if (managed(o)) rules.push('- Mango manages the GitHub workflow. Never push, merge, switch branches, or close issues. Follow the run requirements in every job.')
   else if (o.tracker?.push) rules.push('- Mango pushes the current branch after each phase and at the end. Do not push yourself.')
   rules.push('- Work in the real project: read the code before you judge or change it, and run the checks it has (build, tests, linter).')
+  if (o.settings.where === 'environment') rules.push('- For scratch builds use mktemp -d so it respects TMPDIR. Hard-coded /tmp paths can exhaust RAM. Check free space first and clean up only your own temporary build files.')
   rules.push(o.format ? '- Use a structured task question when a product decision blocks work. A product answer never grants tool permission.' :
     '- Nobody watches this chat and nobody answers questions. When something is unclear, choose the sensible option and say what you chose.')
   rules.push('- Keep replies brief. When a job asks for a fenced block, put it at the end of your reply exactly in the format shown, with valid JSON.')

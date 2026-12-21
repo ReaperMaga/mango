@@ -216,7 +216,11 @@ A remote project's setup asks **Where it runs**:
 
 The choice can be changed while the run is paused (**Settings** on the paused run).
 
-A run driven in the environment can receive messages, decisions, Pause and Stop from connected devices. Its chats remain read-only during execution. The first valid decision wins. If your connection drops, refresh before resending. If the coordinator exits, reconnect and use **Resume** to continue. Update the desktop and phone together before sharing new runs.
+A run driven in the environment can receive messages, decisions, Pause and Stop from connected devices. Its chats remain read-only during execution. The first valid decision wins. If your connection drops, refresh before resending. Update the desktop and phone together before sharing new runs.
+
+If the coordinator exits unexpectedly, the desktop shows **Paused** once it can reach the environment, both coordinator processes are gone and the heartbeat and last save are at least 90 seconds old. **Resume** continues from the last saved run, including queued messages. A completed phase stays complete. The lead may still need to check the goal and write the final summary.
+
+On Linux, if the default temporary folder uses RAM, the coordinator sets `TMPDIR` to `~/.cache/mango/tmp` when that folder is writable and disk-backed. Tools that use a fixed path such as `/tmp` can still consume RAM. Mango leaves existing temporary files alone.
 
 New runs use a versioned format. Started legacy runs keep their original worker assignments and limits. When opening an older unstarted draft with custom workers, review the proposed groups before accepting conversion. Individual worker instructions are replaced by the lead’s task briefs. Earlier reports remain readable.
 
