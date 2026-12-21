@@ -20,6 +20,8 @@ const props = withDefaults(defineProps<{
   maxWidth?: number
   /** A search row at the top that narrows the rows (by label, aside and hint) as you type; a string is its placeholder. */
   search?: boolean | string
+  /** Reserve the full search row height even when the options overflow. */
+  fixedSearch?: boolean
 }>(), { placement: 'bottom-start', width: 240, search: false })
 
 const emit = defineEmits<{ closed: [] }>()
@@ -384,7 +386,7 @@ defineExpose({ show: () => show(), showAt, close, toggle })
           tabindex="-1"
           @keydown="onKey"
         >
-          <label v-if="search" class="pop-search">
+          <label v-if="search" class="pop-search" :class="{ 'menu__search--fixed': fixedSearch }">
             <Search aria-hidden="true" />
             <input
               ref="field"
@@ -514,6 +516,7 @@ defineExpose({ show: () => show(), showAt, close, toggle })
   overflow: hidden;
 }
 /* The rows scroll between the search and the foot, which stay put. */
+.menu__search--fixed { flex: none; }
 .menu__list { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 .menu__body { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .menu__item:disabled { cursor: default; }

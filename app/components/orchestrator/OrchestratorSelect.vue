@@ -44,7 +44,7 @@ async function open(toggle: () => void) {
 
 <template>
   <UiMenu class="orc-select" :class="size && 'orc-select--' + size" :label="label" :items="items"
-    :width="width" :max-width="size === 'count' ? width : Math.max(width, 420)" :max-height="360" :search="searchable">
+    :width="width" :max-width="size === 'count' ? width : Math.max(width, 420)" :max-height="360" :search="searchable" fixed-search>
     <template #default="{ toggle, open: expanded }">
       <button :id="id" ref="trigger" class="choice input-select" :class="{ input: size === 'field' }" type="button" aria-haspopup="menu" :aria-expanded="expanded"
         :disabled="disabled || !options.length" :aria-label="label" :aria-describedby="valueId"
