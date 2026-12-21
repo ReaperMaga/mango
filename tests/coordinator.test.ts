@@ -10,9 +10,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AgentAdapter, AgentRunOptions } from '../app/agents/types.ts'
 import type { Orchestration } from '../app/types/orchestration.ts'
-import { addMessage, newOrchestration, newPersona, nextJob, normalizeOrchestration, resume, startRun } from '../app/utils/orchestration.ts'
+import { addMessage, newOrchestration, newPersona, nextJob, normalizeOrchestration, requestRecheck, resume, startRun } from '../app/utils/orchestration.ts'
 import { createControl, drive } from '../app/utils/orchestrationEngine.ts'
 import { runEnvelope, sharedRunView } from '../app/utils/sharedRuns.ts'
+import { runOutcome } from '../app/utils/runFacts.ts'
+import type { CoordinatorStore } from '../app/coordinator/store.ts'
 import { mockJobOf, mockTeamReply } from '../app/utils/mockTeam.ts'
 import { ENVIRONMENT, startCoordinator, type CoordinatorOptions } from '../app/coordinator/coordinator.ts'
 import { SharedFolders, diskStore, diskTemp } from '../app/coordinator/shared.ts'
@@ -156,8 +158,12 @@ test('every checkpoint of a follow-up that adds work recovers locally and in the
     const h = home()
     t.after(() => rmSync(h, { recursive: true, force: true }))
     new SharedFolders(h).put('runs', o.id, 0, 1000, runEnvelope(json, ENVIRONMENT, o.format))
-    const result = await startCoordinator(options(h, o, fake())).done
-    assert.equal(result.end, 'done')
+    // No control is sent here, and the coordinator reads the control file at each checkpoint anyway: the 10 ms poll
+    // and 20 ms heartbeat only added timer interleavings (and file writes) that this recovery does not depend on.
+    const opts = options(h, o, fake(), { controlPollMs: 60_000, aliveMs: 60_000 })
+    const result = await startCoordinator(opts).done
+    // A failure names its cause: the saved note and the coordinator's log (a refused or failed save shows there).
+    assert.equal(result.end, 'done', JSON.stringify({ note: readRun(h, o.id).run.note, code: readRun(h, o.id).run.noteCode, lines: opts.lines }))
     const finished = readRun(h, o.id).run
     assert.equal(finished.phases.length, count + 1)
     assert.equal(finished.checks, 1)
@@ -263,6 +269,18 @@ for (const event of ['noProgress', 'checkLimit', 'goal', 'stop'] as const) {
       const count = seen.length
       assert.equal((await startCoordinator(opts).done).end, 'paused')
       assert.equal(seen.length, count)
+      const held = normalizeOrchestration(readRun(h, o.id).run)!
+      assert.equal(requestRecheck(held), event === 'noProgress')
+      if (event === 'noProgress') {
+        const folders = new SharedFolders(h)
+        const rev = folders.rev('runs', o.id)!
+        assert.equal(folders.put('runs', o.id, rev, rev + 1, runEnvelope(JSON.stringify(held), null, held.format)), 'ok')
+        assert.equal((await startCoordinator(opts).done).end, 'paused')
+        assert.deepEqual(seen.slice(count).map(turn => mockJobOf(turn.prompt)), ['check'])
+        assert.equal(readRun(h, o.id).run.checks, 2)
+        assert.equal((await startCoordinator(opts).done).end, 'paused')
+        assert.equal(seen.length, count + 1)
+      }
     }
   })
 }
@@ -804,4 +822,103 @@ test('coordinator handoff and recovery retain required PRs and never use the leg
   assert.equal(builds, 4)
   assert.equal(published, 4)
   assert.equal(done.phases[0].delivery.pull.number, 1)
+})
+
+test('a coordinator that loses the run while making a chat starts no turn and writes nothing more', async t => {
+  const h = home()
+  t.after(() => rmSync(h, { recursive: true, force: true }))
+  const o = team(0, 0)
+  handOver(h, o)
+  const disk = diskStore(h, o.id)
+  let taken = false
+  const after: string[] = []
+  // Another computer took the run over just as the lead's chat was named in it.
+  const store: CoordinatorStore = { ...disk, put(kind, id, base, rev, data, checkpoint) {
+    if (taken) { after.push(kind); return 'stale' }
+    if (kind === 'runs' && Object.keys(JSON.parse(data).run.chats ?? {}).length) { taken = true; return 'stale' }
+    return disk.put(kind, id, base, rev, data, checkpoint)
+  } }
+  const seen: AgentRunOptions[] = []
+  const opts = options(h, o, fake({ seen }), { store, controlPollMs: 60_000, aliveMs: 60_000 })
+  assert.deepEqual(await startCoordinator(opts).done, { code: 0, end: 'lost' })
+  assert.ok(taken)
+  assert.equal(seen.length, 0, 'no agent started')
+  assert.deepEqual(after, [], 'no run or chat saved after the loss')
+  assert.deepEqual(readdirSync(join(h, '.local/share/mango/chats')).filter(n => n.endsWith('.json')), [])
+  assert.equal(readRun(h, o.id).run.status, 'running', 'the copy there stays the one the new driver saw')
+})
+
+/** A run with a GitHub push still owed after its summary: the push failed, so Resume retries only that. */
+async function owedPush(h: string) {
+  const o = team(0, 0)
+  o.tracker = { kind: 'github', repo: 'you/shop', push: true }
+  handOver(h, o)
+  let n = 0
+  const gh = async (args: string[], input?: string) => {
+    if (args[1] === 'graphql') return JSON.stringify({ data: { repository: { issue: { number: 1, url: 'https://github.com/you/shop/issues/1', title: 'x', body: '', state: 'OPEN', comments: { nodes: [] } } } } })
+    if (input?.includes('"title"')) { n++; return JSON.stringify({ number: n, html_url: `https://github.com/you/shop/issues/${n}` }) }
+    return ''
+  }
+  const push = async () => { if (readRun(h, o.id).run.summary) throw new Error('Push rejected') }
+  const end = await startCoordinator(options(h, o, fake(), { gh, push, controlPollMs: 60_000, aliveMs: 60_000 })).done
+  assert.equal(end.end, 'paused')
+  const saved = readRun(h, o.id).run
+  assert.equal(saved.tracker.pushPending, true)
+  assert.ok(saved.summary)
+  return { o, gh }
+}
+
+for (const word of ['stop', 'pause'] as const) {
+  test(`a ${word} left before a recovered push is read before anything is published`, async t => {
+    const h = home()
+    t.after(() => rmSync(h, { recursive: true, force: true }))
+    const { o, gh } = await owedPush(h)
+    mkdirSync(coordFile(h, ''), { recursive: true })
+    writeFileSync(coordFile(h, o.id + '.control'), word)
+    const pushes: string[] = []
+    const seen: AgentRunOptions[] = []
+    // No poll runs: only the reads before driving and at the publication checkpoint can see it.
+    const opts = options(h, o, fake({ seen }), { gh, push: async repo => { pushes.push(repo) }, controlPollMs: 60_000, aliveMs: 60_000 })
+    assert.equal((await startCoordinator(opts).done).end, word === 'stop' ? 'stopped' : 'paused')
+    assert.deepEqual(pushes, [])
+    assert.equal(seen.length, 0)
+    const saved = normalizeOrchestration(readRun(h, o.id).run)!
+    assert.equal(saved.status, 'paused')
+    assert.equal(saved.tracker!.pushPending, true)
+    assert.equal(runOutcome(saved), word === 'stop' ? 'stopped' : 'paused')
+    assert.ok(!existsSync(coordFile(h, o.id + '.control')))
+    // Resume goes on with the push alone.
+    assert.equal((await startCoordinator(opts).done).end, 'done')
+    assert.deepEqual(pushes, ['you/shop'])
+    assert.equal(seen.length, 0)
+  })
+}
+
+test('Stop while the coordinator sleeps on a decision is saved as a stop, with the decision kept', { timeout: 12000 }, async t => {
+  const h = home()
+  const o = team(0, 0)
+  o.personas[0]!.agent = 'codex'
+  o.settings.planFirst = true
+  o.settings.where = 'environment'
+  handOver(h, o)
+  const seen: AgentRunOptions[] = []
+  const handle = startCoordinator(options(h, o, fake({ seen })))
+  t.after(async () => { handle.terminate(); await handle.done; rmSync(h, { recursive: true, force: true }) })
+  for (let i = 0; i < 250 && !readRun(h, o.id).run.waiting; i++) await tick()
+  const asleep = readRun(h, o.id).run as Orchestration
+  assert.equal(asleep.waiting, true)
+  const pending = asleep.decisions!.find(d => d.status === 'pending')!
+  assert.ok(pending)
+  writeFileSync(coordFile(h, o.id + '.control'), 'stop')
+  assert.deepEqual(await handle.done, { code: 0, end: 'stopped' })
+  const raw = readRun(h, o.id).run
+  assert.equal(raw.status, 'paused')
+  assert.equal(raw.waiting, undefined, 'nothing wakes it by itself')
+  assert.equal(raw.noteCode.code, 'stopped')
+  assert.equal(raw.events.at(-1).kind, 'stopped')
+  const saved = normalizeOrchestration(raw)!
+  assert.equal(runOutcome(saved), 'stopped')
+  assert.equal(saved.decisions!.find(d => d.id === pending.id)?.status, 'pending')
+  assert.equal(seen.length, 1, 'no turn after the stop')
+  assert.equal(readRun(h, o.id).run.status, 'paused')
 })

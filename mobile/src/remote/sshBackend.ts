@@ -2,7 +2,7 @@ import { isProvider } from '~/types/chat'
 import { coordinatorGone, wrapRun } from '~/utils/sharedRuns'
 import { componentScripts, coordinatorCode } from './coordinatorCode'
 import { componentCommand } from './components'
-import { ACTIVE_TEAMS, LAUNCH, CONTROL_TEAM, pausedAnswer, readTeam, teamId, type TeamRun } from './teams'
+import { ACTIVE_TEAMS, LAUNCH, CONTROL_TEAM, pausedAnswer, pausedRecheck, readTeam, teamId, type TeamRun } from './teams'
 import type { AgentId } from '~/types/chat'
 import type { AgentTransport, SpawnFn } from '~/agents/types'
 import { sessionArgs, tunnelArgs } from './sessions'
@@ -1048,10 +1048,18 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
         if (action.kind === 'resume' && !['draft', 'paused', 'failed'].includes(run.status)) throw new Error('Refresh the run before resuming.')
         const installed = await this.agentsInstalled(p.env, p.instance)
         if (run.personas.some(person => !installed.includes(person.agent))) throw new Error('Install the selected agents in Settings first.')
-        const rev = String(action.kind === 'start' ? now() : action.team.rev)
+        let rev = String(action.kind === 'start' ? now() : action.team.rev)
         if (action.kind === 'start') {
           const answer = await chatScript(at, PUT.replace('/mango/chats', '/mango/runs'), [id, '0', rev], wrapRun(JSON.stringify(run), null, at))
           if (answer.trim() !== 'ok') throw new Error('Run already exists.')
+        } else if (action.recheck) {
+          const latest = (await this.teamRuns(path)).find(t => t.run.id === id)
+          const updated = latest && pausedRecheck(latest, action)
+          if (!latest || !updated) throw new Error('Refresh the run before resuming.')
+          rev = String(Math.max(now(), latest.rev + 1))
+          const result = await chatScript(at, PUT.replace('/mango/chats', '/mango/runs'),
+            [id, String(latest.rev), rev], wrapRun(JSON.stringify(updated), null, at))
+          if (result.trim() !== 'ok') throw new Error('Refresh the run before resuming.')
         }
         const result = await execRaw(p, true, [[RUN_TAG, 'coord-' + id]], ['sh', '-c', LAUNCH, 'mango', id, rev, RUN_SCRIPT, p.dir], { stdin: coordinatorCode })
         if (result.code !== 0) throw new Error(result.stderr || 'Coordinator failed to start.')

@@ -42,14 +42,15 @@
 
 import type { Attachment } from '../types/chat.ts'
 import { managed, needsRepository, policyPrompt, preparePolicy, runRepository } from './executionPolicy.ts'
-import { verifyIssue, workflowFor, type Workflow } from './orchestrationWorkflow.ts'
+import { verifyIssue, workflowFor, WorkflowInterrupted, type Workflow } from './orchestrationWorkflow.ts'
 import type { Orchestration, OrchestrationNote, Phase, PhaseTask, ReportScreenshot } from '../types/orchestration.ts'
 import { ask, awaitingPlan, recordEvidence, taskQuestion } from './runDecisions.ts'
 import { recordId, validateWorkflow } from './runWorkflow.ts'
+import { checkSuperseded, completionRevision, recordAttempt } from './runFacts.ts'
+import { IntegrationDeferred, integrationGuard } from './workerWorktrees.ts'
 import { isDaybreakError } from '../agents/codexErrors.ts'
-import { cleanExcerpt } from './orchestrationSource.ts'
 import {
-  applyBuild, applyCheck, applyFix, applyPlan, applyReview, applySteer, applyTaskReport, applyTasks, applyWrap, beginJob, canFinalize,
+  recordIncomplete, restoreCompletion, applyBuild, applyCheck, applyFix, applyPlan, applyReview, applySteer, applyTaskReport, applyTasks, applyWrap, beginJob, canFinalize,
   canDelegateFeedback, earlyReviewPrompt, parallelWork, waitingMessages, normalizeIssueRef, addMessage, explicitBlock, validReview, closePhase, fail, failTask, finishRun, incompleteReview, isFixHandoff, leadOf, nextJob, noteStoppedWork, noteTalk, parseCheck, parsePlan, parseReview, parseSteer, parseTasks,
   pause, personaOf, phaseScreenshot, promptFor, proseOf, repairPrompt, replyTagOf, startsFresh, startsTalk, talkKey, taggedJson, type Job, type ReplyTag,
 } from './orchestration.ts'
@@ -188,6 +189,8 @@ export function watchBackground(hooks: BackgroundWatchHooks, times: { graceMs?: 
 
 /** How one turn in a persona's chat went. */
 export interface TurnResult {
+  /** The driver refused launch before the agent received the prompt. */
+  notStarted?: boolean
   /** Supplied only by an observing driver, never parsed from agent output. */
   checks?: { criterion: string; command: string; exit: number; summary: string }[]
   status: 'done' | 'error' | 'stopped'
@@ -279,10 +282,11 @@ function turnGuard(o: Orchestration, id: string, job?: Job, taskId?: string) {
     phases.map(p => [p.id, p.revision, p.revisionRequested, p.status, p.goal, p.checks, p.summary]),
     task?.dispatch, task?.assigned, task?.brief, task?.writes, prior?.fixed,
     job?.kind === 'fix' && phase?.rounds[job.round]?.fixed,
-    job?.kind === 'check' || job?.kind === 'wrap' ? [o.checks, o.lastCheck, o.summary] : undefined,
+    job?.kind === 'check' || job?.kind === 'wrap'
+      ? [o.checks, o.lastCheck, o.summary, o.recheckRequested, completionRevision(o)] : undefined,
   ])
   const initial = stamp()
-  const messages = waitingMessages(o).join()
+  const messages = waitingMessages(o)
   return () => {
     if (o.status !== 'running' || !owner || personaOf(o, id) !== owner || initial !== stamp()) return false
     if (job && 'phase' in job) {
@@ -293,15 +297,18 @@ function turnGuard(o: Orchestration, id: string, job?: Job, taskId?: string) {
       if (job.kind === 'review' && (phase.rounds.length < job.round || phase.rounds.length > job.round + 1 ||
         phase.rounds[job.round]?.reviews.some(v => v.persona === id))) return false
     } else if (phases.length !== o.phases.length || phases.some((p, i) => o.phases[i] !== p)) return false
-    if (job?.kind === 'check') return nextJob(o).kind === 'check'
+    if (job?.kind === 'check') return nextJob({ ...o, messages: [] }).kind === 'check'
     // A follow-up question during wrap may retain the summary. applyWrap defers publication.
     if (job?.kind === 'wrap') return !o.decisions?.some(d => d.status === 'pending') && o.lastCheck === 'complete'
-    if (job?.kind === 'plan' || job?.kind === 'steer') return nextJob(o).kind === job.kind && waitingMessages(o).join() === messages
+    if (job?.kind === 'plan' || job?.kind === 'steer') {
+      const waiting = waitingMessages(o)
+      return nextJob(o).kind === job.kind && messages.every(id => waiting.includes(id))
+    }
     return !awaitingPlan(o) && !o.plan?.request
   }
 }
 
-type Outcome = { apply: () => void } | { problem: Problem }
+type Outcome = { apply: () => void; notStarted?: true } | { problem: Problem }
 
 /** The note the engine writes on a run, in English (`noteCode` carries it for the interface to translate). */
 export function noteText(code: OrchestrationNote, name: (persona: string | undefined) => string): string {
@@ -344,14 +351,9 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
 
   // An accepted check covers exactly the closed revisions it saw. A superseded
   // claim cannot buy another check or authorize publication on Resume.
-  const completionInputs = () => JSON.stringify([o.goal, o.plan?.revision, o.phases.map(p => [p.id, p.revision, p.goal, p.checks, p.summary])])
-  let checked = o.lastCheck === 'complete' ? completionInputs() : undefined
   function stillChecked() {
-    if (checked === undefined || o.lastCheck !== 'complete' || checked === completionInputs()) return true
-    delete o.lastCheck
-    delete o.summary
-    if (o.tracker) delete o.tracker.pushPending
-    o.outcome = { kind: 'incomplete', reason: 'verification', at: now() }
+    if (!checkSuperseded(o)) return true
+    restoreCompletion(o, now())
     deps.save()
     return false
   }
@@ -359,6 +361,7 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
   let landed = 0
   const launch = (unit: Unit) => {
     const current = turnGuard(o, unit.persona, unit.job, unit.task)
+    const startedAt = now()
     if (inflight.has(unit.persona)) throw new Error('A team member already has a turn in progress.')
     const done = runUnit(o, unit, deps, problemOf, current).then(
       (out) => {
@@ -372,6 +375,12 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
           return
         }
         if ('problem' in out) {
+          if (unit.job.kind === 'check' && o.recheckRequested) {
+            // A failed opted-in turn consumed the remaining slot too.
+            delete o.recheckRequested
+            o.checks++
+            recordIncomplete(o, now())
+          }
           // A run shows the first error, but remember every blocked reviewer for an opt-in on Resume.
           if (problem && unit.job.kind === 'review' && out.problem.code.code === 'daybreak') {
             (problem.code.blockedReviewers ??= []).push(unit.persona)
@@ -379,8 +388,21 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
           problem ??= out.problem
           return
         }
+        if (unit.job.kind === 'check' && waitingMessages(o).length && !out.notStarted) {
+          // A check displaced by steering still spent a turn. Save that fact
+          // without accepting its verdict or repairing its output.
+          const phase = o.phases.at(-1)!.id
+          recordAttempt(o, { kind: 'check', phase, persona: unit.persona,
+            startedAt, endedAt: now(), status: 'superseded' })
+          // Scheduling must survive eviction of optional attempt history, including in v1.
+          o.checks++
+          o.lastCheck = 'superseded'
+          delete o.recheckRequested
+          recordIncomplete(o, now())
+          deps.save()
+          return
+        }
         out.apply()
-        if (unit.job.kind === 'check' && o.lastCheck === 'complete') checked = completionInputs()
         // A job landed: closes and rewrites that failed are worth another try.
         closeTried.clear()
         rewriteTried.clear()
@@ -441,6 +463,7 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
       switch (job.kind) {
         case 'hold': {
           if (inflight.size) return
+          recordIncomplete(o, now())
           const p = o.phases[job.phase]
           if (p && !o.decisions?.some(d => d.status === 'pending' && d.phase === p.id && d.kind === 'question')) {
             const blocked = p.tasks?.some(t => t.status === 'pending')
@@ -515,7 +538,7 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
   const gh = o.tracker && deps.tracker ? deps.tracker : null
   const gate = workflowFor(o, deps.workflow, gh, deps.save, () => ctl.stopping || ctl.pausing ||
     o.status !== 'running' || o.planned && !o.plan?.request && awaitingPlan(o) ||
-    !!o.decisions?.some(d => d.status === 'pending' && d.kind === 'publication'))
+    !!o.decisions?.some(d => d.status === 'pending' && d.kind === 'publication'), deps.checkpoint)
   /** Phases whose issue was read in this drive, and whose close was tried since the last job landed. */
   const read = new Set<string>()
   const closeTried = new Set<string>()
@@ -818,7 +841,7 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
               consult.action = 'answer'
               consult.answeredAt = now()
               consult.status = 'answered'
-            } else if (response.status !== 'done') {
+            } else if (response.status !== 'done' && !(response.notStarted && ctl.pausing && response.status === 'stopped')) {
               problem = problemOf({ code: response.status === 'stopped' ? 'turnStopped' : 'turnError', persona: owner, detail: response.error })
             }
             deps.save()
@@ -835,15 +858,21 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
           try {
             if (!deps.integrate) throw new Error('This driver cannot integrate isolated work.')
             pending.integration = 'integrating'
+            const due = integrationGuard(o, current, pending)
             deps.save()
             await deps.checkpoint?.()
-            if (ctl.stopping || ctl.pausing || awaitingPlan(o) || waitingMessages(o).length ||
-              !current.tasks?.includes(pending) || pending.integration !== 'integrating') break
+            if (ctl.stopping || ctl.pausing || !due()) throw new IntegrationDeferred('the run changed')
             await deps.integrate(current, pending)
             pending.integration = 'integrated'
             deps.save()
             await deps.checkpoint?.()
           } catch (e) {
+            if (e instanceof IntegrationDeferred) {
+              if (pending.integration === 'integrating') delete pending.integration
+              deps.save()
+              if (!ctl.pausing && !ctl.stopping && waitingMessages(o).length) continue
+              break
+            }
             pending.integration = 'conflict'
             problem = problemOf({ code: 'turnError', persona: pending.persona, detail: said(e) })
           }
@@ -872,7 +901,7 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
         if (before !== landed) continue
         spareCapacity()
       } catch (e) {
-        problem = problemOf({ code: 'workflow', detail: said(e) })
+        if (!(ctl.pausing && e instanceof WorkflowInterrupted)) problem = problemOf({ code: 'workflow', detail: said(e) })
       }
       if ((pushDue() || trackerDue()) && !problem && !inflight.size) continue
     }
@@ -946,10 +975,21 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
   const persona = personaOf(o, unit.persona)
   if (!persona) return { problem: problemOf({ code: 'noLead' }) }
   const { job } = unit
-  const queued = waitingMessages(o).join()
-  const canStart = () => !deps.control.stopping && !deps.control.pausing && current() && waitingMessages(o).join() === queued
+  const canStart = () => !deps.control.stopping && !deps.control.pausing && current() &&
+    !(job.kind === 'check' && waitingMessages(o).length)
   const now = () => deps.now?.() ?? Date.now()
-  const interrupted = (r: TurnResult): Outcome => {
+  const interrupted = (r: TurnResult, repair = false): Outcome => {
+    if (r.notStarted && r.status === 'stopped') {
+      if (early && phase?.earlyReview === early) delete phase.earlyReview
+      if (!repair && current() && o.talks) {
+        if (previousTalk === undefined) delete o.talks[unit.persona]
+        else o.talks[unit.persona] = previousTalk
+      }
+      deps.save()
+      if (deps.control.pausing || job.kind === 'check' && waitingMessages(o).length) {
+        return { notStarted: true, apply() { if (task) task.status = 'pending' } }
+      }
+    }
     if (r.status === 'stopped') return { problem: problemOf({ code: 'turnStopped', persona: unit.persona }) }
     if (persona.agent === 'codex' && isDaybreakError(r.error)) {
       if (job.kind === 'review' && o.settings.continueBlockedReviews && !managed(o)) {
@@ -966,15 +1006,17 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
 
   // A new conversation for this part of the run (`freshPhases`); noted as the job starts, so a resume goes on in it.
   const fresh = startsFresh(o, job, unit.persona)
+  const previousTalk = o.talks?.[unit.persona]
   const anew = startsTalk(o, job, unit.persona)
   noteTalk(o, job, unit.persona)
   deps.save()
   const phase = 'phase' in job ? o.phases[job.phase] : undefined
   const task = phase?.tasks?.find(t => t.id === unit.task)
+  const early = unit.earlyReview && phase?.earlyReview
   if (unit.earlyReview && phase && job.kind === 'work') {
     const prompt = earlyReviewPrompt(o, job.phase)
     await deps.checkpoint?.()
-    if (!canStart()) return { apply() {} }
+    if (!canStart()) return interrupted({ status: 'stopped', text: '', notStarted: true })
     const result = await deps.runTurn(persona.id, prompt, { readOnly: true, ...(fresh ? { fresh, part: job.phase } : {}) }, canStart)
     if (result.status !== 'done') return interrupted(result)
     if (result.stoppedWork?.length) return { problem: problemOf({ code: 'turnError', persona: persona.id, detail: backgroundStoppedNote(result.stoppedWork) }) }
@@ -1010,7 +1052,7 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
     readOnly ? 'Read only. Do not edit files, commit or publish. Return your result in this conversation.' : '',
   ].filter(Boolean).join('\n\n')
   if (o.format && deps.checkpoint) await deps.checkpoint()
-  if (!canStart()) return interrupted({ status: 'stopped', text: '' })
+  if (!canStart()) return interrupted({ status: 'stopped', text: '', notStarted: true })
   let r = await deps.runTurn(unit.persona, prompt, Object.keys(opts).length ? opts : undefined, canStart)
   const delivered = () => {
     for (const d of decisions) d.deliveredAt = now()
@@ -1020,7 +1062,7 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
     }
   }
   if (r.status !== 'done') return interrupted(r)
-  if (!current()) return { apply() {} }
+  if (!current() || job.kind === 'check' && waitingMessages(o).length) return { apply() {} }
 
   // Background work stopped at the limit: the log says so, and a report carries the note for the lead.
   const stopped = [...(r.stoppedWork ?? [])]
@@ -1099,11 +1141,20 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
   let parsed = validated()
   if (parsed === null) {
     const canRepair = () => canStart() && !o.decisions?.some(d => d.status === 'pending')
-    if (!canRepair()) return interrupted({ status: 'stopped', text: '' })
+    if (job.kind === 'check' && o.recheckRequested) {
+      // The person authorized one check. An unreadable reply cannot purchase a repair turn.
+      return { apply() {
+        delete o.recheckRequested
+        o.checks++
+        recordIncomplete(o, now())
+      } }
+    }
+    if (!canRepair()) return interrupted({ status: 'stopped', text: '', notStarted: true }, true)
     r = await deps.runTurn(unit.persona, [policyPrompt(o, phase), repairPrompt(tag, !!o.tracker, o)].filter(Boolean).join('\n\n') +
       (tag === 'mango-tasks' ? '\nUse unique keys, acyclic dependencies and safe relative paths.' : ''),
       readOnly ? { readOnly } : undefined, canRepair)
-    if (r.status !== 'done') return interrupted(r)
+    if (job.kind === 'check' && waitingMessages(o).length && (r.status === 'done' || r.notStarted)) return { apply() {} }
+    if (r.status !== 'done') return interrupted(r, true)
     stopped.push(...(r.stoppedWork ?? []))
     if (stopped.length && requiresFinishedTurn) return { problem: problemOf({ code: 'workflow', detail: backgroundStoppedNote(stopped) }) }
     parsed = validated()
@@ -1137,8 +1188,7 @@ function applyTagged(o: Orchestration, job: Job, unit: Unit, v: Parsed, answer: 
     case 'assign': applyTasks(o, job.phase, v as NonNullable<ReturnType<typeof parseTasks>>, now); break
     case 'review': applyReview(o, job.phase, job.round, unit.persona, v as NonNullable<ReturnType<typeof parseReview>>, now); break
     case 'check': {
-      applyCheck(o, v as NonNullable<ReturnType<typeof parseCheck>>, now)
-      if (o.outcome?.kind === 'incomplete' && answer) o.outcome.detail = cleanExcerpt(answer, 600)
+      applyCheck(o, v as NonNullable<ReturnType<typeof parseCheck>>, now, answer)
       break
     }
     default: break

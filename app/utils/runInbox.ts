@@ -3,6 +3,9 @@ import type { DecisionAction, FeedbackItem, Orchestration, Phase } from '../type
 import { storedFiles, submitReview } from './orchestration.ts'
 import { answerDecision, confirmCriterion, confirmFeedback, editPlan } from './runDecisions.ts'
 import { cleanExcerpt } from './orchestrationSource.ts'
+import { criterionState } from './criterionEvidence.ts'
+import { runOutcome } from './runFacts.ts'
+import { runOutcomeView } from './orchestratorView.ts'
 
 export type InboxPayload =
   | { kind: 'message'; recipient?: string; task?: string; attachments?: Attachment[] }
@@ -63,12 +66,28 @@ export function applyInboxAction(o: Orchestration, payload: InboxPayload, messag
   }
 }
 
+/** The same bounded facts for Ask Mango's local response and model context.
+ * Never include raw decision answers, team messages or a private transcript. */
+export function answerOutcome(o: Orchestration) {
+  const view = runOutcomeView(o)
+  return {
+    state: view?.result ?? runOutcome(o),
+    reasons: view?.reasons ?? [],
+    detail: view?.detail ? cleanExcerpt(view.detail, 600) : undefined,
+    exceptions: view?.exceptions.map(item => ({
+      phase: cleanExcerpt(item.title, 120), kind: item.kind,
+      explanation: item.text ? cleanExcerpt(item.text, 240) : undefined,
+    })) ?? [],
+    moreExceptions: view?.more.exceptions ?? 0,
+  }
+}
+
 /** Copy only the report fields, with the selected phase first. No raw tools, private messages, patches or paths. */
 export function runContext(o: Orchestration, question: string, selected: string, previous: { question: string; text: string }[] = []) {
   const match = /(?:\bphase|\bphase nr\.?|фаз[аеуы]?)\s*#?\s*(\d+)/iu.exec(question)
   const p = match ? o.phases[Number(match[1]) - 1] : o.phases.find(v => v.id === selected)
   const record = {
-    title: cleanExcerpt(o.title, 160), state: o.status, revision: o.revision ?? o.updatedAt,
+    title: cleanExcerpt(o.title, 160), ...answerOutcome(o), revision: o.revision ?? o.updatedAt,
     phases: o.phases.map((v, i) => ({ number: i + 1, title: cleanExcerpt(v.title, 160), state: v.status })),
     selected: p ? {
       number: o.phases.indexOf(p) + 1, goal: cleanExcerpt(p.goal, 1800), result: cleanExcerpt(p.summary ?? '', 2400),
@@ -76,8 +95,9 @@ export function runContext(o: Orchestration, question: string, selected: string,
         dependsOn: t.dependsOn?.map(id => cleanExcerpt(p.tasks?.find(parent => parent.id === id)?.title ?? '', 140)),
         owner: cleanExcerpt(o.personas.find(a => a.id === t.persona)?.name ?? '', 80), report: cleanExcerpt(t.report ?? '', 900) })),
       changedFiles: p.changes?.files.length,
-      checks: p.criteria?.map(c => ({ description: cleanExcerpt(c.description, 300), result: c.result })),
-      evidence: p.evidence?.slice(-24).map(e => ({ summary: cleanExcerpt(e.summary, 300), stale: !!e.stale, revision: e.revision, source: e.source, capture: !!e.file })),
+      checks: p.criteria?.map(c => ({ description: cleanExcerpt(c.description, 300), result: criterionState(p, c) })),
+      evidence: p.evidence?.slice(-24).map(e => ({ summary: cleanExcerpt(e.summary, 300), stale: !!e.stale || e.revision !== (p.revision ?? 0),
+        revision: e.revision, source: e.source, observation: e.observation?.state, capture: !!e.file })),
       reviews: p.rounds.map((r, i) => ({ round: i + 1, reviews: r.reviews.map(v => ({
         summary: cleanExcerpt(v.summary, 300), verdict: v.verdict, findings: v.findings.slice(0, 6).map(f =>
           ({ title: cleanExcerpt(f.title, 120), severity: f.severity, status: f.status })),

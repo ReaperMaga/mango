@@ -1,5 +1,5 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. 1d708032f1358de383da323a56531a06
-// Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/runDecisions.ts app/utils/runFacts.ts app/utils/runInbox.ts app/utils/runRecord.ts app/utils/runTasks.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
+// Built from app/ by `pnpm coordinator:build`. Do not edit. 692e3f34776128b83377fd8b968b54e2
+// Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/chatSaves.ts app/utils/criterionEvidence.ts app/utils/envPath.ts app/utils/envShared.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/orchestratorView.ts app/utils/runDecisions.ts app/utils/runFacts.ts app/utils/runInbox.ts app/utils/runRecord.ts app/utils/runTasks.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { accessSync, chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, statfsSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -6901,9 +6901,10 @@ function applyPhaseIssue(o, i, change, now = Date.now()) {
 			text: `${oneLine(p.title, 120)} (skipped: its issue was closed)`
 		});
 	}
-	if (changed && !change.skip && o.format) {
+	if (changed && o.format) {
+		revisePhase(o, p);
 		syncCriteria(o, p);
-		propose(o, now, before);
+		if (!change.skip) propose(o, now, before);
 	}
 	o.updatedAt = Math.max(o.updatedAt, now);
 }
@@ -6936,6 +6937,8 @@ function cut$1(s, max) {
 	return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s;
 }
 // app/utils/orchestrationWorkflow.ts
+/** Distinguish a refused operation from a failed operation already attempted. */
+var WorkflowInterrupted = class extends Error {};
 function requireThat(condition, why) {
 	if (!condition) throw new Error(why);
 }
@@ -6973,10 +6976,13 @@ function phaseBranch(p) {
 	requireThat(/^feat\/mango-[\w-]{1,80}$/.test(branch), "Invalid phase branch.");
 	return branch;
 }
-function workflowFor(o, execute, tracker, save, interrupted) {
+function workflowFor(o, execute, tracker, save, interrupted, checkpoint) {
 	let activePolicy = o.policy;
+	const checkControl = () => {
+		if (interrupted() || activePolicy !== o.policy) throw new WorkflowInterrupted("Workflow interrupted. Resume to verify the current requirements.");
+	};
 	const call = async (action) => {
-		requireThat(!interrupted() && activePolicy === o.policy, "Workflow interrupted. Resume to verify the current requirements.");
+		checkControl();
 		requireThat(execute, "Git workflow operations are unavailable.");
 		return execute(runRepository(o), action);
 	};
@@ -7061,7 +7067,7 @@ function workflowFor(o, execute, tracker, save, interrupted) {
 		if (v.merged === true) d.merged = true;
 		else delete d.merged;
 	}
-	async function deliver(i, d) {
+	async function deliver(i, d, authorize) {
 		const p = o.phases[i];
 		const policy = o.policy;
 		const { branch, head, base } = d;
@@ -7074,6 +7080,8 @@ function workflowFor(o, execute, tracker, save, interrupted) {
 				branch
 			});
 			requireThat(Array.isArray(rules) && !rules.length, "The phase branch has GitHub protection rules. Publish manually or choose an unprotected branch.");
+			await checkpoint?.();
+			authorize();
 			await call({
 				kind: "publish",
 				branch,
@@ -7092,6 +7100,8 @@ function workflowFor(o, execute, tracker, save, interrupted) {
 				requireThat(Array.isArray(list) && list.length <= 1, "Cannot identify a unique pull request for " + branch + ".");
 				const { title } = phaseIssue(o, i);
 				const refs = [p.issue, ...(p.tasks ?? []).flatMap((t) => t.issue ? [t.issue] : [])].map((x) => "#" + x.number);
+				await checkpoint?.();
+				authorize();
 				const made = object(list[0] ?? await call({
 					kind: "open",
 					branch,
@@ -7106,13 +7116,19 @@ function workflowFor(o, execute, tracker, save, interrupted) {
 				};
 				save();
 			}
+			const number = d.pull.number;
 			await verifyPull(d);
+			requireThat(d.pull.number === number, "The pull request changed during verification.");
 		}
+		const pull = d.pull?.number;
 		if (policy.ci) await checks(d);
 		if (policy.merge && !d.merged) {
+			await checkpoint?.();
+			authorize();
+			requireThat(pull && pull === d.pull?.number && d.pushed === head && (!policy.ci || d.ciPassedHead === head), "The verified pull request or checks changed before merge.");
 			await call({
 				kind: "merge",
-				number: d.pull.number,
+				number: pull,
 				head
 			});
 			await verifyPull(d);
@@ -7165,6 +7181,55 @@ function workflowFor(o, execute, tracker, save, interrupted) {
 		if (job.kind === "plan" && runRepository(o)) await inspect();
 		if (!("phase" in job)) return;
 		const p = o.phases[job.phase];
+		const delivery = p.delivery;
+		const reviewedHead = delivery?.head;
+		const reviewedRound = delivery?.round;
+		const inputs = () => JSON.stringify([
+			o.goal,
+			o.runningSince,
+			o.plan?.revision,
+			o.plan?.approved,
+			o.policy,
+			runRepository(o),
+			automaticPush(o),
+			o.settings,
+			o.workflow,
+			o.checks,
+			o.lastCheck,
+			reviewersOf(o).map((w) => [
+				w.id,
+				w.agent,
+				w.model,
+				w.strictness
+			]),
+			p.id,
+			p.revision,
+			p.status,
+			p.title,
+			p.goal,
+			p.checks,
+			p.summary,
+			p.issue,
+			p.issueStale,
+			p.issueClosed,
+			p.signOff,
+			p.tasks?.map((t) => [
+				t.id,
+				t.status,
+				t.dispatch,
+				t.integration,
+				t.issue,
+				t.issueClosed
+			]),
+			p.rounds,
+			p.criteria,
+			p.closure,
+			p.delivery?.branch,
+			p.delivery?.start,
+			p.delivery?.base,
+			p.delivery?.validation
+		]);
+		const initial = job.kind === "close" ? inputs() : void 0;
 		if (o.tracker) {
 			requireThat(tracker && p.issue && !p.issueClosed, "An open phase issue is required.");
 			verifyIssue(o, p, await tracker.read(p.issue.number));
@@ -7183,6 +7248,7 @@ function workflowFor(o, execute, tracker, save, interrupted) {
 			}
 		}
 		const { d, current } = await prepare(job.phase);
+		if (job.kind === "close") requireThat(delivery === d && reviewedHead === d.head && reviewedRound === d.round, "The reviewed revision changed before delivery.");
 		const round = p.rounds.filter((r) => r.fixed !== void 0).length;
 		const commit = o.settings.commit || policy.ci || policy.pullRequests || automaticPush(o);
 		if (job.kind === "review" || job.kind === "close") {
@@ -7197,6 +7263,7 @@ function workflowFor(o, execute, tracker, save, interrupted) {
 						start,
 						head: current.head
 					});
+					requireThat(o.phases[job.phase] === p && p.delivery === d && reviewedHead === d.head && reviewedRound === d.round, "The reviewed revision changed during verification.");
 					d.head = current.head;
 					delete d.ciPassedHead;
 					d.round = round;
@@ -7214,8 +7281,17 @@ function workflowFor(o, execute, tracker, save, interrupted) {
 			});
 		}
 		if (job.kind === "close") {
-			reviewGate(o, p);
-			await deliver(job.phase, d);
+			const head = d.head;
+			const authorize = () => {
+				checkControl();
+				const next = nextJob(o);
+				requireThat(o.status === "running" && policy === o.policy && initial === inputs() && o.phases[job.phase] === p && p.delivery === d && delivery === d && d.head === head && (!commit || d.round === round), "The phase or workflow changed. Resume to verify the current requirements.");
+				requireThat(next.kind === "close" && next.phase === job.phase && !p.skipped && !p.revisionRequested && !waitingMessages(o).length && !p.tasks?.some((t) => t.status === "working" || t.status === "pending" || t.isolated && t.status === "done" && t.integration !== "integrated") && !o.decisions?.some((x) => x.status === "pending") && !closureHolds(o, p).length && !d.integrating && o.outcome?.kind !== "incomplete" && (o.checks === 0 && !o.lastCheck || o.checks > 0 && o.checks < 2 && o.lastCheck === "added"), "Publication paused. Resolve pending messages, decisions and phase requirements before continuing.");
+				reviewGate(o, p);
+			};
+			authorize();
+			await deliver(job.phase, d, authorize);
+			authorize();
 		}
 	}
 	return {
@@ -7223,8 +7299,29 @@ function workflowFor(o, execute, tracker, save, interrupted) {
 		verifyCompleted
 	};
 }
+// app/utils/criterionEvidence.ts
+/** A tool's run that really ended with an exit code (older records have no observation). */
+function exitedRun(e) {
+	return Number.isSafeInteger(e.exit) && (e.observation === void 0 || e.observation?.state === "exited");
+}
+/** The latest evidence linked to the criterion that is still current: this revision, not stale. */
+function currentEvidence(p, c) {
+	return p.evidence?.findLast((e) => e.criterion === c.id && !outdatedEvidence(p, e));
+}
+function outdatedEvidence(p, e) {
+	return !!e.stale || e.revision !== (p.revision ?? 0);
+}
+/** Whether the evidence is of a kind that proves the criterion passed. */
+function provesPass(c, e) {
+	return c.method === "test" && e.source === "tool" && exitedRun(e) && e.exit === 0 || c.method === "manual" && e.source === "manual" || c.method === "review" && e.source === "reviewer";
+}
+/** A passed criterion with current evidence proving it: what the closure gate accepts. */
+function criterionPasses(p, c) {
+	const e = currentEvidence(p, c);
+	return c.result === "passed" && !!e && provesPass(c, e);
+}
 // app/utils/runDecisions.ts
-function syncCriteria(o, p) {
+function syncCriteria(o, p, supplied = p.criteria) {
 	if (!o.format) return;
 	p.criteria = [...new Set(p.checks ?? [])].map((description) => {
 		const current = p.criteria?.find((c) => c.description === description);
@@ -7238,15 +7335,28 @@ function syncCriteria(o, p) {
 			result: "pending"
 		};
 	});
+	for (const t of p.tasks ?? []) if (t.criteria) t.criteria = t.criteria.flatMap((id) => {
+		const description = supplied?.find((c) => c.id === id)?.description;
+		const current = p.criteria?.find((c) => c.id === id || c.description === description);
+		return current ? [current.id] : [];
+	});
+}
+function revisePhase(o, p) {
+	invalidate(p);
+	delete p.summary;
+	delete p.screenshot;
+	if (p.delivery) {
+		delete p.delivery.validation;
+		delete p.delivery.ciPassedHead;
+		delete p.delivery.round;
+	}
+	for (const d of o.decisions ?? []) if (d.kind === "closure" && d.phase === p.id && d.status === "pending") d.status = "cancelled";
 }
 function invalidate(p) {
 	p.revision = (p.revision ?? 0) + 1;
 	delete p.closure;
 	for (const e of p.evidence ?? []) e.stale = true;
 	for (const c of p.criteria ?? []) if (c.result !== "pending") c.result = "unverified";
-}
-function exited(e) {
-	return Number.isSafeInteger(e.exit) && (e.observation === void 0 || e.observation?.state === "exited");
 }
 function recordEvidence(p, data) {
 	const c = p.criteria?.find((c) => c.id === data.criterion);
@@ -7255,7 +7365,7 @@ function recordEvidence(p, data) {
 	if (list.length >= 200) return;
 	if (c) {
 		for (const older of list) if (older.criterion === c.id) older.stale = true;
-		if (data.source === "tool" && exited(data) && !data.stale) c.result = data.exit === 0 ? "passed" : "failed";
+		if (c.method === "test" && data.source === "tool" && exitedRun(data) && !data.stale) c.result = data.exit === 0 ? "passed" : "failed";
 		else if (data.source === "manual" && c.method === "manual" || data.source === "reviewer" && c.method === "review") c.result = "passed";
 		else c.result = "unverified";
 	}
@@ -7288,13 +7398,13 @@ function confirmCriterion(o, p, criterionId, summary, files = []) {
 }
 function closureHolds(o, p, signingOff = false) {
 	if (!o.format || p.skipped) return [];
+	const first = p.rounds.findLastIndex((r) => r.rewritten) + 1;
+	if (first && reviewersOf(o).some((w) => !p.rounds[first]?.reviews.some((v) => v.persona === w.id))) return ["Review required after rewrite. Increase review rounds to continue."];
 	if (p.closure?.revision === (p.revision ?? 0) && p.closure.exception) return [];
 	const holds = [];
 	for (const c of p.criteria ?? []) {
 		if (!c.required && !(o.settings.requireTests && c.method === "test")) continue;
-		const e = p.evidence?.findLast((e) => e.criterion === c.id && e.revision === (p.revision ?? 0) && !e.stale);
-		const current = e && (e.source === "tool" && exited(e) && e.exit === 0 || c.method === "manual" && e.source === "manual" || c.method === "review" && e.source === "reviewer");
-		if (c.result !== "passed" || !current) holds.push(c.description);
+		if (!criterionPasses(p, c)) holds.push(c.description);
 	}
 	if (o.settings.requireTests) {
 		const tests = /* @__PURE__ */ new Map();
@@ -7302,11 +7412,11 @@ function closureHolds(o, p, signingOff = false) {
 		if (!tests.size && !p.criteria?.some((c) => c.method === "test")) holds.push("Required tests have no current result");
 		for (const e of tests.values()) {
 			if (e.criterion && p.criteria?.some((c) => c.id === e.criterion && c.method === "test")) continue;
-			if (e.criterion || !e.command || !exited(e) || e.exit !== 0) holds.push(e.summary);
+			if (e.criterion || !e.command || !exitedRun(e) || e.exit !== 0) holds.push(e.summary);
 		}
 	}
 	if (o.settings.holdBlockers !== false) {
-		for (const r of p.rounds) for (const v of r.reviews) for (const f of v.findings) if (f.status === "open" && blocksAt(strictnessOf(personaOf(o, v.persona)), f.severity)) holds.push(f.title);
+		for (const r of p.rounds) for (const v of r.reviews) for (const f of v.findings) if (f.status === "open" && findingBlocks(o, v.persona, f)) holds.push(f.title);
 	}
 	for (const b of o.batches ?? []) for (const item of b.items) if ((!item.phase || item.phase === p.id) && ["open", "addressed"].includes(item.status)) holds.push(item.text.slice(0, 120));
 	if (!signingOff && (o.settings.signOff || p.signOff) && p.closure?.revision !== (p.revision ?? 0)) holds.push("Phase sign-off required");
@@ -7337,6 +7447,7 @@ function propose(o, now, previous) {
 		revision: o.plan.revision,
 		phases: JSON.parse(JSON.stringify(previous))
 	});
+	for (const p of o.phases) if (p.status === "pending") p.tasks ??= [];
 	o.plan = {
 		revision: (o.plan?.revision ?? 0) + 1,
 		history: history.slice(-6)
@@ -7391,7 +7502,7 @@ function editPlan(o, revision, phases) {
 				criteria: t.criteria?.slice(),
 				persona: "",
 				status: "pending"
-			}))
+			})) ?? []
 		};
 		if (p.issue) p.issueStale = true;
 		syncCriteria(o, p);
@@ -7441,8 +7552,10 @@ function answerDecision(o, id, revision, answer, action, attachments = []) {
 			if ((p.revision ?? 0) !== revision) return false;
 			if (action === "approve" && closureHolds(o, p, true).length) return false;
 			if ((action === "approve" || action === "accept") && managed(o) && !managedReviewComplete(o, p)) return false;
-			if (action === "changes" || action === "clarify") p.revisionRequested = id;
-			else if (action === "accept" || action === "approve") p.closure = {
+			if (action === "changes" || action === "clarify") {
+				revisePhase(o, p);
+				p.revisionRequested = id;
+			} else if (action === "accept" || action === "approve") p.closure = {
 				at: now,
 				revision,
 				...action === "accept" ? { exception: answer } : {}
@@ -7834,6 +7947,7 @@ function restoreRun(o, raw, files) {
 		}
 		for (const [j, r] of p.rounds.entries()) {
 			const rr = x.rounds[j];
+			if (rr.rewritten === true) r.rewritten = true;
 			if (rr.reviews.length !== r.reviews.length || r.reviews.length > 11) return false;
 			for (const [k, v] of r.reviews.entries()) {
 				const rv = rr.reviews[k];
@@ -7842,7 +7956,7 @@ function restoreRun(o, raw, files) {
 					const old = rv.findings[l];
 					if (f.status !== old.status || f.severity !== old.severity) return false;
 					const a = old.recheck;
-					if (a && integer(a.at) && integer(a.round) && a.round > j && text(a.note, 600) && p.rounds[a.round - 1]?.fixed !== void 0 && p.rounds[a.round]?.reviews.some((check) => check.persona === v.persona && check.verdict !== "incomplete" && check.at === a.at)) f.recheck = copy(a);
+					if (a && integer(a.at) && integer(a.round) && a.round > j && text(a.note, 600) && (p.rounds[a.round - 1]?.fixed !== void 0 || p.rounds[a.round - 1]?.rewritten) && p.rounds[a.round]?.reviews.some((check) => check.persona === v.persona && check.verdict !== "incomplete" && check.at === a.at)) f.recheck = copy(a);
 					else if (f.status === "fixed") {
 						f.status = "open";
 						o.observationsPartial = true;
@@ -7952,7 +8066,121 @@ function snapshot(p) {
 		}))
 	};
 }
+// app/utils/chatSaves.ts
+/**
+* The bookkeeping behind saving chats (`chatHistory.ts`), kept free of the backend so plain Node
+* can test it. A chat history can be large (hundreds of chats, tens of MB of JSON), so:
+* - only chats marked changed are serialised; a sweep (every chat compared, rows of chats gone
+*   deleted) is for the rare case that cannot name them (moving chats out of localStorage);
+* - what was last saved of each chat is kept as a fingerprint (length and a 64-bit hash of its
+*   JSON), not a second copy of the JSON. Rows just loaded keep their JSON until `settle` (in idle
+*   moments after loading) or their first save takes the fingerprint: hashing a whole history at
+*   once would hold up loading.
+* A chat that is gone is deleted by marking its id: a marked id with no chat is a deleted chat.
+*/
+/** Unchanged chats are told apart by this: the JSON's length and two 32-bit hashes of it. */
+function fingerprint(json) {
+	let h1 = 3735928559;
+	let h2 = 1103547991;
+	for (let i = 0; i < json.length; i++) {
+		const c = json.charCodeAt(i);
+		h1 = Math.imul(h1 ^ c, 2654435761);
+		h2 = Math.imul(h2 ^ c, 1597334677);
+	}
+	h1 = Math.imul(h1 ^ h1 >>> 16, 2246822507) ^ Math.imul(h2 ^ h2 >>> 13, 3266489909);
+	h2 = Math.imul(h2 ^ h2 >>> 16, 2246822507) ^ Math.imul(h1 ^ h1 >>> 13, 3266489909);
+	return `${json.length}:${h1 >>> 0}:${h2 >>> 0}`;
+}
+// app/utils/envPath.ts
+var PREFIX = "env://";
+/** The parts of an env:// path; null for a local path. */
+function parseEnvPath(path) {
+	if (!path || !path.startsWith(PREFIX)) return null;
+	const m = /^([^/]+)\/([^/]+)(\/.*)?$/.exec(path.slice(6));
+	if (!m) return null;
+	return {
+		hostId: m[1],
+		instance: m[2],
+		dir: m[3] || "/"
+	};
+}
+// app/utils/envShared.ts
+/**
+* What the copies kept inside an environment share (`utils/remoteChats.ts` for chats, `utils/remoteRuns.ts` for
+* Orchestrator runs): their place written as `env://@/…`. The server's id differs from one computer to the next
+* (a joined environment has its own), so each computer puts its own back in. Plain TypeScript: Node tests import it.
+*/
+var SHARED = "env://@";
+var here = (e) => `env://${e.hostId}/${e.instance}`;
+/** The environment a project is in; null for a folder on this computer. */
+function envOf(path) {
+	const loc = parseEnvPath(path);
+	return loc ? {
+		hostId: loc.hostId,
+		instance: loc.instance
+	} : null;
+}
+/** JSON as the environment keeps it: this computer's id for the server taken out. */
+function toShared(json, e) {
+	const p = here(e);
+	return json.split(`${p}/`).join(`${SHARED}/`).split(`${p}"`).join(`${SHARED}"`);
+}
 // app/utils/runFacts.ts
+/** Match the saved work reviewed by a completion turn. Excludes mutable controls,
+* publication receipts, wall clocks and chat history. */
+function completionRevision(o) {
+	const inputs = JSON.stringify([
+		o.goal,
+		o.plan?.revision,
+		o.plan?.approved,
+		o.phases.map((p) => [
+			p.id,
+			p.revision ?? 0,
+			p.title,
+			p.goal,
+			p.checks ?? [],
+			p.summary,
+			!!p.skipped,
+			p.delivery?.head,
+			p.delivery?.branch,
+			p.criteria?.map((c) => [
+				c.id,
+				c.description,
+				c.method,
+				c.required
+			]) ?? [],
+			p.tasks?.map((t) => [
+				t.id,
+				t.status,
+				t.dispatch,
+				t.integration,
+				t.workspace?.result
+			]) ?? []
+		])
+	]);
+	const env = envOf(o.projectPath);
+	return fingerprint(env ? toShared(inputs, env) : inputs);
+}
+function checkSuperseded(o) {
+	return o.lastCheck === "complete" && o.checkedRevision !== void 0 && o.checkedRevision !== completionRevision(o);
+}
+/** Only the driver allocates ids. Callers may supply the next id explicitly
+* or read it from the appended row. Never accept a replay of an old id. */
+function recordAttempt(o, attempt) {
+	const sequence = o.attemptSequence ?? 0;
+	const id = "a" + sequence;
+	if (o.format !== 2 || attempt.id !== void 0 && attempt.id !== id || !Number.isSafeInteger(sequence + 1) || sequence < 0 || o.attempts?.some((a) => a.id === id)) return false;
+	const row = {
+		...attempt,
+		id
+	};
+	if (!validAttempt(row)) return false;
+	const rows = o.attempts ??= [];
+	rows.push(row);
+	o.attemptSequence = sequence + 1;
+	trimAttempts(o);
+	return rows.at(-1)?.id === id;
+}
 /** Display only. The driver still schedules from the saved status, jobs and gates.
 * A legacy wrap can have reached "done" after a negative or missing check. */
 function runOutcome(o) {
@@ -7963,7 +8191,7 @@ function runOutcome(o) {
 		return o.outcome?.kind === "incomplete" ? "incomplete" : "paused";
 	}
 	if (o.status !== "done") return o.status;
-	if (o.outcome?.kind === "incomplete" || o.lastCheck === "stuck" || o.lastCheck === "added" || o.phases.some((p) => p.status !== "done" || p.delivery?.integrating || !p.skipped && (p.revisionRequested || p.tasks?.some((t) => t.status === "pending" || t.status === "working" || t.isolated && t.status === "done" && t.integration !== "integrated"))) || o.decisions?.some((d) => d.status === "pending") || awaitingPlan(o) || o.plan?.request || waitingMessages(o).length || o.tracker?.pushPending || o.tracker?.creating) return "incomplete";
+	if (o.outcome?.kind === "incomplete" || checkSuperseded(o) || o.lastCheck === "stuck" || o.lastCheck === "added" || o.phases.some((p) => p.status !== "done" || p.delivery?.integrating || !p.skipped && (p.revisionRequested || p.tasks?.some((t) => t.status === "pending" || t.status === "working" || t.isolated && t.status === "done" && t.integration !== "integrated"))) || o.decisions?.some((d) => d.status === "pending") || awaitingPlan(o) || o.plan?.request || waitingMessages(o).length || o.tracker?.pushPending || o.tracker?.creating) return "incomplete";
 	if (!Number.isInteger(o.checks) || o.checks < 1 || o.checks > 2 || o.lastCheck !== "complete" || o.outcome?.kind === "unverified" || o.phases.every((p) => p.skipped)) return "unverified";
 	const policy = managed(o) ? o.policy : void 0;
 	const reviewers = reviewersOf(o);
@@ -7982,12 +8210,12 @@ function runOutcome(o) {
 			if (!policy) continue;
 		}
 		if (closureHolds(o, p).length) return "unverified";
-		if (o.settings.reviewRounds && reviewers.some((r) => !p.rounds[0]?.reviews.some((v) => v.persona === r.id))) return "unverified";
+		const first = p.rounds.findLastIndex((r) => r.rewritten) + 1;
+		if (o.settings.reviewRounds && reviewers.some((r) => !p.rounds[first]?.reviews.some((v) => v.persona === r.id))) return "unverified";
 		if (policy) continue;
 		for (const round of p.rounds) for (const review of round.reviews) {
 			if (review.verdict === "incomplete") return "unverified";
-			const level = strictnessOf(personaOf(o, review.persona));
-			if (review.findings.some((f) => f.status !== "fixed" && blocksAt(level, f.severity))) return "unverified";
+			if (review.findings.some((f) => f.status !== "fixed" && findingBlocks(o, review.persona, f))) return "unverified";
 		}
 	}
 	if (o.outcome?.kind === "exceptions" && !exception) return "unverified";
@@ -8081,6 +8309,11 @@ function nextJob(o) {
 	const job = i >= 0 ? phaseJob(o, i) : null;
 	if (job?.kind === "close") {
 		const p = o.phases[i];
+		if (managed(o) && waiting.length) return {
+			kind: "steer",
+			at: i,
+			messages: waiting
+		};
 		if (pendingDecision(o, p)) return {
 			kind: "hold",
 			phase: -1,
@@ -8092,6 +8325,11 @@ function nextJob(o) {
 			reason: "Review is incomplete. Increase review rounds or resolve the review before continuing."
 		};
 		const holds = closureHolds(o, p);
+		if (!holds.length && managed(o) && o.lastCheck === "added" && o.checks >= 2) return {
+			kind: "hold",
+			phase: -1,
+			reason: "The last allowed check added work that cannot be verified. Send a revised goal before publication."
+		};
 		if (!holds.length) return job;
 		if (!waiting.length) return {
 			kind: "hold",
@@ -8181,11 +8419,11 @@ function phaseJob(o, i) {
 		phase: i
 	};
 	if (p.summary === void 0) {
-		if (p.tasks === void 0 && workersOf(o).length) return {
+		if (p.tasks === void 0 && !o.settings.planFirst && workersOf(o).length) return {
 			kind: "assign",
 			phase: i
 		};
-		const tasks = p.tasks?.filter((t) => !t.fix) ?? [];
+		const tasks = p.tasks ?? [];
 		if (tasks.some(unfinished)) return work(tasks);
 		return {
 			kind: "build",
@@ -8194,7 +8432,7 @@ function phaseJob(o, i) {
 	}
 	const r = p.rounds.length - 1;
 	const round = p.rounds[r];
-	if (round?.delegated && round.fixed === void 0) {
+	if (round?.delegated && !round.rewritten && round.fixed === void 0) {
 		const tasks = p.tasks?.filter((t) => !t.fix?.batch && t.fix?.round === r) ?? [];
 		return tasks.some(unfinished) ? work(tasks) : {
 			kind: "fix",
@@ -8203,6 +8441,19 @@ function phaseJob(o, i) {
 		};
 	}
 	const max = clampRounds(o.settings.reviewRounds);
+	if (round?.rewritten && reviewersOf(o).length) {
+		if (r + 1 >= max) return {
+			kind: "hold",
+			phase: -1,
+			reason: "Review required after rewrite. Increase review rounds to continue."
+		};
+		return {
+			kind: "review",
+			phase: i,
+			round: r + 1,
+			personas: dueReviewers(o, p, r + 1)
+		};
+	}
 	if (!max || !reviewersOf(o).length) return {
 		kind: "close",
 		phase: i
@@ -8268,12 +8519,13 @@ function startable(o, tasks) {
 	}
 	return out;
 }
-/** Who reviews in round `r`: everyone in round 0, then those who asked for changes in the round before. */
+/** All reviewers after each build, then the owners of the outstanding changes. */
 function dueReviewers(o, p, r) {
 	const reviewers = reviewersOf(o).map((x) => x.id);
 	if (r === 0) return reviewers;
 	const before = p.rounds[r - 1];
 	if (!before) return [];
+	if (before.rewritten) return reviewers;
 	return reviewers.filter((id) => before.reviews.some((v) => v.persona === id && needsRecheck(o, p, v)));
 }
 function owedReviews(o, p, r) {
@@ -8311,8 +8563,13 @@ function incompleteNotice(o) {
 	const phases = o.phases.flatMap((p, i) => p.rounds.some((r) => r.reviews.some((v) => v.verdict === "incomplete")) ? [i + 1] : []);
 	return phases.length ? `Disclose incomplete reviews in phases ${phases.join(", ")}. These reviews gave no approval. Do not retry them.` : "";
 }
+/** Policy only. Callers decide whether open, deferred or historical findings count. */
+function findingBlocks(o, persona, f) {
+	const current = o ? strictnessOf(personaOf(o, persona)) : f.strictness ?? 3;
+	return !!o && managed(o) || blocksAt(current, f.severity) || blocksAt(f.strictness ?? current, f.severity);
+}
 function blockingFinding(o, persona, f) {
-	return f.status === "open" && (o && managed(o) || blocksAt(o ? strictnessOf(personaOf(o, persona)) : 3, f.severity));
+	return f.status === "open" && findingBlocks(o, persona, f);
 }
 function needsRecheck(o, p, v) {
 	return v.verdict === "changes" || v.verdict !== "incomplete" && findingsOf(p, v.persona).some((f) => blockingFinding(o, v.persona, f));
@@ -8461,11 +8718,7 @@ function applyPlan(o, plan, now = Date.now(), taken) {
 			if (previous.criteria) {
 				const supplied = p.criteria;
 				p.criteria = previous.criteria;
-				syncCriteria(o, p);
-				for (const t of p.tasks ?? []) if (t.criteria) t.criteria = t.criteria.map((id) => {
-					const description = supplied?.find((c) => c.id === id)?.description;
-					return p.criteria?.find((c) => c.description === description)?.id ?? id;
-				});
+				syncCriteria(o, p, supplied);
 			}
 		}
 		syncCriteria(o, p);
@@ -8513,11 +8766,13 @@ function addMessage(o, text, opts = {}, now = Date.now()) {
 		if (body === o.goal.trim() && (!opts.attachments || JSON.stringify(opts.attachments) === JSON.stringify(o.goalAttachments ?? []))) return null;
 		resetCompletion(o);
 		o.goal = body;
+		if (o.format) {
+			for (const p of o.phases) if (p.status !== "done" && !(p.delivery?.pushed && p.delivery.pushed === p.delivery.head)) revisePhase(o, p);
+		}
 		if (opts.attachments) o.goalAttachments = opts.attachments.slice();
 		if (o.planned && o.settings.planFirst) propose(o, now, o.phases);
 	}
 	if (!opts.sender && !opts.batch) preparePolicy(o, body);
-	if (!opts.sender && !opts.recipient && o.summary !== void 0 && o.tracker) delete o.tracker.pushPending;
 	if (o.status === "done") {
 		o.status = "paused";
 		delete o.endedAt;
@@ -8554,8 +8809,8 @@ function answerMessages(o, ids, answer, now = Date.now()) {
 			for (const item of batch?.items ?? []) if (item.status === "open") {
 				item.response = said;
 				if (current?.summary !== void 0 && (!item.phase || item.phase === current.id)) {
+					revisePhase(o, current);
 					current.revisionRequested = m.id;
-					delete current.closure;
 				}
 			}
 		}
@@ -8634,7 +8889,7 @@ function applySteer(o, job, parsed, answer, now = Date.now()) {
 			if (checks) p.checks = checks;
 			else delete p.checks;
 			if (o.format) {
-				invalidate(p);
+				revisePhase(o, p);
 				syncCriteria(o, p);
 			}
 			out.changed++;
@@ -8681,7 +8936,7 @@ function applySteer(o, job, parsed, answer, now = Date.now()) {
 		const moved = kept.some((p, k) => pending[k] !== p) || kept.length !== pending.length;
 		o.phases.splice(rest, pending.length, ...kept);
 		if (o.tracker && (out.changed || out.added || out.dropped || moved)) o.tracker.stale = true;
-		if (out.added && first < 0) resetCompletion(o);
+		if (out.added && (first < 0 || o.outcome?.kind === "incomplete")) resetCompletion(o);
 	}
 	if (parsed.change && o.format) {
 		for (const p of o.phases) syncCriteria(o, p);
@@ -8701,7 +8956,7 @@ function applySteer(o, job, parsed, answer, now = Date.now()) {
 }
 function applyTasks(o, phase, tasks, now = Date.now()) {
 	const p = o.phases[phase];
-	if (!p) return;
+	if (!p || o.settings.planFirst) return;
 	p.tasks = tasks.slice(0, 8).map((t) => ({
 		...t,
 		id: t.id ?? uid("k"),
@@ -8781,7 +9036,7 @@ function feedbackFor(o, p) {
 /** A human batch gets a single optional handoff from the lead. It never creates a reviewer round. */
 function canDelegateFeedback(o, p) {
 	const batches = feedbackFor(o, p);
-	return batches.length > 0 && !batches.some((b) => b.delegated) && workersOf(o).length > 0 && (p.tasks?.filter((t) => !!t.fix?.batch).length ?? 0) < 8;
+	return !o.settings.planFirst && batches.length > 0 && !batches.some((b) => b.delegated) && workersOf(o).length > 0 && (p.tasks?.filter((t) => !!t.fix?.batch).length ?? 0) < 8;
 }
 function applyBuild(o, phase, reply, now = Date.now()) {
 	const p = o.phases[phase];
@@ -8801,6 +9056,8 @@ function applyBuild(o, phase, reply, now = Date.now()) {
 			return;
 		}
 		invalidate(p);
+		const previous = p.rounds.at(-1);
+		if (previous) previous.rewritten = true;
 		for (const batch of o.batches ?? []) for (const item of batch.items) {
 			if (item.status !== "open" || !o.messages?.some((m) => m.batch === batch.id && m.answered)) continue;
 			const original = o.phases.find((x) => x.id === item.phase);
@@ -8834,7 +9091,7 @@ function validReview(p, round, persona, parsed) {
 }
 function applyReview(o, phase, round, persona, parsed, now = Date.now()) {
 	const p = o.phases[phase];
-	if (!p || p.status === "done" || personaOf(o, persona)?.role !== "reviewer" || !Number.isInteger(round) || round < 0 || round >= clampRounds(o.settings.reviewRounds) || round > p.rounds.length || round < p.rounds.length - 1 || p.rounds[round]?.reviews.some((v) => v.persona === persona) || round > 0 && (p.rounds[round - 1]?.fixed === void 0 || !dueReviewers(o, p, round).includes(persona)) || !validReview(p, round, persona, parsed)) return;
+	if (!p || p.status === "done" || personaOf(o, persona)?.role !== "reviewer" || !Number.isInteger(round) || round < 0 || round >= clampRounds(o.settings.reviewRounds) || round > p.rounds.length || round < p.rounds.length - 1 || p.rounds[round]?.reviews.some((v) => v.persona === persona) || p.rounds[round]?.rewritten || round > 0 && (!p.rounds[round - 1]?.rewritten && p.rounds[round - 1]?.fixed === void 0 || !dueReviewers(o, p, round).includes(persona)) || !validReview(p, round, persona, parsed)) return;
 	while (p.rounds.length <= round) p.rounds.push({ reviews: [] });
 	const earlier = p.rounds.slice(0, round).flatMap((r) => r.reviews.filter((v) => v.persona === persona).flatMap((v) => v.findings)).filter((f) => f.status === "open");
 	const still = /* @__PURE__ */ new Set();
@@ -8844,11 +9101,14 @@ function applyReview(o, phase, round, persona, parsed, now = Date.now()) {
 		if (old) {
 			still.add(old.id);
 			if (old.severity === "minor" || f.severity === "blocker") old.severity = f.severity;
+			const level = strictnessOf(personaOf(o, persona));
+			if (!old.strictness || old.strictness < level) old.strictness = level;
 			if (f.detail) old.detail = f.detail;
 			continue;
 		}
 		raised.push({
 			id: uid("f"),
+			strictness: strictnessOf(personaOf(o, persona)),
 			severity: f.severity,
 			title: f.title,
 			detail: f.detail,
@@ -8889,10 +9149,10 @@ function applyReview(o, phase, round, persona, parsed, now = Date.now()) {
 function applyFix(o, phase, round, reply, now = Date.now()) {
 	const p = o.phases[phase];
 	const r = p?.rounds[round];
-	if (!p || !r || p.status === "done" || r.fixed !== void 0 || round !== p.rounds.length - 1) return;
+	if (!p || !r || p.status === "done" || r.rewritten || r.fixed !== void 0 || round !== p.rounds.length - 1) return;
 	if (p.delivery) delete p.delivery.integrating;
 	if (!r.delegated && workersOf(o).length) {
-		const tasks = parseFixTasks(reply, o, p, round);
+		const tasks = o.settings.planFirst && isFixHandoff(reply) ? [] : parseFixTasks(reply, o, p, round);
 		if (tasks) {
 			r.delegated = true;
 			(p.tasks ??= []).push(...tasks);
@@ -8955,21 +9215,26 @@ function resetCompletion(o) {
 	if (o.summary !== void 0 && o.tracker) delete o.tracker.pushPending;
 	o.checks = 0;
 	delete o.lastCheck;
+	delete o.checkedRevision;
+	delete o.checkDetail;
+	delete o.recheckRequested;
 	delete o.outcome;
 	delete o.summary;
 }
 function confirmed(o) {
-	return Number.isInteger(o.checks) && o.checks > 0 && o.checks <= 2 && o.lastCheck === "complete";
+	return Number.isInteger(o.checks) && o.checks > 0 && o.checks <= 2 && o.lastCheck === "complete" && !checkSuperseded(o);
 }
 function incompleteReason(o) {
 	if (o.outcome?.kind === "incomplete") return o.outcome.reason ?? "verification";
 	if (!Number.isInteger(o.checks) || o.checks < 0 || o.checks > 2) return "verification";
+	if (o.recheckRequested && o.checks > 0 && o.checks < 2) return;
+	if (o.lastCheck === "superseded" && o.checks > 0 && o.checks < 2) return;
 	if (o.lastCheck === "stuck") return checkRoom(o) ? "noProgress" : "phaseLimit";
 	if (o.lastCheck === "added" && o.checks >= 2) return "checkLimit";
 	if (!confirmed(o) && (o.summary !== void 0 || (o.checks === 0 ? o.lastCheck !== void 0 : o.lastCheck !== "added"))) return "verification";
 }
 function restoreCompletion(o, now) {
-	if (confirmed(o) && o.phases.some((p) => p.status !== "done")) {
+	if (checkSuperseded(o) || confirmed(o) && o.phases.some((p) => p.status !== "done")) {
 		o.outcome = {
 			kind: "incomplete",
 			reason: "verification",
@@ -8977,18 +9242,22 @@ function restoreCompletion(o, now) {
 		};
 		delete o.summary;
 		delete o.lastCheck;
+		delete o.checkedRevision;
+		if (o.tracker) delete o.tracker.pushPending;
 	}
 	recordIncomplete(o, now);
-	if (o.tracker && (o.outcome?.kind === "incomplete" || o.summary !== void 0 && !canFinalize(o))) delete o.tracker.pushPending;
 }
 /** Both normal closure and skipping a closed issue can finish the last added phase. */
 function recordIncomplete(o, now) {
 	const reason = incompleteReason(o);
-	if (reason && o.phases.every((p) => p.status === "done")) {
+	const i = o.phases.findIndex((p) => p.status !== "done");
+	const p = o.phases[i];
+	if (reason && (!p || reason === "checkLimit" && managed(o) && !awaitingPlan(o) && phaseJob(o, i).kind === "close" && managedReviewComplete(o, p) && !pendingDecision(o, p) && !closureHolds(o, p).length)) {
 		if (o.outcome?.kind !== "incomplete") o.outcome = {
 			kind: "incomplete",
 			at: now,
-			reason
+			reason,
+			...o.checkDetail ? { detail: o.checkDetail } : {}
 		};
 		if (o.tracker) delete o.tracker.pushPending;
 	}
@@ -9007,12 +9276,15 @@ function canFinalize(o) {
 	return !waitingMessages(o).length && canSummarize(o);
 }
 function checkRoom(o) {
+	if (o.recheckRequested) return 0;
 	return Math.max(0, Math.min(3 - o.phases.filter((p) => p.added).length, 24 - o.phases.length));
 }
-function applyCheck(o, parsed, now = Date.now()) {
+function applyCheck(o, parsed, now = Date.now(), explanation = "") {
 	if (o.status !== "running" || nextJob(o).kind !== "check" || typeof parsed.complete !== "boolean" || parsed.complete && parsed.phases.length) return;
 	delete o.summary;
 	delete o.outcome;
+	delete o.checkDetail;
+	delete o.checkedRevision;
 	o.checks++;
 	let outcome = "complete";
 	let added = 0;
@@ -9029,7 +9301,10 @@ function applyCheck(o, parsed, now = Date.now()) {
 		}
 		outcome = added ? "added" : "stuck";
 	}
+	delete o.recheckRequested;
 	o.lastCheck = outcome;
+	if (parsed.complete) o.checkedRevision = completionRevision(o);
+	else if (explanation && (!added || o.checks >= 2)) o.checkDetail = cleanExcerpt(explanation, 600);
 	recordIncomplete(o, now);
 	const text = outcome === "complete" ? "goal met" : outcome === "added" ? `${counted(added, "phase")} added` : "not complete, no phase added";
 	log(o, "checked", now, {
@@ -9100,6 +9375,10 @@ function resume(o, now = Date.now()) {
 	delete o.waiting;
 	preparePolicy(o);
 	restoreCompletion(o, now);
+	const next = nextJob(o);
+	if (next.kind === "fix" || next.kind === "review") {
+		for (const d of o.decisions ?? []) if (d.kind === "closure" && d.status === "pending" && d.phase === o.phases[next.phase]?.id) d.status = "cancelled";
+	}
 	if (!managed(o) && o.status === "paused" && o.settings.continueBlockedReviews) {
 		const blocked = /* @__PURE__ */ new Set([daybreakPause(o), ...o.noteCode?.blockedReviewers ?? []]);
 		const phase = o.phases.findIndex((p) => p.status !== "done");
@@ -9306,6 +9585,7 @@ var SCREENSHOT_PROMPT = [
 	"```mango-screenshot\n{\"path\":\"/absolute/path/to/screenshot.png\",\"caption\":\"What the screenshot shows\"}\n```"
 ].join("\n");
 function fixOptions(o, p, round) {
+	if (o.settings.planFirst) return "Fix and verify the findings yourself. Do not delegate new worker assignments.";
 	if (p.rounds[round]?.delegated) {
 		const reports = (p.tasks?.filter((t) => !t.fix?.batch && t.fix?.round === round) ?? []).map((t) => {
 			return `- ${personaOf(o, t.persona)?.name || "Worker"} [${t.fix.findings.join(", ")}] ${t.title} (${t.status === "failed" ? "FAILED" : "reported"}):\n  ${clean(t.report ?? "No report", 1500, true).replace(/\n/g, "\n  ")}`;
@@ -9468,7 +9748,7 @@ function jobPrompt(o, job, persona, opts) {
 				`The lead's summary:\n${p.summary ?? "(none)"}`,
 				messageLines(o),
 				job.round > 0 ? [
-					`This is round ${job.round + 1}. The lead answered your earlier findings:\n${answer ?? "(no answer)"}`,
+					p.rounds[job.round - 1]?.rewritten ? "Review the full rewritten phase and recheck all your open findings." : `This is round ${job.round + 1}. The lead answered your earlier findings:\n${answer ?? "(no answer)"}`,
 					mine.length ? `Your findings still open:\n${mine.map((f) => findingLine(f)).join("\n")}` : "",
 					"Check each of them in the code. Put the ids of those now fixed in \"fixed\". List one that still stands again in \"findings\" with its \"id\" set to the same id. Add new findings only for real problems the fixes caused or you missed."
 				].filter(Boolean).join("\n\n") : "Look at what this phase changed (git diff and git log help) and at the code around it, within your focus. Run the tests and the app where that helps.",
@@ -9484,8 +9764,7 @@ function jobPrompt(o, job, persona, opts) {
 			const p = o.phases[job.phase];
 			const groups = (p.rounds[job.round]?.reviews ?? []).filter((v) => needsRecheck(o, p, v)).map((v) => {
 				const open = findingsOf(p, v.persona).filter((f) => f.status === "open");
-				const level = strictnessOf(personaOf(o, v.persona));
-				const marked = open.map((f) => findingLine(f, managed(o) || blocksAt(level, f.severity) ? "must fix" : "optional"));
+				const marked = open.map((f) => findingLine(f, findingBlocks(o, v.persona, f) ? "must fix" : "optional"));
 				return open.length ? `${personaOf(o, v.persona)?.name ?? "A reviewer"} (${personaOf(o, v.persona)?.focus ?? "review"}): ${v.summary}\n${marked.join("\n")}` : "";
 			}).filter(Boolean);
 			return [
@@ -9934,6 +10213,17 @@ function parseReview(text, strict = false) {
 	if (!v || !("verdict" in v || "findings" in v)) return null;
 	if (strict && (v.verdict !== "approve" && v.verdict !== "changes" || !Array.isArray(v.findings))) return null;
 	const findings = [];
+	const references = /* @__PURE__ */ new Set();
+	for (const value of Array.isArray(v.fixed) ? v.fixed : []) {
+		const id = str$1(value).trim();
+		if (id && references.has(id)) return null;
+		if (id) references.add(id);
+	}
+	for (const x of Array.isArray(v.findings) ? v.findings : []) {
+		const id = isObject(x) && clean(str$1(x.id), 40);
+		if (id && references.has(id)) return null;
+		if (id) references.add(id);
+	}
 	for (const x of Array.isArray(v.findings) ? v.findings : []) {
 		if (findings.length >= 20) break;
 		if (!isObject(x)) continue;
@@ -10119,6 +10409,8 @@ function normalizeFinding(v) {
 		status: oneOf(v.status, FINDING_STATUSES, "open")
 	};
 	if (typeof v.where === "string" && v.where) f.where = clean(v.where, LEN.where);
+	const strictness = clampStrictness(v.strictness);
+	if (strictness) f.strictness = strictness;
 	return f;
 }
 function normalizeScreenshot(value, remote) {
@@ -10371,10 +10663,13 @@ function normalizeOrchestration(value) {
 		if (value.planned === true || o.phases.length) o.planned = true;
 		if (o.planned && !o.phases.length && o.status === "draft") delete o.planned;
 		const { checks, lastCheck } = value;
-		const validChecks = (checks === void 0 || typeof checks === "number" && Number.isInteger(checks) && checks >= 0 && checks <= 2) && (lastCheck === void 0 || lastCheck === "complete" || lastCheck === "added" || lastCheck === "stuck");
+		const validChecks = (checks === void 0 || typeof checks === "number" && Number.isInteger(checks) && checks >= 0 && checks <= 2) && (lastCheck === void 0 || lastCheck === "complete" || lastCheck === "added" || lastCheck === "stuck" || lastCheck === "superseded");
 		if (validChecks) {
 			o.checks = checks ?? 0;
 			if (lastCheck !== void 0) o.lastCheck = lastCheck;
+			if (lastCheck === "complete" && value.checkedRevision !== void 0) o.checkedRevision = typeof value.checkedRevision === "string" ? value.checkedRevision.slice(0, 64) : "";
+			if ((lastCheck === "added" || lastCheck === "stuck") && typeof value.checkDetail === "string") o.checkDetail = cleanExcerpt(value.checkDetail, 600);
+			if (value.recheckRequested === true && !lastCheck && o.checks > 0 && o.checks < 2 && value.summary === void 0 && value.outcome === void 0) o.recheckRequested = true;
 		} else if (value.format === 2) o.observationsPartial = true;
 		if (typeof value.summary === "string") o.summary = clean(value.summary, LEN.summary, true);
 		if (isObject(value.talks)) {
@@ -10437,6 +10732,7 @@ function normalizeOrchestration(value) {
 			}
 		}
 		if (value.format === 2 && !restoreRun(o, value, (value) => storedFiles(value, remote))) return null;
+		for (const p of o.phases) for (const r of p.rounds) for (const v of r.reviews) for (const f of v.findings) f.strictness ??= strictnessOf(personaOf(o, v.persona));
 		restorePolicy(o, value.policy);
 		const outcome = value.outcome;
 		if (!o.format && outcome?.kind === "incomplete" && validOutcome(outcome)) o.outcome = { ...outcome };
@@ -10471,6 +10767,124 @@ function clampInt(v, min, max, fallback) {
 var firstLine$1 = (s) => clean(s.split("\n").find((l) => l.trim()) ?? "", 160);
 /** "1 task", "3 tasks": the log's English counts. */
 var counted = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+// app/utils/workerWorktrees.ts
+/**
+* An integration that no longer applies when its turn in the serialized queue came: the run was paused, stopped or taken
+* over, the plan changed, the person's message waits, or the phase or task is not the one asked for. Nothing was changed in
+* the checkout; the task stays as it was, so the engine asks again (`nextJob`) once the run goes on.
+*/
+var IntegrationDeferred = class extends Error {
+	constructor(why) {
+		super(`Integration deferred: ${why}.`);
+		this.name = "IntegrationDeferred";
+	}
+};
+/** Capture the assignment before waiting on either the engine or the serialized checkout queue. */
+function integrationGuard(o, phase, task) {
+	const identity = () => JSON.stringify([
+		o.id,
+		o.plan?.revision,
+		o.plan?.approved,
+		phase.id,
+		phase.revision,
+		task.id,
+		task.workspace?.result,
+		task.dispatch,
+		task.assigned,
+		task.writes,
+		task.reads,
+		task.resolvedTree
+	]);
+	const asked = identity();
+	return () => o.status === "running" && !awaitingPlan(o) && !o.plan?.request && !waitingMessages(o).length && o.phases.find((p) => p.status !== "done") === phase && phase.tasks?.includes(task) && task.isolated && task.status === "done" && task.integration === "integrating" && identity() === asked;
+}
+/**
+* `cancelled`: the driver's own Pause, Stop and ownership, read again after every wait and right before a mutation.
+* The record's gates (plan approval, the person's waiting messages, which phase and task are current) are read here.
+*/
+function workspaceSession(o, driver, checkpoint, cancelled = () => false) {
+	const phaseOp = (p, task) => ({
+		run: o.id,
+		phase: p.id,
+		...task ? {
+			task: task.id,
+			writes: task.writes ?? []
+		} : {}
+	});
+	const allowed = () => !o.workflow?.readOnly && o.settings.mode !== "plan" && (!o.settings.planFirst || !!o.plan && o.plan.approved === o.plan.revision);
+	let pending = Promise.resolve();
+	const serial = (fn) => {
+		const next = pending.then(fn);
+		pending = next.then(() => {}, () => {});
+		return next;
+	};
+	async function snapshot(p) {
+		if (!o.format || !allowed()) return;
+		const result = await driver({
+			op: "snapshot",
+			...phaseOp(p)
+		}).catch(() => null);
+		if (result?.changes) p.changes = result.changes;
+	}
+	return {
+		before: (phase, task) => serial(async () => {
+			if (!phase) return;
+			const prior = o.phases[o.phases.indexOf(phase) - 1];
+			const alongside = phase.independent && prior && prior.status !== "done" ? prior.id : void 0;
+			if (!alongside && !phase.changes) await snapshot(phase);
+			if (!task?.isolated) return;
+			if (!allowed()) throw new Error("Workspace changes require edit permission and approval of the current plan.");
+			await checkpoint();
+			const { workspace } = await driver({
+				op: "open",
+				...phaseOp(phase, task),
+				alongside,
+				reads: task.reads
+			});
+			if (!workspace) throw new Error("The task workspace could not be opened.");
+			task.workspace = workspace;
+			await checkpoint();
+			return workspace;
+		}),
+		after: (phase, task) => serial(async () => {
+			if (!phase) return;
+			if (!task?.isolated) return snapshot(phase);
+			const { changes, workspace } = await driver({
+				op: "collect",
+				...phaseOp(phase, task)
+			});
+			task.changes = changes;
+			task.workspace = workspace;
+			await checkpoint();
+		}),
+		integrate: (phase, task) => {
+			const current = integrationGuard(o, phase, task);
+			const expectedResult = task.workspace?.result;
+			const check = () => {
+				if (o.workflow?.readOnly || o.settings.mode === "plan") throw new Error("Workspace changes require edit permission and approval of the current plan.");
+				if (cancelled() || !allowed() || !current()) throw new IntegrationDeferred("the run or assignment changed");
+			};
+			return serial(async () => {
+				if (!expectedResult) throw new Error("The worker change is unavailable.");
+				check();
+				await checkpoint();
+				check();
+				if (!phase.changes) {
+					await snapshot(phase);
+					check();
+				}
+				if ((await driver({
+					op: "integrate",
+					...phaseOp(phase, task),
+					expectedResult,
+					acceptCurrent: task.resolvedTree
+				})).workspace?.result !== expectedResult) throw new Error("The worker change has moved.");
+				await snapshot(phase);
+				await checkpoint();
+			});
+		}
+	};
+}
 var JOB_BACKGROUND_LIMIT_MS = 18e5;
 var minutes = (ms) => {
 	const n = Math.max(1, Math.round(ms / 6e4));
@@ -10632,11 +11046,13 @@ function turnGuard(o, id, job, taskId) {
 		job?.kind === "check" || job?.kind === "wrap" ? [
 			o.checks,
 			o.lastCheck,
-			o.summary
+			o.summary,
+			o.recheckRequested,
+			completionRevision(o)
 		] : void 0
 	]);
 	const initial = stamp();
-	const messages = waitingMessages(o).join();
+	const messages = waitingMessages(o);
 	return () => {
 		if (o.status !== "running" || !owner || personaOf(o, id) !== owner || initial !== stamp()) return false;
 		if (job && "phase" in job) {
@@ -10645,9 +11061,15 @@ function turnGuard(o, id, job, taskId) {
 			if (taskId && (!task || !phase.tasks?.includes(task) || task.id !== taskId || task.persona !== id || task.status !== "working")) return false;
 			if (job.kind === "review" && (phase.rounds.length < job.round || phase.rounds.length > job.round + 1 || phase.rounds[job.round]?.reviews.some((v) => v.persona === id))) return false;
 		} else if (phases.length !== o.phases.length || phases.some((p, i) => o.phases[i] !== p)) return false;
-		if (job?.kind === "check") return nextJob(o).kind === "check";
+		if (job?.kind === "check") return nextJob({
+			...o,
+			messages: []
+		}).kind === "check";
 		if (job?.kind === "wrap") return !o.decisions?.some((d) => d.status === "pending") && o.lastCheck === "complete";
-		if (job?.kind === "plan" || job?.kind === "steer") return nextJob(o).kind === job.kind && waitingMessages(o).join() === messages;
+		if (job?.kind === "plan" || job?.kind === "steer") {
+			const waiting = waitingMessages(o);
+			return nextJob(o).kind === job.kind && messages.every((id) => waiting.includes(id));
+		}
 		return !awaitingPlan(o) && !o.plan?.request;
 	};
 }
@@ -10692,34 +11114,16 @@ async function drive(o, deps) {
 	});
 	const publishable = () => !awaitingPlan(o) && !o.workflow?.readOnly;
 	const pushDue = () => publishable() && !managed(o) && o.tracker?.pushPending && o.outcome?.kind !== "incomplete" && !waitingMessages(o).length && !o.decisions?.some((d) => d.status === "pending") && (o.summary === void 0 || canFinalize(o));
-	const completionInputs = () => JSON.stringify([
-		o.goal,
-		o.plan?.revision,
-		o.phases.map((p) => [
-			p.id,
-			p.revision,
-			p.goal,
-			p.checks,
-			p.summary
-		])
-	]);
-	let checked = o.lastCheck === "complete" ? completionInputs() : void 0;
 	function stillChecked() {
-		if (checked === void 0 || o.lastCheck !== "complete" || checked === completionInputs()) return true;
-		delete o.lastCheck;
-		delete o.summary;
-		if (o.tracker) delete o.tracker.pushPending;
-		o.outcome = {
-			kind: "incomplete",
-			reason: "verification",
-			at: now()
-		};
+		if (!checkSuperseded(o)) return true;
+		restoreCompletion(o, now());
 		deps.save();
 		return false;
 	}
 	let landed = 0;
 	const launch = (unit) => {
 		const current = turnGuard(o, unit.persona, unit.job, unit.task);
+		const startedAt = now();
 		if (inflight.has(unit.persona)) throw new Error("A team member already has a turn in progress.");
 		const done = runUnit(o, unit, deps, problemOf, current).then((out) => {
 			inflight.delete(unit.persona);
@@ -10734,12 +11138,33 @@ async function drive(o, deps) {
 				return;
 			}
 			if ("problem" in out) {
+				if (unit.job.kind === "check" && o.recheckRequested) {
+					delete o.recheckRequested;
+					o.checks++;
+					recordIncomplete(o, now());
+				}
 				if (problem && unit.job.kind === "review" && out.problem.code.code === "daybreak") (problem.code.blockedReviewers ??= []).push(unit.persona);
 				problem ??= out.problem;
 				return;
 			}
+			if (unit.job.kind === "check" && waitingMessages(o).length && !out.notStarted) {
+				const phase = o.phases.at(-1).id;
+				recordAttempt(o, {
+					kind: "check",
+					phase,
+					persona: unit.persona,
+					startedAt,
+					endedAt: now(),
+					status: "superseded"
+				});
+				o.checks++;
+				o.lastCheck = "superseded";
+				delete o.recheckRequested;
+				recordIncomplete(o, now());
+				deps.save();
+				return;
+			}
 			out.apply();
-			if (unit.job.kind === "check" && o.lastCheck === "complete") checked = completionInputs();
 			closeTried.clear();
 			rewriteTried.clear();
 			droppedTried = false;
@@ -10805,6 +11230,7 @@ async function drive(o, deps) {
 			switch (job.kind) {
 				case "hold": {
 					if (inflight.size) return;
+					recordIncomplete(o, now());
 					const p = o.phases[job.phase];
 					if (p && !o.decisions?.some((d) => d.status === "pending" && d.phase === p.id && d.kind === "question")) {
 						const blocked = p.tasks?.some((t) => t.status === "pending");
@@ -10898,7 +11324,7 @@ async function drive(o, deps) {
 		}
 	};
 	const gh = o.tracker && deps.tracker ? deps.tracker : null;
-	const gate = workflowFor(o, deps.workflow, gh, deps.save, () => ctl.stopping || ctl.pausing || o.status !== "running" || o.planned && !o.plan?.request && awaitingPlan(o) || !!o.decisions?.some((d) => d.status === "pending" && d.kind === "publication"));
+	const gate = workflowFor(o, deps.workflow, gh, deps.save, () => ctl.stopping || ctl.pausing || o.status !== "running" || o.planned && !o.plan?.request && awaitingPlan(o) || !!o.decisions?.some((d) => d.status === "pending" && d.kind === "publication"), deps.checkpoint);
 	/** Phases whose issue was read in this drive, and whose close was tried since the last job landed. */
 	const read = /* @__PURE__ */ new Set();
 	const closeTried = /* @__PURE__ */ new Set();
@@ -11208,7 +11634,7 @@ async function drive(o, deps) {
 							consult.action = "answer";
 							consult.answeredAt = now();
 							consult.status = "answered";
-						} else if (response.status !== "done") problem = problemOf({
+						} else if (response.status !== "done" && !(response.notStarted && ctl.pausing && response.status === "stopped")) problem = problemOf({
 							code: response.status === "stopped" ? "turnStopped" : "turnError",
 							persona: owner,
 							detail: response.error
@@ -11229,14 +11655,21 @@ async function drive(o, deps) {
 					try {
 						if (!deps.integrate) throw new Error("This driver cannot integrate isolated work.");
 						pending.integration = "integrating";
+						const due = integrationGuard(o, current, pending);
 						deps.save();
 						await deps.checkpoint?.();
-						if (ctl.stopping || ctl.pausing || awaitingPlan(o) || waitingMessages(o).length || !current.tasks?.includes(pending) || pending.integration !== "integrating") break;
+						if (ctl.stopping || ctl.pausing || !due()) throw new IntegrationDeferred("the run changed");
 						await deps.integrate(current, pending);
 						pending.integration = "integrated";
 						deps.save();
 						await deps.checkpoint?.();
 					} catch (e) {
+						if (e instanceof IntegrationDeferred) {
+							if (pending.integration === "integrating") delete pending.integration;
+							deps.save();
+							if (!ctl.pausing && !ctl.stopping && waitingMessages(o).length) continue;
+							break;
+						}
 						pending.integration = "conflict";
 						problem = problemOf({
 							code: "turnError",
@@ -11271,7 +11704,7 @@ async function drive(o, deps) {
 				if (before !== landed) continue;
 				spareCapacity();
 			} catch (e) {
-				problem = problemOf({
+				if (!(ctl.pausing && e instanceof WorkflowInterrupted)) problem = problemOf({
 					code: "workflow",
 					detail: said(e)
 				});
@@ -11352,10 +11785,23 @@ async function runUnit(o, unit, deps, problemOf, current) {
 	const persona = personaOf(o, unit.persona);
 	if (!persona) return { problem: problemOf({ code: "noLead" }) };
 	const { job } = unit;
-	const queued = waitingMessages(o).join();
-	const canStart = () => !deps.control.stopping && !deps.control.pausing && current() && waitingMessages(o).join() === queued;
+	const canStart = () => !deps.control.stopping && !deps.control.pausing && current() && !(job.kind === "check" && waitingMessages(o).length);
 	const now = () => deps.now?.() ?? Date.now();
-	const interrupted = (r) => {
+	const interrupted = (r, repair = false) => {
+		if (r.notStarted && r.status === "stopped") {
+			if (early && phase?.earlyReview === early) delete phase.earlyReview;
+			if (!repair && current() && o.talks) {
+				if (previousTalk === void 0) delete o.talks[unit.persona];
+				else o.talks[unit.persona] = previousTalk;
+			}
+			deps.save();
+			if (deps.control.pausing || job.kind === "check" && waitingMessages(o).length) return {
+				notStarted: true,
+				apply() {
+					if (task) task.status = "pending";
+				}
+			};
+		}
 		if (r.status === "stopped") return { problem: problemOf({
 			code: "turnStopped",
 			persona: unit.persona
@@ -11378,15 +11824,21 @@ async function runUnit(o, unit, deps, problemOf, current) {
 		}) };
 	};
 	const fresh = startsFresh(o, job, unit.persona);
+	const previousTalk = o.talks?.[unit.persona];
 	const anew = startsTalk(o, job, unit.persona);
 	noteTalk(o, job, unit.persona);
 	deps.save();
 	const phase = "phase" in job ? o.phases[job.phase] : void 0;
 	const task = phase?.tasks?.find((t) => t.id === unit.task);
+	const early = unit.earlyReview && phase?.earlyReview;
 	if (unit.earlyReview && phase && job.kind === "work") {
 		const prompt = earlyReviewPrompt(o, job.phase);
 		await deps.checkpoint?.();
-		if (!canStart()) return { apply() {} };
+		if (!canStart()) return interrupted({
+			status: "stopped",
+			text: "",
+			notStarted: true
+		});
 		const result = await deps.runTurn(persona.id, prompt, {
 			readOnly: true,
 			...fresh ? {
@@ -11441,7 +11893,8 @@ async function runUnit(o, unit, deps, problemOf, current) {
 	if (o.format && deps.checkpoint) await deps.checkpoint();
 	if (!canStart()) return interrupted({
 		status: "stopped",
-		text: ""
+		text: "",
+		notStarted: true
 	});
 	let r = await deps.runTurn(unit.persona, prompt, Object.keys(opts).length ? opts : void 0, canStart);
 	const delivered = () => {
@@ -11452,7 +11905,7 @@ async function runUnit(o, unit, deps, problemOf, current) {
 		}
 	};
 	if (r.status !== "done") return interrupted(r);
-	if (!current()) return { apply() {} };
+	if (!current() || job.kind === "check" && waitingMessages(o).length) return { apply() {} };
 	const stopped = [...r.stoppedWork ?? []];
 	const noteStopped = () => {
 		if (stopped.length) noteStoppedWork(o, job, unit.persona, stopped, now());
@@ -11554,12 +12007,19 @@ async function runUnit(o, unit, deps, problemOf, current) {
 	let parsed = validated();
 	if (parsed === null) {
 		const canRepair = () => canStart() && !o.decisions?.some((d) => d.status === "pending");
+		if (job.kind === "check" && o.recheckRequested) return { apply() {
+			delete o.recheckRequested;
+			o.checks++;
+			recordIncomplete(o, now());
+		} };
 		if (!canRepair()) return interrupted({
 			status: "stopped",
-			text: ""
-		});
+			text: "",
+			notStarted: true
+		}, true);
 		r = await deps.runTurn(unit.persona, [policyPrompt(o, phase), repairPrompt(tag, !!o.tracker, o)].filter(Boolean).join("\n\n") + (tag === "mango-tasks" ? "\nUse unique keys, acyclic dependencies and safe relative paths." : ""), readOnly ? { readOnly } : void 0, canRepair);
-		if (r.status !== "done") return interrupted(r);
+		if (job.kind === "check" && waitingMessages(o).length && (r.status === "done" || r.notStarted)) return { apply() {} };
+		if (r.status !== "done") return interrupted(r, true);
 		stopped.push(...r.stoppedWork ?? []);
 		if (stopped.length && requiresFinishedTurn) return { problem: problemOf({
 			code: "workflow",
@@ -11605,9 +12065,7 @@ function applyTagged(o, job, unit, v, answer, now) {
 		case "review":
 			applyReview(o, job.phase, job.round, unit.persona, v, now);
 			break;
-		case "check":
-			applyCheck(o, v, now);
-			if (o.outcome?.kind === "incomplete" && answer) o.outcome.detail = cleanExcerpt(answer, 600);
+		case "check": applyCheck(o, v, now, answer);
 	}
 }
 function applyProse(o, job, unit, text, now, screenshot) {
@@ -12118,78 +12576,6 @@ function issueThreadFrom(v) {
 		comments
 	};
 }
-// app/utils/workerWorktrees.ts
-function workspaceSession(o, driver, checkpoint) {
-	const phaseOp = (p, task) => ({
-		run: o.id,
-		phase: p.id,
-		...task ? {
-			task: task.id,
-			writes: task.writes ?? []
-		} : {}
-	});
-	const allowed = () => !o.workflow?.readOnly && o.settings.mode !== "plan" && (!o.settings.planFirst || !!o.plan && o.plan.approved === o.plan.revision);
-	let pending = Promise.resolve();
-	const serial = (fn) => {
-		const next = pending.then(fn);
-		pending = next.then(() => {}, () => {});
-		return next;
-	};
-	async function snapshot(p) {
-		if (!o.format || !allowed()) return;
-		const result = await driver({
-			op: "snapshot",
-			...phaseOp(p)
-		}).catch(() => null);
-		if (result?.changes) p.changes = result.changes;
-	}
-	return {
-		before: (phase, task) => serial(async () => {
-			if (!phase) return;
-			const prior = o.phases[o.phases.indexOf(phase) - 1];
-			const alongside = phase.independent && prior && prior.status !== "done" ? prior.id : void 0;
-			if (!alongside && !phase.changes) await snapshot(phase);
-			if (!task?.isolated) return;
-			if (!allowed()) throw new Error("Workspace changes require edit permission and approval of the current plan.");
-			await checkpoint();
-			const { workspace } = await driver({
-				op: "open",
-				...phaseOp(phase, task),
-				alongside,
-				reads: task.reads
-			});
-			if (!workspace) throw new Error("The task workspace could not be opened.");
-			task.workspace = workspace;
-			await checkpoint();
-			return workspace;
-		}),
-		after: (phase, task) => serial(async () => {
-			if (!phase) return;
-			if (!task?.isolated) return snapshot(phase);
-			const { changes, workspace } = await driver({
-				op: "collect",
-				...phaseOp(phase, task)
-			});
-			task.changes = changes;
-			task.workspace = workspace;
-			await checkpoint();
-		}),
-		integrate: (phase, task) => serial(async () => {
-			if (!task.isolated || !task.workspace?.result) throw new Error("The worker change is unavailable.");
-			await checkpoint();
-			if (!allowed()) throw new Error("Workspace changes require edit permission and approval of the current plan.");
-			if (!phase.changes) await snapshot(phase);
-			if ((await driver({
-				op: "integrate",
-				...phaseOp(phase, task),
-				expectedResult: task.workspace.result,
-				acceptCurrent: task.resolvedTree
-			})).workspace?.result !== task.workspace.result) throw new Error("The worker change has moved.");
-			await snapshot(phase);
-			await checkpoint();
-		})
-	};
-}
 // app/utils/runInbox.ts
 function validInboxFiles(files, remote) {
 	if (files === void 0) return [];
@@ -12316,6 +12702,12 @@ function holdsTip(o, tip) {
 var ENVIRONMENT = "environment";
 var FRESH_PHASE = (n, title) => `New conversation for phase ${n}: ${title}. The agent no longer sees the messages above; they stay here for you.`;
 var FRESH_AFTER = "New conversation for the final check and summary. The agent no longer sees the messages above; they stay here for you.";
+/** A turn refused before its agent started: nothing ran, so nothing of it needs undoing or reading. */
+var NOT_STARTED = {
+	status: "stopped",
+	text: "",
+	notStarted: true
+};
 function startCoordinator(opts) {
 	const control = createControl();
 	const active = /* @__PURE__ */ new Set();
@@ -12450,7 +12842,7 @@ async function run(opts, control, active, stopNow) {
 			clearTimeout(timer);
 			chatTimers.delete(t.id);
 		}
-		if (goneChats.has(t.id)) return;
+		if (lost || goneChats.has(t.id)) return;
 		for (let attempt = 0; attempt < 2; attempt++) {
 			const base = chatRev.get(t.id) ?? 0;
 			const rev = nextRev(base);
@@ -12473,7 +12865,7 @@ async function run(opts, control, active, stopNow) {
 		}
 	};
 	const saveChatSoon = (t) => {
-		if (chatTimers.has(t.id)) return;
+		if (lost || chatTimers.has(t.id)) return;
 		chatTimers.set(t.id, setTimeout(() => {
 			chatTimers.delete(t.id);
 			saveChat(t);
@@ -12531,13 +12923,20 @@ async function run(opts, control, active, stopNow) {
 		chats.set(t.id, t);
 		return t;
 	};
+	/** Saved, still ours, and the control file and inbox read: the engine checks Pause, Stop and messages right after. */
 	const checkpoint = async () => {
 		saveRun();
 		if (!savedOk || lost) throw new Error("This coordinator could not save the run.");
+		readControl();
+		if (lost) throw new Error("This coordinator could not save the run.");
 	};
-	const workspace = workspaceSession(o, opts.workspace ?? (async () => {
+	const workspaceDriver = opts.workspace ?? (async () => {
 		throw new Error("No workspace driver.");
-	}), checkpoint);
+	});
+	const workspace = workspaceSession(o, async (request) => {
+		if (lost) throw new Error("Another computer drives this run now.");
+		return workspaceDriver(request);
+	}, checkpoint, () => lost || control.stopping || control.pausing);
 	const runTurn = async (personaId, prompt, topts = {}, current) => {
 		const p = personaOf(o, personaId);
 		if (!p) return {
@@ -12545,10 +12944,7 @@ async function run(opts, control, active, stopNow) {
 			text: "",
 			error: "This persona is no longer in the team"
 		};
-		if (control.stopping) return {
-			status: "stopped",
-			text: ""
-		};
+		if (lost || control.stopping) return NOT_STARTED;
 		const cli = cliOf(p.agent);
 		const adapter = opts.adapters[cli];
 		if (!adapter) return {
@@ -12569,15 +12965,10 @@ async function run(opts, control, active, stopNow) {
 		};
 		const worktree = await workspace.before(topts.phase, topts.task);
 		readControl();
-		if (control.pausing || current && !current()) return {
-			status: "stopped",
-			text: ""
-		};
-		if (control.stopping) return {
-			status: "stopped",
-			text: ""
-		};
+		const refused = () => lost || control.stopping || control.pausing || !!current && !current();
+		if (refused()) return NOT_STARTED;
 		const t = chatFor(p);
+		if (refused()) return NOT_STARTED;
 		const previous = t.worktree;
 		t.worktree = worktree ? prefix + worktree.path : void 0;
 		t.branch = worktree?.branch ?? null;
@@ -12614,6 +13005,7 @@ async function run(opts, control, active, stopNow) {
 		const askedAt = t.messages.length - 1;
 		t.updatedAt = now();
 		saveChat(t);
+		if (lost || control.stopping) return NOT_STARTED;
 		const sys = systemPromptFor(o, p);
 		let agentRun = null;
 		let steerable = false;
@@ -12763,6 +13155,7 @@ async function run(opts, control, active, stopNow) {
 				}];
 				o.updatedAt = now();
 				saveRun();
+				if (lost) return;
 				if (accepted && savedOk && waiting && payload.kind !== "plan") wake?.();
 				continue;
 			}
@@ -12778,6 +13171,7 @@ async function run(opts, control, active, stopNow) {
 			if (!added) continue;
 			log(m.goal ? "The person changed the goal." : "A message from the person for the team.");
 			saveRun();
+			if (lost) return;
 			if (savedOk && waiting && !added.recipient && !o.decisions?.some((d) => d.kind === "plan" && d.status === "pending")) wake?.();
 			const lead = leadOf(o);
 			const hand = m.steer && lead && !added.recipient && !files.length ? live.get(lead.id) : void 0;
@@ -12788,12 +13182,21 @@ async function run(opts, control, active, stopNow) {
 			}, () => {});
 		}
 	};
-	takeInbox();
 	folders.alive(true);
-	const alive = setInterval(() => folders.alive(true), opts.aliveMs ?? 3e4);
+	const alive = setInterval(() => {
+		if (!lost) folders.alive(true);
+	}, opts.aliveMs ?? 3e4);
 	function readControl() {
+		if (lost) {
+			wake?.();
+			return;
+		}
 		if (control.stopping || control.pausing) wake?.();
 		takeInbox();
+		if (lost) {
+			wake?.();
+			return;
+		}
 		const word = folders.takeControl();
 		if (word === null) return;
 		if (word === "stop") {
@@ -12807,9 +13210,16 @@ async function run(opts, control, active, stopNow) {
 	}
 	const poll = setInterval(readControl, opts.controlPollMs ?? 1e3);
 	const beat = setInterval(saveRun, opts.beatMs ?? 12e4);
+	const mine = (fn) => async (...args) => {
+		if (lost) throw new Error("Another computer drives this run now.");
+		return fn(...args);
+	};
+	const gh = opts.gh && mine(opts.gh);
+	const push = opts.push && mine(opts.push);
+	const workflow = opts.workflow && mine(opts.workflow);
 	let tracker;
-	if (o.tracker && opts.gh) try {
-		tracker = ghTracker(o.tracker.repo, opts.gh);
+	if (o.tracker && gh) try {
+		tracker = ghTracker(o.tracker.repo, gh);
 	} catch (e) {
 		log(`Planning on GitHub is off for this run: ${e instanceof Error ? e.message : String(e)}`);
 	}
@@ -12818,13 +13228,15 @@ async function run(opts, control, active, stopNow) {
 	let end = null;
 	try {
 		for (;;) {
+			readControl();
+			if (lost) break;
 			end = await drive(o, {
 				control,
 				save: saveRun,
 				runTurn,
 				now,
-				push: opts.push,
-				workflow: opts.workflow,
+				push,
+				workflow,
 				tracker,
 				checkpoint,
 				integrate: workspace.integrate,
@@ -12837,7 +13249,15 @@ async function run(opts, control, active, stopNow) {
 			});
 			waiting = false;
 			wake = void 0;
-			if (lost || control.pausing || control.stopping || o.status === "draft") break;
+			if (lost) break;
+			if (control.stopping) {
+				delete o.waiting;
+				const code = { code: "stopped" };
+				pause(o, noteText(code, () => ""), now(), true, code);
+				end = { kind: "stopped" };
+				break;
+			}
+			if (control.pausing || o.status === "draft") break;
 			resume(o, now());
 		}
 	} catch (e) {

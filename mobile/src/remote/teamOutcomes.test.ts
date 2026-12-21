@@ -3,7 +3,7 @@ import { MAX_CHECKS, applyPlan, newOrchestration, startRun } from '~/utils/orche
 import { ENVIRONMENT, sharedOutcome, wrapRun } from '~/utils/sharedRuns'
 import type { Orchestration } from '~/types/orchestration'
 import { outcomeLabels, outcomeNotes, teamSection } from '@/plugins/mission-control/board'
-import { pausedAnswer, readTeam, type TeamRun } from './teams'
+import { pausedAnswer, pausedRecheck, readTeam, type TeamRun } from './teams'
 
 const path = 'env://host/dev/home/agent/shop'
 const at = { hostId: 'host', instance: 'dev' }
@@ -35,6 +35,20 @@ function read(run: Orchestration, driver: string | null = null, rev = 7): TeamRu
 const label = (team: TeamRun) => outcomeLabels[sharedOutcome(team.run, team.driver).result]
 
 describe('team outcomes on the phone', () => {
+  it('only authorizes the last check for an explicitly confirmed, unchanged, released run', () => {
+    const team = read(ended({ status: 'paused', lastCheck: 'stuck', summary: undefined }))
+    const action = { kind: 'resume', team, recheck: true } as const
+    expect(pausedRecheck(team, { kind: 'resume', team })).toBeNull()
+    expect(pausedRecheck({ ...team, driver: 'environment' }, action)).toBeNull()
+    const released = read(team.run, ENVIRONMENT)
+    expect(pausedRecheck(released, { ...action, team: released })?.recheckRequested).toBe(true)
+    expect(pausedRecheck({ ...team, rev: team.rev + 1 }, action)).toBeNull()
+    const saved = pausedRecheck(team, action)!
+    expect(team.run.recheckRequested).toBeUndefined()
+    expect(read(saved).run.recheckRequested).toBe(true)
+    expect(saved.checks).toBe(1)
+    expect(pausedRecheck({ ...team, run: saved }, action)).toBeNull()
+  })
   it('keeps every result distinct, with the recorded reasons', () => {
     expect(label(read(ended({ outcome: { kind: 'complete', at: 9 } })))).toBe('Complete')
     const stuck = read(ended({ lastCheck: 'stuck', outcome: { kind: 'incomplete', at: 9, reason: 'noProgress', detail: 'Tests fail.' } }))

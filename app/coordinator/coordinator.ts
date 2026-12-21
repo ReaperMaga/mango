@@ -36,7 +36,7 @@ import {
   addMessage, AFTER_PHASES, jobInput, leadOf, liveMessagePrompt, normalizeOrchestration, pause as pauseRun, personaOf,
   resume as resumeRun, startRun, systemPromptFor, titleOf,
 } from '../utils/orchestration.ts'
-import { JOB_BACKGROUND_LIMIT_MS, backgroundReminder, backgroundStoppedNotice, createControl, drive, watchBackground, type DriveEnd, type TurnResult } from '../utils/orchestrationEngine.ts'
+import { JOB_BACKGROUND_LIMIT_MS, backgroundReminder, backgroundStoppedNotice, createControl, drive, noteText, watchBackground, type DriveEnd, type TurnResult } from '../utils/orchestrationEngine.ts'
 import { finalReply, failureOf } from '../utils/callAgent.ts'
 import type { TrackerDeps } from '../utils/orchestrationTracker.ts'
 import type { Handoff, HandoffProvider } from './providers.ts'
@@ -97,6 +97,8 @@ export interface CoordinatorHandle {
 
 const FRESH_PHASE = (n: number, title: string) => `New conversation for phase ${n}: ${title}. The agent no longer sees the messages above; they stay here for you.`
 const FRESH_AFTER = 'New conversation for the final check and summary. The agent no longer sees the messages above; they stay here for you.'
+/** A turn refused before its agent started: nothing ran, so nothing of it needs undoing or reading. */
+const NOT_STARTED = { status: 'stopped', text: '', notStarted: true } as TurnResult
 
 export function startCoordinator(opts: CoordinatorOptions): CoordinatorHandle {
   const control = createControl()
@@ -206,7 +208,8 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
   const saveChat = (t: Thread) => {
     const timer = chatTimers.get(t.id)
     if (timer) { clearTimeout(timer); chatTimers.delete(t.id) }
-    if (goneChats.has(t.id)) return
+    // Taken over: the new driver's copies of the team's chats stand.
+    if (lost || goneChats.has(t.id)) return
     for (let attempt = 0; attempt < 2; attempt++) {
       const base = chatRev.get(t.id) ?? 0
       const rev = nextRev(base)
@@ -224,7 +227,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     }
   }
   const saveChatSoon = (t: Thread) => {
-    if (chatTimers.has(t.id)) return
+    if (lost || chatTimers.has(t.id)) return
     chatTimers.set(t.id, setTimeout(() => { chatTimers.delete(t.id); saveChat(t) }, opts.chatSaveMs ?? 3000))
   }
 
@@ -262,15 +265,22 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     return t
   }
 
+  /** Saved, still ours, and the control file and inbox read: the engine checks Pause, Stop and messages right after. */
   const checkpoint = async () => {
     saveRun()
     if (!savedOk || lost) throw new Error('This coordinator could not save the run.')
+    readControl()
+    if (lost) throw new Error('This coordinator could not save the run.')
   }
-  const workspace = workspaceSession(o, opts.workspace ?? (async () => { throw new Error('No workspace driver.') }), checkpoint)
+  const workspaceDriver = opts.workspace ?? (async () => { throw new Error('No workspace driver.') })
+  const workspace = workspaceSession(o, async (request) => {
+    if (lost) throw new Error('Another computer drives this run now.')
+    return workspaceDriver(request)
+  }, checkpoint, () => lost || control.stopping || control.pausing)
   const runTurn: EngineDeps['runTurn'] = async (personaId, prompt, topts = {}, current): Promise<TurnResult> => {
     const p = personaOf(o, personaId)
     if (!p) return { status: 'error', text: '', error: 'This persona is no longer in the team' }
-    if (control.stopping) return { status: 'stopped', text: '' }
+    if (lost || control.stopping) return NOT_STARTED
     const cli = cliOf(p.agent)
     const adapter = opts.adapters[cli]
     if (!adapter) return { status: 'error', text: '', error: `${cli} cannot run here` }
@@ -279,9 +289,11 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     if (topts.readOnly && cli !== 'codex') return { status: 'error', text: '', error: 'Read-only turns require Codex.' }
     const worktree = await workspace.before(topts.phase, topts.task)
     readControl()
-    if (control.pausing || current && !current()) return { status: 'stopped', text: '' }
-    if (control.stopping) return { status: 'stopped', text: '' }
+    const refused = () => lost || control.stopping || control.pausing || !!current && !current()
+    if (refused()) return NOT_STARTED
     const t = chatFor(p)
+    // Making the chat can save the run (its mapping), and that save can find the run taken over.
+    if (refused()) return NOT_STARTED
     const previous = t.worktree
     t.worktree = worktree ? prefix + worktree.path : undefined
     t.branch = worktree?.branch ?? null
@@ -300,6 +312,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     const askedAt = t.messages.length - 1
     t.updatedAt = now()
     saveChat(t)
+    if (lost || control.stopping) return NOT_STARTED
     const sys = systemPromptFor(o, p)
     let agentRun: AgentRun | null = null
     let steerable = false
@@ -404,6 +417,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
         o.receipts = [...(o.receipts ?? []).slice(-63), { id: m.id, accepted }]
         o.updatedAt = now()
         saveRun()
+        if (lost) return
         if (accepted && savedOk && waiting && payload.kind !== 'plan') wake?.()
         continue
       }
@@ -415,6 +429,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
       if (!added) continue
       log(m.goal ? 'The person changed the goal.' : 'A message from the person for the team.')
       saveRun()
+      if (lost) return
       if (savedOk && waiting && !added.recipient && !o.decisions?.some(d => d.kind === 'plan' && d.status === 'pending')) wake?.()
       const lead = leadOf(o)
       const hand = m.steer && lead && !added.recipient && !files.length ? live.get(lead.id) : undefined
@@ -427,14 +442,15 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
       }
     }
   }
-  takeInbox()
-
   // ---- Alive, control, heartbeat.
   folders.alive(true)
-  const alive = setInterval(() => folders.alive(true), opts.aliveMs ?? 30_000)
+  const alive = setInterval(() => { if (!lost) folders.alive(true) }, opts.aliveMs ?? 30_000)
   function readControl() {
+    // Taken over: the inbox and the control file are the new driver's to read.
+    if (lost) { wake?.(); return }
     if (control.stopping || control.pausing) wake?.()
     takeInbox()
+    if (lost) { wake?.(); return }
     const word = folders.takeControl()
     if (word === null) return
     if (word === 'stop') { log('Asked to stop.'); stopNow() } else if (word === 'pause') { log('Asked to pause: the turns going finish first.'); control.pause() }
@@ -443,9 +459,17 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
   const poll = setInterval(readControl, opts.controlPollMs ?? 1000)
   const beat = setInterval(saveRun, opts.beatMs ?? 120_000)
 
+  // Nothing outside the run's record is written once another computer drives it: GitHub, the push, workflow actions.
+  const mine = <A extends unknown[], R>(fn: (...args: A) => Promise<R>) => async (...args: A): Promise<R> => {
+    if (lost) throw new Error('Another computer drives this run now.')
+    return fn(...args)
+  }
+  const gh = opts.gh && mine(opts.gh)
+  const push = opts.push && mine(opts.push)
+  const workflow = opts.workflow && mine(opts.workflow)
   let tracker: TrackerDeps | undefined
-  if (o.tracker && opts.gh) {
-    try { tracker = ghTracker(o.tracker.repo, opts.gh) } catch (e) { log(`Planning on GitHub is off for this run: ${e instanceof Error ? e.message : String(e)}`) }
+  if (o.tracker && gh) {
+    try { tracker = ghTracker(o.tracker.repo, gh) } catch (e) { log(`Planning on GitHub is off for this run: ${e instanceof Error ? e.message : String(e)}`) }
   }
 
   log(`Driving “${titleOf(o) || o.id}” in ${dir}.`)
@@ -453,8 +477,12 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
   let end: DriveEnd | null = null
   try {
     for (;;) {
+      // A Pause or Stop left before this start, or while it slept on a decision, is read before anything runs: a
+      // recovered push or issue close needs no turn, so the engine's first step can be one.
+      readControl()
+      if (lost) break
       end = await drive(o, {
-        control, save: saveRun, runTurn, now, push: opts.push, workflow: opts.workflow, tracker, checkpoint, integrate: workspace.integrate,
+        control, save: saveRun, runTurn, now, push, workflow, tracker, checkpoint, integrate: workspace.integrate,
         saveScreenshot: folders.saveScreenshot?.bind(folders, dir),
       })
       if (!o.waiting || o.outcome?.kind === 'incomplete' || control.pausing || control.stopping || lost || !savedOk) break
@@ -462,7 +490,17 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
       await new Promise<void>(resolve => { wake = resolve })
       waiting = false
       wake = undefined
-      if (lost || control.pausing || control.stopping || (o as Orchestration).status === 'draft') break
+      if (lost) break
+      if (control.stopping) {
+        // Stopped while waiting on the person: a stop, not a pause. The decision stays theirs to answer, and nothing
+        // wakes the run by itself any more (`waiting` goes); Resume starts a new coordinator.
+        delete o.waiting
+        const code = { code: 'stopped' as const }
+        pauseRun(o, noteText(code, () => ''), now(), true, code)
+        end = { kind: 'stopped' }
+        break
+      }
+      if (control.pausing || (o as Orchestration).status === 'draft') break
       resumeRun(o, now())
     }
   } catch (e) {

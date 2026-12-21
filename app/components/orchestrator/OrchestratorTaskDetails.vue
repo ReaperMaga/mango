@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { criterionState } from '~/utils/criterionEvidence'
 import { FileText, GitCompare, MessageSquare, MessageSquarePlus } from 'lucide-vue-next'
 import type { Orchestration, Phase, PhaseTask } from '~/types/orchestration'
 import { AGENTS } from '~/types/chat'
@@ -74,7 +75,7 @@ async function resolveTask(task: PhaseTask) {
         <summary>{{ t('runUI.checks') }} <span class="result-count tabular">{{ checks.length }}</span></summary>
         <button v-for="c in checks" :key="c.id" type="button" class="run-row" @click="ui.go({ view: 'results', phase: phase.id })">
           <span class="run-grow run-link">{{ c.description }}</span>
-          <span :class="c.result === 'passed' ? 'run-ok' : 'run-warning'">{{ t('runUI.' + c.result) }}</span>
+          <span :class="criterionState(phase, c) === 'passed' ? 'run-ok' : 'run-warning'">{{ t('runUI.' + criterionState(phase, c)) }}</span>
         </button>
       </details>
       <template v-for="field in ['reads', 'writes'] as const" :key="field">

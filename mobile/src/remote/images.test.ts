@@ -74,7 +74,8 @@ describe('pictures in replies', () => {
   })
 
   it('runs the same script as the desktop', () => {
-    const rust = readFileSync(join(__dirname, '../../../src-tauri/src/images.rs'), 'utf8')
+    // Rust normalizes CRLF before parsing raw strings in a Windows checkout.
+    const rust = readFileSync(join(__dirname, '../../../src-tauri/src/images.rs'), 'utf8').replace(/\r\n/g, '\n')
     const desktop = /pub\(crate\) const READ: &str = r#"([\s\S]*?)"#;/.exec(rust)?.[1]
     expect(desktop).toBe(IMAGE_READ)
   })

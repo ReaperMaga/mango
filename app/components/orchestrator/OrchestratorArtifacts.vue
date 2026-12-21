@@ -5,6 +5,7 @@ import { useOrchestratorWords } from '~/composables/orchestratorWords'
 import { fullDateTime } from '~/utils/time'
 import { captureGroups, reportTasks } from '~/utils/runWorkspace'
 import { plainLine } from '~/utils/orchestratorView'
+import { exitedRun, outdatedEvidence } from '~/utils/criterionEvidence'
 const props = defineProps<{ run: Orchestration; phase?: Phase }>()
 const { t, personaName } = useOrchestratorWords()
 const ui = useRunWorkspace()
@@ -52,11 +53,12 @@ function gallery() {
       <OrchestratorCaptures v-if="group.id === 'screens'" :key="filter" :shots="shots" :run="run" :in-phase="!!phase" />
       <div v-else class="result-list">
         <OrchestratorResultRow v-for="{ p, e } in group.items" :key="[p.id, 'evidence', e.id].join('/')"
-          :icon="e.source === 'tool' ? Terminal : e.file ? Files : FileText" :tone="e.exit ? 'error' : undefined"
+          :icon="e.source === 'tool' ? Terminal : e.file ? Files : FileText" :tone="e.exit && exitedRun(e) && !outdatedEvidence(p, e) ? 'error' : undefined"
           :title="evidenceTitle(p, e)" :subtitle="phase ? undefined : p.title">
           <template #meta>
-            <span v-if="e.stale" class="run-warning">{{ t('runUI.outdated') }}</span>
-            <span v-if="e.exit != null" :class="e.exit ? 'run-error' : 'run-ok'">{{ t('runUI.exit', { n: e.exit }) }}</span>
+            <span v-if="outdatedEvidence(p, e)" class="run-warning">{{ t('runUI.outdated') }}</span>
+            <span v-else-if="e.source === 'tool' && !exitedRun(e)" class="run-warning">{{ t('runUI.unverified') }}</span>
+            <span v-else-if="e.exit != null" :class="e.exit ? 'run-error' : 'run-ok'">{{ t('runUI.exit', { n: e.exit }) }}</span>
             <template v-else>
               <UiAgentIcon v-if="person(e.actor)" :agent="person(e.actor)!.agent" />
               <span class="author" :title="actor(e.actor)">{{ actor(e.actor) }}</span>

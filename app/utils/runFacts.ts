@@ -1,9 +1,26 @@
 import type { Orchestration, OrchestrationStatus, RunAttempt, RunOutcome } from '../types/orchestration.ts'
 import { automaticPush, managed } from './executionPolicy.ts'
-import { blocksAt, MAX_CHECKS, personaOf, reviewersOf, strictnessOf, waitingMessages } from './orchestration.ts'
+import { findingBlocks, MAX_CHECKS, reviewersOf, waitingMessages } from './orchestration.ts'
 import { managedReviewComplete, phaseBranch } from './orchestrationWorkflow.ts'
 import { awaitingPlan, closureHolds } from './runDecisions.ts'
 import { trimAttempts, validAttempt } from './runRecord.ts'
+import { fingerprint } from './chatSaves.ts'
+import { envOf, toShared } from './envShared.ts'
+
+/** Match the saved work reviewed by a completion turn. Excludes mutable controls,
+ * publication receipts, wall clocks and chat history. */
+export function completionRevision(o: Orchestration) {
+  const inputs = JSON.stringify([o.goal, o.plan?.revision, o.plan?.approved,
+    o.phases.map(p => [p.id, p.revision ?? 0, p.title, p.goal, p.checks ?? [], p.summary, !!p.skipped,
+      p.delivery?.head, p.delivery?.branch, p.criteria?.map(c => [c.id, c.description, c.method, c.required]) ?? [],
+      p.tasks?.map(t => [t.id, t.status, t.dispatch, t.integration, t.workspace?.result]) ?? []])])
+  const env = envOf(o.projectPath)
+  return fingerprint(env ? toShared(inputs, env) : inputs)
+}
+
+export function checkSuperseded(o: Orchestration) {
+  return o.lastCheck === 'complete' && o.checkedRevision !== undefined && o.checkedRevision !== completionRevision(o)
+}
 
 /** Only the driver allocates ids. Callers may supply the next id explicitly
  * or read it from the appended row. Never accept a replay of an old id. */
@@ -33,7 +50,7 @@ export function runOutcome(o: Orchestration): RunResult {
     return o.outcome?.kind === 'incomplete' ? 'incomplete' : 'paused'
   }
   if (o.status !== 'done') return o.status
-  if (o.outcome?.kind === 'incomplete' || o.lastCheck === 'stuck' || o.lastCheck === 'added' ||
+  if (o.outcome?.kind === 'incomplete' || checkSuperseded(o) || o.lastCheck === 'stuck' || o.lastCheck === 'added' ||
     o.phases.some(p => p.status !== 'done' || p.delivery?.integrating ||
       !p.skipped && (p.revisionRequested || p.tasks?.some(t => t.status === 'pending' || t.status === 'working' ||
         t.isolated && t.status === 'done' && t.integration !== 'integrated'))) ||
@@ -66,12 +83,12 @@ export function runOutcome(o: Orchestration): RunResult {
       if (!policy) continue
     }
     if (closureHolds(o, p).length) return 'unverified'
-    if (o.settings.reviewRounds && reviewers.some(r => !p.rounds[0]?.reviews.some(v => v.persona === r.id))) return 'unverified'
+    const first = p.rounds.findLastIndex(r => r.rewritten) + 1
+    if (o.settings.reviewRounds && reviewers.some(r => !p.rounds[first]?.reviews.some(v => v.persona === r.id))) return 'unverified'
     if (policy) continue // managedReviewComplete already checked every verdict and finding
     for (const round of p.rounds) for (const review of round.reviews) {
       if (review.verdict === 'incomplete') return 'unverified'
-      const level = strictnessOf(personaOf(o, review.persona))
-      if (review.findings.some(f => f.status !== 'fixed' && blocksAt(level, f.severity))) return 'unverified'
+      if (review.findings.some(f => f.status !== 'fixed' && findingBlocks(o, review.persona, f))) return 'unverified'
     }
   }
   if (o.outcome?.kind === 'exceptions' && !exception) return 'unverified'

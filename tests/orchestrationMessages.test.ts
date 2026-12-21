@@ -326,12 +326,12 @@ test('follow-ups during wrap-up and after completion only repeat work when the l
   assert.deepEqual(waitingMessages(o), [])
 })
 
-test('the engine: a message sent while a task runs waits for it, then the lead revises the plan, and the run goes on', async () => {
-  const o = team(1, 0)
+test('the engine: a message during worker setup waits for both launched tasks, then the lead revises the plan', async () => {
+  const o = team(2, 0)
   startRun(o, 1)
   const prompts: Array<{ persona: string; job: string | null; prompt: string }> = []
   let sent = false
-  const runTurn = async (persona: string, prompt: string): Promise<TurnResult> => {
+  const runTurn = async (persona: string, prompt: string, _opts?: unknown, current?: () => boolean): Promise<TurnResult> => {
     const job = mockJobOf(prompt)
     prompts.push({ persona, job, prompt })
     await new Promise(r => setTimeout(r, 0))
@@ -341,12 +341,14 @@ test('the engine: a message sent while a task runs waits for it, then the lead r
       addMessage(o, 'Also add a phase for CSV export')
       assert.equal(nextJob(o).kind, 'steer')
     }
+    if (!current?.()) return { status: 'stopped', text: '', notStarted: true }
     return { status: 'done', text: mockTeamReply(prompt) ?? 'ok' }
   }
   const end = await drive(o, { runTurn, save() {}, control: createControl() })
   assert.deepEqual(end, { kind: 'done' })
   const order = prompts.map(p => p.job)
   const steerAt = order.indexOf('steer')
+  assert.equal(order.slice(0, steerAt).filter(job => job === 'work').length, 2)
   assert.ok(steerAt > order.indexOf('work'), 'the steer comes after the task in flight')
   assert.equal(prompts[steerAt]!.persona, 'lead')
   assert.match(prompts[steerAt]!.prompt, /Also add a phase for CSV export/)

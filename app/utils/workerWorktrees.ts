@@ -1,4 +1,6 @@
 import type { Orchestration, Phase, PhaseTask, RunChanges, TaskWorkspace } from '../types/orchestration.ts'
+import { waitingMessages } from './orchestration.ts'
+import { awaitingPlan } from './runDecisions.ts'
 
 /** Only IDs and expected scope cross the boundary. A saved path or diff is never an instruction to Git. */
 export interface WorkspaceRequest {
@@ -17,7 +19,33 @@ export interface WorkspaceRequest {
 export interface WorkspaceResult { workspace?: TaskWorkspace; changes?: RunChanges }
 export type WorkspaceDriver = (request: WorkspaceRequest) => Promise<WorkspaceResult>
 
-export function workspaceSession(o: Orchestration, driver: WorkspaceDriver, checkpoint: () => Promise<void>) {
+/**
+ * An integration that no longer applies when its turn in the serialized queue came: the run was paused, stopped or taken
+ * over, the plan changed, the person's message waits, or the phase or task is not the one asked for. Nothing was changed in
+ * the checkout; the task stays as it was, so the engine asks again (`nextJob`) once the run goes on.
+ */
+export class IntegrationDeferred extends Error {
+  constructor(why: string) {
+    super(`Integration deferred: ${why}.`)
+    this.name = 'IntegrationDeferred'
+  }
+}
+
+/** Capture the assignment before waiting on either the engine or the serialized checkout queue. */
+export function integrationGuard(o: Orchestration, phase: Phase, task: PhaseTask) {
+  const identity = () => JSON.stringify([o.id, o.plan?.revision, o.plan?.approved, phase.id, phase.revision,
+    task.id, task.workspace?.result, task.dispatch, task.assigned, task.writes, task.reads, task.resolvedTree])
+  const asked = identity()
+  return () => o.status === 'running' && !awaitingPlan(o) && !o.plan?.request && !waitingMessages(o).length &&
+    o.phases.find(p => p.status !== 'done') === phase && phase.tasks?.includes(task) &&
+    task.isolated && task.status === 'done' && task.integration === 'integrating' && identity() === asked
+}
+
+/**
+ * `cancelled`: the driver's own Pause, Stop and ownership, read again after every wait and right before a mutation.
+ * The record's gates (plan approval, the person's waiting messages, which phase and task are current) are read here.
+ */
+export function workspaceSession(o: Orchestration, driver: WorkspaceDriver, checkpoint: () => Promise<void>, cancelled: () => boolean = () => false) {
   const phaseOp = (p: Phase, task?: PhaseTask) => ({ run: o.id, phase: p.id, ...(task ? { task: task.id, writes: task.writes ?? [] } : {}) })
   const allowed = () => !o.workflow?.readOnly && o.settings.mode !== 'plan' &&
     (!o.settings.planFirst || !!o.plan && o.plan.approved === o.plan.revision)
@@ -57,17 +85,28 @@ export function workspaceSession(o: Orchestration, driver: WorkspaceDriver, chec
       task.workspace = workspace
       await checkpoint()
     }),
-    integrate: (phase: Phase, task: PhaseTask) => serial(async () => {
-      if (!task.isolated || !task.workspace?.result) throw new Error('The worker change is unavailable.')
-      await checkpoint()
-      if (!allowed()) throw new Error('Workspace changes require edit permission and approval of the current plan.')
-      if (!phase.changes) await snapshot(phase)
-      const result = await driver({ op: 'integrate', ...phaseOp(phase, task), expectedResult: task.workspace.result,
-        acceptCurrent: task.resolvedTree })
-      if (result.workspace?.result !== task.workspace.result) throw new Error('The worker change has moved.')
-      await snapshot(phase)
-      await checkpoint()
-    }),
+    integrate: (phase: Phase, task: PhaseTask) => {
+      const current = integrationGuard(o, phase, task)
+      const expectedResult = task.workspace?.result
+      const check = () => {
+        if (o.workflow?.readOnly || o.settings.mode === 'plan') throw new Error('Workspace changes require edit permission and approval of the current plan.')
+        if (cancelled() || !allowed() || !current()) throw new IntegrationDeferred('the run or assignment changed')
+      }
+      return serial(async () => {
+        if (!expectedResult) throw new Error('The worker change is unavailable.')
+        check()
+        await checkpoint()
+        check()
+        if (!phase.changes) {
+          await snapshot(phase)
+          check()
+        }
+        const result = await driver({ op: 'integrate', ...phaseOp(phase, task), expectedResult, acceptCurrent: task.resolvedTree })
+        if (result.workspace?.result !== expectedResult) throw new Error('The worker change has moved.')
+        await snapshot(phase)
+        await checkpoint()
+      })
+    },
   }
 }
 

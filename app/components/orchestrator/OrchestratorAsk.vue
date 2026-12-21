@@ -9,11 +9,14 @@ import { useOrchestratorWords } from '~/composables/orchestratorWords'
 import { askTarget, matchCaptures, OPENCODE_ASK, questionScope, type Capture } from '~/utils/runWorkspace'
 import { useModels } from '~/stores/models'
 import { taskState } from '~/utils/runTasks'
+import { criterionState } from '~/utils/criterionEvidence'
+import { answerOutcome } from '~/utils/runInbox'
+import { runState } from '~/utils/orchestratorView'
 import { cleanExcerpt } from '~/utils/orchestrationSource'
 import { formatTokens } from '~/agents/context'
 
 const props = defineProps<{ run: Orchestration; phase?: string }>()
-const { t, modelText, personaName } = useOrchestratorWords()
+const { t, modelText, personaName, stateText } = useOrchestratorWords()
 const orch = useOrchestrator()
 const ui = useRunWorkspace()
 const scratch = runScratch(props.run)
@@ -90,7 +93,8 @@ async function ask() {
       reply.usage = result.usage
     } else if (screens) reply.text = ids.length ? t('runUI.screens') : t('runUI.none')
     else if (blocked) {
-      reply.text = (run.decisions ?? []).filter(d => d.status === 'pending' && (!id || !d.phase || d.phase === id)).map(d => d.question).join('\n') || run.note || t('runUI.emptyInbox')
+      reply.text = (run.decisions ?? []).filter(d => d.status === 'pending' && (!id || !d.phase || d.phase === id)).map(d => d.question).join('\n') ||
+        (run.outcome?.kind === 'incomplete' ? '' : run.note || t('runUI.emptyInbox'))
     } else {
       const answer = p ? [
         p.title + ' · ' + t('orchestrator.overview.phaseState.' + p.status),
@@ -101,8 +105,16 @@ async function ask() {
           return [row.title, owner && personaName(owner), t('runUI.' + state.status), state.reason, row.report].filter(Boolean).join(' · ')
         }),
       ].join('\n') : run.summary
-      const checks = p?.criteria?.map(c => c.description + ' · ' + t('runUI.' + c.result))
+      const checks = p?.criteria?.map(c => c.description + ' · ' + t('runUI.' + criterionState(p, c)))
       reply.text = cleanExcerpt([answer, ...(checks ?? [])].filter(Boolean).join('\n'), 3000) || t('runUI.noAnswer')
+    }
+    if (!model.value && id !== null && !screens && run.status !== 'running' && run.status !== 'draft') {
+      const facts = answerOutcome(run)
+      const heading = t('runUI.outcome') + ' · ' + stateText(runState(run, null))
+      const details = facts.exceptions.map(item => [item.phase, item.explanation || t('runUI.itemSkipped')].join(' · '))
+      reply.text = cleanExcerpt([heading, ...facts.reasons.map(reason => t(`runUI.why_${reason}`)),
+        facts.detail, ...details, facts.moreExceptions ? t('runUI.moreItems', { n: facts.moreExceptions }) : '',
+        reply.text === t('runUI.noAnswer') ? '' : reply.text].filter(Boolean).join('\n'), 4000)
     }
     if (screens && missing.length) reply.text += '\n' + t('runUI.missingDevice', { names: missing.join(', ') })
     transcript.value = [...transcript.value.slice(-29), reply]

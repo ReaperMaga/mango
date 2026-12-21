@@ -1,6 +1,7 @@
 import type { Orchestration, Phase, PhaseDelivery } from '../types/orchestration.ts'
 import type { IssueThread, TrackerDeps } from './orchestrationTracker.ts'
-import { canFinalize, findingsOf, parseRepo, reviewersOf, type Job } from './orchestration.ts'
+import { MAX_CHECKS, canFinalize, findingsOf, nextJob, parseRepo, reviewersOf, waitingMessages, type Job } from './orchestration.ts'
+import { closureHolds } from './runDecisions.ts'
 import { automaticPush, workflowRef, runRepository, sha } from './executionPolicy.ts'
 import { phaseIssue, taskIssue } from './orchestrationTracker.ts'
 
@@ -18,6 +19,9 @@ export type WorkflowAction =
   | { kind: 'checks'; head: string }
 
 export type Workflow = (repo: string | undefined, action: WorkflowAction) => Promise<unknown>
+
+/** Distinguish a refused operation from a failed operation already attempted. */
+export class WorkflowInterrupted extends Error {}
 
 function requireThat(condition: unknown, why: string): asserts condition {
   if (!condition) throw new Error(why)
@@ -67,10 +71,14 @@ export function phaseBranch(p: Phase) {
   return branch
 }
 
-export function workflowFor(o: Orchestration, execute: Workflow | undefined, tracker: TrackerDeps | null, save: () => void, interrupted: () => boolean) {
+export function workflowFor(o: Orchestration, execute: Workflow | undefined, tracker: TrackerDeps | null, save: () => void,
+  interrupted: () => boolean, checkpoint?: () => Promise<void>) {
   let activePolicy = o.policy
+  const checkControl = () => {
+    if (interrupted() || activePolicy !== o.policy) throw new WorkflowInterrupted('Workflow interrupted. Resume to verify the current requirements.')
+  }
   const call = async (action: WorkflowAction) => {
-    requireThat(!interrupted() && activePolicy === o.policy, 'Workflow interrupted. Resume to verify the current requirements.')
+    checkControl()
     requireThat(execute, 'Git workflow operations are unavailable.')
     return execute(runRepository(o), action)
   }
@@ -141,7 +149,7 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
     else delete d.merged
   }
 
-  async function deliver(i: number, d: PhaseDelivery) {
+  async function deliver(i: number, d: PhaseDelivery, authorize: () => void) {
     const p = o.phases[i]!
     const policy = o.policy!
     const { branch, head, base } = d
@@ -151,6 +159,8 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
       requireThat(branch === phaseBranch(p) && branch !== await defaultBranch(), 'Direct pushes are prohibited.')
       const rules = await call({ kind: 'rules', branch })
       requireThat(Array.isArray(rules) && !rules.length, 'The phase branch has GitHub protection rules. Publish manually or choose an unprotected branch.')
+      await checkpoint?.()
+      authorize()
       await call({ kind: 'publish', branch, head })
     }
     requireThat(await remoteHead(branch) === head, 'Publish ' + branch + ' at the verified commit before continuing.')
@@ -162,16 +172,25 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
         requireThat(Array.isArray(list) && list.length <= 1, 'Cannot identify a unique pull request for ' + branch + '.')
         const { title } = phaseIssue(o, i)
         const refs = [p.issue!, ...(p.tasks ?? []).flatMap(t => t.issue ? [t.issue] : [])].map(x => '#' + x.number)
+        await checkpoint?.()
+        authorize()
         const made = object(list[0] ?? await call({ kind: 'open', branch, base, title, body: 'Refs ' + refs.join(', ') + '\n\n' + p.summary }))
         requireThat(typeof made.number === 'number' && Number.isSafeInteger(made.number) && made.number > 0, 'GitHub did not return a PR number.')
         d.pull = { number: made.number, url: repository(o).url + '/pull/' + made.number }
         save()
       }
+      const number = d.pull.number
       await verifyPull(d)
+      requireThat(d.pull.number === number, 'The pull request changed during verification.')
     }
+    const pull = d.pull?.number
     if (policy.ci) await checks(d)
     if (policy.merge && !d.merged) {
-      await call({ kind: 'merge', number: d.pull!.number, head })
+      await checkpoint?.()
+      authorize()
+      requireThat(pull && pull === d.pull?.number && d.pushed === head && (!policy.ci || d.ciPassedHead === head),
+        'The verified pull request or checks changed before merge.')
+      await call({ kind: 'merge', number: pull, head })
       await verifyPull(d)
       requireThat(d.merged, 'GitHub has not merged the verified PR.')
     }
@@ -225,6 +244,18 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
     if (job.kind === 'plan' && runRepository(o)) await inspect()
     if (!('phase' in job)) return
     const p = o.phases[job.phase]!
+    const delivery = p.delivery
+    const reviewedHead = delivery?.head
+    const reviewedRound = delivery?.round
+    // Capture before the first read. Delivery receipts (push, PR, CI) are
+    // produced below and must never invalidate their own authorization.
+    const inputs = () => JSON.stringify([o.goal, o.runningSince, o.plan?.revision, o.plan?.approved, o.policy,
+      runRepository(o), automaticPush(o), o.settings, o.workflow, o.checks, o.lastCheck,
+      reviewersOf(o).map(w => [w.id, w.agent, w.model, w.strictness]),
+      p.id, p.revision, p.status, p.title, p.goal, p.checks, p.summary, p.issue, p.issueStale, p.issueClosed, p.signOff,
+      p.tasks?.map(t => [t.id, t.status, t.dispatch, t.integration, t.issue, t.issueClosed]),
+      p.rounds, p.criteria, p.closure, p.delivery?.branch, p.delivery?.start, p.delivery?.base, p.delivery?.validation])
+    const initial = job.kind === 'close' ? inputs() : undefined
     if (o.tracker) {
       requireThat(tracker && p.issue && !p.issueClosed, 'An open phase issue is required.')
       verifyIssue(o, p, await tracker.read(p.issue.number))
@@ -241,6 +272,8 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
       }
     }
     const { d, current } = await prepare(job.phase)
+    if (job.kind === 'close') requireThat(delivery === d && reviewedHead === d.head && reviewedRound === d.round,
+      'The reviewed revision changed before delivery.')
     const round = p.rounds.filter(r => r.fixed !== undefined).length
     const commit = o.settings.commit || policy.ci || policy.pullRequests || automaticPush(o)
     if (job.kind === 'review' || job.kind === 'close') {
@@ -250,6 +283,8 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
           const start = d.head ?? d.start
           requireThat(current.head !== start, 'No new implementation commit on ' + d.branch + '.')
           await call({ kind: 'verify', branch: d.branch, start, head: current.head })
+          requireThat(o.phases[job.phase] === p && p.delivery === d && reviewedHead === d.head && reviewedRound === d.round,
+            'The reviewed revision changed during verification.')
           d.head = current.head
           delete d.ciPassedHead
           d.round = round
@@ -262,8 +297,25 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
       await call({ kind: 'verify', branch: d.branch, start: d.head ?? d.start, head: current.head })
     }
     if (job.kind === 'close') {
-      reviewGate(o, p)
-      await deliver(job.phase, d)
+      const head = d.head
+      const authorize = () => {
+        checkControl()
+        const next = nextJob(o)
+        requireThat(o.status === 'running' && policy === o.policy && initial === inputs() &&
+          o.phases[job.phase] === p && p.delivery === d && delivery === d && d.head === head && (!commit || d.round === round),
+          'The phase or workflow changed. Resume to verify the current requirements.')
+        requireThat(next.kind === 'close' && next.phase === job.phase && !p.skipped && !p.revisionRequested &&
+          !waitingMessages(o).length && !p.tasks?.some(t => t.status === 'working' || t.status === 'pending' ||
+            t.isolated && t.status === 'done' && t.integration !== 'integrated') &&
+          !o.decisions?.some(x => x.status === 'pending') && !closureHolds(o, p).length && !d.integrating &&
+          o.outcome?.kind !== 'incomplete' && (o.checks === 0 && !o.lastCheck ||
+            o.checks > 0 && o.checks < MAX_CHECKS && o.lastCheck === 'added'),
+          'Publication paused. Resolve pending messages, decisions and phase requirements before continuing.')
+        reviewGate(o, p)
+      }
+      authorize()
+      await deliver(job.phase, d, authorize)
+      authorize()
     }
   }
   return { beforeJob, verifyCompleted }

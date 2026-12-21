@@ -7,7 +7,8 @@
 import type { ThreadStatus } from '../types/chat.ts'
 import type { Finding, Orchestration, OrchestrationStatus, Phase } from '../types/orchestration.ts'
 import type { EnvironmentCheck, Job, OrchestrationStats, PersonaState } from './orchestration.ts'
-import { blocksAt, ISSUE_PREFIX, MAX_CHECKS, personaOf, strictnessOf, waitingMessages } from './orchestration.ts'
+import { clampRounds, findingBlocks, ISSUE_PREFIX, MAX_CHECKS, reviewersOf, roundNeedsFix, waitingMessages } from './orchestration.ts'
+import { criterionState } from './criterionEvidence.ts'
 import { baseName } from './paths.ts'
 import { runOutcome, type RunResult } from './runFacts.ts'
 
@@ -278,7 +279,7 @@ export interface RunOutcomeView {
 }
 
 /**
- * What a phase leaves unverified, from its record: acceptance criteria not passed (with their result), findings
+ * What a phase leaves unverified, from its record: acceptance criteria not proven by current evidence (with the state shown), findings
  * still open at or above their reviewer's strictness (`blocksAt`), and reviews that came back incomplete. A skipped
  * phase has none: it is an exception, not a check.
  */
@@ -286,13 +287,17 @@ export function phaseUnverified(o: Orchestration, p: Phase): OutcomeItem[] {
   if (p.skipped) return []
   const at = { phase: p.id, title: p.title }
   const out: OutcomeItem[] = []
-  for (const c of p.criteria ?? []) if (c.result !== 'passed') out.push({ ...at, kind: 'criterion', state: c.result, text: c.description })
+  // Shown from current evidence (`criterionState`), never the stored result alone: a pass from an earlier revision,
+  // an outdated or interrupted run reads as unverified.
+  for (const c of p.criteria ?? []) {
+    const state = criterionState(p, c)
+    if (state !== 'passed') out.push({ ...at, kind: 'criterion', state, text: c.description })
+  }
   let findings = 0
   let reviews = 0
   for (const round of p.rounds) for (const review of round.reviews) {
     if (review.verdict === 'incomplete') reviews++
-    const level = strictnessOf(personaOf(o, review.persona))
-    findings += review.findings.filter(f => f.status !== 'fixed' && blocksAt(level, f.severity)).length
+    findings += review.findings.filter(f => f.status !== 'fixed' && findingBlocks(o, review.persona, f)).length
   }
   if (findings) out.push({ ...at, kind: 'finding', n: findings })
   if (reviews) out.push({ ...at, kind: 'review', n: reviews })
@@ -342,7 +347,7 @@ export function runOutcomeView(o: Orchestration, next?: Job | null, limit = 6): 
   if (o.decisions?.some(d => d.status === 'pending')) reasons.add('decisions')
   if (waitingMessages(o).length) reasons.add('messages')
   if (o.tracker?.pushPending || o.tracker?.creating) reasons.add('publication')
-  if (result === 'unverified' || result === 'incomplete') {
+  if (result === 'unverified' || result === 'incomplete' || o.outcome?.kind === 'incomplete') {
     if ((r === 'verification' || o.status === 'done') && (!o.checks || o.lastCheck !== 'complete')) reasons.add('noCheck')
     if (result === 'unverified' || unverified.length) reasons.add('verification')
   }
@@ -357,4 +362,64 @@ export function runOutcomeView(o: Orchestration, next?: Job | null, limit = 6): 
     more: { outstanding: Math.max(0, outstanding.length - limit), exceptions: Math.max(0, exceptions.length - limit), unverified: Math.max(0, unverified.length - limit) },
     checkOnResume: o.status !== 'done' && next?.kind === 'check',
   }
+}
+
+/**
+ * The saved completion gate asks for a follow-up: the last check found the goal unmet (or the limit was reached) and
+ * nothing new is queued. True whatever the displayed state (an interruption or a stop on top of it keeps it), so Resume
+ * is never advised while it would only hold again.
+ */
+export function followUpNeeded(o: Pick<Orchestration, 'status' | 'outcome' | 'messages' | 'archived'>): boolean {
+  return o.status !== 'done' && o.status !== 'draft' && o.outcome?.kind === 'incomplete' && !waitingMessages(o as Orchestration).length
+}
+
+/** A follow-up for the incomplete gate is saved and waits for Resume to reach the lead. */
+export function followUpQueued(o: Pick<Orchestration, 'status' | 'outcome' | 'messages'>): boolean {
+  return (o.status === 'paused' || o.status === 'failed') && o.outcome?.kind === 'incomplete' && waitingMessages(o as Orchestration).length > 0
+}
+
+/**
+ * A paused run that waits only on closure decisions (sign-off, or what the review limit left open). Its settings stay
+ * editable, so raising the review limit lets another repair and recheck happen without accepting an exception; Resume
+ * is legitimate only once the record gives a job other than the hold (`resumable`).
+ */
+export function closureWait(o: Orchestration): boolean {
+  const pending = o.decisions?.filter(d => d.status === 'pending') ?? []
+  return o.status === 'paused' && !!o.waiting && pending.length > 0 && pending.every(d => d.kind === 'closure')
+}
+
+/** The unfinished phase a pending closure decision holds after its last allowed review round. */
+export function reviewLimitPhase(o: Orchestration): Phase | null {
+  if (!reviewersOf(o).length) return null
+  const max = clampRounds(o.settings.reviewRounds)
+  const phase = o.phases.find(p => p.status !== 'done')
+  if (!phase || !phase.rounds.length || phase.rounds.length < max) return null
+  return phase.rounds.at(-1)?.rewritten && phase.summary !== undefined ||
+    roundNeedsFix(phase, phase.rounds.length - 1, o) ? phase : null
+}
+
+/** Whether Resume would do something: not while the record's next job is a hold on a decision or a follow-up. */
+export function resumable(o: Orchestration, next: Job | null | undefined): boolean {
+  if (o.status !== 'paused' && o.status !== 'failed') return false
+  if (o.archived || followUpNeeded(o)) return false
+  return !(next?.kind === 'hold' && (reviewLimitPhase(o) || o.decisions?.some(d => d.status === 'pending')))
+}
+
+/** What the outcome panel advises (`runUI.advice_<key>`), '' for nothing. */
+export type RecoveryAdvice = '' | 'followUp' | 'queued' | 'reviewLimit' | 'check' | 'resume' | 'ended'
+
+/**
+ * The one piece of recovery advice a resting run shows, from the saved record and its next job, independent of the
+ * displayed state: an interrupted or stopped run whose completion gate is incomplete still needs the follow-up first.
+ * Never advises Resume while Resume would only hold again.
+ */
+export function recoveryAdvice(o: Orchestration, next: Job | null | undefined, view: RunOutcomeView | null = runOutcomeView(o, next)): RecoveryAdvice {
+  if (o.status === 'done') return view && view.result !== 'exceptions' ? 'ended' : ''
+  if (o.status !== 'paused' && o.status !== 'failed') return ''
+  if (followUpNeeded(o)) return 'followUp'
+  if (followUpQueued(o)) return 'queued'
+  if (reviewLimitPhase(o) && next?.kind === 'hold') return 'reviewLimit'
+  if (!resumable(o, next)) return ''
+  if (view?.checkOnResume) return 'check'
+  return view && (view.outstanding.length || view.result === 'incomplete') ? 'resume' : ''
 }

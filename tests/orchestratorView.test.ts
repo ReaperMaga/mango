@@ -6,7 +6,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { isOrchestratorTab, orchestratorTabId, parseOrchestratorTab } from '../app/utils/orchestratorTabs.ts'
-import { formatCost, meterSegments, phaseUnverified, runOutcomeView, personaRipeness, phaseState, selectedPhaseIndex, repoNameFrom, repoNameProblem, whereChecks, plainLine, runHeader, runIds, runMatches, runRipeness, runState, runTone, withFindingTitles } from '../app/utils/orchestratorView.ts'
+import { closureWait, followUpNeeded, followUpQueued, recoveryAdvice, resumable, reviewLimitPhase, formatCost, meterSegments, phaseUnverified, runOutcomeView, personaRipeness, phaseState, selectedPhaseIndex, repoNameFrom, repoNameProblem, whereChecks, plainLine, runHeader, runIds, runMatches, runRipeness, runState, runTone, withFindingTitles } from '../app/utils/orchestratorView.ts'
 import { applyPlan, demoDraft, demoOrchestration, newOrchestration, newPersona, normalizeOrchestration, pushEvent, startRun, statsOf } from '../app/utils/orchestration.ts'
 import type { Orchestration } from '../app/types/orchestration.ts'
 import type { Thread } from '../app/types/chat.ts'
@@ -288,4 +288,88 @@ test('a done phase with an open blocking finding from a Strict reviewer is not s
   assert.deepEqual(phaseUnverified(o, p).map(i => [i.kind, i.n]), [['finding', 1]])
   assert.notEqual(runState(o, null).key, 'done')
   assert.equal(phaseUnverified(o, { ...p, skipped: true }).length, 0)
+})
+
+test('a stored pass whose only evidence is from an earlier revision is shown unverified, not passed', () => {
+  const o = proven()
+  o.format = 2
+  const p = o.phases[0]!
+  p.revision = 2
+  p.criteria = [{ id: 'c1', description: 'pnpm test', method: 'test', required: true, result: 'passed' }]
+  p.evidence = [{ id: 'e1', criterion: 'c1', actor: 'tool', at: 1, source: 'tool', revision: 1, summary: 'ok', command: 'pnpm test', exit: 0 }]
+  assert.deepEqual(phaseUnverified(reload(o), reload(o).phases[0]!).map(i => [i.kind, i.state]), [['criterion', 'unverified']])
+  // Current evidence at this revision proves it.
+  p.evidence.push({ id: 'e2', criterion: 'c1', actor: 'tool', at: 2, source: 'tool', revision: 2, summary: 'ok', command: 'pnpm test', exit: 0 })
+  assert.deepEqual(phaseUnverified(o, p), [])
+  // An interrupted observation never counts as a pass.
+  p.evidence[1]!.observation = { attempt: 'a1', state: 'interrupted' }
+  delete p.evidence[1]!.exit
+  assert.deepEqual(phaseUnverified(o, p).map(i => i.state), ['unverified'])
+})
+
+function held(): Orchestration {
+  const o = proven()
+  o.format = 2
+  o.status = 'paused'
+  delete o.summary
+  o.checks = 1
+  o.lastCheck = 'stuck'
+  o.outcome = { kind: 'incomplete', at: 9, reason: 'noProgress' }
+  o.note = 'The completion check found the goal unmet.'
+  return o
+}
+
+test('an interrupted or stopped run keeps its incomplete gate: follow-up advice, never Resume', () => {
+  for (const code of ['closed', 'coordinatorGone', 'stopped'] as const) {
+    const o = reload({ ...held(), noteCode: { code } })
+    assert.notEqual(runState(o, null).key, 'incomplete')
+    assert.equal(followUpNeeded(o), true)
+    assert.equal(resumable(o, { kind: 'hold', phase: -1, reason: 'x' }), false)
+    assert.equal(recoveryAdvice(o, { kind: 'hold', phase: -1, reason: 'x' }), 'followUp')
+  }
+})
+
+test('a follow-up saved for the incomplete gate reads as queued for Resume, whatever the next job', () => {
+  const o = held()
+  o.messages = [{ id: 'm1', text: 'Add VAT', at: 10 }] as Orchestration['messages']
+  assert.equal(followUpNeeded(o), false)
+  assert.equal(followUpQueued(o), true)
+  const next = { kind: 'steer', at: 1, messages: ['m1'] } as const
+  assert.equal(resumable(o, next), true)
+  assert.equal(recoveryAdvice(o, next), 'queued')
+})
+
+test('a run held at its review limit keeps Settings reachable, and Resume only once the limit rises', () => {
+  const o = proven()
+  o.format = 2
+  o.status = 'paused'
+  o.waiting = true
+  o.settings.reviewRounds = 1
+  delete o.summary
+  const strict = newPersona('reviewer', { agent: 'claude', model: 'default' })
+  strict.strictness = 3
+  o.personas.push(strict)
+  const p = o.phases[0]!
+  p.status = 'reviewing'
+  p.rounds = [{ reviews: [{ persona: strict.id, verdict: 'approve', summary: '', findings: [
+    { id: 'f-1', title: 'Totals overflow', severity: 'major', status: 'open' },
+  ] }] } as unknown as Orchestration['phases'][number]['rounds'][number]]
+  o.decisions = [{ id: 'd1', kind: 'closure', revision: 0, phase: p.id, question: 'Close?', at: 5, status: 'pending' }]
+  const hold = { kind: 'hold', phase: -1, reason: 'Waiting for a decision.' } as const
+  assert.equal(closureWait(o), true)
+  assert.equal(reviewLimitPhase(o)?.id, p.id)
+  assert.equal(resumable(o, hold), false)
+  assert.equal(recoveryAdvice(o, hold), 'reviewLimit')
+  // The person raises the limit: the record gives a repair, and Resume is legitimate.
+  o.settings.reviewRounds = 2
+  assert.equal(reviewLimitPhase(o), null)
+  assert.equal(closureWait(o), true)
+  assert.equal(resumable(o, { kind: 'fix', phase: 0, round: 0 }), true)
+  // Any other pending decision keeps control in the inbox.
+  o.decisions.push({ id: 'd2', kind: 'plan', revision: 1, question: 'Plan?', at: 6, status: 'pending' })
+  assert.equal(closureWait(o), false)
+  // Archived or reading never changes the record.
+  const before = JSON.stringify(o)
+  recoveryAdvice(o, hold)
+  assert.equal(JSON.stringify(o), before)
 })

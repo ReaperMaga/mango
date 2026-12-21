@@ -100,15 +100,21 @@ Open the worker’s chat to see its tools and permission prompts. **Team** shows
 
 Reviewers check their own findings. A missing finding in a later reply stays unresolved until the reviewer explicitly confirms its fix. Duplicate reports are grouped for display. A group stays open while any report remains open. The lead can fix issues directly or delegate one batch of repairs per round.
 
+Lowering a reviewer’s strictness leaves existing blockers in place. If a Strict reviewer approves a phase but reports a major defect, the defect still blocks it. At the round limit, open **Settings**, raise **Review rounds**, then select **Resume** to authorize another repair and review. Requesting a rewrite at sign-off invalidates the previous approval. The new revision needs a fresh review within the same round limit.
+
 **Needs you** is available in the titlebar, run header and command palette. Open a question, choose an option, answer in your own words or ask for clarification. An answer can unblock a task or sign off a phase. For a tool permission, choose **Review permission in chat** to open the original prompt. An explicitly paused run waits for Resume even after a decision.
 
 **Pause** lets current turns finish. **Stop** interrupts them. **Resume** continues saved work after a pause, failure or restart. While paused you can change models for future turns. The team’s membership remains fixed.
 
 ### Completion and recovery
 
-After the phases finish, the lead checks the goal. If it reports missing work without adding a phase, Mango pauses as **Incomplete**. If the last allowed check adds work, the team finishes that work and pauses because no check remains to verify it. The overview shows the reason. Mango withholds the final summary, final push and run issue closure. Earlier phase publications can already exist.
+After the phases finish, the lead checks the goal. If it reports missing work without adding a phase, Mango pauses as **Incomplete**. If the last allowed check adds work, the team finishes that work and pauses because no check remains to verify it. The overview shows the reason and the lead’s explanation when available. Mango withholds the final summary, final push and run issue closure. For managed workflows, it also withholds publication, PR creation and merging for that last batch of work. Earlier phase publications can already exist.
 
-To continue, edit the goal or use **Messages** to request specific new work, for example “Add a phase to test saved quantities after reload.” Then choose **Resume**. On the phone, send the follow-up to the paused environment run and confirm Resume. A changed goal or an added follow-up phase starts a fresh cycle of up to two checks. A question alone cannot reset the limit. Each new turn uses quota. Reopening the run leaves it paused.
+If you fixed the problem yourself, or a paused older run lacks a verdict, **Recheck goal** uses the one remaining check when available. It costs one lead turn. On the phone, confirm the recheck on the team screen. The check cannot add phases. A pass lets the team write its summary and finish any authorized publication. A negative or unreadable answer leaves the run incomplete.
+
+A message during a check takes priority. The team handles it before checking again if a check remains. A check that already started counts toward the limit. Mango saves which revision passed, so changed work cannot use the old verdict after a restart. A pending push survives a temporary hold such as a new sign-off requirement.
+
+For more work, edit the goal or use **Messages** to request a specific change, for example “Add a phase to test saved quantities after reload.” Then choose **Resume**. On the phone, send the follow-up to the paused environment run and confirm Resume. A changed goal or an added follow-up phase starts a fresh cycle of up to two checks. A question alone cannot reset the limit. Each new turn uses quota. Reopening the run leaves it paused. With **Plan first**, a follow-up phase approved without worker assignments stays with the lead.
 
 **Done with exceptions** identifies an accepted exception or skipped phase. **Ended unverified** flags missing proof, such as an incomplete review, a deferred finding at the reviewer’s threshold or an old run without a reliable final check. **Earlier runs** keeps these outcomes separate from pauses, stops, interruptions and failures. Start a new run to verify work from a closed record.
 
@@ -233,7 +239,7 @@ The choice can be changed while the run is paused (**Settings** on the paused ru
 
 A run driven in the environment can receive messages, decisions, Pause and Stop from connected devices. Its chats remain read-only during execution. The first valid decision wins. If your connection drops, refresh before resending. Update the desktop and phone together before sharing new runs.
 
-If the coordinator exits unexpectedly, the desktop shows **Paused** once it can reach the environment, both coordinator processes are gone and the heartbeat and last save are at least 90 seconds old. **Resume** continues from the last saved run, including queued messages. A completed phase stays complete. The lead may still need to check the goal and write the final summary.
+If the coordinator exits unexpectedly, the desktop shows **Interrupted** once it can reach the environment, both coordinator processes are gone and the heartbeat and last save are at least 90 seconds old. The overview shows any remaining completion requirements. **Resume** continues from the last saved run, including queued messages. A completed phase stays complete. The lead may still need to check the goal and write the final summary.
 
 On Linux, if the default temporary folder uses RAM, the coordinator sets `TMPDIR` to `~/.cache/mango/tmp` when that folder is writable and disk-backed. Tools that use a fixed path such as `/tmp` can still consume RAM. Mango leaves existing temporary files alone.
 

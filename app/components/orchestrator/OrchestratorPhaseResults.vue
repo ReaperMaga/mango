@@ -7,6 +7,7 @@ import type { FindingGroup } from '~/utils/reviewFindings'
 import { findingsOf } from '~/utils/orchestration'
 import { phaseState, phaseUnverified, withFindingTitles } from '~/utils/orchestratorView'
 import { fullDateTime } from '~/utils/time'
+import { criteriaPassed, criterionState, outdatedEvidence } from '~/utils/criterionEvidence'
 
 const props = defineProps<{ label: string; phase: Phase; run: Orchestration; deferred: FindingGroup[]; active?: boolean }>()
 const { t } = useI18n()
@@ -23,7 +24,10 @@ const checkIcon = { passed: CircleCheck, failed: CircleX, pending: CircleDashed,
 /** Open findings and incomplete reviews (criteria have their own list below): a done phase is not shown as proven. */
 const unproven = computed(() => phaseUnverified(props.run, props.phase).filter(i => i.kind !== 'criterion'))
 const proven = computed(() => state.value === 'done' && !phaseUnverified(props.run, props.phase).length)
-const passed = computed(() => props.phase.criteria?.filter(c => c.result === 'passed').length ?? 0)
+/** Each criterion as current evidence shows it (`criterionState`): a stored pass from an earlier revision, an outdated or
+ * interrupted run reads as unverified, the same rule the closure gate keeps. */
+const shown = computed(() => new Map((props.phase.criteria ?? []).map(c => [c.id, criterionState(props.phase, c)])))
+const passed = computed(() => criteriaPassed(props.phase).passed)
 const editing = ref('')
 const reason = ref('')
 const files = ref<Attachment[]>([])
@@ -49,7 +53,7 @@ async function confirm() {
 </script>
 
 <template>
-  <section class="results" :aria-label="label">
+  <section class="results" :aria-label="label" :data-results="active ? phase.id : undefined" tabindex="-1">
     <div class="outcome">
       <div class="outcome__body">
         <header>
@@ -92,17 +96,17 @@ async function confirm() {
         <span v-if="phase.criteria?.length" class="run-muted tabular">{{ passed }}/{{ phase.criteria.length }} {{ t('runUI.passed') }}</span>
       </div>
       <div class="result-list">
-        <OrchestratorResultRow v-for="c in phase.criteria" :key="c.id" :icon="checkIcon[c.result]" :title="c.description"
-          :tone="c.result === 'passed' ? 'ok' : c.result === 'failed' ? 'error' : undefined"
+        <OrchestratorResultRow v-for="c in phase.criteria" :key="c.id" :icon="checkIcon[shown.get(c.id) ?? 'unverified']" :title="c.description"
+          :tone="shown.get(c.id) === 'passed' ? 'ok' : shown.get(c.id) === 'failed' ? 'error' : undefined"
           @collapse="editing === c.id && edit('')">
           <template #meta>
-            <span :class="{ 'run-ok': c.result === 'passed', 'run-error': c.result === 'failed' }">{{ t('runUI.' + c.result) }}</span>
+            <span :class="{ 'run-ok': shown.get(c.id) === 'passed', 'run-error': shown.get(c.id) === 'failed' }">{{ t('runUI.' + (shown.get(c.id) ?? 'unverified')) }}</span>
           </template>
           <div class="proof run-stack">
             <strong>{{ t('runUI.' + (c.method === 'review' ? 'reviewMethod' : c.method)) }}{{ c.required ? ' · ' + t('runUI.required') : '' }}</strong>
             <p v-if="!phase.evidence?.some(e => e.criterion === c.id)" class="run-muted">{{ t('runUI.noEvidence') }}</p>
             <div v-for="e in phase.evidence?.filter(e => e.criterion === c.id)" :key="e.id" class="run-stack selectable">
-              <span class="run-muted">{{ t('runUI.' + e.source) }} · {{ fullDateTime(e.at) }} · {{ t('runUI.revision', { n: e.revision }) }} {{ e.stale ? t('runUI.outdated') : '' }}</span>
+              <span class="run-muted">{{ t('runUI.' + e.source) }} · {{ fullDateTime(e.at) }} · {{ t('runUI.revision', { n: e.revision }) }} {{ outdatedEvidence(phase, e) ? t('runUI.outdated') : '' }}</span>
               <code v-if="e.command">{{ e.command }}<template v-if="e.exit != null"> · {{ t('runUI.exit', { n: e.exit }) }}</template></code>
               <p class="run-note">{{ e.summary }}</p>
               <ChatAttachmentList v-if="e.file" :attachments="[e.file]" />
@@ -145,6 +149,9 @@ async function confirm() {
 </template>
 
 <style scoped>
+.results { scroll-margin-top: var(--space-3); }
+.results:focus { outline: none; }
+.results:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: var(--space-1); border-radius: var(--radius-sm); }
 .results { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); font-size: var(--text-md); overflow-wrap: anywhere; }
 .outcome { background: var(--bg-panel); border: 1px solid var(--line); border-radius: var(--radius-md); overflow: clip; }
 .outcome__body { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--space-2); padding: var(--space-3) var(--space-4); }

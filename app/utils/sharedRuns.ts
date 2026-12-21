@@ -155,8 +155,8 @@ export interface SharedOutcome {
 export function sharedOutcome(o: Orchestration, driver: string | null = null): SharedOutcome {
   const result = runOutcome(o)
   const out: SharedOutcome = { result, remote: o.status === 'running' && !!driver, partial: !!(o.observationsPartial || o.attemptsTruncated) }
-  // A recorded reason belongs to the result it was recorded for; none is guessed for older runs.
-  if (o.outcome && o.outcome.kind === result && result !== 'complete') {
+  // An interruption or stop can overlay an incomplete gate. The person still needs its reason.
+  if (o.outcome && (o.outcome.kind === result || o.status === 'paused' && o.outcome.kind === 'incomplete') && result !== 'complete') {
     if (o.outcome.reason) out.reason = o.outcome.reason
     if (o.outcome.detail) out.detail = o.outcome.detail
   }

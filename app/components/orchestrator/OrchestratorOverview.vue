@@ -4,8 +4,10 @@ import type { Orchestration } from '~/types/orchestration'
 import type { OrchestrationStats } from '~/utils/orchestration'
 import { findingCounts, groupFindings } from '~/utils/reviewFindings'
 import type { OutcomeItem, RunState } from '~/utils/orchestratorView'
-import { formatCost, phaseState, runOutcomeView, selectedPhaseIndex } from '~/utils/orchestratorView'
-import { leadOf } from '~/utils/orchestration'
+import { formatCost, phaseState, recoveryAdvice, runOutcomeView, selectedPhaseIndex } from '~/utils/orchestratorView'
+import { criteriaPassed } from '~/utils/criterionEvidence'
+import { canRecheck, leadOf } from '~/utils/orchestration'
+import { useOrchestrator } from '~/stores/orchestrator'
 import { formatTokens } from '~/agents/context'
 import { formatDuration } from '~/utils/time'
 import { captureGroups, reportTasks } from '~/utils/runWorkspace'
@@ -20,6 +22,14 @@ import { useOrchestratorWords } from '~/composables/orchestratorWords'
 const props = defineProps<{ run: Orchestration; stats: OrchestrationStats | null; state: RunState; readonly?: boolean }>()
 
 const threads = useThreads()
+const orch = useOrchestrator()
+const checking = ref(false)
+const offerRecheck = computed(() => editable.value && canRecheck(props.run))
+async function recheck() {
+  if (checking.value || !offerRecheck.value) return
+  checking.value = true
+  try { await orch.resume(props.run.id, true) } finally { checking.value = false }
+}
 const { t, personaName, jobText } = useOrchestratorWords()
 
 const running = computed(() => props.run.status === 'running')
@@ -44,23 +54,29 @@ watch(editable, () => { editing.value = null })
 
 /* ---------- outcome ---------- */
 /** Why a resting run is not simply done, what is left, accepted and unverified, each apart (null while it runs or
- * when the record proves it complete). Recovery stays the existing controls: Resume for a paused run, New run else. */
+ * when the record proves it complete). A remaining completion check needs separate consent. */
 const outcome = computed(() => runOutcomeView(props.run, props.stats?.job ?? null))
 const outcomeShown = computed(() => {
   const v = outcome.value
-  return !!v && (v.checkOnResume || v.reasons.length > 0 || v.outstanding.length + v.exceptions.length + v.unverified.length > 0)
+  return !!v && (v.checkOnResume || v.reasons.length > 0 || v.outstanding.length + v.exceptions.length + v.unverified.length > 0 || !!recovery.value)
 })
 const outcomeTone = computed(() => {
   const r = outcome.value?.result
   return r === 'failed' ? 'error' : r === 'exceptions' || r === 'incomplete' || r === 'unverified' ? 'warning' : ''
 })
+/** One piece of advice from the saved record (`recoveryAdvice`), whatever the displayed state: an interrupted or stopped
+ * run whose completion gate is incomplete still asks for the follow-up, and Resume is never advised while it would hold. */
 const recovery = computed(() => {
-  const v = outcome.value
-  if (!v || props.readonly) return ''
-  if (props.run.status === 'done') return v.result === 'exceptions' ? '' : t('runUI.endedHint')
-  if (v.result === 'incomplete' && props.stats?.job.kind === 'hold') return t('runUI.reviseHint')
-  if (v.checkOnResume) return t('runUI.checkQuota', { lead: personaName(leadOf(props.run)) })
-  return v.outstanding.length || v.result === 'incomplete' ? t('runUI.resumeHint') : ''
+  if (props.readonly) return ''
+  switch (recoveryAdvice(props.run, props.stats?.job ?? null, outcome.value)) {
+    case 'followUp': return offerRecheck.value ? t('runUI.recheckHint') : t('runUI.reviseHint')
+    case 'queued': return t('runUI.followUpQueued')
+    case 'reviewLimit': return t('runUI.reviewLimitHint')
+    case 'check': return t('runUI.checkQuota', { lead: personaName(leadOf(props.run)) })
+    case 'resume': return t('runUI.resumeHint')
+    case 'ended': return t('runUI.endedHint')
+    default: return ''
+  }
 })
 function itemText(item: OutcomeItem): string {
   switch (item.kind) {
@@ -83,6 +99,19 @@ const outcomeLists = computed(() => {
     { id: 'unverified', icon: CircleMinus, title: t('runUI.unverifiedTitle'), items: v.unverified, more: v.more.unverified, tone: '' },
   ].filter(l => l.items.length)
 })
+
+/** An outcome link opens the phase's results and brings them into view with focus: they sit below the outcome panel,
+ * which a short window would otherwise keep in view instead. */
+function openResults(phase: string) {
+  ui.go({ view: 'results', phase })
+  // After `go`'s own reset of the scroll and focus (queued first).
+  nextTick(() => {
+    const el = ui.scroll?.querySelector<HTMLElement>(`[data-results="${CSS.escape(phase)}"]`)
+    if (!el) return
+    el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+    el.focus({ preventScroll: true })
+  })
+}
 
 function personaLine(s: OrchestrationStats['personas'][number]) {
   if (!s.chat || !threads.byId(s.chat)) return t('orchestrator.overview.noChat')
@@ -257,13 +286,16 @@ function move(e: KeyboardEvent, index: number) {
           <h4><component :is="list.icon" :size="14" :class="list.tone" aria-hidden="true" />{{ list.title }}</h4>
           <ul role="list">
             <li v-for="(item, i) in list.items" :key="item.phase + item.kind + i">
-              <button type="button" class="run-link" @click="ui.go({ view: 'results', phase: item.phase })">{{ item.title }}</button>
+              <button type="button" class="run-link" @click="openResults(item.phase)">{{ item.title }}</button>
               <span class="selectable">{{ itemText(item) }}</span>
             </li>
             <li v-if="list.more" class="run-muted">{{ t('runUI.moreItems', { n: list.more }) }}</li>
           </ul>
         </div>
-        <p v-if="recovery" class="ov__recovery" role="note">{{ recovery }}</p>
+        <p v-if="recovery" :id="'recovery-' + run.id" class="ov__recovery" role="note">{{ recovery }}</p>
+        <div v-if="offerRecheck">
+          <UiButton size="sm" :aria-describedby="'recovery-' + run.id" :loading="checking" @click="recheck">{{ t('runUI.recheckGoal') }}</UiButton>
+        </div>
       </section>
       <OrchestratorDisclosure v-if="!currentAction && run.summary" heading="h3" class="ov__summary" :default-open="!ui.current.phase && run.status === 'done'">
         <template #label>{{ t('orchestrator.overview.summary') }}</template>
@@ -284,7 +316,7 @@ function move(e: KeyboardEvent, index: number) {
             <button type="button" class="run-link run-grow" @click="select(index)">{{ phase.title }}</button>
             <span>{{ t('orchestrator.overview.phaseState.' + phaseState(phase)) }}</span>
             <UiButton size="sm" @click="ui.go({ view: 'results', phase: phase.id })">
-              <template v-if="phase.criteria?.length">{{ t('runUI.checks') }} {{ phase.criteria.filter(c => c.result === 'passed').length }}/{{ phase.criteria.length }}</template>
+              <template v-if="phase.criteria?.length">{{ t('runUI.checks') }} {{ criteriaPassed(phase).passed }}/{{ phase.criteria.length }}</template>
               <template v-else>{{ t('orchestrator.overview.results') }}</template>
             </UiButton>
           </div>
@@ -371,6 +403,7 @@ h3, .ov__summary, .ov__usage-button { margin: 0; font-size: var(--text-lg); colo
 .ov__summary { margin-bottom: var(--space-4); }
 .ov__outcome {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   margin-bottom: var(--space-4);
   padding: var(--space-3);
@@ -388,10 +421,13 @@ h3, .ov__summary, .ov__usage-button { margin: 0; font-size: var(--text-lg); colo
 .ov__outcome ul { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-1); }
 .ov__reasons li { color: var(--fg-muted); }
 .ov__outcome-detail { margin: 0; color: var(--fg-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
-.ov__outcome-list { display: grid; gap: var(--space-1); }
+.ov__outcome-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
 .ov__outcome-list h4 { display: flex; align-items: center; gap: var(--space-1); margin: 0; font-size: var(--text-xs); font-weight: 600; color: var(--fg-subtle); }
 .ov__outcome-list li { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); min-width: 0; color: var(--fg-muted); }
+/* Long paths, commands and unbroken criteria wrap anywhere instead of widening the pane. */
+.ov__outcome-list li > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
 .ov__outcome-list li > .run-link { font-weight: 520; }
+.ov__outcome, .ov__outcome-list, .ov__reasons li, .ov__recovery { min-width: 0; overflow-wrap: anywhere; }
 .ov__recovery { margin: 0; color: var(--fg-muted); }
 .ov__md { font-size: var(--text-md); font-weight: 400; max-width: 75ch; }
 .ov__compare { margin-top: var(--space-5); padding-top: var(--space-2); border-top: 1px solid var(--line); font-size: var(--text-sm); }

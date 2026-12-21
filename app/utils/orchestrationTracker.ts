@@ -14,7 +14,7 @@
  */
 
 import type { IssueRef, Orchestration, Phase, PhaseTask } from '../types/orchestration.ts'
-import { awaitingPlan, propose, syncCriteria } from './runDecisions.ts'
+import { awaitingPlan, propose, revisePhase, syncCriteria } from './runDecisions.ts'
 import { cleanExcerpt } from './orchestrationSource.ts'
 import { ISSUE_PREFIX, parseRepo, findingsOf, phaseChecks, recordIncomplete, titleOf } from './orchestration.ts'
 
@@ -275,9 +275,10 @@ export function applyPhaseIssue(o: Orchestration, i: number, change: PhaseIssueC
     recordIncomplete(o, now)
     o.events.push({ at: now, kind: 'phase-done', phase: i, text: `${oneLine(p.title, 120)} (skipped: its issue was closed)` })
   }
-  if (changed && !change.skip && o.format) {
+  if (changed && o.format) {
+    revisePhase(o, p)
     syncCriteria(o, p)
-    propose(o, now, before)
+    if (!change.skip) propose(o, now, before)
   }
   o.updatedAt = Math.max(o.updatedAt, now)
 }

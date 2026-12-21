@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { resumable } from '~/utils/orchestratorView'
 import {
   CircleArrowUp, Columns2, Globe, Download, FlaskConical, Gauge, Folder, FolderOpen, FolderPlus, GitBranch, GitCommitHorizontal, GitFork, GitGraph, FolderTree, GitPullRequest, Laptop, Tag, Workflow, MessageSquarePlus, Settings, Settings2, Play, Cable,
   Network, Pause,
@@ -240,7 +241,7 @@ const actions = computed<Item[]>(() => {
     if ((here || inEnv) && run?.status === 'running' && !orch.pausing[run.id]) {
       items.push({ id: 'orchestrator-pause', group: 'Actions', label: t('orchestrator.palette.pause'), detail: runName, icon: Pause, keywords: `${orchWords} pause hold`, run: () => void orch.pause(run.id) })
     }
-    if (here && (run?.status === 'paused' || run?.status === 'failed') && !(run.waiting && run.decisions?.some(d => d.status === 'pending'))) {
+    if (here && run && (run.status === 'paused' || run.status === 'failed') && resumable(run, orch.statsOf(run.id)?.job)) {
       items.push({ id: 'orchestrator-resume', group: 'Actions', label: t('orchestrator.palette.resume'), detail: runName, icon: Play, keywords: `${orchWords} resume continue go on`, run: () => void orch.resume(run.id) })
     }
     if (!isEnvPath(p.path) && p.vcs !== 'lore') {

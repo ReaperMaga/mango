@@ -1,4 +1,4 @@
-import { addMessage, normalizeOrchestration } from '~/utils/orchestration'
+import { addMessage, normalizeOrchestration, requestRecheck } from '~/utils/orchestration'
 import { unwrapRun, asRunningElsewhere } from '~/utils/sharedRuns'
 import type { Orchestration } from '~/types/orchestration'
 import type { EnvRemote } from './types'
@@ -9,6 +9,7 @@ export interface TeamRun { run: Orchestration; driver: string | null; rev: numbe
 export type TeamAction = { kind: 'start'; run: Orchestration } | {
   kind: 'pause' | 'resume' | 'stop' | 'steer'
   team: TeamRun
+  recheck?: true
   text?: string
   payload?: import('~/utils/runInbox').InboxPayload
 }
@@ -16,6 +17,17 @@ export type TeamAction = { kind: 'start'; run: Orchestration } | {
 export function teamId(id: string) {
   if (!/^[a-zA-Z0-9-]{1,48}$/.test(id)) throw new Error('Invalid run id')
   return id
+}
+
+/** Recheck consent applies to the held revision shown on this phone only. */
+export function pausedRecheck(team: TeamRun, action: TeamAction) {
+  const { run } = team
+  if (action.kind !== 'resume' || !action.recheck || team.driver !== action.team.driver ||
+    team.rev !== action.team.rev || run.id !== action.team.run.id || run.settings.where !== 'environment') return null
+  const copy: Orchestration = JSON.parse(JSON.stringify(run))
+  if (!requestRecheck(copy)) return null
+  if (copy.format) copy.revision = (copy.revision ?? 0) + 1
+  return copy
 }
 
 /** Saving a decision or a follow-up cannot launch an agent. The caller must write against team.rev. */

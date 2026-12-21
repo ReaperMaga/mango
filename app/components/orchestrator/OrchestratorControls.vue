@@ -2,8 +2,8 @@
 import { Archive, Pause, Play, Plus, Settings2, Square } from 'lucide-vue-next'
 import type { Orchestration } from '~/types/orchestration'
 import { useOrchestrator } from '~/stores/orchestrator'
-import { leadOf, waitingMessages } from '~/utils/orchestration'
-import { runOutcomeView } from '~/utils/orchestratorView'
+import { canRecheck, leadOf } from '~/utils/orchestration'
+import { followUpNeeded, followUpQueued, resumable, reviewLimitPhase, runOutcomeView } from '~/utils/orchestratorView'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
 
 /**
@@ -18,13 +18,17 @@ const emit = defineEmits<{ settings: [] }>()
 const orch = useOrchestrator()
 const { t, personaName } = useOrchestratorWords()
 
-/** Resume is the only recovery offered here; when the record would ask the lead for another completion check, its
- * title says so (and what it spends) before it is pressed. Nothing starts until it is. */
-const needsFollowUp = computed(() => props.run.outcome?.kind === 'incomplete' && !waitingMessages(props.run).length)
+/** Resume is the only recovery offered here, and only while it would do something: not while the saved completion gate
+ * waits for a follow-up, nor while the record's next job holds on a decision (the review limit can rise in Settings
+ * first). Its title says what it spends before it is pressed. Nothing starts until it is. */
+const next = computed(() => orch.statsOf(props.run.id)?.job ?? null)
+const canResume = computed(() => resumable(props.run, next.value))
 const resumeHint = computed(() => {
-  if (needsFollowUp.value) return t('runUI.reviseHint')
+  if (followUpNeeded(props.run)) return canRecheck(props.run) ? t('runUI.recheckHint') : t('runUI.reviseHint')
   if (props.run.status !== 'paused' && props.run.status !== 'failed') return t('orchestrator.overview.resume')
-  const v = runOutcomeView(props.run, orch.statsOf(props.run.id)?.job ?? null)
+  if (!canResume.value) return reviewLimitPhase(props.run) ? t('runUI.reviewLimitHint') : t('runUI.resumeHeld')
+  if (followUpQueued(props.run)) return t('runUI.followUpQueued')
+  const v = runOutcomeView(props.run, next.value)
   return v?.checkOnResume ? t('runUI.checkQuota', { lead: personaName(leadOf(props.run)) }) : t('orchestrator.overview.resume')
 })
 
@@ -70,7 +74,7 @@ function newRun() {
     </template>
     <template v-else-if="run.status === 'paused' || run.status === 'failed'">
       <UiButton size="sm" :aria-label="t('orchestrator.setup.settings')" :title="t('orchestrator.setup.settings')" variant="ghost" :aria-expanded="!!settingsOpen" @click="emit('settings')"><Settings2 /><span class="secondary-label">{{ t('orchestrator.setup.settings') }}</span></UiButton>
-      <UiButton size="sm" :aria-label="t('orchestrator.overview.resume')" :title="resumeHint" variant="primary" :disabled="needsFollowUp" :loading="busy" @click="act(() => orch.resume(run.id))"><Play /><span class="control-label">{{ t('orchestrator.overview.resume') }}</span></UiButton>
+      <UiButton size="sm" :aria-label="t('orchestrator.overview.resume')" :title="resumeHint" variant="primary" :disabled="!canResume" :loading="busy" @click="act(() => orch.resume(run.id))"><Play /><span class="control-label">{{ t('orchestrator.overview.resume') }}</span></UiButton>
       <UiButton size="sm" :aria-label="t('orchestrator.overview.newRun')" :title="t('orchestrator.overview.newRunHint')" @click="newRun"><Plus /><span class="secondary-label">{{ t('orchestrator.overview.newRun') }}</span></UiButton>
       <UiButton size="sm" :aria-label="t('orchestrator.overview.archive')" :title="t('orchestrator.overview.archive')" variant="ghost" @click="orch.archive(run.id)"><Archive /><span class="secondary-label">{{ t('orchestrator.overview.archive') }}</span></UiButton>
     </template>

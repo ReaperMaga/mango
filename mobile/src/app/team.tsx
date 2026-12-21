@@ -10,8 +10,9 @@ import { useState, useCallback, useRef } from 'react'
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { AGENTS, type Attachment, type CliAgentId } from '~/types/chat'
 import type { Decision, DecisionAction } from '~/types/orchestration'
-import { findingsOf, newOrchestration, newPersona, titleOf, waitingMessages } from '~/utils/orchestration'
+import { canRecheck, findingsOf, newOrchestration, newPersona, titleOf, waitingMessages } from '~/utils/orchestration'
 import { closureHolds } from '~/utils/runDecisions'
+import { criterionState, outdatedEvidence } from '~/utils/criterionEvidence'
 import { setWorkerGroups } from '~/utils/runWorkflow'
 import { taskState } from '~/utils/runTasks'
 import { backend } from '@/remote'
@@ -54,6 +55,7 @@ export default function Team() {
   const threads = useThreads(s => s.threads)
   const current = runs.find(t => t.run.id === selected)
   const run = current?.run
+  const recheckKey = 'recheck-' + run?.id + '-' + current?.rev
   const outcome = current && sharedOutcome(current.run, current.driver)
   const notes = outcome && outcomeNotes(outcome)
   const load = useCallback(async () => {
@@ -69,7 +71,8 @@ export default function Team() {
   }, [load]))
   const act = async (action: TeamAction, sent?: () => void) => {
     if (busy) return
-    if (['start', 'resume', 'stop'].includes(action.kind) && confirm !== action.kind) return setConfirm(action.kind)
+    const key = action.kind === 'resume' && action.recheck ? recheckKey : action.kind
+    if (['start', 'resume', 'stop'].includes(action.kind) && confirm !== key) return setConfirm(key)
     setBusy(true)
     setError('')
     setConfirm('')
@@ -112,7 +115,7 @@ export default function Team() {
           run.policy?.pullRequests && tr('Pull request per phase'), run.policy?.merge && tr('Automatic merge')].filter(Boolean).join(' · ')} subtitleLines={3} />
         {run.tracker?.issue ? <TeamReference run={run} number={run.tracker.issue.number} /> : null}
       </ListSection> : null}
-      {run.note && (run.noteCode || outcome?.result !== 'incomplete') ? <Banner message={run.note} /> : null}
+      {run.note && run.outcome?.kind !== 'incomplete' ? <Banner message={run.note} /> : null}
       {notes ? <Banner tone={outcome!.result === 'incomplete' ? 'waiting' : 'info'}
         message={[...notes.keys.map(tr), notes.detail].filter(Boolean).join(' ')} /> : null}
       {run.settings.where === 'environment' && (run.status === 'paused' || current.driver === 'environment' && run.status === 'running')
@@ -135,10 +138,17 @@ export default function Team() {
             onPress={() => void act({ kind: 'steer', team: current, text: note, payload: { kind: 'message', attachments: files, recipient: recipient || undefined } }, clear)} />}
         </TeamInput>
       </> : !run.archived && run.settings.where === 'environment' && ['draft', 'failed', 'paused'].includes(run.status) ? <>
+        {run.outcome?.kind === 'incomplete' && canRecheck(run) ? <>
+          <Banner message={tr('The last check costs one lead turn. A pass continues to the summary and any authorized publication.')} />
+          <Button disabled={busy || !!note.trim()} label={tr(confirm === recheckKey ? 'Confirm recheck' : 'Recheck goal')}
+            onPress={() => void act({ kind: 'resume', recheck: true, team: current })} />
+        </> : null}
         {run.status === 'paused' && run.outcome?.kind === 'incomplete' ? <>
-          <Banner message={tr('Ask the lead to add a phase, then resume. Resume alone adds no checks.')} />
-          {waitingMessages(run).length ? run.messages?.filter(m => waitingMessages(run).includes(m.id)).map(m =>
-            <Text key={m.id}>{m.text}</Text>) :
+          {waitingMessages(run).length || canRecheck(run) ? null : <Banner message={tr('Ask the lead to add a phase, then resume. Resume alone adds no checks.')} />}
+          {waitingMessages(run).length ? <>
+            <Text variant="label">{tr('Queued for Resume')}</Text>
+            {run.messages?.filter(m => waitingMessages(run).includes(m.id)).map(m => <Text key={m.id}>{m.text}</Text>)}
+          </> :
             <TeamInput key={run.id} path={path} label={tr('Instruction to the team')} value={note} disabled={busy}
               change={v => { setNote(v.slice(0, 4000)); setConfirm('') }}>
               {(blocked, files, clear) => <Button label={tr('Send')} disabled={blocked || !note.trim()}
@@ -172,8 +182,8 @@ export default function Team() {
             subtitle={state.reason || task.report || task.brief} detail={tr(state.status)}
             onPress={url ? () => { Linking.openURL(url).catch(() => {}) } : undefined} />
         })}
-        {p.criteria?.map(c => <ListRow key={c.id} title={c.description} detail={tr(c.result)} />)}
-        {p.evidence?.slice(-6).map(e => <ListRow key={e.id} title={e.summary} subtitle={e.file?.name} detail={e.stale ? tr('Outdated') : tr(e.source)} />)}
+        {p.criteria?.map(c => <ListRow key={c.id} title={c.description} detail={tr(criterionState(p, c))} />)}
+        {p.evidence?.slice(-6).map(e => <ListRow key={e.id} title={e.summary} subtitle={e.file?.name} detail={outdatedEvidence(p, e) ? tr('Outdated') : tr(e.source)} />)}
       </ListSection>)}
     </> : selected ? <Text>{tr('Waiting for the shared run…')}</Text> : <>
       {runs.length ? <ListSection title={tr('Runs')}>{runs.map(({ run: r }) => <ListRow key={r.id} title={titleOf(r)} detail={tr(outcomeLabels[sharedOutcome(r).result])} onPress={() => { setConfirm(''); select(r.id) }} />)}</ListSection> : null}
@@ -248,7 +258,7 @@ function TeamDecision({ decision: d, team, busy, act }: {
         task.brief, task.dependsOn?.length ? tr('After') + ' ' + task.dependsOn.map(id => p.tasks?.find(x => x.id === id)?.title).join(', ') : '',
         task.writes?.join(', '),
       ].filter(Boolean).join('\n')} />)}
-      {p.criteria?.map(c => <ListRow key={c.id} title={tr(c.result)} subtitle={c.description} subtitleLines={0} />)}
+      {p.criteria?.map(c => <ListRow key={c.id} title={tr(criterionState(p, c))} subtitle={c.description} subtitleLines={0} />)}
     </ListSection>)}
     {d.options?.map(option => <Button key={option} label={option} onPress={() => setAnswer(option)} />)}
     <TeamInput path={team.run.projectPath} label={tr('Reply')} value={answer} change={v => setAnswer(v.slice(0, 4000))} disabled={busy}>

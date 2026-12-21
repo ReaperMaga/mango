@@ -1,5 +1,6 @@
 import type { AgentId, Thread } from '~/types/chat'
 import { addMessage, applyPlan } from '~/utils/orchestration'
+import { pausedRecheck } from './teams'
 import { applyInboxAction } from '~/utils/runInbox'
 import type { SpawnFn } from '~/agents/types'
 import type { AgentAuth } from './auth'
@@ -327,7 +328,13 @@ export function createMockBackend(): RemoteBackend {
     async power() { throw new Error('Instance control requires an Incus server.') },
     async teamRuns(path) { return [...teams.values()].filter(t => typeof path === 'string' ? t.run.projectPath === path : t.run.projectPath.startsWith('env://' + path.hostId + '/' + path.instance + '/')) },
     async teamAction(path, action) {
-      const run = action.kind === 'start' ? action.run : action.team.run
+      let run = action.kind === 'start' ? action.run : action.team.run
+      if (action.kind === 'resume' && action.recheck) {
+        const latest = teams.get(run.id)
+        const updated = latest && pausedRecheck(latest, action)
+        if (!updated) throw new Error('Refresh the run before resuming.')
+        run = updated
+      }
       const status = action.kind === 'pause' || action.kind === 'stop' || action.kind === 'steer' && run.status === 'paused' ? 'paused' : 'running'
       if (action.kind === 'start') {
         applyPlan(run, { phases: [{ title: 'Implementation', goal: run.goal, checks: ['Verify the requested change'] }] })
@@ -339,7 +346,7 @@ export function createMockBackend(): RemoteBackend {
         else if (!applyInboxAction(run, payload, 'mobile-' + Date.now())) throw new Error('Refresh the question and try again.')
         else if (payload.kind === 'answer') delete run.waiting
       }
-      teams.set(run.id, { driver: 'environment', rev: Date.now(), run: { ...run, status, note: 'Simulated team' } })
+      teams.set(run.id, { driver: status === 'running' ? 'environment' : null, rev: Date.now(), run: { ...run, status, note: 'Simulated team' } })
     },
 
     async instances(env) {

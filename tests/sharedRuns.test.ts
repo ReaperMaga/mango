@@ -177,6 +177,7 @@ test('a known incomplete copy never reads finished, nor wakes or restarts when i
     outcome: { kind: 'incomplete', at: 9, reason: 'checkLimit' } }))))!)
   assert.deepEqual(stated.outcome, { kind: 'incomplete', at: 9, reason: 'checkLimit' })
   assert.equal(stated.waiting, undefined)
+  assert.equal(sharedOutcome(stated).reason, 'checkLimit')
   // A copy said done after a negative check (an older build's wrap) is incomplete on every computer.
   const legacyDone = ended({ lastCheck: 'stuck' }, true)
   delete legacyDone.outcome

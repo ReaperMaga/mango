@@ -1,12 +1,13 @@
 import type { Attachment } from '../types/chat.ts'
 import type { Decision, DecisionAction, Evidence, FeedbackItem, Orchestration, Phase, PhaseTask } from '../types/orchestration.ts'
-import { blocksAt, personaOf, strictnessOf } from './orchestration.ts'
+import { findingBlocks, reviewersOf } from './orchestration.ts'
 import { managed } from './executionPolicy.ts'
 import { managedReviewComplete } from './orchestrationWorkflow.ts'
 import { recordId, validRunId } from './runWorkflow.ts'
 import { safeScope, validGraph } from './runTasks.ts'
+import { criterionPasses, exitedRun } from './criterionEvidence.ts'
 
-export function syncCriteria(o: Orchestration, p: Phase) {
+export function syncCriteria(o: Orchestration, p: Phase, supplied = p.criteria) {
   if (!o.format) return
   const checks = [...new Set(p.checks ?? [])]
   p.criteria = checks.map(description => {
@@ -15,6 +16,28 @@ export function syncCriteria(o: Orchestration, p: Phase) {
     const automated = /^(?:(?:npm|pnpm|yarn|bun|cargo|go) (?:run )?test|node --test|pytest|python -m pytest|vitest run)(?: [\w./:=@-]+)*$/.test(description)
     return { id: recordId('c'), description, method: automated ? 'test' : 'manual', required: false, result: 'pending' }
   })
+  // Only an unchanged description can carry a task reference across a revision.
+  for (const t of p.tasks ?? []) if (t.criteria) {
+    t.criteria = t.criteria.flatMap(id => {
+      const description = supplied?.find(c => c.id === id)?.description
+      const current = p.criteria?.find(c => c.id === id || c.description === description)
+      return current ? [current.id] : []
+    })
+  }
+}
+
+export function revisePhase(o: Orchestration, p: Phase) {
+  invalidate(p)
+  delete p.summary
+  delete p.screenshot
+  if (p.delivery) {
+    delete p.delivery.validation
+    delete p.delivery.ciPassedHead
+    delete p.delivery.round
+  }
+  for (const d of o.decisions ?? []) {
+    if (d.kind === 'closure' && d.phase === p.id && d.status === 'pending') d.status = 'cancelled'
+  }
 }
 
 export function invalidate(p: Phase) {
@@ -24,10 +47,6 @@ export function invalidate(p: Phase) {
   for (const c of p.criteria ?? []) if (c.result !== 'pending') c.result = 'unverified'
 }
 
-function exited(e: Pick<Evidence, 'observation' | 'exit'>) {
-  return Number.isSafeInteger(e.exit) && (e.observation === undefined || e.observation?.state === 'exited')
-}
-
 export function recordEvidence(p: Phase, data: Omit<Evidence, 'id' | 'revision'>) {
   const c = p.criteria?.find(c => c.id === data.criterion)
   if (data.criterion && !c || !data.summary.trim()) return
@@ -35,7 +54,7 @@ export function recordEvidence(p: Phase, data: Omit<Evidence, 'id' | 'revision'>
   if (list.length >= 200) return
   if (c) {
     for (const older of list) if (older.criterion === c.id) older.stale = true
-    if (data.source === 'tool' && exited(data) && !data.stale) c.result = data.exit === 0 ? 'passed' : 'failed'
+    if (c.method === 'test' && data.source === 'tool' && exitedRun(data) && !data.stale) c.result = data.exit === 0 ? 'passed' : 'failed'
     else if (data.source === 'manual' && c.method === 'manual' || data.source === 'reviewer' && c.method === 'review') c.result = 'passed'
     else c.result = 'unverified'
   }
@@ -52,14 +71,15 @@ export function confirmCriterion(o: Orchestration, p: Phase, criterionId: string
 
 export function closureHolds(o: Orchestration, p: Phase, signingOff = false): string[] {
   if (!o.format || p.skipped) return []
+  const first = p.rounds.findLastIndex(r => r.rewritten) + 1
+  if (first && reviewersOf(o).some(w => !p.rounds[first]?.reviews.some(v => v.persona === w.id))) {
+    return ['Review required after rewrite. Increase review rounds to continue.']
+  }
   if (p.closure?.revision === (p.revision ?? 0) && p.closure.exception) return []
   const holds: string[] = []
   for (const c of p.criteria ?? []) {
     if (!c.required && !(o.settings.requireTests && c.method === 'test')) continue
-    const e = p.evidence?.findLast(e => e.criterion === c.id && e.revision === (p.revision ?? 0) && !e.stale)
-    const current = e && (e.source === 'tool' && exited(e) && e.exit === 0 ||
-      c.method === 'manual' && e.source === 'manual' || c.method === 'review' && e.source === 'reviewer')
-    if (c.result !== 'passed' || !current) holds.push(c.description)
+    if (!criterionPasses(p, c)) holds.push(c.description)
   }
   if (o.settings.requireTests) {
     const tests = new Map<string, Evidence>()
@@ -71,12 +91,12 @@ export function closureHolds(o: Orchestration, p: Phase, signingOff = false): st
       // Linked test criteria were checked above. A dangling reference or a
       // tool result linked to a manual criterion cannot stand in for a test.
       if (e.criterion && p.criteria?.some(c => c.id === e.criterion && c.method === 'test')) continue
-      if (e.criterion || !e.command || !exited(e) || e.exit !== 0) holds.push(e.summary)
+      if (e.criterion || !e.command || !exitedRun(e) || e.exit !== 0) holds.push(e.summary)
     }
   }
   if (o.settings.holdBlockers !== false) {
     for (const r of p.rounds) for (const v of r.reviews) for (const f of v.findings) {
-      if (f.status === 'open' && blocksAt(strictnessOf(personaOf(o, v.persona)), f.severity)) holds.push(f.title)
+      if (f.status === 'open' && findingBlocks(o, v.persona, f)) holds.push(f.title)
     }
   }
   for (const b of o.batches ?? []) for (const item of b.items) {
@@ -105,6 +125,7 @@ export function propose(o: Orchestration, now: number, previous?: Phase[]) {
   if (!o.settings.planFirst) return
   const history = o.plan?.history ?? []
   if (previous && o.plan) history.push({ revision: o.plan.revision, phases: JSON.parse(JSON.stringify(previous)) })
+  for (const p of o.phases) if (p.status === 'pending') p.tasks ??= []
   o.plan = { revision: (o.plan?.revision ?? 0) + 1, history: history.slice(-6) }
   ask(o, { kind: 'plan', revision: o.plan.revision, question: 'Review and approve the proposed plan.' }, now)
 }
@@ -145,7 +166,7 @@ export function editPlan(o: Orchestration, revision: number, phases: Phase[]): b
         id: t.id, key: t.key, title: t.title, brief: t.brief, reads: t.reads?.slice(), writes: t.writes?.slice(),
         resources: t.resources?.slice(), dependsOn: t.dependsOn?.slice(), groupId: t.groupId, criteria: t.criteria?.slice(),
         persona: '', status: 'pending',
-      })) }
+      })) ?? [] }
     if (p.issue) p.issueStale = true
     syncCriteria(o, p)
     next.push(p)
@@ -190,8 +211,10 @@ export function answerDecision(o: Orchestration, id: string, revision: number, a
       if ((p.revision ?? 0) !== revision) return false
       if (action === 'approve' && closureHolds(o, p, true).length) return false
       if ((action === 'approve' || action === 'accept') && managed(o) && !managedReviewComplete(o, p)) return false
-      if (action === 'changes' || action === 'clarify') p.revisionRequested = id
-      else if (action === 'accept' || action === 'approve') p.closure = { at: now, revision, ...(action === 'accept' ? { exception: answer } : {}) }
+      if (action === 'changes' || action === 'clarify') {
+        revisePhase(o, p)
+        p.revisionRequested = id
+      } else if (action === 'accept' || action === 'approve') p.closure = { at: now, revision, ...(action === 'accept' ? { exception: answer } : {}) }
       else return false
     } else if (action !== 'answer' && action !== 'clarify') return false
     else if (d.kind === 'dependency') {

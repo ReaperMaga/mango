@@ -3,7 +3,7 @@ import { ArrowLeft, Inbox, Sparkles, Network, TriangleAlert } from 'lucide-vue-n
 import { openExternal } from '~/composables/useBackend'
 import { isEnvPath } from '~/utils/envPath'
 import { parseOrchestratorTab } from '~/utils/orchestratorTabs'
-import { runHeader, runOutcomeView, runRipeness, runState, runTone } from '~/utils/orchestratorView'
+import { closureWait, followUpNeeded, followUpQueued, runHeader, runOutcomeView, runRipeness, runState, runTone } from '~/utils/orchestratorView'
 import { formatDuration, useNow } from '~/utils/time'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
@@ -60,16 +60,33 @@ const outcomeReason = computed(() => {
   return r ? t(`runUI.why_${r}`) : null
 })
 
-/** Why it paused or failed, in the person's language (the engine's note). */
+/**
+ * Why it paused or failed, in the person's language (the engine's note). The incomplete completion gate's own note is
+ * the engine's English hold text: the overview lists its reasons translated, so it never shows here, whatever the next
+ * job is. Once a follow-up is saved for it, the header says it waits for Resume instead.
+ */
 const note = computed(() => {
   const o = run.value
-  if (!o || o.outcome?.kind === 'incomplete' && !o.noteCode && stats.value?.job.kind === 'hold' && o.note === stats.value.job.reason) return null
+  if (!o) return null
+  if (followUpQueued(o) && !o.noteCode) return t('runUI.followUpQueued')
+  if (o.outcome?.kind === 'incomplete' && !o.noteCode) return null
+  // A stop, a closed Mango or a lost coordinator on top of the incomplete gate: their notes advise Resume, which would only
+  // hold again. The state names the interruption and the overview the follow-up it needs.
+  if (followUpNeeded(o) && ['stopped', 'closed', 'coordinatorGone'].includes(o.noteCode?.code ?? '')) return null
   return orch.noteOf(o.id)
 })
 /** Another computer drives it (a remote project's run, mirrored into the environment): looked at here, not controlled. */
 const elsewhere = computed(() => !!run.value && orch.drivenElsewhere(run.value.id))
 /** The environment's coordinator owns the record but accepts Pause, Stop, messages and goal changes. */
 const inEnvironment = computed(() => !!run.value && orch.drivenByEnvironment(run.value.id))
+
+/**
+ * The run's controls. A run held on a decision hands control to the decision inbox, except a wait on closure decisions
+ * alone (sign-off, or findings the review limit left open): its settings stay reachable so the review limit can rise,
+ * and Resume goes on once the record has work again. Archived runs and runs another computer drives keep no controls.
+ */
+const controls = computed(() => !!run.value && !archived.value && (!elsewhere.value || inEnvironment.value) &&
+  !(run.value.waiting && run.value.status === 'paused' && needs.value.length && !closureWait(run.value)))
 
 /* A paused or failed run's settings can change (the store allows it); they open in a dialog. */
 const showSettings = ref(false)
@@ -148,7 +165,7 @@ function setUp() {
             </UiButton>
             <OrchestratorHistory :project-path="projectPath" :viewing="viewing" @view="viewing = $event" />
             <UiButton v-if="run.waiting && run.status === 'paused' && ui.current.view !== 'plan' && needs.some(d => d.kind === 'plan')" size="sm" @click="ui.go({ view: 'plan' })">{{ t('runUI.reviewPlan') }}</UiButton>
-            <OrchestratorControls v-if="!archived && (!elsewhere || inEnvironment) && !(run.waiting && run.status === 'paused' && needs.length)" :run="run" :settings-open="showSettings" @settings="showSettings = !showSettings" />
+            <OrchestratorControls v-if="controls" :run="run" :settings-open="showSettings" @settings="showSettings = !showSettings" />
           </div>
         </div>
         <span v-if="!run.format" class="orc__spent">{{ t('runUI.legacy') }}</span>

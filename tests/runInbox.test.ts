@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import type { Message, Part } from '../app/types/chat.ts'
 import { addMessage, applyPlan, newOrchestration, startRun } from '../app/utils/orchestration.ts'
 import { pausedComment, runIssue } from '../app/utils/orchestrationTracker.ts'
-import { applyInboxAction, runContext, observedChecks, validInboxFiles } from '../app/utils/runInbox.ts'
+import { answerOutcome, applyInboxAction, runContext, observedChecks, validInboxFiles } from '../app/utils/runInbox.ts'
 
 function planned() {
   const run = newOrchestration('/work/repo', { agent: 'codex', model: 'default' })
@@ -28,6 +28,41 @@ test('Ask Mango resolves explicit phases and bounds previous turns without leaki
   assert.match(result.prompt, /conversation-4/)
   assert.doesNotMatch(result.prompt, /hunter2|forward this message|secret123|conversation-0|Change email/)
   assert.equal(runContext(o, 'Phase 90', phase.id).phaseId, undefined)
+})
+
+test('Ask Mango distinguishes completion, exceptions, negative checks and stale proof in both answer paths', () => {
+  const o = planned()
+  o.status = 'done'
+  o.checks = 1
+  o.lastCheck = 'complete'
+  for (const p of o.phases) p.status = 'done'
+  const p = o.phases[0]!
+  const prompt = () => runContext(o, 'Is the work verified?', p.id).prompt
+  const state = (expected: string) => {
+    assert.equal(answerOutcome(o).state, expected)
+    assert.ok(prompt().includes('"state":"' + expected + '"'))
+  }
+  state('complete')
+  p.closure = { at: 1, revision: p.revision ?? 0, exception: 'Skip visual review. password=private-value' }
+  state('exceptions')
+  assert.match(prompt(), /Skip visual review/)
+  assert.doesNotMatch(prompt(), /private-value/)
+  delete p.closure
+  o.lastCheck = 'stuck'
+  o.outcome = { kind: 'incomplete', reason: 'noProgress', at: 10, detail: 'Missing docs. token=private-key' }
+  state('incomplete')
+  assert.match(prompt(), /noProgress.*Missing docs/)
+  assert.doesNotMatch(prompt(), /private-key/)
+  o.lastCheck = 'complete'
+  delete o.outcome
+  p.revision = 2
+  const c = p.criteria![0]!
+  c.result = 'passed'
+  c.required = true
+  p.evidence = [{ id: 'old', source: 'tool', criterion: c.id, actor: 'agent', revision: 1, at: 1, exit: 0, summary: 'Old run' }]
+  state('unverified')
+  assert.match(prompt(), /"result":"unverified"/)
+  assert.doesNotMatch(prompt(), /"result":"passed"/)
 })
 
 test('tool evidence requires a completed test command after the final file edit', () => {

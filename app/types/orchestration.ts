@@ -73,6 +73,8 @@ export interface OrchestrationSettings {
 export type FindingSeverity = 'blocker' | 'major' | 'minor'
 
 export interface Finding {
+  /** Reviewer level when raised. Older records use the owner's saved level. */
+  strictness?: Persona['strictness']
   recheck?: { at: number; note: string; round: number }
   id: string
   severity: FindingSeverity
@@ -95,6 +97,8 @@ export interface Review {
 }
 
 export interface ReviewRound {
+  /** The lead rebuilt the phase after this round. All reviewers must review the rewrite. */
+  rewritten?: true
   reviews: Review[]
   /** The lead has used this round's one handoff. Even an empty handoff goes back to it for integration. */
   delegated?: true
@@ -336,8 +340,8 @@ export interface OrchestrationNote {
   blockedReviewers?: string[]
 }
 
-/** How the last completion check ended: the goal is met, it added phases, or it wanted more and no room was left. */
-export type CheckOutcome = 'complete' | 'added' | 'stuck'
+/** Superseded checks consumed a turn but their replies cannot authorize completion. */
+export type CheckOutcome = 'complete' | 'added' | 'stuck' | 'superseded'
 
 /** Details supplement the transport status. A summary alone is never a completion check. */
 export interface RunOutcome {
@@ -421,6 +425,12 @@ export interface Orchestration {
   checks: number
   /** How the last completion check ended. */
   lastCheck?: CheckOutcome
+  /** Input fingerprint at the positive check. Older runs have no stamp. */
+  checkedRevision?: string
+  /** Sanitized explanation while finishing work from the last allowed check. */
+  checkDetail?: string
+  /** Explicit consent to use the remaining check without commissioning more work. */
+  recheckRequested?: true
   /** The final summary. */
   summary?: string
   /** Persona id -> chat id. */

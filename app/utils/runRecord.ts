@@ -255,6 +255,7 @@ export function restoreRun(o: Orchestration, raw: Orchestration, files: (value: 
     }
     for (const [j, r] of p.rounds.entries()) {
       const rr = x.rounds[j]!
+      if (rr.rewritten === true) r.rewritten = true
       if (rr.reviews.length !== r.reviews.length || r.reviews.length > 11) return false
       for (const [k, v] of r.reviews.entries()) {
         const rv = rr.reviews[k]!
@@ -264,7 +265,7 @@ export function restoreRun(o: Orchestration, raw: Orchestration, files: (value: 
           if (f.status !== old.status || f.severity !== old.severity) return false
           const a = old.recheck
           if (a && integer(a.at) && integer(a.round) && a.round > j && text(a.note, 600) &&
-            p.rounds[a.round - 1]?.fixed !== undefined &&
+            (p.rounds[a.round - 1]?.fixed !== undefined || p.rounds[a.round - 1]?.rewritten) &&
             p.rounds[a.round]?.reviews.some(check => check.persona === v.persona && check.verdict !== 'incomplete' && check.at === a.at)) {
             f.recheck = copy(a)
           } else if (f.status === 'fixed') {

@@ -3,7 +3,8 @@ import type { Attachment } from '~/types/chat'
 import type { WorkerGroup, Phase, PhaseTask, Workflow, FeedbackItem, DecisionAction } from '~/types/orchestration'
 import type { RunSource } from '~/types/orchestrationSource'
 import { cleanExcerpt, normalizeSource } from '~/utils/orchestrationSource'
-import { parseReviewers, reviewerPrompt } from '~/utils/orchestration'
+import { canRecheck, nextJob, parseReviewers, requestRecheck, reviewerPrompt } from '~/utils/orchestration'
+import { resumable } from '~/utils/orchestratorView'
 import { setWorkerGroups, convertDraft, validateWorkflow } from '~/utils/runWorkflow'
 import { editPlan, invalidate } from '~/utils/runDecisions'
 import { applyInboxAction, runContext, observedChecks, type InboxPayload } from '~/utils/runInbox'
@@ -1145,17 +1146,22 @@ export const useOrchestrator = defineStore('orchestrator', {
     },
 
     /** Goes on from the record (`resume`, then the same loop as `start`), after a pause, a stop, a failure or a restart. */
-    async resume(id: string) {
+    async resume(id: string, recheck = false) {
       await this.load()
+      const offered = this.byId(id)
+      const at = offered?.updatedAt
       await this._syncRemote(id)
-      return this._resume(id)
+      if (recheck && (!offered || this.byId(id) !== offered || offered.updatedAt !== at)) return
+      return this._resume(id, recheck)
     },
 
-    async _resume(id: string) {
+    async _resume(id: string, recheck = false) {
       const o = this.byId(id)
       if (!o || o.archived || (o.status !== 'paused' && o.status !== 'failed') || drivenRuns.has(id) || !mayWrite(o)) return
+      if (recheck ? !canRecheck(o) : !resumable(o, nextJob(o))) return
       preparePolicy(o)
-      if (o.settings.where === 'environment') return this._handOver(id, 'resume')
+      if (o.settings.where === 'environment') return this._handOver(id, 'resume', recheck)
+      const at = o.updatedAt
       if (needsRepository(o)) {
         const link = await this.checkTracker(o.projectPath)
         if (link.state === 'ready' && link.repo) {
@@ -1164,6 +1170,7 @@ export const useOrchestrator = defineStore('orchestrator', {
         }
         if ((o.status !== 'paused' && o.status !== 'failed') || drivenRuns.has(id) || !mayWrite(o)) return
       }
+      if (o !== this.byId(id) || (recheck ? at !== o.updatedAt || !requestRecheck(o) : !resumable(o, nextJob(o)))) return
       resumeRun(o)
       this.persist(id)
       void this._drive(id)
@@ -1218,8 +1225,9 @@ export const useOrchestrator = defineStore('orchestrator', {
      * its driver, then its coordinator is started (with the provider ids the team uses: the backend hands their keys
      * over itself). Nothing is driven here; from then on this window only reads the run and its chats.
      */
-    async _handOver(id: string, how: 'start' | 'resume') {
+    async _handOver(id: string, how: 'start' | 'resume', recheck = false) {
       const first = this.byId(id)
+      const atOffer = first?.updatedAt
       const at = parseEnvPath(first?.projectPath)
       if (!first || !at || drivenRuns.has(id) || this.generating[id] || this.inEnvironment[id] || !mayWrite(first)) return
       const env = await this.checkCoordinator(first.projectPath)
@@ -1249,8 +1257,12 @@ export const useOrchestrator = defineStore('orchestrator', {
           if (o.policy) o.policy.origin = repo
         }
       }
+      if (this.byId(id) !== o || o !== first || !mayWrite(o) || this.inEnvironment[id] || drivenRuns.has(id)) return
       if (how === 'start') startRun(o)
-      else resumeRun(o)
+      else {
+        if (recheck ? atOffer !== o.updatedAt || !requestRecheck(o) : !resumable(o, nextJob(o))) return
+        resumeRun(o)
+      }
       handed.add(id)
       this.persist(id)
       try {
@@ -1343,7 +1355,9 @@ export const useOrchestrator = defineStore('orchestrator', {
         if (parseEnvPath(o.projectPath)) await flushDriver(o, false)
         if (control.stopping || this.byId(id) !== o || !mayWrite(o)) throw new Error('The active driver changed.')
       }
-      const work = workspaceSession(o, request => this._workspace(o, request), checkpoint)
+      // Read again after the session's own save and right before it changes the checkout.
+      const work = workspaceSession(o, request => this._workspace(o, request), checkpoint,
+        () => control.stopping || control.pausing || this.byId(id) !== o || !mayWrite(o))
       let end: DriveEnd
       try {
         end = await drive(o, {
@@ -1365,7 +1379,7 @@ export const useOrchestrator = defineStore('orchestrator', {
           runTurn: async (persona, prompt, opts, current) => {
             const workspace = await work.before(opts?.phase, opts?.task)
             const cancelled = () => control.stopping || control.pausing || this.byId(id) !== o || !mayWrite(o) || !!current && !current()
-            if (cancelled()) return { status: 'stopped', text: '' }
+            if (cancelled()) return { status: 'stopped', text: '', notStarted: true } as TurnResult
             const result = await this._turn(id, persona, prompt, control, started, opts, workspace?.path, workspace?.branch, cancelled)
             if (!control.stopping && result.status === 'done') await work.after(opts?.phase, opts?.task)
             return result
@@ -1421,10 +1435,13 @@ export const useOrchestrator = defineStore('orchestrator', {
       const fresh = !opts.fresh ? undefined : phase
         ? t('orchestrator.engine.fresh.phase', { n: (opts.part ?? 0) + 1, title: phase.title })
         : t('orchestrator.engine.fresh.after')
+      let began = false
       try {
         const job = withGoalAttachments({ ...o, goalAttachments: opts.attachments }, input.prompt)
         const attachments = [...new Map([...(input.attachments ?? []), ...(job.attachments ?? [])].map(f => [f.id, f])).values()]
-        const result = await threads.runJob(chat.id, job.prompt, { attachments, cancelled, onStart: () => started.add(chat.id), ...(fresh !== undefined ? { fresh } : {}) })
+        const result = await threads.runJob(chat.id, job.prompt, { attachments, cancelled, onStart: () => { began = true; started.add(chat.id) }, ...(fresh !== undefined ? { fresh } : {}) })
+        // Refused while waiting for the chat: the job never went in, so no agent ran.
+        if (!began && result.status === 'stopped') return { ...result, notStarted: true } as TurnResult
         if (result.status === 'done' && o.format && !result.stoppedWork?.length) result.checks = observedChecks(opts.phase, chat.messages.slice(offset))
         if (!isTauri() && managed(o) && o.settings.commit && result.status === 'done' && !result.text.includes('mango-fixes') && ['build', 'fix'].includes(mockJobOf(prompt) ?? '')) {
           previewRepo(o.projectPath).commit()

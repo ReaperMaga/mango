@@ -114,7 +114,7 @@ export function outcomeNotes(o: SharedOutcome): { keys: string[]; detail?: strin
   const keys: string[] = []
   if (o.result === 'incomplete') keys.push('The goal is not met. Nothing restarts by itself.')
   else if (o.result === 'unverified') keys.push('The team finished, but Mango could not verify every required check.')
-  else if (o.result === 'interrupted') keys.push('The run was interrupted before it finished. Resume to continue.')
+  else if (o.result === 'interrupted') keys.push('The run was interrupted before it finished.')
   if (o.reason) keys.push(reasons[o.reason])
   if (o.partial) keys.push('Some saved observations were unreadable. Timings may be missing.')
   return keys.length || o.detail ? { keys, ...(o.detail ? { detail: o.detail } : {}) } : null

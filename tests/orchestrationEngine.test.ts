@@ -5,7 +5,9 @@ import { mockRepository } from '../app/utils/mockWorkflow.ts'
 import { instructions } from '../app/utils/executionPolicy.ts'
 import type { Workflow, WorkflowAction } from '../app/utils/orchestrationWorkflow.ts'
 
-import { addMessage, systemPromptFor, applyPlan, applyReview, newOrchestration, newPersona, nextJob, normalizeOrchestration, phaseScreenshot, resume, startRun } from '../app/utils/orchestration.ts'
+import { addMessage, submitReview, systemPromptFor, applyPlan, applyReview, applyTasks, newOrchestration, newPersona, nextJob, normalizeOrchestration, phaseScreenshot, resume, startRun } from '../app/utils/orchestration.ts'
+import { setWorkerGroups } from '../app/utils/runWorkflow.ts'
+import { ask } from '../app/utils/runDecisions.ts'
 import { phaseDoneComment } from '../app/utils/orchestrationTracker.ts'
 import { backgroundReminder, createControl, drive, watchBackground, type Control, type TurnResult } from '../app/utils/orchestrationEngine.ts'
 import { mockJobOf, mockTeamReply } from '../app/utils/mockTeam.ts'
@@ -1095,6 +1097,35 @@ test('strictness levels, prompts, templates, parsing and loading', () => {
   assert.deepEqual(back.personas.map(p => p.strictness), [undefined, 1])
 })
 
+test('Pause at the early review checkpoint clears its unused marker', async () => {
+  const model = { agent: 'codex' as const, model: 'default' }
+  const o = newOrchestration('/app', model)
+  o.goal = 'Build a form'
+  o.settings.earlyReview = true
+  assert.ok(setWorkerGroups(o, [{ ...model, id: 'group', count: 2 }]))
+  startRun(o)
+  applyPlan(o, { phases: [{ title: 'Form', goal: o.goal }] })
+  applyTasks(o, 0, ['slow', 'fast'].map(key => ({ key, persona: '', title: key, brief: key, writes: [key + '.ts'] })))
+  const control = createControl()
+  const phase = o.phases[0]!
+  const slow = Promise.withResolvers<void>()
+  const end = await drive(o, { control, save() {},
+    async checkpoint() {
+      if (phase.earlyReview) { control.pause(); slow.resolve() }
+    },
+    async runTurn(_, prompt, opts, current) {
+      assert.ok(current?.())
+      assert.ok(opts?.task)
+      if (opts.task.key === 'slow') await slow.promise
+      return { status: 'done', text: mockTeamReply(prompt)! }
+    },
+  })
+  assert.deepEqual(end, { kind: 'paused', by: 'person' })
+  assert.equal(phase.earlyReview, undefined)
+  assert.equal(o.noteCode, undefined)
+  assert.ok(phase.tasks?.every(t => t.status === 'done'))
+})
+
 const discordGoal = [
   'Build the Discord Bot.',
   'Create GitHub Issues before committing changes.',
@@ -1221,6 +1252,67 @@ test('an unfinished completion check blocks final success even with all PRs pres
   assert.equal(o.lastCheck, 'stuck')
   assert.equal(runOutcome(normalizeOrchestration(o)!), 'incomplete')
   assert.equal(gh.issues.get(o.tracker!.issue!.number)!.state, 'open')
+})
+
+test('only earlier verified phases can publish when the final managed check adds work', async () => {
+  const { o, engine, calls } = workflowTeam(discordGoal + '\nAutomatically merge PRs.')
+  const end = await drive(o, { ...engine, async runTurn(id, prompt) {
+    if (mockJobOf(prompt) !== 'check') return engine.runTurn(id, prompt)
+    const phase = { title: 'Follow up ' + o.checks, goal: 'Check the UI', issueTitle: 'fix: improve UI', checks: ['Focus works'] }
+    return { status: 'done', text: '```mango-check\n' + JSON.stringify({ complete: false, phases: [phase] }) + '\n```' }
+  } })
+  assert.equal(end.kind, 'paused', o.note)
+  assert.equal(o.checks, 2, o.note)
+  assert.equal(o.outcome?.reason, 'checkLimit')
+  assert.equal(o.phases.length, 6)
+  for (const kind of ['publish', 'open', 'merge']) assert.equal(calls.filter(a => a.kind === kind).length, 5)
+  assert.equal(o.phases.at(-1)?.delivery?.pushed, undefined)
+  assert.equal(runOutcome(normalizeOrchestration(o)!), 'incomplete')
+})
+
+test('feedback arriving during managed lookups vetoes the next external mutation', async () => {
+  for (const [lookup, mutation] of [['rules', 'publish'], ['find', 'open'], ['pull', 'merge']]) {
+    const { o, engine, calls, workflow } = workflowTeam(discordGoal + '\nAutomatically merge PRs.')
+    const end = await drive(o, { ...engine, async workflow(repo, action) {
+      const answer = await workflow(repo, action)
+      if (action.kind === lookup) {
+        assert.ok(submitReview(o, [{ id: 'ui', phase: o.phases[0]!.id, text: 'Incorrect focus', priority: 'high', status: 'open' }]))
+      }
+      return answer
+    } })
+    assert.equal(end.kind, 'paused')
+    assert.equal(nextJob(o).kind, 'steer', o.note)
+    assert.equal(o.batches?.length, 1)
+    assert.ok(!calls.some(a => a.kind === mutation), lookup)
+  }
+})
+
+test('authorization is checked again after branch protection lookup', async () => {
+  for (const change of ['phase', 'revision', 'head', 'review', 'decision', 'policy', 'pause', 'stop', 'message']) {
+    const { o, engine, calls, workflow } = workflowTeam(discordGoal + '\nAutomatically merge PRs.')
+    const end = await drive(o, { ...engine, async workflow(repo, action) {
+      const answer = await workflow(repo, action)
+      if (action.kind === 'rules') {
+        const phase = o.phases[0]!
+        switch (change) {
+          case 'phase': o.phases[0] = { ...phase }; break
+          case 'revision': phase.revision = (phase.revision ?? 0) + 1; break
+          case 'head': phase.delivery!.head = 'f'.repeat(40); break
+          case 'review': phase.rounds.pop(); break
+          case 'decision': ask(o, { kind: 'closure', revision: 1, question: 'Approve?' }, Date.now()); break
+          case 'policy': o.policy!.push = false; break
+          case 'pause': engine.control.pause(); break
+          case 'stop': engine.control.stop(); break
+          case 'message': addMessage(o, 'Please check the README'); break
+        }
+      }
+      return answer
+    } })
+    assert.ok(calls.some(a => a.kind === 'rules'), o.note)
+    assert.ok(!calls.some(a => ['publish', 'open', 'merge'].includes(a.kind)), change)
+    assert.equal(end.kind, change === 'stop' ? 'stopped' : 'paused')
+    if (change === 'pause') assert.deepEqual(end, { kind: 'paused', by: 'person' })
+  }
 })
 
 test('manual publication and disabled commits override defaults, merge needs an explicit directive', async () => {
