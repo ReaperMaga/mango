@@ -481,8 +481,9 @@ watch(query, () => {
   list.value?.scrollTo({ top: 0 })
 })
 
-watch(flat, (items) => {
-  if (selected.value >= items.length) selected.value = Math.max(0, items.length - 1)
+// Only while it is open: reading the items keeps them computed, every chat of every open project included.
+watch(() => (ws.paletteOpen ? flat.value.length : -1), (n) => {
+  if (n >= 0 && selected.value >= n) selected.value = Math.max(0, n - 1)
 })
 
 watch(selected, async (i) => {
