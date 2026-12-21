@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { History, Eye, RotateCcw, Trash2 } from 'lucide-vue-next'
 import { titleOf } from '~/utils/orchestration'
-import { runState } from '~/utils/orchestratorView'
+import { runOutcomeView, runState, runTone } from '~/utils/orchestratorView'
+import type { Orchestration } from '~/types/orchestration'
 import { fullDateTime, shortAgo, useNow } from '~/utils/time'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { useThreads } from '~/stores/threads'
@@ -21,6 +22,14 @@ const now = useNow()
 const { t, stateText } = useOrchestratorWords()
 
 const runs = computed(() => orch.archivedFor(props.projectPath))
+const entries = computed(() => runs.value.map(run => ({ run, result: ending(run) })))
+/** Each earlier run's ending as the saved record proves it, and the first reason when it is not simply done. */
+function ending(r: Orchestration) {
+  const state = runState(r, null)
+  const v = runOutcomeView(r, null)
+  const why = v?.reasons.find(x => x !== 'outstanding') ?? v?.reasons[0]
+  return { text: stateText(state), tone: runTone(state), why: why ? t(`runUI.why_${why}`) : '' }
+}
 const current = computed(() => orch.current(props.projectPath))
 const open = ref(false)
 function view(id: string | null) {
@@ -59,11 +68,12 @@ function remove(id: string) {
     </UiButton>
     <UiDialog :open="open" :title="t('orchestrator.history.title')" :width="620" @close="open = false; deleting = null">
       <ul class="hist__list" role="list">
-        <li v-for="r in runs" :key="r.id" class="hist__item" :class="{ 'is-viewing': viewing === r.id }">
+        <li v-for="{ run: r, result } in entries" :key="r.id" class="hist__item" :class="{ 'is-viewing': viewing === r.id }">
           <div class="hist__row">
             <div class="hist__main">
               <span class="hist__title" :title="titleOf(r)">{{ titleOf(r) || t('orchestrator.untitled') }}</span>
-              <span class="hist__meta tabular" :title="fullDateTime(r.createdAt)">{{ stateText(runState(r, null)) }} · {{ shortAgo(r.updatedAt, now) }}</span>
+              <span class="hist__meta tabular" :title="fullDateTime(r.createdAt)"><span :class="result.tone && `is-${result.tone}`">{{ result.text }}</span> · {{ shortAgo(r.updatedAt, now) }}</span>
+              <span v-if="result.why" class="hist__why" :title="result.why">{{ result.why }}</span>
             </div>
             <div class="hist__tools">
               <UiButton size="sm" variant="ghost" :aria-pressed="viewing === r.id" @click="view(viewing === r.id ? null : r.id)"><Eye /> {{ t('orchestrator.history.view') }}</UiButton>
@@ -94,6 +104,10 @@ function remove(id: string) {
 .hist__main { flex: 1; min-width: 0; display: grid; }
 .hist__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: 520; color: var(--fg-muted); }
 .hist__meta { font-size: var(--text-xs); color: var(--fg-faint); }
+.hist__meta .is-waiting { color: var(--ripe-waiting-fg); }
+.hist__meta .is-done { color: var(--ripe-done-fg); }
+.hist__meta .is-error { color: var(--ripe-error-fg); }
+.hist__why { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); color: var(--fg-subtle); }
 .hist__tools { display: flex; align-items: center; gap: 2px; }
 .hist__confirm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-1) var(--space-2) var(--space-5); }
 .hist__check { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-xs); color: var(--fg-muted); }

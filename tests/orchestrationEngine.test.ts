@@ -240,9 +240,10 @@ test('a stopped fix batch resumes only unfinished tasks, even after a full initi
   saved.settings.reviewRounds = 1
   resume(saved)
   const g = fakeTeam(saved)
-  assert.deepEqual(await drive(saved, deps(g)), { kind: 'done' })
+  assert.equal((await drive(saved, deps(g))).kind, 'paused')
   assert.equal(g.maxWorkers, 1)
-  assert.deepEqual(g.log.map(l => l.persona), ['w1', 'w2', 'lead', 'lead', 'lead'])
+  assert.deepEqual(g.log.map(l => l.persona), ['w1', 'w2', 'lead'])
+  assert.equal(saved.phases[0]!.rounds[0]!.reviews[0]!.findings[0]!.status, 'open')
   assert.match(g.log[2]!.prompt, /Worker fix reports:[\s\S]*Done: Fix 0/)
   assert.equal(saved.phases[0]!.rounds.length, 1)
 })
@@ -292,7 +293,7 @@ test('parallel 1 runs one task at a time; a team of only the lead builds alone',
 })
 
 test('reviews of one round run at the same time', async () => {
-  const o = team(0, 3, { reviewRounds: 1 })
+  const o = team(0, 3, { reviewRounds: 1, holdBlockers: false })
   startRun(o, 1)
   let reviewsAtOnce = 0
   let now = 0
@@ -303,8 +304,9 @@ test('reviews of one round run at the same time', async () => {
   const wrapped = { runTurn: async (p: string, s: string) => { try { return await f.runTurn(p, s) } finally { if (mockJobOf(s) === 'review') now-- } } }
   assert.deepEqual(await drive(o, deps(wrapped)), { kind: 'done' })
   assert.equal(reviewsAtOnce, 3)
-  // One round only: the findings could not be fixed and looked at again, so they were deferred.
+  // The user allowed deferral, but the result is still unverified.
   assert.ok(o.phases.every(p => p.rounds.length === 1 && !p.rounds[0]!.fixed))
+  assert.equal(runOutcome(normalizeOrchestration(o)!), 'unverified')
 })
 
 test('pause lets the turns going finish and applies them, then resume goes on to the end', async () => {
@@ -396,10 +398,10 @@ test('a blocked recheck pauses by default, then opt-in resumes without repeating
     const saved = normalizeOrchestration({ ...o, noteCode, settings: { ...o.settings, continueBlockedReviews: true } })!
     resume(saved)
     const p = saved.phases[0]!
-    assert.equal(p.status, 'done')
+    assert.equal(nextJob(saved).kind, 'hold')
     assert.equal(p.rounds[1]!.reviews.find(v => v.persona === 'r0')?.verdict, 'incomplete')
     assert.equal(p.rounds[1]!.reviews.find(v => v.persona === 'r1')?.verdict, 'approve')
-    assert.ok(p.rounds[0]!.reviews.find(v => v.persona === 'r0')!.findings.every(f => f.status === 'deferred'))
+    assert.ok(p.rounds[0]!.reviews.find(v => v.persona === 'r0')!.findings.every(f => f.status === 'open'))
     assert.match(phaseDoneComment(saved, 0), /Reviewer 0 could not complete/)
     assert.equal(normalizeOrchestration(saved)!.phases[0]!.rounds[1]!.reviews.length, 2)
   }
@@ -430,6 +432,7 @@ test('opt-in continues a blocked review or repair without resubmitting, and tell
     assert.deepEqual(await drive(o, deps(f)), { kind: 'done' })
     assert.equal(f.log.filter(l => l.persona === 'r0').length, o.phases.length * (repair ? 2 : 1))
     assert.ok(normalizeOrchestration(o)!.phases.every(p => p.rounds[0]!.reviews[0]!.verdict === 'incomplete'))
+    assert.equal(runOutcome(normalizeOrchestration(o)!), 'unverified')
     assert.match(f.log.at(-1)!.prompt, /incomplete reviews in phases 1, 2, 3, 4/)
   }
 })
@@ -716,6 +719,43 @@ test('a lost closing comment response is reconciled before another summary is po
   assert.equal(o.tracker!.closing, undefined)
 })
 
+for (const reason of ['noProgress', 'checkLimit', 'phaseLimit'] as const) {
+  test(`negative completion check (${reason}) leaves the run issue open and suppresses final publication`, async () => {
+    const o = planned(team(0, 0))
+    o.tracker!.push = true
+    const gh = fakeGithub()
+    let pushes = 0
+    const f = fakeTeam(o, (_, prompt) => {
+      if (mockJobOf(prompt) !== 'check') return null
+      const count = reason === 'noProgress' ? 0 : reason === 'phaseLimit' && !o.checks ? MAX_ADDED_PHASES : 1
+      const phases = Array.from({ length: count }, (_, i) => ({ title: `Extra ${o.checks}.${i}`, goal: 'Cover retries' }))
+      return { status: 'done', text: '```mango-check\n' + JSON.stringify({ complete: false, phases }) + '\n```' }
+    })
+    const end = await drive(o, { ...deps(f), tracker: gh.deps, push: async () => { pushes++ } })
+    assert.equal(end.kind, 'paused')
+    assert.equal(o.checks, reason === 'noProgress' ? 1 : MAX_CHECKS)
+    assert.equal(o.lastCheck, reason === 'checkLimit' ? 'added' : 'stuck')
+    assert.ok(o.phases.every(p => p.status === 'done'))
+    // At the limit the last added phase is known to have no remaining check.
+    const phasePushes = o.phases.length - Number(reason === 'checkLimit')
+    assert.equal(pushes, phasePushes)
+    assert.ok(!o.tracker!.pushPending)
+    assert.equal(gh.issues.get(o.tracker!.issue!.number)!.state, 'open')
+    assert.ok(!f.log.some(l => l.job === 'wrap'))
+    const saved = normalizeOrchestration(JSON.parse(JSON.stringify(o)))!
+    assert.equal(runOutcome(saved), 'incomplete')
+    assert.equal(saved.outcome?.reason, reason)
+    assert.equal(saved.status, 'paused')
+    resume(saved)
+    const retry = fakeTeam(saved)
+    const resumed = await drive(saved, { ...deps(retry), tracker: gh.deps, push: async () => { pushes++ } })
+    assert.equal(resumed.kind, 'paused')
+    assert.deepEqual(retry.log, [])
+    assert.equal(pushes, phasePushes)
+    assert.equal(runOutcome(saved), 'incomplete')
+  })
+}
+
 test('push failure pauses before closing issues, and resume retries without repeating turns', async () => {
   const o = planned(team(0, 0))
   o.tracker!.push = true
@@ -953,7 +993,7 @@ test('a whole run asks for a fresh conversation at each phase and once more for 
 
 // -- reviewers' strictness -------------------------------------------------------------------------------
 
-import { DEFAULT_STRICTNESS, MAX_REVIEW_ROUNDS, PERSONA_TEMPLATES, STRICTNESS_LEVELS, blocksAt, newPersona as makePersona, parseTeam, roundNeedsFix, strictnessOf } from '../app/utils/orchestration.ts'
+import { DEFAULT_STRICTNESS, MAX_ADDED_PHASES, MAX_CHECKS, MAX_REVIEW_ROUNDS, PERSONA_TEMPLATES, STRICTNESS_LEVELS, blocksAt, newPersona as makePersona, parseTeam, roundNeedsFix, strictnessOf } from '../app/utils/orchestration.ts'
 
 /** A team whose one reviewer is at `level` and always answers with `findings` in its first round, approving after. */
 function strictRun(level: 1 | 2 | 3 | 4 | 5, findings: Array<{ severity: string; title: string }>, rounds = 3, never = false) {
@@ -990,28 +1030,39 @@ test('a very strict reviewer\'s minor forces a fix round; a relaxed reviewer\'s 
   assert.match(fix, /major \(must fix\): Bug[\s\S]*minor \(optional\): Nit/)
 })
 
-test('from level 4 the verdict is changes while a finding of its own is open', () => {
-  const o = team(0, 1)
-  applyPlan(o, { phases: [{ title: 'P', goal: 'g' }] })
-  o.phases[0]!.summary = 's'
-  o.personas[1]!.strictness = 4
-  applyReview(o, 0, 0, 'r0', { verdict: 'approve', summary: 'fine', fixed: [], findings: [{ severity: 'minor', title: 't', detail: 'd' }] })
-  assert.equal(o.phases[0]!.rounds[0]!.reviews[0]!.verdict, 'changes')
-  assert.equal(roundNeedsFix(o.phases[0]!, 0, o), true)
-  o.personas[1]!.strictness = 3
-  applyReview(o, 0, 0, 'r0', { verdict: 'approve', summary: 'fine', fixed: [], findings: [{ severity: 'minor', title: 't', detail: 'd' }] })
-  assert.equal(o.phases[0]!.rounds[0]!.reviews[0]!.verdict, 'approve')
+test('every reviewer level enforces its severity threshold even on contradictory verdicts', () => {
+  for (const level of [1, 2, 3, 4, 5] as const) for (const severity of ['minor', 'major', 'blocker'] as const) {
+    const blocks = severity === 'blocker' || level >= (severity === 'major' ? 2 : 4)
+    for (const verdict of ['approve', 'changes'] as const) {
+      const o = team(0, 1, { reviewRounds: 2 })
+      o.personas[1]!.strictness = level
+      startRun(o)
+      applyPlan(o, { phases: [{ title: 'P', goal: 'g' }] })
+      const p = o.phases[0]!
+      p.summary = 's'
+      applyReview(o, 0, 0, 'r0', { verdict, summary: 'fine', fixed: [], findings: [{ severity, title: 't', detail: 'd' }] })
+      const context = `level ${level}, ${severity}, ${verdict}`
+      assert.equal(p.rounds[0]!.reviews[0]!.verdict, blocks ? 'changes' : verdict, context)
+      assert.equal(nextJob(o).kind, blocks ? 'fix' : 'check', context)
+      if (blocks) assert.equal(roundNeedsFix(p, 0, o), true, context)
+    }
+  }
 })
 
-test('a relentless reviewer that never approves cannot hold a phase beyond its review rounds', async () => {
+test('a relentless reviewer at the cap needs an explicit exception and gets no extra turn', async () => {
   const { o, f } = strictRun(5, [{ severity: 'minor', title: 'Never happy' }], MAX_REVIEW_ROUNDS, true)
+  applyPlan(o, { phases: [{ title: 'P', goal: 'g' }] })
+  assert.equal((await drive(o, deps(f))).kind, 'paused')
+  const p = o.phases[0]!
+  assert.equal(p.rounds.length, MAX_REVIEW_ROUNDS)
+  assert.equal(p.rounds[0]!.reviews[0]!.findings[0]!.status, 'open')
+  const decision = o.decisions!.find(d => d.kind === 'closure' && d.status === 'pending')!
+  assert.equal(answerDecision(o, decision.id, decision.revision, '', 'approve'), false)
+  assert.ok(answerDecision(o, decision.id, decision.revision, 'Accept label as shipped', 'accept'))
+  resume(o)
   assert.deepEqual(await drive(o, deps(f)), { kind: 'done' })
-  for (const p of o.phases) {
-    assert.equal(p.rounds.length, MAX_REVIEW_ROUNDS)
-    assert.equal(p.status, 'done')
-  }
-  assert.ok(o.phases.every(p => p.rounds.flatMap(r => r.reviews).flatMap(v => v.findings).every(x => x.status === 'deferred' || x.status === 'fixed')))
-  assert.equal(f.log.filter(l => l.job === 'review').length, MAX_REVIEW_ROUNDS * o.phases.length)
+  assert.equal(f.log.filter(l => l.job === 'review').length, MAX_REVIEW_ROUNDS)
+  assert.equal(runOutcome(normalizeOrchestration(o)!), 'exceptions')
 })
 
 test('strictness levels, prompts, templates, parsing and loading', () => {
@@ -1135,6 +1186,20 @@ test('a later docs PR cannot substitute for the implementation, including after 
   assert.equal(calls.filter(a => a.kind === 'publish').length, 4)
 })
 
+test('managed review holds even a Relaxed minor at the cap, before publishing', async () => {
+  const { o, engine, calls } = workflowTeam()
+  o.personas.find(p => p.role === 'reviewer')!.strictness = 1
+  o.settings.reviewRounds = 1
+  const end = await drive(o, { ...engine, runTurn: async (id, prompt) => mockJobOf(prompt) === 'review'
+    ? { status: 'done', text: '```mango-review\n{"verdict":"approve","findings":[{"severity":"minor","title":"Label"}]}\n```' }
+    : engine.runTurn(id, prompt) })
+  assert.equal(end.kind, 'paused')
+  const review = o.phases[0]!.rounds[0]!.reviews[0]!
+  assert.equal(review.verdict, 'changes')
+  assert.equal(review.findings[0]!.status, 'open')
+  assert.ok(!calls.some(c => c.kind === 'publish' || c.kind === 'open'))
+})
+
 test('exhausting reviews leaves the phase open, increasing the limit lets the reviewer verify fixes', async () => {
   const { o, gh, engine, calls } = workflowTeam()
   o.settings.reviewRounds = 1
@@ -1154,6 +1219,7 @@ test('an unfinished completion check blocks final success even with all PRs pres
     : engine.runTurn(id, prompt) })
   assert.equal(end.kind, 'paused')
   assert.equal(o.lastCheck, 'stuck')
+  assert.equal(runOutcome(normalizeOrchestration(o)!), 'incomplete')
   assert.equal(gh.issues.get(o.tracker!.issue!.number)!.state, 'open')
 })
 

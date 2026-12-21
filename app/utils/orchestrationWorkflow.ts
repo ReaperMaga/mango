@@ -1,6 +1,6 @@
 import type { Orchestration, Phase, PhaseDelivery } from '../types/orchestration.ts'
 import type { IssueThread, TrackerDeps } from './orchestrationTracker.ts'
-import { findingsOf, parseRepo, reviewersOf, type Job } from './orchestration.ts'
+import { canFinalize, findingsOf, parseRepo, reviewersOf, type Job } from './orchestration.ts'
 import { automaticPush, workflowRef, runRepository, sha } from './executionPolicy.ts'
 import { phaseIssue, taskIssue } from './orchestrationTracker.ts'
 
@@ -61,7 +61,7 @@ function reviewGate(o: Orchestration, p: Phase) {
   'Review is incomplete or changes remain on “' + p.title + '”. Increase review rounds or resolve the review before continuing.')
 }
 
-function phaseBranch(p: Phase) {
+export function phaseBranch(p: Phase) {
   const branch = 'feat/mango-' + (p.issue ? p.issue.number : p.id)
   requireThat(/^feat\/mango-[\w-]{1,80}$/.test(branch), 'Invalid phase branch.')
   return branch
@@ -207,7 +207,7 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
 
   async function audit() {
     const policy = o.policy!
-    requireThat(o.phases.length > 0 && o.lastCheck === 'complete', 'The lead did not confirm completion. Review the remaining work before continuing.')
+    requireThat(canFinalize(o), 'The lead did not confirm completion. Review the remaining work before continuing.')
     for (const p of o.phases) {
       if (policy.taskIssues) requireThat((p.tasks ?? []).every(t => t.issue && t.issueClosed), 'Missing task issue for ' + p.title + '.')
       await verifyCompleted(p)

@@ -1,5 +1,5 @@
 import { isProvider } from '~/types/chat'
-import { wrapRun } from '~/utils/sharedRuns'
+import { coordinatorGone, wrapRun } from '~/utils/sharedRuns'
 import { componentScripts, coordinatorCode } from './coordinatorCode'
 import { componentCommand } from './components'
 import { ACTIVE_TEAMS, LAUNCH, CONTROL_TEAM, pausedAnswer, readTeam, teamId, type TeamRun } from './teams'
@@ -1033,7 +1033,7 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
         for (const id of active.split('\n')) alive.add(id)
       }
       return scoped.map((team): TeamRun => driven.includes(team) && !alive.has(team.run.id)
-        ? { ...team, driver: null, run: { ...team.run, status: 'paused', note: 'Coordinator is no longer active.' } }
+        ? { ...team, driver: null, run: coordinatorGone({ ...team.run, status: 'paused' }) }
         : team).sort((a, b) => b.run.updatedAt - a.run.updatedAt)
     },
 
@@ -1057,7 +1057,7 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
         if (result.code !== 0) throw new Error(result.stderr || 'Coordinator failed to start.')
       } else {
         const latest = (await this.teamRuns(path)).find(t => t.run.id === id)
-        if (latest?.run.status === 'paused' && action.kind === 'steer' && action.payload?.kind === 'answer') {
+        if (latest?.run.status === 'paused' && action.kind === 'steer' && (action.payload?.kind === 'answer' || action.payload?.kind === 'message')) {
           const updated = pausedAnswer(latest, action, teamId(newId()))
           if (!updated) throw new Error('This question has changed. Refresh the run.')
           const rev = Math.max(now(), latest.rev + 1)

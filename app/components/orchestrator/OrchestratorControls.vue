@@ -2,6 +2,9 @@
 import { Archive, Pause, Play, Plus, Settings2, Square } from 'lucide-vue-next'
 import type { Orchestration } from '~/types/orchestration'
 import { useOrchestrator } from '~/stores/orchestrator'
+import { leadOf, waitingMessages } from '~/utils/orchestration'
+import { runOutcomeView } from '~/utils/orchestratorView'
+import { useOrchestratorWords } from '~/composables/orchestratorWords'
 
 /**
  * What a run offers now: Pause (turns under way finish first) and Stop (they end now, asked twice) while it
@@ -13,7 +16,17 @@ const props = defineProps<{ run: Orchestration; settingsOpen?: boolean }>()
 const emit = defineEmits<{ settings: [] }>()
 
 const orch = useOrchestrator()
-const { t } = useI18n()
+const { t, personaName } = useOrchestratorWords()
+
+/** Resume is the only recovery offered here; when the record would ask the lead for another completion check, its
+ * title says so (and what it spends) before it is pressed. Nothing starts until it is. */
+const needsFollowUp = computed(() => props.run.outcome?.kind === 'incomplete' && !waitingMessages(props.run).length)
+const resumeHint = computed(() => {
+  if (needsFollowUp.value) return t('runUI.reviseHint')
+  if (props.run.status !== 'paused' && props.run.status !== 'failed') return t('orchestrator.overview.resume')
+  const v = runOutcomeView(props.run, orch.statsOf(props.run.id)?.job ?? null)
+  return v?.checkOnResume ? t('runUI.checkQuota', { lead: personaName(leadOf(props.run)) }) : t('orchestrator.overview.resume')
+})
 
 const pausing = computed(() => !!orch.pausing[props.run.id])
 const busy = ref(false)
@@ -57,7 +70,7 @@ function newRun() {
     </template>
     <template v-else-if="run.status === 'paused' || run.status === 'failed'">
       <UiButton size="sm" :aria-label="t('orchestrator.setup.settings')" :title="t('orchestrator.setup.settings')" variant="ghost" :aria-expanded="!!settingsOpen" @click="emit('settings')"><Settings2 /><span class="secondary-label">{{ t('orchestrator.setup.settings') }}</span></UiButton>
-      <UiButton size="sm" :aria-label="t('orchestrator.overview.resume')" :title="t('orchestrator.overview.resume')" variant="primary" :loading="busy" @click="act(() => orch.resume(run.id))"><Play /><span class="control-label">{{ t('orchestrator.overview.resume') }}</span></UiButton>
+      <UiButton size="sm" :aria-label="t('orchestrator.overview.resume')" :title="resumeHint" variant="primary" :disabled="needsFollowUp" :loading="busy" @click="act(() => orch.resume(run.id))"><Play /><span class="control-label">{{ t('orchestrator.overview.resume') }}</span></UiButton>
       <UiButton size="sm" :aria-label="t('orchestrator.overview.newRun')" :title="t('orchestrator.overview.newRunHint')" @click="newRun"><Plus /><span class="secondary-label">{{ t('orchestrator.overview.newRun') }}</span></UiButton>
       <UiButton size="sm" :aria-label="t('orchestrator.overview.archive')" :title="t('orchestrator.overview.archive')" variant="ghost" @click="orch.archive(run.id)"><Archive /><span class="secondary-label">{{ t('orchestrator.overview.archive') }}</span></UiButton>
     </template>

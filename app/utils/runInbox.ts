@@ -102,7 +102,9 @@ export function observedChecks(phase: Phase | undefined, turn: Message[]) {
     if (r.tool !== 'bash' || r.status === 'running' ||
       !/^(?:(?:npm|pnpm|yarn|bun|cargo|go) (?:run )?test|node --test|pytest|python -m pytest|vitest run)(?: [\w./:=@-]+)*$/.test(command)) return []
     const criterion = phase?.criteria?.find(c => c.method === 'test' && c.description.trim() === command)
-    const exit = r.status === 'ok' ? 0 : Number(/^exit (\d+)$/.exec(r.summary ?? '')?.[1] ?? 1)
+    const code = Number(/^exit (\d+)$/.exec(r.summary ?? '')?.[1])
+    // A summary may supply the failure code, but cannot reverse a failed tool status.
+    const exit = Number.isSafeInteger(code) && code > 0 ? code : r.status === 'ok' ? 0 : 1
     return [{ criterion: criterion?.id ?? '', command, exit, summary: cleanExcerpt(r.summary || command, 600) }]
   }).slice(-20)
 }

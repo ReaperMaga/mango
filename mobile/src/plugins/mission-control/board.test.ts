@@ -55,14 +55,25 @@ it('filters team decisions before running and hides settled and archived runs', 
   applyPlan(run, { phases: [{ title: 'Search', goal: 'Find things' }] })
   run.status = 'running'
   expect(teamSection(run, {})).toBe('waiting')
+  // Approved: the decision is answered and the plan's revision approved.
   run.decisions = []
+  run.plan!.approved = run.plan!.revision
   expect(teamSection(run, {})).toBe('running')
   run.status = 'failed'
   expect(teamSection(run, {})).toBe('error')
   run.status = 'done'
+  // Done with a phase left unfinished is incomplete; done without a positive completion check is unverified.
+  expect(teamSection(run, {})).toBe('waiting')
+  run.phases[0]!.status = 'done'
+  expect(teamSection(run, {})).toBe('idle')
+  run.checks = 1
+  run.lastCheck = 'complete'
   expect(teamSection(run, {})).toBe('finished')
   run.chats = { lead: 'c' }
   expect(teamSection(run, { c: chat('c', { status: 'done' }) })).toBeNull()
+  // A negative check keeps the run in front of the person, even with every chat settled.
+  run.lastCheck = 'stuck'
+  expect(teamSection(run, { c: chat('c', { status: 'done' }) })).toBe('waiting')
   run.archived = true
   expect(teamSection(run, {})).toBeNull()
 })

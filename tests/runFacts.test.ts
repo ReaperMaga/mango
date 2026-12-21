@@ -84,7 +84,7 @@ test('historical format 2 records missing counters keep the reader defaults with
   assert.equal(saved.checks, 0)
   assert.equal(saved.settings.reviewRounds, 2)
   assert.equal(runOutcome(saved), 'unverified')
-  assert.equal(nextJob(saved).kind, 'check')
+  assert.equal(nextJob(saved).kind, 'hold')
 })
 
 test('malformed check data cannot manufacture completion in either record format', () => {
@@ -96,7 +96,7 @@ test('malformed check data cannot manufacture completion in either record format
   o.lastCheck = 'complete'
   o.outcome = { kind: 'complete', at: 4 }
   const countOnly = restored({ ...o, format: undefined, checks: 2, lastCheck: undefined })
-  assert.equal(nextJob(countOnly).kind, 'done')
+  assert.equal(nextJob(countOnly).kind, 'hold')
   assert.equal(runOutcome(countOnly), 'unverified')
   for (const format of [undefined, 2]) {
     for (const bad of [{ checks: 3 }, { checks: 1.5 }, { checks: '1' }, { checks: -1 }, { checks: null },
@@ -105,7 +105,7 @@ test('malformed check data cannot manufacture completion in either record format
       assert.equal(saved.checks, 0)
       assert.equal(saved.lastCheck, undefined)
       assert.equal(runOutcome(saved), 'unverified')
-      assert.equal(nextJob(saved).kind, 'check')
+      assert.equal(nextJob(saved).kind, 'hold')
       if (format) assert.equal(saved.observationsPartial, true)
     }
   }
@@ -197,6 +197,18 @@ test('an outcome label cannot override pending work, incomplete reviews or a def
   assert.equal(runOutcome(restored(o)), 'incomplete')
 })
 
+test('an all-skipped run cannot prove completion through an old summary or a new saved label', () => {
+  const o = run()
+  o.status = 'done'
+  o.phases[0]!.status = 'done'
+  o.phases[0]!.skipped = true
+  o.summary = 'Finished'
+  o.checks = 1
+  o.lastCheck = 'complete'
+  o.outcome = { kind: 'complete', at: 9 }
+  for (const format of [undefined, 2] as const) assert.equal(runOutcome(restored({ ...o, format })), 'unverified')
+})
+
 test('managed runs with missing delivery evidence stay unverified despite a positive completion check', () => {
   const o = run()
   o.status = 'done'
@@ -222,6 +234,37 @@ function delivered() {
   p.delivery = { branch: 'feat/mango-' + p.id, base: 'main', start: 'a'.repeat(40), head: 'b'.repeat(40) }
   return o
 }
+
+test('PR history requires the implementation branch for the actual issue', () => {
+  const o = delivered()
+  o.policy!.pullRequests = o.policy!.issues = true
+  o.tracker = { kind: 'github', repo: 'team/app' }
+  const p = o.phases[0]!
+  p.issue = { number: 7, url: 'https://github.com/team/app/issues/7' }
+  const d = p.delivery!
+  d.pushed = d.head
+  d.pull = { number: 8, url: 'https://github.com/team/app/pull/8' }
+  d.branch = 'feat/mango-8'
+  assert.equal(runOutcome(restored(o)), 'unverified')
+  d.branch = 'feat/mango-7'
+  assert.equal(runOutcome(restored(o)), 'complete')
+})
+
+test('a saved fixed flag cannot substitute for a later recheck by the same reviewer', () => {
+  const o = delivered()
+  const p = o.phases[0]!
+  const reviewer = newPersona('reviewer', { agent: 'codex', model: 'default' })
+  o.personas.push(reviewer)
+  const f = { id: 'f', severity: 'major', title: 'Bug', detail: 'Details', status: 'fixed',
+    recheck: { at: 9, round: 1, note: 'Verified' } } as const
+  p.rounds = [{ fixed: 'Repaired', reviews: [{ persona: reviewer.id, at: 6, verdict: 'changes', summary: 'Bug', findings: [f] }] },
+    { reviews: [{ persona: reviewer.id, at: 9, verdict: 'approve', summary: 'Verified', findings: [] }] }]
+  assert.equal(runOutcome(restored(o)), 'complete')
+  p.rounds[1]!.reviews[0]!.persona = o.personas[0]!.id
+  const recovered = normalizeOrchestration(o)!
+  assert.equal(recovered.phases[0]!.rounds[0]!.reviews[0]!.findings[0]!.status, 'open')
+  assert.equal(runOutcome(restored(recovered)), 'unverified')
+})
 
 test('managed history and the live gate require each latest approval and a recheck after repairs', async () => {
   const o = delivered()
@@ -320,6 +363,20 @@ test('malformed current evidence cannot keep a required test passed after reload
   assert.equal(runOutcome(saved), 'unverified')
 })
 
+test('discarding interrupted observations cannot satisfy required tests through another criterion', () => {
+  const o = run()
+  o.settings.requireTests = true
+  const p = o.phases[0]!
+  p.summary = 'Built'
+  p.criteria = [{ id: 'label', description: 'Check label', method: 'manual', required: false, result: 'pending' }]
+  for (const criterion of [undefined, 'label', 'unknown']) {
+    p.evidence = [{ id: 'e', command: 'pnpm test', criterion, exit: 0, summary: 'Interrupted', source: 'tool',
+      actor: 'lead', at: 5, revision: 0, observation: { attempt: 'a0', state: 'interrupted' } }]
+    assert.equal(nextJob(o).kind, 'hold')
+    assert.equal(nextJob(restored(normalizeOrchestration(o)!)).kind, 'hold')
+  }
+})
+
 test('future and damaged metadata stays partial after remote reload without losing the run', () => {
   const o = run()
   o.status = 'done'
@@ -337,7 +394,7 @@ test('future and damaged metadata stays partial after remote reload without losi
     assert.equal(saved.settings.ciWaitMs, undefined)
     assert.equal(saved.observationsPartial, true)
   }
-  for (const [reviewRounds, expected] of [[-1, 0], [9, MAX_REVIEW_ROUNDS], ['2', 2]]) {
+  for (const [reviewRounds, expected] of [[-1, 2], [0.2, 2], ['0', 2], [0, 0], [9, MAX_REVIEW_ROUNDS], ['2', 2]]) {
     const saved = normalizeOrchestration({ ...o, settings: { ...o.settings, reviewRounds } })!
     assert.equal(saved.settings.reviewRounds, expected)
   }

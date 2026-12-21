@@ -19,6 +19,19 @@ function run(): Orchestration {
 const c = (association: string, body: string, author = 'amy'): IssueComment => ({ author, association, body, createdAt: '2026-01-01T00:00:00Z' })
 const thread = (over: Partial<IssueThread> = {}): IssueThread => ({ number: 5, url: 'https://github.com/you/p/issues/5', title: 'One', body: phaseIssue(run(), 0).body, state: 'open', comments: [], ...over })
 
+test('skipping the last phase added at the limit immediately records incomplete work', () => {
+  const o = run()
+  o.status = 'running'
+  o.phases[0]!.status = 'done'
+  o.phases[1]!.added = true
+  o.checks = 2
+  o.lastCheck = 'added'
+  o.tracker!.pushPending = true
+  applyPhaseIssue(o, 1, { skip: true, notes: null }, 6)
+  assert.deepEqual(o.outcome, { kind: 'incomplete', reason: 'checkLimit', at: 6 })
+  assert.equal(o.tracker!.pushPending, undefined)
+})
+
 test('issue bodies carry the goal, a footer naming the run and the marker', () => {
   const o = run()
   const { title, body } = phaseIssue(o, 0)

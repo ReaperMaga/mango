@@ -20,7 +20,9 @@ Each reviewer has five **strictness** levels. Higher levels ask for more scrutin
 - **Very strict**: as strict, and every finding of its own holds the phase, minors too; it does not approve while one is open.
 - **Relentless** adds isolated tests for invalid input, simulated failures, concurrency and boundary values. Anything the reviewer cannot verify is a finding.
 
-**Review rounds** limits review and fix cycles per phase. Zero skips automated review. At the limit Mango checks whether the phase can close. An unresolved blocker can still need your decision.
+**Review rounds** limits review and fix cycles per phase. Zero skips automated review. A finding at the reviewer’s threshold overrides an approval. For example, a Strict reviewer who approves a phase while reporting a major defect still requests changes. Only that reviewer can mark the finding fixed by explicitly rechecking its ID after a repair. Omitting the finding or lowering its severity leaves it open.
+
+At the round limit, Mango checks the phase requirements. In a standard run, you can increase the limit while paused or record an exception when the decision offers it. An exception applies only to the current revision. Deferring a finding leaves it unresolved.
 
 Required workflows pause on unresolved findings, even when the option to continue after blocked reviews is on.
 
@@ -84,7 +86,7 @@ For overlapping changes, compare the worker’s proposal with the project in **C
 
 Mango asks reviewers to check project code and use isolated local tests with synthetic data. If Codex flags a turn for possible cybersecurity risk, Mango pauses by default. Open the affected chat for the provider's Daybreak guidance.
 
-For runs without workflow requirements, to keep a run moving without those reviews, turn on **Settings → Continue after blocked reviews** for that run. You can do this before starting or while paused. If already paused, select **Resume**. Mango records each blocked review as **Incomplete (Daybreak)** without retrying it or granting approval. Other reviewers still finish their checks. Earlier unresolved findings remain open until the phase closes, when Mango defers them. This option also works for runs driven in an environment. A blocked lead or worker still pauses the run.
+For runs without workflow requirements, to keep a run moving without those reviews, turn on **Settings → Continue after blocked reviews** for that run. You can do this before starting or while paused. If already paused, select **Resume**. Mango records each blocked review as **Incomplete (Daybreak)** without retrying it or granting approval. Other reviewers still finish their checks. Earlier unresolved findings can still hold the phase open. This option also works for runs driven in an environment. A blocked lead or worker still pauses the run.
 
 ## While it runs
 
@@ -101,6 +103,14 @@ Reviewers check their own findings. A missing finding in a later reply stays unr
 **Needs you** is available in the titlebar, run header and command palette. Open a question, choose an option, answer in your own words or ask for clarification. An answer can unblock a task or sign off a phase. For a tool permission, choose **Review permission in chat** to open the original prompt. An explicitly paused run waits for Resume even after a decision.
 
 **Pause** lets current turns finish. **Stop** interrupts them. **Resume** continues saved work after a pause, failure or restart. While paused you can change models for future turns. The team’s membership remains fixed.
+
+### Completion and recovery
+
+After the phases finish, the lead checks the goal. If it reports missing work without adding a phase, Mango pauses as **Incomplete**. If the last allowed check adds work, the team finishes that work and pauses because no check remains to verify it. The overview shows the reason. Mango withholds the final summary, final push and run issue closure. Earlier phase publications can already exist.
+
+To continue, edit the goal or use **Messages** to request specific new work, for example “Add a phase to test saved quantities after reload.” Then choose **Resume**. On the phone, send the follow-up to the paused environment run and confirm Resume. A changed goal or an added follow-up phase starts a fresh cycle of up to two checks. A question alone cannot reset the limit. Each new turn uses quota. Reopening the run leaves it paused.
+
+**Done with exceptions** identifies an accepted exception or skipped phase. **Ended unverified** flags missing proof, such as an incomplete review, a deferred finding at the reviewer’s threshold or an old run without a reliable final check. **Earlier runs** keeps these outcomes separate from pauses, stops, interruptions and failures. Start a new run to verify work from a closed record.
 
 ### Phase results
 
@@ -198,7 +208,8 @@ In focus mode the rail has an Orchestrator button with the run's state in its co
 ## Good to know
 
 - A run uses each persona's own account, for every turn. Nothing retries by itself: a turn that fails or is stopped pauses the run with the reason, and **Resume** sends that job again. A worker's failed task is the exception: the lead finishes it when it integrates the phase or its fixes.
-- The work is bounded: review rounds per phase are what you set, the lead may add at most three phases when it checks the goal, and it checks at most twice. A persona that replies while something it started still runs in the background never holds the run up for long: a dev server or a watcher is stopped a few seconds after the reply, since it never ends by itself. Anything else, such as a long build, gets one reminder after 5 minutes asking the agent to stop what it doesn't need and wait for what its report needs; whatever still runs 30 minutes after the reply is stopped, and the report the lead reads says its result is unverified.
+- You set the review rounds per phase. The lead can add up to three phases across all completion checks in a run. Each [completion cycle](#completion-and-recovery) allows at most two checks.
+- Mango stops a dev server or watcher a few seconds after a reply. For other background work, such as a long build, the agent gets one reminder after 5 minutes. Mango stops work still running 30 minutes after the reply and marks its result unverified.
 - Shared workspaces use the current project branch. Isolated task branches remain local. See [Worker workspaces](#worker-workspaces).
 - Reviewers are instructed to inspect the work. Use the enforced read-only workflows for research and audit.
 - **New conversation each phase** keeps a long run cheaper: each persona starts the phase with a summary of what the earlier phases built instead of its whole history, so its context stays small and costs fewer tokens. The cost is that it re-reads code it would otherwise remember. Switch it off and each persona keeps one conversation for the whole run.

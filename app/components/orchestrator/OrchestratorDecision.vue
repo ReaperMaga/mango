@@ -54,7 +54,7 @@ async function respond(action: DecisionAction) {
       <OrchestratorComposer v-model="reason" v-model:attachments="files" v-model:busy="busy" :run="run" :disabled="sending" :placeholder="t('runUI.reason')" :rows="2" :maxlength="4000" />
       <div class="run-row">
         <template v-if="decision.kind === 'closure'">
-          <UiButton v-if="phase && !closureHolds(run, phase).some(h => h !== 'Phase sign-off required')" size="sm" :disabled="busy || sending" @click="respond('approve')">{{ t('runUI.sign') }}</UiButton>
+          <UiButton v-if="phase && !closureHolds(run, phase, true).length" size="sm" :disabled="busy || sending" @click="respond('approve')">{{ t('runUI.sign') }}</UiButton>
           <UiButton size="sm" :disabled="busy || sending || !reason.trim()" @click="respond('changes')">{{ t('runUI.changesRequest') }}</UiButton>
           <UiButton v-if="decision.kind === 'closure'" size="sm" :disabled="busy || sending || !reason.trim()" @click="respond('accept')">{{ t('runUI.accept') }}</UiButton>
         </template>

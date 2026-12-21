@@ -68,13 +68,21 @@ test('the worktree is judged by its own runOutcome, and the three diagnostics ne
     if (w.result.end.classified !== 'complete') assert.equal(w.result.timing.verifiedCompletionMs, null, w.id)
   }
   const classified = Object.fromEntries(report.workloads.map((w: { id: string; result: { end: { classified: string } } }) => [w.id, w.result.end.classified]))
-  // Each diagnostic ends with status done, which the release gates alone would not catch.
-  assert.equal(classified['diag-strict-major-approve'], 'unverified')
+  assert.equal(classified['diag-strict-major-approve'], 'complete')
   assert.equal(classified['diag-check-incomplete'], 'incomplete')
   assert.equal(classified['diag-check-limit'], 'incomplete')
   for (const id of diagnostics) {
     const w = report.workloads.find((x: { id: string }) => x.id === id)
-    assert.equal(w.result.end.status, 'done', id)
+    assert.ok(w.result.acceptance.every((a: { pass: boolean }) => a.pass), id)
+    assert.equal(w.result.end.outcome, classified[id])
+    if (id === 'diag-strict-major-approve') {
+      assert.equal(w.result.end.status, 'done')
+      assert.equal(w.result.turns.byJob.fix, 1)
+      assert.equal(w.result.turns.byJob.review, 2)
+    } else {
+      assert.equal(w.result.end.status, 'paused', id)
+      assert.equal(w.result.turns.byJob.wrap, undefined, id)
+    }
     assert.equal(w.result.verified, false, id)
     assert.equal(w.result.timing.verifiedCompletionMs, null, id)
     assert.ok(!report.summary.performance.some((p: { id: string }) => p.id === id), id)
@@ -82,11 +90,12 @@ test('the worktree is judged by its own runOutcome, and the three diagnostics ne
   for (const p of report.summary.performance) assert.equal(classified[p.id], 'complete', p.id)
 })
 
-test('a comparison with a report from before the classifier ignores only the new field', () => {
+test('comparison reports new saved outcomes and corrected diagnostics against the frozen release', () => {
   const r = run('--source', 'worktree', '--compare', baseline)
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stderr, /classifier absent \(release gates\) -> runOutcome/)
-  for (const w of WORKLOADS) assert.match(r.stderr, new RegExp(`^${w.id} .* classified absent -> [a-z]+  \\(identical\\)$`, 'm'))
+  for (const w of WORKLOADS) assert.match(r.stderr, new RegExp(`^${w.id} .* classified absent -> (complete|incomplete)$`, 'm'))
+  assert.match(r.stderr, /results differ/)
 })
 
 test('the untouched release, without runFacts, is classified unavailable and keeps the release gates', { skip: !hasRelease && 'release object missing (shallow clone)' }, () => {

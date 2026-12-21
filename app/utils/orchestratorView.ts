@@ -7,8 +7,9 @@
 import type { ThreadStatus } from '../types/chat.ts'
 import type { Finding, Orchestration, OrchestrationStatus, Phase } from '../types/orchestration.ts'
 import type { EnvironmentCheck, Job, OrchestrationStats, PersonaState } from './orchestration.ts'
-import { ISSUE_PREFIX } from './orchestration.ts'
+import { blocksAt, ISSUE_PREFIX, MAX_CHECKS, personaOf, strictnessOf, waitingMessages } from './orchestration.ts'
 import { baseName } from './paths.ts'
+import { runOutcome, type RunResult } from './runFacts.ts'
 
 /** The header has room for a name and a one-line preview, without repeating the goal as both. */
 export function runHeader(run: Pick<Orchestration, 'title' | 'goal' | 'tracker' | 'projectPath'>) {
@@ -34,6 +35,10 @@ export type RunState =
   | { key: 'needs-you' }
   | { key: 'paused' }
   | { key: 'stopped' }
+  | { key: 'interrupted' }
+  | { key: 'incomplete' }
+  | { key: 'unverified' }
+  | { key: 'exceptions' }
   | { key: 'done' }
   | { key: 'failed' }
 
@@ -43,22 +48,26 @@ const DOING: Partial<Record<Job['kind'], PhaseDoing>> = {
 
 /**
  * The run's state as the person reads it. While it runs: Pausing once asked to, "Needs you" while a persona's
- * chat waits for an approval or an answer, else what the next job is. A pause the person asked for with Stop
- * reads as stopped.
+ * chat waits for an approval or an answer, else what the next job is. Once it rests, the shared classification
+ * (`runOutcome`) decides: a pause the person asked for with Stop reads as stopped, one Mango's closing left as
+ * interrupted, and an ending only reads as done when the saved record proves it; otherwise incomplete, unverified
+ * or done with accepted exceptions.
  */
 export function runState(o: Orchestration, stats: Pick<OrchestrationStats, 'job' | 'personas'> | null, pausing = false): RunState {
   switch (o.status) {
     case 'draft': return { key: 'draft' }
-    case 'done': return { key: 'done' }
     case 'failed': return { key: 'failed' }
-    case 'paused': {
-      const last = [...o.events].reverse().find(e => e.kind === 'paused' || e.kind === 'stopped')
-      return { key: last?.kind === 'stopped' ? 'stopped' : 'paused' }
+    case 'done': case 'paused': {
+      const result = runOutcome(o)
+      if (result === 'complete') return { key: 'done' }
+      if (result === 'stopped' || result === 'interrupted' || result === 'incomplete' || result === 'unverified' || result === 'exceptions' || result === 'paused') return { key: result }
+      return { key: 'paused' }
     }
   }
   if (pausing) return { key: 'pausing' }
   if (stats?.personas.some(p => p.state === 'waiting')) return { key: 'needs-you' }
   const job = stats?.job
+  if (job?.kind === 'hold') return { key: 'needs-you' }
   if (!job || job.kind === 'plan') return { key: 'planning' }
   if ('phase' in job) return { key: 'phase', n: job.phase + 1, total: o.phases.length, doing: DOING[job.kind] ?? 'working' }
   if (job.kind === 'check') return { key: 'checking' }
@@ -66,12 +75,13 @@ export function runState(o: Orchestration, stats: Pick<OrchestrationStats, 'job'
   return { key: 'wrapping' }
 }
 
-/** The ripeness dot a run shows: half and breathing while it works, full blush when it needs the person. */
+/** The ripeness dot a run shows: half and breathing while it works, full blush when it needs the person. An ending the
+ * record cannot prove (incomplete, unverified) needs the person too; accepted exceptions are an ending. */
 export function runRipeness(state: RunState): ThreadStatus {
   switch (state.key) {
     case 'planning': case 'phase': case 'checking': case 'steering': case 'wrapping': case 'pausing': return 'running'
-    case 'needs-you': return 'waiting'
-    case 'done': return 'done'
+    case 'needs-you': case 'incomplete': case 'unverified': return 'waiting'
+    case 'done': case 'exceptions': return 'done'
     case 'failed': return 'error'
     default: return 'working'
   }
@@ -79,6 +89,7 @@ export function runRipeness(state: RunState): ThreadStatus {
 
 /** The text grade a state's words take ('' for the quiet ones). */
 export function runTone(state: RunState): '' | 'running' | 'waiting' | 'done' | 'error' {
+  if (state.key === 'exceptions') return 'waiting'
   const r = runRipeness(state)
   return r === 'working' || r === 'queued' ? '' : r
 }
@@ -231,4 +242,119 @@ export function whereChecks(o: Pick<Orchestration, 'personas' | 'settings' | 'tr
   }
   out.push({ id: 'mode', ok: o.settings.mode === 'auto' })
   return out
+}
+
+/** Why a run that rests is not simply done, as stable keys (`runUI.why_<key>`). */
+export type OutcomeReason =
+  | 'noProgress' | 'checkLimit' | 'phaseLimit' | 'noCheck' | 'verification' | 'outstanding' | 'decisions' | 'messages' | 'publication'
+  | 'stopped' | 'interrupted' | 'failed' | 'exception'
+
+export interface OutcomeItem {
+  /** The phase's id (for navigation) and title. */
+  phase: string
+  title: string
+  /** What is left or open in it. */
+  kind: 'phase' | 'tasks' | 'integration' | 'skipped' | 'accepted' | 'criterion' | 'finding' | 'review'
+  /** The phase's state for `phase`; the criterion's result for `criterion`. */
+  state?: string
+  /** A count (`tasks`, `integration`, `finding`, `review`), or the words it is about (`accepted`, `criterion`). */
+  n?: number
+  text?: string
+}
+
+export interface RunOutcomeView {
+  result: RunResult
+  /** Most telling first, without repeats. */
+  reasons: OutcomeReason[]
+  /** The engine's own words on the ending (`outcome.detail`), plain text. */
+  detail?: string
+  outstanding: OutcomeItem[]
+  exceptions: OutcomeItem[]
+  unverified: OutcomeItem[]
+  /** Items left out of each list past `limit`. */
+  more: { outstanding: number; exceptions: number; unverified: number }
+  /** Resume would start another completion check: one more turn of the lead, on its model. */
+  checkOnResume: boolean
+}
+
+/**
+ * What a phase leaves unverified, from its record: acceptance criteria not passed (with their result), findings
+ * still open at or above their reviewer's strictness (`blocksAt`), and reviews that came back incomplete. A skipped
+ * phase has none: it is an exception, not a check.
+ */
+export function phaseUnverified(o: Orchestration, p: Phase): OutcomeItem[] {
+  if (p.skipped) return []
+  const at = { phase: p.id, title: p.title }
+  const out: OutcomeItem[] = []
+  for (const c of p.criteria ?? []) if (c.result !== 'passed') out.push({ ...at, kind: 'criterion', state: c.result, text: c.description })
+  let findings = 0
+  let reviews = 0
+  for (const round of p.rounds) for (const review of round.reviews) {
+    if (review.verdict === 'incomplete') reviews++
+    const level = strictnessOf(personaOf(o, review.persona))
+    findings += review.findings.filter(f => f.status !== 'fixed' && blocksAt(level, f.severity)).length
+  }
+  if (findings) out.push({ ...at, kind: 'finding', n: findings })
+  if (reviews) out.push({ ...at, kind: 'review', n: reviews })
+  return out
+}
+
+const RESTING: RunResult[] = ['incomplete', 'unverified', 'exceptions', 'stopped', 'interrupted', 'failed', 'paused']
+
+/**
+ * What a run's ending (or rest) says beyond its one word: why it is not simply done, what is left, what was accepted
+ * as an exception and what stays unverified, each kept apart. Read only from the saved record (the same one every
+ * computer and the phone load), so a reload, the history and a mirrored copy show the same thing. Null while it runs
+ * or when it is plainly complete. `next`: the job the record gives next (`stats.job`), to say whether Resume asks for
+ * another check.
+ */
+export function runOutcomeView(o: Orchestration, next?: Job | null, limit = 6): RunOutcomeView | null {
+  if (o.status === 'draft' || o.status === 'running') return null
+  const result = runOutcome(o)
+  if (!RESTING.includes(result)) return null
+  const reasons = new Set<OutcomeReason>()
+  if (result === 'stopped' || result === 'interrupted' || result === 'failed') reasons.add(result)
+  const r = o.outcome?.reason
+  if (r === 'noProgress' || o.lastCheck === 'stuck') reasons.add(r === 'phaseLimit' ? 'phaseLimit' : 'noProgress')
+  if (r === 'checkLimit' || o.lastCheck === 'added' && o.checks >= MAX_CHECKS) reasons.add('checkLimit')
+  if (r === 'phaseLimit') reasons.add('phaseLimit')
+
+  const outstanding: OutcomeItem[] = []
+  const exceptions: OutcomeItem[] = []
+  const unverified: OutcomeItem[] = []
+  for (const p of o.phases) {
+    const at = { phase: p.id, title: p.title }
+    if (p.skipped) {
+      exceptions.push({ ...at, kind: 'skipped' })
+      continue
+    }
+    if (p.closure?.exception && p.closure.revision === (p.revision ?? 0)) exceptions.push({ ...at, kind: 'accepted', text: p.closure.exception })
+    if (p.status !== 'done') outstanding.push({ ...at, kind: 'phase', state: p.status })
+    else {
+      const open = p.tasks?.filter(t => t.status === 'pending' || t.status === 'working').length ?? 0
+      if (open) outstanding.push({ ...at, kind: 'tasks', n: open })
+      const unmerged = p.tasks?.filter(t => t.isolated && t.status === 'done' && t.integration !== 'integrated').length ?? 0
+      if (unmerged || p.delivery?.integrating) outstanding.push({ ...at, kind: 'integration', n: unmerged })
+    }
+    unverified.push(...phaseUnverified(o, p))
+  }
+  if (outstanding.length) reasons.add('outstanding')
+  if (o.decisions?.some(d => d.status === 'pending')) reasons.add('decisions')
+  if (waitingMessages(o).length) reasons.add('messages')
+  if (o.tracker?.pushPending || o.tracker?.creating) reasons.add('publication')
+  if (result === 'unverified' || result === 'incomplete') {
+    if ((r === 'verification' || o.status === 'done') && (!o.checks || o.lastCheck !== 'complete')) reasons.add('noCheck')
+    if (result === 'unverified' || unverified.length) reasons.add('verification')
+  }
+  if (exceptions.length && (result === 'exceptions' || reasons.size === 0)) reasons.add('exception')
+  if (result === 'incomplete' && !reasons.size) reasons.add('outstanding')
+  const cut = (list: OutcomeItem[]) => list.slice(0, limit)
+  return {
+    result,
+    reasons: [...reasons],
+    detail: o.outcome?.detail?.trim() || undefined,
+    outstanding: cut(outstanding), exceptions: cut(exceptions), unverified: cut(unverified),
+    more: { outstanding: Math.max(0, outstanding.length - limit), exceptions: Math.max(0, exceptions.length - limit), unverified: Math.max(0, unverified.length - limit) },
+    checkOnResume: o.status !== 'done' && next?.kind === 'check',
+  }
 }

@@ -49,9 +49,10 @@ export function notifyChange(chat: Thread, before: ThreadStatus, outcome: Messag
  */
 export function notifyRun(kind: RunNotifyKind, title: string, note?: string) {
   const ws = useWorkspace()
+  const outcomes = { unverified: t('orchestrator.state.unverified'), incomplete: t('orchestrator.state.incomplete'), exceptions: t('orchestrator.state.exceptions') }
   const n = runNotificationFor(kind, title, ws.notify, document.hasFocus() && document.visibilityState === 'visible', {
-    plain: { done: t('orchestrator.engine.notify.donePlain'), paused: t('orchestrator.engine.notify.pausedPlain'), failed: t('orchestrator.engine.notify.failedPlain') },
-    lead: { done: t('orchestrator.engine.notify.done'), paused: t('orchestrator.engine.notify.paused'), failed: t('orchestrator.engine.notify.failed') },
+    plain: { ...outcomes, done: t('orchestrator.engine.notify.donePlain'), paused: t('orchestrator.engine.notify.pausedPlain'), failed: t('orchestrator.engine.notify.failedPlain') },
+    lead: { ...outcomes, done: t('orchestrator.engine.notify.done'), paused: t('orchestrator.engine.notify.paused'), failed: t('orchestrator.engine.notify.failed') },
   }, note)
   if (!n) return
   call('notify', { ...n, sound: ws.notify.sound }).catch(() => { /* the system declined it: the run goes on */ })

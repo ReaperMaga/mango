@@ -16,7 +16,7 @@
 import type { IssueRef, Orchestration, Phase, PhaseTask } from '../types/orchestration.ts'
 import { awaitingPlan, propose, syncCriteria } from './runDecisions.ts'
 import { cleanExcerpt } from './orchestrationSource.ts'
-import { ISSUE_PREFIX, parseRepo, findingsOf, phaseChecks, titleOf } from './orchestration.ts'
+import { ISSUE_PREFIX, parseRepo, findingsOf, phaseChecks, recordIncomplete, titleOf } from './orchestration.ts'
 
 export { normalizeIssueRef, parseRepo, repoText as repoName } from './orchestration.ts'
 
@@ -160,7 +160,9 @@ export function phaseDoneComment(o: Orchestration, i: number): string {
 
 /** The comment that closes the run's issue: the final summary. */
 export function runDoneComment(o: Orchestration): string {
-  return sign(o, [`**The run is done.**`, !o.decisions?.length && !o.batches?.length && !o.messages?.some(m => m.recipient) && o.summary ? cut(o.summary, 6000) : ''].filter(Boolean).join('\n\n'))
+  const heading = o.outcome?.kind === 'unverified' ? 'The run ended with unverified work.' :
+    o.outcome?.kind === 'exceptions' ? 'The run finished with exceptions.' : 'The run is done.'
+  return sign(o, [`**${heading}**`, !o.decisions?.length && !o.batches?.length && !o.messages?.some(m => m.recipient) && o.summary ? cut(o.summary, 6000) : ''].filter(Boolean).join('\n\n'))
 }
 
 /** The comment on a phase's issue when a revised plan dropped the phase before it started. */
@@ -270,6 +272,7 @@ export function applyPhaseIssue(o: Orchestration, i: number, change: PhaseIssueC
     p.status = 'done'
     p.skipped = true
     p.endedAt = now
+    recordIncomplete(o, now)
     o.events.push({ at: now, kind: 'phase-done', phase: i, text: `${oneLine(p.title, 120)} (skipped: its issue was closed)` })
   }
   if (changed && !change.skip && o.format) {

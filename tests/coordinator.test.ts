@@ -13,7 +13,7 @@ import type { Orchestration } from '../app/types/orchestration.ts'
 import { addMessage, newOrchestration, newPersona, nextJob, normalizeOrchestration, resume, startRun } from '../app/utils/orchestration.ts'
 import { createControl, drive } from '../app/utils/orchestrationEngine.ts'
 import { runEnvelope, sharedRunView } from '../app/utils/sharedRuns.ts'
-import { mockTeamReply } from '../app/utils/mockTeam.ts'
+import { mockJobOf, mockTeamReply } from '../app/utils/mockTeam.ts'
 import { ENVIRONMENT, startCoordinator, type CoordinatorOptions } from '../app/coordinator/coordinator.ts'
 import { SharedFolders, diskStore, diskTemp } from '../app/coordinator/shared.ts'
 import { CLEARED, parseHandoff, providerSpawn } from '../app/coordinator/providers.ts'
@@ -74,7 +74,7 @@ function handOver(h: string, o: Orchestration, driver = ENVIRONMENT, rev = 1000)
 }
 
 /** A fake CLI: answers each job as the preview's simulated team does, after `delay` ms; `hold` keeps a turn open. */
-function fake(opts: { delay?: number; hold?: (prompt: string) => boolean; seen?: AgentRunOptions[] } = {}): AgentAdapter {
+function fake(opts: { delay?: number; hold?: (prompt: string) => boolean; seen?: AgentRunOptions[]; reply?: (prompt: string) => string | undefined } = {}): AgentAdapter {
   let n = 0
   return {
     id: 'claude',
@@ -85,7 +85,7 @@ function fake(opts: { delay?: number; hold?: (prompt: string) => boolean; seen?:
         if (over) return
         over = true
         if (status === 'done') {
-          o.emit({ type: 'text', id: 'x', text: mockTeamReply(o.prompt) ?? 'ok' })
+          o.emit({ type: 'text', id: 'x', text: opts.reply?.(o.prompt) ?? mockTeamReply(o.prompt) ?? 'ok' })
           o.emit({ type: 'usage', usage: { input: 100, output: 10 } })
         }
         o.emit({ type: 'turn-end', status })
@@ -207,6 +207,7 @@ test('the coordinator gives every fresh conversation the goal files already in i
   const h = home()
   t.after(() => rmSync(h, { recursive: true, force: true }))
   const o = team()
+  o.settings.reviewRounds = 2 // The simulated reviewer requests a fix, then rechecks it.
   const path = '/home/agent/.local/share/mango/attachments/spec/brief.txt'
   o.goalAttachments = [{ id: 'spec', name: 'brief.txt', path, kind: 'file', mime: 'text/plain', size: 20 }]
   handOver(h, o)
@@ -217,6 +218,54 @@ test('the coordinator gives every fresh conversation the goal files already in i
   assert.ok(seen.filter(turn => !turn.sessionId).length > o.personas.length)
   for (const turn of seen) assert.equal(turn.prompt.includes(path), !turn.sessionId)
 })
+
+for (const event of ['noProgress', 'checkLimit', 'goal', 'stop'] as const) {
+  test('the coordinator releases ownership at the check boundary for ' + event, { timeout: 8000 }, async t => {
+    const h = home()
+    const o = team(0, 0)
+    handOver(h, o)
+    const seen: AgentRunOptions[] = []
+    let checks = 0
+    const adapter = fake({ seen, reply(prompt) {
+      if (mockJobOf(prompt) !== 'check') return
+      checks++
+      if (event === 'stop') {
+        writeFileSync(coordFile(h, o.id + '.control'), 'stop')
+        return 'malformed'
+      }
+      if (event === 'goal') {
+        const inbox = coordFile(h, o.id + '.inbox')
+        mkdirSync(inbox, { recursive: true })
+        writeFileSync(join(inbox, 'msg-new.json'), JSON.stringify({ v: 1, id: 'msg-new', text: 'Replace the goal', goal: true }))
+        return 'malformed'
+      }
+      const phases = event === 'checkLimit' ? [{ title: 'More ' + checks, goal: 'More work' }] : []
+      return '```mango-check\n' + JSON.stringify({ complete: false, phases }) + '\n```'
+    } })
+    const opts = options(h, o, adapter, { controlPollMs: 60_000 })
+    const handle = startCoordinator(opts)
+    t.after(async () => { handle.terminate(); await handle.done; rmSync(h, { recursive: true, force: true }) })
+    assert.equal((await handle.done).end, event === 'stop' ? 'stopped' : 'paused')
+    const saved = readRun(h, o.id).run
+    assert.equal(saved.status, 'paused')
+    assert.equal(saved.waiting, undefined)
+    assert.equal(saved.summary, undefined)
+    assert.ok(!seen.some(turn => ['wrap', 'repair'].includes(mockJobOf(turn.prompt) ?? '')))
+    if (event === 'goal' || event === 'stop') {
+      assert.equal(saved.checks, 0)
+      if (event === 'goal') {
+        assert.equal(saved.goal, 'Replace the goal')
+        assert.equal(saved.messages[0].answered, undefined)
+      } else assert.equal(saved.noteCode.code, 'stopped')
+    } else {
+      assert.equal(saved.outcome.kind, 'incomplete')
+      assert.equal(saved.outcome.reason, event)
+      const count = seen.length
+      assert.equal((await startCoordinator(opts).done).end, 'paused')
+      assert.equal(seen.length, count)
+    }
+  })
+}
 
 test('a follow-up arriving during wrap-up reaches the lead before the next inbox poll', async (t) => {
   const h = home()
@@ -443,8 +492,12 @@ test('a long build gets one reminder in the chat, and at the limit is stopped wi
     r.emit({ type: 'answered' })
   }), { backgroundGraceMs: 5, backgroundRemindMs: 10, backgroundLimitMs: 60 })
   const end = await startCoordinator(opts).done
-  assert.deepEqual(end, { code: 0, end: 'done' })
+  // The fake CLI leaves a build running even on its completion check.
+  assert.deepEqual(end, { code: 0, end: 'paused' })
   const run = readRun(h, o.id).run
+  assert.equal(run.lastCheck, undefined)
+  assert.equal(run.summary, undefined)
+  assert.match(run.note, /unverified/)
   assert.ok(seen.steered.length >= 3 && seen.steered.every(s => /still running: `Background work`/.test(s)), seen.steered.join('\n'))
   const chat = chatOf(h, run, 'w0')
   const reminder = chat.messages.find((m: any) => m.role === 'user' && m.fromAgent && /nobody is watching this job/.test(m.parts[0].text))

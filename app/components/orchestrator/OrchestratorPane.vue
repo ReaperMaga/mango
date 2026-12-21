@@ -3,7 +3,7 @@ import { ArrowLeft, Inbox, Sparkles, Network, TriangleAlert } from 'lucide-vue-n
 import { openExternal } from '~/composables/useBackend'
 import { isEnvPath } from '~/utils/envPath'
 import { parseOrchestratorTab } from '~/utils/orchestratorTabs'
-import { runHeader, runRipeness, runState, runTone } from '~/utils/orchestratorView'
+import { runHeader, runOutcomeView, runRipeness, runState, runTone } from '~/utils/orchestratorView'
 import { formatDuration, useNow } from '~/utils/time'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
@@ -52,8 +52,20 @@ const stats = computed(() => {
 })
 const state = computed(() => (run.value ? runState(run.value, stats.value, !!orch.pausing[run.value.id]) : null))
 
+/** Why an ending is not simply done, in one line beside the state (the overview lists the rest). */
+const outcomeReason = computed(() => {
+  const v = run.value && runOutcomeView(run.value, stats.value?.job ?? null)
+  if (!v || !['incomplete', 'unverified', 'exceptions'].includes(v.result)) return null
+  const r = v.reasons.find(x => x !== 'outstanding') ?? v.reasons[0]
+  return r ? t(`runUI.why_${r}`) : null
+})
+
 /** Why it paused or failed, in the person's language (the engine's note). */
-const note = computed(() => (run.value ? orch.noteOf(run.value.id) : null))
+const note = computed(() => {
+  const o = run.value
+  if (!o || o.outcome?.kind === 'incomplete' && !o.noteCode && stats.value?.job.kind === 'hold' && o.note === stats.value.job.reason) return null
+  return orch.noteOf(o.id)
+})
 /** Another computer drives it (a remote project's run, mirrored into the environment): looked at here, not controlled. */
 const elsewhere = computed(() => !!run.value && orch.drivenElsewhere(run.value.id))
 /** The environment's coordinator owns the record but accepts Pause, Stop, messages and goal changes. */
@@ -110,7 +122,8 @@ function setUp() {
             >
             <p class="orc__state" :title="stateText(state)">
               <UiRipenessDot :status="needs.length ? 'waiting' : runRipeness(state)" :size="12" />
-              <span class="orc__state-text" :class="needs.length ? 'is-waiting' : runTone(state) && `is-${runTone(state)}`">{{ needs.some(d => d.kind === 'plan') ? t('runUI.awaiting') : stateText(state) }}</span>
+              <span class="orc__state-text" :class="[needs.length ? 'is-waiting' : runTone(state) && `is-${runTone(state)}`, { 'is-whole': outcomeReason }]">{{ needs.some(d => d.kind === 'plan') ? t('runUI.awaiting') : stateText(state) }}</span>
+              <span v-if="outcomeReason" class="orc__spent orc__reason" :title="outcomeReason">{{ outcomeReason }}</span>
               <span v-if="elsewhere" class="orc__spent orc__elsewhere">{{ inEnvironment ? t('orchestrator.overview.inEnvironment') : t('orchestrator.overview.elsewhere') }}</span>
               <span v-if="stats && stats.activeMs >= 1000" class="orc__spent tabular">{{ t('orchestrator.overview.spent', { time: formatDuration(stats.activeMs) }) }}</span>
               <!-- Planning on GitHub, chosen at setup: read-only here, with the run's own issue. -->
@@ -219,6 +232,9 @@ function setUp() {
 .orc__spent { max-width: 100%; color: var(--fg-faint); white-space: nowrap; }
 .orc__spent::before { content: '·'; margin-right: var(--space-2); }
 .orc__elsewhere { color: var(--fg-muted); white-space: nowrap; }
+/* The reason gives way before the state's words, never the other way round. */
+.orc__state-text.is-whole { flex-shrink: 0; }
+.orc__reason { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg-muted); }
 .orc__takeover { margin: 0 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
 .orc__gh { display: flex; min-width: 0; align-items: center; }
 .orc__gh:has(a) { flex: none; }

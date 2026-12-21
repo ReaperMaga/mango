@@ -22,7 +22,8 @@ import { useThreads } from '@/state/threads'
 import { makeStyles, space, touch, useTheme } from '@/theme'
 import { Badge, Banner, Button, EmptyState, ListRow, ListSection, SearchField, Sheet, Text, haptic, type BadgeTone } from '@/ui'
 import { readOnlyChat } from '@/state/threadModel'
-import { groupChats, primary, projectLabels, sections, teamSection, titles, type Section } from './board'
+import { groupChats, outcomeLabels, primary, projectLabels, sections, teamSection, titles, type Section } from './board'
+import { sharedOutcome } from '~/utils/sharedRuns'
 import { useBoard } from './settings'
 import { BoardTools } from './Tools'
 import { groupName, topics, weight, sharedFiles } from './organizer'
@@ -199,10 +200,11 @@ export function MissionControl() {
             delivery?.branch].filter(Boolean).join(' · ')
           const questions = run.decisions?.filter(d => d.status === 'pending') ?? []
           const progress = run.phases.length ? run.phases.filter(p => p.status === 'done' || p.skipped).length + '/' + run.phases.length : ''
+          const result = sharedOutcome(run).result
           return <ListRow key={path + run.id} title={titleOf(run)}
             subtitle={[labels.get(path) ?? projectName(path), place(path), progress, refs, run.note || phase?.title].filter(Boolean).join(' · ')}
-            subtitleLines={3} subtitleTone={run.status === 'failed' ? 'error' : 'subtle'}
-            detail={questions.length ? tr('Needs you') + ' · ' + questions.length : tr(run.status)}
+            subtitleLines={3} subtitleTone={result === 'failed' ? 'error' : result === 'incomplete' ? 'waiting' : 'subtle'}
+            detail={questions.length ? tr('Needs you') + ' · ' + questions.length : tr(outcomeLabels[result])}
             onPress={() => router.push({ pathname: '/team', params: { path, id: run.id } })} />
         })}
       </ListSection> : null}

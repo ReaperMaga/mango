@@ -10,6 +10,7 @@ import { phaseToRead, phasesToRewrite } from '../app/utils/orchestrationTracker.
 import { createControl, drive, type TurnResult } from '../app/utils/orchestrationEngine.ts'
 import type { TrackerDeps } from '../app/utils/orchestrationTracker.ts'
 import { mockJobOf, mockTeamReply } from '../app/utils/mockTeam.ts'
+import { runOutcome } from '../app/utils/runFacts.ts'
 
 const D = { agent: 'claude' as const, model: 'opus', effort: 'high' }
 const block = (tag: string, v: unknown) => `Some prose first.\n\n\`\`\`${tag}\n${JSON.stringify(v, null, 2)}\n\`\`\`\n`
@@ -203,6 +204,33 @@ test('phases added after the completion check bring the check back', () => {
   assert.equal(o.phases.length, 5)
   assert.equal(o.checks, 0)
   assert.equal(nextJob(o).kind, 'build')
+})
+
+test('answering a follow-up cannot turn a negative check into success, adding work requires a fresh check', async () => {
+  let o = planned()
+  for (const p of o.phases) { p.status = 'done'; p.summary = 's' }
+  const jobs: Array<string | null> = []
+  const runTurn = async (_persona: string, prompt: string): Promise<TurnResult> => {
+    const job = mockJobOf(prompt)
+    jobs.push(job)
+    if (job === 'check' && o.phases.length === 4) return { status: 'done', text: block('mango-check', { complete: false }) }
+    return { status: 'done', text: mockTeamReply(prompt) ?? 'ok' }
+  }
+  const run = () => drive(o, { runTurn, save() {}, control: createControl() })
+  assert.equal((await run()).kind, 'paused')
+  assert.deepEqual(jobs.splice(0), ['check'])
+  o = normalizeOrchestration(JSON.parse(JSON.stringify(o)))!
+  addMessage(o, 'What is missing?')
+  resume(o)
+  assert.equal((await run()).kind, 'paused')
+  assert.deepEqual(jobs.splice(0), ['steer'])
+  assert.equal(runOutcome(o), 'incomplete')
+  assert.equal(o.checks, 1)
+  addMessage(o, 'Add a phase for CSV export')
+  resume(o)
+  assert.equal((await run()).kind, 'done')
+  assert.deepEqual(jobs, ['steer', 'build', 'check', 'wrap'])
+  assert.equal(runOutcome(o), 'complete')
 })
 
 test('the steer prompt says what may change, and later prompts carry what was said', () => {

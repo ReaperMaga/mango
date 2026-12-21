@@ -182,7 +182,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     const rev = nextRev(runRev)
     if (o.format) o.revision = (o.revision ?? 0) + 1
     // Keep driver ownership while sleeping on a decision. A real pause or stop releases it.
-    const record = o.waiting && o.status === 'paused' && !control.pausing && !control.stopping ? { ...o, status: 'running' } : o
+    const record = o.waiting && o.outcome?.kind !== 'incomplete' && o.status === 'paused' && !control.pausing && !control.stopping ? { ...o, status: 'running' } : o
     const data = runEnvelope(JSON.stringify(record), ENVIRONMENT, o.format)
     let answer
     try {
@@ -267,7 +267,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     if (!savedOk || lost) throw new Error('This coordinator could not save the run.')
   }
   const workspace = workspaceSession(o, opts.workspace ?? (async () => { throw new Error('No workspace driver.') }), checkpoint)
-  const runTurn: EngineDeps['runTurn'] = async (personaId, prompt, topts = {}): Promise<TurnResult> => {
+  const runTurn: EngineDeps['runTurn'] = async (personaId, prompt, topts = {}, current): Promise<TurnResult> => {
     const p = personaOf(o, personaId)
     if (!p) return { status: 'error', text: '', error: 'This persona is no longer in the team' }
     if (control.stopping) return { status: 'stopped', text: '' }
@@ -278,6 +278,8 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     if (isProvider(p.agent) && !provider) return { status: 'error', text: '', error: `No key for ${p.agent} was handed to the environment` }
     if (topts.readOnly && cli !== 'codex') return { status: 'error', text: '', error: 'Read-only turns require Codex.' }
     const worktree = await workspace.before(topts.phase, topts.task)
+    readControl()
+    if (control.pausing || current && !current()) return { status: 'stopped', text: '' }
     if (control.stopping) return { status: 'stopped', text: '' }
     const t = chatFor(p)
     const previous = t.worktree
@@ -374,7 +376,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     if (agentRun) active.delete(agentRun)
     saveChat(t)
     // The last turn can finish between inbox polls. Pick up follow-ups before the engine wraps up.
-    takeInbox()
+    readControl()
     log(`${p.name || p.id}: ${how.status}`)
     const end = t.messages.findIndex((m, i) => i > askedAt && m.role === 'agent' && !!m.outcome)
     const mine = end >= 0 ? t.messages.slice(0, end + 1) : t.messages
@@ -430,14 +432,15 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
   // ---- Alive, control, heartbeat.
   folders.alive(true)
   const alive = setInterval(() => folders.alive(true), opts.aliveMs ?? 30_000)
-  const poll = setInterval(() => {
+  function readControl() {
     if (control.stopping || control.pausing) wake?.()
     takeInbox()
     const word = folders.takeControl()
     if (word === null) return
     if (word === 'stop') { log('Asked to stop.'); stopNow() } else if (word === 'pause') { log('Asked to pause: the turns going finish first.'); control.pause() }
     wake?.()
-  }, opts.controlPollMs ?? 1000)
+  }
+  const poll = setInterval(readControl, opts.controlPollMs ?? 1000)
   const beat = setInterval(saveRun, opts.beatMs ?? 120_000)
 
   let tracker: TrackerDeps | undefined
@@ -454,7 +457,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
         control, save: saveRun, runTurn, now, push: opts.push, workflow: opts.workflow, tracker, checkpoint, integrate: workspace.integrate,
         saveScreenshot: folders.saveScreenshot?.bind(folders, dir),
       })
-      if (!o.waiting || control.pausing || control.stopping || lost || !savedOk) break
+      if (!o.waiting || o.outcome?.kind === 'incomplete' || control.pausing || control.stopping || lost || !savedOk) break
       waiting = true
       await new Promise<void>(resolve => { wake = resolve })
       waiting = false

@@ -105,7 +105,7 @@ function restoreAttempts(o: Orchestration, raw: Orchestration) {
   }
 }
 
-function validOutcome(v: RunOutcome) {
+export function validOutcome(v: RunOutcome) {
   return v && only(v, ['kind', 'at', 'reason', 'detail']) && (integer(v.at) || v.kind === 'unverified' && v.at === undefined) &&
     ['complete', 'exceptions', 'unverified', 'incomplete'].includes(v.kind) &&
     (v.reason === undefined || ['noProgress', 'checkLimit', 'phaseLimit', 'verification', 'exception'].includes(v.reason)) &&
@@ -263,7 +263,15 @@ export function restoreRun(o: Orchestration, raw: Orchestration, files: (value: 
           const old = rv.findings[l]!
           if (f.status !== old.status || f.severity !== old.severity) return false
           const a = old.recheck
-          if (a && integer(a.at) && integer(a.round) && text(a.note, 600)) f.recheck = copy(a)
+          if (a && integer(a.at) && integer(a.round) && a.round > j && text(a.note, 600) &&
+            p.rounds[a.round - 1]?.fixed !== undefined &&
+            p.rounds[a.round]?.reviews.some(check => check.persona === v.persona && check.verdict !== 'incomplete' && check.at === a.at)) {
+            f.recheck = copy(a)
+          } else if (f.status === 'fixed') {
+            // A damaged recheck cannot stand in for the owner's confirmation.
+            f.status = 'open'
+            o.observationsPartial = true
+          }
         }
       }
     }

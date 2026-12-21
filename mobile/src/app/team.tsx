@@ -10,7 +10,8 @@ import { useState, useCallback, useRef } from 'react'
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { AGENTS, type Attachment, type CliAgentId } from '~/types/chat'
 import type { Decision, DecisionAction } from '~/types/orchestration'
-import { findingsOf, newOrchestration, newPersona, titleOf } from '~/utils/orchestration'
+import { findingsOf, newOrchestration, newPersona, titleOf, waitingMessages } from '~/utils/orchestration'
+import { closureHolds } from '~/utils/runDecisions'
 import { setWorkerGroups } from '~/utils/runWorkflow'
 import { taskState } from '~/utils/runTasks'
 import { backend } from '@/remote'
@@ -21,6 +22,8 @@ import { ScreenScroll } from '@/screens/Screen'
 import { messageOf, projectName } from '@/screens/names'
 import { Banner, Button, ButtonRow, RipenessDot, ListRow, ListSection, Segmented, Text, ToggleRow } from '@/ui'
 import { TeamInput } from '@/screens/TeamInput'
+import { outcomeLabels, outcomeNotes } from '@/plugins/mission-control/board'
+import { sharedOutcome } from '~/utils/sharedRuns'
 
 const agents = (['claude', 'codex', 'opencode'] as const).map(value => ({ value, label: value === 'claude' ? 'Claude' : AGENTS[value].name }))
 
@@ -51,6 +54,8 @@ export default function Team() {
   const threads = useThreads(s => s.threads)
   const current = runs.find(t => t.run.id === selected)
   const run = current?.run
+  const outcome = current && sharedOutcome(current.run, current.driver)
+  const notes = outcome && outcomeNotes(outcome)
   const load = useCallback(async () => {
     const request = ++version.current
     const list = await backend.teamRuns(path)
@@ -99,7 +104,7 @@ export default function Team() {
     {selected ? <Button variant="ghost" label={tr('All runs')} onPress={back} /> : null}
     {current && run ? <>
       <Text variant="title">{titleOf(run)}</Text>
-      <Text>{tr(run.status)}{run.phases.length
+      <Text>{tr(outcomeLabels[outcome!.result])}{run.phases.length
         ? ' · ' + run.phases.filter(p => p.status === 'done' || p.skipped).length + '/' + run.phases.length + ' ' + tr('Phases complete')
         : run.status === 'running' ? ' · ' + tr('Planning') : ''}</Text>
       {runRepository(run) ? <ListSection title="GitHub">
@@ -107,7 +112,9 @@ export default function Team() {
           run.policy?.pullRequests && tr('Pull request per phase'), run.policy?.merge && tr('Automatic merge')].filter(Boolean).join(' · ')} subtitleLines={3} />
         {run.tracker?.issue ? <TeamReference run={run} number={run.tracker.issue.number} /> : null}
       </ListSection> : null}
-      {run.note ? <Banner message={run.note} /> : null}
+      {run.note && (run.noteCode || outcome?.result !== 'incomplete') ? <Banner message={run.note} /> : null}
+      {notes ? <Banner tone={outcome!.result === 'incomplete' ? 'waiting' : 'info'}
+        message={[...notes.keys.map(tr), notes.detail].filter(Boolean).join(' ')} /> : null}
       {run.settings.where === 'environment' && (run.status === 'paused' || current.driver === 'environment' && run.status === 'running')
         ? run.decisions?.filter(d => d.status === 'pending').map(d =>
           <TeamDecision key={d.id + ':' + d.revision} decision={d} team={current} busy={busy} act={act} />) : null}
@@ -127,9 +134,19 @@ export default function Team() {
           {(blocked, files, clear) => <Button label={tr(recipient || files.length ? 'Send' : 'Steer now')} disabled={blocked || !note.trim()}
             onPress={() => void act({ kind: 'steer', team: current, text: note, payload: { kind: 'message', attachments: files, recipient: recipient || undefined } }, clear)} />}
         </TeamInput>
-      </> : run.settings.where === 'environment' && ['draft', 'failed', 'paused'].includes(run.status) ? <>
+      </> : !run.archived && run.settings.where === 'environment' && ['draft', 'failed', 'paused'].includes(run.status) ? <>
+        {run.status === 'paused' && run.outcome?.kind === 'incomplete' ? <>
+          <Banner message={tr('Ask the lead to add a phase, then resume. Resume alone adds no checks.')} />
+          {waitingMessages(run).length ? run.messages?.filter(m => waitingMessages(run).includes(m.id)).map(m =>
+            <Text key={m.id}>{m.text}</Text>) :
+            <TeamInput key={run.id} path={path} label={tr('Instruction to the team')} value={note} disabled={busy}
+              change={v => { setNote(v.slice(0, 4000)); setConfirm('') }}>
+              {(blocked, files, clear) => <Button label={tr('Send')} disabled={blocked || !note.trim()}
+                onPress={() => void act({ kind: 'steer', team: current, text: note, payload: { kind: 'message', attachments: files } }, clear)} />}
+            </TeamInput>}
+        </> : null}
         <Banner message={tr('Resuming uses agent quota and full auto permissions in this environment.')} />
-        <Button disabled={busy} label={tr(confirm === 'resume' ? 'Confirm resume' : 'Resume')} onPress={() => void act({ kind: 'resume', team: current })} />
+        <Button disabled={busy || run.outcome?.kind === 'incomplete' && !waitingMessages(run).length} label={tr(confirm === 'resume' ? 'Confirm resume' : 'Resume')} onPress={() => void act({ kind: 'resume', team: current })} />
       </> : run.status === 'running' ? <Text>{tr('Controlled by another computer')}</Text> : null}
       {run.summary ? <Text>{run.summary}</Text> : null}
       <ListSection title={tr('Team')}>
@@ -159,7 +176,7 @@ export default function Team() {
         {p.evidence?.slice(-6).map(e => <ListRow key={e.id} title={e.summary} subtitle={e.file?.name} detail={e.stale ? tr('Outdated') : tr(e.source)} />)}
       </ListSection>)}
     </> : selected ? <Text>{tr('Waiting for the shared run…')}</Text> : <>
-      {runs.length ? <ListSection title={tr('Runs')}>{runs.map(({ run: r }) => <ListRow key={r.id} title={titleOf(r)} detail={tr(r.status)} onPress={() => { setConfirm(''); select(r.id) }} />)}</ListSection> : null}
+      {runs.length ? <ListSection title={tr('Runs')}>{runs.map(({ run: r }) => <ListRow key={r.id} title={titleOf(r)} detail={tr(outcomeLabels[sharedOutcome(r).result])} onPress={() => { setConfirm(''); select(r.id) }} />)}</ListSection> : null}
       <TeamInput path={path} label={tr('New team goal')} value={goal} disabled={busy}
         change={v => { setGoal(v.slice(0, 20000)); setConfirm('') }}>
       {(blocked, files, clear) => <>
@@ -241,7 +258,7 @@ function TeamDecision({ decision: d, team, busy, act }: {
         } }, clear)
         const approval = d.kind === 'plan' || d.kind === 'closure'
         return <>
-          {approval ? <Button variant="primary" disabled={blocked} label={tr(d.kind === 'plan' ? team.run.status === 'paused' ? 'Approve plan' : 'Approve and start' : 'Sign off')} onPress={() => send('approve')} /> : null}
+          {approval ? <Button variant="primary" disabled={blocked || d.kind === 'closure' && (!phases[0] || !!closureHolds(team.run, phases[0], true).length)} label={tr(d.kind === 'plan' ? team.run.status === 'paused' ? 'Approve plan' : 'Approve and start' : 'Sign off')} onPress={() => send('approve')} /> : null}
           <Button disabled={blocked || !answer.trim()} label={tr(approval ? 'Request changes' : 'Send reply')} onPress={() => send(approval ? 'changes' : 'answer')} />
           {d.kind !== 'publication' ? <Button variant="ghost" disabled={blocked || !answer.trim()} label={tr('Ask for clarification')} onPress={() => send('clarify')} /> : null}
         </>

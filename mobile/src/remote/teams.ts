@@ -1,9 +1,9 @@
-import { normalizeOrchestration } from '~/utils/orchestration'
+import { addMessage, normalizeOrchestration } from '~/utils/orchestration'
 import { unwrapRun, asRunningElsewhere } from '~/utils/sharedRuns'
 import type { Orchestration } from '~/types/orchestration'
 import type { EnvRemote } from './types'
 import { parseEnvPath } from '~/utils/envPath'
-import { applyInboxAction } from '~/utils/runInbox'
+import { applyInboxAction, validInboxFiles } from '~/utils/runInbox'
 
 export interface TeamRun { run: Orchestration; driver: string | null; rev: number }
 export type TeamAction = { kind: 'start'; run: Orchestration } | {
@@ -18,15 +18,19 @@ export function teamId(id: string) {
   return id
 }
 
-/** Saving a decision on an explicitly paused run cannot launch an agent. The caller must write against team.rev. */
+/** Saving a decision or a follow-up cannot launch an agent. The caller must write against team.rev. */
 export function pausedAnswer(team: TeamRun, action: TeamAction, message: string) {
   const { run } = team
-  if (action.kind !== 'steer' || action.payload?.kind !== 'answer' || run.settings.where !== 'environment' ||
+  if (action.kind !== 'steer' || !action.payload || run.archived || run.settings.where !== 'environment' ||
     run.status !== 'paused' || run.id !== action.team.run.id || action.team.run.status !== 'paused' || team.rev !== action.team.rev) return null
   const copy: Orchestration = JSON.parse(JSON.stringify(run))
-  if (!applyInboxAction(copy, action.payload, message)) return null
+  if (action.payload.kind === 'message') {
+    const attachments = validInboxFiles(action.payload.attachments, true)
+    if (!attachments || run.outcome?.kind !== 'incomplete' || action.payload.recipient || action.payload.task ||
+      !addMessage(copy, action.text ?? '', { id: message, attachments })) return null
+  } else if (action.payload.kind !== 'answer' || !applyInboxAction(copy, action.payload, message)) return null
   delete copy.waiting
-  copy.revision = (copy.revision ?? 0) + 1
+  if (copy.format) copy.revision = (copy.revision ?? 0) + 1
   return copy
 }
 

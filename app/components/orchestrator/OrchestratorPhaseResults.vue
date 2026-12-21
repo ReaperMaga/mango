@@ -5,7 +5,7 @@ import type { Attachment } from '~/types/chat'
 import type { Orchestration, Phase } from '~/types/orchestration'
 import type { FindingGroup } from '~/utils/reviewFindings'
 import { findingsOf } from '~/utils/orchestration'
-import { phaseState, withFindingTitles } from '~/utils/orchestratorView'
+import { phaseState, phaseUnverified, withFindingTitles } from '~/utils/orchestratorView'
 import { fullDateTime } from '~/utils/time'
 
 const props = defineProps<{ label: string; phase: Phase; run: Orchestration; deferred: FindingGroup[]; active?: boolean }>()
@@ -20,6 +20,9 @@ const orch = useOrchestrator()
 const state = computed(() => phaseState(props.phase))
 const stateIcon = { done: CircleCheck, working: Hammer, pending: CircleDashed, reviewing: ClipboardCheck, fixing: Wrench, skipped: SkipForward }
 const checkIcon = { passed: CircleCheck, failed: CircleX, pending: CircleDashed, unverified: CircleMinus }
+/** Open findings and incomplete reviews (criteria have their own list below): a done phase is not shown as proven. */
+const unproven = computed(() => phaseUnverified(props.run, props.phase).filter(i => i.kind !== 'criterion'))
+const proven = computed(() => state.value === 'done' && !phaseUnverified(props.run, props.phase).length)
 const passed = computed(() => props.phase.criteria?.filter(c => c.result === 'passed').length ?? 0)
 const editing = ref('')
 const reason = ref('')
@@ -50,7 +53,7 @@ async function confirm() {
     <div class="outcome">
       <div class="outcome__body">
         <header>
-          <component :is="stateIcon[state]" :size="17" :class="{ 'run-ok': state === 'done' }" aria-hidden="true" />
+          <component :is="stateIcon[state]" :size="17" :class="{ 'run-ok': proven }" aria-hidden="true" />
           <h4>{{ state === 'done' ? t('runUI.phaseDone') : t('orchestrator.overview.phaseState.' + state) }}</h4>
           <span v-if="phase.endedAt" class="tabular">{{ fullDateTime(phase.endedAt) }}</span>
         </header>
@@ -61,6 +64,11 @@ async function confirm() {
         <TriangleAlert class="run-warning" :size="15" aria-hidden="true" />
         <strong>{{ t('runUI.exception') }}</strong>
         <span class="selectable">{{ phase.closure.exception }}</span>
+      </div>
+      <div v-if="state === 'done' && unproven.length" class="notice">
+        <CircleMinus :size="15" aria-hidden="true" />
+        <strong>{{ t('runUI.phaseUnverified') }}</strong>
+        <span>{{ unproven.map(i => t(i.kind === 'finding' ? 'runUI.itemFindings' : 'runUI.itemReviews', { n: i.n ?? 0 })).join(' · ') }}</span>
       </div>
       <div v-if="deferred.length === 1" class="notice">
         <Clock3 :size="15" aria-hidden="true" />

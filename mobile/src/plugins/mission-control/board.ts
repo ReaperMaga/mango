@@ -2,6 +2,9 @@ import { projectLabel } from '~/utils/paths'
 import { hasUnreadResult, type Thread } from '~/types/chat'
 import { contextPercent, formatCost, formatTokens } from '~/agents/context'
 import type { ElsewhereRun } from '@/state/threadModel'
+import type { Orchestration } from '~/types/orchestration'
+import type { RunResult } from '~/utils/runFacts'
+import { finishedResult, sharedOutcome, type SharedOutcome } from '~/utils/sharedRuns'
 
 export const primary = ['waiting', 'finished', 'running', 'error'] as const
 export const sections = [...primary, 'recent', 'idle', 'settled'] as const
@@ -76,13 +79,43 @@ export function usageLabel(chat: Pick<Thread, 'messages' | 'context'>) {
   ].filter(Boolean).join(' · ')
 }
 
-/** Count one run per row. A decision takes precedence over the live coordinator or a pause. */
-export function teamSection(run: import('~/types/orchestration').Orchestration, threads: Record<string, Thread>): Section | null {
+/** Count one run per row. A decision takes precedence over the live coordinator or a pause. A run that ended short
+ * of its goal asks the person what next, however settled its chats are; only verified work counts as finished. */
+export function teamSection(run: Orchestration, threads: Record<string, Thread>): Section | null {
   if (run.archived || run.status === 'draft') return null
   if (run.decisions?.some(d => d.status === 'pending')) return 'waiting'
   if (run.status === 'running') return 'running'
+  const result = sharedOutcome(run).result
+  if (result === 'incomplete') return 'waiting'
   const ids = Object.values(run.chats)
-  if (ids.length && ids.every(id => threads[id]?.archived || threads[id]?.status === 'done')) return null
-  if (run.status === 'failed') return 'error'
-  return run.status === 'done' ? 'finished' : 'idle'
+  if (finishedResult(result) && ids.length && ids.every(id => threads[id]?.archived || threads[id]?.status === 'done')) return null
+  if (result === 'failed') return 'error'
+  return finishedResult(result) ? 'finished' : 'idle'
+}
+
+/** The words for a run's result (translated by `useStrings`), the same distinctions the desktop shows. */
+export const outcomeLabels: Record<RunResult, string> = {
+  draft: 'draft', running: 'running', paused: 'paused', failed: 'failed',
+  stopped: 'Stopped', interrupted: 'Interrupted', complete: 'Complete', exceptions: 'Complete with exceptions',
+  unverified: 'Unverified', incomplete: 'Incomplete',
+}
+
+const reasons: Record<NonNullable<SharedOutcome['reason']>, string> = {
+  noProgress: 'The completion check found work left and added none.',
+  checkLimit: 'The completion checks ran out after adding work.',
+  phaseLimit: 'No room was left to add phases.',
+  verification: 'Some work could not be verified.',
+  exception: 'Accepted with exceptions.',
+}
+
+/** What the run's outcome banner says, as keys to translate, or null for a run that needs no explanation.
+ * The recorded detail is an agent's text: shown as is, never translated. */
+export function outcomeNotes(o: SharedOutcome): { keys: string[]; detail?: string } | null {
+  const keys: string[] = []
+  if (o.result === 'incomplete') keys.push('The goal is not met. Nothing restarts by itself.')
+  else if (o.result === 'unverified') keys.push('The team finished, but Mango could not verify every required check.')
+  else if (o.result === 'interrupted') keys.push('The run was interrupted before it finished. Resume to continue.')
+  if (o.reason) keys.push(reasons[o.reason])
+  if (o.partial) keys.push('Some saved observations were unreadable. Timings may be missing.')
+  return keys.length || o.detail ? { keys, ...(o.detail ? { detail: o.detail } : {}) } : null
 }

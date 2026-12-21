@@ -42,6 +42,11 @@ test('tool evidence requires a completed test command after the final file edit'
   assert.equal(rows.length, 1)
   assert.equal(rows[0]!.exit, 1)
   assert.equal(rows[0]!.criterion, phase.criteria![0]!.id)
+  turn[0]!.parts = [
+    { type: 'tool', target: 'pnpm test', tool: 'bash', status: 'error', summary: 'exit 0' },
+    { type: 'tool', target: 'pnpm test', tool: 'bash', status: 'ok', summary: 'exit 2' },
+  ]
+  assert.deepEqual(observedChecks(phase, turn).map(r => r.exit), [1, 2])
 })
 
 test('coordinator feedback validates the recipient and cannot inject a prior response or arbitrary paths', () => {

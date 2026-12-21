@@ -8,7 +8,7 @@ import {
   closePhase, demoDraft, demoOrchestration, domainExpert, fail, failTask, jobPersonas, newOrchestration, newPersona,
   nextJob, normalizeOrchestration, parseCheck, parsePlan, parseReview, parseTasks, parseTeam, pause, promptFor, proseOf,
   firstJobLead, jobInput, pushEvent, repairPrompt, replyTagOf, resume, settle, startRun, statsOf, systemPromptFor, taggedJson, teamPrompt,
-  teamProblems, titleOf, type Job,
+  teamProblems, titleOf, validReview, type Job, type ParsedReview,
 } from '../app/utils/orchestration.ts'
 
 const D = { agent: 'claude' as const, model: 'opus', effort: 'high' }
@@ -189,7 +189,10 @@ test('parseReview reads verdicts, severities and references loosely', () => {
 })
 
 test('parseCheck', () => {
-  assert.deepEqual(parseCheck(block('mango-check', { complete: true, phases: [{ title: 'x' }] })), { complete: true, phases: [] })
+  assert.equal(parseCheck(block('mango-check', { complete: true, phases: [{ title: 'x' }] })), null)
+  assert.equal(parseCheck(block('mango-check', { complete: 'true', phases: [] })), null)
+  assert.equal(parseCheck(block('mango-check', { complete: true, phases: 'pending' })), null)
+  assert.deepEqual(parseCheck(block('mango-check', { complete: true })), { complete: true, phases: [] })
   assert.deepEqual(parseCheck(block('mango-check', { complete: false, phases: [{ title: 'More', goal: 'g' }] })), { complete: false, phases: [{ title: 'More', goal: 'g' }] })
   assert.deepEqual(parseCheck(block('mango-check', { complete: false })), { complete: false, phases: [] })
   assert.equal(parseCheck('nothing'), null)
@@ -224,7 +227,7 @@ function drive(o: Orchestration, reply: (job: Job, persona: Persona, task?: stri
     now += 1000
     const job = nextJob(o)
     jobs.push(job)
-    if (job.kind === 'done') return jobs
+    if (job.kind === 'done' || job.kind === 'hold') return jobs
     if (job.kind === 'close') { closePhase(o, job.phase, now); continue }
     beginJob(o, job, now)
     const lead = o.personas.find(p => p.role === 'lead')!
@@ -269,7 +272,7 @@ test('a lead alone: plan, build each phase, check, wrap', () => {
 })
 
 test('workers, parallel limits, a failed task, reviews with a fix round and deferrals', () => {
-  const o = team(2, 2, { parallel: 2, reviewRounds: 2 })
+  const o = team(2, 2, { parallel: 2, reviewRounds: 2, holdBlockers: false })
   let reviewsOf: Record<string, number> = {}
   const jobs = drive(o, (job, persona) => {
     switch (job.kind) {
@@ -316,6 +319,58 @@ test('workers, parallel limits, a failed task, reviews with a fix round and defe
   assert.equal(stats.rounds, 3)
 })
 
+test('a Strict major overrides approval until its owner explicitly verifies the fix', () => {
+  const o = team(0, 2, { reviewRounds: 4 })
+  startRun(o)
+  applyPlan(o, { phases: [{ title: 'A', goal: 'a' }] })
+  applyBuild(o, 0, 'built')
+  const p = o.phases[0]!
+  const approval: ParsedReview = { verdict: 'approve', summary: 'Checked again', findings: [], fixed: [] }
+  const bug = { title: 'Missing row', detail: 'Lost after refresh', severity: 'major' } as const
+  applyReview(o, 0, 0, 'r0', { ...approval, findings: [bug] })
+  applyReview(o, 0, 0, 'r1', approval)
+  const review = p.rounds[0]!.reviews[0]!
+  const finding = review.findings[0]!
+  assert.equal(review.verdict, 'changes')
+  // Neither a second verdict for the same turn nor a premature recheck can clear the defect.
+  applyReview(o, 0, 0, 'r0', approval)
+  applyReview(o, 0, 1, 'r0', { ...approval, fixed: [finding.id] })
+  assert.equal(p.rounds.length, 1)
+  assert.equal(finding.status, 'open')
+  assert.equal(nextJob(o).kind, 'fix')
+  applyFix(o, 0, 0, 'Restored rows')
+  assert.deepEqual(nextJob(o), { kind: 'review', phase: 0, round: 1, personas: ['r0'] })
+  const ref = finding.id
+  const repeat = { ...bug, ref }
+  for (const [owner, reply] of [
+    ['r1', { fixed: [ref], findings: [] }],
+    ['r1', { fixed: [], findings: [repeat] }],
+    ['r0', { fixed: [ref, ref], findings: [] }],
+    ['r0', { fixed: [], findings: [repeat, repeat] }],
+    ['r0', { fixed: [ref], findings: [repeat] }],
+  ] as const) {
+    const parsed = { ...approval, fixed: [...reply.fixed], findings: [...reply.findings] }
+    assert.equal(validReview(p, 1, owner, parsed), false)
+    applyReview(o, 0, 1, owner, parsed)
+    assert.equal(p.rounds.length, 1)
+    assert.equal(finding.status, 'open')
+  }
+  applyReview(o, 0, 1, 'r0', { ...approval, findings: [{ ...repeat, severity: 'minor' }] })
+  assert.equal(finding.severity, 'major')
+  assert.deepEqual(p.rounds[1]!.reviews[0]!.findings, [])
+  assert.equal(nextJob(o).kind, 'fix')
+  applyFix(o, 0, 1, 'Retried')
+  applyReview(o, 0, 2, 'r0', approval)
+  assert.equal(finding.status, 'open')
+  assert.equal(p.rounds[2]!.reviews[0]!.verdict, 'changes')
+  assert.equal(nextJob(o).kind, 'fix')
+  applyFix(o, 0, 2, 'Fixed persistence')
+  applyReview(o, 0, 3, 'r0', { ...approval, fixed: [ref] }, 8000)
+  assert.equal(finding.status, 'fixed')
+  assert.deepEqual(finding.recheck, { at: 8000, round: 3, note: approval.summary })
+  assert.equal(nextJob(o).kind, 'check')
+})
+
 test('omitting a blocker keeps it open and holds the phase after the final review', () => {
   const o = team(0, 1, { reviewRounds: 2 })
   startRun(o)
@@ -330,7 +385,7 @@ test('omitting a blocker keeps it open and holds the phase after the final revie
   assert.notEqual(o.phases[0]!.status, 'done')
 })
 
-test('legacy runs finish with their saved implicit resolution rules', () => {
+test('continuing a legacy run also needs an explicit recheck to resolve a blocker', () => {
   const o = team(0, 1, { reviewRounds: 3 })
   delete o.format
   let round = 0
@@ -340,12 +395,13 @@ test('legacy runs finish with their saved implicit resolution rules', () => {
       round++
       return round === 1
         ? block('mango-review', { verdict: 'changes', findings: [{ severity: 'blocker', title: 'x' }] })
-        : block('mango-review', { verdict: 'changes', findings: [{ severity: 'minor', title: 'y' }] })
+        : round === 2 ? block('mango-review', { verdict: 'approve', findings: [{ severity: 'minor', title: 'y' }] })
+        : block('mango-review', { verdict: 'approve', summary: 'Rechecked the fix', fixed: [o.phases[0]!.rounds[0]!.reviews[0]!.findings[0]!.id] })
     }
     if (job.kind === 'check') return block('mango-check', { complete: true })
     return 'ok'
   })
-  assert.deepEqual(kinds(jobs), ['plan', 'build0', 'review0:r0', 'fix0', 'review1:r0', 'check', 'wrap', 'done'])
+  assert.deepEqual(kinds(jobs), ['plan', 'build0', 'review0:r0', 'fix0', 'review1:r0', 'fix0', 'review2:r0', 'check', 'wrap', 'done'])
   const f = o.phases[0]!.rounds.flatMap(r => r.reviews.flatMap(v => v.findings))
   assert.deepEqual(f.map(x => [x.title, x.status]), [['x', 'fixed'], ['y', 'deferred']])
 })
@@ -379,38 +435,48 @@ test('completion checks add phases, at most MAX_ADDED_PHASES and two checks', ()
     }
     return 'ok'
   })
-  assert.deepEqual(kinds(jobs), ['plan', 'build0', 'check', 'build1', 'build2', 'check', 'build3', 'wrap', 'done'])
+  assert.deepEqual(kinds(jobs.slice(0, -1)), ['plan', 'build0', 'check', 'build1', 'build2', 'check', 'build3'])
+  assert.equal(jobs.at(-1)!.kind, 'hold')
   assert.equal(o.phases.filter(p => p.added).length, MAX_ADDED_PHASES)
   assert.equal(o.checks, 2)
   assert.equal(o.lastCheck, 'added')
 })
 
-test('a check that wants more with no room left ends the run', () => {
+test('a check that wants more with no room left cannot wrap up', () => {
   const o = team(0, 0)
+  startRun(o, 1)
   applyPlan(o, { phases: [{ title: 'A', goal: 'a' }] }, 1)
   for (let i = 0; i < 3; i++) o.phases.push({ id: `x${i}`, title: 'x', goal: 'x', status: 'done', rounds: [], added: true })
   o.phases[0]!.status = 'done'
   applyCheck(o, { complete: false, phases: [{ title: 'More', goal: 'm' }] }, 2)
   assert.equal(o.lastCheck, 'stuck')
   assert.equal(o.phases.length, 4)
-  assert.equal(nextJob(o).kind, 'wrap')
+  assert.equal(nextJob(o).kind, 'hold')
+  applyCheck(o, { complete: true, phases: [] }, 3)
+  applyWrap(o, 'Late summary', 4)
+  assert.equal(o.checks, 1)
+  assert.equal(o.outcome?.reason, 'phaseLimit')
+  assert.equal(o.summary, undefined)
+  assert.equal(nextJob(o).kind, 'hold')
 })
 
 // -- pause and resume -------------------------------------------------------------------------------------
 
 test('pausing at any point and resuming from the saved record gives the same run', () => {
-  const script = (job: Job, persona: Persona): string => {
+  const script = (run: Orchestration) => (job: Job, persona: Persona): string => {
     switch (job.kind) {
       case 'plan': return block('mango-plan', { phases: [{ title: 'A' }, { title: 'B' }] })
       case 'assign': return block('mango-tasks', { tasks: [{ persona: 'w0', title: 't1' }, { persona: 'w1', title: 't2' }] })
       case 'review': return job.round === 0 && persona.id === 'r0'
         ? block('mango-review', { verdict: 'changes', findings: [{ severity: 'major', title: 'm' }] })
-        : block('mango-review', { verdict: 'approve' })
+        : block('mango-review', { verdict: 'approve', summary: 'Verified', fixed: job.round
+            ? run.phases[job.phase]!.rounds[0]!.reviews.find(v => v.persona === persona.id)!.findings.map(f => f.id) : [] })
       case 'check': return block('mango-check', { complete: true })
       default: return 'ok'
     }
   }
-  const whole = drive(team(2, 2), script)
+  const baseline = team(2, 2)
+  const whole = drive(baseline, script(baseline))
   assert.deepEqual(kinds(whole), [
     'plan', 'assign0', 'work0', 'build0', 'review0:r0,r1', 'fix0', 'review1:r0',
     'assign1', 'work1', 'build1', 'review0:r0,r1', 'fix1', 'review1:r0', 'check', 'wrap', 'done',
@@ -419,14 +485,14 @@ test('pausing at any point and resuming from the saved record gives the same run
   for (let k = 1; k < whole.length - 1; k++) {
     const o = team(2, 2)
     const before: Job[] = []
-    assert.throws(() => drive(o, script, k, before))
+    assert.throws(() => drive(o, script(o), k, before))
     pause(o, 'turn failed', 99_000)
     const saved = normalizeOrchestration(JSON.parse(JSON.stringify(o)))!
     assert.equal(saved.status, 'paused')
     assert.deepEqual(saved.phases, o.phases)
     resume(saved, 100_000)
     assert.equal(saved.status, 'running')
-    const after = drive(saved, script, 200, [], false)
+    const after = drive(saved, script(saved), 200, [], false)
     assert.deepEqual(kinds([...before, ...after]), kinds(whole), `k=${k}`)
     assert.equal(saved.status, 'done')
   }
@@ -506,7 +572,7 @@ test('normalizeOrchestration survives damaged data and clamps settings', () => {
   assert.deepEqual(o.phases[0]!.rounds[0]!.reviews[0]!.findings.map(f => f.severity), ['major'])
   assert.equal(o.planned, true)
   assert.deepEqual(o.chats, { a: 't1' })
-  assert.equal(o.checks, 2)
+  assert.equal(o.checks, 0)
   assert.equal(o.activeMs, 0)
   assert.equal(o.events.length, 1)
 })

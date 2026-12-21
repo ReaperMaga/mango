@@ -24,7 +24,8 @@ import type { Orchestration, OrchestrationEvent } from '../app/types/orchestrati
 import { AFTER_PHASES, addMessage, newOrchestration, newPersona, nextJob, normalizeOrchestration, resume, startRun } from '../app/utils/orchestration.ts'
 import { mockTeamReply } from '../app/utils/mockTeam.ts'
 import {
-  ENVIRONMENT, RUN_STALE_MS, drivenElsewhere, historyTip, holdsTip, needsFetch, putDecision, runEnvelope, sharedRunView,
+  ENVIRONMENT, RUN_STALE_MS, drivenElsewhere, finishedResult, historyTip, holdsTip, needsFetch, putDecision, runEnvelope,
+  sharedOutcome, sharedRunView,
 } from '../app/utils/sharedRuns.ts'
 import { startCoordinator, type CoordinatorOptions } from '../app/coordinator/coordinator.ts'
 import { CHECKPOINTS, SharedFolders, diskStore } from '../app/coordinator/shared.ts'
@@ -44,7 +45,7 @@ function team(): Orchestration {
   o.personas[0]!.id = 'lead'
   o.personas.push({ ...newPersona('worker', { agent: 'codex', model: 'default' }, 'builder'), id: 'w0', name: 'Worker' })
   o.personas.push({ ...newPersona('reviewer', { agent: 'claude', model: 'haiku' }), id: 'r0', name: 'Reviewer' })
-  o.settings.reviewRounds = 1
+  o.settings.reviewRounds = 2 // The simulated reviewer requests a fix, then rechecks it.
   o.settings.where = 'environment'
   return o
 }
@@ -253,6 +254,43 @@ test('incident 2, environment: a coordinator handed the older copy puts the newe
   assert.equal(handOver(h, resumed, now, now + 1), 'ok')
   const third = options(h, o, fake())
   assert.equal((await startCoordinator(third).done).end, 'done')
+})
+
+test('a coordinator started on a copy that ended incomplete drives nothing, and every computer still reads it incomplete', async (t) => {
+  for (const legacy of [false, true]) {
+    const h = home()
+    t.after(() => rmSync(h, { recursive: true, force: true }))
+    const o = team()
+    if (legacy) delete o.format
+    startRun(o, 1000)
+    o.planned = true
+    o.phases = [{ id: 'phase', title: 'Register', goal: 'Take orders', status: 'done', rounds: [], summary: 'Partly done' }]
+    o.status = 'done'
+    o.checks = 1
+    o.lastCheck = 'stuck'
+    o.summary = 'The register takes orders; receipts are missing.'
+    if (!legacy) o.outcome = { kind: 'incomplete', at: 4000, reason: 'noProgress', detail: 'Receipts are still missing.' }
+    o.events.push(event(4000, 'done', 'not complete, no phases left to add'))
+    // Saved done by the last driver, with no driver named: a stray start (a restart, an adopting computer) finds it.
+    assert.equal(new SharedFolders(h).put('runs', o.id, 0, 1000, runEnvelope(JSON.stringify(o), null, o.format)), 'ok')
+    const before = readFileSync(join(runsDir(h), `${o.id}.json`), 'utf8')
+    const turns: string[] = []
+    const adapter = fake()
+    const counted: AgentAdapter = { ...adapter, run(x) { turns.push(x.prompt); return adapter.run(x) } }
+    const opts = options(h, o, counted)
+    assert.deepEqual(await startCoordinator(opts).done, { code: 0, end: 'not-running' })
+    assert.deepEqual(turns, [])
+    assert.equal(readFileSync(join(runsDir(h), `${o.id}.json`), 'utf8'), before)
+    // Read back as a desktop adopts it: incomplete, with the recorded reason, never finished.
+    const shared = { raw: readRun(h, o.id).run, driver: null }
+    const view = sharedRunView(shared, false)!
+    const seen = sharedOutcome(view)
+    assert.equal(seen.result, 'incomplete')
+    assert.ok(!finishedResult(seen.result))
+    if (!legacy) assert.equal(seen.detail, 'Receipts are still missing.')
+    assert.equal(nextJob(view).kind, 'hold')
+    assert.equal(putDecision(view, { driving: false, handing: false, meta: { driver: null, running: false }, tip: historyTip(o), me: ME }), 'send')
+  }
 })
 
 test('incident 1, environment: with no checkpoint left, the older copy is paused with a note once, then resumable', async (t) => {

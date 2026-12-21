@@ -440,7 +440,7 @@ export const useOrchestrator = defineStore('orchestrator', {
       o.updatedAt = Date.now()
       this.persist(runId)
       await this._flush()
-      if (resume && o.status === 'paused' && !drivenRuns.has(runId)) await this._resume(runId)
+      if (resume && o.outcome?.kind !== 'incomplete' && o.status === 'paused' && !drivenRuns.has(runId)) await this._resume(runId)
       return true
     },
 
@@ -1101,7 +1101,7 @@ export const useOrchestrator = defineStore('orchestrator', {
       const added = addMessage(o, body, { goal: !!opts.goal, recipient, task, attachments })
       if (!added) return { error: t(opts.goal ? 'orchestrator.messages.sameGoal' : 'orchestrator.messages.cannot') }
       this.persist(id)
-      if (followUp || o.waiting && !recipient && !o.decisions?.some(d => d.kind === 'plan' && d.status === 'pending')) {
+      if (followUp || o.waiting && o.outcome?.kind !== 'incomplete' && !recipient && !o.decisions?.some(d => d.kind === 'plan' && d.status === 'pending')) {
         // If GitHub is still closing the run's issue, _drive resumes it after that last write.
         if (!drivenRuns.has(id)) void this._resume(id)
         return { ok: 'sent' }
@@ -1362,9 +1362,11 @@ export const useOrchestrator = defineStore('orchestrator', {
             if (at) file.path = await call('attachment_put_remote', { hostId: at.hostId, instance: at.instance, path: file.path })
             return file
           },
-          runTurn: async (persona, prompt, opts) => {
+          runTurn: async (persona, prompt, opts, current) => {
             const workspace = await work.before(opts?.phase, opts?.task)
-            const result = await this._turn(id, persona, prompt, control, started, opts, workspace?.path, workspace?.branch)
+            const cancelled = () => control.stopping || control.pausing || this.byId(id) !== o || !mayWrite(o) || !!current && !current()
+            if (cancelled()) return { status: 'stopped', text: '' }
+            const result = await this._turn(id, persona, prompt, control, started, opts, workspace?.path, workspace?.branch, cancelled)
             if (!control.stopping && result.status === 'done') await work.after(opts?.phase, opts?.task)
             return result
           },
@@ -1382,10 +1384,13 @@ export const useOrchestrator = defineStore('orchestrator', {
         delete this.pausing[id]
         this.persist(id)
       }
-      if (end.kind === 'done' && this.byId(id)?.status === 'paused') return this._resume(id)
+      const saved = this.byId(id)
+      if (end.kind === 'done' && saved?.status === 'paused' && saved === o && saved.outcome?.kind !== 'incomplete') return this._resume(id)
       try {
         const title = titleOf(o) || 'Mango'
-        if (end.kind === 'done') notifyRun('done', title)
+        const result = o.outcome?.kind
+        if (end.kind === 'done') notifyRun(result === 'exceptions' || result === 'unverified' ? result : 'done', title)
+        else if (end.kind === 'paused' && result === 'incomplete') notifyRun('incomplete', title)
         else if (end.kind === 'failed') notifyRun('failed', title, this.noteOf(id) ?? undefined)
         else if (end.kind === 'paused' && end.by === 'engine') notifyRun('paused', title, this.noteOf(id) ?? undefined)
       } catch { /* a notification never breaks a run */ }
@@ -1394,7 +1399,7 @@ export const useOrchestrator = defineStore('orchestrator', {
     /** One turn of a run's job in the persona's chat (made on first need, following the persona). */
     async _turn(runId: string, personaId: string, prompt: string, control: Control, started: Set<string>,
       opts: { fresh?: boolean; part?: number; attachments?: Attachment[]; phase?: Phase; task?: PhaseTask; readOnly?: boolean } = {},
-      folder?: string, branch?: string): Promise<TurnResult> {
+      folder?: string, branch?: string, cancelled = () => control.stopping): Promise<TurnResult> {
       const o = this.byId(runId)
       const p = o ? personaOf(o, personaId) : undefined
       if (!o || !p) return { status: 'error', text: '', error: 'This persona is no longer in the team' }
@@ -1419,7 +1424,7 @@ export const useOrchestrator = defineStore('orchestrator', {
       try {
         const job = withGoalAttachments({ ...o, goalAttachments: opts.attachments }, input.prompt)
         const attachments = [...new Map([...(input.attachments ?? []), ...(job.attachments ?? [])].map(f => [f.id, f])).values()]
-        const result = await threads.runJob(chat.id, job.prompt, { attachments, cancelled: () => control.stopping, onStart: () => started.add(chat.id), ...(fresh !== undefined ? { fresh } : {}) })
+        const result = await threads.runJob(chat.id, job.prompt, { attachments, cancelled, onStart: () => started.add(chat.id), ...(fresh !== undefined ? { fresh } : {}) })
         if (result.status === 'done' && o.format && !result.stoppedWork?.length) result.checks = observedChecks(opts.phase, chat.messages.slice(offset))
         if (!isTauri() && managed(o) && o.settings.commit && result.status === 'done' && !result.text.includes('mango-fixes') && ['build', 'fix'].includes(mockJobOf(prompt) ?? '')) {
           previewRepo(o.projectPath).commit()

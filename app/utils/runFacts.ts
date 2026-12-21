@@ -1,7 +1,7 @@
 import type { Orchestration, OrchestrationStatus, RunAttempt, RunOutcome } from '../types/orchestration.ts'
 import { automaticPush, managed } from './executionPolicy.ts'
 import { blocksAt, MAX_CHECKS, personaOf, reviewersOf, strictnessOf, waitingMessages } from './orchestration.ts'
-import { managedReviewComplete } from './orchestrationWorkflow.ts'
+import { managedReviewComplete, phaseBranch } from './orchestrationWorkflow.ts'
 import { awaitingPlan, closureHolds } from './runDecisions.ts'
 import { trimAttempts, validAttempt } from './runRecord.ts'
 
@@ -35,9 +35,9 @@ export function runOutcome(o: Orchestration): RunResult {
   if (o.status !== 'done') return o.status
   if (o.outcome?.kind === 'incomplete' || o.lastCheck === 'stuck' || o.lastCheck === 'added' ||
     o.phases.some(p => p.status !== 'done' || p.delivery?.integrating ||
-      !p.skipped && p.tasks?.some(t => t.status === 'pending' || t.status === 'working' ||
-        t.isolated && t.status === 'done' && t.integration !== 'integrated')) ||
-    o.decisions?.some(d => d.status === 'pending') || awaitingPlan(o) || waitingMessages(o).length ||
+      !p.skipped && (p.revisionRequested || p.tasks?.some(t => t.status === 'pending' || t.status === 'working' ||
+        t.isolated && t.status === 'done' && t.integration !== 'integrated'))) ||
+    o.decisions?.some(d => d.status === 'pending') || awaitingPlan(o) || o.plan?.request || waitingMessages(o).length ||
     o.tracker?.pushPending || o.tracker?.creating) return 'incomplete'
   if (!Number.isInteger(o.checks) || o.checks < 1 || o.checks > MAX_CHECKS || o.lastCheck !== 'complete' ||
     o.outcome?.kind === 'unverified' || o.phases.every(p => p.skipped)) return 'unverified'
@@ -54,7 +54,7 @@ export function runOutcome(o: Orchestration): RunResult {
         (o.settings.commit || policy.ci || policy.pullRequests || automaticPush(o)) && (!d.head || d.head === d.start) ||
         (policy.ci || policy.pullRequests || automaticPush(o)) && d.pushed !== d.head ||
         policy.ci && d.ciPassedHead !== d.head ||
-        policy.pullRequests && (!d.pull || d.branch === d.base || policy.merge && !d.merged) ||
+        policy.pullRequests && (!d.pull || d.branch !== phaseBranch(p) || d.branch === d.base || policy.merge && !d.merged) ||
         policy.taskIssues && p.tasks?.some(t => !t.issue || !t.issueClosed)) return 'unverified'
     }
     if (p.skipped) {

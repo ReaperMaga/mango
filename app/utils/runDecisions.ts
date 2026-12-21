@@ -1,5 +1,8 @@
 import type { Attachment } from '../types/chat.ts'
 import type { Decision, DecisionAction, Evidence, FeedbackItem, Orchestration, Phase, PhaseTask } from '../types/orchestration.ts'
+import { blocksAt, personaOf, strictnessOf } from './orchestration.ts'
+import { managed } from './executionPolicy.ts'
+import { managedReviewComplete } from './orchestrationWorkflow.ts'
 import { recordId, validRunId } from './runWorkflow.ts'
 import { safeScope, validGraph } from './runTasks.ts'
 
@@ -21,6 +24,10 @@ export function invalidate(p: Phase) {
   for (const c of p.criteria ?? []) if (c.result !== 'pending') c.result = 'unverified'
 }
 
+function exited(e: Pick<Evidence, 'observation' | 'exit'>) {
+  return Number.isSafeInteger(e.exit) && (e.observation === undefined || e.observation?.state === 'exited')
+}
+
 export function recordEvidence(p: Phase, data: Omit<Evidence, 'id' | 'revision'>) {
   const c = p.criteria?.find(c => c.id === data.criterion)
   if (data.criterion && !c || !data.summary.trim()) return
@@ -28,7 +35,7 @@ export function recordEvidence(p: Phase, data: Omit<Evidence, 'id' | 'revision'>
   if (list.length >= 200) return
   if (c) {
     for (const older of list) if (older.criterion === c.id) older.stale = true
-    if (data.source === 'tool' && Number.isInteger(data.exit)) c.result = data.exit === 0 ? 'passed' : 'failed'
+    if (data.source === 'tool' && exited(data) && !data.stale) c.result = data.exit === 0 ? 'passed' : 'failed'
     else if (data.source === 'manual' && c.method === 'manual' || data.source === 'reviewer' && c.method === 'review') c.result = 'passed'
     else c.result = 'unverified'
   }
@@ -43,14 +50,15 @@ export function confirmCriterion(o: Orchestration, p: Phase, criterionId: string
   return c.result === 'passed'
 }
 
-export function closureHolds(o: Orchestration, p: Phase): string[] {
+export function closureHolds(o: Orchestration, p: Phase, signingOff = false): string[] {
   if (!o.format || p.skipped) return []
   if (p.closure?.revision === (p.revision ?? 0) && p.closure.exception) return []
   const holds: string[] = []
   for (const c of p.criteria ?? []) {
     if (!c.required && !(o.settings.requireTests && c.method === 'test')) continue
-    const current = p.evidence?.some(e => e.criterion === c.id && e.revision === (p.revision ?? 0) && !e.stale &&
-      (e.source === 'tool' && e.exit === 0 || c.method === 'manual' && e.source === 'manual' || c.method === 'review' && e.source === 'reviewer'))
+    const e = p.evidence?.findLast(e => e.criterion === c.id && e.revision === (p.revision ?? 0) && !e.stale)
+    const current = e && (e.source === 'tool' && exited(e) && e.exit === 0 ||
+      c.method === 'manual' && e.source === 'manual' || c.method === 'review' && e.source === 'reviewer')
     if (c.result !== 'passed' || !current) holds.push(c.description)
   }
   if (o.settings.requireTests) {
@@ -59,17 +67,22 @@ export function closureHolds(o: Orchestration, p: Phase): string[] {
       tests.set(e.command ?? e.criterion ?? '', e)
     }
     if (!tests.size && !p.criteria?.some(c => c.method === 'test')) holds.push('Required tests have no current result')
-    for (const e of tests.values()) if (!e.criterion && e.exit !== 0) holds.push(e.summary)
+    for (const e of tests.values()) {
+      // Linked test criteria were checked above. A dangling reference or a
+      // tool result linked to a manual criterion cannot stand in for a test.
+      if (e.criterion && p.criteria?.some(c => c.id === e.criterion && c.method === 'test')) continue
+      if (e.criterion || !e.command || !exited(e) || e.exit !== 0) holds.push(e.summary)
+    }
   }
   if (o.settings.holdBlockers !== false) {
     for (const r of p.rounds) for (const v of r.reviews) for (const f of v.findings) {
-      if (f.severity === 'blocker' && f.status === 'open') holds.push(f.title)
+      if (f.status === 'open' && blocksAt(strictnessOf(personaOf(o, v.persona)), f.severity)) holds.push(f.title)
     }
   }
   for (const b of o.batches ?? []) for (const item of b.items) {
     if ((!item.phase || item.phase === p.id) && ['open', 'addressed'].includes(item.status)) holds.push(item.text.slice(0, 120))
   }
-  if ((o.settings.signOff || p.signOff) && p.closure?.revision !== (p.revision ?? 0)) holds.push('Phase sign-off required')
+  if (!signingOff && (o.settings.signOff || p.signOff) && p.closure?.revision !== (p.revision ?? 0)) holds.push('Phase sign-off required')
   return holds
 }
 
@@ -175,7 +188,8 @@ export function answerDecision(o: Orchestration, id: string, revision: number, a
     if (!p || p.status === 'done') return false
     if (d.kind === 'closure') {
       if ((p.revision ?? 0) !== revision) return false
-      if (action === 'approve' && closureHolds(o, p).some(x => x !== 'Phase sign-off required')) return false
+      if (action === 'approve' && closureHolds(o, p, true).length) return false
+      if ((action === 'approve' || action === 'accept') && managed(o) && !managedReviewComplete(o, p)) return false
       if (action === 'changes' || action === 'clarify') p.revisionRequested = id
       else if (action === 'accept' || action === 'approve') p.closure = { at: now, revision, ...(action === 'accept' ? { exception: answer } : {}) }
       else return false

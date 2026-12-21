@@ -16,14 +16,13 @@
  *       runs the checks, commits when `settings.commit`, and writes the summary (`applyBuild`).
  *    d. Reviews, when `settings.reviewRounds` > 0 and the team has reviewers. Round 0 is every reviewer; round
  *       r > 0 only those whose review in round r - 1 asked for changes. `review` lists who still owes one this
- *       round (`applyReview`). A complete round needs a fix when a review in it asks for changes and that reviewer
- *       still has a finding that blocks at its strictness. When another round can look at a fix, the lead can
- *       fix directly or hand out one batch of worker tasks, then integrate them itself before the re-check.
+ *       round (`applyReview`). An open finding that blocks at its owner's strictness overrides approval. When another
+ *       round can look at a fix, the lead can fix directly or hand out one batch, then integrate it before the re-check.
  *    e. Closing (`closePhase`) defers whatever is still open and marks the phase done. The apply functions close a
  *       finished phase themselves (`settle`); `close` is the job only when settings changed under a paused run.
  * 3. Every phase done: `check` while no check ran yet, or the last one added phases and fewer than `MAX_CHECKS`
  *    ran. The lead says whether the goal is met or which phases to add (`applyCheck`, at most `MAX_ADDED_PHASES`
- *    added in a run).
+ *    added in a run). Without positive confirmation, hold for a revised-work follow-up.
  * 4. `wrap`: the lead writes the final summary. For explicit execution policies, drive verifies the
  *    delivery before closing a phase or marking the run done. settle and applyWrap leave that to drive.
  *
@@ -41,7 +40,9 @@ import type { FeedbackItem } from '../types/orchestration.ts'
 import { MAX_WORKERS, stagedWorkflow, validGroups, validRunId, setWorkerGroups } from './runWorkflow.ts'
 import { conflicts, parseGraph, placements, taskComplete, validGraph } from './runTasks.ts'
 import { awaitingPlan, closureHolds, invalidate, propose, recordEvidence, syncCriteria, validFeedback } from './runDecisions.ts'
-import { restoreRun } from './runRecord.ts'
+import { runOutcome } from './runFacts.ts'
+import { managedReviewComplete } from './orchestrationWorkflow.ts'
+import { restoreRun, validOutcome } from './runRecord.ts'
 import { managed, policyPrompt, preparePolicy, restoreDelivery, restorePolicy } from './executionPolicy.ts'
 import { isDaybreakError } from '../agents/codexErrors.ts'
 
@@ -393,7 +394,13 @@ export function nextJob(o: Orchestration): Job {
   if (awaitingPlan(o)) return { kind: 'hold', phase: -1, reason: 'Awaiting plan approval.' }
   const job = i >= 0 ? phaseJob(o, i) : null
   if (job?.kind === 'close') {
-    const holds = closureHolds(o, o.phases[i]!)
+    const p = o.phases[i]!
+    if (pendingDecision(o, p)) return { kind: 'hold', phase: -1, reason: 'Waiting for a decision.' }
+    // Managed reviews cannot be waived. Release the driver so the person can change the round limit.
+    if (managed(o) && !managedReviewComplete(o, p) && !waiting.length) {
+      return { kind: 'hold', phase: -1, reason: 'Review is incomplete. Increase review rounds or resolve the review before continuing.' }
+    }
+    const holds = closureHolds(o, p)
     if (!holds.length) return job
     if (!waiting.length) return { kind: 'hold', phase: i, reason: holds.join('\n').slice(0, 2000) }
   }
@@ -410,8 +417,10 @@ export function nextJob(o: Orchestration): Job {
     }
   }
   if (job) return job
-  if (o.checks === 0 || (o.lastCheck === 'added' && o.checks < MAX_CHECKS)) return { kind: 'check' }
-  if (o.summary === undefined) return { kind: 'wrap' }
+  const hold = completionHold(o)
+  if (hold) return { kind: 'hold', phase: -1, reason: hold }
+  if (!confirmed(o)) return { kind: 'check' }
+  if (!o.summary?.trim()) return { kind: 'wrap' }
   return { kind: 'done' }
 }
 
@@ -505,7 +514,7 @@ export function dueReviewers(o: Orchestration, p: Phase, r: number): string[] {
   if (r === 0) return reviewers
   const before = p.rounds[r - 1]
   if (!before) return []
-  return reviewers.filter(id => before.reviews.some(v => v.persona === id && v.verdict === 'changes'))
+  return reviewers.filter(id => before.reviews.some(v => v.persona === id && needsRecheck(o, p, v)))
 }
 
 function owedReviews(o: Orchestration, p: Phase, r: number): string[] {
@@ -517,7 +526,7 @@ function owedReviews(o: Orchestration, p: Phase, r: number): string[] {
 export const findingsOf = (p: Phase, persona?: string): Finding[] =>
   p.rounds.flatMap(r => r.reviews.filter(v => !persona || v.persona === persona).flatMap(v => v.findings))
 
-/** Unlike applyReview, a missing verdict must never resolve earlier findings by omission. */
+/** A missing verdict never resolves earlier findings. */
 export function incompleteReview(o: Orchestration, phase: number, round: number, persona: string, now: number) {
   const p = o.phases[phase]!
   const r = p.rounds[round] ??= { reviews: [] }
@@ -539,16 +548,19 @@ function incompleteNotice(o: Orchestration) {
   return phases.length ? `Disclose incomplete reviews in phases ${phases.join(', ')}. These reviews gave no approval. Do not retry them.` : ''
 }
 
-/**
- * Round `r` needs the lead: a review in it asks for changes and that reviewer still has an open finding that holds the
- * phase at its strictness (`blocksAt`: level 1 a blocker; 2 and 3 a blocker or major; 4 and 5 any). Without the run,
- * every reviewer counts as the default level.
- */
+function blockingFinding(o: Orchestration | undefined, persona: string, f: Finding) {
+  return f.status === 'open' && (o && managed(o) || blocksAt(o ? strictnessOf(personaOf(o, persona)) : DEFAULT_STRICTNESS, f.severity))
+}
+
+// Recompute from the findings too. Older records can contain contradictory approvals.
+function needsRecheck(o: Orchestration, p: Phase, v: Review) {
+  return v.verdict === 'changes' || v.verdict !== 'incomplete' &&
+    findingsOf(p, v.persona).some(f => blockingFinding(o, v.persona, f))
+}
+
 export function roundNeedsFix(p: Phase, r: number, o?: Orchestration): boolean {
-  if (o && managed(o)) return !!p.rounds[r]?.reviews.some(v => v.verdict === 'changes')
-  const level = (id: string) => (o ? strictnessOf(personaOf(o, id)) : DEFAULT_STRICTNESS)
-  return (p.rounds[r]?.reviews ?? []).some(v =>
-    v.verdict === 'changes' && findingsOf(p, v.persona).some(f => f.status === 'open' && blocksAt(level(v.persona), f.severity)))
+  return !!p.rounds[r]?.reviews.some(v => v.verdict !== 'incomplete' &&
+    (o && managed(o) && v.verdict === 'changes' || findingsOf(p, v.persona).some(f => blockingFinding(o, v.persona, f))))
 }
 
 /** The personas a job runs in. */
@@ -665,6 +677,7 @@ function plannedPhase(o: Orchestration, x: ParsedPhase): ParsedPhase {
 
 export function applyPlan(o: Orchestration, plan: ParsedPlan, now = Date.now(), taken?: { messages: readonly string[]; answer: string }) {
   const before = o.phases
+  if (o.planned && o.status !== 'draft' && !o.plan?.request) return
   const keep = before.filter(p => p.status !== 'pending')
   const workflow = stagedWorkflow(o)
   const proposed = workflow ? workflow.stages.slice(keep.length).map((s, i) => {
@@ -732,11 +745,13 @@ export function addMessage(o: Orchestration, text: string, opts: { goal?: boolea
   if (!body) return null
   if (opts.goal) {
     if (body === o.goal.trim() && (!opts.attachments || JSON.stringify(opts.attachments) === JSON.stringify(o.goalAttachments ?? []))) return null
+    resetCompletion(o)
     o.goal = body
     if (opts.attachments) o.goalAttachments = opts.attachments.slice()
     if (o.planned && o.settings.planFirst) propose(o, now, o.phases)
   }
   if (!opts.sender && !opts.batch) preparePolicy(o, body)
+  if (!opts.sender && !opts.recipient && o.summary !== undefined && o.tracker) delete o.tracker.pushPending
   // Leave a resumable record even if the coordinator cannot start. A question alone keeps the summary.
   if (o.status === 'done') {
     o.status = 'paused'
@@ -830,6 +845,8 @@ export interface SteerChange { changed: number; added: number; dropped: number }
 export function applySteer(o: Orchestration, job: Extract<Job, { kind: 'steer' }>, parsed: ParsedSteer, answer: string, now = Date.now()): SteerChange {
   const before: Phase[] = o.settings.planFirst ? JSON.parse(JSON.stringify(o.phases)) : []
   const out: SteerChange = { changed: 0, added: 0, dropped: 0 }
+  const waiting = waitingMessages(o)
+  if (!job.messages.length || !job.messages.every(id => waiting.includes(id))) return out
   answerMessages(o, job.messages, answer, now)
   const first = o.phases.findIndex(p => p.status !== 'done')
   const from = first < 0 ? o.phases.length : first
@@ -890,16 +907,15 @@ export function applySteer(o: Orchestration, job: Extract<Job, { kind: 'steer' }
     o.phases.splice(rest, pending.length, ...kept)
     if (o.tracker && (out.changed || out.added || out.dropped || moved)) o.tracker.stale = true
     // Work added after the completion check needs a new check and summary.
-    if (out.added && first < 0) {
-      o.checks = 0
-      delete o.lastCheck
-      delete o.outcome
-      delete o.summary
-    }
+    if (out.added && first < 0) resetCompletion(o)
   }
   if (parsed.change && o.format) {
     for (const p of o.phases) syncCriteria(o, p)
     if (out.changed || out.added || out.dropped || before.some((p, i) => o.phases[i]?.id !== p.id)) propose(o, now, before)
+  }
+  // A message during wrap deferred the final push until its effect on the plan was known.
+  if (!o.outcome && o.summary?.trim() && !managed(o) && o.tracker?.push && o.settings.commit && canFinalize(o)) {
+    o.tracker.pushPending = true
   }
   const parts = [out.changed ? `${counted(out.changed, 'phase')} changed` : '', out.added ? `${out.added} added` : '', out.dropped ? `${out.dropped} dropped` : ''].filter(Boolean)
   log(o, 'steered', now, { persona: leadOf(o)?.id, text: parts.length ? `plan revised: ${parts.join(', ')}` : 'plan kept' })
@@ -973,7 +989,7 @@ export function canDelegateFeedback(o: Orchestration, p: Phase) {
 
 export function applyBuild(o: Orchestration, phase: number, reply: string, now = Date.now()) {
   const p = o.phases[phase]
-  if (!p) return
+  if (!p || p.status === 'done') return
   if (o.format) {
     if (isFixHandoff(reply) && canDelegateFeedback(o, p)) {
       const batches = feedbackFor(o, p)
@@ -1002,7 +1018,7 @@ export function applyBuild(o: Orchestration, phase: number, reply: string, now =
 }
 
 /**
- * Each fixed ID must belong to this reviewer. Only the original format resolved omitted findings.
+ * Each fixed ID must belong to this reviewer, including when continuing a legacy run.
  */
 export function validReview(p: Phase, round: number, persona: string, parsed: ParsedReview): boolean {
   const prior = p.rounds.slice(0, round).flatMap(r => r.reviews.filter(v => v.persona === persona)
@@ -1019,7 +1035,11 @@ export function validReview(p: Phase, round: number, persona: string, parsed: Pa
 
 export function applyReview(o: Orchestration, phase: number, round: number, persona: string, parsed: ParsedReview, now = Date.now()) {
   const p = o.phases[phase]
-  if (!p || round < 0 || o.format && !validReview(p, round, persona, parsed)) return
+  if (!p || p.status === 'done' || personaOf(o, persona)?.role !== 'reviewer' ||
+    !Number.isInteger(round) || round < 0 || round >= clampRounds(o.settings.reviewRounds) ||
+    round > p.rounds.length || round < p.rounds.length - 1 || p.rounds[round]?.reviews.some(v => v.persona === persona) ||
+    round > 0 && (p.rounds[round - 1]?.fixed === undefined || !dueReviewers(o, p, round).includes(persona)) ||
+    !validReview(p, round, persona, parsed)) return
   while (p.rounds.length <= round) p.rounds.push({ reviews: [] })
   const earlier = p.rounds.slice(0, round).flatMap(r => r.reviews.filter(v => v.persona === persona).flatMap(v => v.findings))
     .filter(f => f.status === 'open')
@@ -1029,7 +1049,8 @@ export function applyReview(o: Orchestration, phase: number, round: number, pers
     const old = f.ref ? earlier.find(e => e.id === f.ref) : undefined
     if (old) {
       still.add(old.id)
-      if (!o.format || old.severity !== 'blocker') old.severity = f.severity
+      // A repeated ID may escalate. Lowering its severity must not sidestep an explicit recheck.
+      if (old.severity === 'minor' || f.severity === 'blocker') old.severity = f.severity
       if (f.detail) old.detail = f.detail
       continue
     }
@@ -1037,19 +1058,14 @@ export function applyReview(o: Orchestration, phase: number, round: number, pers
   }
   let fixed = 0
   for (const e of earlier) {
-    if (still.has(e.id) || (o.format || managed(o)) && !parsed.fixed.includes(e.id)) continue
+    if (still.has(e.id) || !parsed.fixed.includes(e.id)) continue
     if (o.format) e.recheck = { at: now, round, note: parsed.summary }
     e.status = 'fixed'
     fixed++
   }
-  // A blocker always means changes; from level 4 any finding still open does (it may not approve over its own findings).
-  const holds = managed(o) || strictnessOf(personaOf(o, persona)) >= 4 ? () => true : (f: Finding) => f.severity === 'blocker'
-  const blocked = raised.some(holds) || earlier.some(f => ((o.format || managed(o)) ? f.status === 'open' : still.has(f.id)) && holds(f))
+  const blocked = [...raised, ...earlier].some(f => blockingFinding(o, persona, f))
   const review: Review = { persona, verdict: blocked ? 'changes' : parsed.verdict, summary: parsed.summary, findings: raised, at: now }
-  const reviews = p.rounds[round]!.reviews
-  const at = reviews.findIndex(v => v.persona === persona)
-  if (at >= 0) reviews[at] = review
-  else reviews.push(review)
+  p.rounds[round]!.reviews.push(review)
   const parts = [review.verdict === 'approve' ? 'approved' : 'asked for changes', counted(raised.length, 'new finding')]
   if (still.size) parts.push(`${still.size} still open`)
   if (fixed) parts.push(`${fixed} fixed`)
@@ -1061,7 +1077,7 @@ export function applyReview(o: Orchestration, phase: number, round: number, pers
 export function applyFix(o: Orchestration, phase: number, round: number, reply: string, now = Date.now()) {
   const p = o.phases[phase]
   const r = p?.rounds[round]
-  if (!p || !r) return
+  if (!p || !r || p.status === 'done' || r.fixed !== undefined || round !== p.rounds.length - 1) return
   if (p.delivery) delete p.delivery.integrating
   if (!r.delegated && workersOf(o).length) {
     const tasks = parseFixTasks(reply, o, p, round)
@@ -1074,7 +1090,7 @@ export function applyFix(o: Orchestration, phase: number, round: number, reply: 
   }
   // What the fix was for: the findings still open from the reviews that asked for changes (the log counts them; the
   // reply itself names them by id, which the interface shows as their titles).
-  const addressed = r.reviews.filter(v => v.verdict === 'changes')
+  const addressed = r.reviews.filter(v => needsRecheck(o, p, v))
     .flatMap(v => findingsOf(p, v.persona)).filter(f => f.status === 'open').length
   if (o.format) invalidate(p)
   r.fixed = clean(proseOf(reply), LEN.summary, true) || 'Fixed.'
@@ -1083,10 +1099,16 @@ export function applyFix(o: Orchestration, phase: number, round: number, reply: 
   settle(o, now)
 }
 
+function pendingDecision(o: Orchestration, p: Phase) {
+  // Closure requests expire when their holds clear (e.g. the person verified a feedback batch).
+  return o.decisions?.some(d => d.status === 'pending' && d.phase === p.id && d.kind !== 'closure')
+}
+
 /** Closes a phase: whatever is still open is deferred. */
 export function closePhase(o: Orchestration, phase: number, now = Date.now()) {
   const p = o.phases[phase]
-  if (!p || p.status === 'done' || awaitingPlan(o) || closureHolds(o, p).length ||
+  if (!p || p.status === 'done' || awaitingPlan(o) || pendingDecision(o, p) || closureHolds(o, p).length ||
+    managed(o) && !managedReviewComplete(o, p) || !p.skipped && phaseJob(o, phase).kind !== 'close' ||
     o.format && (p.tasks?.some(t => unfinished(t) || t.isolated && t.status === 'done' && t.integration !== 'integrated') ||
       p.revisionRequested || p.summary === undefined)) return
   const open = findingsOf(p).filter(f => f.status === 'open')
@@ -1098,7 +1120,8 @@ export function closePhase(o: Orchestration, phase: number, now = Date.now()) {
   p.status = 'done'
   p.startedAt ??= now
   p.endedAt = now
-  if (!managed(o) && o.tracker?.push && o.settings.commit && !p.skipped) o.tracker.pushPending = true
+  recordIncomplete(o, now)
+  if (!managed(o) && o.tracker?.push && o.settings.commit && !p.skipped && o.outcome?.kind !== 'incomplete') o.tracker.pushPending = true
   log(o, 'phase-done', now, { phase, text: p.title })
 }
 
@@ -1111,14 +1134,87 @@ export function settle(o: Orchestration, now = Date.now()) {
   }
 }
 
+/** A revised goal or new work requested by the person starts a new bounded cycle.
+ * A plain Resume or a follow-up question never buys more checks. */
+function resetCompletion(o: Orchestration) {
+  if (o.summary !== undefined && o.tracker) delete o.tracker.pushPending
+  o.checks = 0
+  delete o.lastCheck
+  delete o.outcome
+  delete o.summary
+}
+
+function confirmed(o: Orchestration) {
+  return Number.isInteger(o.checks) && o.checks > 0 && o.checks <= MAX_CHECKS && o.lastCheck === 'complete'
+}
+
+function incompleteReason(o: Orchestration) {
+  if (o.outcome?.kind === 'incomplete') return o.outcome.reason ?? 'verification'
+  if (!Number.isInteger(o.checks) || o.checks < 0 || o.checks > MAX_CHECKS) return 'verification'
+  if (o.lastCheck === 'stuck') return checkRoom(o) ? 'noProgress' : 'phaseLimit'
+  if (o.lastCheck === 'added' && o.checks >= MAX_CHECKS) return 'checkLimit'
+  if (!confirmed(o) && (o.summary !== undefined || (o.checks === 0 ? o.lastCheck !== undefined : o.lastCheck !== 'added'))) return 'verification'
+}
+
+function restoreCompletion(o: Orchestration, now: number) {
+  // A positive check cannot cover phases that had not closed when it was saved.
+  if (confirmed(o) && o.phases.some(p => p.status !== 'done')) {
+    o.outcome = { kind: 'incomplete', reason: 'verification', at: now }
+    delete o.summary
+    delete o.lastCheck
+  }
+  recordIncomplete(o, now)
+  if (o.tracker && (o.outcome?.kind === 'incomplete' || o.summary !== undefined && !canFinalize(o))) delete o.tracker.pushPending
+}
+
+/** Both normal closure and skipping a closed issue can finish the last added phase. */
+export function recordIncomplete(o: Orchestration, now: number) {
+  const reason = incompleteReason(o)
+  if (reason && o.phases.every(p => p.status === 'done')) {
+    if (o.outcome?.kind !== 'incomplete') o.outcome = { kind: 'incomplete', at: now, reason }
+    if (o.tracker) delete o.tracker.pushPending
+  }
+}
+
+function completionHold(o: Orchestration) {
+  if (o.decisions?.some(d => d.status === 'pending') || awaitingPlan(o)) return 'Waiting for a decision.'
+  if (!o.phases.length || o.phases.some(p => p.status !== 'done' || p.delivery?.integrating ||
+    !p.skipped && (p.revisionRequested || p.tasks?.some(t => unfinished(t) ||
+      t.isolated && t.status === 'done' && t.integration !== 'integrated')))) return 'Waiting for completed, integrated work.'
+  if (o.phases.some(p => closureHolds(o, p).length)) return 'Phase requirements are unresolved.'
+  const reason = incompleteReason(o)
+  if (reason) {
+    const why = reason === 'checkLimit' ? 'The last allowed check added work that has not been checked.' :
+      reason === 'phaseLimit' ? 'The completion check reached the phase limit.' :
+      reason === 'noProgress' ? 'The lead reported incomplete work without adding a phase.' :
+      'No positive completion check was recorded.'
+    return why + ' Send the team a revised goal or ask it to add a follow-up phase.'
+  }
+}
+
+function canSummarize(o: Orchestration) {
+  return !!o.planned && !o.plan?.request && confirmed(o) && !completionHold(o) &&
+    (!managed(o) || o.phases.every(p => managedReviewComplete(o, p)))
+}
+
+export function canFinalize(o: Orchestration) {
+  return !waitingMessages(o).length && canSummarize(o)
+}
+
+function checkRoom(o: Orchestration) {
+  return Math.max(0, Math.min(MAX_ADDED_PHASES - o.phases.filter(p => p.added).length, MAX_PHASES * 2 - o.phases.length))
+}
+
 export function applyCheck(o: Orchestration, parsed: ParsedCheck, now = Date.now()) {
+  if (o.status !== 'running' || nextJob(o).kind !== 'check' || typeof parsed.complete !== 'boolean' ||
+    parsed.complete && parsed.phases.length) return
+  delete o.summary
   delete o.outcome
   o.checks++
   let outcome: CheckOutcome = 'complete'
   let added = 0
   if (!parsed.complete) {
-    const room = Math.max(0, Math.min(MAX_ADDED_PHASES - o.phases.filter(p => p.added).length, MAX_PHASES * 2 - o.phases.length))
-    const phases = parsed.phases.slice(0, room)
+    const phases = parsed.phases.slice(0, checkRoom(o))
     for (const x of phases) o.phases.push({ ...newPhase(plannedPhase(o, x)), added: true })
     added = phases.length
     if (added && o.format) {
@@ -1128,19 +1224,26 @@ export function applyCheck(o: Orchestration, parsed: ParsedCheck, now = Date.now
     outcome = added ? 'added' : 'stuck'
   }
   o.lastCheck = outcome
-  const text = outcome === 'complete' ? 'goal met' : outcome === 'added' ? `${counted(added, 'phase')} added` : 'not complete, no phases left to add'
+  recordIncomplete(o, now)
+  const text = outcome === 'complete' ? 'goal met' : outcome === 'added' ? `${counted(added, 'phase')} added` : 'not complete, no phase added'
   log(o, 'checked', now, { persona: leadOf(o)?.id, text })
 }
 
 /** Save the summary before publishing any final commits. Resume never needs another wrap-up turn. */
 export function applyWrap(o: Orchestration, reply: string, now = Date.now()) {
+  // A question arriving during wrap can keep the answer, but publication waits for steering.
+  if (o.status !== 'running' || o.summary?.trim() || !canSummarize(o)) return
   o.summary = clean(proseOf(reply), LEN.summary, true) || 'Done.'
-  if (managed(o)) return // drive verifies each delivery before finishing.
+  if (waitingMessages(o).length || managed(o)) return // drive verifies each delivery before finishing.
   if (o.tracker?.push && o.settings.commit) o.tracker.pushPending = true
-  else if (!waitingMessages(o).length) finishRun(o, now)
+  else finishRun(o, now)
 }
 
 export function finishRun(o: Orchestration, now: number) {
+  if (o.status !== 'running' || !canFinalize(o) || !o.summary?.trim() || o.tracker?.creating || o.tracker?.pushPending) return
+  const kind = runOutcome({ ...o, status: 'done' })
+  if (kind !== 'complete' && kind !== 'exceptions' && (kind !== 'unverified' || managed(o))) return
+  o.outcome = { kind, at: now, reason: kind === 'exceptions' ? 'exception' : kind === 'unverified' ? 'verification' : undefined }
   stopClock(o, now)
   o.status = 'done'
   o.endedAt = now
@@ -1177,6 +1280,8 @@ export function startRun(o: Orchestration, now = Date.now()) {
 export function pause(o: Orchestration, note?: string, now = Date.now(), stopped = false, code?: OrchestrationNote) {
   stopClock(o, now)
   o.status = 'paused'
+  // An incomplete run releases the environment driver. There is no decision to wait on.
+  if (o.outcome?.kind === 'incomplete' && !o.decisions?.some(d => d.status === 'pending')) delete o.waiting
   setNote(o, note, code)
   log(o, stopped ? 'stopped' : 'paused', now, { text: o.note })
 }
@@ -1194,6 +1299,7 @@ function setNote(o: Orchestration, note: string | undefined, code: Orchestration
 export function resume(o: Orchestration, now = Date.now()) {
   delete o.waiting
   preparePolicy(o)
+  restoreCompletion(o, now)
   if (!managed(o) && o.status === 'paused' && o.settings.continueBlockedReviews) {
     const blocked = new Set([daybreakPause(o), ...(o.noteCode?.blockedReviewers ?? [])])
     const phase = o.phases.findIndex(p => p.status !== 'done')
@@ -1607,7 +1713,7 @@ function jobPrompt(o: Orchestration, job: Job, persona: Persona, opts: { task?: 
           : 'Look at what this phase changed (git diff and git log help) and at the code around it, within your focus. Run the tests and the app where that helps.',
         job.round > 0 ? 'Verify each earlier finding yourself, in the code and by running it: never take the lead\'s word for a fix.' : '',
         'Limit verification to the project code and isolated local tests with synthetic data. Do not probe live services, use real credentials or perform destructive tests. Report any checks outside this scope as unverified.',
-        o.format ? 'Use only earlier IDs raised by you. Do not combine a repeated ID with fixed. For fixed blockers supply the recheck and evidence in summary. Omission leaves a finding unresolved.' : '',
+        'Use only earlier IDs raised by you. Do not combine a repeated ID with fixed. For fixed blockers supply the recheck and evidence in summary. Omission leaves a finding unresolved.',
         managed(o) ? 'Approve only after every finding is verified fixed. Include each fixed ID explicitly.' : STRICTNESS_BAR[strictnessOf(persona)],
         `Do not change any files. Severity: blocker = broken, insecure or missing a core part of the phase goal; major = a real bug or gap that should be fixed now; minor = polish. ${managed(o) || strictnessOf(persona) >= 4 ? 'Approve only when no finding of yours is left open.' : strictnessOf(persona) <= 1 ? 'Approve when no blocker is left.' : 'Approve when nothing blocker or major is left.'} At most 20 findings, most important first.`,
         `Reply with a short note, then the block:\n\n${REPLY_FORMATS['mango-review']}`,
@@ -1616,7 +1722,7 @@ function jobPrompt(o: Orchestration, job: Job, persona: Persona, opts: { task?: 
     case 'fix': {
       const p = o.phases[job.phase]!
       const round = p.rounds[job.round]
-      const groups = (round?.reviews ?? []).filter(v => v.verdict === 'changes').map(v => {
+      const groups = (round?.reviews ?? []).filter(v => needsRecheck(o, p, v)).map(v => {
         const open = findingsOf(p, v.persona).filter(f => f.status === 'open')
         const level = strictnessOf(personaOf(o, v.persona))
         const marked = open.map(f => findingLine(f, managed(o) || blocksAt(level, f.severity) ? 'must fix' : 'optional'))
@@ -1635,7 +1741,7 @@ function jobPrompt(o: Orchestration, job: Job, persona: Persona, opts: { task?: 
     }
     case 'check': {
       const deferred = o.phases.flatMap(p => findingsOf(p).filter(f => f.status === 'deferred'))
-      const room = Math.max(0, MAX_ADDED_PHASES - o.phases.filter(p => p.added).length)
+      const room = checkRoom(o)
       return [
         'Every planned phase is done. Check whether the team\'s goal is really met.',
         incompleteNotice(o),
@@ -2024,7 +2130,7 @@ function parseFixTasks(text: string, o: Orchestration, p: Phase, round: number, 
   const open = batch ? (o.batches?.find(b => b.id === batch)?.items ?? [])
     .filter(item => item.status === 'open' && (!item.phase || item.phase === p.id || o.phases.find(x => x.id === item.phase)?.status === 'done'))
     .map(item => ({ id: item.id, title: item.text, where: item.path }))
-    : p.rounds[round]!.reviews.filter(v => v.verdict === 'changes')
+    : p.rounds[round]!.reviews.filter(v => needsRecheck(o, p, v))
     .flatMap(v => findingsOf(p, v.persona)).filter(f => f.status === 'open')
   const assigned = new Set<string>()
   const claimed = new Set<string>()
@@ -2093,13 +2199,12 @@ export function parseReview(text: string, strict = false): ParsedReview | null {
 }
 
 /** The completion check; null when there is none. A "not complete" without phases is still an answer. */
-export function parseCheck(text: string, strict = false): ParsedCheck | null {
+export function parseCheck(text: string): ParsedCheck | null {
   const v = taggedJson(text, 'mango-check')
-  if (!v || !('complete' in v || 'phases' in v)) return null
-  const phases = phasesFrom(v.phases, MAX_ADDED_PHASES)
-  if (strict && (typeof v.complete !== 'boolean' || (v.complete && phases.length))) return null
-  const complete = v.complete === true || v.complete === 'true' || (v.complete === undefined && !phases.length)
-  return { complete, phases: complete ? [] : phases }
+  if (!v || typeof v.complete !== 'boolean') return null
+  // A positive claim cannot contradict outstanding work, even in a continued legacy run.
+  if (v.complete && v.phases !== undefined && (!Array.isArray(v.phases) || v.phases.length)) return null
+  return { complete: v.complete, phases: phasesFrom(v.phases, MAX_ADDED_PHASES) }
 }
 
 /**
@@ -2417,7 +2522,9 @@ export function normalizeOrchestration(value: unknown): Orchestration | null {
       personas,
       settings: {
         mode: oneOf(s.mode, MODES, DEFAULT_SETTINGS.mode),
-        reviewRounds: clampRounds(s.reviewRounds),
+        // Only a deliberate zero turns review off. Never round damaged data down to it.
+        reviewRounds: typeof s.reviewRounds === 'number' && Number.isInteger(s.reviewRounds) && s.reviewRounds >= 0
+          ? clampRounds(s.reviewRounds) : DEFAULT_SETTINGS.reviewRounds,
         ...(s.continueBlockedReviews === true ? { continueBlockedReviews: true } : {}),
         parallel: clampParallel(s.parallel),
         commit: typeof s.commit === 'boolean' ? s.commit : DEFAULT_SETTINGS.commit,
@@ -2451,13 +2558,11 @@ export function normalizeOrchestration(value: unknown): Orchestration | null {
     }
     if (value.planned === true || o.phases.length) o.planned = true
     if (o.planned && !o.phases.length && o.status === 'draft') delete o.planned
-    // Older runs can have just a count. Keep their scheduling without
-    // inventing a verdict. A malformed check pair leaves a check due.
+    // Older runs can have just a count. Do not infer a verdict or round an invalid count.
     const { checks, lastCheck } = value
-    if (value.format === undefined && lastCheck === undefined) {
-      o.checks = clampInt(checks, 0, MAX_CHECKS, 0)
-    } else if ((checks === undefined || typeof checks === 'number' && Number.isInteger(checks) && checks >= 0 && checks <= MAX_CHECKS) &&
-      (lastCheck === undefined || lastCheck === 'complete' || lastCheck === 'added' || lastCheck === 'stuck')) {
+    const validChecks = (checks === undefined || typeof checks === 'number' && Number.isInteger(checks) && checks >= 0 && checks <= MAX_CHECKS) &&
+      (lastCheck === undefined || lastCheck === 'complete' || lastCheck === 'added' || lastCheck === 'stuck')
+    if (validChecks) {
       o.checks = checks ?? 0
       if (lastCheck !== undefined) o.lastCheck = lastCheck
     } else if (value.format === 2) o.observationsPartial = true
@@ -2514,6 +2619,17 @@ export function normalizeOrchestration(value: unknown): Orchestration | null {
     }
     if (value.format === 2 && !restoreRun(o, value as unknown as Orchestration, value => storedFiles(value, remote))) return null
     restorePolicy(o, value.policy)
+    // A continued legacy run can also have an incomplete outcome. Keep that
+    // guard across reloads without importing any newer scheduling fields.
+    const outcome = value.outcome as Orchestration['outcome']
+    if (!o.format && outcome?.kind === 'incomplete' && validOutcome(outcome)) o.outcome = { ...outcome }
+    if (o.status === 'paused' || o.status === 'failed') {
+      if (!validChecks && o.planned && o.phases.every(p => p.status === 'done')) {
+        o.outcome = { kind: 'incomplete', reason: 'verification', at: o.updatedAt }
+      }
+      restoreCompletion(o, o.updatedAt)
+      if (value.status === 'running' || o.outcome?.kind === 'incomplete') delete o.waiting
+    }
     return o
   } catch {
     return null
@@ -2786,6 +2902,11 @@ export function demoOrchestration(projectPath: string, now = Date.now()): Orches
     { id: 'ph-5', title: 'Dashboard', goal: 'A dashboard of unpaid and overdue totals per client and month.', status: 'pending', rounds: [] },
   ]
 
+  for (const phase of phases) for (const review of phase.rounds[1]?.reviews ?? []) {
+    for (const finding of findingsOf(phase, review.persona)) {
+      if (finding.status === 'fixed') finding.recheck = { at: review.at, round: 1, note: review.summary }
+    }
+  }
   const ev = (min: number, kind: OrchestrationEventKind, rest: Omit<OrchestrationEvent, 'at' | 'kind'> = {}): OrchestrationEvent => ({ at: t0 + min * M, kind, ...rest })
   const events: OrchestrationEvent[] = [
     ev(0, 'started'),

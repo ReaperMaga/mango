@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { Activity, ArrowLeft, Columns2, Images, ListTree, MessageSquarePlus, PanelsTopLeft, ChartNoAxesColumn, Check, ChevronDown, ChevronRight, Users } from 'lucide-vue-next'
+import { Activity, ArrowLeft, CircleMinus, Columns2, Images, ListTodo, ListTree, MessageSquarePlus, PanelsTopLeft, ChartNoAxesColumn, Check, ChevronDown, ChevronRight, TriangleAlert, Users } from 'lucide-vue-next'
 import type { Orchestration } from '~/types/orchestration'
 import type { OrchestrationStats } from '~/utils/orchestration'
 import { findingCounts, groupFindings } from '~/utils/reviewFindings'
-import type { RunState } from '~/utils/orchestratorView'
-import { formatCost, phaseState, selectedPhaseIndex } from '~/utils/orchestratorView'
+import type { OutcomeItem, RunState } from '~/utils/orchestratorView'
+import { formatCost, phaseState, runOutcomeView, selectedPhaseIndex } from '~/utils/orchestratorView'
+import { leadOf } from '~/utils/orchestration'
 import { formatTokens } from '~/agents/context'
 import { formatDuration } from '~/utils/time'
 import { captureGroups, reportTasks } from '~/utils/runWorkspace'
@@ -22,7 +23,8 @@ const threads = useThreads()
 const { t, personaName, jobText } = useOrchestratorWords()
 
 const running = computed(() => props.run.status === 'running')
-const job = computed(() => (props.stats && props.run.status !== 'done' ? jobText(props.run, props.stats.job) : null))
+const job = computed(() => props.stats && props.run.status !== 'done' &&
+  !(props.stats.job.kind === 'hold' && props.run.outcome?.kind === 'incomplete') ? jobText(props.run, props.stats.job) : null)
 const editable = computed(() => !props.readonly && (props.run.status === 'paused' || props.run.status === 'failed'))
 
 const usage = ref(false)
@@ -39,6 +41,48 @@ function edit(id: string) {
   editing.value = id
 }
 watch(editable, () => { editing.value = null })
+
+/* ---------- outcome ---------- */
+/** Why a resting run is not simply done, what is left, accepted and unverified, each apart (null while it runs or
+ * when the record proves it complete). Recovery stays the existing controls: Resume for a paused run, New run else. */
+const outcome = computed(() => runOutcomeView(props.run, props.stats?.job ?? null))
+const outcomeShown = computed(() => {
+  const v = outcome.value
+  return !!v && (v.checkOnResume || v.reasons.length > 0 || v.outstanding.length + v.exceptions.length + v.unverified.length > 0)
+})
+const outcomeTone = computed(() => {
+  const r = outcome.value?.result
+  return r === 'failed' ? 'error' : r === 'exceptions' || r === 'incomplete' || r === 'unverified' ? 'warning' : ''
+})
+const recovery = computed(() => {
+  const v = outcome.value
+  if (!v || props.readonly) return ''
+  if (props.run.status === 'done') return v.result === 'exceptions' ? '' : t('runUI.endedHint')
+  if (v.result === 'incomplete' && props.stats?.job.kind === 'hold') return t('runUI.reviseHint')
+  if (v.checkOnResume) return t('runUI.checkQuota', { lead: personaName(leadOf(props.run)) })
+  return v.outstanding.length || v.result === 'incomplete' ? t('runUI.resumeHint') : ''
+})
+function itemText(item: OutcomeItem): string {
+  switch (item.kind) {
+    case 'phase': return t('orchestrator.overview.phaseState.' + item.state)
+    case 'tasks': return t('runUI.itemTasks', { n: item.n ?? 0 })
+    case 'integration': return item.n ? t('runUI.itemIntegration', { n: item.n }) : t('runUI.itemIntegrating')
+    case 'skipped': return t('runUI.itemSkipped')
+    case 'accepted': return item.text ?? t('runUI.exception')
+    case 'criterion': return `${t('runUI.' + item.state)}: ${item.text ?? ''}`
+    case 'finding': return t('runUI.itemFindings', { n: item.n ?? 0 })
+    case 'review': return t('runUI.itemReviews', { n: item.n ?? 0 })
+  }
+}
+const outcomeLists = computed(() => {
+  const v = outcome.value
+  if (!v) return []
+  return [
+    { id: 'outstanding', icon: ListTodo, title: t('runUI.outstandingTitle'), items: v.outstanding, more: v.more.outstanding, tone: '' },
+    { id: 'exceptions', icon: TriangleAlert, title: t('runUI.exceptionsTitle'), items: v.exceptions, more: v.more.exceptions, tone: 'run-warning' },
+    { id: 'unverified', icon: CircleMinus, title: t('runUI.unverifiedTitle'), items: v.unverified, more: v.more.unverified, tone: '' },
+  ].filter(l => l.items.length)
+})
 
 function personaLine(s: OrchestrationStats['personas'][number]) {
   if (!s.chat || !threads.byId(s.chat)) return t('orchestrator.overview.noChat')
@@ -203,6 +247,24 @@ function move(e: KeyboardEvent, index: number) {
 
     <div :ref="el => ui.scroll = el as HTMLElement" class="ov__detail island" tabindex="-1">
       <UiButton v-if="ui.history.length && (currentAction || !selected)" class="ov__back" size="sm" variant="ghost" @click="ui.back"><ArrowLeft /> {{ t('runUI.back') }}</UiButton>
+      <section v-if="outcomeShown && outcome && (!currentAction || view === 'overview')" class="ov__outcome" :class="outcomeTone && `is-${outcomeTone}`" :aria-label="t('runUI.outcome')">
+        <h3 class="ov__outcome-title">{{ t('runUI.outcome') }} · {{ t('orchestrator.state.' + (outcome.result === 'complete' ? 'done' : outcome.result)) }}</h3>
+        <ul v-if="outcome.reasons.length" class="ov__reasons" role="list">
+          <li v-for="r in outcome.reasons" :key="r">{{ t(`runUI.why_${r}`) }}</li>
+        </ul>
+        <p v-if="outcome.detail" class="ov__outcome-detail selectable">{{ outcome.detail }}</p>
+        <div v-for="list in outcomeLists" :key="list.id" class="ov__outcome-list">
+          <h4><component :is="list.icon" :size="14" :class="list.tone" aria-hidden="true" />{{ list.title }}</h4>
+          <ul role="list">
+            <li v-for="(item, i) in list.items" :key="item.phase + item.kind + i">
+              <button type="button" class="run-link" @click="ui.go({ view: 'results', phase: item.phase })">{{ item.title }}</button>
+              <span class="selectable">{{ itemText(item) }}</span>
+            </li>
+            <li v-if="list.more" class="run-muted">{{ t('runUI.moreItems', { n: list.more }) }}</li>
+          </ul>
+        </div>
+        <p v-if="recovery" class="ov__recovery" role="note">{{ recovery }}</p>
+      </section>
       <OrchestratorDisclosure v-if="!currentAction && run.summary" heading="h3" class="ov__summary" :default-open="!ui.current.phase && run.status === 'done'">
         <template #label>{{ t('orchestrator.overview.summary') }}</template>
         <ChatMarkdown class="ov__md selectable" :text="run.summary" />
@@ -307,6 +369,30 @@ h3, .ov__summary, .ov__usage-button { margin: 0; font-size: var(--text-lg); colo
 .ov__job { margin: var(--space-4) 0 0; overflow-wrap: anywhere; }
 .ov__job b { color: var(--fg-muted); }
 .ov__summary { margin-bottom: var(--space-4); }
+.ov__outcome {
+  display: grid;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line-soft);
+  background: var(--bg-panel);
+  font-size: var(--text-sm);
+  max-width: 90ch;
+}
+.ov__outcome.is-warning { border-color: color-mix(in oklch, var(--ripe-waiting) 45%, var(--line-soft)); }
+.ov__outcome.is-error { border-color: color-mix(in oklch, var(--ripe-error) 45%, var(--line-soft)); }
+.ov__outcome .ov__outcome-title { font-size: var(--text-md); }
+.ov__outcome.is-warning .ov__outcome-title { color: var(--ripe-waiting-fg); }
+.ov__outcome.is-error .ov__outcome-title { color: var(--ripe-error-fg); }
+.ov__outcome ul { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-1); }
+.ov__reasons li { color: var(--fg-muted); }
+.ov__outcome-detail { margin: 0; color: var(--fg-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ov__outcome-list { display: grid; gap: var(--space-1); }
+.ov__outcome-list h4 { display: flex; align-items: center; gap: var(--space-1); margin: 0; font-size: var(--text-xs); font-weight: 600; color: var(--fg-subtle); }
+.ov__outcome-list li { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); min-width: 0; color: var(--fg-muted); }
+.ov__outcome-list li > .run-link { font-weight: 520; }
+.ov__recovery { margin: 0; color: var(--fg-muted); }
 .ov__md { font-size: var(--text-md); font-weight: 400; max-width: 75ch; }
 .ov__compare { margin-top: var(--space-5); padding-top: var(--space-2); border-top: 1px solid var(--line); font-size: var(--text-sm); }
 .ov__compare h3 { display: flex; align-items: center; gap: var(--space-2); padding-block: var(--space-2); font-size: var(--text-md); }
