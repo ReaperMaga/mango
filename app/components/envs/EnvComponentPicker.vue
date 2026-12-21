@@ -89,15 +89,14 @@ const versionLabel = (id: EnvComponentId) => versions.value[id] ?? envDefaultVer
           <template #default="{ toggle: toggleVersions, open: versionsOpen }">
             <button
               type="button"
-              class="cp__ver"
-              :class="{ 'is-open': versionsOpen }"
+              class="input-select input-select--small"
               aria-haspopup="dialog"
               :aria-expanded="versionsOpen"
               :aria-label="t('envs.create.versionLabel', { name: envComponentName(c.id), version: versionLabel(c.id) })"
               @click="toggleVersions"
             >
               <span class="cp__ver-label" :class="{ 'is-picked': !!versions[c.id] }">{{ versionLabel(c.id) }}</span>
-              <ChevronDown aria-hidden="true" />
+              <ChevronDown class="select-caret" aria-hidden="true" />
             </button>
           </template>
         </EnvVersionPicker>
@@ -145,26 +144,8 @@ const versionLabel = (id: EnvComponentId) => versions.value[id] ?? envDefaultVer
 /* A versioned component's version, under its text (checkbox 14px + the gap). */
 .cp__item { display: grid; justify-items: start; }
 .cp__item > .cp__ver-anchor { margin: 0 0 6px calc(14px + var(--space-2)); max-width: calc(100% - 14px - var(--space-2)); }
-.cp__ver {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 100%;
-  height: 24px;
-  padding: 0 6px 0 var(--space-2);
-  background: var(--bg-inset);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-xs);
-  color: var(--fg-muted);
-  transition: border-color var(--dur-fast) var(--ease-out);
-}
-.cp__ver:hover { border-color: var(--line-strong); }
-.cp__ver.is-open { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
-.cp__ver:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .cp__ver-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cp__ver-label.is-picked { color: var(--fg); }
-.cp__ver svg { flex: none; width: 13px; height: 13px; color: var(--fg-subtle); }
 
 /* 13px inset square that fills with Ripe Mango and a Mango Stone Ink tick. */
 .cp__check {

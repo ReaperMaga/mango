@@ -113,8 +113,8 @@ function checks(e: Event, stage: Workflow['stages'][number]) {
 <template>
   <div>
     <UiField :for="id" :label="t('setupUI.workflow')">
-      <button :id="id" type="button" class="input select" :title="t('setupUI.chooseWorkflow')" aria-haspopup="dialog" @click="open">
-        <FlowIcon :size="15" /><span>{{ label(current) }}</span><ChevronDown :size="14" />
+      <button :id="id" type="button" class="input input-select select" :title="t('setupUI.chooseWorkflow')" aria-haspopup="dialog" :aria-expanded="!!edited" @click="open">
+        <FlowIcon :size="15" /><span>{{ label(current) }}</span><ChevronDown class="select-caret" aria-hidden="true" />
       </button>
     </UiField>
     <UiDialog :open="!!edited" :title="t('setupUI.chooseWorkflow')" :width="660" @close="edited = null">
@@ -165,10 +165,9 @@ function checks(e: Event, stage: Workflow['stages'][number]) {
 </template>
 
 <style scoped>
-.select, .row, li { display: flex; align-items: center; gap: var(--space-2); }
+.row, li { display: flex; align-items: center; gap: var(--space-2); }
 .stage { flex: 1; }
-.select svg { flex: none; color: var(--fg-subtle); }
-.select svg:first-child { color: var(--accent-ink); }
+.select svg:first-child { flex: none; color: var(--accent-ink); }
 .select span { flex: 1; text-align: left; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
 .editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
 ol, p { margin: 0; padding: 0; }

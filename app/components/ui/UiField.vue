@@ -46,6 +46,9 @@ function activate(event: MouseEvent) {
   background: transparent;
   font-size: var(--text-md);
 }
+/* A picker can reveal an editable custom value on a second line. */
+.field :deep(.menu + input.input) { border-top: 1px solid var(--field-line); padding-top: var(--space-1); }
+.field :deep(.menu + input.input:focus) { border-color: var(--focus-ring); }
 .field :deep(.input::placeholder) { color: var(--fg-subtle); }
 .field :deep(.input:focus-visible) { outline: none; }
 .field :deep(select.input) { cursor: pointer; }

@@ -257,8 +257,7 @@ async function submit() {
               <button
                 id="li-server"
                 type="button"
-                class="li__select"
-                :class="{ 'is-open': menuOpen }"
+                class="input input-select"
                 aria-haspopup="menu"
                 :aria-expanded="menuOpen"
                 :disabled="busy"
@@ -266,7 +265,7 @@ async function submit() {
               >
                 <span class="li__select-label">{{ loreServerLabel }}</span>
                 <code v-if="loreUrl" class="li__select-sub">{{ loreUrl }}</code>
-                <ChevronDown class="li__select-chev" aria-hidden="true" />
+                <ChevronDown class="select-caret" aria-hidden="true" />
               </button>
             </template>
           </UiMenu>
@@ -395,28 +394,8 @@ async function submit() {
 .li__link:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
 .li__link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
-.li__select {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  min-width: 0;
-  height: 32px;
-  padding: 0 var(--space-2) 0 var(--space-3);
-  background: var(--bg-inset);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  color: var(--fg);
-  font-size: var(--text-sm);
-  white-space: nowrap;
-  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
-}
-.li__select:hover:not(:disabled), .li__select.is-open { border-color: var(--line-strong); }
-.li__select:focus-visible { outline: none; border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
-.li__select:disabled { opacity: 0.55; }
 .li__select-label { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; }
 .li__select-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--text-xs); color: var(--fg-subtle); }
-.li__select-chev { flex: none; width: 14px; height: 14px; margin-left: auto; color: var(--fg-subtle); }
 
 .li__state {
   display: flex;

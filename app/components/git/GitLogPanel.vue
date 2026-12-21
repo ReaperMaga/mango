@@ -354,8 +354,8 @@ function onSearchKey(e: KeyboardEvent) {
         <template #default="{ toggle, open }">
           <button
             type="button"
-            class="gl__filter"
-            :class="{ 'is-set': view.refFilter !== null, 'is-open': open }"
+            class="gl__filter input-select input-select--small"
+            :class="{ 'is-set': view.refFilter !== null }"
             :title="filterTitle"
             aria-haspopup="menu"
             :aria-expanded="open"
@@ -363,7 +363,7 @@ function onSearchKey(e: KeyboardEvent) {
           >
             <GitBranch aria-hidden="true" />
             <span class="gl__filter-text" :class="{ 'is-mono': filterIsBranch }">{{ filterName }}</span>
-            <ChevronDown class="gl__chevron" aria-hidden="true" />
+            <ChevronDown class="select-caret" aria-hidden="true" />
           </button>
         </template>
       </UiMenu>
@@ -372,8 +372,8 @@ function onSearchKey(e: KeyboardEvent) {
         <template #default="{ toggle, open }">
           <button
             type="button"
-            class="gl__filter"
-            :class="{ 'is-set': view.author, 'is-open': open }"
+            class="gl__filter input-select input-select--small"
+            :class="{ 'is-set': view.author }"
             :title="view.author ? t('git.log.byAuthor', { author: view.author }) : t('git.log.oneAuthor')"
             aria-haspopup="menu"
             :aria-expanded="open"
@@ -381,7 +381,7 @@ function onSearchKey(e: KeyboardEvent) {
           >
             <User aria-hidden="true" />
             <span class="gl__filter-text">{{ view.author || t('git.log.anyAuthor') }}</span>
-            <ChevronDown class="gl__chevron" aria-hidden="true" />
+            <ChevronDown class="select-caret" aria-hidden="true" />
           </button>
         </template>
       </UiMenu>
@@ -549,25 +549,9 @@ function onSearchKey(e: KeyboardEvent) {
 .gl__clear:hover { background: var(--bg-hover); color: var(--fg); }
 
 .gl__pick { flex: 0 1 auto; max-width: 180px; }
-.gl__filter {
-  min-width: 0;
-  max-width: 100%;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 6px 0 var(--space-2);
-  border-radius: var(--radius-sm);
-  color: var(--fg-subtle);
-  font-size: var(--text-xs);
-  font-weight: 540;
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
 .gl__filter > svg { flex: none; width: 14px; height: 14px; stroke-width: 1.75; }
-.gl__filter .gl__chevron { width: 12px; height: 12px; color: var(--fg-faint); }
 .gl__filter-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gl__filter-text.is-mono { font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: 500; }
-.gl__filter:hover, .gl__filter.is-open { background: var(--bg-hover); color: var(--fg); }
 .gl__filter.is-set { color: var(--fg); }
 .gl__filter.is-set > svg:first-child { color: var(--accent-ink); }
 .gl__gap { flex: 1; }

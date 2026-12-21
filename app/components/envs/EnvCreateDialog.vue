@@ -258,14 +258,13 @@ const title = computed(() => {
               <button
                 id="ec-image"
                 type="button"
-                class="ec__select"
-                :class="{ 'is-open': menuOpen }"
+                class="input input-select"
                 aria-haspopup="menu"
                 :aria-expanded="menuOpen"
                 @click="toggleMenu"
               >
-                <span class="ec__select-label">{{ imageLabel }}</span>
-                <ChevronDown aria-hidden="true" />
+                <span class="select-value">{{ imageLabel }}</span>
+                <ChevronDown class="select-caret" aria-hidden="true" />
               </button>
             </template>
           </UiMenu>
@@ -406,27 +405,6 @@ const title = computed(() => {
 .ec__row :deep(.menu) { display: flex; }
 .ec__kind { display: grid; gap: 6px; }
 
-/* A menu trigger that reads as a field. */
-.ec__select {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  height: 32px;
-  padding: 0 var(--space-2) 0 var(--space-3);
-  background: var(--bg-inset);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  text-align: left;
-  color: var(--fg);
-  transition: border-color var(--dur-fast) var(--ease-out);
-}
-.ec__select:hover { border-color: var(--line-strong); }
-.ec__select.is-open { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
-.ec__select-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ec__select :deep(svg) { flex: none; width: 14px; height: 14px; color: var(--fg-subtle); }
-
 .ec__sizes {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -464,27 +442,6 @@ const title = computed(() => {
 }
 .ec__row :deep(.menu) { display: flex; }
 .ec__kind { display: grid; gap: 6px; }
-
-/* A menu trigger that reads as a field. */
-.ec__select {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  height: 32px;
-  padding: 0 var(--space-2) 0 var(--space-3);
-  background: var(--bg-inset);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  text-align: left;
-  color: var(--fg);
-  transition: border-color var(--dur-fast) var(--ease-out);
-}
-.ec__select:hover { border-color: var(--line-strong); }
-.ec__select.is-open { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
-.ec__select-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ec__select :deep(svg) { flex: none; width: 14px; height: 14px; color: var(--fg-subtle); }
 
 .ec__sizes {
   display: grid;

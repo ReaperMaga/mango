@@ -186,7 +186,7 @@ function draft(action: 'message' | 'review' | 'goal' | 'request') {
       </div>
       <OrchestratorComposer v-if="ui.ask" ref="input" v-model="question" v-model:attachments="files" v-model:busy="busy" :run="run" private-question :disabled="sending" :maxlength="4000" :rows="2" :placeholder="t('runUI.askHint')" @submit="ask" />
       <div class="run-row">
-        <OrchestratorSelect v-model="model" class="run-grow ask-model" :class="{ 'ask-model--local': !model }" :disabled="busy || sending"
+        <OrchestratorSelect v-model="model" class="run-grow ask-model" :disabled="busy || sending"
           :label="t('orchestrator.picker.model')" :options="models" />
         <span v-if="usage" class="run-muted">{{ t('orchestrator.overview.tokens', { n: formatTokens(usage) }) }}</span>
         <UiButton variant="primary" :loading="sending" :disabled="!question.trim() || busy || !model && !!files.length" :aria-label="t('runUI.ask')" @click="ask"><ArrowUp /></UiButton>
@@ -205,9 +205,7 @@ function draft(action: 'message' | 'review' | 'goal' | 'request') {
 .transcript > * { flex: none; }
 .question { align-self: flex-end; max-width: 90%; padding: var(--space-2) var(--space-3); background: var(--bg-panel); border: 1px solid var(--line-soft); border-radius: var(--radius-lg) var(--radius-lg) var(--radius-xs) var(--radius-lg); }
 .compose { flex: none; gap: var(--space-2); }
-.ask-model :deep(.choice) { gap: 7px; padding-left: var(--space-2); font-weight: 520; }
-.ask-model :deep(.choice .icon) { width: 15px; height: 15px; }
-.ask-model--local :deep(.choice .icon) { color: var(--fg-muted); }
+.ask-model :deep(.choice .icon) { width: 15px; height: 15px; color: var(--accent-ink); }
 @container ask (max-height: 460px) {
   .suggestions { display: none; }
 }

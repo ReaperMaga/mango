@@ -1036,8 +1036,7 @@ const initMenu = computed<MenuItem[]>(() => {
           <template #default="{ toggle, open: menuOpen }">
             <button
               type="button"
-              class="gp__branch-btn"
-              :class="{ 'is-open': menuOpen }"
+              class="gp__branch-btn input-select input-select--small"
               aria-haspopup="dialog"
               :aria-expanded="menuOpen"
               :title="menuOpen ? undefined : t('git.panel.branch', { name: branchLabel })"
@@ -1046,7 +1045,7 @@ const initMenu = computed<MenuItem[]>(() => {
               <span v-if="running('checkout')" class="gp__spin" aria-hidden="true" />
               <GitBranch v-else aria-hidden="true" />
               <span class="gp__branch-name">{{ branchLabel }}</span>
-              <ChevronDown class="gp__chev" aria-hidden="true" />
+              <ChevronDown class="select-caret" aria-hidden="true" />
             </button>
           </template>
         </GitBranchPopup>
@@ -1475,22 +1474,7 @@ const initMenu = computed<MenuItem[]>(() => {
 }
 .gp__branch-menu { min-width: 0; flex: 0 1 auto; }
 .gp__branch-menu :deep(.menu__pop) { max-height: min(60vh, 420px); overflow-y: auto; }
-.gp__branch-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  max-width: 100%;
-  height: 26px;
-  padding: 0 6px;
-  border-radius: var(--radius-sm);
-  color: var(--fg-muted);
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.gp__branch-btn:hover:not(:disabled), .gp__branch-btn.is-open { background: var(--bg-hover); color: var(--fg); }
-.gp__branch-btn:disabled { opacity: 0.55; }
-.gp__branch-btn svg { width: 13px; height: 13px; flex: none; stroke-width: 1.75; color: var(--fg-subtle); }
-.gp__branch-btn .gp__chev { width: 12px; height: 12px; color: var(--fg-faint); }
+.gp__branch-btn svg:first-child { width: 13px; height: 13px; flex: none; stroke-width: 1.75; color: var(--fg-subtle); }
 .gp__branch-name {
   min-width: 0;
   font-family: var(--font-mono);
