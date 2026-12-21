@@ -12,7 +12,7 @@ import { graphDetailLimits } from '../types/runGraph.ts'
 import { findingsOf, leadOf, MAX_CHECKS } from './orchestration.ts'
 import { closureHolds } from './runDecisions.ts'
 import { criterionState, currentEvidence, exitedRun, matchesTest, outdatedEvidence } from './criterionEvidence.ts'
-import { cycleKey, findingsAddressed, scrubText } from './runGraph.ts'
+import { cycleKey, findingsAddressed, relativePath, scrubText } from './runGraph.ts'
 import { checkSuperseded } from './runFacts.ts'
 
 type Result = Extract<GraphDetail, { kind: 'evidence' }>['result']
@@ -42,13 +42,6 @@ function tryOf(attempt: string | null): number | null {
     const x = JSON.parse(attempt) as unknown
     return Array.isArray(x) && Number.isInteger(x[2]) ? x[2] as number : Array.isArray(x) && Number.isInteger(x[0]) ? x[0] as number : null
   } catch { return null }
-}
-
-/** A path as the team may see it: relative to the project, without anything that looks like a secret. */
-function relativePath(path: string | undefined): string {
-  if (!path || /^(?:[A-Za-z]:|[\\/~%$]|env:|file:)/.test(path) || /\.\.(?:[\\/]|$)/.test(path)) return ''
-  if (/(?:^|[\\/])\.(?:env|mango|ssh)(?:\.|[\\/]|$)|secret|password|credential|\bid_[a-z0-9]+\b/i.test(path)) return ''
-  return scrubText(path, 300)
 }
 
 /** Details for `nodeId`, or null when the graph has no such node. Reads the record only. */
@@ -169,7 +162,7 @@ export function inspectRunNode(o: Orchestration, graph: RunGraph, nodeId: string
     case 'integration':
       if (p) {
         for (const t of p.tasks ?? []) if (t.id === id.entity) {
-          put('change', t.title + (t.integration ? ' · ' + t.integration : ''))
+          put('change', t.title)
           for (const f of t.changes?.files ?? []) put('change', relativePath(f))
         }
         go({ view: 'changes', phase: p.id })
@@ -274,7 +267,7 @@ export function inspectRunNode(o: Orchestration, graph: RunGraph, nodeId: string
       if (p?.delivery) {
         const d = p.delivery
         if (d.pushed) put('change', d.pushed.slice(0, 12))
-        if (d.pull) put('artifact', '#' + d.pull.number + (d.merged ? ' · merged' : ''))
+        if (d.pull) put('artifact', '#' + d.pull.number)
         go({ view: 'changes', phase: p.id })
       }
       break
@@ -294,13 +287,11 @@ export function inspectRunNode(o: Orchestration, graph: RunGraph, nodeId: string
       go({ view: 'results' })
       break
     case 'outcome':
-      if (o.outcome) put('report', [o.outcome.kind, o.outcome.reason].filter(Boolean).join(' · '))
       put('report', o.outcome?.detail)
       go({ view: 'results' })
       break
     case 'repair': {
       const row = o.attempts?.find(a => a.id === id.attempt)
-      if (row) put('report', row.kind + ' · ' + row.status)
       chat(row?.persona)
       break
     }

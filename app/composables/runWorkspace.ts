@@ -1,6 +1,7 @@
 import type { InjectionKey } from 'vue'
 import type { FeedbackItem, Orchestration } from '~/types/orchestration'
 import type { Attachment } from '~/types/chat'
+import type { GraphViewport } from '~/types/runGraph'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { useThreads } from '~/stores/threads'
 import { awaitsUser, waitingFor } from '~/types/chat'
@@ -20,7 +21,7 @@ export function teamPrompts(run: Orchestration) {
 }
 export function showDecisionInbox(run: string | null) { decisionInbox.value = run }
 export const decisionTarget = ref<{ run: string; phase?: string; view: 'results' | 'plan' } | null>(null)
-export type RunView = 'tasks' | 'results' | 'reviews' | 'changes' | 'plan' | 'overview' | 'artifacts' | 'activity'
+export type RunView = 'tasks' | 'results' | 'reviews' | 'changes' | 'plan' | 'overview' | 'artifacts' | 'activity' | 'graph'
 export interface Destination { view: RunView; phase?: string; task?: string; path?: string }
 export interface RunDraft { text: string; files: Attachment[]; task?: string; recipient?: string; phase?: string }
 export interface PrivateReply {
@@ -55,9 +56,21 @@ export function runScratch(run: Orchestration) {
   if (scratch.size > 12) scratch.delete(scratch.keys().next().value!)
   return state
 }
-export function provideRunWorkspace(run: () => Orchestration | null) {
+// Keep only the camera and local controls across remounts. Never retain a projection or a run.
+const cameras = new Map<string, GraphViewport>()
+export function provideRunWorkspace(run: () => Orchestration | null, paneId: () => string) {
   const orch = useOrchestrator()
   const ui = reactive({
+    graphViewport(o: Orchestration, next?: GraphViewport) {
+      const key = JSON.stringify([paneId(), o.projectPath, o.id])
+      const viewport = next ?? cameras.get(key)
+      if (viewport) {
+        cameras.delete(key)
+        cameras.set(key, viewport)
+        if (cameras.size > 12) cameras.delete(cameras.keys().next().value!)
+      }
+      return viewport
+    },
     canFeedback: computed(() => run()?.format === 2 && orch.canMessage(run()!.id)),
     ask: false, dialog: '' as '' | 'messages' | 'goal' | 'review',
     current: { view: 'tasks' } as Destination,

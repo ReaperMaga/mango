@@ -1,4 +1,5 @@
 import { runUI } from '../runUI.ts'
+import { graphUI } from '../graphUI.ts'
 import { setupUI } from '../setupUI.ts'
 import { actions } from './actions.ts'
 import { agents } from './agents.ts'
@@ -43,6 +44,7 @@ export const en = {
   orchestrator,
   setupUI: setupUI.en,
   runUI: runUI.en,
+  graphUI: graphUI.en,
   plugins,
   project,
   releases,

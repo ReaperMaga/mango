@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Activity, ArrowLeft, CircleMinus, Columns2, Images, ListTodo, ListTree, MessageSquarePlus, PanelsTopLeft, ChartNoAxesColumn, Check, ChevronDown, ChevronRight, TriangleAlert, Users } from 'lucide-vue-next'
+import { Activity, ArrowLeft, CircleMinus, Columns2, Images, ListTodo, ListTree, MessageSquarePlus, PanelsTopLeft, ChartNoAxesColumn, Check, ChevronDown, ChevronRight, TriangleAlert, Users, Workflow } from 'lucide-vue-next'
 import type { Orchestration } from '~/types/orchestration'
 import type { OrchestrationStats } from '~/utils/orchestration'
 import { findingCounts, groupFindings } from '~/utils/reviewFindings'
@@ -160,6 +160,7 @@ const count = computed(() => captureGroups(ui.shots).length + props.run.phases.r
   n + reportTasks(p).length + (p.evidence?.filter(e => e.file?.kind !== 'image').length ?? 0), 0))
 const actions = computed(() => [
   { id: 'overview', icon: PanelsTopLeft },
+  { id: 'graph', icon: Workflow },
   { id: 'plan', icon: ListTree },
   { id: 'artifacts', icon: Images, count: count.value },
   { id: 'activity', icon: Activity },
@@ -169,13 +170,13 @@ const currentAction = computed(() => actions.value.find(a => a.id === view.value
 const menuLabel = computed(() => t('runUI.' + (currentAction.value?.id ?? 'overview')))
 function navigate(id: typeof actions.value[number]['id']) {
   if (id === 'review') ui.dialog = 'review'
-  else ui.go({ view: id, phase: selected.value?.phase.id })
+  else if (id !== view.value) ui.go({ view: id, phase: selected.value?.phase.id })
 }
 function select(index: number) {
   ui.go({ view: 'tasks', phase: phases.value[index]?.phase.id })
 }
 watch(() => props.run.decisions?.find(d => d.kind === 'plan' && d.status === 'pending')?.id, id => {
-  if (id && view.value !== 'plan' && !ui.current.phase) ui.current = { view: 'plan' }
+  if (id && view.value !== 'plan' && view.value !== 'graph' && !ui.current.phase) ui.current = { view: 'plan' }
 }, { immediate: true })
 watch(() => selected.value?.phase.id, revealSelection, { flush: 'post' })
 const asideWidth = ref(360)
@@ -212,7 +213,7 @@ function move(e: KeyboardEvent, index: number) {
 </script>
 
 <template>
-  <div class="ov" :class="{ 'ov--asking': ui.ask, 'ov--resizing': resizing }" :style="{ '--ask-size': asideWidth + 'px' }">
+  <div class="ov" :class="{ 'ov--asking': ui.ask, 'ov--resizing': resizing, 'ov--graph': view === 'graph' }" :style="{ '--ask-size': asideWidth + 'px' }">
     <nav class="ov__nav island" :aria-label="t('orchestrator.overview.phases')">
       <div class="ov__progress">
         <h3>{{ t('orchestrator.overview.phases') }}</h3>
@@ -302,7 +303,8 @@ function move(e: KeyboardEvent, index: number) {
         <ChatMarkdown class="ov__md selectable" :text="run.summary" />
       </OrchestratorDisclosure>
       <Transition name="run-swap">
-        <OrchestratorPlan v-if="view === 'plan'" :run="run" />
+        <OrchestratorGraph v-if="view === 'graph'" :run="run" />
+        <OrchestratorPlan v-else-if="view === 'plan'" :run="run" />
         <OrchestratorArtifacts v-else-if="view === 'artifacts'" :run="run" />
         <OrchestratorRunTeam v-else-if="view === 'activity'" :run="run" :stats="stats" :editable="false" log-only />
         <section v-else-if="view === 'overview'" class="run-stack">
@@ -321,7 +323,7 @@ function move(e: KeyboardEvent, index: number) {
             </UiButton>
           </div>
           <ChatMarkdown v-if="run.summary" class="selectable" :text="run.summary" />
-          <details v-for="d in run.decisions?.filter(d => d.status === 'answered')" :key="d.id">
+          <details v-for="d in run.decisions?.filter(d => d.status === 'answered')" :key="d.id" :data-decision="d.id">
             <summary>{{ d.question }} · {{ new Date(d.answeredAt ?? d.at).toLocaleString() }}</summary>
             <p class="run-note selectable">{{ d.answer || t('runUI.sign') }}</p>
             <ChatAttachmentList v-if="d.attachments?.length" :attachments="d.attachments" />
@@ -345,7 +347,7 @@ function move(e: KeyboardEvent, index: number) {
           />
         </OrchestratorDisclosure>
       </section>
-      <p v-if="job" class="ov__job"><b>{{ running ? t('orchestrator.overview.now') : t('orchestrator.overview.next') }}</b> {{ job }}</p>
+      <p v-if="view !== 'graph' && job" class="ov__job"><b>{{ running ? t('orchestrator.overview.now') : t('orchestrator.overview.next') }}</b> {{ job }}</p>
     </div>
 
     <aside class="ov__side island">
@@ -451,6 +453,7 @@ h3, .ov__summary, .ov__usage-button { margin: 0; font-size: var(--text-lg); colo
   color: var(--fg-muted);
 }
 .step:hover, .ov__usage-button:hover { background: var(--bg-hover); }
+.step:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .step:active, .ov__usage-button:active { background: var(--bg-active); }
 .step[aria-pressed=true] { background: var(--bg-active); color: var(--fg); }
 .step.is-current[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-ink); }
@@ -527,6 +530,13 @@ h3, .ov__summary, .ov__usage-button { margin: 0; font-size: var(--text-lg); colo
 .ov__links { padding-top: var(--space-2); border-top: 1px solid var(--line-soft); }
 .ov__links .step { padding-block: var(--space-1); min-height: 32px; }
 .ov__back { margin: 0 0 var(--space-2); }
+.ov--graph .ov__detail { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: var(--space-2); }
+.ov--graph .ov__back { display: none; }
+.ov--graph:not(.ov--asking) .ov__side { display: none; }
+.ov--graph .ov__compact { display: inline-flex; }
+@container orc (width > 700px) {
+  .ov--graph:not(.ov--asking) { grid-template-columns: clamp(200px, 18%, 270px) minmax(0, 1fr); }
+}
 .ov__more { display: none; }
 /* Interpolate matching tracks only. The divider follows the pointer directly. */
 @container orc (width > 930px) {

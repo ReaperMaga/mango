@@ -30,7 +30,7 @@ watch(() => orch.archivedFor(projectPath.value).map(o => o.id).join(), () => {
   if (viewing.value && !archived.value) viewing.value = null
 })
 const run = computed(() => archived.value ?? current.value)
-const ui = provideRunWorkspace(() => run.value)
+const ui = provideRunWorkspace(() => run.value, () => props.paneId)
 const needs = computed(() => run.value?.decisions?.filter(d => d.status === 'pending') ?? [])
 const inboxCount = computed(() => needs.value.length + (run.value ? teamPrompts(run.value).length : 0))
 watchEffect(() => {

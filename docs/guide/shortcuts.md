@@ -114,6 +114,21 @@ In the menu of the run button under the message box (agent, model, effort, permi
 | <kbd>Shift</kbd> <kbd>F10</kbd> on a commit | Its menu |
 | <kbd>Esc</kbd> | Clear the search |
 
+## Orchestrator run graph
+
+With a graph step focused, use these keys to move around the [run graph](./orchestrator.md#run-graph).
+
+| Keys | Action |
+| --- | --- |
+| Arrow keys | Move to a nearby step |
+| <kbd>Home</kbd> / <kbd>End</kbd> | First / last visible step in run order |
+| <kbd>Enter</kbd> or <kbd>Space</kbd> | Inspect the focused step |
+| <kbd>+</kbd> / <kbd>−</kbd> | Expand / collapse a focused phase, or zoom in / out on other steps |
+| <kbd>0</kbd> | Fit the whole graph |
+| <kbd>/</kbd> | Focus search |
+| <kbd>Enter</kbd> / <kbd>Shift</kbd> <kbd>Enter</kbd> in search | Next / previous match |
+| <kbd>Esc</kbd> | Close the inspector, clear search text or clear highlighting, depending on focus |
+
 ## Terminal panel
 
 | Keys | Action |

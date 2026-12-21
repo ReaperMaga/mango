@@ -110,6 +110,22 @@ Lowering a reviewer’s strictness leaves existing blockers in place. If a Stric
 
 **Pause** lets current turns finish. **Stop** interrupts them. **Resume** continues saved work after a pause, failure or restart. While paused you can change models for future turns. The team’s membership remains fixed.
 
+### Run graph
+
+Choose **Graph** beside **Overview** to follow the whole run. In a narrow window, open the view menu next to the phase picker. To inspect an archived run, choose **History**, **View**, then **Graph**. The graph inside **Tasks** still shows just the selected phase.
+
+Read from left to right. Solid arrows connect prerequisites to the steps that need them. Dashed arrows show recorded sequence and dotted arrows show planned work. Expand a phase with its chevron to see parallel assignments, review rounds and retries. A ready step can still be waiting for dispatch. Mango only marks observed work as running. Remote snapshots can be stale and older runs may lack timing history.
+
+Select a step to see its owner, timing, evidence, file scope and links to related steps or the original task, results, review, decision or chat where available. A reported check is a claim by the team. An observed success requires recorded evidence. The graph uses short filtered excerpts and leaves out private Ask Mango conversations. Keep secrets out of team messages and reports.
+
+- Drag empty space or scroll to pan. Hold **Ctrl** or **Cmd** while scrolling to zoom. **Fit graph** shows the whole run. **Reset view** returns to the start at actual size.
+- Search by title, step type, status or owner. Press **Enter** to reveal a match even inside a closed phase. **Outline** lists the visible steps and their inputs.
+- The active and blocked counters cycle through matching steps. **Follow active work** keeps active work in view until you pan or zoom manually.
+- Use **Highlight** to trace inputs, dependents or the estimated critical path. The estimate uses recorded durations when available and otherwise uses dependencies. **Timing** links back to the longest measured steps.
+- Press **Esc** to close the inspector. Use **Back** to return to the previous view. See [graph shortcuts](./shortcuts.md#orchestrator-run-graph).
+
+Graph is read-only. Viewing a run never starts a job, takes ownership or saves your camera position to the run. Make decisions in **Needs you** and use the run header for pause, resume or stop.
+
 ### Completion and recovery
 
 After the phases finish, the lead checks the goal. If it reports missing work without adding a phase, Mango pauses as **Incomplete**. If the last allowed check adds work, the team finishes that work and pauses because no check remains to verify it. The overview shows the reason and the lead’s explanation when available. Mango withholds the final summary, final push and run issue closure. For managed workflows, it also withholds publication, PR creation and merging for that last batch of work. Earlier phase publications can already exist.
