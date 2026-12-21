@@ -86,6 +86,8 @@ Expand a row in **Tasks** to inspect dependencies or read the worker’s report.
 
 Pause, resume or stop work and revisit earlier runs. Existing started runs keep legacy assignments. **Plan on GitHub**, phase commits and pushes are separate choices. A remote run can be driven by this computer or by the environment’s Full auto coordinator. Connected desktop and [mobile](./ios#project-tools) clients can submit decisions and messages to the coordinator. While the coordinator drives a run, only it writes the run: the environment refuses any other computer's save, and a computer that restarts reads the coordinator's copy before it may resume. The environment keeps earlier copies of each run as checkpoints (`~/.local/share/mango/runs/<id>.history/`, the newest 40); if an older copy ever replaces a newer one, the next coordinator puts the newer one back, paused, instead of redoing the work. Generating reviewers, additional agent questions, review rounds, planning revisions and model-backed Ask Mango use quota.
 
+Close a setup draft from its tab or the **×** on its sidebar row. The row disappears until you reopen the Orchestrator in that project. Mango keeps your draft.
+
 Use the check mark on an idle Orchestrator run to put the team under **Settled** or bring it back. You can also settle a single chat from its tab menu. The sidebar groups the team under **Settled** once all its unarchived chats are settled. These marks leave the run's outcome unchanged.
 
 ### Background tasks and sub-agents (Claude Code, Codex, OpenCode)

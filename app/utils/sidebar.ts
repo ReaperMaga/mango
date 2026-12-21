@@ -1,5 +1,6 @@
-import type { OrchestrationStatus } from '../types/orchestration.ts'
+import type { Orchestration, OrchestrationStatus } from '../types/orchestration.ts'
 import type { Thread } from '../types/chat.ts'
+import { orchestratorTabId } from './orchestratorTabs.ts'
 
 export type SidebarFolds = { open?: boolean; settled?: boolean; archived?: boolean }
 
@@ -16,6 +17,11 @@ export function sidebarFoldsOf(value: unknown): Record<string, SidebarFolds> {
     out[path] = folds
   }
   return out
+}
+
+/** Setup follows its project's tab. Once started, the team stays reachable even with the tab closed. */
+export function sidebarRun(run: Orchestration | null, tabs: readonly string[]) {
+  return run?.status === 'draft' && !tabs.includes(orchestratorTabId(run.projectPath)) ? null : run
 }
 
 /**

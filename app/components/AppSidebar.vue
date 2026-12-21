@@ -8,7 +8,7 @@ import { runMatches } from '~/utils/orchestratorView'
 import { openOrchestrator, useOrchestratorWords } from '~/composables/orchestratorWords'
 import { hasUnreadResult, type Thread } from '~/types/chat'
 import { projectLabel } from '~/utils/paths'
-import { sidebarActivity, sidebarSections, sidebarTeam, type SidebarFolds } from '~/utils/sidebar'
+import { sidebarActivity, sidebarRun, sidebarSections, sidebarTeam, type SidebarFolds } from '~/utils/sidebar'
 import { chatTitle } from '~/utils/chatTexts'
 import { useNow } from '~/utils/time'
 import type { MenuItem } from '~/types/ui'
@@ -120,7 +120,7 @@ const groups = computed(() => {
     const searching = !!query.value && !byName
     const expanded = !workspace.value || (temporary?.open ?? (!!query.value || !!folds?.open))
     const live = threads.forProject(path)
-    const run = orch.current(path)
+    const run = sidebarRun(orch.current(path), threads.tabs)
     const chats = run ? orch.chatsOf(run.id) : []
     const team = sidebarTeam(chats, run?.status)
     // A match in a settled or archived chat must not bring the active block back.

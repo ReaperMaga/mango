@@ -2,13 +2,34 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Thread } from '../app/types/chat.ts'
 import { projectLabel } from '../app/utils/paths.ts'
-import { chatsByProject, sidebarActivity, sidebarFoldsOf, sidebarSections, sidebarTeam } from '../app/utils/sidebar.ts'
+import { demoDraft } from '../app/utils/orchestration.ts'
+import { orchestratorTabId } from '../app/utils/orchestratorTabs.ts'
+import { chatsByProject, sidebarActivity, sidebarFoldsOf, sidebarRun, sidebarSections, sidebarTeam } from '../app/utils/sidebar.ts'
 
 const local = 'C:\\work\\api'
 const remote = 'env://host/dev/home/agent/api'
 const chat = (id: string, fields: Partial<Thread> = {}) =>
   ({ id, projectPath: local, status: 'working', createdAt: 0, updatedAt: 0, ...fields }) as Thread
 const ids = (rows: Thread[]) => rows.map(t => t.id)
+
+test('closing a setup tab hides only its own draft and reopening shows it again', () => {
+  const draft = demoDraft(local)
+  const other = demoDraft(remote)
+  const tabs = [orchestratorTabId(remote), orchestratorTabId(local), 'chat']
+  assert.equal(sidebarRun(draft, tabs), draft)
+  tabs.splice(1, 1)
+  assert.equal(sidebarRun(draft, tabs), null)
+  assert.equal(sidebarRun(other, tabs), other)
+  tabs.push(orchestratorTabId(local))
+  assert.equal(sidebarRun(draft, tabs), draft)
+})
+
+test('started runs stay in the sidebar without an open tab', () => {
+  for (const status of ['running', 'paused', 'failed', 'done'] as const) {
+    const run = { ...demoDraft(local), status }
+    assert.equal(sidebarRun(run, []), run)
+  }
+})
 
 test('equal project names show the nearest distinguishing folder, including aliases', () => {
   const peers = [local, 'D:\\work\\api', remote]
