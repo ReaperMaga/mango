@@ -19,11 +19,17 @@ interface BoardPrefs {
   visited: number
   group: Group
   templates: string[]
+  /** Orchestrators hidden from the board on this device, by run ID. The run and its chats stay unchanged. */
+  settledRuns: string[]
+  settleRun: (id: string, settled: boolean) => void
   mark: (id: string, patch: Mark) => void
 }
 
 export const useBoard = create<BoardPrefs>()(persist(set => ({
-  marks: {}, views: [], visited: 0, group: 'Status', templates: [],
+  marks: {}, views: [], visited: 0, group: 'Status', templates: [], settledRuns: [],
+  settleRun(id, settled) {
+    set(s => ({ settledRuns: settled ? [...new Set([...s.settledRuns, id])] : s.settledRuns.filter(r => r !== id) }))
+  },
   mark(id, patch) {
     set(s => ({ marks: { ...s.marks, [id]: { ...s.marks[id], ...patch } } }))
   },

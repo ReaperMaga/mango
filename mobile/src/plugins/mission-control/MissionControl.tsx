@@ -22,7 +22,10 @@ import { useThreads } from '@/state/threads'
 import { makeStyles, space, touch, useTheme } from '@/theme'
 import { Badge, Banner, Button, EmptyState, ListRow, ListSection, SearchField, Sheet, Text, haptic, type BadgeTone } from '@/ui'
 import { readOnlyChat } from '@/state/threadModel'
-import { groupChats, primary, projectLabels, sections, teamSection, titles, type Section } from './board'
+import { addCounts, countsLabel, groupChats, primary, projectLabels, runCounts, sections, teamChats, teamSection, titles, type Section } from './board'
+import type { Orchestration } from '~/types/orchestration'
+import { useTeamRuns } from '@/state/teamRuns'
+import { useUndo } from '@/state/undo'
 import { useBoard } from './settings'
 import { BoardTools } from './Tools'
 import { groupName, topics, weight, sharedFiles } from './organizer'
@@ -37,20 +40,25 @@ const tones = { waiting: 'waiting', finished: 'done', running: 'running', error:
 const badges: Record<Section, BadgeTone> = { ...tones, recent: 'neutral', idle: 'neutral', settled: 'neutral' }
 
 // Poll running instances even before their first chat appears. Each pass reads revisions first.
+// A place that cannot be read keeps its last known runs, so their chats stay on the orchestrator.
 async function syncBoard() {
   const { envs, instances } = useEnvs.getState()
   const runs = await Promise.all(placesOf(envs, instances).map(async ({ env, instance }) => {
     const at = { hostId: env.id, instance }
     const [, teams] = await Promise.all([syncEnv(at).catch(() => {}), backend.teamRuns(at).catch(() => null)])
-    return teams
+    return { teams, prefix: `env://${env.id}/${instance}/` }
   }))
-  return { teams: runs.flatMap(t => t ?? []), incomplete: runs.includes(null) }
+  const fresh = runs.flatMap(r => r.teams ?? [])
+  useTeamRuns.getState().save(fresh)
+  const cached = Object.values(useTeamRuns.getState().runs)
+  const kept = runs.filter(r => !r.teams).flatMap(r => cached.filter(t => t.run.projectPath.startsWith(r.prefix)))
+  return { teams: [...fresh, ...kept], incomplete: runs.some(r => !r.teams) }
 }
 
 export function MissionControl() {
   const tr = useStrings()
   const router = useRouter()
-  const [board, setBoard] = useState<{ teams: TeamRun[]; incomplete: boolean }>({ teams: [], incomplete: false })
+  const [board, setBoard] = useState<{ teams: TeamRun[]; incomplete: boolean }>(() => ({ teams: Object.values(useTeamRuns.getState().runs), incomplete: false }))
   const load = useCallback(async () => setBoard(await syncBoard()), [])
   const s = useStyles()
   const t = useTheme()
@@ -63,7 +71,7 @@ export function MissionControl() {
   const [tools, showTools] = useState(false)
   const [focus, setFocus] = useState(false)
   const [tag, setTag] = useState('')
-  const { group, marks, visited, mark } = useBoard()
+  const { group, marks, visited, mark, settledRuns, settleRun } = useBoard()
   const previous = useRef(threads)
   useEffect(() => {
     for (const c of Object.values(threads)) {
@@ -76,7 +84,7 @@ export function MissionControl() {
   const [filter, setFilter] = useState<Filter | null>(null)
   const [project, setProject] = useState<string | null>(null)
   const [picking, setPicking] = useState(false)
-  const [folds, setFolds] = useState<Partial<Record<Section, boolean>>>({ idle: true, settled: true })
+  const [folds, setFolds] = useState<Partial<Record<Section | 'orchestrators' | 'settledRuns', boolean>>>({ idle: true, settled: true, settledRuns: true })
   const [review, setReview] = useState<{ chat: Thread; pending: string[] } | null>(null)
   const [refreshing, setRefreshing] = useState(false)
 
@@ -88,12 +96,16 @@ export function MissionControl() {
   const hosts = new Map(envs.map(env => [env.id, env]))
   const host = (path: string) => hosts.get(envOf(path)?.hostId ?? '')
   const place = (path: string) => placeOf(path, host(path) ?? null)
-  const chats = Object.values(threads).filter(c => !c.archived && host(c.projectPath)
+  const settled = new Set(settledRuns)
+  const runsHere = board.teams.filter(({ run }) => host(run.projectPath) && !run.archived && run.status !== 'draft')
+  const members = teamChats(runsHere.map(t => t.run), threads)
+  const chats = Object.values(threads).filter(c => !c.archived && host(c.projectPath) && !members.has(c.id)
     && (!c.parentId || (elsewhere[c.id]?.status ?? c.status) === 'waiting'))
-  const available = board.teams.flatMap(({ run }) => {
-    const section = host(run.projectPath) && teamSection(run, threads)
-    return section ? [{ run, section }] : []
+  const available = runsHere.flatMap(({ run }) => {
+    const section = !settled.has(run.id) && teamSection(run)
+    return section ? [{ run, section, counts: runCounts(run, threads, elsewhere) }] : []
   })
+  const settledTeams = runsHere.filter(({ run }) => settled.has(run.id))
   const projects = groupByProject(chats).map(({ path, name, chats }) => ({ path, name, chats }))
   const known = new Set(projects.map(p => p.path))
   for (const { run: { projectPath: path } } of available) {
@@ -134,9 +146,16 @@ export function MissionControl() {
     [titleOf(run), projectName(run.projectPath), ...run.phases.flatMap(p => [p.title, p.delivery?.branch,
       p.issue && '#' + p.issue.number, p.delivery?.pull && '#' + p.delivery.pull.number])]
       .some(value => value?.toLowerCase().includes(search)))
-  const teams = matchingTeams.filter(({ section }) => filter ? section === filter
-    : section === 'finished' ? !!search && !focus : section !== 'idle' || !focus)
-  const teamCount = (key: Filter) => matchingTeams.filter(t => t.section === key).length
+  const teams = matchingTeams.filter(({ section, counts }) => filter ? section === filter || counts[filter] > 0
+    : !focus || section !== 'idle' || primary.some(key => counts[key] > 0))
+  const teamCount = (key: Filter) => matchingTeams.reduce((n, t) => n + t.counts[key], 0)
+  const settle = (run: Orchestration) => {
+    haptic('select')
+    settleRun(run.id, true)
+    useUndo.getState().offer(tr('Orchestrator settled'), () => settleRun(run.id, false))
+  }
+  const teamsFolded = !filter && !query.trim() && !!folds.orchestrators
+  const settledFolded = !!folds.settledRuns
   const stale = envs.filter(e => ['error', 'reconnecting'].includes(status[e.id]?.state ?? ''))
   const clear = () => { setProject(null); setFilter(null); setQuery(''); setTag(''); setFocus(false) }
   const pick = (path: string | null) => { setProject(path); setPicking(false) }
@@ -190,19 +209,32 @@ export function MissionControl() {
         </View>
       </View>
       {board.incomplete && !offline && !stale.length ? <Banner message={tr('Some teams could not be loaded.')} /> : null}
-      {teams.length ? <ListSection title={tr('Team progress')}>
-        {teams.map(({ run }) => {
+      {teams.length ? <ListSection title={tr('Orchestrators')} folded={teamsFolded}
+        onToggleFold={filter || query.trim() ? undefined : () => setFolds({ ...folds, orchestrators: !teamsFolded })}
+        aside={<>
+          {teamsFolded ? <Text variant="caption" tone="subtle" numberOfLines={1} style={s.counts}>{countsLabel(addCounts(teams.map(t => t.counts)), tr)}</Text> : null}
+          <Badge tone="neutral" label={String(teams.length)} />
+        </>}>
+        {teamsFolded ? null : teams.map(({ run, counts }) => {
           const path = run.projectPath
           const phase = run.phases.find(p => p.status !== 'done' && !p.skipped) ?? run.phases.at(-1)
           const delivery = phase?.delivery
           const refs = [phase?.issue && '#' + phase.issue.number, delivery?.pull && 'PR #' + delivery.pull.number,
             delivery?.branch].filter(Boolean).join(' · ')
           const questions = run.decisions?.filter(d => d.status === 'pending') ?? []
-          const progress = run.phases.length ? run.phases.filter(p => p.status === 'done' || p.skipped).length + '/' + run.phases.length : ''
+          const done = run.phases.filter(p => p.status === 'done' || p.skipped).length
+          const size = run.personas.length || Object.keys(run.chats).length
           return <ListRow key={path + run.id} title={titleOf(run)}
-            subtitle={[labels.get(path) ?? projectName(path), place(path), progress, refs, run.note || phase?.title].filter(Boolean).join(' · ')}
-            subtitleLines={3} subtitleTone={run.status === 'failed' ? 'error' : 'subtle'}
+            subtitle={[
+              countsLabel(counts, tr),
+              [labels.get(path) ?? projectName(path), place(path)].join(' · '),
+              [size + ' ' + tr(size === 1 ? 'member' : 'members'), run.phases.length ? done + '/' + run.phases.length + ' ' + tr('Phases complete') : '', refs].filter(Boolean).join(' · '),
+              run.note || phase?.title,
+            ].filter(Boolean).join('\n')}
+            subtitleLines={4} subtitleTone={run.status === 'failed' ? 'error' : 'subtle'}
             detail={questions.length ? tr('Needs you') + ' · ' + questions.length : tr(run.status)}
+            accessibilityHint={tr('Long press to settle')}
+            onLongPress={() => settle(run)}
             onPress={() => router.push({ pathname: '/team', params: { path, id: run.id } })} />
         })}
       </ListSection> : null}
@@ -223,6 +255,13 @@ export function MissionControl() {
       {!visible.length && !teams.length ? (project || tag || focus || filter || query.trim()
         ? <EmptyState icon={SearchX} title={tr('No chats match')} action={<Button label={tr('Clear filters')} onPress={clear} />} />
         : <EmptyState icon={Radar} title={tr('No chats yet')} body="Start a chat from Home or pull down to refresh your environments." />) : null}
+      {settledTeams.length && !filter && !focus && !query.trim() ? <ListSection title={tr('Settled orchestrators')} folded={settledFolded}
+        onToggleFold={() => setFolds({ ...folds, settledRuns: !settledFolded })}
+        aside={<Badge tone="neutral" label={String(settledTeams.length)} />}>
+        {settledFolded ? null : settledTeams.map(({ run }) => <ListRow key={run.id} title={titleOf(run)}
+          subtitle={[labels.get(run.projectPath) ?? projectName(run.projectPath), place(run.projectPath)].join(' · ')}
+          detail={tr('Restore')} onPress={() => { haptic('select'); settleRun(run.id, false) }} />)}
+      </ListSection> : null}
       {review ? (
         <ReviewSheet chat={review.chat} remaining={pending.length} onNext={next} onClose={() => setReview(null)}
           project={labels.get(review.chat.projectPath) ?? projectName(review.chat.projectPath)} place={place(review.chat.projectPath)}
@@ -251,6 +290,7 @@ const useStyles = makeStyles(t => ({
   filters: { flexDirection: 'row', gap: space[1] },
   filter: { flex: 1, alignItems: 'center', paddingVertical: space[2], borderWidth: 1, borderColor: 'transparent', borderRadius: t.radius.md },
   center: { textAlign: 'center' },
+  counts: { flexShrink: 1 },
   active: { backgroundColor: t.colors.bgActive },
   selected: { borderColor: t.colors.lineStrong },
 }))

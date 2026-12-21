@@ -1,4 +1,8 @@
-import { Linking } from 'react-native'
+import { AppState, Linking } from 'react-native'
+import { useTeamRuns } from '@/state/teamRuns'
+import { useNetwork } from '@/state/network'
+import type { ElsewhereRun } from '@/state/threadModel'
+import { chatSection, countsLabel, runCounts, titles, type Section } from '@/plugins/mission-control/board'
 import { prepareTeam, teamOptions, teamLink } from '@/remote/teamWorkflow'
 import { runRepository } from '~/utils/executionPolicy'
 import type { Orchestration } from '~/types/orchestration'
@@ -8,7 +12,7 @@ import { useAgentModels } from '@/agents/models'
 import { startPolling } from '@/screens/livePoll'
 import { useState, useCallback, useRef } from 'react'
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
-import { AGENTS, type Attachment, type CliAgentId } from '~/types/chat'
+import { AGENTS, type Attachment, type CliAgentId, type Thread } from '~/types/chat'
 import type { Decision, DecisionAction } from '~/types/orchestration'
 import { findingsOf, newOrchestration, newPersona, titleOf } from '~/utils/orchestration'
 import { setWorkerGroups } from '~/utils/runWorkflow'
@@ -18,7 +22,7 @@ import type { TeamAction, TeamRun } from '@/remote/teams'
 import { useThreads } from '@/state/threads'
 import { envOf, syncEnv } from '@/remote/chatSync'
 import { ScreenScroll } from '@/screens/Screen'
-import { messageOf, projectName } from '@/screens/names'
+import { OFFLINE, messageOf, projectName } from '@/screens/names'
 import { Banner, Button, ButtonRow, RipenessDot, ListRow, ListSection, Segmented, Text, ToggleRow } from '@/ui'
 import { TeamInput } from '@/screens/TeamInput'
 
@@ -30,7 +34,10 @@ export default function Team() {
   const router = useRouter()
   const version = useRef(0)
   const [selected, select] = useState(id)
-  const [runs, setRuns] = useState<TeamRun[]>([])
+  // Start from the last saved copy, so a run opens while offline or before the environment answers.
+  const [runs, setRuns] = useState<TeamRun[]>(() => Object.values(useTeamRuns.getState().runs).filter(t => t.run.projectPath === path))
+  const [loaded, setLoaded] = useState(false)
+  const offline = useNetwork(st => st.online === false)
   const [goal, setGoal] = useState('')
   const [note, setNote] = useState('')
   const [recipient, setRecipient] = useState('')
@@ -49,18 +56,23 @@ export default function Team() {
   const [busy, setBusy] = useState(false)
   const [confirm, setConfirm] = useState('')
   const threads = useThreads(s => s.threads)
+  const elsewhere = useThreads(s => s.elsewhere)
   const current = runs.find(t => t.run.id === selected)
   const run = current?.run
   const load = useCallback(async () => {
     const request = ++version.current
     const list = await backend.teamRuns(path)
     if (version.current !== request) return
+    useTeamRuns.getState().save(list)
     setRuns(list)
+    setLoaded(true)
     const at = envOf(path)
     if (at) await syncEnv(at)
   }, [path])
   useFocusEffect(useCallback(() => {
-    return startPolling(() => load().catch(e => setError(messageOf(e))), 8000, { immediate: true })
+    return startPolling(() => load().then(() => setError(''), e => setError(messageOf(e))), 8000, {
+      immediate: true, canRun: () => AppState.currentState === 'active' && useNetwork.getState().online !== false,
+    })
   }, [load]))
   const act = async (action: TeamAction, sent?: () => void) => {
     if (busy) return
@@ -95,7 +107,7 @@ export default function Team() {
   return <ScreenScroll>
     <Stack.Screen options={{ title: tr('Orchestrator') }} />
     <Text variant="label">{projectName(path)}{backend.real ? '' : ' · ' + tr('Simulated')}</Text>
-    {error ? <Banner tone="error" message={error} /> : null}
+    {offline ? <Banner title={tr(OFFLINE.title)} message={tr(OFFLINE.message)} /> : error ? <Banner tone="error" message={error} /> : null}
     {selected ? <Button variant="ghost" label={tr('All runs')} onPress={back} /> : null}
     {current && run ? <>
       <Text variant="title">{titleOf(run)}</Text>
@@ -132,12 +144,11 @@ export default function Team() {
         <Button disabled={busy} label={tr(confirm === 'resume' ? 'Confirm resume' : 'Resume')} onPress={() => void act({ kind: 'resume', team: current })} />
       </> : run.status === 'running' ? <Text>{tr('Controlled by another computer')}</Text> : null}
       {run.summary ? <Text>{run.summary}</Text> : null}
-      <ListSection title={tr('Team')}>
-        {run.personas.map(p => {
-          const chat = run.chats[p.id]
+      <ListSection title={tr('Team')} footer={countsLabel(runCounts(run, threads, elsewhere), tr) || undefined}>
+        {memberOrder(run, threads, elsewhere).map(({ persona: p, chat, section }) => {
           const member = chat ? threads[chat] : undefined
-          return <ListRow key={p.id} leading={member ? <RipenessDot status={member.status} /> : undefined} title={p.name} subtitle={AGENTS[p.agent]?.name + ' · ' + p.model}
-            detail={member && tr(member.status)} onPress={chat && threads[chat] ? () => router.push({ pathname: '/chat/[id]', params: { id: chat } }) : undefined} />
+          return <ListRow key={p.id} leading={member ? <RipenessDot status={elsewhere[member.id]?.status ?? member.status} /> : undefined} title={p.name} subtitle={AGENTS[p.agent]?.name + ' · ' + p.model}
+            detail={section && tr(titles[section])} onPress={member ? () => router.push({ pathname: '/chat/[id]', params: { id: member.id } }) : undefined} />
         })}
       </ListSection>
       {run.phases.map(p => <ListSection key={p.id} title={p.title}>
@@ -158,7 +169,7 @@ export default function Team() {
         {p.criteria?.map(c => <ListRow key={c.id} title={c.description} detail={tr(c.result)} />)}
         {p.evidence?.slice(-6).map(e => <ListRow key={e.id} title={e.summary} subtitle={e.file?.name} detail={e.stale ? tr('Outdated') : tr(e.source)} />)}
       </ListSection>)}
-    </> : selected ? <Text>{tr('Waiting for the shared run…')}</Text> : <>
+    </> : selected ? <Text>{tr(offline ? 'This run has not been loaded on this device yet.' : loaded ? 'This run is no longer available.' : 'Waiting for the shared run…')}</Text> : <>
       {runs.length ? <ListSection title={tr('Runs')}>{runs.map(({ run: r }) => <ListRow key={r.id} title={titleOf(r)} detail={tr(r.status)} onPress={() => { setConfirm(''); select(r.id) }} />)}</ListSection> : null}
       <TeamInput path={path} label={tr('New team goal')} value={goal} disabled={busy}
         change={v => { setGoal(v.slice(0, 20000)); setConfirm('') }}>
@@ -207,6 +218,17 @@ export default function Team() {
       </TeamInput>
     </>}
   </ScreenScroll>
+}
+
+// Members that need you or have unread results come first, in board order.
+function memberOrder(run: Orchestration, threads: Record<string, Thread>, elsewhere: Record<string, ElsewhereRun>) {
+  const rank: Section[] = ['waiting', 'error', 'finished', 'running', 'idle', 'settled']
+  return run.personas.map((persona, index) => {
+    const chat = run.chats[persona.id]
+    const member = chat ? threads[chat] : undefined
+    const section = member && !member.archived ? chatSection(member, elsewhere) : undefined
+    return { persona, chat, section, index }
+  }).sort((a, b) => (a.section ? rank.indexOf(a.section) : rank.length) - (b.section ? rank.indexOf(b.section) : rank.length) || a.index - b.index)
 }
 
 function TeamReference({ run, number, pull, merged }: { run: Orchestration; number: number; pull?: boolean; merged?: boolean }) {
