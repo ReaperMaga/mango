@@ -1,7 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Orchestration } from '../app/types/orchestration.ts'
-import { createGraphCameras, graphRoute, shouldShowPendingPlan } from '../app/utils/runGraphNavigation.ts'
+import { scopeOf } from '../app/utils/runGraphLinks.ts'
+import { frameOf, keyboardNeighbor } from '../app/utils/runGraphCanvas.ts'
+import { layoutRun } from '../app/utils/runGraphLayout.ts'
+import { navigationGraph, createGraphCameras, graphRoute, shouldShowPendingPlan } from '../app/utils/runGraphNavigation.ts'
 import { initialViewport } from '../app/utils/runGraphViewport.ts'
 
 const run = {
@@ -72,4 +75,20 @@ test('camera memory isolates panes, projects and runs and keeps the twelve most 
   assert.equal(camera('1', run), undefined)
   assert.equal(camera('0', run), first)
   for (let i = 2; i <= 12; i++) assert.ok(camera(String(i), run))
+})
+
+test('proposal keeps its identity outside the inspector group and keyboard frame', () => {
+  const source = { runId: 'r', edges: [], nodes: [
+    { id: 'proposal', kind: 'assign', proposal: true, phaseId: 'p', title: null, attempt: null },
+    { id: 'phase', kind: 'phase', phaseId: 'p', title: null, attempt: null },
+    { id: 'task', kind: 'task', phaseId: 'p', title: null, attempt: null },
+  ] } as const
+  const graph = navigationGraph(source)
+  const layout = layoutRun(graph, ['p'])
+  assert.deepEqual([...scopeOf(graph, 'phase')], ['phase', 'task'])
+  assert.equal(frameOf(graph, layout, ['p'], 'proposal'), null)
+  assert.equal(keyboardNeighbor(graph, layout, ['p'], 'phase', 'down', 'proposal'), 'task')
+  assert.equal(source.nodes[0].phaseId, 'p')
+  assert.equal(navigationGraph(source), graph, 'clock updates keep structural identity')
+  assert.equal(navigationGraph(graph), graph)
 })

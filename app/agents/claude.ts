@@ -744,10 +744,22 @@ function run(options: AgentRunOptions): AgentRun {
       else if (diff && t?.shape.tool === 'write') summary = `+${diff.filter(l => l.kind === 'add').length}`
       const sub = subagents.get(b.tool_use_id)
       if (sub && !isError && (sub.background || extra?.status === 'async_launched')) summary = 'in background'
-      const exited = t?.shape.tool === 'bash' && !t.shape.background && content.length === 1 && summary !== 'in background' &&
-        !extra?.interrupted && !extra?.backgroundTaskId && !extra?.timedOut && Number.isSafeInteger(extra?.exitCode)
-      emit({ type: 'tool-end', id: b.tool_use_id, status: isError ? 'error' : 'ok', summary, output, diff,
-        ...(exited ? { exitCode: extra.exitCode } : {}), ...(images.length ? { images } : {}), ...scoped(t?.scope) })
+      // Bash commonly returns only stdout, stderr and interrupted:false. That
+      // says nothing about the process exit, even with is_error:false.
+      // Some foreground failures carry the exit in the tool's error envelope.
+      // Never read a code from stdout, assistant prose or a background launch.
+      const failure = isError && typeof extra === 'string' &&
+        !/\b(?:interrupted|cancelled|canceled|timed? out|timeout|background)\b/i.test(extra)
+        ? /^Error: Exit code ([1-9]\d{0,8})(?:\r?\n|$)/.exec(extra) : null
+      const code = failure ? Number(failure[1]) : extra?.exitCode ?? extra?.exit_code
+      const exited = t?.name === 'Bash' && !interrupted && !t.shape.background && content.length === 1 && summary !== 'in background' &&
+        !extra?.interrupted && !extra?.backgroundTaskId && !extra?.background_task_id && !extra?.timedOut && !extra?.timed_out &&
+        !extra?.partial && !extra?.signal && !extra?.cancelled && !extra?.canceled &&
+        (extra?.status === undefined || extra.status === 'completed' || extra.status === 'exited') &&
+        Number.isSafeInteger(code) && (!isError || code !== 0) &&
+        (extra.exitCode === undefined || extra.exitCode === code) && (extra.exit_code === undefined || extra.exit_code === code)
+      emit({ type: 'tool-end', id: b.tool_use_id, status: isError || exited && code !== 0 ? 'error' : 'ok', summary, output, diff,
+        ...(exited ? { exitCode: code } : {}), ...(images.length ? { images } : {}), ...scoped(t?.scope) })
       // The main session changed folders. A sub-agent's switch moves only that sub-agent.
       if (!isError && !t?.scope && extra && typeof extra === 'object') worktreeMove(t?.name, extra)
       // A sub-agent that was waited for is done when its result is in; one in the background reports later.
@@ -775,6 +787,8 @@ function run(options: AgentRunOptions): AgentRun {
     const task = tasks.get(id)
     if (ended || !task || task.shown || task.ended) return
     task.shown = true
+    const tool = task.toolId ? tools.get(task.toolId) : undefined
+    if (tool?.name === 'Bash') tool.shape.background = true
     emit({ type: 'task-start', id, kind: task.kind, title: task.title, ...(task.toolId ? { toolId: task.toolId } : {}) })
   }
 

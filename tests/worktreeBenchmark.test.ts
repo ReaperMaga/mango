@@ -3,10 +3,11 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { previewWorkspace, workspaceSession } from '../app/utils/workerWorktrees.ts'
 import { CHECKPOINTS, SharedFolders } from '../app/coordinator/shared.ts'
 import {
   MAX_NOISE_FLOOR, MIN_NOISE_FLOOR, args, checkpointer, compareCounts, compareRounds, envelope, measureCheckpoints,
-  roundOrder, runPadding, signTest, stats, valueImports, type Round,
+  roundOrder, runPadding, sampleRun, signTest, stats, valueImports, workerLifecycle, type Round,
 } from '../scripts/benchmark-worktrees.ts'
 
 /** Rounds whose candidate runs take `ratio` times the reference's, each run off by the given factors. */
@@ -18,6 +19,23 @@ const quiet = (n: number) => Array.from({ length: n }, (_, i) => [1, 1 + (i % 2 
 test('importing the benchmark runs nothing and leaves child_process alone', async () => {
   const cp = await import('node:child_process')
   assert.equal(cp.execFileSync.name, 'execFileSync')
+})
+
+test('the worktree benchmark exercises the real launch and integration guards', async () => {
+  const task = { id: 'one', title: 'One', isolated: true, writes: ['src/a'] }
+  const phase = { id: 'phase', status: 'working', tasks: [task] }
+  const o = sampleRun('run', [phase])
+  const authorized: string[] = []
+  // The benchmark loads several Git revisions against a minimal structural fixture.
+  const real = workspaceSession(o as unknown as Parameters<typeof workspaceSession>[0], async (r, authorize) => {
+    if (authorize) { authorize(); authorized.push(r.op) }
+    return previewWorkspace('/app', r)
+  }, async () => {})
+  const s = workerLifecycle(real as unknown as Parameters<typeof workerLifecycle>[0])
+  await s.before(phase, task)
+  await s.after(phase, task)
+  await s.integrate(phase, task)
+  assert.deepEqual(authorized, ['open', 'integrate'])
 })
 
 test('stats are the usual order statistics', () => {

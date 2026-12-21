@@ -74,7 +74,7 @@ export function phasesToReveal(graph: RunGraph, expanded: Expanded, ids: Iterabl
 export function layoutKey(graph: RunGraph, expanded: Expanded) {
   const ids = new Set(graph.nodes.map(n => n.id))
   const edges = graph.edges.filter(e => ids.has(e.from) && ids.has(e.to)).map(e => e.id).sort()
-  return JSON.stringify([graph.runId, graph.nodes.map(n => n.id), edges, expandedPhases(graph, expanded)])
+  return JSON.stringify([graph.runId, graph.nodes.map(n => [n.id, n.phaseId, n.proposal]), edges, expandedPhases(graph, expanded)])
 }
 
 /** Remembers the last layout and returns that same object while the structure is unchanged. */
@@ -463,7 +463,7 @@ export function layoutRun(graph: RunGraph, expanded: Expanded): GraphLayout {
   const inner = new Map<string, Placed>()
   for (const phase of open) {
     const group = groups.get(phase)!
-    const members = nodes.filter(n => n !== group && n.phaseId === phase)
+    const members = nodes.filter(n => isMember(n, groups) && n.phaseId === phase)
     const ids = new Set(members.map(n => n.id))
     const pairs = graph.edges.filter(e => ids.has(e.from) && ids.has(e.to))
     inner.set(group.id, layered(members.map(n => ({ id: n.id, ...GRAPH_NODE })), pairs, ports.get(group.id)))

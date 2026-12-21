@@ -55,10 +55,10 @@ import assert from 'node:assert/strict'
 type Op = 'preflight' | 'open' | 'collect' | 'integrate' | 'snapshot'
 interface Request { op: Op; run: string; phase: string; task?: string; writes?: string[]; reads?: string[]; alongside?: string; expectedResult?: string; acceptCurrent?: string }
 interface Result { workspace?: { result?: string; path: string }; changes?: { current: string; files: string[] } }
-type Driver = (r: Request) => Promise<Result>
-interface Task { id: string; title: string; isolated?: boolean; writes?: string[]; reads?: string[]; workspace?: { result?: string; path: string }; changes?: unknown; resolvedTree?: string; status?: string }
+type Driver = (r: Request, authorize?: () => void) => Promise<Result>
+interface Task { id: string; title: string; isolated?: boolean; writes?: string[]; reads?: string[]; workspace?: { result?: string; path: string }; changes?: unknown; resolvedTree?: string; status?: string; dispatch?: string; integration?: string }
 interface Phase { id: string; status: string; tasks: Task[]; changes?: unknown; independent?: boolean }
-interface Run { id: string; format: number; settings: { mode: string; planFirst: boolean }; workflow?: unknown; phases: Phase[] }
+interface Run { id: string; status: 'running'; format: number; settings: { mode: string; planFirst: boolean }; workflow?: unknown; phases: Phase[] }
 interface Session {
   before(phase?: Phase, task?: Task): Promise<{ path: string } | undefined>
   after(phase?: Phase, task?: Task): Promise<void>
@@ -73,7 +73,7 @@ export interface Folders {
 }
 export type FoldersCtor = new (home: string) => Folders
 interface Modules {
-  workspaceOperation(folder: string, r: Request): Result
+  workspaceOperation(folder: string, r: Request, authorize?: () => void): Result
   workspaceSession(o: Run, driver: Driver, checkpoint: () => Promise<void>): Session
   SharedFolders: FoldersCtor
   keep: number
@@ -317,8 +317,27 @@ function repository(parent: string, files: number) {
   return dir
 }
 
-function sampleRun(id: string, phases: Phase[]): Run {
-  return { id, format: 2, settings: { mode: 'auto', planFirst: false }, phases }
+export function sampleRun(id: string, phases: Phase[]): Run {
+  return { id, status: 'running', format: 2, settings: { mode: 'auto', planFirst: false }, phases }
+}
+
+/** Reproduce the engine transitions around the session without weakening its real guards. */
+export function workerLifecycle(session: Session): Session {
+  return {
+    before(phase, task) {
+      if (task) {
+        task.status = 'working'
+        task.dispatch ??= 'dispatch-' + task.id
+      }
+      return session.before(phase, task)
+    },
+    after: (phase, task) => session.after(phase, task),
+    integrate(phase, task) {
+      task.status = 'done'
+      task.integration = 'integrating'
+      return session.integrate(phase, task)
+    },
+  }
 }
 const task = (id: string, writes: string[], reads: string[] = []): Task => ({ id, title: id, isolated: true, writes, reads })
 const edit = (path: string, text: string) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text) }
@@ -369,20 +388,21 @@ async function measure(m: Modules, scenario: Scenario, mode: Mode, parent: strin
     checkpoints.putMs! += s.putMs
     checkpoints.bytes = s.bytes
   }
-  const operate = (r: Request): Result => {
-    if (mode === 'in-process') return m.workspaceOperation(dir, r)
+  const operate = (r: Request, authorize?: () => void): Result => {
+    authorize?.()
+    if (mode === 'in-process') return m.workspaceOperation(dir, r, authorize)
     const env: NodeJS.ProcessEnv = { ...process.env, MANGO_WORKSPACE_REQUEST: JSON.stringify(r) }
     delete env.NODE_OPTIONS
     const p = cp.spawnSync(process.execPath, ['--input-type=module', '-', '--workspace'], { cwd: dir, env, input: m.script, encoding: 'utf8', windowsHide: true, timeout: 180000 })
     if (p.status !== 0) throw new Error(String(p.stderr || p.error?.message || 'workspace failed').trim().slice(0, 300))
     return JSON.parse(p.stdout.trim())
   }
-  const driver: Driver = async r => {
+  const driver: Driver = async (r, authorize) => {
     const before = calls.length
     const t = performance.now()
     recording = mode === 'in-process' ? calls : null
     try {
-      const out = operate(r)
+      const out = operate(r, authorize)
       ops.push(sample(r.op, true))
       return out
     } catch (e) {
@@ -415,7 +435,7 @@ async function measure(m: Modules, scenario: Scenario, mode: Mode, parent: strin
       seeded = true
       seedMs = performance.now() - t
     }
-    return m.workspaceSession(o, driver, checkpoint)
+    return workerLifecycle(m.workspaceSession(o, driver, checkpoint))
   }
   const expectError = async (p: Promise<unknown>, pattern: RegExp) => {
     try { await p } catch (e) { if (pattern.test(String((e as Error).message))) return; throw e }
@@ -428,7 +448,7 @@ async function measure(m: Modules, scenario: Scenario, mode: Mode, parent: strin
     await driver({ op: 'preflight', run: 'run', phase: 'preflight' })
   } else if (scenario === 'shared-lead') {
     // A lead turn in a shared folder: a snapshot before and after, with staged, unstaged and new files.
-    const phase: Phase = { id: 'p1', status: 'active', tasks: [] }
+    const phase: Phase = { id: 'p1', status: 'working', tasks: [] }
     const s = session(sampleRun('run', [phase]))
     label = 'lead:before'
     await s.before(phase)
@@ -446,7 +466,7 @@ async function measure(m: Modules, scenario: Scenario, mode: Mode, parent: strin
   } else if (scenario === 'disjoint-3') {
     // Three workers on disjoint files: one unstaged edit, one staged in its worktree, one new file; integrated in order.
     const tasks = [task('t1', ['src/f1.ts']), task('t2', ['src/f2.ts']), task('t3', ['src/added'])]
-    const phase: Phase = { id: 'p1', status: 'active', tasks }
+    const phase: Phase = { id: 'p1', status: 'working', tasks }
     const s = session(sampleRun('run', [phase]))
     label = 'preflight'
     await driver({ op: 'preflight', run: 'run', phase: 'preflight' })
@@ -462,7 +482,7 @@ async function measure(m: Modules, scenario: Scenario, mode: Mode, parent: strin
     // The second task opens after the first was integrated: its worktree receives the integrated inputs.
     const one = task('t1', ['src/f1.ts'])
     const two = task('t2', ['src/f5.ts'], ['src/f1.ts'])
-    const phase: Phase = { id: 'p1', status: 'active', tasks: [one, two] }
+    const phase: Phase = { id: 'p1', status: 'working', tasks: [one, two] }
     const s = session(sampleRun('run', [phase]))
     label = 't1:before'
     const a = (await s.before(phase, one))!.path
@@ -484,7 +504,7 @@ async function measure(m: Modules, scenario: Scenario, mode: Mode, parent: strin
     // folder, the store snapshots them (`resolveConflict`) and integration accepts exactly that tree.
     const one = task('t1', ['src/f1.ts'])
     const two = task('t2', ['src/f1.ts'])
-    const phase: Phase = { id: 'p1', status: 'active', tasks: [one, two] }
+    const phase: Phase = { id: 'p1', status: 'working', tasks: [one, two] }
     const o = sampleRun('run', [phase])
     const s = session(o)
     label = 't1:before'
@@ -511,7 +531,7 @@ async function measure(m: Modules, scenario: Scenario, mode: Mode, parent: strin
     // Workers collected, then the driver restarts from the saved record: reopen (verify) and collect again,
     // integrate, and integrate once more as a restart after an interrupted integration would.
     const tasks = [task('t1', ['src/f1.ts']), task('t2', ['src/f2.ts'])]
-    const phase: Phase = { id: 'p1', status: 'active', tasks }
+    const phase: Phase = { id: 'p1', status: 'working', tasks }
     const s = session(sampleRun('run', [phase]))
     const paths: string[] = []
     for (const t of tasks) { label = `${t.id}:before`; paths.push((await s.before(phase, t))!.path) }

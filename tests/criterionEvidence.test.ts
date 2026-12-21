@@ -5,13 +5,27 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { criteriaPassed, criterionPasses, criterionState, currentEvidence } from '../app/utils/criterionEvidence.ts'
+import { criteriaPassed, criterionPasses, criterionState, currentEvidence, matchesTest, provesPass } from '../app/utils/criterionEvidence.ts'
 import type { Criterion, Evidence, Phase } from '../app/types/orchestration.ts'
 
 const crit = (method: Criterion['method'], result: Criterion['result'] = 'passed'): Criterion =>
   ({ id: 'c1', description: 'check', method, required: true, result })
 const ev = (x: Partial<Evidence>): Evidence => ({ id: 'e', criterion: 'c1', actor: 'a', at: 1, source: 'tool', revision: 0, summary: 's', ...x })
 const phase = (evidence: Evidence[], revision = 0) => ({ evidence, revision }) as Pick<Phase, 'evidence' | 'revision'>
+
+test('command-shaped tests require the exact invocation including options, unlike legacy labels', () => {
+  for (const description of ['pnpm test src/foo', 'go test ./...', 'node --test', 'pnpm run test:unit', 'npx vitest run', 'python3 -m pytest']) {
+    const c = { ...crit('test'), description }
+    for (const command of [undefined, '', 'pnpm test', description + ' --verbose']) {
+      const e = ev({ command, exit: 0 })
+      assert.equal(matchesTest(c, e), false, description)
+      assert.equal(provesPass(c, e), false)
+      assert.equal(criterionState(phase([e]), c), 'unverified')
+    }
+    assert.equal(criterionPasses(phase([ev({ command: description, exit: 0 })]), c), true)
+  }
+  assert.equal(criterionPasses(phase([ev({ exit: 0 })]), { ...crit('test'), description: 'keyboard navigation' }), true)
+})
 
 test('a pass needs current, unstale evidence of an accepted kind', () => {
   const c = crit('test')

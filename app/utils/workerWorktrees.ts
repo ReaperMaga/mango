@@ -17,7 +17,12 @@ export interface WorkspaceRequest {
   acceptCurrent?: string
 }
 export interface WorkspaceResult { workspace?: TaskWorkspace; changes?: RunChanges }
-export type WorkspaceDriver = (request: WorkspaceRequest) => Promise<WorkspaceResult>
+/**
+ * `authorize`, given with `open` and `integrate`, is process-local and synchronous: it throws when the mutation is no longer
+ * allowed. A driver that waits (a queue, a lock, a save) calls it again right before it changes a folder; it never crosses a
+ * process boundary and is never saved.
+ */
+export type WorkspaceDriver = (request: WorkspaceRequest, authorize?: () => void) => Promise<WorkspaceResult>
 
 /**
  * An integration that no longer applies when its turn in the serialized queue came: the run was paused, stopped or taken
@@ -31,9 +36,29 @@ export class IntegrationDeferred extends Error {
   }
 }
 
+/**
+ * A task workspace that was not opened because its launch no longer applies: the run was paused, stopped or taken over,
+ * the plan changed, or the task was re-dispatched. No folder was touched; the engine treats the turn as never started.
+ */
+export class WorkspaceDeferred extends Error {
+  constructor(why: string) {
+    super(`Workspace deferred: ${why}.`)
+    this.name = 'WorkspaceDeferred'
+  }
+}
+
+/** Capture the launch before any wait: an `open` is for exactly this dispatch of this task. */
+function launchGuard(o: Orchestration, phase: Phase, task: PhaseTask) {
+  const identity = () => JSON.stringify([o.id, o.plan?.revision, o.plan?.approved, o.policy, phase.id, phase.revision,
+    task.id, task.dispatch, task.persona, task.assigned, task.writes, task.reads, task.isolated])
+  const asked = identity()
+  return () => o.status === 'running' && !awaitingPlan(o) && !o.plan?.request && !waitingMessages(o).length && o.phases.includes(phase) &&
+    phase.status !== 'done' && !!phase.tasks?.includes(task) && task.status === 'working' && (!o.format || !!task.dispatch) && identity() === asked
+}
+
 /** Capture the assignment before waiting on either the engine or the serialized checkout queue. */
 export function integrationGuard(o: Orchestration, phase: Phase, task: PhaseTask) {
-  const identity = () => JSON.stringify([o.id, o.plan?.revision, o.plan?.approved, phase.id, phase.revision,
+  const identity = () => JSON.stringify([o.id, o.plan?.revision, o.plan?.approved, o.policy, phase.id, phase.revision,
     task.id, task.workspace?.result, task.dispatch, task.assigned, task.writes, task.reads, task.resolvedTree])
   const asked = identity()
   return () => o.status === 'running' && !awaitingPlan(o) && !o.plan?.request && !waitingMessages(o).length &&
@@ -68,21 +93,31 @@ export function workspaceSession(o: Orchestration, driver: WorkspaceDriver, chec
     }
   }
   return {
-    before: (phase?: Phase, task?: PhaseTask) => serial(async () => {
-      if (!phase) return
-      const prior = o.phases[o.phases.indexOf(phase) - 1]
-      const alongside = phase.independent && prior && prior.status !== 'done' ? prior.id : undefined
-      // An early task is based on the current checkout. Its phase diff starts only at integration.
-      if (!alongside && !phase.changes) await snapshot(phase)
-      if (!task?.isolated) return
-      if (!allowed()) throw new Error('Workspace changes require edit permission and approval of the current plan.')
-      await checkpoint()
-      const { workspace } = await driver({ op: 'open', ...phaseOp(phase, task), alongside, reads: task.reads })
-      if (!workspace) throw new Error('The task workspace could not be opened.')
-      task.workspace = workspace
-      await checkpoint()
-      return workspace
-    }),
+    before: (phase?: Phase, task?: PhaseTask) => {
+      const launch = phase && task?.isolated ? launchGuard(o, phase, task) : undefined
+      return serial(async () => {
+        if (!phase) return
+        const prior = o.phases[o.phases.indexOf(phase) - 1]
+        const alongside = phase.independent && prior && prior.status !== 'done' ? prior.id : undefined
+        // An early task is based on the current checkout. Its phase diff starts only at integration.
+        if (!alongside && !phase.changes) await snapshot(phase)
+        if (!launch && !task?.isolated) return
+        if (!task?.isolated || !launch) throw new WorkspaceDeferred('the workspace mode changed')
+        const check = () => {
+          if (cancelled() || !allowed() || !launch()) throw new WorkspaceDeferred('the run or assignment changed')
+        }
+        check()
+        await checkpoint()
+        check()
+        const { workspace } = await driver({ op: 'open', ...phaseOp(phase, task), alongside, reads: task.reads }, check)
+        if (!workspace) throw new Error('The task workspace could not be opened.')
+        // A launch replaced while the driver worked never receives the folder. Its key opens the same one again.
+        check()
+        task.workspace = workspace
+        await checkpoint()
+        return workspace
+      })
+    },
     after: (phase?: Phase, task?: PhaseTask) => serial(async () => {
       if (!phase) return
       if (!task?.isolated) return snapshot(phase)
@@ -108,7 +143,8 @@ export function workspaceSession(o: Orchestration, driver: WorkspaceDriver, chec
           check()
         }
         await observe(async () => {
-          const result = await driver({ op: 'integrate', ...phaseOp(phase, task), expectedResult, acceptCurrent: task.resolvedTree })
+          check()
+          const result = await driver({ op: 'integrate', ...phaseOp(phase, task), expectedResult, acceptCurrent: task.resolvedTree }, check)
           if (result.workspace?.result !== expectedResult) throw new Error('The worker change has moved.')
         })
         await snapshot(phase)

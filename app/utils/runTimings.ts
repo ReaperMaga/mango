@@ -168,13 +168,14 @@ export function runTimings(o: Orchestration, now: number, graph?: RunGraph, atte
 
   // Question-to-answer latency includes paused time. Cancelled questions have no reliable end.
   const answered = new Set(attempts.filter(a => a.kind === 'decision' && a.wait === 'decision').map(a => a.dispatch))
+  const asked: TimingInterval[] = []
   for (const d of o.decisions ?? []) {
-    if (answered.has(d.id)) continue
     const until = d.status === 'answered' ? d.answeredAt :
       d.status === 'pending' && (running || o.waiting) ? now : undefined
     if (!time(d.at) || !time(until) || until < d.at) continue
-    intervals.push({ kind: 'decision', wait: 'decision', startedAt: d.at, durationMs: until - d.at,
-      nodeId: decisionNodeId(d) })
+    const row = { nodeId: decisionNodeId(d), kind: 'decision' as const, wait: 'decision' as const, startedAt: d.at, durationMs: until - d.at }
+    asked.push(row)
+    if (!answered.has(d.id)) intervals.push(row)
   }
 
   const busy = !partial && agents.length ? coverage(agents) : null
@@ -185,7 +186,10 @@ export function runTimings(o: Orchestration, now: number, graph?: RunGraph, atte
     agentWallMs: busy?.wall ?? null, parallelMs: busy?.parallel ?? null, peakAgents: busy?.peak ?? null,
     firstImplementationMs: first && startedAt !== null && !partial ? first.startedAt - startedAt : null,
     firstImplementationNodeId: partial ? null : first?.nodeId ?? null,
-    byKind: durations(intervals, r => r.kind), waits: durations(intervals, r => r.wait),
+    // Evicted or unrecorded attempts would understate a total. Only the retained
+    // decision records still give their own question-to-answer waits.
+    byKind: partial ? {} : durations(intervals, r => r.kind),
+    waits: durations(partial ? asked : intervals, r => r.wait),
     turns: busy ? turns : null, tokens: busy && hasTokens && time(tokens) ? tokens : null,
     costUsd: busy && hasCost && Number.isFinite(cost) ? cost : null,
     conflicts: null, duplicateChecksAvoided: null,

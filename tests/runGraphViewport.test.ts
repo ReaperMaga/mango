@@ -333,3 +333,12 @@ test('read-only: no helper mutates the graph, layout, live state or viewport', (
   assert.equal([...layout.nodes.keys()].join(), keys)
   assert.equal(live.nodes.get(n.Parser!)!.status, 'running')
 })
+
+test('a revision 2 proposal is its own search target while its phase stays collapsed', () => {
+  const assign = { ...node('assign', 'A', '2', 'Assign tasks'), proposal: true as const }
+  const graph = { ...sample(), nodes: [assign, ...sample().nodes] }
+  const viewport = revealNode(graph, initialViewport(), assign.id)
+  assert.deepEqual(viewport.expandedPhaseIds, [])
+  assert.equal(shownAs(graph, [], viewport.selectedNodeId!), assign.id)
+  assert.ok(readingOrder(graph, layoutRun(graph, [])).includes(assign.id))
+})

@@ -1,9 +1,9 @@
 import type { Attachment } from '../types/chat.ts'
 import type { Decision, DecisionAction, Evidence, FeedbackItem, Orchestration, Phase, PhaseTask } from '../types/orchestration.ts'
-import { assignmentDue, findingBlocks, reviewersOf } from './orchestration.ts'
+import { assignmentDue, findingBlocks, MAX_REVIEW_ROUNDS, reviewersOf } from './orchestration.ts'
 import { managed } from './executionPolicy.ts'
 import { managedReviewComplete } from './orchestrationWorkflow.ts'
-import { recordId, requiredStages, validRunId, workflowProblems } from './runWorkflow.ts'
+import { recordId, requiredStages, stageGuide, validRunId, workflowProblems } from './runWorkflow.ts'
 import { assignmentProvenance } from './runAssignments.ts'
 import { safeScope, validGraph } from './runTasks.ts'
 import { criterionPasses, exitedRun, matchesTest } from './criterionEvidence.ts'
@@ -25,6 +25,11 @@ export function syncCriteria(o: Orchestration, p: Phase, supplied = p.criteria) 
       return current ? [current.id] : []
     })
   }
+}
+
+/** The current round limit can be raised, but the absolute cap cannot. */
+export function canRequestRewrite(o: Orchestration, phase: Phase): boolean {
+  return !reviewersOf(o).length || phase.rounds.length < MAX_REVIEW_ROUNDS
 }
 
 export function revisePhase(o: Orchestration, p: Phase) {
@@ -192,6 +197,7 @@ export function validProposal(o: Orchestration, phases: Phase[]) {
       typeof p.goal !== 'string' || !p.goal.trim() || p.goal.length > 1500 ||
       p.tasks !== undefined && (!Array.isArray(p.tasks) || p.tasks.some(t => !t || typeof t !== 'object')) ||
       p.criteria !== undefined && (!Array.isArray(p.criteria) || p.criteria.some(c => !c || !validRunId(c.id))) ||
+      !p.tasks?.length && stageGuide(o, p)?.explicitWorkers && o.personas.some(w => w.role === 'worker') ||
       !validGraph(p.tasks ?? [], p.criteria?.map(c => c.id))) return false
     for (const t of p.tasks ?? []) {
       if (ids.has(t.id) || typeof t.title !== 'string' || typeof t.brief !== 'string' ||
@@ -269,6 +275,7 @@ export function answerDecision(o: Orchestration, id: string, revision: number, a
       if (action === 'approve' && closureHolds(o, p, true).length) return false
       if ((action === 'approve' || action === 'accept') && managed(o) && !managedReviewComplete(o, p)) return false
       if (action === 'changes' || action === 'clarify') {
+        if (!canRequestRewrite(o, p)) return false
         revisePhase(o, p)
         p.revisionRequested = id
       } else if (action === 'accept' || action === 'approve') p.closure = { at: now, revision, ...(action === 'accept' ? { exception: answer } : {}) }

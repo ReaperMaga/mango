@@ -6,8 +6,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { isOrchestratorTab, orchestratorTabId, parseOrchestratorTab } from '../app/utils/orchestratorTabs.ts'
-import { closureWait, followUpNeeded, followUpQueued, recoveryAdvice, resumable, reviewLimitPhase, formatCost, meterSegments, phaseUnverified, runOutcomeView, personaRipeness, phaseState, selectedPhaseIndex, repoNameFrom, repoNameProblem, whereChecks, plainLine, runHeader, runIds, runMatches, runRipeness, runState, runTone, withFindingTitles } from '../app/utils/orchestratorView.ts'
-import { applyPlan, demoDraft, demoOrchestration, newOrchestration, newPersona, normalizeOrchestration, pushEvent, startRun, statsOf } from '../app/utils/orchestration.ts'
+import { recoveryFailure, reviewCap, closureWait, followUpNeeded, followUpQueued, recoveryAdvice, resumable, reviewLimitPhase, formatCost, meterSegments, phaseUnverified, runOutcomeView, personaRipeness, phaseState, selectedPhaseIndex, repoNameFrom, repoNameProblem, whereChecks, plainLine, runHeader, runIds, runMatches, runRipeness, runState, runTone, withFindingTitles } from '../app/utils/orchestratorView.ts'
+import { addMessage, nextJob, applyPlan, demoDraft, demoOrchestration, newOrchestration, newPersona, normalizeOrchestration, pushEvent, startRun, statsOf } from '../app/utils/orchestration.ts'
 import type { Orchestration } from '../app/types/orchestration.ts'
 import type { Thread } from '../app/types/chat.ts'
 
@@ -360,6 +360,12 @@ test('a run held at its review limit keeps Settings reachable, and Resume only o
   assert.equal(reviewLimitPhase(o)?.id, p.id)
   assert.equal(resumable(o, hold), false)
   assert.equal(recoveryAdvice(o, hold), 'reviewLimit')
+  p.rounds = Array.from({ length: 5 }, () => p.rounds[0]!)
+  assert.equal(reviewCap(o, p), 'reviewCap')
+  assert.equal(recoveryAdvice(o, hold), 'reviewCap')
+  p.rounds[4] = { ...p.rounds[4]!, rewritten: true }
+  assert.equal(recoveryAdvice(o, hold), 'mandatoryCap')
+  p.rounds.length = 1
   // The person raises the limit: the record gives a repair, and Resume is legitimate.
   o.settings.reviewRounds = 2
   assert.equal(reviewLimitPhase(o), null)
@@ -372,4 +378,27 @@ test('a run held at its review limit keeps Settings reachable, and Resume only o
   const before = JSON.stringify(o)
   recoveryAdvice(o, hold)
   assert.equal(JSON.stringify(o), before)
+})
+
+test('a revised goal clears the completion result but stays queued through restart', () => {
+  const o = held()
+  assert.ok(addMessage(o, 'Revise the goal', { goal: true }))
+  const saved = reload(o)
+  assert.equal(saved.outcome, undefined)
+  assert.equal(recoveryAdvice(saved, nextJob(saved)), 'queued')
+  assert.equal(resumable(saved, nextJob(saved)), true)
+  saved.decisions = [{ id: 'd1', kind: 'plan', revision: 1, question: 'Plan?', at: 6, status: 'pending' }]
+  assert.equal(recoveryAdvice(saved, { kind: 'hold', phase: -1, reason: 'Plan?' }), 'queuedHeld')
+})
+
+test('failed recheck preserves diagnostics without repeating the default retry advice', () => {
+  const o = held()
+  o.status = 'failed'
+  o.noteCode = { code: 'turnError', detail: 'Agent unavailable' }
+  o.note = 'Agent unavailable. Resume to send the job again.'
+  assert.equal(recoveryFailure(o)?.detail, 'Agent unavailable')
+  o.status = 'paused'
+  assert.equal(recoveryFailure(o)?.detail, 'Agent unavailable')
+  assert.equal(recoveryAdvice(o, nextJob(o)), 'followUp')
+  assert.equal(resumable(o, nextJob(o)), false)
 })

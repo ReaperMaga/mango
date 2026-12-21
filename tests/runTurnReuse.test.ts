@@ -116,6 +116,20 @@ async function workload(reuse: boolean, settings: Partial<Orchestration['setting
   return { o, f, end }
 }
 
+test('default commit policy retains wrap-up and saves only the two assignments', async t => {
+  const before = await workload(false, { commit: true })
+  const after = await workload(true, { commit: true })
+  for (const { o, f } of [before, after]) {
+    assert.equal(runOutcome(o), 'complete')
+    assert.equal(f.count('check'), 1)
+    assert.equal(f.count('wrap'), 1)
+    assert.equal(f.count('review'), 8)
+  }
+  assert.deepEqual(coverage(after.o, after.f.turns), coverage(before.o, before.f.turns))
+  assert.equal(after.f.turns.length, before.f.turns.length - 2)
+  t.diagnostic(`Commit enabled: ${before.f.turns.length} to ${after.f.turns.length} turns`)
+})
+
 test('Plan first off: valid planned graphs skip every assignment turn and a sufficient check saves the wrap', async t => {
   const before = await workload(false)
   const after = await workload(true)

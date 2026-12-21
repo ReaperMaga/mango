@@ -100,6 +100,34 @@ test('2,000 observed turns retain bounded intervals without claiming totals afte
   assert.ok(t.intervals.every(i => i.durationMs === 900))
 })
 
+test('per-stage and wait totals stay unknown after truncation; retained decisions keep their own waits (f-mxx1ayut41aw)', () => {
+  const o = run()
+  o.decisions = [{ id: 'q', kind: 'closure', revision: 0, phase: 'p', question: 'Accept?', at: 150, status: 'answered', action: 'approve', answer: '', answeredAt: 450 }]
+  // Its observed wait is the oldest row, so eviction drops it first.
+  assert.ok(recordAttempt(o, { kind: 'decision', dispatch: 'q', phase: 'p', wait: 'decision', startedAt: 150, endedAt: 450, status: 'finished' }))
+  for (let i = 0; i < 2000; i++) {
+    const start = 1000 + 1000 * i
+    const { id: _build, ...build } = row('b', 'build', start, start + 900)
+    assert.ok(recordAttempt(o, build))
+    // Evicted waits would understate the total the same way.
+    const { id: _idle, persona: _p, tokensIn: _i, tokensOut: _o, costUsd: _c, ...idle } = row('w', 'idle', start, start + 50)
+    if (i % 100 === 0) recordAttempt(o, { ...idle, phase: 'p', wait: 'capacity' })
+  }
+  const t = runTimings(o, 2_001_000)
+  assert.equal(t.history, 'partial')
+  assert.equal(t.byKind.build, undefined, 'a sum of the retained builds is not the run total')
+  assert.deepEqual(Object.keys(t.byKind), [])
+  assert.ok(o.attempts!.some(a => a.wait === 'capacity'), 'some waits are retained')
+  assert.equal(t.waits.capacity, undefined)
+  assert.deepEqual(t.waits, { decision: 300 })
+  // Complete history still reports every category.
+  const whole = run(row('x', 'build', 200, 1100), { ...row('y', 'idle', 300, 400), wait: 'capacity' })
+  const full = runTimings(whole, 2000)
+  assert.equal(full.history, 'complete')
+  assert.equal(full.byKind.build, 900)
+  assert.equal(full.waits.capacity, 100)
+})
+
 test('format-2 resumption preserves gaps evidenced by earlier events or saved worker output', () => {
   for (const events of [true, false]) {
     const old = run()

@@ -31,6 +31,7 @@ export function observeAnswer(o: Orchestration, id: string) {
 /** The driver reports adapter dispatch, then its actual end (before
  * worktree collection). Neither reserving a worker nor preparing a tree counts. */
 export interface TurnObserver {
+  readonly scope?: Pick<RunAttempt, 'kind' | 'phase' | 'task' | 'round'>
   started(model?: string): void
   ended(status: TurnResult['status'], usage?: Usage): void
 }
@@ -78,6 +79,7 @@ export function observeTurns(o: Orchestration, deps: EngineDeps, scope: Scope) {
     let close: ReturnType<typeof begin>
     let settled = false
     const observer: TurnObserver = {
+      scope: { kind: scope.kind, phase: scope.phase, task: scope.task, round: scope.round },
       started(model) {
         if (settled || close) return
         close = begin(o, deps, { ...scope, dispatch, kind: repair ? 'repair' : scope.kind,

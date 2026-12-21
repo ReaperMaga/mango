@@ -42,6 +42,9 @@ export interface RunLiveInput {
   running?: Iterable<string>
   /** Confirmed job turns waiting for tool permission in their original chat. */
   permissions?: Iterable<string>
+  /** For drivers without observations: the job and phase each persona's confirmed turn was dispatched for. Only
+   * personas in `running` count. Without a binding, the scheduler's next job stands in, as before. */
+  dispatched?: ReadonlyMap<string, Pick<RunAttempt, 'kind' | 'phase' | 'task' | 'round'>>
   /** Measurements computed elsewhere (`attemptNodeIds` keys them), replacing the record's own fallback. */
   timing?: {
     nodes?: ReadonlyMap<string, GraphMeasurements | null>
@@ -126,6 +129,9 @@ type Fact =
   | { t: 'runPublication'; historical?: boolean }
   | { t: 'outcome' }
 
+/** Where a proposal made during a phase splits it: before its build, a review round, or its closure. */
+interface Cut { revision: number; stage: 'build' | 'round' | 'close'; round: number; snapshot: Phase }
+
 interface Walk {
   nodes: GraphNode[]
   edges: GraphEdge[]
@@ -134,6 +140,8 @@ interface Walk {
   projected: Set<string>
   /** Attempt row id -> the node it measures. */
   rows: Map<string, string>
+  /** Phase id -> the nodes its successors depend on: where a later phase actually waits. */
+  exits: Map<string, string[]>
 }
 
 /** One tuple for attempts without a saved id, like the fixture's `[revision, round, try]`. */
@@ -146,7 +154,7 @@ export function cycleKey(cycle?: number) {
 }
 
 function walk(o: Orchestration, job?: Job | null): Walk {
-  const w: Walk = { nodes: [], edges: [], facts: new Map(), projected: new Set(), rows: new Map() }
+  const w: Walk = { nodes: [], edges: [], facts: new Map(), projected: new Set(), rows: new Map(), exits: new Map() }
   const raw: { kind: 'dependency' | 'history'; from: string; to: string }[] = []
   const edgeIds = new Set<string>()
   const taskNodes = new Map<string, string>()
@@ -158,14 +166,14 @@ function walk(o: Orchestration, job?: Job | null): Walk {
   const firstUnfinished = o.phases.findIndex(p => p.status !== 'done')
 
   function add(kind: GraphNodeKind, phaseId: string | null, entity: string | null, attempt: GraphAttempt | null,
-    title: string | null, fact: Fact, projected = false): string {
+    title: string | null, fact: Fact, projected = false, frame = phaseId): string {
     const id = graphNodeId(kind, phaseId, entity, attempt?.id ?? null)
     if (w.facts.has(id)) return id
     const stage = fact.t === 'build' ? stageGuide(o, fact.p) : undefined
     const label = stage?.kind === 'planning' ? 'plan' : stage?.kind === 'delivery' ? 'report' :
       stage?.kind === 'implementation' ? undefined : stage?.kind
     const proposal = kind === 'assign' && phaseId && produces.has(phaseId)
-    w.nodes.push({ id, kind, phaseId, attempt, title, ...(label ? { label } : {}), ...(proposal ? { proposal: true } : {}) })
+    w.nodes.push({ id, kind, phaseId: frame, attempt, title, ...(label ? { label } : {}), ...(proposal ? { proposal: true } : {}) })
     w.facts.set(id, fact)
     if (projected) w.projected.add(id)
     return id
@@ -183,7 +191,7 @@ function walk(o: Orchestration, job?: Job | null): Walk {
 
   // Goal, plan revisions and their approvals.
   // Mask a complete token before the title length cap can leave an unrecognizable prefix.
-  const heading = o.title.trim() || o.goal.split('\n').find(line => line.trim())
+  const heading = o.title.trim() || redactCredentials(o.goal).split('\n').find(line => line.trim())
   const goal = add('goal', null, null, null, titleText(heading), { t: 'goal' })
   let anchor = [goal]
   const pendingPlan = o.settings.planFirst && (!o.planned || o.plan?.request)
@@ -191,7 +199,10 @@ function walk(o: Orchestration, job?: Job | null): Walk {
   const revisions = revisionNow === undefined ? [] :
     [...new Set([...(o.plan?.history.map(h => h.revision) ?? []), ...(o.plan ? [o.plan.revision] : []), revisionNow])].sort((a, b) => a - b)
   let planAnchor = anchor
-  const exitsByPhase = new Map<string, string[]>()
+  const exitsByPhase = w.exits
+  /** What each phase started after, and whether a proposal placed right before it gates it. */
+  const starts: string[][] = []
+  const gated: boolean[] = []
   // A proposal contains a snapshot of the preceding revision. Its locked
   // prefix was already underway before the new proposal existed.
   const proposals = new Map<number, number[]>()
@@ -203,13 +214,57 @@ function walk(o: Orchestration, job?: Job | null): Walk {
       produces.set(p.id, revision)
     }
   }
+  // A proposal made while a phase was under way splits that phase: what it had executed by then precedes the
+  // proposal, and the rest of it waits for the approval (`Cut`, placed by `projectPhase`).
+  const cuts = new Map<number, Cut[]>()
   for (const revision of revisions) {
     const snapshot = o.plan?.history.find(h => h.revision === revision - 1)?.phases ??
       (pendingPlan && revision === revisionNow ? o.phases : [])
     const first = o.phases.findIndex(p => produces.get(p.id) === revision)
     const locked = snapshot.filter((p, i) => p.status !== 'pending' && p.id === o.phases[i]?.id).length
     const after = first < 0 ? locked : Math.min(first, locked)
+    const open = locked > 0 && after === locked ? snapshot[locked - 1] : undefined
+    if (open && open.status !== 'done' && !open.skipped) {
+      const r = open.rounds.length
+      // A revision that invalidated the phase (`revisePhase`) makes it build again after the approval.
+      const revised = (o.phases[locked - 1]!.revision ?? 0) > (open.revision ?? 0)
+      const stage: Cut['stage'] = open.summary === undefined || open.revisionRequested || revised ? 'build' :
+        r < clampRounds(o.settings.reviewRounds) && reviewers.length ? 'round' : 'close'
+      cuts.set(locked - 1, [...cuts.get(locked - 1) ?? [], { revision, stage, round: r, snapshot: open }])
+      continue
+    }
     proposals.set(after, [...proposals.get(after) ?? [], revision])
+  }
+  /** Build node -> the build attempts that ended before a proposal made during its phase precede that proposal. */
+  const splits = new Map<string, { at: number; from: string[]; to: string }>()
+  /** The first node the last `propose` added. */
+  let proposed: string | undefined
+  /** A revision's replacement splits (when any), its plan and approval after `from`. Returns the new anchor. */
+  function propose(revision: number, from: string[], frame: string | null = null): string[] {
+    const latest = revision === revisionNow
+    let at = from
+    proposed = undefined
+    for (const [k, p] of o.phases.entries()) {
+      if (produces.get(p.id) !== revision) continue
+      const id = add('assign', p.id, null, null, null, { t: 'assign', p, i: k }, !!o.plan?.refresh?.includes(p.id))
+      proposed ??= id
+      links('dependency', at, [id])
+      at = [id]
+    }
+    const plan = add('plan', null, null, attemptKey(revision, null, null), null,
+      { t: 'plan', revision, latest }, latest && !!(pendingPlan || o.plan?.refresh), frame)
+    proposed ??= plan
+    links('dependency', at, [plan])
+    at = [plan]
+    if (o.settings.planFirst) {
+      const decision = o.decisions?.findLast(d => d.kind === 'plan' && d.revision === revision)
+      const approval = add('approval', null, null, attemptKey(revision, null, null), null,
+        { t: 'approval', revision, decision }, latest && o.plan?.approved !== revision && !decision, frame)
+      link('dependency', plan, approval)
+      at = [approval]
+    }
+    planAnchor = at
+    return at
   }
   function proposalsAt(i: number) {
     if (!revisions.length && !i) {
@@ -217,27 +272,7 @@ function walk(o: Orchestration, job?: Job | null): Walk {
       link('dependency', goal, plan)
       planAnchor = anchor = [plan]
     }
-    for (const revision of proposals.get(i) ?? []) {
-      const latest = revision === revisionNow
-      for (const [k, p] of o.phases.entries()) {
-        if (produces.get(p.id) !== revision) continue
-        const id = add('assign', p.id, null, null, null, { t: 'assign', p, i: k }, !!o.plan?.refresh?.includes(p.id))
-        links('dependency', anchor, [id])
-        anchor = [id]
-      }
-      const plan = add('plan', null, null, attemptKey(revision, null, null), null,
-        { t: 'plan', revision, latest }, latest && !!(pendingPlan || o.plan?.refresh))
-      links('dependency', anchor, [plan])
-      anchor = [plan]
-      if (o.settings.planFirst) {
-        const decision = o.decisions?.findLast(d => d.kind === 'plan' && d.revision === revision)
-        const approval = add('approval', null, null, attemptKey(revision, null, null), null,
-          { t: 'approval', revision, decision }, latest && o.plan?.approved !== revision && !decision)
-        link('dependency', plan, approval)
-        anchor = [approval]
-      }
-      planAnchor = anchor
-    }
+    for (const revision of proposals.get(i) ?? []) anchor = propose(revision, anchor)
   }
 
   // Check positions survive new completion cycles. Older runs can still
@@ -280,9 +315,12 @@ function walk(o: Orchestration, job?: Job | null): Walk {
         }
       }
     }
+    const prior = anchor
     proposalsAt(i)
     const p = o.phases[i]
     if (!p) break
+    starts.push(anchor)
+    gated.push(anchor !== prior)
     const exits = projectPhase(p, i, anchor)
     exitsByPhase.set(p.id, exits)
     if (exits.length) anchor = exits
@@ -341,6 +379,16 @@ function walk(o: Orchestration, job?: Job | null): Walk {
   for (const e of raw) w.edges.push(graphEdge(e.kind, e.from, e.to))
   return w
 
+  /** Whether the driver may run this phase beside the one before it: `parallelWork`'s lasting gates, or it already did. */
+  function overlaps(i: number) {
+    const p = o.phases[i]!, prev = o.phases[i - 1]
+    if (!p.independent || !prev || prev.skipped || !canOverlapPhases(o)) return false
+    const a = prev.tasks?.filter(t => !t.fix) ?? [], b = p.tasks?.filter(t => !t.fix) ?? []
+    if (b.some(t => t.startedAt !== undefined && (prev.endedAt === undefined || t.startedAt < prev.endedAt))) return true
+    if (prev.signOff || !a.length || !b.length || [...a, ...b].some(t => !t.key || !t.writes?.length || t.isolated === false)) return false
+    return !a.some(x => b.some(y => conflicts(x, y) || !!x.resources?.some(r => y.resources?.includes(r))))
+  }
+
   function firstOf(i: number) {
     const p = o.phases[i]!
     return w.nodes.filter(n => n.phaseId === p.id && n.kind !== 'phase').slice(0, 1).map(n => n.id)
@@ -355,9 +403,27 @@ function walk(o: Orchestration, job?: Job | null): Walk {
       return [group]
     }
     const tasks = p.tasks?.filter(t => !t.fix) ?? []
-    const independent = !!p.independent && i > 0 && canOverlapPhases(o)
-    const start = independent ? planAnchor : before
+    // The driver overlaps a phase only with the one right before it (`parallelWork`), so it still follows the phase
+    // before that one; without the overlap it follows its predecessor.
+    const earlier = i > 0 && !gated[i] && overlaps(i) ? starts[i - 1]! : null
+    const independent = !!earlier
+    const start = earlier ?? before
     let entry = start
+    // Proposals made while this phase was under way, in order of revision.
+    const pending = [...cuts.get(i) ?? []]
+    let gate: string[] | null = null
+    let head: { revision: number; node: string } | undefined
+    const proposeAt = (stage: Cut['stage'], from: string[], r?: number) => {
+      while (pending[0] && (pending[0].stage === stage && (r === undefined || pending[0].round === r) || stage === 'close')) {
+        const revision = pending.shift()!.revision
+        // A revision between executed and remaining work belongs inside this frame.
+        // Its logical plan and decision IDs remain run-wide.
+        from = propose(revision, from, p.id)
+        if (!head && proposed) head = { revision, node: proposed }
+        gate = from
+      }
+      return from
+    }
 
     // The lead's assignment turn: only where tasks come from one (not a validated plan), or one is still due.
     const assigned = tasks.some(t => !t.key) || o.attempts?.some(a => a.phase === p.id && a.kind === 'assign')
@@ -395,18 +461,39 @@ function walk(o: Orchestration, job?: Job | null): Walk {
         link('history', retry, id)
       }
     }
-    for (const task of tasks) {
-      const id = taskIds.get(task.id)!
-      const parents = (task.dependsOn ?? []).map(x => outputs.get(x)).filter((x): x is string => !!x)
-      if (parents.length) links('dependency', parents, [id])
-      else links('dependency', entry, [id])
+    // Before a proposal made at the build, only the tasks it had seen started; the others wait for its approval.
+    const cutAtBuild = pending[0]?.stage === 'build' ? pending[0].snapshot : undefined
+    const executed = (t: PhaseTask) => !cutAtBuild || cutAtBuild.tasks?.some(x => x.id === t.id && (x.status !== 'pending' || x.startedAt !== undefined))
+    const early = tasks.filter(executed)
+    const late = tasks.filter(t => !executed(t))
+    const ordered = (list: PhaseTask[], from: string[]) => {
+      for (const task of list) {
+        const id = taskIds.get(task.id)!
+        const parents = (task.dependsOn ?? []).map(x => outputs.get(x)).filter((x): x is string => !!x)
+        if (parents.length) links('dependency', parents, [id])
+        if (!parents.length || from !== entry) links('dependency', from, [id])
+      }
     }
+    ordered(early, entry)
     const parents = new Set(tasks.flatMap(t => t.dependsOn ?? []))
     const leaves = tasks.filter(t => !parents.has(t.id))
+    if (cutAtBuild) {
+      const used = new Set(early.flatMap(t => t.dependsOn ?? []))
+      const heads = early.filter(t => !used.has(t.id)).map(t => outputs.get(t.id)!)
+      const from = heads.length ? heads : entry
+      ordered(late, proposeAt('build', from))
+      // A build that already ran before the proposal is history there; the build after the approval is a new try.
+      const asked = head && o.decisions?.find(d => d.kind === 'plan' && d.revision === head!.revision)?.at
+      if (head && asked !== undefined) splits.set(graphNodeId('build', p.id, null, null), { at: asked, from, to: head.node })
+    }
 
     if (p.earlyReview) {
       const id = add('earlyReview', p.id, null, null, null, { t: 'earlyReview', p, i })
-      links('history', entry, [id])
+      // Its inputs are the reports finished when the advisory turn was dispatched; workers still running are not.
+      const at = o.attempts?.find(a => a.kind === 'earlyReview' && a.phase === p.id)?.startedAt ?? p.earlyReview.at
+      const inputs = tasks.filter(t => t.status === 'done' && !!t.report && t.endedAt !== undefined && t.endedAt <= at)
+      if (inputs.length) links('dependency', inputs.map(t => taskIds.get(t.id)!), [id])
+      else links('history', entry, [id])
     }
 
     // Builds: the first one and a rebuild after each rewritten round (or one asked for and not done yet).
@@ -418,8 +505,10 @@ function walk(o: Orchestration, job?: Job | null): Walk {
       null, { t: 'build', p, i, after, last: k === builds.length - 1 },
       after === null ? p.summary === undefined && !done : pendingRebuild && k === builds.length - 1))
     const first = buildIds[0]!
-    links('dependency', leaves.map(t => outputs.get(t.id)!), [first])
-    if (!tasks.length) links('dependency', entry, [first])
+    // Work done before a proposal reaches the build through that proposal's approval.
+    links('dependency', leaves.filter(t => !gate || !early.includes(t)).map(t => outputs.get(t.id)!), [first])
+    if (gate) links('dependency', gate, [first])
+    else if (!tasks.length) links('dependency', entry, [first])
     if (p.earlyReview) link('history', graphNodeId('earlyReview', p.id, null, null), first)
     if (independent) links('dependency', before, [first])
 
@@ -494,7 +583,7 @@ function walk(o: Orchestration, job?: Job | null): Walk {
           if (!round.reviews.some(v => v.persona === persona)) ids.push(reviewNode(r, persona, true))
         }
       }
-      links('dependency', commitGate(r, predecessorOf(r)), ids)
+      links('dependency', proposeAt('round', commitGate(r, predecessorOf(r)), r), ids)
       const rebuild = builds.indexOf(r)
       if (rebuild > 0) links('history', ids, [buildIds[rebuild]!])
       roundIds.push(ids)
@@ -530,13 +619,13 @@ function walk(o: Orchestration, job?: Job | null): Walk {
       const last = p.rounds[r - 1]
       if (r === 0) {
         const ids = reviewers.map(persona => reviewNode(0, persona, true))
-        links('dependency', commitGate(0, [buildIds.at(-1)!]), ids)
+        links('dependency', proposeAt('round', commitGate(0, [buildIds.at(-1)!]), 0), ids)
         roundIds.push(ids)
       } else if (r < maxRounds && (last!.rewritten ? builds.indexOf(r - 1) > 0 && !pendingRebuild :
         fixIds.has(r - 1))) {
         const due = last!.rewritten ? reviewers : recheckers(p, r - 1)
         const ids = due.map(persona => reviewNode(r, persona, true))
-        links('dependency', commitGate(r, predecessorOf(r)), ids)
+        links('dependency', proposeAt('round', commitGate(r, predecessorOf(r)), r), ids)
         if (ids.length) roundIds.push(ids)
       }
     }
@@ -565,10 +654,13 @@ function walk(o: Orchestration, job?: Job | null): Walk {
       link('dependency', id, target)
     }
 
+    // A proposal this phase has not reached a matching step for still precedes its closure.
+    exits = proposeAt('close', exits)
+
     // Closure: acceptance criteria, evidence, sign-off and the closure decision.
-    const gated = !!(p.criteria?.length || p.evidence?.length || p.signOff || o.settings.signOff || o.settings.requireTests ||
+    const closing = !!(p.criteria?.length || p.evidence?.length || p.signOff || o.settings.signOff || o.settings.requireTests ||
       p.closure || p.delivery?.validation || o.policy?.validation || !needsCommit && checks.length)
-    if (gated) {
+    if (closing) {
       const id = add('verification', p.id, null, null, null, { t: 'verification', p, i }, live && !p.closure &&
         !p.evidence?.length && !p.criteria?.some(c => c.result !== 'pending'))
       links('dependency', exits, [id])
@@ -680,10 +772,22 @@ function walk(o: Orchestration, job?: Job | null): Walk {
       list.push(a)
       byNode.set(id, list)
     }
-    for (const [id, list] of byNode) {
+    for (const [id, all] of byNode) {
       const node = w.nodes.find(n => n.id === id)!
       const fact = w.facts.get(id)!
       let chain: string | undefined
+      const split = splits.get(id)
+      const before = split ? all.filter(a => a.status !== 'running' && a.endedAt !== undefined && a.endedAt <= split.at) : []
+      for (const [k, a] of before.entries()) {
+        const retry = add(node.kind, node.phaseId, entityOf(node.id), savedAttempt(a, k + 1), node.title, { t: 'retry', row: a, replaced: true })
+        if (chain) link('history', chain, retry)
+        else links('history', split!.from, [retry])
+        chain = retry
+        w.rows.set(a.id, retry)
+      }
+      if (chain) link('history', chain, split!.to)
+      chain = undefined
+      const list = all.filter(a => !before.includes(a))
       list.forEach((a, k) => {
         const t = fact.t === 'task' || fact.t === 'fixTask' ? fact.task : undefined
         const reserved = t && a.status !== 'running' && (t.status === 'pending' ||
@@ -876,7 +980,7 @@ function sameStructure(a: RunGraph, { nodes, edges }: Walk, runId: string) {
   if (a.runId !== runId || a.nodes.length !== nodes.length || a.edges.length !== edges.length) return false
   for (let k = 0; k < nodes.length; k++) {
     const x = a.nodes[k]!, y = nodes[k]!
-    if (x.id !== y.id || x.title !== y.title || x.label !== y.label || x.proposal !== y.proposal) return false
+    if (x.id !== y.id || x.phaseId !== y.phaseId || x.title !== y.title || x.label !== y.label || x.proposal !== y.proposal) return false
   }
   for (let k = 0; k < edges.length; k++) if (a.edges[k]!.id !== edges[k]!.id || a.edges[k]!.kind !== edges[k]!.kind) return false
   return true
@@ -951,9 +1055,22 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
     try { speculative = parallelWork(o) } catch { speculative = undefined }
   }
   const rowsOf = new Map<string, RunAttempt[]>()
+  // A repair answers its own unreadable attempt: the last one decides that attempt's result.
+  const repairs = new Map<string, RunAttempt>()
   for (const a of o.attempts ?? []) {
     const id = w.rows.get(a.id)
     if (id) rowsOf.set(id, [...rowsOf.get(id) ?? [], a])
+    if (a.kind === 'repair' && a.dispatch) repairs.set(a.dispatch, a)
+  }
+  /** The accepted result of an attempt: its latest repair, when the reply had to be repaired. */
+  const settled = (row: RunAttempt) => {
+    const seen = new Set<RunAttempt>()
+    let r = row
+    for (let next = repairs.get(r.id); next && !seen.has(next); next = repairs.get(r.id)) {
+      seen.add(r)
+      r = next
+    }
+    return r
   }
   const placed = new Map<string, ReturnType<typeof placements>>()
   const placementsOf = (p: Phase) => {
@@ -966,10 +1083,25 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
   }
   const history: GraphLiveState['history'] = o.events.length >= MAX_EVENTS ? 'partial' : timings.history
 
+  type Bind = { kind: RunAttempt['kind']; phase?: number; task?: string; round?: number }
+  /**
+   * Whether a legacy persona's live turn was dispatched for this job: true or false from the driver's binding,
+   * undefined when the driver did not say (then the scheduler's next job stands in).
+   */
+  function claim(persona: string | null, as: Bind): boolean | undefined {
+    if (!persona || o.attempts?.length || !running.has(persona)) return false
+    const b = input.dispatched?.get(persona)
+    if (!b) return
+    return b.kind === as.kind && b.phase === (as.phase === undefined ? undefined : o.phases[as.phase]?.id) &&
+      (as.task === undefined || b.task === as.task) && (as.round === undefined || b.round === undefined || b.round === as.round)
+  }
+  const bound = (persona: string | null, as: Bind) => claim(persona, as) === true
   /** An unfinished job's status: running only when its persona's turn is observed, else ready, or the halt. */
-  function inFlight(persona: string | null, started: boolean, busy: GraphStatus = 'running'): GraphStatus {
+  function inFlight(persona: string | null, started: boolean, busy: GraphStatus = 'running', as?: Bind): GraphStatus {
     if (halt) return halt === 'failed' ? (o.noteCode?.persona && o.noteCode.persona === persona ? 'failed' : 'interrupted') : halt
     if (stale) return 'unknown'
+    const claimed = as && claim(persona, as)
+    if (claimed !== undefined) return claimed ? busy : 'ready'
     return started && persona && !o.attempts?.length && running.has(persona) ? busy : 'ready'
   }
   const runningRow = (id: string) => rowsOf.get(id)?.some(a => a.endedAt === undefined && a.status === 'running') ?? false
@@ -987,13 +1119,17 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
     const fact = w.facts.get(node.id)!
     const projected = w.projected.has(node.id)
     const own = rowsOf.get(node.id) ?? []
-    const last = own.at(-1)
+    const tried = own.at(-1)
+    // The malformed reply stays this step's history (and its repair a node of its own); the logical result is the
+    // accepted repair's. A repair that itself ended unverified or failed still decides it.
+    const last = tried && settled(tried)
     let s = nodeState(node, fact, projected)
     if (last?.status === 'running' && !halt && o.status === 'running') {
-      const status = last.kind === 'integration' ? 'integrating' :
-        last.kind === 'review' || last.kind === 'earlyReview' ? 'reviewing' :
-        last.kind === 'verification' || last.kind === 'ci' ? 'verifying' : 'running'
-      s = { status: stale ? 'unknown' : status, persona: last.persona ?? null }
+      const kind = tried!.kind
+      const status = kind === 'integration' ? 'integrating' :
+        kind === 'review' || kind === 'earlyReview' ? 'reviewing' :
+        kind === 'verification' || kind === 'ci' ? 'verifying' : 'running'
+      s = { status: stale ? 'unknown' : status, persona: tried!.persona ?? last.persona ?? null }
     } else if (last && ['failed', 'interrupted', 'timedOut', 'superseded'].includes(last.status) &&
       !['blocked', 'incomplete', 'accepted-exception'].includes(s.status)) {
       s = attemptState(last, last.persona ?? null)
@@ -1011,8 +1147,8 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
     const model = scrubText(own.findLast(a => a.model)?.model ??
       (fact.t === 'task' || fact.t === 'fixTask' ? fact.task.assigned?.model : undefined), 256) || null
     const state = { status: s.status, reason: s.reason ?? null, personaId: s.persona ?? null, model, measurements,
-      ...(fact.t === 'retry' && fact.replaced || fact.t === 'task' && fact.retry ? { replaced: true as const } : {}),
-      ...(last?.operation ? { operation: last.operation } : {}) }
+      ...(fact.t === 'retry' && fact.replaced || fact.t === 'task' && fact.retry || resolved(fact) ? { replaced: true as const } : {}),
+      ...(tried?.operation ? { operation: tried.operation } : {}) }
     states.set(node.id, state)
     nodes.set(node.id, state)
   }
@@ -1031,6 +1167,22 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
     criticalPath: input.criticalPath ?? null,
   }
 
+  /**
+   * History that a later try already answered, so it never counts as current blocked work: a repair whose attempt
+   * was retried (or repaired again), and an earlier completion check once a later one exists.
+   */
+  function resolved(f: Fact): boolean {
+    if (f.t === 'repair') {
+      const parent = f.row.dispatch
+      if (parent && repairs.get(parent) !== f.row) return true
+      const owner = parent ? w.rows.get(parent) : undefined
+      const of = owner ? w.facts.get(owner) : undefined
+      return of?.t === 'retry' && !!of.replaced
+    }
+    if (f.t === 'completion') return f.cycle < (o.completionCycle ?? 0) || f.n < o.checks
+    return false
+  }
+
   function fallbackTimes(f: Fact): { startedAt?: number; endedAt?: number } | undefined {
     switch (f.t) {
       case 'approval': return f.decision && f.decision.status !== 'cancelled' ? { startedAt: f.decision.at, endedAt: f.decision.answeredAt } : undefined
@@ -1045,7 +1197,7 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
   }
 
   function nodeState(node: GraphNode, f: Fact, projected: boolean): { status: GraphStatus; reason?: GraphReason; persona?: string | null } {
-    const leadJob = (busy: GraphStatus = 'running') => ({ status: inFlight(lead, true, busy), persona: lead })
+    const leadJob = (as?: Bind, busy: GraphStatus = 'running') => ({ status: inFlight(lead, true, busy, as), persona: lead })
     const later = () => ({ status: (projected ? 'planned' : 'queued') as GraphStatus, persona: lead })
     switch (f.t) {
       case 'goal': return { status: o.status === 'draft' ? 'planned' : 'unknown' }
@@ -1054,7 +1206,7 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
         if (o.plan?.refresh) return later()
         if (o.planned && !o.plan?.request) return { status: 'finished', persona: lead }
         if (o.status === 'draft') return { status: 'planned', persona: lead }
-        return isJob('plan') || runningRow(node.id) ? leadJob() : later()
+        return isJob('plan') || runningRow(node.id) || bound(lead, { kind: 'plan' }) ? leadJob({ kind: 'plan' }) : later()
       }
       case 'approval': {
         if (f.decision?.status === 'answered') return { status: f.decision.action === 'approve' ? 'finished' : 'superseded' }
@@ -1068,7 +1220,7 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
       }
       case 'steer': {
         if (f.answered !== null) return { status: 'finished', persona: lead }
-        return isJob('steer') || runningRow(node.id) ? leadJob() : later()
+        return isJob('steer') || runningRow(node.id) || bound(lead, { kind: 'steer' }) ? leadJob({ kind: 'steer' }) : later()
       }
       case 'phase': return phaseState(f.p, f.i)
       case 'assign': {
@@ -1076,7 +1228,8 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
         const reason = issueHold(f.p)
         if (reason && projected) return { status: 'blocked', reason, persona: lead }
         if (!next && !projected && f.p.tasks !== undefined) return { status: 'finished', persona: lead }
-        return next || runningRow(node.id) ? leadJob() : later()
+        const as: Bind = { kind: 'assign', phase: f.i }
+        return next || runningRow(node.id) || bound(lead, as) ? leadJob(as) : later()
       }
       case 'task': return taskNodeState(f.p, f.i, f.task, f.retry)
       case 'fixTask': return taskNodeState(f.p, f.i, f.task)
@@ -1091,15 +1244,17 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
         return { status: projected ? 'planned' : 'queued', reason: { code: 'prerequisite', nodeId: f.source }, persona: lead }
       }
       case 'earlyReview': return { status: f.p.earlyReview?.notes !== undefined ? 'finished' :
-        f.p.status === 'done' ? 'unknown' : inFlight(lead, true, 'reviewing'), persona: lead }
+        f.p.status === 'done' ? 'unknown' : inFlight(lead, true, 'reviewing', { kind: 'earlyReview', phase: f.i }), persona: lead }
       case 'build': {
         const p = f.p
         const built = f.last ? p.summary !== undefined && !p.revisionRequested : true
         if (built && !(f.last && p.delivery?.integrating === 'build')) return { status: f.last ? 'finished' : 'superseded', persona: lead }
         if (p.status === 'done') return { status: 'skipped', persona: lead }
         const next = job?.kind === 'build' && job.phase === f.i
-        if (next || runningRow(node.id) || p.delivery?.integrating === 'build') return leadJob()
-        const wait = firstTaskWait(p)
+        const as: Bind = { kind: 'build', phase: f.i }
+        if (next || runningRow(node.id) || p.delivery?.integrating === 'build' || bound(lead, as)) return leadJob(as)
+        // An open task, or else the approval, decision or steering that holds the whole run.
+        const wait = firstTaskWait(p) ?? blockerOf(f.i)
         return { status: projected ? 'planned' : 'queued', reason: wait, persona: lead }
       }
       case 'review': {
@@ -1117,8 +1272,9 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
         if (gate && !runningRow(node.id) && !cleared)
           return { status: halt ? inFlight(f.persona, false) : 'queued', reason: { code: 'prerequisite', nodeId: gate }, persona: f.persona }
         const next = job?.kind === 'review' && job.phase === f.i && job.round === f.round && job.personas.includes(f.persona)
-        if (next || runningRow(node.id)) {
-          return { status: inFlight(f.persona, runningRow(node.id) || next && running.has(f.persona), 'reviewing'), persona: f.persona }
+        const as: Bind = { kind: 'review', phase: f.i, round: f.round }
+        if (next || runningRow(node.id) || bound(f.persona, as)) {
+          return { status: inFlight(f.persona, runningRow(node.id) || next && running.has(f.persona), 'reviewing', as), persona: f.persona }
         }
         return { status: projected ? 'planned' : 'queued', persona: f.persona }
       }
@@ -1146,7 +1302,8 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
         const open = batch.find(t => t.status === 'pending' || t.status === 'working')
         if (open) return { status: halt ? inFlight(lead, false) : 'waiting', reason: { code: 'prerequisite', nodeId: graphNodeId('fix', f.p.id, open.id, attemptKey(null, f.round, null).id) }, persona: lead }
         const next = job?.kind === 'fix' && job.phase === f.i && job.round === f.round
-        if (next || runningRow(node.id) || f.p.delivery?.integrating === 'fix') return leadJob()
+        const as: Bind = { kind: 'fix', phase: f.i, round: f.round }
+        if (next || runningRow(node.id) || f.p.delivery?.integrating === 'fix' || bound(lead, as)) return leadJob(as)
         return { status: projected ? 'planned' : 'queued', persona: lead }
       }
       case 'commitCheck': {
@@ -1214,7 +1371,7 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
       case 'summary': {
         if (f.historical) return { status: 'finished', persona: lead }
         if (o.summary?.trim()) return { status: 'finished', persona: lead }
-        if (isJob('wrap') || runningRow(node.id)) return leadJob()
+        if (isJob('wrap') || runningRow(node.id) || bound(lead, { kind: 'wrap' })) return leadJob({ kind: 'wrap' })
         return { status: projected ? 'planned' : 'queued', persona: lead }
       }
       case 'runPublication': {
@@ -1256,7 +1413,16 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
       return { status: 'waiting', reason: { code: 'integration', nodeId: graphNodeId('integration', p.id, t.id, null) }, persona }
     }
     if (t.status === 'failed') return { status: 'failed', persona }
-    if (t.status === 'working') return { status: inFlight(persona, true), persona }
+    if (t.status === 'working') {
+      // The turn ended and the driver is still collecting its changes before it saves the report: not running,
+      // and never back to ready.
+      const turn = !halt && !stale && t.dispatch ? o.attempts?.findLast(a => a.kind === 'work' && a.task === t.id && a.dispatch === t.dispatch) : undefined
+      if (turn && turn.status !== 'running' && ['finished', 'unverified'].includes(settled(turn).status)) {
+        const integration = graphNodeId('integration', p.id, t.id, null)
+        return { status: 'waiting', reason: { code: 'integration', nodeId: w.facts.has(integration) ? integration : null }, persona }
+      }
+      return { status: inFlight(persona, true, 'running', { kind: 'work', phase: i, task: t.id }), persona }
+    }
     // Pending: why it waits, from the same placement the scheduler uses (read only).
     if (p.status === 'done' || p.skipped) return { status: 'skipped', persona }
     const question = o.decisions?.find(d => d.status === 'pending' && d.task === t.id)
@@ -1329,23 +1495,26 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
       if (pending) return { code: pending.kind === 'plan' ? 'approval' : 'decision', nodeId: decisionNodeId(pending) }
       if (o.plan && o.plan.approved !== o.plan.revision) return { code: 'approval', nodeId: graphNodeId('approval', null, null, attemptKey(o.plan.revision, null, null).id) }
     }
+    // The phase under way holds it at the steps its successors depend on, never at an earlier try appended as history.
     const current = o.phases.findIndex(p => p.status !== 'done')
     if (current >= 0 && current < i) {
-      const exit = w.nodes.findLast(n => n.phaseId === o.phases[current]!.id && n.kind !== 'phase')
-      return { code: 'prerequisite', nodeId: exit?.id ?? null }
+      const exits = w.exits.get(o.phases[current]!.id) ?? []
+      const open = exits.find(x => !['finished', 'skipped', 'superseded', 'accepted-exception'].includes(nodes.get(x)?.status ?? ''))
+      return { code: 'prerequisite', nodeId: open ?? exits[0] ?? null }
     }
   }
 
   function phaseState(p: Phase, i: number): { status: GraphStatus; reason?: GraphReason; persona?: string | null } {
     if (p.skipped) return { status: 'skipped' }
-    if (p.status === 'done') return closedPhaseState(p)
     // Aggregate the children: running beats waiting beats ready.
     // Findings and decisions describe the work; they are not work the phase waits to run.
     const children = w.nodes.filter(n => n.phaseId === p.id && !['phase', 'finding', 'decision'].includes(n.kind))
     const states = children.map(n => nodes.get(n.id)).filter((x): x is GraphNodeState => !!x)
     const pick = (list: GraphStatus[]) => states.find(s => list.includes(s.status))
+    // A closed phase can still be publishing or closing its issue: confirmed work shows until it settles.
     const busy = pick(['running', 'reviewing', 'integrating', 'verifying'])
     if (busy) return { status: busy.status }
+    if (p.status === 'done') return closedPhaseState(p)
     const sync = issueHold(p)
     if (sync) return { status: 'blocked', reason: sync }
     if (halt && p.status !== 'pending') return { status: inFlight(null, false) }
@@ -1444,7 +1613,7 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
       if (o.lastCheck === 'superseded') return { status: 'superseded', reason: { code: 'changed-input' }, persona: lead }
       return { status: 'unverified', reason: { code: 'missing-history' }, persona: lead }
     }
-    if (isJob('check') || runningRow(id)) return { status: inFlight(lead, true), persona: lead }
+    if (isJob('check') || runningRow(id) || bound(lead, { kind: 'check' })) return { status: inFlight(lead, true, 'running', { kind: 'check' }), persona: lead }
     if (job?.kind === 'hold' && job.phase === -1 && o.phases.every(p => p.status === 'done')) return { status: 'blocked', reason: holdReason(job.reason), persona: lead }
     return { status: w.projected.has(id) ? 'planned' : 'queued', persona: lead }
   }

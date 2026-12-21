@@ -153,14 +153,20 @@ export const STAGE_GUIDES: Readonly<Record<string, StageGuide>> = {
 /** Stage instructions that ask for workers keep the assignment turn: an explicit requirement beats the default. */
 const ASKS_FOR_WORKERS = /\b(?:workers?|delegat\w*|in parallel|parallel(?:ly| tasks?)|split (?:it|the work)|assign\w*)\b/i
 
+function guidance(stage: Workflow['stages'][number]) {
+  const guide = STAGE_GUIDES[stage.type]
+  if (!guide) return
+  const explicitWorkers = !!stage.instructions && ASKS_FOR_WORKERS.test(stage.instructions)
+  return { ...guide, delegate: explicitWorkers ? 'workers' as const : guide.delegate, explicitWorkers }
+}
+
 /** The stage of a phase in a staged workflow, with its guide. Unstaged runs (the default Build workflow) have none. */
 export function stageGuide(o: Orchestration, phase: Phase) {
   const w = stagedWorkflow(o)
   const stage = phase.stage ? w?.stages.find(s => s.type === phase.stage) : undefined
-  const g = stage && STAGE_GUIDES[stage.type]
+  const g = stage && guidance(stage)
   if (!w || !stage || !g) return
-  return { type: stage.type, ...g, readOnly: w.readOnly, signOff: !!(stage.signOff || phase.signOff), checks: stage.checks ?? [],
-    explicitWorkers: !!stage.instructions && ASKS_FOR_WORKERS.test(stage.instructions) }
+  return { type: stage.type, ...g, readOnly: w.readOnly, signOff: !!(stage.signOff || phase.signOff), checks: stage.checks ?? [] }
 }
 
 /**
@@ -170,7 +176,7 @@ export function stageGuide(o: Orchestration, phase: Phase) {
  */
 export function leadOnlyPhase(o: Orchestration, phase: Phase): boolean {
   const g = stageGuide(o, phase)
-  return !!g && g.delegate === 'lead' && !g.explicitWorkers && phase.tasks === undefined &&
+  return !!g && g.delegate === 'lead' && phase.tasks === undefined &&
     o.personas.some(p => p.role === 'worker')
 }
 
@@ -178,8 +184,9 @@ export function leadOnlyPhase(o: Orchestration, phase: Phase): boolean {
 export function emptyAssignmentReason(o: Orchestration, phase: Phase): string | undefined {
   if (!Array.isArray(phase.tasks) || phase.tasks.length) return
   const g = stageGuide(o, phase)
-  if (g?.delegate === 'lead' && !g.explicitWorkers) return 'Lead-only stage: ' + g.type.replaceAll('-', ' ') + '.'
+  if (g?.delegate === 'lead') return 'Lead-only stage: ' + g.type.replaceAll('-', ' ') + '.'
   if (!o.personas.some(p => p.role === 'worker')) return 'No workers on the team.'
+  if (g?.explicitWorkers) return 'The stage requires worker assignments.'
   return 'The lead chose to do this phase alone.'
 }
 
@@ -198,7 +205,7 @@ export function stageLines(o: Orchestration, phase: Phase): string {
     if (g.signOff) lines.push('The person signs this stage off before the next starts.')
   }
   const workers = o.personas.some(p => p.role === 'worker')
-  if (workers && (g ? g.delegate === 'either' && !g.explicitWorkers : true) && smallPhase(phase)) {
+  if (workers && (g ? g.delegate === 'either' : true) && smallPhase(phase)) {
     lines.push('This phase looks small. Prefer doing it yourself (an empty task list) unless parallel work clearly saves time.')
   }
   return lines.join('\n')
@@ -207,7 +214,7 @@ export function stageLines(o: Orchestration, phase: Phase): string {
 /** The workflow for the plan prompt: each stage in order with its output, acceptance and who does it. */
 export function workflowOutline(w: Workflow): string {
   return w.stages.map((s, i) => {
-    const g = STAGE_GUIDES[s.type]
+    const g = guidance(s)
     return [
       `${i + 1}. ${s.type.replaceAll('-', ' ')}${g ? ` (${g.kind}, ${g.delegate === 'lead' ? 'lead alone' : g.delegate === 'workers' ? 'split across workers' : 'lead decides'})` : ''}`,
       g ? `   Return: ${g.output} Done when: ${g.acceptance}` : '',

@@ -179,9 +179,21 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
   let waiting = false
   let wake: (() => void) | undefined
 
+  // A silent takeover need not be accompanied by a control or inbox message.
+  // Never claim again here. Only the original driver can authorize a command.
+  function stillOwned(checkRevision = false): boolean {
+    if (lost) return false
+    if (folders.owns?.() !== false && (!checkRevision || folders.rev('runs', o.id) === runRev)) return true
+    lost = true
+    log('Run ownership changed. Stopping this coordinator.')
+    stopNow()
+    wake?.()
+    return false
+  }
+
   /** Saves the run with driver `environment`; a refusal means another computer took it over. */
   const saveRun = () => {
-    if (lost) return
+    if (!stillOwned()) return
     savedOk = false
     const rev = nextRev(runRev)
     if (o.format) o.revision = (o.revision ?? 0) + 1
@@ -274,21 +286,35 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     readControl()
     if (lost) throw new Error('This coordinator could not save the run.')
   }
+  /**
+   * A mutation's authorization as this coordinator gives it to a driver: the control file and the inbox are read first (a
+   * Pause, Stop, the person's message or an answered decision left meanwhile), then ownership, then the run's own guard.
+   * Synchronous, like every read of the store here, and called again by a driver right before it changes anything.
+   */
+  const reauthorize = (authorize: () => void) => () => {
+    readControl()
+    if (!stillOwned(true)) throw new Error('Another computer drives this run now.')
+    authorize()
+  }
   const workspaceDriver = opts.workspace ?? (async () => { throw new Error('No workspace driver.') })
-  const workspace = workspaceSession(o, async (request) => {
+  const workspace = workspaceSession(o, async (request, authorize) => {
     if (lost) throw new Error('Another computer drives this run now.')
-    return workspaceDriver(request)
+    if (!authorize) return workspaceDriver(request)
+    const guard = reauthorize(authorize)
+    guard()
+    return workspaceDriver(request, guard)
   }, checkpoint, () => lost || control.stopping || control.pausing)
   const runTurn: EngineDeps['runTurn'] = async (personaId, prompt, topts = {}, current, observer): Promise<TurnResult> => {
     const p = personaOf(o, personaId)
-    if (!p) return { status: 'error', text: '', error: 'This persona is no longer in the team' }
+    if (!p) return { status: 'error', text: '', error: 'This persona is no longer in the team', notStarted: true }
     if (lost || control.stopping) return NOT_STARTED
     const cli = cliOf(p.agent)
     const adapter = opts.adapters[cli]
-    if (!adapter) return { status: 'error', text: '', error: `${cli} cannot run here` }
+    // Refused before any agent received the prompt: `notStarted`, so a manual recheck keeps the person's authorization.
+    if (!adapter) return { status: 'error', text: '', error: `${cli} cannot run here`, notStarted: true }
     const provider = isProvider(p.agent) ? opts.handoff.providers[p.agent] : undefined
-    if (isProvider(p.agent) && !provider) return { status: 'error', text: '', error: `No key for ${p.agent} was handed to the environment` }
-    if (topts.readOnly && cli !== 'codex') return { status: 'error', text: '', error: 'Read-only turns require Codex.' }
+    if (isProvider(p.agent) && !provider) return { status: 'error', text: '', error: `No key for ${p.agent} was handed to the environment`, notStarted: true }
+    if (topts.readOnly && cli !== 'codex') return { status: 'error', text: '', error: 'Read-only turns require Codex.', notStarted: true }
     const worktree = await workspace.before(topts.phase, topts.task)
     readControl()
     const refused = () => lost || control.stopping || control.pausing || !!current && !current()
@@ -314,7 +340,26 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     const askedAt = t.messages.length - 1
     t.updatedAt = now()
     saveChat(t)
-    const spawn = opts.spawnFor(cli, provider, worktree?.path)
+    let spawnFor: SpawnFn
+    try {
+      spawnFor = opts.spawnFor(cli, provider, worktree?.path)
+    } catch (e) {
+      return { status: 'error', text: '', error: e instanceof Error ? e.message : String(e), notStarted: true }
+    }
+    // Whether a CLI process may have started for this turn. The prompt reaches an agent only through one, so a turn that
+    // failed when every start was refused (its provider's environment could not be prepared) demonstrably never ran. A
+    // start still pending or one that answered stays uncertain.
+    let starts = 0
+    let refusedStarts = 0
+    const spawn: SpawnFn = async (...args) => {
+      starts++
+      try {
+        return await spawnFor(...args)
+      } catch (e) {
+        refusedStarts++
+        throw e
+      }
+    }
     readControl()
     if (refused()) return NOT_STARTED
     const sys = systemPromptFor(o, p)
@@ -399,7 +444,9 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     log(`${p.name || p.id}: ${how.status}`)
     const end = t.messages.findIndex((m, i) => i > askedAt && m.role === 'agent' && !!m.outcome)
     const mine = end >= 0 ? t.messages.slice(0, end + 1) : t.messages
-    if (how.status === 'error') return { status: 'error', text: '', error: failureOf(mine, askedAt) ?? how.error ?? 'The agent stopped unexpectedly' }
+    if (how.status === 'error') {
+      return { status: 'error', text: '', error: failureOf(mine, askedAt) ?? how.error ?? 'The agent stopped unexpectedly', ...(starts === refusedStarts ? { notStarted: true } : {}) }
+    }
     if (how.status !== 'done') return { status: 'stopped', text: '' }
     const reply = finalReply(mine, askedAt)
     const full = mine.slice(askedAt + 1).filter(m => m.role === 'agent').flatMap(m => m.parts)
@@ -454,7 +501,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
   const alive = setInterval(() => { if (!lost) folders.alive(true) }, opts.aliveMs ?? 30_000)
   function readControl() {
     // Taken over: the inbox and the control file are the new driver's to read.
-    if (lost) { wake?.(); return }
+    if (!stillOwned(true)) { wake?.(); return }
     if (control.stopping || control.pausing) wake?.()
     takeInbox()
     if (lost) { wake?.(); return }
@@ -473,7 +520,14 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
   }
   const gh = opts.gh && mine(opts.gh)
   const push = opts.push && mine(opts.push)
-  const workflow = opts.workflow && mine(opts.workflow)
+  const execute = opts.workflow
+  const workflow: EngineDeps['workflow'] = execute && (async (repo, action, authorize) => {
+    if (lost) throw new Error('Another computer drives this run now.')
+    if (!authorize) return execute(repo, action)
+    const guard = reauthorize(authorize)
+    guard()
+    return execute(repo, action, guard)
+  })
   let tracker: TrackerDeps | undefined
   if (o.tracker && gh) {
     try { tracker = ghTracker(o.tracker.repo, gh) } catch (e) { log(`Planning on GitHub is off for this run: ${e instanceof Error ? e.message : String(e)}`) }
@@ -489,7 +543,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
       readControl()
       if (lost) break
       end = await drive(o, {
-        control, save: saveRun, runTurn, now, push, workflow, tracker, checkpoint, integrate: workspace.integrate,
+        control, save: saveRun, runTurn, now, push, workflow, tracker, checkpoint, integrate: workspace.integrate, owns: () => !lost,
         saveScreenshot: folders.saveScreenshot?.bind(folders, dir),
       })
       if (!o.waiting || o.outcome?.kind === 'incomplete' || control.pausing || control.stopping || lost || !savedOk) break

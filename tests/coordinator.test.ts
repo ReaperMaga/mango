@@ -750,6 +750,36 @@ test('the person\'s messages: taken from the inbox (left ones too), added with t
   rmSync(h, { recursive: true, force: true })
 })
 
+test('environment reauthorizes after asynchronous origin, fetch and remote reads', async () => {
+  const { environmentWorkflow } = await import('../app/coordinator/workflow.ts')
+  const branch = 'feat/mango-8', head = 'a'.repeat(40)
+  for (const action of [
+    { kind: 'checkout', branch, base: 'main', start: head, fetch: true },
+    { kind: 'publish', branch, head },
+    { kind: 'open', branch, base: 'main', title: 'Update', body: 'Test' },
+    { kind: 'merge', number: 8, head },
+  ] as const) {
+    let revoked = false
+    const writes: string[][] = []
+    const driver = environmentWorkflow(async argv => {
+      if (argv[0] === 'remote') {
+        if (action.kind === 'open' || action.kind === 'merge') revoked = true
+        return 'git@github.com:you/shop.git'
+      }
+      if (argv[0] === 'status') return '# branch.oid ' + head + '\n# branch.head ' + branch + '\n'
+      if (argv[0] === 'fetch') return ''
+      if (argv[0] === 'rev-parse' || argv[0] === 'ls-remote') {
+        revoked = true
+        return argv[0] === 'rev-parse' ? head : ''
+      }
+      writes.push(argv)
+      return ''
+    }, async argv => { writes.push(argv); return '{}' })
+    await assert.rejects(driver('you/shop', action, () => { if (revoked) throw Error('Paused') }), /Paused/)
+    assert.deepEqual(writes, [])
+  }
+})
+
 test('the environment publishes only a clean verified phase SHA, with an explicit destination', async () => {
   const { environmentWorkflow } = await import('../app/coordinator/workflow.ts')
   const branch = 'feat/mango-8'
@@ -765,7 +795,7 @@ test('the environment publishes only a clean verified phase SHA, with an explici
     if (argv[0] === 'ls-remote') return existing
     return ''
   }, async () => { throw new Error('No live GitHub access') })
-  const push = () => workflow('you/shop', { kind: 'publish', branch, head })
+  const push = () => workflow('you/shop', { kind: 'publish', branch, head }, () => {})
   await assert.rejects(push(), /checkout changed/)
   await assert.rejects(workflow('you/shop', { kind: 'publish', branch: 'main', head }), /dedicated/)
   current = branch

@@ -4,7 +4,7 @@ import type { GraphNodeState } from '../types/runGraph.ts'
 import { projectRun, type RunLiveInput, type RunProjection } from '../utils/runGraph.ts'
 import { criticalPath } from '../utils/runGraphTraversal.ts'
 import { runTimings } from '../utils/runTimings.ts'
-import { runRevision } from './runSignals.ts'
+import { legacyBindings, runRevision } from './runSignals.ts'
 
 type Source = Pick<RunLiveInput, 'freshness' | 'observedAt'>
 type Activity = Pick<RunLiveInput, 'running' | 'permissions'>
@@ -50,6 +50,25 @@ function advance(run: Orchestration, base: RunProjection, now: number): RunProje
   return { graph, live: timed, timings }
 }
 
+/**
+ * The driver closes an attempt in place (`runObservations`) and saves only after collecting its worktree, which can
+ * take seconds over SSH. Depend on the status and end of the rows still open, through the reactive record, so the
+ * graph shows the settlement at once without another save. Closed rows and token counts are not tracked.
+ */
+function settlements(run: Orchestration) {
+  const rows = toRaw(run).attempts
+  if (!rows?.length) return
+  const live = run.attempts
+  if (!live) return
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i]!.status !== 'running') continue
+    const row = live[i]
+    if (!row) continue
+    void row.status
+    void row.endedAt
+  }
+}
+
 /** Track record replacement, local save signals (including same-ms saves) and confirmed activity.
  * Read the record itself without thousands of Vue dependencies. Remote freshness may expire on a
  * tick, but a poll at the same freshness doesn't require walking the graph again. */
@@ -64,10 +83,11 @@ export function useRunGraphProjection(read: () => Orchestration, clock: Ref<numb
     void run.updatedAt
     void run.status
     void run.waiting
+    settlements(run)
     const at = now()
     const prior = previous?.projection
     const projection = projectRun(toRaw(run), {
-      ...activity(), now: run.archived ? null : at, freshness: freshness.value, observedAt: frozenAt.value,
+      ...activity(), dispatched: legacyBindings(run), now: run.archived ? null : at, freshness: freshness.value, observedAt: frozenAt.value,
     }, prior)
     return { at, projection: reuseStates(projection, prior) }
   })

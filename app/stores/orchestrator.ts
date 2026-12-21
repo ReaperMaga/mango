@@ -1335,17 +1335,14 @@ export const useOrchestrator = defineStore('orchestrator', {
       return changes
     },
 
-    async _workspace(o: Orchestration, request: WorkspaceRequest) {
+    /** `authorize` comes with `open` and `integrate` and is called again right before the command (`git.runWorkspace`). */
+    async _workspace(o: Orchestration, request: WorkspaceRequest, authorize?: () => void) {
       const path = o.projectPath
       const at = parseEnvPath(path)
       const paths = [path]
       const task = o.phases.find(p => p.id === request.phase)?.tasks?.find(t => t.id === request.task)
       if (task?.workspace) paths.push(at ? envPath({ ...at, dir: task.workspace.path }) : task.workspace.path)
-      const invoke = () => call('run_workspace', { path, request })
-      if (request.op !== 'open' && request.op !== 'integrate') return useFiles().aroundRead(paths, invoke)
-      const result = await useFiles().aroundChange(paths, invoke)
-      await useGit().refresh(path)
-      return result
+      return useGit().runWorkspace(path, paths, request, authorize)
     },
 
     /** Drives a running run in this window until it is done, paused or failed, then tells the person when it was not them. */
@@ -1366,8 +1363,10 @@ export const useOrchestrator = defineStore('orchestrator', {
         if (control.stopping || this.byId(id) !== o || !mayWrite(o)) throw new Error('The active driver changed.')
       }
       // Read again after the session's own save and right before it changes the checkout.
-      const work = workspaceSession(o, request => this._workspace(o, request), checkpoint,
-        () => control.stopping || control.pausing || this.byId(id) !== o || !mayWrite(o))
+      /** This window still drives the run: read by every mutation's authorization, after any save it waited on. */
+      const owned = () => this.byId(id) === o && mayWrite(o)
+      const work = workspaceSession(o, (request, authorize) => this._workspace(o, request, authorize), checkpoint,
+        () => control.stopping || control.pausing || !owned())
       let end: DriveEnd
       try {
         end = await drive(o, {
@@ -1375,7 +1374,8 @@ export const useOrchestrator = defineStore('orchestrator', {
           checkpoint,
           integrate: work.integrate,
           save: () => this.persist(id),
-          workflow: (repo, action) => useGit().workflow(o.projectPath, repo ?? null, action),
+          owns: owned,
+          workflow: (repo, action, authorize) => useGit().workflow(o.projectPath, repo ?? null, action, authorize),
           push: repo => call('gh_repo_push', { path: o.projectPath, repo }),
           async saveScreenshot(path) {
             const image = await call('chat_image', { path, base: o.projectPath })
@@ -1427,16 +1427,26 @@ export const useOrchestrator = defineStore('orchestrator', {
       folder?: string, branch?: string, cancelled = () => control.stopping, observer?: TurnObserver): Promise<TurnResult> {
       const o = this.byId(runId)
       const p = o ? personaOf(o, personaId) : undefined
-      if (!o || !p) return { status: 'error', text: '', error: 'This persona is no longer in the team' }
-      if (opts.readOnly && p.agent !== 'codex') return { status: 'error', text: '', error: 'Choose Codex for read-only execution.' }
+      // Refused before any agent received the prompt: `notStarted`, so a manual recheck keeps the person's authorization.
+      const refused = (error: string): TurnResult => ({ status: 'error', text: '', error, notStarted: true })
+      if (!o || !p) return refused('This persona is no longer in the team')
+      if (opts.readOnly && p.agent !== 'codex') return refused('Choose Codex for read-only execution.')
       const threads = useThreads()
-      const chat = this._chatFor(o, p, opts.readOnly)
-      const at = parseEnvPath(o.projectPath)
-      const cwd = folder ? (at ? envPath({ ...at, dir: folder }) : folder) : o.projectPath
-      if ((chat.worktree || o.projectPath) !== cwd) {
-        if (isBusy(chat)) throw new Error('Wait for the worker chat to finish before changing worktrees.')
-        threads.startFreshConversation(chat.id, '')
-        await threads.moveToWorktree(chat.id, cwd, branch ?? null)
+      let chat: Thread
+      try {
+        chat = this._chatFor(o, p, opts.readOnly)
+        const at = parseEnvPath(o.projectPath)
+        const cwd = folder ? (at ? envPath({ ...at, dir: folder }) : folder) : o.projectPath
+        if ((chat.worktree || o.projectPath) !== cwd) {
+          if (isBusy(chat)) throw new Error('Wait for the worker chat to finish before changing worktrees.')
+          threads.startFreshConversation(chat.id, '')
+          await threads.moveToWorktree(chat.id, cwd, branch ?? null)
+        }
+      } catch (e) {
+        // A worker whose chat cannot move must resume this assignment. Reporting
+        // a failed turn would hand it to the lead without even dispatching it.
+        if (opts.task) throw e
+        return refused(e instanceof Error ? e.message : String(e))
       }
       let offset = chat.messages.length
       // Start each conversation with the goal files and anything the standing instructions had to cut.
@@ -1458,11 +1468,14 @@ export const useOrchestrator = defineStore('orchestrator', {
           offset = chat.messages.length - 1
         }, onDispatch: () => {
           dispatched = true
-          if (!o.format) releaseDispatch = observeLegacyDispatch(o, personaId, chat)
+          if (!o.format) releaseDispatch = observeLegacyDispatch(o, personaId, chat, observer?.scope)
           observer?.started(chat.model ?? undefined)
         }, ...(fresh !== undefined ? { fresh } : {}) })
         // Refused before the chat was reserved. The store marks later refusals itself.
         if (!reserved && result.status === 'stopped') return { ...result, notStarted: true } as TurnResult
+        // Failed before the adapter was entered (`onDispatch`: the chat was gone, its worktree, provider or CLI could not be
+        // prepared): no agent received the prompt. Once dispatch began, a failure stays a turn that may have run.
+        if (result.status === 'error' && !dispatched) return { ...result, notStarted: true } as TurnResult
         const turn = chat.messages.slice(offset)
         const end = turn.findIndex(m => m.role === 'agent' && !!m.outcome)
         if (end >= 0) turn.length = end + 1

@@ -27,7 +27,7 @@ const same = (a: string, b: string) => realpathSync.native(a) === realpathSync.n
 const split = (s: string) => s.split('\0').filter(Boolean)
 const digest = (...parts: string[]) => createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 24)
 
-export function workspaceOperation(folder: string, request: WorkspaceRequest): WorkspaceResult {
+export function workspaceOperation(folder: string, request: WorkspaceRequest, authorize?: () => void): WorkspaceResult {
   if (+process.versions.node.split('.')[0]! < 20) throw new Error('Install Node 20 or newer to use worker worktrees.')
   const dir = realpathSync.native(folder)
   const { run, phase, task, op, writes, alongside } = request
@@ -125,6 +125,7 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest): W
   } else if (!saved) throw new Error('Missing worktree record.')
   if (op === 'open' && !existsSync(path)) {
     if (rec.result || rec.before) throw new Error('The worker worktree is no longer available.')
+    authorize?.()
     git(dir, ['worktree', 'add', '-b', branch, '--', path, head])
   }
   if (realpathSync.native(path) !== path || !same(common, resolve(path, git(path, ['rev-parse', '--git-common-dir']).trim())) ||
@@ -137,6 +138,7 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest): W
       if (initial !== rec.base) {
         const input = diff(head, rec.base)
         if (!input || initial !== git(dir, ['rev-parse', 'HEAD^{tree}']).trim()) throw new Error('Worker inputs have changed.')
+        authorize?.()
         git(path, ['apply', '--whitespace=nowarn', '-'], input)
       }
       if (tree(path) !== rec.base) throw new Error('Could not transfer the integrated inputs.')
@@ -179,6 +181,7 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest): W
   if (rec.applied || rec.applying === now) {
     if (rec.applied && rec.applied !== now) throw new Error('The integrated files changed. Check them before continuing.')
     rec.applied = now
+    authorize?.()
     integrated(now)
     return { workspace: rec, changes: delta }
   }
@@ -203,9 +206,10 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest): W
     })
     store(rec)
     if (head !== git(dir, ['rev-parse', 'HEAD']).trim() || now !== tree(dir)) throw new Error('The project changed during integration.')
+    authorize?.()
     git(dir, ['apply', '--whitespace=nowarn', '-'], patch)
     if (rec.applying !== tree(dir)) throw new Error('Integration needs inspection. Your files have been preserved.')
-  }
+  } else authorize?.()
   rec.applied = rec.applying ?? now
   integrated(rec.applied)
   return { workspace: rec, changes: delta }

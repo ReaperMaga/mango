@@ -1,7 +1,7 @@
 import type { Orchestration, Phase, PhaseDelivery } from '../types/orchestration.ts'
 import type { IssueThread, TrackerDeps } from './orchestrationTracker.ts'
 import { MAX_CHECKS, canFinalize, findingsOf, nextJob, parseRepo, reviewersOf, waitingMessages, type Job } from './orchestration.ts'
-import { closureHolds } from './runDecisions.ts'
+import { awaitingPlan, closureHolds } from './runDecisions.ts'
 import { automaticPush, workflowRef, runRepository, sha } from './executionPolicy.ts'
 import { phaseIssue, taskIssue } from './orchestrationTracker.ts'
 
@@ -18,7 +18,15 @@ export type WorkflowAction =
   | { kind: 'merge'; number: number; head: string }
   | { kind: 'checks'; head: string }
 
-export type Workflow = (repo: string | undefined, action: WorkflowAction) => Promise<unknown>
+/**
+ * `authorize` comes with every mutation (`checkout`, `publish`, `open`, `merge`). It is synchronous and process-local and
+ * throws when the mutation is no longer allowed: Pause, Stop, lost ownership, the person's waiting message, a pending
+ * decision, a changed policy, plan, phase, task or reviewed head. A driver that waits (a queue, a lock, a refresh) calls it
+ * again immediately before the mutation. It never crosses a process boundary and is never saved.
+ */
+export type Workflow = (repo: string | undefined, action: WorkflowAction, authorize?: () => void) => Promise<unknown>
+
+const MUTATIONS: ReadonlySet<WorkflowAction['kind']> = new Set(['checkout', 'publish', 'open', 'merge'])
 
 /** Distinguish a refused operation from a failed operation already attempted. */
 export class WorkflowInterrupted extends Error {}
@@ -71,22 +79,27 @@ export function phaseBranch(p: Phase) {
   return branch
 }
 
+export function checkedCheckout(value: unknown) {
+  const { branch, head, dirty } = object(value)
+  requireThat(workflowRef(branch) && sha(head) && typeof dirty === 'boolean', 'Check out a named branch with an initial commit.')
+  return { branch, head, dirty }
+}
+
 export function workflowFor(o: Orchestration, execute: Workflow | undefined, tracker: TrackerDeps | null, save: () => void,
   interrupted: () => boolean, checkpoint?: () => Promise<void>) {
   let activePolicy = o.policy
   const checkControl = () => {
     if (interrupted() || activePolicy !== o.policy) throw new WorkflowInterrupted('Workflow interrupted. Resume to verify the current requirements.')
   }
-  const call = async (action: WorkflowAction) => {
-    checkControl()
+  /** A mutation is authorized here and again by the driver after its own waits; a read only checks control. */
+  const call = async (action: WorkflowAction, authorize?: () => void) => {
+    const guard = () => { checkControl(); authorize?.() }
+    requireThat(!MUTATIONS.has(action.kind) || authorize, 'A workflow mutation needs its authorization.')
+    guard()
     requireThat(execute, 'Git workflow operations are unavailable.')
-    return execute(runRepository(o), action)
+    return MUTATIONS.has(action.kind) ? execute(runRepository(o), action, guard) : execute(runRepository(o), action)
   }
-  const inspect = async () => {
-    const { branch, head, dirty } = object(await call({ kind: 'inspect' }))
-    requireThat(workflowRef(branch) && sha(head) && typeof dirty === 'boolean', 'Check out a named branch with an initial commit.')
-    return { branch, head, dirty }
-  }
+  const inspect = async () => checkedCheckout(await call({ kind: 'inspect' }))
   const defaultBranch = async () => {
     const data = object(await call({ kind: 'repository' }))
     requireThat(workflowRef(data.default_branch) && data.full_name === repository(o).name, 'Verify the GitHub repository and default branch.')
@@ -99,10 +112,22 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
     return head
   }
 
-  async function prepare(i: number) {
+  async function prepare(i: number, job: Job) {
     const p = o.phases[i]!
     const policy = o.policy!
     const separate = policy.branches || automaticPush(o)
+    // Captured before the first read: the checkout is for exactly this policy, plan, phase revision and job.
+    const identity = () => JSON.stringify([o.goal, o.plan?.revision, o.plan?.approved, o.plan?.request, o.settings.planFirst,
+      p.id, p.revision, p.assignment, p.tasks?.map(t => [t.id, t.status, t.dispatch, t.writes, t.assigned])])
+    const asked = identity()
+    const authorizeCheckout = () => {
+      const next = nextJob(o)
+      requireThat(o.status === 'running' && policy === o.policy && o.phases[i] === p && !p.delivery && p.status === 'pending' &&
+        identity() === asked && !awaitingPlan(o) && !o.plan?.request && !waitingMessages(o).length &&
+        !o.decisions?.some(x => x.status === 'pending' && (x.kind !== 'question' || x.phase === p.id)) &&
+        next.kind === job.kind && 'phase' in next && next.phase === i,
+      'The phase or plan changed before checkout. Resume to verify the current requirements.')
+    }
     let current = await inspect()
     if (!p.delivery) {
       // A validated proposal is not evidence that implementation has begun.
@@ -122,7 +147,7 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
       const branch = separate ? phaseBranch(p) : current.branch
       if (separate) {
         requireThat(!current.dirty && base !== branch && (!remote || branch !== await defaultBranch()), 'A dedicated branch needs a clean working tree and a distinct base.')
-        if (current.branch !== branch) await call({ kind: 'checkout', branch, base, start, fetch: remote })
+        if (current.branch !== branch) await call({ kind: 'checkout', branch, base, start, fetch: remote }, authorizeCheckout)
         current = await inspect()
         requireThat(current.branch === branch && current.head === start && !current.dirty, 'Could not verify the new branch at the expected base commit.')
       }
@@ -162,8 +187,7 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
       const rules = await call({ kind: 'rules', branch })
       requireThat(Array.isArray(rules) && !rules.length, 'The phase branch has GitHub protection rules. Publish manually or choose an unprotected branch.')
       await checkpoint?.()
-      authorize()
-      await call({ kind: 'publish', branch, head })
+      await call({ kind: 'publish', branch, head }, authorize)
     }
     requireThat(await remoteHead(branch) === head, 'Publish ' + branch + ' at the verified commit before continuing.')
     d.pushed = head
@@ -176,7 +200,7 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
         const refs = [p.issue!, ...(p.tasks ?? []).flatMap(t => t.issue ? [t.issue] : [])].map(x => '#' + x.number)
         await checkpoint?.()
         authorize()
-        const made = object(list[0] ?? await call({ kind: 'open', branch, base, title, body: 'Refs ' + refs.join(', ') + '\n\n' + p.summary }))
+        const made = object(list[0] ?? await call({ kind: 'open', branch, base, title, body: 'Refs ' + refs.join(', ') + '\n\n' + p.summary }, authorize))
         requireThat(typeof made.number === 'number' && Number.isSafeInteger(made.number) && made.number > 0, 'GitHub did not return a PR number.')
         d.pull = { number: made.number, url: repository(o).url + '/pull/' + made.number }
         save()
@@ -189,10 +213,12 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
     if (policy.ci) await checks(d)
     if (policy.merge && !d.merged) {
       await checkpoint?.()
-      authorize()
-      requireThat(pull && pull === d.pull?.number && d.pushed === head && (!policy.ci || d.ciPassedHead === head),
-        'The verified pull request or checks changed before merge.')
-      await call({ kind: 'merge', number: pull, head })
+      const authorizeMerge = () => {
+        authorize()
+        requireThat(pull && pull === d.pull?.number && d.pushed === head && (!policy.ci || d.ciPassedHead === head),
+          'The verified pull request or checks changed before merge.')
+      }
+      await call({ kind: 'merge', number: pull!, head }, authorizeMerge)
       await verifyPull(d)
       requireThat(d.merged, 'GitHub has not merged the verified PR.')
     }
@@ -293,7 +319,7 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
         }
       }
     }
-    const { d, current } = await prepare(job.phase)
+    const { d, current } = await prepare(job.phase, job)
     if (job.kind === 'close') requireThat(delivery === d && reviewedHead === d.head && reviewedRound === d.round,
       'The reviewed revision changed before delivery.')
     const round = p.rounds.filter(r => r.fixed !== undefined).length
@@ -303,12 +329,16 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
         requireThat(!current.dirty, 'Commit all phase changes on ' + d.branch + ' before continuing.')
         if (d.round !== round) {
           const start = d.head ?? d.start
-          requireThat(current.head !== start, 'No new implementation commit on ' + d.branch + '.')
-          await call({ kind: 'verify', branch: d.branch, start, head: current.head })
-          requireThat(o.phases[job.phase] === p && p.delivery === d && reviewedHead === d.head && reviewedRound === d.round,
-            'The reviewed revision changed during verification.')
-          d.head = current.head
-          delete d.ciPassedHead
+          // A revision (a sign-off rewrite, a revised goal after the check limit) may keep the implementation it
+          // already verified on this branch. A normal fix round still needs a new commit.
+          requireThat(current.head !== start || d.head && d.round === undefined, 'No new implementation commit on ' + d.branch + '.')
+          if (current.head !== start) {
+            await call({ kind: 'verify', branch: d.branch, start, head: current.head })
+            requireThat(o.phases[job.phase] === p && p.delivery === d && reviewedHead === d.head && reviewedRound === d.round,
+              'The reviewed revision changed during verification.')
+            d.head = current.head
+            delete d.ciPassedHead
+          }
           d.round = round
           save()
         }

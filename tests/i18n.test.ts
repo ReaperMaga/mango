@@ -125,3 +125,12 @@ test('every key the code names exists', () => {
     }
   }
 })
+
+test('recovery distinguishes mandatory reviews and discloses a possible second turn in every locale', () => {
+  for (const [ui, extra] of [[en.runUI, /one more turn/], [de.runUI, /weitere Runde/], [ru.runUI, /ещё один ход/]] as const) {
+    assert.match(ui.recheckHint, extra)
+    assert.notEqual(ui.reviewCap, ui.mandatoryCap)
+    assert.notEqual(ui.reviewCap, ui.reviewLimitHint)
+    assert.ok(ui.turnFailed && ui.followUpQueued)
+  }
+})

@@ -5,6 +5,8 @@ import { graphNodeId } from '../app/types/runGraph.ts'
 import { projectRun, scrubText } from '../app/utils/runGraph.ts'
 import { inspectRunNode } from '../app/utils/runGraphInspector.ts'
 import { mockRunGraph } from '../app/utils/mockRunGraph.ts'
+import { priorEvidence } from '../app/utils/runWorkflow.ts'
+import { nodeLabeler } from '../app/utils/runGraphLinks.ts'
 import { searchGraph } from '../app/utils/runGraphTraversal.ts'
 
 test('ordinary sentences cannot expose a credential through the inspector, title or search index', () => {
@@ -148,4 +150,32 @@ test('a reservation for a sensitive path names the blocking task but omits the p
   const { live } = projectRun(o, { now: 1700000000000, freshness: 'local', observedAt: null })
   const id = (task: string) => graphNodeId('task', p.id, task, null)
   assert.deepEqual(live.nodes.get(id(b!.id))?.reason, { code: 'file', label: null, heldByNodeId: id(a!.id) })
+})
+
+test('redaction precedes task headings, linked labels, evidence budgets and search indexing', () => {
+  const run = mockRunGraph('review-loop')
+  const phase = run.phases[0]!
+  phase.status = 'done'
+  const task = phase.tasks![0]!
+  phase.title = 'Migration. Zugangsdaten: PHASECANARY'
+  task.title = 'Password strength meter. curl -u "demo":"TASKCANARY ' + 'x'.repeat(240) + '"'
+  task.brief = 'Token parsing. npm config set //registry.example/:_authToken BRIEFCANARY'
+  task.report = 'Reset emails checked. The password field contains REPORTCANARY'
+  phase.summary = 'Finished. DB_SECRET SUMMARYCANARY'
+  const before = JSON.stringify(run)
+  const { graph, live } = projectRun(run, { now: null, freshness: 'local', observedAt: null })
+  const id = graphNodeId('task', phase.id, task.id, null)
+  const detail = inspectRunNode(run, graph, id)!
+  const label = nodeLabeler(graph, live, {
+    kind: k => k, round: String, attempt: String, revision: String, persona: () => null,
+  })
+  const evidence = priorEvidence(run, 1, () => 'Worker. Creds: NAMECANARY')
+  assert.match(evidence, /Password strength meter/)
+  assert.match(evidence, /Reset emails checked/)
+  assert.match(label(id), /Password strength meter/)
+  assert.match(JSON.stringify(detail), /Token parsing/)
+  assert.doesNotMatch(JSON.stringify([detail, graph, label(id), evidence]), /CANARY/)
+  assert.deepEqual(searchGraph(graph, 'CANARY', node => label(node.id)), [])
+  assert.ok(searchGraph(graph, 'strength meter').includes(id))
+  assert.equal(JSON.stringify(run), before)
 })

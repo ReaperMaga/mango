@@ -65,9 +65,17 @@ Managed delivery also needed fewer service reads. All six kept the same reviewer
 simulated test counts, completion checks and acceptance results.
 
 The frozen replies still exercise the fallback wrap turn. Run `node --test tests/runTurnReuse.test.ts`
-for a paired two-phase scenario that also supplies a sufficient final summary. It took **24 turns
-instead of 27**, with eight review turns and one completion check in both cases. These scripted
-results do not measure real agent latency. The 25–40% target remains unproven.
+for paired two-phase simulations that also supply a sufficient final summary. Both keep eight
+review turns and one completion check.
+
+| Commit after each phase | Separate assignments and summary | Reused work | Turns saved |
+| --- | ---: | ---: | ---: |
+| On (default) | 27 | 25 | 2 assignments |
+| Off | 27 | 24 | 2 assignments and the summary |
+
+Automatic commits require the final wrap-up turn. Turn counts alone cannot establish a wall-time
+improvement. The 25–40% target remains unproven. See the [recovery recheck record](./orchestrator-recovery.md)
+for the scope of the integration tests.
 
 ### Assignment validation during live updates
 

@@ -42,19 +42,19 @@
 
 import type { Attachment } from '../types/chat.ts'
 import { managed, needsRepository, policyPrompt, preparePolicy, runRepository } from './executionPolicy.ts'
-import { verifyIssue, workflowFor, WorkflowInterrupted, type Workflow } from './orchestrationWorkflow.ts'
+import { checkedCheckout, verifyIssue, workflowFor, WorkflowInterrupted, type Workflow } from './orchestrationWorkflow.ts'
 import type { Orchestration, OrchestrationNote, Phase, PhaseTask, ReportScreenshot, RunAttempt } from '../types/orchestration.ts'
 import { ask, awaitingPlan, recordEvidence, taskQuestion } from './runDecisions.ts'
 import { recordId, validateWorkflow } from './runWorkflow.ts'
 import { assignmentProvenance } from './runAssignments.ts'
 import { checkSuperseded, completionRevision } from './runFacts.ts'
 import { attemptScope, interruptAttempts, observeOperation, observeTurns, type TurnObserver } from './runObservations.ts'
-import { IntegrationDeferred, integrationGuard } from './workerWorktrees.ts'
+import { IntegrationDeferred, integrationGuard, WorkspaceDeferred } from './workerWorktrees.ts'
 import { isDaybreakError } from '../agents/codexErrors.ts'
 import {
   recordIncomplete, restoreCompletion, settleInterruptedRecheck, applyBuild, applyCheck, applyFix, applyPlan, applyReview, applySteer, applyTaskReport, applyTasks, applyWrap, beginJob, canFinalize,
   canDelegateFeedback, earlyReviewPrompt, parallelWork, waitingMessages, normalizeIssueRef, addMessage, explicitBlock, validReview, closePhase, fail, failTask, finishRun, incompleteReview, isFixHandoff, leadOf, nextJob, noteStoppedWork, noteTalk, parseCheck, parsePlan, parseReview, parseSteer, parseTasks,
-  pause, personaOf, phaseScreenshot, promptFor, proseOf, repairPrompt, replyTagOf, startsFresh, startsTalk, talkKey, taggedJson, type Job, type ReplyTag,
+  pause, personaOf, reviewersOf, phaseScreenshot, promptFor, proseOf, repairPrompt, replyTagOf, startsFresh, startsTalk, talkKey, taggedJson, type Job, type ReplyTag,
 } from './orchestration.ts'
 import {
   applyPhaseIssue, droppedComment, hasSourceIssue, needsPublish, pausedComment, phaseDoneComment, phaseIssue, phaseToRead, phasesToClose,
@@ -250,8 +250,16 @@ export interface EngineDeps {
   now?(): number
   /** GitHub's issues, for a run that plans there (`o.tracker`); without it the run ignores its tracker. */
   tracker?: TrackerDeps
-  /** Execute a checked workflow action on the project's machine. */
+  /**
+   * Execute a checked workflow action on the project's machine. A mutation comes with `authorize`: call it again right before
+   * changing anything after any wait of the driver's own (it throws when the run, its owner or the authorized revision changed).
+   */
   workflow?: Workflow
+  /**
+   * Whether this process still drives the run (the window's ownership, a coordinator's lock), read synchronously by every
+   * mutation's authorization. Process-local: never saved and never sent. Absent: ownership is left to `checkpoint`.
+   */
+  owns?: () => boolean
   push?: (repo: string) => Promise<void>
   /** Save a private copy before another phase can overwrite the source. */
   saveScreenshot?: (path: string) => Promise<Attachment>
@@ -645,8 +653,9 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
     close: (n, dropped) => observePublication('close', () => tracker.close(n, dropped), n),
     edit: (n, ...args) => observePublication('edit', () => tracker.edit(n, ...args), n),
   } : null
-  const workflow: Workflow | undefined = deps.workflow && ((repo, action) => {
-    const execute = () => deps.workflow!(repo, action)
+  // The authorization goes through unchanged: the observation never decides whether a mutation may happen.
+  const workflow: Workflow | undefined = deps.workflow && ((repo, action, authorize) => {
+    const execute = () => authorize ? deps.workflow!(repo, action, authorize) : deps.workflow!(repo, action)
     if (action.kind === 'checks') {
       const phase = observingPhase ?? o.phases.find(p => p.delivery?.head === action.head)
       // These are observations only. The workflow independently validates the
@@ -671,7 +680,7 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
     if (action.kind === 'publish' || action.kind === 'open' || action.kind === 'merge') return observePublication(action.kind, execute)
     return execute()
   })
-  const gate = workflowFor(o, workflow, gh, deps.save, () => ctl.stopping || ctl.pausing ||
+  const gate = workflowFor(o, workflow, gh, deps.save, () => ctl.stopping || ctl.pausing || !!deps.owns && !deps.owns() ||
     !!observingPhase && waitingMessages(o).length > 0 ||
     o.status !== 'running' || o.planned && !o.plan?.request && awaitingPlan(o) ||
     !!o.decisions?.some(d => d.status === 'pending' && d.kind === 'publication'), deps.checkpoint)
@@ -1007,7 +1016,7 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
             const due = integrationGuard(o, current, pending)
             deps.save()
             await deps.checkpoint?.()
-            if (ctl.stopping || ctl.pausing || !due()) throw new IntegrationDeferred('the run changed')
+            if (ctl.stopping || ctl.pausing || !!deps.owns && !deps.owns() || !due()) throw new IntegrationDeferred('the run changed')
             await deps.integrate(current, pending, execute =>
               observeOperation(o, deps, { kind: 'integration', ...attemptScope(current, pending) }, execute))
             pending.integration = 'integrated'
@@ -1176,7 +1185,9 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
     if (result.stoppedWork?.length) return { problem: problemOf({ code: 'turnError', persona: persona.id, detail: backgroundStoppedNote(result.stoppedWork) }) }
     return { apply() { if (phase.earlyReview) phase.earlyReview.notes = result.text.trim().slice(0, 4000) } }
   }
-  const readOnly = o.workflow?.readOnly || (job.kind === 'plan' || job.kind === 'assign') && !!o.settings.planFirst
+  // With Plan first nothing edits before the current revision is approved: steering and repairs included.
+  const readOnly = o.workflow?.readOnly || !!o.settings.planFirst &&
+    (job.kind === 'plan' || job.kind === 'assign' || awaitingPlan(o) || !!o.plan?.request)
   const selected = o.messages?.filter(m => (m.recipient === unit.persona || m.recipient === 'team') &&
     !m.delivered?.includes(unit.persona)) ?? []
   const taskName = (id: string) => o.phases.flatMap(p => p.tasks ?? []).find(t => t.id === id)?.title
@@ -1219,7 +1230,15 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
     if (manual) delete o.recheckInFlight
     return interrupted({ status: 'stopped', text: '', notStarted: true })
   }
-  let r = await turn.run(unit.persona, prompt, Object.keys(opts).length ? opts : undefined, canStart)
+  let r: TurnResult
+  try {
+    r = await turn.run(unit.persona, prompt, Object.keys(opts).length ? opts : undefined, canStart)
+  } catch (error) {
+    // The task's folder was refused before the agent received anything: the launch never started.
+    if (!(error instanceof WorkspaceDeferred)) throw error
+    turn.invalidate(deps.control.stopping || deps.control.pausing ? 'interrupted' : 'superseded')
+    r = { status: 'stopped', text: '', notStarted: true }
+  }
   if (manual && r.notStarted) delete o.recheckInFlight
   const delivered = () => {
     for (const d of decisions) d.deliveredAt = now()
@@ -1263,7 +1282,38 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
         try { screenshot.file = await deps.saveScreenshot?.(request.path) } catch { /* the text still stands */ }
       }
     }
+    // Without a review, sign-off or a completion hold can intervene before
+    // beforeJob(close) ever sees the lead's commit. Pin it with the build
+    // reply, while the integration marker still identifies its author.
+    const build = job.kind === 'build' && !isFixHandoff(text) ? phase?.delivery : undefined
+    let builtHead: string | undefined
+    if (build && phase && managed(o) && o.settings.commit && deps.workflow &&
+        (!o.settings.reviewRounds || !reviewersOf(o).length)) {
+      const start = build.head ?? build.start
+      const branch = build.branch
+      const run = deps.workflow
+      const repo = runRepository(o)
+      const checkout = checkedCheckout(await run(repo, { kind: 'inspect' }))
+      if (!current() || deps.control.stopping || deps.owns?.() === false) return { apply() {} }
+      if (checkout.branch !== branch || checkout.dirty || checkout.head === start && !build.head) {
+        return { problem: problemOf({ code: 'workflow', detail: 'Verify the implementation commit on the phase branch before continuing.' }) }
+      }
+      const head = checkout.head
+      if (head !== start) await observeOperation(o, deps, { kind: 'verification', ...attemptScope(phase), before: 'close', round: 0 },
+        () => run(repo, { kind: 'verify', branch, start, head }))
+      if (!current() || deps.control.stopping || deps.owns?.() === false) return { apply() {} }
+      if (build !== phase.delivery || build.branch !== branch || (build.head ?? build.start) !== start ||
+          build.integrating !== 'build' || repo !== runRepository(o)) {
+        return { problem: problemOf({ code: 'workflow', detail: 'The phase changed while checking the implementation commit.' }) }
+      }
+      builtHead = head
+    }
     return { apply: () => {
+      if (build && builtHead) {
+        build.head = builtHead
+        build.round = 0
+        delete build.ciPassedHead
+      }
       delivered()
       noteStopped()
       if (o.format && phase && task && job.kind === 'work') {

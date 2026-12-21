@@ -102,8 +102,8 @@ export const outcomeLabels: Record<RunResult, string> = {
 
 const reasons: Record<NonNullable<SharedOutcome['reason']>, string> = {
   noProgress: 'The completion check found work left and added none.',
-  checkLimit: 'The completion checks ran out after adding work.',
-  phaseLimit: 'No room was left to add phases.',
+  checkLimit: 'The last check added work. Delivery and any remaining phases are on hold until you revise the goal or request a new phase.',
+  phaseLimit: 'The check requested more phases but could not add them.',
   verification: 'Some work could not be verified.',
   exception: 'Accepted with exceptions.',
 }

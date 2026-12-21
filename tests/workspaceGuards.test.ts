@@ -11,7 +11,7 @@ import { addMessage, applyPlan, applyTasks, newOrchestration, normalizeOrchestra
 import { setWorkerGroups } from '../app/utils/runWorkflow.ts'
 import { createControl, drive, type Control, type EngineDeps } from '../app/utils/orchestrationEngine.ts'
 import { mockTeamReply } from '../app/utils/mockTeam.ts'
-import { IntegrationDeferred, previewWorkspace, workspaceSession, type WorkspaceRequest } from '../app/utils/workerWorktrees.ts'
+import { IntegrationDeferred, WorkspaceDeferred, previewWorkspace, workspaceSession, type WorkspaceRequest } from '../app/utils/workerWorktrees.ts'
 
 const model = { agent: 'codex' as const, model: 'default' }
 const block = (tag: string, value: unknown) => '```mango-' + tag + '\n' + JSON.stringify(value) + '\n```'
@@ -63,6 +63,28 @@ function wired(o: Orchestration, inner?: (o: Orchestration, control: Control, ta
   const integrated = () => ops.filter(r => r.op === 'integrate').map(r => r.task)
   return { control, deps, ops, deferred, state, integrated }
 }
+
+test('workspace opening captures the dispatch before the queue and the initial snapshot', async () => {
+  for (const change of ['queued', 'snapshot']) {
+    const o = planned()
+    const phase = o.phases[0]!
+    const task = phase.tasks![0]!
+    task.status = 'working'
+    task.dispatch = 'first'
+    task.isolated = true
+    const ops: string[] = []
+    const session = workspaceSession(o, async request => {
+      ops.push(request.op)
+      if (request.op === 'snapshot' && change === 'snapshot') task.dispatch = 'replacement'
+      return previewWorkspace('/app', request)
+    }, async () => {})
+    const pending = session.before(phase, task)
+    if (change === 'queued') task.dispatch = 'replacement'
+    await assert.rejects(pending, WorkspaceDeferred)
+    assert.ok(!ops.includes('open'))
+    assert.equal(task.workspace, undefined)
+  }
+})
 
 test('without interference the session integrates each isolated task once and the run finishes', async () => {
   const o = planned()
@@ -151,4 +173,116 @@ test('a message for the team does not cancel a worker turn already under way', a
   const a = o.phases[0]!.tasks!.find(t => t.key === 'a')!
   assert.equal(a.status, 'done', 'the reply of the turn under way was applied')
   assert.ok(a.report)
+})
+
+/**
+ * A driver that waits (its own queue, a lock, a save) before it changes a folder, as both real drivers do. `interfere`
+ * runs inside that wait, between the request and the driver's own call of `authorize`.
+ */
+function delayed(o: Orchestration, op: 'open' | 'integrate', interfere?: (o: Orchestration, control: Control, task: PhaseTask, lose: () => void) => void) {
+  const control = createControl()
+  const requested: WorkspaceRequest[] = []
+  const performed: WorkspaceRequest[] = []
+  const refused: Error[] = []
+  const state = { owns: true, fired: false, authorized: 0, task: '' }
+  const session = workspaceSession(o, async (r, authorize) => {
+    requested.push(r)
+    if (r.op === 'open' || r.op === 'integrate') {
+      assert.equal(typeof authorize, 'function', 'a mutation carries its authorization')
+      await new Promise(res => setTimeout(res, 1))
+      const task = o.phases.flatMap(p => p.tasks ?? []).find(t => t.id === r.task)!
+      if (r.op === op && interfere && !state.fired) {
+        state.fired = true
+        state.task = task.id
+        interfere(o, control, task, () => { state.owns = false })
+      }
+      try { authorize!() } catch (e) { refused.push(e as Error); throw e }
+      state.authorized++
+      performed.push(r)
+    }
+    return previewWorkspace('/app', r)
+  }, async () => {}, () => !state.owns || control.stopping || control.pausing)
+  const deps: EngineDeps = {
+    control, save() {}, checkpoint: async () => {}, owns: () => state.owns,
+    integrate: (phase, task, observe) => session.integrate(phase, task, observe),
+    async runTurn(_, prompt, opts, current) {
+      await session.before(opts?.phase, opts?.task)
+      if (current && !current()) return { status: 'stopped', text: '', notStarted: true }
+      const result = { status: 'done' as const, text: mockTeamReply(prompt)! }
+      await session.after(opts?.phase, opts?.task)
+      return result
+    },
+  }
+  const ops = (list: WorkspaceRequest[], kind: string) => list.filter(r => r.op === kind).map(r => r.task)
+  return { control, deps, requested, performed, refused, state, ops }
+}
+
+test('positive control: a waiting driver authorizes every open and integration again and the run finishes', async () => {
+  for (const op of ['open', 'integrate'] as const) {
+    const o = planned()
+    const w = delayed(o, op)
+    assert.equal((await drive(o, w.deps)).kind, 'done')
+    assert.equal(w.ops(w.performed, 'open').length, 2)
+    assert.equal(w.ops(w.performed, 'integrate').length, 2)
+    assert.equal(w.state.authorized, 4)
+    assert.deepEqual(w.refused, [])
+  }
+})
+
+const waits: Record<string, (o: Orchestration, control: Control, task: PhaseTask, lose: () => void) => void> = {
+  pause: (_, control) => control.pause(),
+  stop: (_, control) => control.stop(),
+  'ownership lost': (_, __, ___, lose) => lose(),
+  're-dispatched task': (_, __, task) => { task.dispatch = 'another-dispatch' },
+  'changed plan': o => { o.plan = { revision: 9, approved: 9, history: [] } },
+  'changed policy': o => { o.policy = { ...(o.policy ?? {}), original: 'Changed' } as Orchestration['policy'] },
+}
+
+for (const op of ['open', 'integrate'] as const) {
+  for (const [name, interfere] of Object.entries(waits)) {
+    test(`${name} while the driver waits on ${op}: the folder is not changed and nothing claims it was`, async () => {
+      const o = planned()
+      const w = delayed(o, op, interfere)
+      const end = await drive(o, w.deps)
+      assert.ok(w.state.fired)
+      assert.notEqual(end.kind, 'done')
+      assert.equal(w.refused.length, 1)
+      const tasks = o.phases[0]!.tasks!
+      if (op === 'open') {
+        // The refused request opened nothing; the other worker's launch is its own.
+        const of = (list: WorkspaceRequest[]) => w.ops(list, 'open').filter(t => t === w.state.task).length
+        assert.equal(of(w.performed), of(w.requested) - 1)
+        assert.ok(tasks.every(t => t.integration !== 'integrated'))
+      } else {
+        assert.deepEqual(w.ops(w.performed, 'integrate'), [])
+        assert.ok(w.refused[0] instanceof IntegrationDeferred, String(w.refused[0]))
+        assert.ok(tasks.every(t => t.integration !== 'integrated' && t.integration !== 'conflict'))
+        assert.ok(!o.attempts?.some(a => a.kind === 'integration' && a.status === 'finished'), 'no integration receipt')
+        assert.ok(tasks.some(t => t.status === 'done' && t.workspace?.result === 'preview'), 'the worker result stays')
+      }
+      if (name === 'pause') assert.deepEqual(end, { kind: 'paused', by: 'person' })
+      if (name === 'stop') assert.equal(end.kind, 'stopped')
+    })
+  }
+}
+
+test('a refused open is a launch that never started: Resume opens it again and finishes once', async () => {
+  for (const name of ['pause', 'stop', 'ownership lost']) {
+    const o = planned()
+    const w = delayed(o, 'open', waits[name])
+    await drive(o, w.deps)
+    const task = o.phases[0]!.tasks!.find(t => t.id === w.state.task)!
+    if (name !== 'ownership lost') {
+      // Pause and Stop put the launch back: no dispatch, folder or attempt for work that never began.
+      assert.equal(task.status, 'pending', name)
+      assert.equal(task.workspace, undefined)
+      assert.ok(!o.attempts?.some(a => a.task === task.id && a.dispatch && a.dispatch === task.dispatch))
+    }
+    const saved = normalizeOrchestration(JSON.parse(JSON.stringify(o)))!
+    resume(saved)
+    const again = delayed(saved, 'open')
+    assert.equal((await drive(saved, again.deps)).kind, 'done', `${name}: ${saved.note}`)
+    assert.equal(new Set(again.ops(again.performed, 'integrate')).size, 2)
+    assert.equal(again.ops(again.performed, 'integrate').length, 2, 'each task integrated once')
+  }
 })

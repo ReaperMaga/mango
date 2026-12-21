@@ -385,7 +385,8 @@ export type Job =
   | { kind: 'done' }
 
 export const clampParallel = (n: unknown) => clampInt(n, 1, MAX_PARALLEL, DEFAULT_SETTINGS.parallel)
-export const clampRounds = (n: unknown) => clampInt(n, 0, MAX_REVIEW_ROUNDS, DEFAULT_SETTINGS.reviewRounds)
+export const clampRounds = (n: unknown) =>
+  typeof n === 'number' && Number.isInteger(n) && n >= 0 ? Math.min(n, MAX_REVIEW_ROUNDS) : DEFAULT_SETTINGS.reviewRounds
 
 /**
  * What the run does next, from the record alone. The person's waiting messages come before anything else but closing
@@ -399,7 +400,8 @@ export function nextJob(o: Orchestration): Job {
   if (o.settings.planFirst && o.plan?.refresh?.length) {
     if (waiting.length) return { kind: 'steer', at: i >= 0 ? i : AFTER_PHASES, messages: waiting }
     const phase = o.phases.findIndex(p => p.id === o.plan!.refresh![0])
-    if (phase >= 0) return { kind: 'assign', phase }
+    if (phase >= 0 && assignmentDue(o, o.phases[phase]!)) return { kind: 'assign', phase }
+    return { kind: 'hold', phase: -1, reason: 'Awaiting plan approval.' }
   }
   if (awaitingPlan(o)) return { kind: 'hold', phase: -1, reason: 'Awaiting plan approval.' }
   const job = i >= 0 ? phaseJob(o, i) : null
@@ -483,6 +485,7 @@ function refreshSplit(o: Orchestration, p: Phase) {
  * has already chosen to work alone or the existing graph is current. */
 export function assignmentDue(o: Orchestration, p: Phase) {
   if (p.summary !== undefined || p.revisionRequested || p.status === 'done') return false
+  if (!p.tasks?.length && stageGuide(o, p)?.explicitWorkers && workersOf(o).length) return true
   return p.tasks === undefined
     ? !o.settings.planFirst && workersOf(o).length > 0 && !leadOnlyPhase(o, p)
     : !!refreshSplit(o, p)
@@ -1007,6 +1010,7 @@ export function applySteer(o: Orchestration, job: Extract<Job, { kind: 'steer' }
     for (const p of o.phases) syncCriteria(o, p)
     if (out.changed || out.added || out.dropped || before.some((p, i) => o.phases[i]?.id !== p.id)) propose(o, now, before, true)
   }
+  advanceRefresh(o, now)
   // A message during wrap deferred the final push until its effect on the plan was known.
   if (!o.outcome && o.summary?.trim() && !managed(o) && o.tracker?.push && o.settings.commit && canFinalize(o)) {
     o.tracker.pushPending = true
@@ -1017,12 +1021,28 @@ export function applySteer(o: Orchestration, job: Extract<Job, { kind: 'steer' }
   return out
 }
 
+/** A concurrent message can transiently stale every pending scope. Once
+ * answered, skip current scopes without spending another assignment turn. */
+function advanceRefresh(o: Orchestration, now: number) {
+  if (!o.settings.planFirst || !o.plan?.refresh || waitingMessages(o).length) return
+  o.plan.refresh = o.plan.refresh.filter(id => {
+    const p = o.phases.find(p => p.id === id)
+    return p && assignmentDue(o, p)
+  })
+  if (!o.plan.refresh.length) {
+    delete o.plan.refresh
+    askPlan(o, now)
+  }
+}
+
 export function applyTasks(o: Orchestration, phase: number, tasks: ParsedTask[], now = Date.now()) {
   const p = o.phases[phase]
   const preparing = !!p && o.settings.planFirst && o.plan?.refresh?.[0] === p.id
   if (!p || awaitingPlan(o) && !preparing || p.summary !== undefined || waitingMessages(o).length) return
   const keep = refreshSplit(o, p)
-  if (!keep && (o.settings.planFirst || p.tasks?.some(reserved))) return
+  const requiresSplit = !keep?.length && stageGuide(o, p)?.explicitWorkers && workersOf(o).length
+  if (!keep && (p.tasks?.some(reserved) || o.settings.planFirst && (!requiresSplit || p.tasks?.length))) return
+  if (requiresSplit && !tasks.length) return
   const next: PhaseTask[] = [...(keep ?? []), ...tasks.slice(0, MAX_TASKS).map(t => ({
     ...t, id: t.id ?? uid('k'), status: 'pending' as const,
   }))]
@@ -1035,10 +1055,7 @@ export function applyTasks(o: Orchestration, phase: number, tasks: ParsedTask[],
   if (before) propose(o, now, before)
   if (preparing && o.plan?.refresh) {
     o.plan.refresh.shift()
-    if (!o.plan.refresh.length) {
-      delete o.plan.refresh
-      askPlan(o, now)
-    }
+    advanceRefresh(o, now)
   }
   if (o.settings.planFirst && o.plan) p.assignmentRevision = o.plan.revision
   log(o, 'assigned', now, { phase, persona: leadOf(o)?.id, text: counted(p.tasks.length, 'task') })
@@ -1280,6 +1297,7 @@ function resetCompletion(o: Orchestration) {
     rememberCheck(o, o.phases.filter(p => p.status === 'done').length)
     o.completionCycle = (o.completionCycle ?? 0) + 1
   }
+  if (o.outcome?.kind === 'incomplete' && !o.noteCode) delete o.note
   if (o.summary !== undefined && o.tracker) delete o.tracker.pushPending
   o.checks = 0
   delete o.lastCheck
@@ -1414,12 +1432,18 @@ export function applyCheck(o: Orchestration, parsed: ParsedCheck, now = Date.now
     }
     outcome = added ? 'added' : 'stuck'
   }
+  if (!parsed.complete && o.recheckRequested && parsed.phases.length) {
+    // A one-turn recheck has no authority to extend the plan.
+    const titles = parsed.phases.slice(0, MAX_ADDED_PHASES).map(p => maskCredentials(p.title, 90)).filter(Boolean)
+    o.checkDetail = [maskCredentials(explanation, 260), ...titles].filter(Boolean).join('\n').slice(0, 600)
+    o.outcome = { kind: 'incomplete', at: now, reason: 'phaseLimit', detail: o.checkDetail }
+  }
   delete o.recheckRequested
   delete o.recheckInFlight
   o.lastCheck = outcome
   rememberCheck(o, o.phases.length - added)
   if (parsed.complete) o.checkedRevision = completionRevision(o)
-  else if (explanation && (!added || o.checks >= MAX_CHECKS)) o.checkDetail = cleanExcerpt(explanation, 600)
+  else if (!o.checkDetail && explanation && (!added || o.checks >= MAX_CHECKS)) o.checkDetail = maskCredentials(explanation, 600)
   recordIncomplete(o, now)
   const text = outcome === 'complete' ? 'goal met' : outcome === 'added' ? `${counted(added, 'phase')} added` : 'not complete, no phase added'
   log(o, 'checked', now, { persona: leadOf(o)?.id, text })
@@ -2329,6 +2353,8 @@ export function parsePlan(text: string, o?: Orchestration): ParsedPlan | null {
   const phases = phasesFrom(v?.phases, MAX_PHASES, rows)
   if (o && planTasks(o) && Array.isArray(v?.phases)) {
     const stages = stagedWorkflow(o)?.stages.slice(o.phases.filter(x => x.status !== 'pending').length)
+    if (o.settings.planFirst && workersOf(o).length && stages?.slice(phases.length).some(s =>
+      stageGuide(o, { ...newPhase({ title: s.type, goal: s.type }), stage: s.type })?.explicitWorkers)) return null
     for (const [i, p] of phases.entries()) {
       const raw = rows[i]!
       if (!o.settings.planFirst && raw.tasks === undefined) continue
@@ -2338,7 +2364,8 @@ export function parsePlan(text: string, o?: Orchestration): ParsedPlan | null {
       syncCriteria(o, candidate)
       p.criteria = candidate.criteria
       const tasks = parseGraph(raw.tasks === undefined ? [] : raw.tasks, o, candidate)
-      if (!tasks) {
+      candidate.stage = stages?.[i]?.type
+      if (!tasks || !tasks.length && stageGuide(o, candidate)?.explicitWorkers && workersOf(o).length) {
         if (o.settings.planFirst) return null
         continue
       }
@@ -2360,6 +2387,10 @@ export function parseTasks(text: string, o: Orchestration): ParsedTask[] | null 
   const refreshing = o.plan?.refresh?.[0]
   const phase = o.phases.find(p => refreshing ? p.id === refreshing : p.status !== 'done')
   const keep = phase && refreshSplit(o, phase)
+  if (phase && !keep?.length && stageGuide(o, phase)?.explicitWorkers && workersOf(o).length) {
+    if (!list.length) return null
+    if (!keep) return parseGraph(list, o, phase)
+  }
   if (keep) {
     // Resolve keys over the combined graph, then bind references back to the
     // retained IDs. Duplicate keys and missing parents fail the whole reply.
@@ -2828,8 +2859,7 @@ export function normalizeOrchestration(value: unknown): Orchestration | null {
       settings: {
         mode: oneOf(s.mode, MODES, DEFAULT_SETTINGS.mode),
         // Only a deliberate zero turns review off. Never round damaged data down to it.
-        reviewRounds: typeof s.reviewRounds === 'number' && Number.isInteger(s.reviewRounds) && s.reviewRounds >= 0
-          ? clampRounds(s.reviewRounds) : DEFAULT_SETTINGS.reviewRounds,
+        reviewRounds: clampRounds(s.reviewRounds),
         ...(s.continueBlockedReviews === true ? { continueBlockedReviews: true } : {}),
         parallel: clampParallel(s.parallel),
         commit: typeof s.commit === 'boolean' ? s.commit : DEFAULT_SETTINGS.commit,
@@ -2865,10 +2895,12 @@ export function normalizeOrchestration(value: unknown): Orchestration | null {
     if (o.planned && !o.phases.length && o.status === 'draft') delete o.planned
     // Older runs can have just a count. Do not infer a verdict or round an invalid count.
     const { checks, lastCheck } = value
-    const validChecks = (checks === undefined || typeof checks === 'number' && Number.isInteger(checks) && checks >= 0 && checks <= MAX_CHECKS) &&
+    // A damaged verdict loses its authority, never the turns already spent.
+    const validCount = typeof checks === 'number' && Number.isInteger(checks) && checks >= 0 && checks <= MAX_CHECKS
+    if (validCount) o.checks = checks
+    const validChecks = (checks === undefined || validCount) &&
       (lastCheck === undefined || lastCheck === 'complete' || lastCheck === 'added' || lastCheck === 'stuck' || lastCheck === 'superseded')
     if (validChecks) {
-      o.checks = checks ?? 0
       if (lastCheck !== undefined) o.lastCheck = lastCheck
       if (lastCheck === 'complete' && value.checkedRevision !== undefined) {
         o.checkedRevision = typeof value.checkedRevision === 'string' ? value.checkedRevision.slice(0, 64) : ''
@@ -2941,9 +2973,10 @@ export function normalizeOrchestration(value: unknown): Orchestration | null {
     const outcome = value.outcome as Orchestration['outcome']
     if (!o.format && outcome?.kind === 'incomplete' && validOutcome(outcome)) o.outcome = { ...outcome }
     if (o.status === 'paused' || o.status === 'failed') {
-      if (!validChecks && o.planned && o.phases.every(p => p.status === 'done')) {
+      if (!validChecks && o.planned) {
         o.outcome = { kind: 'incomplete', reason: 'verification', at: o.updatedAt }
       }
+      advanceRefresh(o, o.updatedAt)
       restoreCompletion(o, o.updatedAt)
       if (value.status === 'running' || o.outcome?.kind === 'incomplete') delete o.waiting
     }

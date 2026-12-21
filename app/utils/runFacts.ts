@@ -1,6 +1,6 @@
 import type { Orchestration, OrchestrationStatus, RunAttempt, RunOutcome } from '../types/orchestration.ts'
-import { automaticPush, managed } from './executionPolicy.ts'
-import { findingBlocks, MAX_CHECKS, reviewersOf, waitingMessages } from './orchestration.ts'
+import { automaticPush, managed, runRepository } from './executionPolicy.ts'
+import { findingBlocks, MAX_CHECKS, parseRepo, reviewersOf, waitingMessages } from './orchestration.ts'
 import { managedReviewComplete, phaseBranch } from './orchestrationWorkflow.ts'
 import { awaitingPlan, closureHolds } from './runDecisions.ts'
 import { trimAttempts, validAttempt } from './runRecord.ts'
@@ -71,8 +71,18 @@ export function runOutcome(o: Orchestration): RunResult {
         (o.settings.commit || policy.ci || policy.pullRequests || automaticPush(o)) && (!d.head || d.head === d.start) ||
         (policy.ci || policy.pullRequests || automaticPush(o)) && d.pushed !== d.head ||
         policy.ci && d.ciPassedHead !== d.head ||
-        policy.pullRequests && (!d.pull || d.branch !== phaseBranch(p) || d.branch === d.base || policy.merge && !d.merged) ||
+        policy.pullRequests && (!d.pull || d.branch === d.base || policy.merge && !d.merged) ||
         policy.taskIssues && p.tasks?.some(t => !t.issue || !t.issueClosed)) return 'unverified'
+      if (policy.pullRequests) {
+        const repo = parseRepo(runRepository(o))
+        if (!repo || !d.pull || !Number.isSafeInteger(d.pull.number) || d.pull.number < 1 ||
+          d.pull.url !== `https://${repo.host}/${repo.owner}/${repo.repo}/pull/${d.pull.number}`) return 'unverified'
+        try {
+          if (d.branch !== phaseBranch(p)) return 'unverified'
+        } catch {
+          return 'unverified' // Invalid historical branch input. Live validation throws.
+        }
+      }
     }
     if (p.skipped) {
       exception = true

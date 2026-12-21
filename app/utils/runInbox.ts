@@ -3,7 +3,7 @@ import type { DecisionAction, FeedbackItem, Orchestration, Phase } from '../type
 import { storedFiles, submitReview } from './orchestration.ts'
 import { answerDecision, confirmCriterion, confirmFeedback, editPlan } from './runDecisions.ts'
 import { cleanExcerpt } from './orchestrationSource.ts'
-import { criterionState, unfinishedCheck } from './criterionEvidence.ts'
+import { criterionState, exitedRun } from './criterionEvidence.ts'
 import { runOutcome } from './runFacts.ts'
 import { runOutcomeView } from './orchestratorView.ts'
 
@@ -120,10 +120,10 @@ export function observedChecks(phase: Phase | undefined, turn: Message[]) {
   const checks: { criterion: string; command: string; exit: number; summary: string }[] = []
   for (const r of rows) {
     if (r.tool === 'read' || r.tool === 'search') continue
-    const command = r.target.trim()
-    if (r.tool !== 'bash' || r.status === 'running' || unfinishedCheck(command, r.summary) ||
+    const command = typeof r.target === 'string' ? r.target.trim() : ''
+    if (r.tool !== 'bash' || r.status !== 'ok' && r.status !== 'error' ||
       !/^(?:(?:npm|pnpm|yarn|bun|cargo|go) (?:run )?test|node --test|pytest|python -m pytest|vitest run)(?: [\w./:=@-]+)*$/.test(command) ||
-      !Number.isSafeInteger(r.exitCode) || r.status !== 'ok' && r.exitCode === 0) {
+      !exitedRun({ command, exit: r.exitCode, summary: r.summary }) || r.status !== 'ok' && r.exitCode === 0) {
       checks.length = 0
       continue
     }

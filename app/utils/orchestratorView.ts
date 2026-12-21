@@ -8,13 +8,17 @@ import type { ThreadStatus } from '../types/chat.ts'
 import type { Finding, Orchestration, OrchestrationStatus, Phase } from '../types/orchestration.ts'
 import type { EnvironmentCheck, Job, OrchestrationStats, PersonaState } from './orchestration.ts'
 import { clampRounds, findingBlocks, ISSUE_PREFIX, MAX_CHECKS, reviewersOf, roundNeedsFix, waitingMessages } from './orchestration.ts'
+import { canRequestRewrite } from './runDecisions.ts'
+import { managed } from './executionPolicy.ts'
+import { managedReviewComplete } from './orchestrationWorkflow.ts'
 import { criterionState } from './criterionEvidence.ts'
+import { redactCredentials } from './runRedaction.ts'
 import { baseName } from './paths.ts'
 import { runOutcome, type RunResult } from './runFacts.ts'
 
 /** The header has room for a name and a one-line preview, without repeating the goal as both. */
 export function runHeader(run: Pick<Orchestration, 'title' | 'goal' | 'tracker' | 'projectPath'>) {
-  const goal = run.goal.trim()
+  const goal = redactCredentials(run.goal).trim()
   const first = goal.split('\n', 1)[0]!.trim()
   const subject = run.tracker?.issueTitle?.replace(ISSUE_PREFIX, '').trim()
   const title = run.title.trim() || (first.length <= 48 ? first : subject || baseName(run.projectPath))
@@ -150,7 +154,7 @@ export function formatCost(usd: number | null): string | null {
 export function runMatches(o: Orchestration, chats: readonly { title: string }[], query: string, names?: readonly string[]): boolean {
   if (!query) return true
   const has = (s: string) => s.toLocaleLowerCase().includes(query)
-  return has(runHeader(o).title) || has(o.goal.split('\n')[0] ?? '') || (names ? names.some(has) : o.personas.some(p => has(p.name))) || chats.some(c => has(c.title))
+  return has(runHeader(o).title) || has(redactCredentials(o.goal).split('\n')[0] ?? '') || (names ? names.some(has) : o.personas.some(p => has(p.name))) || chats.some(c => has(c.title))
 }
 
 /** What a persona's dot shows: `idle` is the quiet hollow mark (`RipenessDot`'s own `idle`). */
@@ -373,9 +377,10 @@ export function followUpNeeded(o: Pick<Orchestration, 'status' | 'outcome' | 'me
   return o.status !== 'done' && o.status !== 'draft' && o.outcome?.kind === 'incomplete' && !waitingMessages(o as Orchestration).length
 }
 
-/** A follow-up for the incomplete gate is saved and waits for Resume to reach the lead. */
+/** A goal edit resets completion before its steering message reaches the lead. */
 export function followUpQueued(o: Pick<Orchestration, 'status' | 'outcome' | 'messages'>): boolean {
-  return (o.status === 'paused' || o.status === 'failed') && o.outcome?.kind === 'incomplete' && waitingMessages(o as Orchestration).length > 0
+  return (o.status === 'paused' || o.status === 'failed') &&
+    waitingMessages(o as Orchestration).length > 0
 }
 
 /**
@@ -388,14 +393,36 @@ export function closureWait(o: Orchestration): boolean {
   return o.status === 'paused' && !!o.waiting && pending.length > 0 && pending.every(d => d.kind === 'closure')
 }
 
+/** Required review after a rewrite and managed review cannot be waived at sign-off. */
+export function reviewRequired(o: Orchestration, p: Phase) {
+  const first = p.rounds.findLastIndex(r => r.rewritten) + 1
+  return managed(o) && !managedReviewComplete(o, p) ||
+    first > 0 && reviewersOf(o).some(w => !p.rounds[first]?.reviews.some(v => v.persona === w.id))
+}
+
+export function reviewCap(o: Orchestration, p: Phase) {
+  if (canRequestRewrite(o, p)) return null
+  return reviewRequired(o, p) ? 'mandatoryCap' : 'reviewCap'
+}
+
+/** Preserve diagnostic data without the engine's default instruction to retry a consumed check. */
+export function recoveryFailure(o: Orchestration) {
+  if ((o.status !== 'failed' && o.status !== 'paused') || !o.noteCode) return null
+  const { code, detail, tag, persona } = o.noteCode
+  if (code !== 'turnError' && code !== 'turnStopped' && code !== 'unreadable') return null
+  const message = code === 'turnStopped' ? 'stoppedTurn' : code === 'unreadable' ? 'unreadableTurn' : 'turnFailed'
+  return { message, detail: [o.personas.find(p => p.id === persona)?.name, detail || tag].filter(Boolean).join(' · ') } as const
+}
+
 /** The unfinished phase a pending closure decision holds after its last allowed review round. */
 export function reviewLimitPhase(o: Orchestration): Phase | null {
   if (!reviewersOf(o).length) return null
   const max = clampRounds(o.settings.reviewRounds)
   const phase = o.phases.find(p => p.status !== 'done')
   if (!phase || !phase.rounds.length || phase.rounds.length < max) return null
-  return phase.rounds.at(-1)?.rewritten && phase.summary !== undefined ||
-    roundNeedsFix(phase, phase.rounds.length - 1, o) ? phase : null
+  const cappedClosure = !canRequestRewrite(o, phase) && o.decisions?.some(d =>
+    d.kind === 'closure' && d.status === 'pending' && d.phase === phase.id)
+  return cappedClosure || reviewRequired(o, phase) || roundNeedsFix(phase, phase.rounds.length - 1, o) ? phase : null
 }
 
 /** Whether Resume would do something: not while the record's next job is a hold on a decision or a follow-up. */
@@ -406,7 +433,7 @@ export function resumable(o: Orchestration, next: Job | null | undefined): boole
 }
 
 /** What the outcome panel advises (`runUI.advice_<key>`), '' for nothing. */
-export type RecoveryAdvice = '' | 'followUp' | 'queued' | 'reviewLimit' | 'check' | 'resume' | 'ended'
+export type RecoveryAdvice = '' | 'followUp' | 'queued' | 'queuedHeld' | 'reviewLimit' | 'mandatoryCap' | 'reviewCap' | 'check' | 'resume' | 'ended'
 
 /**
  * The one piece of recovery advice a resting run shows, from the saved record and its next job, independent of the
@@ -417,9 +444,10 @@ export function recoveryAdvice(o: Orchestration, next: Job | null | undefined, v
   if (o.status === 'done') return view && view.result !== 'exceptions' ? 'ended' : ''
   if (o.status !== 'paused' && o.status !== 'failed') return ''
   if (followUpNeeded(o)) return 'followUp'
+  const phase = next?.kind === 'hold' && reviewLimitPhase(o)
+  if (phase) return reviewCap(o, phase) ?? 'reviewLimit'
+  if (!resumable(o, next)) return !o.archived && followUpQueued(o) ? 'queuedHeld' : ''
   if (followUpQueued(o)) return 'queued'
-  if (reviewLimitPhase(o) && next?.kind === 'hold') return 'reviewLimit'
-  if (!resumable(o, next)) return ''
   if (view?.checkOnResume) return 'check'
   return view && (view.outstanding.length || view.result === 'incomplete') ? 'resume' : ''
 }

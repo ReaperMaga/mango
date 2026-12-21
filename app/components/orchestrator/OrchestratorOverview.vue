@@ -6,7 +6,7 @@ import { shouldShowPendingPlan } from '~/utils/runGraphNavigation'
 import { graphTitle } from '~/utils/runGraph'
 import { findingCounts, groupFindings } from '~/utils/reviewFindings'
 import type { OutcomeItem, RunState } from '~/utils/orchestratorView'
-import { formatCost, phaseState, recoveryAdvice, runOutcomeView, selectedPhaseIndex } from '~/utils/orchestratorView'
+import { formatCost, phaseState, reviewLimitPhase, recoveryAdvice, runOutcomeView, selectedPhaseIndex } from '~/utils/orchestratorView'
 import { criteriaPassed } from '~/utils/criterionEvidence'
 import { canRecheck, leadOf } from '~/utils/orchestration'
 import { useOrchestrator } from '~/stores/orchestrator'
@@ -36,7 +36,7 @@ const { t, personaName, jobText } = useOrchestratorWords()
 
 const running = computed(() => props.run.status === 'running')
 const job = computed(() => props.stats && props.run.status !== 'done' &&
-  !(props.stats.job.kind === 'hold' && props.run.outcome?.kind === 'incomplete') ? jobText(props.run, props.stats.job) : null)
+  !(props.stats.job.kind === 'hold' && (props.run.outcome?.kind === 'incomplete' || reviewLimitPhase(props.run))) ? jobText(props.run, props.stats.job) : null)
 const editable = computed(() => !props.readonly && (props.run.status === 'paused' || props.run.status === 'failed'))
 
 const usage = ref(false)
@@ -72,7 +72,10 @@ const recovery = computed(() => {
   if (props.readonly) return ''
   switch (recoveryAdvice(props.run, props.stats?.job ?? null, outcome.value)) {
     case 'followUp': return offerRecheck.value ? t('runUI.recheckHint') : t('runUI.reviseHint')
+    case 'queuedHeld': return t('runUI.queuedHeld')
     case 'queued': return t('runUI.followUpQueued')
+    case 'mandatoryCap': return t('runUI.mandatoryCap')
+    case 'reviewCap': return t('runUI.reviewCap')
     case 'reviewLimit': return t('runUI.reviewLimitHint')
     case 'check': return t('runUI.checkQuota', { lead: personaName(leadOf(props.run)) })
     case 'resume': return t('runUI.resumeHint')

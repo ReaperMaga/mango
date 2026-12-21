@@ -4,14 +4,17 @@ import { reactive, ref } from 'vue'
 import type { ThreadStatus } from '../app/types/chat.ts'
 import type { GraphLiveState } from '../app/types/runGraph.ts'
 import { useRunGraphProjection } from '../app/composables/runGraphProjection.ts'
-import { observeLegacyDispatch, runningLegacyJobs, signalRunSave } from '../app/composables/runSignals.ts'
+import { legacyBindings, observeLegacyDispatch, runningLegacyJobs, signalRunSave } from '../app/composables/runSignals.ts'
 import { mockTeamReply } from '../app/utils/mockTeam.ts'
 import { mockRunGraph } from '../app/utils/mockRunGraph.ts'
-import { newOrchestration, nextJob, normalizeOrchestration, resume, startRun } from '../app/utils/orchestration.ts'
+import { addMessage, applyPlan, newOrchestration, nextJob, normalizeOrchestration, resume, startRun } from '../app/utils/orchestration.ts'
 import { createControl, drive } from '../app/utils/orchestrationEngine.ts'
 import { runOutcome } from '../app/utils/runFacts.ts'
 import { projectRun } from '../app/utils/runGraph.ts'
 import { focusNodes } from '../app/utils/runGraphTraversal.ts'
+import { observeTurns } from '../app/utils/runObservations.ts'
+import type { EngineDeps } from '../app/utils/orchestrationEngine.ts'
+import { graphNodeId } from '../app/types/runGraph.ts'
 
 const local = { freshness: 'local' as const, observedAt: null }
 
@@ -158,4 +161,108 @@ test('remote clocks expire to the observation time and stop until the next confi
   source.value = { freshness: 'remote-current', observedAt: clock.value }
   assert.equal(elapsed(), start + 10000)
   assert.equal(view.value.live.observedAt, clock.value)
+})
+
+test('a legacy turn stays bound to its dispatched job and phase when a message is queued during it (f-mxx6gjps8jcg)', () => {
+  const saved = seed()
+  applyPlan(saved, { phases: [{ title: 'Tables', goal: 'Render the tables' }, { title: 'Export', goal: 'Export them' }] }, 1100)
+  delete saved.format
+  delete saved.attempts
+  const run = reactive(normalizeOrchestration(JSON.parse(JSON.stringify(saved)))!)
+  assert.equal(run.format, undefined)
+  resume(run)
+  const job = nextJob(run)
+  assert.deepEqual(job, { kind: 'build', phase: 0 })
+  const lead = run.personas[0]!.id
+  const chat = reactive({ id: 'lead-chat', status: 'running' as ThreadStatus, team: { run: run.id, persona: lead }, projectPath: run.projectPath })
+  run.chats[lead] = chat.id
+  const view = useRunGraphProjection(() => run, ref(run.updatedAt), () => local, () => ({
+    running: runningLegacyJobs(run, () => chat),
+    permissions: chat.status === 'waiting' ? [lead] : [],
+  }))
+  const build = graphNodeId('build', run.phases[0]!.id, null, null)
+  const state = (id: string) => view.value.live.nodes.get(id)!
+  const before = JSON.stringify(run)
+  // Exactly the scope observeTurns gives the driver for this job; never prompt text.
+  const release = observeLegacyDispatch(run, lead, chat, { kind: 'build', phase: run.phases[0]!.id })
+  assert.deepEqual([...legacyBindings(run)], [[lead, { kind: 'build', phase: run.phases[0]!.id }]])
+  assert.equal(state(build).status, 'running')
+  assert.ok(addMessage(run, 'Also export CSV', {}, 1200))
+  assert.equal(nextJob(run).kind, 'steer')
+  signalRunSave(run)
+  const steer = view.value.graph.nodes.find(n => n.kind === 'steer')!.id
+  assert.equal(state(build).status, 'running', 'the dispatched build keeps its activity')
+  assert.notEqual(state(steer).status, 'running', 'steering has not been dispatched')
+  assert.deepEqual(focusNodes(view.value.graph, view.value.live, 'active'), [build])
+  chat.status = 'waiting'
+  assert.equal(state(build).status, 'waiting')
+  assert.equal(state(build).reason?.code, 'permission')
+  assert.notEqual(state(steer).status, 'waiting', 'the permission wait belongs to the build')
+  chat.status = 'running'
+  release()
+  assert.notEqual(state(build).status, 'running')
+  assert.deepEqual(focusNodes(view.value.graph, view.value.live, 'active'), [])
+  // An older driver without a binding keeps the previous behaviour.
+  const old = observeLegacyDispatch(run, lead, chat)
+  assert.equal(state(steer).status, 'running')
+  old()
+  assert.ok(JSON.stringify(run) !== before, 'only the message changed the record')
+  assert.equal(run.messages?.length, 1)
+})
+
+test('a settled attempt shows at once while workspace collection delays the save (f-mxx84m3l064j, f-mxx85mq87wdk)', async () => {
+  const sample = mockRunGraph('parallel')
+  const t0 = sample.phases[0]!.tasks!.find(x => x.status === 'working')!
+  // This turn is the task's only attempt.
+  sample.attempts = sample.attempts!.filter(a => a.task !== t0.id)
+  const run = reactive(sample)
+  const clock = ref(run.updatedAt)
+  const saves: number[] = []
+  let now = run.updatedAt
+  const view = useRunGraphProjection(() => run, clock, () => local, () => ({}), () => now)
+  const p = run.phases[0]!
+  const t = p.tasks!.find(x => x.status === 'working')!
+  let collected!: () => void
+  const collection = new Promise<void>(resolve => { collected = resolve })
+  let started!: () => void
+  const dispatched = new Promise<void>(resolve => { started = resolve })
+  let finish!: () => void
+  const turnEnds = new Promise<void>(resolve => { finish = resolve })
+  // The desktop driver: dispatch, the turn's end reported before collection, then collection, then the next save.
+  const deps = { control: { stopping: false, pausing: false }, now: () => now, save: () => saves.push(now),
+    runTurn: (async (_persona, _prompt, _opts, _current, observer) => {
+      observer!.started('sample')
+      started()
+      await turnEnds
+      observer!.ended('done')
+      await collection
+      return { status: 'done', text: 'ok' }
+    }) as EngineDeps['runTurn'] } as unknown as EngineDeps
+  const turn = observeTurns(run, deps, { kind: 'work', phase: p.id, task: t.id, dispatch: t.dispatch, revision: 0 })
+  const pending = turn.run(t.persona, 'Do it')
+  await dispatched
+  const row = run.attempts!.at(-1)!
+  const node = graphNodeId('task', p.id, t.id, null)
+  assert.equal(view.value.live.attemptNodes.get(row.id), node)
+  assert.equal(view.value.live.nodes.get(node)!.status, 'running')
+  const relayout = view.value.graph
+  const saved = saves.length
+  now += 1000
+  clock.value = now
+  finish()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(row.status, 'finished')
+  assert.equal(saves.length, saved, 'settling saves nothing extra')
+  now += 15_000
+  clock.value = now
+  const settled = view.value.live.nodes.get(node)!
+  assert.notEqual(settled.status, 'running', 'no longer running while collection is still under way')
+  assert.deepEqual([settled.status, settled.reason?.code], ['waiting', 'integration'], 'its result is being taken in, not scheduled again')
+  assert.equal(settled.measurements?.endedAt, row.endedAt)
+  assert.equal(settled.measurements?.wallMs, row.endedAt! - row.startedAt)
+  assert.ok(!focusNodes(view.value.graph, view.value.live, 'active').includes(node))
+  assert.equal(view.value.graph, relayout, 'settlement changes live state only')
+  collected()
+  await pending
+  assert.equal(saves.length, saved)
 })

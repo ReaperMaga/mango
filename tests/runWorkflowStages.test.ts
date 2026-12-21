@@ -140,9 +140,10 @@ test('a custom workflow keeps explicit instructions, checks and sign-offs over t
   const o = run(w)
   const [reproduce, diagnose, fix] = o.phases
   assert.equal(stageGuide(o, reproduce!)!.explicitWorkers, true)
+  assert.equal(stageGuide(o, reproduce!)!.delegate, 'workers')
   assert.equal(leadOnlyPhase(o, reproduce!), false)
   reproduce!.tasks = []
-  assert.equal(emptyAssignmentReason(o, reproduce!), 'The lead chose to do this phase alone.')
+  assert.equal(emptyAssignmentReason(o, reproduce!), 'The stage requires worker assignments.')
   assert.equal(leadOnlyPhase(o, diagnose!), true)
   assert.equal(stageGuide(o, diagnose!)!.signOff, true)
   assert.match(stageLines(o, diagnose!), /signs this stage off/)
@@ -150,7 +151,7 @@ test('a custom workflow keeps explicit instructions, checks and sign-offs over t
   assert.ok(fix!.criteria?.some(c => c.description === 'The crash is gone' && c.required))
   const outline = workflowOutline(w)
   assert.deepEqual(outline.split('\n').filter(l => /^\d+\. /.test(l)).map(l => l.replace(/^\d+\. /, '').replace(/ \(.*/, '')), ['reproduce', 'diagnose', 'fix', 'regression test', 'review'])
-  assert.match(outline, /1\. reproduce \(diagnosis, lead alone\)\n {3}Return: .+\n {3}Instructions: Split it across workers/)
+  assert.match(outline, /1\. reproduce \(diagnosis, split across workers\)\n {3}Return: .+\n {3}Instructions: Split it across workers/)
   assert.match(outline, /2\. diagnose .*\n.*\n {3}Sign-off required\./)
   assert.match(outline, /3\. fix \(implementation, lead decides\)\n.*\n {3}Required checks: The crash is gone/)
 })

@@ -24,6 +24,8 @@ export interface CoordinatorStore {
    * it. `release` gives it up (only if it is still this process's).
    */
   claim?(): boolean
+  /** Read the existing owner without trying to acquire it again. */
+  owns?(): boolean
   release?(): void
   /** The newest event of the copy the coordinator last saved (`historyTip`), kept beside the run (`<id>.tip`). */
   readTip?(): string | null

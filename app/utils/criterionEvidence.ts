@@ -4,21 +4,37 @@
  * not marked stale, and of a kind the criterion's method accepts (a tool run that exited 0, a person's confirmation for
  * a manual criterion, a reviewer's for a review criterion). An interrupted or unknown observation is never a pass.
  * The stored `result` alone is not proof: a later revision or an outdated run leaves it saying `passed`.
- * Plain TypeScript with type-only imports, runnable in Node and shared by the desktop and the phone.
+ * Plain TypeScript, runnable in Node and shared by the desktop and the phone.
  */
 
 import type { Criterion, Evidence, Phase } from '../types/orchestration.ts'
+import { validRunId } from './runWorkflow.ts'
+
+type ProcessResult = Pick<Evidence, 'observation' | 'exit' | 'command' | 'stale'> & { id?: string; summary?: string }
+
+/** Validate provenance before using a live result and before restoring it from disk. */
+export function validProcessResult(e: ProcessResult) {
+  const v = e.observation
+  if (e.stale !== undefined && typeof e.stale !== 'boolean' || e.exit !== undefined && !Number.isSafeInteger(e.exit) ||
+    e.command !== undefined && (typeof e.command !== 'string' || !e.command.trim() || e.command.length > 2000)) return false
+  if (v === undefined) return true
+  return !!v && Object.keys(v).every(k => ['attempt', 'durationMs', 'state', 'fingerprint', 'reusedFrom'].includes(k)) &&
+    validRunId(v.attempt) && (v.durationMs === undefined || Number.isSafeInteger(v.durationMs) && v.durationMs >= 0) &&
+    (v.state === 'exited' ? e.exit !== undefined : ['interrupted', 'unknown'].includes(v.state) && e.exit === undefined) &&
+    (v.fingerprint === undefined || typeof v.fingerprint === 'string' && /^[a-f0-9]{64}$/.test(v.fingerprint)) &&
+    (v.reusedFrom === undefined || validRunId(v.reusedFrom) && v.reusedFrom !== e.id && !!v.fingerprint && e.exit === 0)
+}
 
 /** A tool's run that really ended with an exit code (older records have no observation). */
-export function exitedRun(e: Pick<Evidence, 'observation' | 'exit' | 'command'> & { summary?: string }): boolean {
-  return Number.isSafeInteger(e.exit) && (e.observation === undefined || e.observation?.state === 'exited') &&
+export function exitedRun(e: ProcessResult): boolean {
+  return validProcessResult(e) && e.exit !== undefined &&
     !unfinishedCheck(e.command ?? '', e.summary)
 }
 
 /** Some older drivers inferred zero from a tool acknowledgement. Reject known
  * non-results at read time too, including checks configured to run no tests. */
 export function unfinishedCheck(command: string, summary?: string) {
-  return summary !== command && /(?:in background|timed? out|timeout|did not finish|interrupted|stopped|cancelled|no tests? (?:ran|found))/i.test(summary ?? '') ||
+  return summary !== command && /(?:in (?:the )?background|timed? out|timeout|did not finish|interrupted|stopped|cancelled|canceled|partial (?:result|output)|still running|no tests? (?:ran|found))/i.test(summary ?? '') ||
     /(?:^|\s)(?:--(?:pass-?with-?no-?tests|dry-?run|no-?run|list(?:-?tests(?:-?only)?)?|collect-?only|help|version|watch(?:all)?|update(?:snapshot)?|fix)|-[hu])(?:[=\s]|$)/i.test(command)
 }
 
@@ -36,8 +52,8 @@ export function matchesTest(c: Pick<Criterion, 'description'>, e: Pick<Evidence,
   const description = c.description.trim()
   // Only command-shaped criteria can be matched literally. Older records also
   // have manually named tests such as "keyboard navigation".
-  return !/^(?:(?:npm|pnpm|yarn|bun|cargo|go) (?:run )?test|node --test|pytest|python -m pytest|vitest run)(?:\s|$)/.test(description) ||
-    description === e.command?.trim()
+  return !/^(?:(?:npm|pnpm|yarn|bun|cargo|node|python3?|npx|dotnet|mvn|gradle)\s+|(?:go|make)\s+test|(?:pytest|vitest|jest|ctest|mocha)(?:\s|$)|\.\/|\w+=\S+\s+)/.test(description) ||
+    typeof e.command === 'string' && description === e.command.trim()
 }
 
 export function provesPass(c: Pick<Criterion, 'method' | 'description'>, e: Evidence): boolean {
@@ -61,7 +77,7 @@ export function criterionState(p: Pick<Phase, 'evidence' | 'revision'>, c: Crite
   if (criterionPasses(p, c)) return 'passed'
   if (c.result === 'pending') return 'pending'
   const e = currentEvidence(p, c)
-  if (c.result === 'failed' && e && e.source === 'tool' && matchesTest(c, e) && exitedRun(e) && e.exit !== 0) return 'failed'
+  if (c.result === 'failed' && c.method === 'test' && e && e.source === 'tool' && matchesTest(c, e) && exitedRun(e) && e.exit !== 0) return 'failed'
   return 'unverified'
 }
 

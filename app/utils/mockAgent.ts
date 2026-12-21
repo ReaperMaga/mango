@@ -130,6 +130,10 @@ export async function runMockAgent(store: Store, threadId: string, prompt: strin
       if (stopped()) return
       const row = store._pushPart(threadId, msg, { type: 'tool', status: 'running', ...step }) as ToolPart
       await sleep(550 + Math.round(Math.random() * 500))
+      if (stopped()) return
+      // Simulate the common Bash response with output but no process exit.
+      // A preview report alone must leave required tests unverified.
+      if (row.tool === 'bash') row.output = '24 passed'
       row.status = 'ok'
     }
     const reply = store._pushPart(threadId, msg, { type: 'text', text: '' }) as Extract<Part, { type: 'text' }>

@@ -163,7 +163,7 @@ async function main() {
     handoff,
     adapters: { claude: claudeAdapter, codex: codexAdapter, opencode: opencodeAdapter },
     spawnFor: spawnFor(a.dir, path),
-    workspace: async request => workspaceOperation(a.dir, request),
+    workspace: async (request, authorize) => workspaceOperation(a.dir, request, authorize),
     gh: commandExec('gh', path),
     workflow: environmentWorkflow(commandExec('git', path, a.dir), commandExec('gh', path)),
     push: repo => pushRun(repo, commandExec('git', path, a.dir)),

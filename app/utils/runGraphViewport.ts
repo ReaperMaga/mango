@@ -238,7 +238,7 @@ export function drawSet(graph: RunGraph, layout: GraphLayout, window: GraphRect,
 function visibleEnd(graph: RunGraph, layout: GraphLayout, id: string) {
   if (layout.nodes.has(id)) return id
   const node = graphIndex(graph).nodes.get(id)
-  const group = node?.phaseId !== null && node?.phaseId !== undefined ? groupsOf(graph).get(node.phaseId) : undefined
+  const group = !node?.proposal && node?.phaseId !== null && node?.phaseId !== undefined ? groupsOf(graph).get(node.phaseId) : undefined
   return group?.id ?? id
 }
 
@@ -258,7 +258,7 @@ function visibleMapper(graph: RunGraph, expanded: readonly string[]) {
   return (id: string): string | null => {
     const node = index.nodes.get(id)
     if (!node) return null
-    const group = node.phaseId !== null ? groups.get(node.phaseId) : undefined
+    const group = !node.proposal && node.phaseId !== null ? groups.get(node.phaseId) : undefined
     if (!group || group === node || open.has(node.phaseId!)) return node.id
     return group.id
   }

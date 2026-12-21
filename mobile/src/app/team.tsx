@@ -10,7 +10,8 @@ import { useState, useCallback, useRef } from 'react'
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { AGENTS, type Attachment, type CliAgentId } from '~/types/chat'
 import type { Decision, DecisionAction } from '~/types/orchestration'
-import { canRecheck, findingsOf, newOrchestration, newPersona, titleOf, waitingMessages } from '~/utils/orchestration'
+import { recoveryAdvice, recoveryFailure, reviewCap, reviewRequired, resumable } from '~/utils/orchestratorView'
+import { nextJob, canRecheck, findingsOf, newOrchestration, newPersona, titleOf, waitingMessages } from '~/utils/orchestration'
 import { closureHolds } from '~/utils/runDecisions'
 import { criterionState, outdatedEvidence } from '~/utils/criterionEvidence'
 import { setWorkerGroups } from '~/utils/runWorkflow'
@@ -57,6 +58,9 @@ export default function Team() {
   const run = current?.run
   const recheckKey = 'recheck-' + run?.id + '-' + current?.rev
   const outcome = current && sharedOutcome(current.run, current.driver)
+  const next = run && (run.status === 'paused' || run.status === 'failed') ? nextJob(run) : null
+  const advice = run && recoveryAdvice(run, next)
+  const failure = run && recoveryFailure(run)
   const notes = outcome && outcomeNotes(outcome)
   const load = useCallback(async () => {
     const request = ++version.current
@@ -115,7 +119,11 @@ export default function Team() {
           run.policy?.pullRequests && tr('Pull request per phase'), run.policy?.merge && tr('Automatic merge')].filter(Boolean).join(' · ')} subtitleLines={3} />
         {run.tracker?.issue ? <TeamReference run={run} number={run.tracker.issue.number} /> : null}
       </ListSection> : null}
-      {run.note && run.outcome?.kind !== 'incomplete' ? <Banner message={run.note} /> : null}
+      {failure != null && (run.outcome?.kind === 'incomplete' || advice === 'queued')
+        ? <Banner tone="error" message={[tr(failure.message === 'stoppedTurn' ? 'Agent turn stopped.'
+          : failure.message === 'unreadableTurn' ? 'Unreadable agent reply. Open the chat for details.' : 'Agent turn failed.'), failure.detail].filter(Boolean).join(' ')} />
+        : run.note && run.outcome?.kind !== 'incomplete' && advice !== 'reviewCap' && advice !== 'mandatoryCap' && advice !== 'queuedHeld' && advice !== 'queued' && advice !== 'reviewLimit'
+          ? <Banner message={run.note} /> : null}
       {notes ? <Banner tone={outcome!.result === 'incomplete' ? 'waiting' : 'info'}
         message={[...notes.keys.map(tr), notes.detail].filter(Boolean).join(' ')} /> : null}
       {run.settings.where === 'environment' && (run.status === 'paused' || current.driver === 'environment' && run.status === 'running')
@@ -139,10 +147,17 @@ export default function Team() {
         </TeamInput>
       </> : !run.archived && run.settings.where === 'environment' && ['draft', 'failed', 'paused'].includes(run.status) ? <>
         {run.outcome?.kind === 'incomplete' && canRecheck(run) ? <>
-          <Banner message={tr('The last check costs one lead turn. A pass continues to the summary and any authorized publication.')} />
+          <Banner message={tr('The last check uses one lead turn. A pass may need one more turn for the summary, followed by any authorized publication.')} />
           <Button disabled={busy || !!note.trim()} label={tr(confirm === recheckKey ? 'Confirm recheck' : 'Recheck goal')}
             onPress={() => void act({ kind: 'resume', recheck: true, team: current })} />
         </> : null}
+        {advice === 'queuedHeld' ? <Banner message={tr('Your instruction is queued. Resolve the pending decision first.')} /> : null}
+        {advice === 'queued' ? <Banner message={tr('Choose Resume to send the queued instruction to the lead. New turns use quota.')} /> : null}
+        {advice === 'reviewLimit' ? <Banner message={tr('You can increase review rounds on desktop, up to five.')} /> : null}
+        {advice === 'mandatoryCap' || advice === 'reviewCap' ? <Banner message={tr(advice === 'mandatoryCap'
+          ? 'All five review rounds are used. Required review cannot be waived. Start a new run to complete it.'
+          : 'All five review rounds are used. Further changes require a new run. Only accept an exception if you can document why.')} /> : null}
+        {run.status === 'failed' && advice === 'followUp' && !canRecheck(run) ? <Banner message={tr('Open this run on desktop to revise the goal.')} /> : null}
         {run.status === 'paused' && run.outcome?.kind === 'incomplete' ? <>
           {waitingMessages(run).length || canRecheck(run) ? null : <Banner message={tr('Ask the lead to add a phase, then resume. Resume alone adds no checks.')} />}
           {waitingMessages(run).length ? <>
@@ -156,7 +171,7 @@ export default function Team() {
             </TeamInput>}
         </> : null}
         <Banner message={tr('Resuming uses agent quota and full auto permissions in this environment.')} />
-        <Button disabled={busy || run.outcome?.kind === 'incomplete' && !waitingMessages(run).length} label={tr(confirm === 'resume' ? 'Confirm resume' : 'Resume')} onPress={() => void act({ kind: 'resume', team: current })} />
+        <Button disabled={busy || run.status !== 'draft' && !resumable(run, next)} label={tr(confirm === 'resume' ? 'Confirm resume' : 'Resume')} onPress={() => void act({ kind: 'resume', team: current })} />
       </> : run.status === 'running' ? <Text>{tr('Controlled by another computer')}</Text> : null}
       {run.summary ? <Text>{run.summary}</Text> : null}
       <ListSection title={tr('Team')}>
@@ -249,9 +264,15 @@ function TeamDecision({ decision: d, team, busy, act }: {
   const tr = useStrings()
   const [answer, setAnswer] = useState('')
   const phases = team.run.phases.filter(p => d.kind === 'plan' || p.id === d.phase)
+  const phase = d.kind === 'closure' && phases[0]
+  const cap = phase && reviewCap(team.run, phase)
+  const mandatory = phase && reviewRequired(team.run, phase)
   return <>
     <Text variant="title">{tr('Needs you')}</Text>
-    <Text>{d.question}</Text>
+    {!cap || !mandatory ? <Text>{d.question}</Text> : null}
+    {cap ? <Text>{tr(cap === 'mandatoryCap'
+      ? 'All five review rounds are used. Required review cannot be waived. Start a new run to complete it.'
+      : 'All five review rounds are used. Further changes require a new run. Only accept an exception if you can document why.')}</Text> : null}
     {phases.map(p => <ListSection key={p.id}>
       <ListRow title={p.title} subtitle={p.goal} subtitleLines={0} />
       {p.tasks?.map(task => <ListRow key={task.id} title={task.title} subtitleLines={0} subtitle={[
@@ -261,19 +282,20 @@ function TeamDecision({ decision: d, team, busy, act }: {
       {p.criteria?.map(c => <ListRow key={c.id} title={tr(criterionState(p, c))} subtitle={c.description} subtitleLines={0} />)}
     </ListSection>)}
     {d.options?.map(option => <Button key={option} label={option} onPress={() => setAnswer(option)} />)}
-    <TeamInput path={team.run.projectPath} label={tr('Reply')} value={answer} change={v => setAnswer(v.slice(0, 4000))} disabled={busy}>
+    {cap !== 'mandatoryCap' ? <TeamInput path={team.run.projectPath} label={tr('Reply')} value={answer} change={v => setAnswer(v.slice(0, 4000))} disabled={busy}>
       {(blocked, files, clear) => {
         const send = (action: DecisionAction) => void act({ kind: 'steer', team, payload: {
           kind: 'answer', id: d.id, revision: d.revision, answer, action, attachments: files,
         } }, clear)
         const approval = d.kind === 'plan' || d.kind === 'closure'
         return <>
-          {approval ? <Button variant="primary" disabled={blocked || d.kind === 'closure' && (!phases[0] || !!closureHolds(team.run, phases[0], true).length)} label={tr(d.kind === 'plan' ? team.run.status === 'paused' ? 'Approve plan' : 'Approve and start' : 'Sign off')} onPress={() => send('approve')} /> : null}
-          <Button disabled={blocked || !answer.trim()} label={tr(approval ? 'Request changes' : 'Send reply')} onPress={() => send(approval ? 'changes' : 'answer')} />
-          {d.kind !== 'publication' ? <Button variant="ghost" disabled={blocked || !answer.trim()} label={tr('Ask for clarification')} onPress={() => send('clarify')} /> : null}
+          {approval && !mandatory ? <Button variant="primary" disabled={blocked || d.kind === 'closure' && (!phases[0] || !!closureHolds(team.run, phases[0], true).length)} label={tr(d.kind === 'plan' ? team.run.status === 'paused' ? 'Approve plan' : 'Approve and start' : 'Sign off')} onPress={() => send('approve')} /> : null}
+          {!cap ? <Button disabled={blocked || !answer.trim()} label={tr(approval ? 'Request changes' : 'Send reply')} onPress={() => send(approval ? 'changes' : 'answer')} /> : null}
+          {phase && !mandatory ? <Button disabled={blocked || !answer.trim()} label={tr('Accept with reason')} onPress={() => send('accept')} /> : null}
+          {!cap && d.kind !== 'publication' ? <Button variant="ghost" disabled={blocked || !answer.trim()} label={tr('Ask for clarification')} onPress={() => send('clarify')} /> : null}
         </>
       }}
-    </TeamInput>
+    </TeamInput> : null}
   </>
 }
 

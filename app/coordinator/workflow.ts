@@ -6,7 +6,12 @@ import type { GhExec } from './tracker.ts'
 // Keep in step with gh_run_workflow and git::run_workflow. No shell, no user
 // supplied argv, no remote URLs in errors, and no push selected by HEAD.
 export function environmentWorkflow(git: GhExec, gh: GhExec): Workflow {
-  return async (expected, a) => {
+  return async (expected, a, authorize) => {
+    // Network and Git reads can outlive the approval or ownership that began the operation.
+    const beforeWrite = () => {
+      if (!authorize) throw new Error('Missing workflow authorization.')
+      authorize()
+    }
     const repo = parseRepo(expected)
     if (expected && !repo) throw new Error('Invalid run repository.')
     if ('branch' in a && !workflowRef(a.branch) || 'base' in a && !workflowRef(a.base) ||
@@ -36,9 +41,11 @@ export function environmentWorkflow(git: GhExec, gh: GhExec): Workflow {
       if (a.kind === 'checkout') {
         if (a.fetch) {
           if (!repo) throw new Error('Missing origin.')
+          beforeWrite()
           await git(['fetch', '--no-tags', '--no-recurse-submodules', 'origin', 'refs/heads/' + a.base])
           if ((await git(['rev-parse', 'FETCH_HEAD'])).trim() !== a.start) throw new Error('Base branch moved. Resume to retry.')
         }
+        beforeWrite()
         return git(['switch', '--no-track', '-c', a.branch, a.start])
       }
       if (current.head !== a.head || current.branch !== a.branch) throw new Error('The phase checkout changed.')
@@ -52,12 +59,14 @@ export function environmentWorkflow(git: GhExec, gh: GhExec): Workflow {
       const remote = (await git(['ls-remote', '--refs', 'origin', target])).trim()
       if (remote === a.head + '\t' + target) return
       if (remote) throw new Error('The remote phase branch already exists at a different commit.')
+      beforeWrite()
       return git(['-c', 'remote.origin.mirror=false', 'push', '--no-follow-tags', '--recurse-submodules=no', 'origin', a.head + ':refs/heads/' + a.branch])
     }
     if (!repo) throw new Error('Missing GitHub repository.')
     const api = async (suffix: string, method = 'GET', body?: unknown) => {
       const host = repo.host === 'github.com' ? [] : ['--hostname', repo.host]
       const path = 'repos/' + repo.owner + '/' + repo.repo + suffix
+      if (method !== 'GET') beforeWrite()
       return JSON.parse(await gh(['api', ...host, path, '--method', method, ...(body ? ['--input', '-'] : [])], body ? JSON.stringify(body) : undefined))
     }
     switch (a.kind) {

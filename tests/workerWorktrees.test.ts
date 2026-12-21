@@ -53,6 +53,20 @@ test('isolation integrates unstaged results once and passes them to a dependent 
   assert.equal(git('diff', '--cached'), '')
 })
 
+test('an environment veto at worktree creation or patch application preserves the checkout for restart', t => {
+  const { dir, call, open, git } = scratch(t)
+  const request = { run: 'run', phase: 'phase', task: 'one' }
+  const veto = () => { throw Error('Ownership changed') }
+  assert.throws(() => workspaceOperation(dir, { ...request, op: 'open' }, veto), /Ownership changed/)
+  assert.equal(git('worktree', 'list', '--porcelain').match(/^worktree /gm)?.length, 1)
+  writeFileSync(join(open('one'), 'a'), 'worker\n')
+  const expectedResult = call('collect', 'one').workspace!.result!
+  assert.throws(() => workspaceOperation(dir, { ...request, op: 'integrate', expectedResult }, veto), /Ownership changed/)
+  assert.equal(git('status', '--porcelain'), '')
+  call('integrate', 'one')
+  assert.equal(readFileSync(join(dir, 'a'), 'utf8'), 'worker\n')
+})
+
 test('isolation refuses ambiguous integration and never drops a competing edit', t => {
   const { dir, git, call, open } = scratch(t)
   for (const id of ['one', 'two']) {

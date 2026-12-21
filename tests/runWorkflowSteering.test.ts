@@ -5,6 +5,7 @@ import {
   addMessage, applyPlan, applySteer, newOrchestration, nextJob, normalizeOrchestration, promptFor, startRun, waitingMessages,
 } from '../app/utils/orchestration.ts'
 import { createControl, drive, type TurnResult } from '../app/utils/orchestrationEngine.ts'
+import { applyPhaseIssue, phaseIssue, readPhaseIssue } from '../app/utils/orchestrationTracker.ts'
 import { mockJobOf, mockTeamReply } from '../app/utils/mockTeam.ts'
 import { WORKFLOWS, requiredStages, restoreStages, validateWorkflow, workflowProblems } from '../app/utils/runWorkflow.ts'
 
@@ -41,6 +42,48 @@ const steerOf = (o: Orchestration) => {
 const stages = (o: Orchestration) => o.phases.map(p => p.stage)
 const ORDER = ['reproduce', 'diagnose', 'fix', 'regression-test', 'review']
 const restored = (o: Orchestration) => normalizeOrchestration(JSON.parse(JSON.stringify(o)))!
+
+test('issue criteria, a replacement body and steering cannot waive the regression stage contract', () => {
+  const workflow = bugFlow()
+  const stage = workflow.stages.find(s => s.type === 'regression-test')!
+  const required = stage.checks![0]!
+  stage.signOff = true
+  stage.instructions = 'Use the actual parser and the original fixture.'
+  const o = bugRun(3, workflow)
+  o.tracker = { kind: 'github', repo: 'you/p' }
+  const p = o.phases[3]!
+  const issue = p.issue = { number: 7, url: 'https://github.com/you/p/issues/7' }
+  const title = phaseIssue(o, 3).title
+  const edit = (body: string) => applyPhaseIssue(o, 3, readPhaseIssue(p, {
+    ...issue, title, body, state: 'open', comments: [],
+  }))
+  const before = p.revision
+  edit(phaseIssue(o, 3).body.replace('- [ ] ' + required, ''))
+  assert.equal(p.revision, before, 'a mandatory check is unchanged even if absent from the issue')
+  const id = p.criteria![0]!.id
+  edit(phaseIssue(o, 3).body.replace(required, 'Cover discounts'))
+  assert.deepEqual(p.checks, [required, 'Cover discounts'])
+  assert.equal(p.criteria![0]!.id, id)
+  assert.ok(p.criteria![0]!.required)
+  edit('Cover empty invoices only')
+  assert.deepEqual(p.checks, [required])
+  assert.equal(p.goal, stage.instructions + '\nCover empty invoices only')
+  const revision = p.revision
+  edit('Cover empty invoices only')
+  assert.equal(p.revision, revision)
+  addMessage(o, 'Also cover refunds')
+  applySteer(o, steerOf(o), { change: true, phases: [
+    { title: 'regression test', goal: 'Cover refunds', checks: ['Cover refunds'] },
+  ] }, 'Added refunds.')
+  const saved = restored(o)
+  const back = saved.phases[3]!
+  assert.equal(back.signOff, true)
+  assert.equal(back.goal, stage.instructions + '\nCover refunds')
+  assert.deepEqual(back.checks, [required, 'Cover refunds'])
+  assert.ok(back.criteria?.some(c => c.id === id && c.required))
+  assert.deepEqual(back.issue, issue)
+  assert.deepEqual(workflowProblems(requiredStages(saved)!, saved.phases), [])
+})
 
 test('a shortened steer reply after reproduction keeps every required stage, check, sign-off and instruction', () => {
   const o = bugRun(1)

@@ -2,7 +2,7 @@
 import { ArrowLeft, Timer } from 'lucide-vue-next'
 import type { Orchestration } from '~/types/orchestration'
 import type { GraphDestination, GraphViewport } from '~/types/runGraph'
-import { graphRoute } from '~/utils/runGraphNavigation'
+import { graphRoute, navigationGraph } from '~/utils/runGraphNavigation'
 import { scrubText } from '~/utils/runGraph'
 import { nodeLabeler } from '~/utils/runGraphLinks'
 import { useRunGraphProjection } from '~/composables/runGraphProjection'
@@ -27,6 +27,40 @@ const permissions = computed(() => props.run.status === 'running'
     return chat?.team?.persona === p.person.id && chat.projectPath === props.run.projectPath
   }).map(p => p.person.id) : [])
 const timing = ref(false)
+const timingContent = ref<HTMLElement>()
+let trigger: HTMLElement | null = null
+function openTiming(event: MouseEvent) {
+  trigger = event.currentTarget as HTMLElement
+  timing.value = true
+}
+function dismissTiming() {
+  timing.value = false
+  nextTick(() => trigger?.focus())
+}
+
+// UiDialog handles Escape and initial focus. Isolate its teleported layer until it closes.
+// A timing link closes directly and moves focus to the inspector, bypassing trigger restoration.
+watchPostEffect(cleanup => {
+  const panel = timing.value && timingContent.value?.closest<HTMLElement>('[role="dialog"]')
+  if (!panel) return
+  const background = Array.from(document.body.children).filter((el): el is HTMLElement =>
+    el instanceof HTMLElement && !el.contains(panel) && !el.inert)
+  for (const el of background) el.inert = true
+  function trap(event: KeyboardEvent) {
+    if (event.key !== 'Tab' || !panel) return
+    const buttons = Array.from(panel.querySelectorAll<HTMLElement>('button:enabled, a[href], [tabindex="0"]'))
+      .filter(el => el.tabIndex >= 0 && el.getClientRects().length)
+    const current = buttons.findIndex(el => el === document.activeElement)
+    if (current >= 0 && (event.shiftKey ? current > 0 : current < buttons.length - 1)) return
+    event.preventDefault()
+    ;((event.shiftKey ? buttons.at(-1) : buttons[0]) ?? panel).focus()
+  }
+  panel.addEventListener('keydown', trap)
+  cleanup(() => {
+    panel.removeEventListener('keydown', trap)
+    for (const el of background) el.inert = false
+  })
+})
 const chatUnavailable = ref(false)
 const canvas = ref<{ reveal(id: string): void; focusSelected(): void }>()
 const inspector = ref<{ focus(): void }>()
@@ -43,7 +77,7 @@ function startView() {
 }
 const viewport = shallowRef<GraphViewport>(ui.graphViewport(props.run) ?? startView())
 const layoutCache = createLayoutCache()
-const structure = computed(() => projection.value.graph)
+const structure = computed(() => navigationGraph(projection.value.graph))
 const expansion = computed(() => viewport.value.expandedPhaseIds)
 const layout = computed(() => layoutCache.layout(structure.value, expansion.value))
 function update(next: GraphViewport) {
@@ -107,20 +141,22 @@ function open(target: GraphDestination) {
       <strong>{{ t('graphUI.title') }}</strong>
       <span class="run-muted">{{ t('graphUI.readOnly') }}</span>
       <span v-if="projection.live.freshness === 'remote-current'" class="run-muted">{{ t('graphUI.freshness.remote-current') }}</span>
-      <UiButton size="sm" variant="ghost" class="run-graph__timing" @click="timing = true"><Timer /> {{ t('graphUI.timing') }}</UiButton>
+      <UiButton size="sm" variant="ghost" class="run-graph__timing" @click="openTiming"><Timer /> {{ t('graphUI.timing') }}</UiButton>
     </header>
     <div class="run-graph__body">
       <OrchestratorGraphCanvas ref="canvas" @inspect="inspect" class="run-graph__canvas" :personas="run.personas" :graph="structure" :live="projection.live" :layout="layout"
         :viewport="viewport" @update:viewport="update" />
       <div v-if="viewport.selectedNodeId" ref="details" class="run-graph__details">
-        <OrchestratorGraphInspector ref="inspector" :run="run" :graph="projection.graph" :live="projection.live"
+        <OrchestratorGraphInspector ref="inspector" :run="run" :graph="structure" :live="projection.live"
           :timings="projection.timings" :node-id="viewport.selectedNodeId"
           @navigate="open" @select="select" @close="closeInspector" />
         <p v-if="chatUnavailable" role="status" class="run-note">{{ t('orchestrator.overview.noChat') }}</p>
       </div>
     </div>
-    <UiDialog :open="timing" :title="t('graphUI.timing')" :width="540" @close="timing = false">
-      <OrchestratorGraphTimings v-if="timing" :timings="projection.timings" :live="projection.live" :node-label="nodeLabel" @select="select" />
+    <UiDialog :open="timing" :title="t('graphUI.timing')" :width="540" @close="dismissTiming">
+      <div v-if="timing" ref="timingContent">
+        <OrchestratorGraphTimings :timings="projection.timings" :live="projection.live" :node-label="nodeLabel" @select="select" />
+      </div>
     </UiDialog>
   </section>
 </template>

@@ -85,6 +85,9 @@ test('tool evidence requires a completed test command after the final file edit'
   const test = { type: 'tool', target: 'pnpm test', tool: 'bash', status: 'ok', exitCode: 0 } as const
   for (const row of [
     { ...test, exitCode: undefined }, { ...test, exitCode: undefined, summary: 'exit 0' },
+    { ...test, exitCode: undefined, summary: '24 passed', output: '24 passed' },
+    { ...test, exitCode: undefined, output: 'Started' }, { ...test, summary: 'partial output' },
+    { ...test, exitCode: 0.1 }, { ...test, summary: 'still running' },
     { ...test, summary: 'in background' }, { ...test, summary: 'timed out' },
     { ...test, status: 'error' }, { ...test, target: 'vitest run --passWithNoTests' },
     { ...test, target: 'cargo test --no-run' }, { ...test, target: 'pytest --collect-only' },

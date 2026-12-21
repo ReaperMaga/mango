@@ -9,6 +9,9 @@ import { vcsTerms } from '~/utils/vcs'
 import { sameStatus } from '~/utils/rowWindow'
 import { expectMark, expectMarks, type Mark, type MarkKind, type StagedFrom } from '~/utils/gitMarks'
 
+/** The Orchestrator's workflow actions that change the checkout or GitHub (`utils/orchestrationWorkflow.ts`). */
+const WORKFLOW_MUTATIONS: ReadonlySet<string> = new Set(['checkout', 'publish', 'open', 'merge'])
+
 /** The one action that can run at a time. */
 export type GitAction = 'stage' | 'unstage' | 'discard' | 'commit' | 'fetch' | 'pull' | 'push' | 'checkout' | 'init' | 'merge' | 'update' | 'pr' | 'lock' | 'shelve' | 'abort' | 'continue' | 'skip' | 'take'
 
@@ -205,15 +208,44 @@ export const useGit = defineStore('git', {
       return run
     },
 
-    async workflow(path: string, repo: string | null, action: import('~/utils/orchestrationWorkflow').WorkflowAction) {
+    /**
+     * One of an Orchestrator run's Git or GitHub operations. A mutation (`checkout`, `publish`, `open`, `merge`) comes with
+     * the run's `authorize`, called again inside the save wrapper: after any save it waited on and right before the command,
+     * so a Pause, Stop, lost ownership or changed run during that wait changes nothing.
+     */
+    async workflow(path: string, repo: string | null, action: import('~/utils/orchestrationWorkflow').WorkflowAction, authorize?: () => void) {
       const files = useFiles()
-      const run = () => call('gh_run_workflow', { path, repo, action })
+      const mutates = WORKFLOW_MUTATIONS.has(action.kind)
+      if (mutates && !authorize) throw new Error('A workflow mutation needs its authorization.')
+      const run = () => {
+        if (mutates) authorize!()
+        return call('gh_run_workflow', { path, repo, action })
+      }
       if (action.kind !== 'checkout' && action.kind !== 'publish') return files.aroundRead([path], run)
       try {
         return await files.aroundChange([path], run)
       } finally {
         await this.refresh(path)
       }
+    },
+
+    /**
+     * A run's task workspace operation (`run_workspace`) on `path`, around the open files of `folders`. `open` and
+     * `integrate` change folders: they come with the run's `authorize`, called inside the save wrapper right before the
+     * command, and the project's Git state is read again after them.
+     */
+    async runWorkspace(path: string, folders: string[], request: import('~/utils/workerWorktrees').WorkspaceRequest, authorize?: () => void) {
+      const files = useFiles()
+      const mutates = request.op === 'open' || request.op === 'integrate'
+      if (mutates && !authorize) throw new Error('A workspace change needs its authorization.')
+      const run = () => {
+        if (mutates) authorize!()
+        return call('run_workspace', { path, request })
+      }
+      if (!mutates) return files.aroundRead(folders, run)
+      const result = await files.aroundChange(folders, run)
+      await this.refresh(path)
+      return result
     },
 
     /** The periodic refresh: skipped while one is already under way or an action runs. */

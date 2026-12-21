@@ -1,6 +1,20 @@
 import type { Thread } from '../types/chat.ts'
 import type { Orchestration } from '../types/orchestration.ts'
-import type { GraphDestination, GraphViewport } from '../types/runGraph.ts'
+import type { GraphDestination, GraphViewport, RunGraph } from '../types/runGraph.ts'
+
+const navigationGraphs = new WeakMap<RunGraph, RunGraph>()
+
+/** Proposal assignments precede their phase. Keep their stable source ID for inspector lookups,
+ * but give the outline, link grouping and keyboard navigation the same top-level membership as layout. */
+export function navigationGraph(graph: RunGraph): RunGraph {
+  const cached = navigationGraphs.get(graph)
+  if (cached) return cached
+  const result = graph.nodes.some(n => n.proposal && n.phaseId !== null)
+    ? { ...graph, nodes: graph.nodes.map(n => n.proposal ? { ...n, phaseId: null } : n) }
+    : graph
+  navigationGraphs.set(graph, result)
+  return result
+}
 
 type WorkspaceLink = Exclude<GraphDestination, { view: 'decision' | 'chat' }> | { view: 'overview' }
 type Route =

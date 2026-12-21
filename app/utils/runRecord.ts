@@ -4,6 +4,7 @@ import { MAX_CHECKS, MAX_PHASES, MAX_REVIEW_ROUNDS } from './orchestration.ts'
 import { validGroups, validRunId, validateWorkflow } from './runWorkflow.ts'
 import { validGraph } from './runTasks.ts'
 import { validProvenance } from './runAssignments.ts'
+import { criterionState, validProcessResult } from './criterionEvidence.ts'
 import { validFeedback } from './runDecisions.ts'
 import { normalizeSource } from './orchestrationSource.ts'
 
@@ -113,18 +114,6 @@ export function validOutcome(v: RunOutcome) {
     ['complete', 'exceptions', 'unverified', 'incomplete'].includes(v.kind) &&
     (v.reason === undefined || ['noProgress', 'checkLimit', 'phaseLimit', 'verification', 'exception'].includes(v.reason)) &&
     (v.detail === undefined || text(v.detail, 2000))
-}
-
-function validObservation(e: Evidence) {
-  const v = e.observation
-  if (e.stale !== undefined && typeof e.stale !== 'boolean' || e.exit !== undefined && !Number.isSafeInteger(e.exit)) return false
-  if (v === undefined) return true
-  return v && only(v, ['attempt', 'durationMs', 'state', 'fingerprint', 'reusedFrom']) &&
-    e.source === 'tool' && validRunId(v.attempt) && !!e.command && text(e.command, 2000) &&
-    (v.durationMs === undefined || integer(v.durationMs)) &&
-    (v.state === 'exited' ? e.exit !== undefined : ['interrupted', 'unknown'].includes(v.state) && e.exit === undefined) &&
-    (v.fingerprint === undefined || typeof v.fingerprint === 'string' && /^[a-f0-9]{64}$/.test(v.fingerprint)) &&
-    (v.reusedFrom === undefined || validRunId(v.reusedFrom) && v.reusedFrom !== e.id && !!v.fingerprint && e.exit === 0)
 }
 
 function changes(c: RunChanges) {
@@ -305,14 +294,10 @@ export function restoreRun(o: Orchestration, raw: Orchestration, files: (value: 
       p.evidence = x.evidence.map(e => {
         const { observation, ...base } = e
         const result: Evidence = copy(base)
-        if (!validObservation(e)) {
+        if (!validProcessResult(e) || observation && (e.source !== 'tool' || !e.command)) {
           // A stripped tool observation must not become a legacy exit-zero pass.
           delete result.exit
           if (e.source !== 'tool' || e.stale !== undefined && typeof e.stale !== 'boolean') result.stale = true
-          const criterion = p.criteria?.find(c => c.id === e.criterion)
-          if (criterion?.result === 'passed' && e.stale !== true && e.revision === (p.revision ?? 0)) {
-            criterion.result = 'unverified'
-          }
           o.observationsPartial = true
         } else if (observation) result.observation = copy(observation)
         if (e.file) result.file = files([e.file])[0]
@@ -320,6 +305,8 @@ export function restoreRun(o: Orchestration, raw: Orchestration, files: (value: 
         return result
       })
     }
+    // Derive the verdict only after restoring the full evidence sequence.
+    for (const c of p.criteria ?? []) if (c.method === 'test') c.result = criterionState(p, c)
   }
   restoreAttempts(o, raw)
   if (raw.messages) {

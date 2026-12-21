@@ -102,7 +102,7 @@ test('malformed check data cannot manufacture completion in either record format
     for (const bad of [{ checks: 3 }, { checks: 1.5 }, { checks: '1' }, { checks: -1 }, { checks: null },
       { lastCheck: 'damaged' }, { lastCheck: null }]) {
       const saved = restored(normalizeOrchestration({ ...o, format, ...bad })!)
-      assert.equal(saved.checks, 0)
+      assert.equal(saved.checks, 'lastCheck' in bad ? 1 : 0)
       assert.equal(saved.lastCheck, undefined)
       assert.equal(runOutcome(saved), 'unverified')
       assert.equal(nextJob(saved).kind, 'hold')
@@ -234,6 +234,22 @@ function delivered() {
   p.delivery = { branch: 'feat/mango-' + p.id, base: 'main', start: 'a'.repeat(40), head: 'b'.repeat(40) }
   return o
 }
+
+test('an omitted phase with pending assignments is an exception only in an ordinary run', () => {
+  const o = delivered()
+  const p = o.phases[0]!
+  const w = newPersona('worker', { agent: 'codex', model: 'default' })
+  o.personas.push(w)
+  o.phases.push({ ...p, id: 'later', skipped: true, delivery: { ...p.delivery!, branch: 'feat/mango-later' },
+    tasks: [{ id: 'unused', title: 'Unused', brief: 'Deferred', status: 'pending', persona: w.id }] })
+  assert.equal(runOutcome(restored(o)), 'unverified')
+  delete o.policy
+  for (const format of [undefined, 2] as const) {
+    const saved = restored({ ...o, format })
+    assert.equal(saved.phases[1]!.tasks![0]!.status, 'pending')
+    assert.equal(runOutcome(saved), 'exceptions')
+  }
+})
 
 test('PR history requires the implementation branch for the actual issue', () => {
   const o = delivered()

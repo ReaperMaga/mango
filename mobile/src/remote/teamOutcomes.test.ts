@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_CHECKS, applyPlan, newOrchestration, startRun } from '~/utils/orchestration'
+import { recoveryAdvice, recoveryFailure, resumable } from '~/utils/orchestratorView'
+import { addMessage, nextJob, MAX_CHECKS, applyPlan, newOrchestration, startRun } from '~/utils/orchestration'
 import { ENVIRONMENT, sharedOutcome, wrapRun } from '~/utils/sharedRuns'
 import type { Orchestration } from '~/types/orchestration'
 import { outcomeLabels, outcomeNotes, teamSection } from '@/plugins/mission-control/board'
@@ -58,7 +59,7 @@ describe('team outcomes on the phone', () => {
     })
     const limit = read(ended({ checks: MAX_CHECKS, lastCheck: 'added', outcome: { kind: 'incomplete', at: 9, reason: 'checkLimit' } }))
     expect(label(limit)).toBe('Incomplete')
-    expect(outcomeNotes(sharedOutcome(limit.run))?.keys).toContain('The completion checks ran out after adding work.')
+    expect(outcomeNotes(sharedOutcome(limit.run))?.keys).toContain('The last check added work. Delivery and any remaining phases are on hold until you revise the goal or request a new phase.')
     expect(label(read(ended({ outcome: { kind: 'unverified', at: 9 } })))).toBe('Unverified')
     const skipped = ended({ outcome: { kind: 'exceptions', at: 9, reason: 'exception' } })
     skipped.phases.push({ ...skipped.phases[0]!, id: 'optional', title: 'Optional', skipped: true })
@@ -137,4 +138,14 @@ describe('team outcomes on the phone', () => {
     // A stale read (another revision) is refused: the first valid answer wins.
     expect(pausedAnswer({ ...team, rev: 8 }, action, 'm-2')).toBeNull()
   })
+})
+
+it('an edited goal stays queued after sync and failed recheck details exclude retry advice', () => {
+  const run = ended({ status: 'failed', note: 'Offline. Resume to try again.', noteCode: { code: 'turnError', detail: 'Offline' },
+    outcome: { kind: 'incomplete', at: 9, reason: 'checkLimit' } })
+  expect(recoveryFailure(run)?.detail).toBe('Offline')
+  expect(resumable(run, nextJob(run))).toBe(false)
+  expect(addMessage(run, 'Add a receipt', { goal: true })).toBeTruthy()
+  const restored = read(run).run
+  expect(recoveryAdvice(restored, nextJob(restored))).toBe('queued')
 })

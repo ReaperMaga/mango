@@ -15,6 +15,7 @@
 
 import type { IssueRef, Orchestration, Phase, PhaseTask } from '../types/orchestration.ts'
 import { awaitingPlan, propose, revisePhase, syncCriteria } from './runDecisions.ts'
+import { stageChecks, stageGoal, stageGuide } from './runWorkflow.ts'
 import { cleanExcerpt } from './orchestrationSource.ts'
 import { ISSUE_PREFIX, parseRepo, findingsOf, phaseChecks, recordIncomplete, titleOf } from './orchestration.ts'
 
@@ -210,7 +211,7 @@ export function notesFrom(comments: IssueComment[]): string | null {
   return kept.length ? kept.join('\n') : null
 }
 
-/** What reading a phase's issue changes in the phase, before it starts. */
+/** Changes proposed by the phase issue, before applying workflow constraints. */
 export interface PhaseIssueChange {
   title?: string
   issueTitle?: string
@@ -251,22 +252,44 @@ export function readPhaseIssue(p: Phase, issue: IssueThread): PhaseIssueChange {
   return out
 }
 
-/**
- * Applies what was read to a phase that has not started: its title and goal follow the issue, its notes are the
- * people's latest, and a closed issue skips it (done, `skipped`: `nextJob` and the statistics count it as done).
- */
+// Only a saved split can be revalidated. Match the scheduler's reservation
+// boundary so a resumed task keeps its original dispatch, tree and handoff.
+function resumingSplit(p: Phase) {
+  return p.status === 'working' && p.summary === undefined && !!p.assignment &&
+    p.tasks?.some(t => t.status === 'pending' && t.startedAt === undefined &&
+      !t.dispatch && !t.workspace && !t.integration && !t.handoff && !t.fix)
+}
+
+/** Reconcile the effective requirements, not the raw issue text. An owner
+ * removing a mandatory check from the body cannot waive it or trigger an
+ * endless approval loop. Keep the split's original signatures for nextJob. */
 export function applyPhaseIssue(o: Orchestration, i: number, change: PhaseIssueChange, now = Date.now()) {
   const p = o.phases[i]
-  if (!p || p.status !== 'pending') return
+  if (!p || p.status !== 'pending' && !resumingSplit(p)) return
+  if (change.skip && (p.status !== 'pending' || p.startedAt !== undefined)) {
+    throw new Error('This phase already started. Reopen its issue before resuming the remaining work.')
+  }
+  const stage = stageGuide(o, p)
+  const workflow = stage && o.workflow
+  const proposed = change.goal || p.goal
+  const goal = workflow ? stageGoal(workflow, p, proposed, LEN.goal) : proposed
+  const given = change.checks ?? p.checks
+  const checks = workflow ? stageChecks(workflow, p, given) : given
+  const missingRequired = o.format && stage?.checks.some(description =>
+    !p.criteria?.some(c => c.description === description && c.required))
+  const changed = (change.title || p.title) !== p.title || goal !== p.goal ||
+    JSON.stringify(checks ?? []) !== JSON.stringify(p.checks ?? []) || change.notes !== (p.notes ?? null) ||
+    (change.issueTitle !== undefined && change.issueTitle !== (p.issueTitle ?? '')) ||
+    (stage?.signOff && !p.signOff) || missingRequired
+  if (!changed && !change.skip) return
   const before = o.settings.planFirst ? JSON.parse(JSON.stringify(o.phases)) : undefined
-  const changed = change.title || change.goal || change.checks || change.notes !== (p.notes ?? null) ||
-    change.issueTitle !== undefined && change.issueTitle !== p.issueTitle
   if (change.title) p.title = change.title
   if (change.issueTitle) p.issueTitle = change.issueTitle
   else if (change.issueTitle === '') delete p.issueTitle
-  if (change.goal) p.goal = change.goal
-  if (change.checks?.length) p.checks = change.checks
-  else if (change.checks) delete p.checks
+  p.goal = goal
+  if (checks?.length) p.checks = checks
+  else delete p.checks
+  if (stage?.signOff) p.signOff = true
   if (change.notes) p.notes = change.notes
   else delete p.notes
   if (change.skip) {
@@ -279,6 +302,7 @@ export function applyPhaseIssue(o: Orchestration, i: number, change: PhaseIssueC
   if (changed && o.format) {
     revisePhase(o, p)
     syncCriteria(o, p)
+    for (const c of p.criteria ?? []) if (stage?.checks.includes(c.description)) c.required = true
     if (!change.skip) propose(o, now, before, true)
   }
   o.updatedAt = Math.max(o.updatedAt, now)
@@ -301,14 +325,14 @@ export const phasesToClose = (o: Orchestration): number[] =>
   awaitingPlan(o) ? [] : o.phases.flatMap((p, i) => (p.status === 'done' && !p.skipped && p.issue && !p.issueClosed ? [i] : []))
 
 /**
- * The phase whose issue is read before its first job: the current one, while it has not started. Not while its issue
+ * Read before starting or resuming unstarted assignments, once per drive. Not while the issue
  * still has the text from before a revised plan (`issueStale`): read then, it would undo the revision.
  */
 export function phaseToRead(o: Orchestration): number | null {
   if (!o.tracker || !o.planned || awaitingPlan(o)) return null
   const i = o.phases.findIndex(p => p.status !== 'done')
   const p = o.phases[i]
-  return p && p.status === 'pending' && p.startedAt === undefined && p.issue && !p.issueStale ? i : null
+  return p && p.issue && !p.issueStale && (p.status === 'pending' && p.startedAt === undefined || resumingSplit(p)) ? i : null
 }
 
 /** Phases whose issue is written again: a revised plan changed their title or goal, and the issue is still open. */

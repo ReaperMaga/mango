@@ -4,7 +4,7 @@ import { openExternal } from '~/composables/useBackend'
 import { isEnvPath } from '~/utils/envPath'
 import { parseOrchestratorTab } from '~/utils/orchestratorTabs'
 import { graphTitle } from '~/utils/runGraph'
-import { closureWait, followUpNeeded, followUpQueued, runHeader, runOutcomeView, runRipeness, runState, runTone } from '~/utils/orchestratorView'
+import { closureWait, followUpNeeded, recoveryAdvice, recoveryFailure, runHeader, runOutcomeView, runRipeness, runState, runTone } from '~/utils/orchestratorView'
 import { formatDuration, useNow } from '~/utils/time'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
@@ -72,7 +72,14 @@ const outcomeReason = computed(() => {
 const note = computed(() => {
   const o = run.value
   if (!o) return null
-  if (followUpQueued(o) && !o.noteCode) return t('runUI.followUpQueued')
+  const advice = recoveryAdvice(o, stats.value?.job)
+  const failure = recoveryFailure(o)
+  if (failure !== null && (o.outcome?.kind === 'incomplete' || advice === 'queued')) {
+    return [t(`runUI.${failure.message}`), failure.detail].filter(Boolean).join(' ')
+  }
+  if (advice === 'queuedHeld') return t('runUI.queuedHeld')
+  if (advice === 'queued') return t('runUI.followUpQueued')
+  if (advice === 'reviewCap' || advice === 'mandatoryCap' || advice === 'reviewLimit') return null
   if (o.outcome?.kind === 'incomplete' && !o.noteCode) return null
   // A stop, a closed Mango or a lost coordinator on top of the incomplete gate: their notes advise Resume, which would only
   // hold again. The state names the interruption and the overview the follow-up it needs.
