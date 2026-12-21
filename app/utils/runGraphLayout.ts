@@ -33,7 +33,7 @@ export function phaseGroups(graph: RunGraph) {
 }
 
 function isMember(node: GraphNode, groups: Map<string, GraphNode>) {
-  return node.phaseId !== null && groups.has(node.phaseId) && groups.get(node.phaseId) !== node
+  return !node.proposal && node.phaseId !== null && groups.has(node.phaseId) && groups.get(node.phaseId) !== node
 }
 
 /** The expanded phases that exist in this graph, sorted: the only part of `expanded` that matters. */

@@ -165,9 +165,9 @@ export function runDoneComment(o: Orchestration): string {
   return sign(o, [`**${heading}**`, !o.decisions?.length && !o.batches?.length && !o.messages?.some(m => m.recipient) && o.summary ? cut(o.summary, 6000) : ''].filter(Boolean).join('\n\n'))
 }
 
-/** The comment on a phase's issue when a revised plan dropped the phase before it started. */
+/** A retired task or phase is closed as not planned, never as completed. */
 export function droppedComment(o: Orchestration): string {
-  return sign(o, '**This phase was dropped.** The lead revised the plan after a message from the person who set the goal; the work left is in the run\'s other issues.')
+  return sign(o, '**This work was dropped.** The revised plan no longer includes this work. The remaining work is tracked in the run’s other issues.')
 }
 
 /** A short comment on the run's issue when it paused or failed by itself (its note, in English). */
@@ -279,7 +279,7 @@ export function applyPhaseIssue(o: Orchestration, i: number, change: PhaseIssueC
   if (changed && o.format) {
     revisePhase(o, p)
     syncCriteria(o, p)
-    if (!change.skip) propose(o, now, before)
+    if (!change.skip) propose(o, now, before, true)
   }
   o.updatedAt = Math.max(o.updatedAt, now)
 }

@@ -7,13 +7,9 @@ export function safeScope(path: unknown): path is string {
     !/[\x00-\x1f:*?"<>|]/.test(path) && path.split(/[\\/]/).every(part =>
       !!part && !/[. ]$/.test(part) && !/^(\.git|con|aux|nul|prn|com\d|lpt\d)(\.|$)/i.test(part))
 }
-const norm = (x: string) => x.replaceAll('\\', '/').normalize().toLowerCase()
-export function scopeContains(scope: string, file: string) {
-  const root = norm(scope), path = norm(file)
-  return path === root || path.startsWith(root + '/')
-}
+export const normalizeScope = (x: string) => x.replaceAll('\\', '/').normalize().toLowerCase()
 export function overlap(a: string, b: string) {
-  const x = norm(a), y = norm(b)
+  const x = normalizeScope(a), y = normalizeScope(b)
   return x === y || x.startsWith(y + '/') || y.startsWith(x + '/')
 }
 export function conflicts(a: PhaseTask, b: PhaseTask) {

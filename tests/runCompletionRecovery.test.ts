@@ -81,7 +81,7 @@ test('a follow-up quietly supersedes the completion reply without repair or an e
       resume(o)
       end = await execute()
     }
-    assert.deepEqual(jobs, repeat ? ['check', 'steer', 'check', 'steer'] : ['check', 'steer', 'check'])
+    assert.deepEqual(jobs, repeat ? ['check', 'steer', 'check', 'steer'] : ['check', 'steer', 'check', 'wrap'])
     assert.equal(end.kind, repeat ? 'paused' : 'done', o.note)
     assert.equal(o.checks, 2)
     assert.equal(o.noteCode, undefined)
@@ -100,7 +100,7 @@ test('a follow-up received before the check starts leaves its budget intact', as
       return { status: 'done', text: mockTeamReply(prompt)! }
     },
   })
-  assert.deepEqual(jobs, ['check', 'steer', 'check'])
+  assert.deepEqual(jobs, ['check', 'steer', 'check', 'wrap'])
   assert.equal(o.checks, 1)
   assert.equal(end.kind, 'done', o.note)
 })
@@ -294,7 +294,7 @@ test('a sign-off hold during reload keeps the failed final push until it succeed
   resume(o)
   assert.equal((await execute()).kind, 'done', o.note)
   assert.equal(pushes, 2)
-  assert.deepEqual(jobs, ['check'])
+  assert.deepEqual(jobs, ['check', 'wrap'])
   assert.ok(!o.tracker?.pushPending)
 })
 

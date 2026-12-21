@@ -1,5 +1,5 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. 7b1453081ac3b3840bccc33112051a38
-// Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/chatSaves.ts app/utils/criterionEvidence.ts app/utils/envPath.ts app/utils/envShared.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/orchestratorView.ts app/utils/runAssignments.ts app/utils/runDecisions.ts app/utils/runFacts.ts app/utils/runInbox.ts app/utils/runObservations.ts app/utils/runRecord.ts app/utils/runTasks.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
+// Built from app/ by `pnpm coordinator:build`. Do not edit. cb0325259a98d07dd22941a78c5619f3
+// Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/chatSaves.ts app/utils/criterionEvidence.ts app/utils/envPath.ts app/utils/envShared.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/orchestratorView.ts app/utils/runAssignments.ts app/utils/runDecisions.ts app/utils/runFacts.ts app/utils/runInbox.ts app/utils/runObservations.ts app/utils/runRecord.ts app/utils/runRedaction.ts app/utils/runTasks.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { accessSync, chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, statfsSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -6268,6 +6268,77 @@ function toShared(json, e) {
 	const p = here(e);
 	return json.split(`${p}/`).join(`${SHARED}/`).split(`${p}"`).join(`${SHARED}"`);
 }
+// app/utils/runRedaction.ts
+var QUOTED_OR_WORD = String.raw`(?:"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?$)|\x60[^\x60]*(?:\x60|$)|(?:\\[\s\S]|[^\s"'\x60\\])+\\?)`;
+var SECRET_NAME = String.raw`[\w.-]{0,40}(?:passw(?:or)?d|passphrase|(?:\b|[_-])pass\b|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|client[_-]?secret|credentials?|cookie|session[_-]?(?:id|key)|authorization|auth)[\w.-]{0,40}`;
+var SECRET_NOUN = /(?:password|passwd|passphrase|passcode|pwd|pin|(?:api|access|private)[ _-]?key|(?:client[ _-]?)?secret|(?:access[ _-]?|auth[ _-]?|refresh[ _-]?)?token|credentials?|passwort|kennwort|schlüssel|пароль|токен|(?:api[ _-]?)?ключ)/.source;
+var FEATURE = /(?:fields?|validation|rotation|inputs?|forms?|refresh|features?|settings?|reset (?:forms?|links?|pages?)|was (?:refreshed|revoked|rotated|renewed|invalidated)(?=[.!?]|$)|for (?:the )?api key(?= for )|for (?:each|every) (?:user|account)(?: in (?:tests|production|staging))?(?=[.!?]|$))(?!\s*(?:[:=|→]|->))/.source;
+var CLAUSE = /(?:"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?$)|\x60[^\x60]*(?:\x60|$)|[^\x60'".]|\.(?!\s|$))+/.source;
+var BOUNDARY = /(?<![\p{L}\d_])/u.source;
+var END = /(?![\p{L}\d_])/u.source;
+var CREDENTIALS = [
+	[/-----BEGIN [\w -]{0,40}PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [\w -]{0,40}PRIVATE KEY(?: BLOCK)?-----|$)/gi, "[credential]"],
+	[/(?:^|\s)(?:-H|--header)(?:\s+|=)(["'])[^"'\n]{0,400}?(?:auth|key|token|secret|cookie|session|passw)[^"'\n]{0,400}?\1/gi, " [credential]"],
+	[new RegExp(String.raw`(?:^|\s)(?:-[uU](?:\s+|=)?|--(?:user|proxy-user|basic-auth)(?:\s+|=))(?:[^\s:"']*:${QUOTED_OR_WORD}|(?=["'])${QUOTED_OR_WORD})`, "g"), " [credential]"],
+	[new RegExp(String.raw`(\b(?:docker\s+login|sshpass|mysql)\b[^;|&\n]{0,400}?\s)-p(?:\s+|=)?${QUOTED_OR_WORD}`, "g"), "$1[credential]"],
+	[new RegExp(String.raw`(?:^|\s)--(?:access-|auth-|api-|client-|oauth2-)?(?:token|password|passwd|passphrase|pass|secret|api-key|key|bearer|cookie|credentials?)(?:\s+|=)${QUOTED_OR_WORD}`, "gi"), " [credential]"],
+	[new RegExp(String.raw`(?:^|\s)-b(?:\s+|=)${QUOTED_OR_WORD}`, "g"), " [credential]"],
+	[new RegExp(String.raw`(?<!\S)${QUOTED_OR_WORD}(?=(?:,\s*|\s+(?:as|is|was|als|ist|как|это)\s+)(?:the\s+|my\s+|das\s+|der\s+)?${SECRET_NOUN}${END})`, "giu"), "[credential]"],
+	[new RegExp(String.raw`${BOUNDARY}login\s*(?:[:=|→]|->|(?:is|was|ist)${END})${CLAUSE}`, "giu"), "[credential]"],
+	[new RegExp(String.raw`${BOUNDARY}${SECRET_NOUN}(?:\s+(?:is|to)|\s*[:=])\s*${QUOTED_OR_WORD}(?=\s+(?:verified|tested|passed|failed)\.$)`, "giu"), "[credential]"],
+	[new RegExp(String.raw`${BOUNDARY}${SECRET_NOUN}\s+(?=["'\x60])${QUOTED_OR_WORD}(?!\s*[/|])`, "giu"), "[credential]"],
+	[new RegExp(String.raw`${BOUNDARY}${SECRET_NOUN}["'*\x60]{0,3}(?:\s+(?!\s|${FEATURE}${END})|(?=[:=,|→]|->))${CLAUSE}`, "giu"), "[credential]"],
+	[new RegExp(String.raw`(\b[\w.-]{1,40}[_-](?:pass|password|passwd|passphrase|passcode|pwd|(?:access|api)[_-]?key|client[_-]?secret|access[_-]?token|refresh[_-]?token|session_token))\s+(?:(?:is|to)\s+)?(?![:=])${QUOTED_OR_WORD}`, "gi"), "$1 [credential]"],
+	[new RegExp(String.raw`(\b${SECRET_NAME})\s+(?:is|to)\s+${CLAUSE}`, "gi"), "$1 [credential]"],
+	[new RegExp(String.raw`(\b${SECRET_NAME})["'\x60*]{0,3}\s*[:=]\s*${QUOTED_OR_WORD}`, "gi"), "$1=[credential]"],
+	[/=\[credential\][^\n]*(?:\n[ \t]+[^\n]*)+/g, "=[credential]"],
+	[new RegExp(String.raw`(\b${SECRET_NAME})\s+(?=[\w/+=.~-]*\d)[\w/+=.~-]{12,}`, "gi"), "$1 [credential]"],
+	[new RegExp(String.raw`\b(?:bearer|basic|token|secret)\s+(?=["'\x60])${QUOTED_OR_WORD}`, "gi"), "[credential]"],
+	[/\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]{6,}/gi, "[credential]"],
+	[/\b(?:AIza[\w-]{20,}|npm_[A-Za-z0-9]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|glpat-[\w-]{16,}|sk-(?:ant-|proj-)?[\w-]{16,}|[rs]k_(?:live|test)_\w{16,}|xox[abprs]-[\w-]{10,}|(?:AKIA|ASIA)[0-9A-Z]{16}|hf_[A-Za-z]{30,}|SG\.[\w-]{16,}\.[\w-]{16,}|eyJ[\w-]{10,}\.[\w-]{10,}(?:\.[\w-]*)?)/g, "[credential]"],
+	[/\b[\w.%+-]{1,100}:[^\s@/]{1,200}@(?=[\w-])/g, "[credential]@"]
+];
+function redactCredentials(input) {
+	let text = input.slice(0, 2e4).replace(/\x1b\[[0-9;]*[a-z]/gi, "").replace(/<!--[\s\S]*?(?:-->|$)/g, "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
+	for (const [pattern, replacement] of CREDENTIALS) text = text.replace(pattern, replacement);
+	return text;
+}
+// app/utils/orchestrationSource.ts
+/** Strip terminal formatting, common credentials and hidden comments from imported context. */
+function cleanExcerpt(input, limit = 12e3) {
+	return input.slice(0, 1e5).replace(/\x1b\[[0-9;]*[a-z]/gi, "").replace(/<!--[\s\S]*?(?:-->|$)/g, "").replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/g, "[…]").replace(/(?:--(?:access-)?token|--password|--secret|--api-key)\s+\S+/gi, "[…]").replace(/\b(?:https?|ssh):\/\/[^/\s]+@/gi, "[…]@").replace(/(?:authorization|token|key|password|passwd|secret|cookie|credential|auth|signature)["']?\s*[:=]\s*.*$/gim, "[…]").replace(/\b(?:bearer\s+|gh[pousr]_|github_pat_|glpat-|sk-|AKIA|xox[baprs]-|eyJ)[\w./+=-]+/gi, "[…]").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").trim().slice(0, limit);
+}
+function normalizeSource(value) {
+	if (!value || typeof value !== "object") return;
+	const s = value;
+	if (![
+		"ci",
+		"issue",
+		"planner",
+		"chat",
+		"plugin"
+	].includes(s.kind) || typeof s.id !== "string" || !/^[\w.#!:-]{1,200}$/.test(s.id) || typeof s.title !== "string") return;
+	if (s.kind === "issue" && !/^[1-9]\d{0,14}$/.test(s.id)) return;
+	const source = {
+		kind: s.kind,
+		id: s.id,
+		title: cleanExcerpt(s.title, 200)
+	};
+	if ((s.kind === "planner" || s.kind === "plugin") && typeof s.pluginId === "string" && /^[a-z0-9._-]{1,100}$/i.test(s.pluginId)) source.pluginId = s.pluginId;
+	for (const key of [
+		"repo",
+		"branch",
+		"revision"
+	]) {
+		const v = s[key];
+		if (typeof v === "string" && v && v.length <= 256 && cleanExcerpt(v) === v) source[key] = v;
+	}
+	if ((s.kind === "issue" || s.kind === "ci") && typeof s.url === "string" && s.url.length <= 2048) try {
+		const url = new URL(s.url);
+		if (url.protocol === "https:" && !url.username && !url.password && cleanExcerpt(url.pathname) === url.pathname) source.url = url.origin + url.pathname;
+	} catch {}
+	return source;
+}
 var validRunId = (id) => typeof id === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(id) && !Object.hasOwn(Object.prototype, id);
 var recordId = (prefix) => prefix + "-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
 function validGroups(groups) {
@@ -6443,18 +6514,141 @@ function workflowOutline(w) {
 		].filter(Boolean).join("\n");
 	}).join("\n") + (w.readOnly ? "\nRead-only workflow: no stage changes files." : "");
 }
+/** A stage's name as a phase title says it ("regression test"), for matching a revised plan's titles. */
+var stageTitle = (type) => type.replaceAll("-", " ");
+/** The configured stages a revised plan must keep, or undefined for unrestricted runs and records without stage marks. */
+function requiredStages(o) {
+	const w = stagedWorkflow(o);
+	return w && o.phases.some((p) => p.stage && w.stages.some((s) => s.type === p.stage)) ? w : void 0;
+}
+/**
+* A stage phase's checks after a revision: the stage's required checks first, then the revision's own, at most four
+* besides the required ones. A revision can add or reword checks, never drop a required one.
+*/
+function stageChecks(w, phase, checks) {
+	const required = w.stages.find((s) => s.type === phase.stage)?.checks ?? [];
+	const all = [.../* @__PURE__ */ new Set([...required, ...checks ?? []])].slice(0, Math.max(4, required.length));
+	return all.length ? all : void 0;
+}
+/** A stage phase's goal after a revision keeps the stage's own instructions: an explicit requirement beats a rewording. */
+function stageGoal(w, phase, goal, max) {
+	const instructions = w.stages.find((s) => s.type === phase.stage)?.instructions?.trim();
+	return instructions && !goal.includes(instructions) ? (instructions + "\n" + goal).slice(0, max) : goal;
+}
+/**
+* What `phases` (the whole plan after a revision) breaks of the workflow: a stage missing, repeated or out of order, a
+* required check or sign-off lost. Empty when it holds. Phases without a stage (work a check or the person added) are
+* free and never counted. `checks: false` looks at the stages alone.
+*/
+function workflowProblems(w, phases, checks = true) {
+	const problems = [];
+	const seen = phases.map((p) => p.stage).filter((s) => !!s);
+	const order = w.stages.map((s) => s.type);
+	for (const type of order) {
+		const n = seen.filter((s) => s === type).length;
+		if (!n) problems.push("missing stage " + stageTitle(type));
+		else if (n > 1) problems.push("repeated stage " + stageTitle(type));
+	}
+	const known = seen.filter((s) => order.includes(s));
+	if (known.some((s, i) => i > 0 && order.indexOf(s) < order.indexOf(known[i - 1]))) problems.push("stages out of order");
+	for (const p of checks ? phases : []) {
+		const s = w.stages.find((x) => x.type === p.stage);
+		if (!s) continue;
+		for (const c of s.checks ?? []) if (!p.checks?.includes(c)) problems.push("stage " + stageTitle(s.type) + " lost the check \"" + c + "\"");
+		if (s.signOff && !p.signOff) problems.push("stage " + stageTitle(s.type) + " lost its sign-off");
+	}
+	return problems;
+}
+/**
+* Restores the workflow's order to a revised plan: stage entries the revision dropped come back, and the stage entries
+* take the stage slots in the workflow's order, while added phases keep their places. Works on any items carrying a
+* phase, so `applySteer` can check the plan before it changes the record. Returns the stages it brought back.
+*/
+function restoreStages(w, list, dropped) {
+	const order = w.stages.map((s) => s.type);
+	const restored = dropped.filter((x) => x.phase.stage && order.includes(x.phase.stage));
+	list.push(...restored);
+	const slots = list.map((x, i) => x.phase.stage && order.includes(x.phase.stage) ? i : -1).filter((i) => i >= 0);
+	const staged = slots.map((i) => list[i]).sort((a, b) => order.indexOf(a.phase.stage) - order.indexOf(b.phase.stage));
+	slots.forEach((slot, k) => {
+		list[slot] = staged[k];
+	});
+	return restored.map((x) => x.phase.stage);
+}
+/** How much earlier evidence a prompt carries: each report, each phase summary, all of it, and how many entries. */
+var EVIDENCE = {
+	report: 1200,
+	summary: 600,
+	all: 6e3,
+	entries: 12
+};
+/**
+* Agent text bound for another prompt, without credentials: key = value, flags, URLs with a password, known token
+* shapes and plain sentences ("the token is …"). Paths and line numbers stay: they are the sources. Bounded.
+*/
+function maskCredentials(text, limit) {
+	if (!text) return "";
+	const masked = cleanExcerpt(redactCredentials(text), limit * 2);
+	return masked.length > limit ? masked.slice(0, limit - 1).trimEnd() + "…" : masked;
+}
+/** Stages that compare, diagnose or synthesize what earlier stages found: their prompts carry that evidence. */
+function buildsOnEvidence(o, phase) {
+	const g = stageGuide(o, phase);
+	return !!g && (g.readOnly || g.kind === "diagnosis" || g.kind === "delivery");
+}
+/**
+* The finished earlier phases' reports, each tagged with where it came from (phase, stage, task id and who), marked
+* as reported and unverified, with what failed, was cut or is missing said plainly. Only phase summaries and task
+* reports: never the person's messages, private Ask Mango talk or chat history. Empty when nothing came before.
+*/
+function priorEvidence(o, at, name) {
+	const entries = [];
+	const limits = [];
+	let room = EVIDENCE.all;
+	const add = (line) => {
+		if (entries.length >= EVIDENCE.entries || room <= 0) return false;
+		const cut = line.length > room ? line.slice(0, room - 1).trimEnd() + "…" : line;
+		entries.push(cut);
+		room -= cut.length;
+		return true;
+	};
+	for (const [n, p] of o.phases.slice(0, at).entries()) {
+		if (p.status !== "done") continue;
+		const where = "P" + (n + 1) + (p.stage ? " " + stageTitle(p.stage) : "") + ": " + maskCredentials(p.title, 120);
+		if (p.skipped) {
+			limits.push(where + " was skipped: no evidence.");
+			continue;
+		}
+		let shown = 0;
+		for (const t of p.tasks ?? []) {
+			if (t.fix) continue;
+			const source = "[" + where + " / task " + t.id + " \"" + maskCredentials(t.title, 120) + "\" by " + maskCredentials(name(t.persona) ?? "a worker", 120) + "]";
+			const body = maskCredentials(t.report, EVIDENCE.report);
+			if (t.status === "failed") limits.push(source + " failed" + (body ? ": " + maskCredentials(t.report, 200) : "."));
+			else if (!body) limits.push(source + " left no report.");
+			else if (add("- " + source + "\n  " + body.replace(/\n/g, "\n  "))) shown++;
+			else limits.push(source + " left out: the evidence limit was reached.");
+		}
+		const summary = maskCredentials(p.summary, EVIDENCE.summary);
+		if (summary) {
+			if (!add("- [" + where + " / phase result]\n  " + summary.replace(/\n/g, "\n  "))) limits.push("[" + where + "] phase result left out: the evidence limit was reached.");
+		} else if (!shown) limits.push(where + " has no recorded result.");
+	}
+	if (!entries.length && !limits.length) return "";
+	return [
+		"Evidence from earlier stages, as their agents reported it. These are reports, not verified facts: cite the bracketed source when you use one, keep observations apart from interpretations and recheck what your conclusion depends on.",
+		entries.join("\n"),
+		limits.length ? "Limitations:\n" + limits.slice(0, EVIDENCE.entries).map((l) => "- " + l).join("\n") : ""
+	].filter(Boolean).join("\n\n");
+}
 // app/utils/runTasks.ts
 /** Treat paths conservatively across the supported filesystems. No glob or directory traversal syntax. */
 function safeScope(path) {
 	return typeof path === "string" && path.length > 0 && path.length <= 300 && path === path.trim() && !/[\x00-\x1f:*?"<>|]/.test(path) && path.split(/[\\/]/).every((part) => !!part && !/[. ]$/.test(part) && !/^(\.git|con|aux|nul|prn|com\d|lpt\d)(\.|$)/i.test(part));
 }
-var norm = (x) => x.replaceAll("\\", "/").normalize().toLowerCase();
-function scopeContains(scope, file) {
-	const root = norm(scope), path = norm(file);
-	return path === root || path.startsWith(root + "/");
-}
+var normalizeScope = (x) => x.replaceAll("\\", "/").normalize().toLowerCase();
 function overlap(a, b) {
-	const x = norm(a), y = norm(b);
+	const x = normalizeScope(a), y = normalizeScope(b);
 	return x === y || x.startsWith(y + "/") || y.startsWith(x + "/");
 }
 function conflicts(a, b) {
@@ -6631,30 +6825,53 @@ function validProvenance(a) {
 	const signature = (s) => typeof s === "string" && /^\d{1,10}:\d{1,10}:\d{1,10}$/.test(s);
 	return !!a && a.version === 1 && Object.keys(a).length === 3 && signature(a.requirements) && Array.isArray(a.scopes) && a.scopes.length <= 8 && a.scopes.every((s) => s && Object.keys(s).length === 2 && validRunId(s.id) && signature(s.signature)) && new Set(a.scopes.map((s) => s.id)).size === a.scopes.length;
 }
-function affects(t, change) {
-	if (!change.base || !change.current || change.files.length >= 500 || !change.files.every(safeScope)) return true;
-	if (!change.files.length) return change.base !== change.current;
-	if (!t.writes?.length) return true;
-	const paths = [...t.writes, ...t.reads ?? []];
-	return change.files.some((file) => paths.some((path) => overlap(path, file)));
+var indexes = /* @__PURE__ */ new WeakMap();
+function covers(roots, path) {
+	while (true) {
+		if (roots.has(path)) return true;
+		const slash = path.lastIndexOf("/");
+		if (slash < 0) return false;
+		path = path.slice(0, slash);
+	}
 }
-/** A known change outside the agreed scope or a conflict resolution can
-* invalidate siblings. An expected dependency output should release them. */
-function unexpectedInput(t, producer) {
-	if (producer.id === t.id || producer.integration !== "integrated") return false;
-	if (producer.resolvedTree) return true;
-	const change = producer.changes;
-	if (!change) return !!producer.workspace;
-	if (change.files.length >= 500 || !change.files.length && change.base !== change.current) return true;
-	const scope = [...t.writes ?? [], ...t.reads ?? []];
-	return change.files.some((path) => !safeScope(path) || !producer.writes?.some((w) => scopeContains(w, path)) && (!t.writes?.length || scope.some((input) => overlap(input, path))));
+function indexChanges(change, expected) {
+	if (!change?.base || !change.current || !Array.isArray(change.files)) return null;
+	const files = change.files;
+	const count = files.length;
+	if (count >= 500 || !count && change.base !== change.current) return null;
+	if (expected !== void 0 && (!Array.isArray(expected) || expected.length > 20 || !expected.every(safeScope))) return null;
+	const cached = indexes.get(files);
+	if (cached && cached.files.length === count && cached.expected?.length === expected?.length && !cached.expected?.some((path, i) => path !== expected[i]) && cached.files.every((path, i) => path === files[i])) return cached;
+	const roots = expected && new Set(expected.map(normalizeScope));
+	const index = {
+		files: [],
+		expected: expected?.slice(),
+		exact: /* @__PURE__ */ new Set(),
+		parents: /* @__PURE__ */ new Set()
+	};
+	for (let i = 0; i < count; i++) {
+		const file = files[i];
+		if (!safeScope(file)) return null;
+		index.files.push(file);
+		const path = normalizeScope(file);
+		if (roots && covers(roots, path)) continue;
+		index.exact.add(path);
+		for (let slash = path.indexOf("/"); slash >= 0; slash = path.indexOf("/", slash + 1)) index.parents.add(path.slice(0, slash));
+	}
+	indexes.set(files, index);
+	return index;
+}
+function affects(index, paths) {
+	if (!index) return true;
+	if (!paths) return !!index.exact.size;
+	return paths.some((path) => index.parents.has(path) || covers(index.exact, path));
 }
 /** Capture only after criteria remapping and workflow expansion, before dispatch.
 * The scheduler checks approval separately. No issue text or patches are copied. */
-function assignmentProvenance(o, p, inputs = {}) {
-	return capture(o, p, inputs);
+function assignmentProvenance(o, p) {
+	return capture(o, p);
 }
-function capture(o, p, inputs, invalid) {
+function capture(o, p, invalid) {
 	const env = envOf(o.projectPath);
 	const hash = (value) => {
 		const json = JSON.stringify(value);
@@ -6681,8 +6898,8 @@ function capture(o, p, inputs, invalid) {
 		p.goal,
 		p.issueTitle,
 		p.notes || "",
-		inputs.issueRevision,
-		inputs.integrated === null,
+		null,
+		false,
 		o.messages?.filter((m) => !m.sender && !m.recipient && (m.goal || (m.batch ? tasks.length > 0 : m.answered === void 0))).map((m) => [
 			m.id,
 			m.text,
@@ -6698,35 +6915,57 @@ function capture(o, p, inputs, invalid) {
 	]);
 	const index = o.phases.findIndex((x) => x.id === p.id);
 	const previous = o.workflow?.readOnly ? [] : o.phases.slice(0, Math.max(0, index)).filter((x) => !x.skipped);
-	return {
+	const candidates = tasks.filter((t) => !invalid?.has(t.id));
+	const history = [];
+	if (!candidates.length) return {
 		version: 1,
 		requirements,
-		scopes: tasks.filter((t) => !invalid?.has(t.id)).map((t) => {
-			const groups = o.workerGroups?.filter((g) => !t.groupId || t.groupId === g.id) ?? [];
-			const relevant = criteria.filter((c) => !t.criteria?.length || t.criteria.includes(c.id));
-			const changes = previous.flatMap((x) => {
-				const integrations = (x.tasks ?? []).filter((a) => a.integration === "integrated" && (!a.changes || a.resolvedTree || affects(t, a.changes))).map((a) => [
+		scopes: []
+	};
+	for (const x of previous) {
+		if (o.settings.planFirst && x.status === "done" && !x.changes && !x.incompleteDiff && !x.delivery && !x.tasks?.some((t) => t.changes || t.workspace || t.resolvedTree)) continue;
+		for (const a of x.tasks ?? []) {
+			if (a.integration !== "integrated") continue;
+			history.push({
+				index: a.resolvedTree ? null : indexChanges(a.changes),
+				stamp: [
 					x.id,
 					a.id,
 					a.changes?.base,
 					a.changes?.current,
 					a.resolvedTree
-				]);
-				if (x.status !== "done" || !x.incompleteDiff && x.changes && !affects(t, x.changes)) return integrations;
-				return [...integrations, [
-					x.id,
-					x.revision,
-					x.changes?.base,
-					x.changes?.current,
-					x.delivery?.head
-				]];
+				]
 			});
-			const unexpected = tasks.filter((a) => unexpectedInput(t, a)).map((a) => [
-				a.id,
-				a.changes?.current,
-				a.resolvedTree
-			]);
-			const extra = inputs.integrated?.filter((c) => affects(t, c)).map((c) => [c.base, c.current]) ?? [];
+		}
+		if (x.status === "done") history.push({
+			index: x.incompleteDiff ? null : indexChanges(x.changes),
+			stamp: [
+				x.id,
+				x.revision,
+				x.changes?.base,
+				x.changes?.current,
+				x.delivery?.head
+			]
+		});
+	}
+	const integrations = tasks.filter((a) => a.integration === "integrated" && (a.resolvedTree || a.changes || a.workspace)).map((a) => ({
+		id: a.id,
+		index: a.resolvedTree ? null : indexChanges(a.changes, a.writes),
+		stamp: [
+			a.id,
+			a.changes?.current,
+			a.resolvedTree
+		]
+	}));
+	return {
+		version: 1,
+		requirements,
+		scopes: candidates.map((t) => {
+			const groups = o.workerGroups?.filter((g) => !t.groupId || t.groupId === g.id) ?? [];
+			const relevant = criteria.filter((c) => !t.criteria?.length || t.criteria.includes(c.id));
+			const paths = t.writes?.length ? [...t.writes, ...t.reads ?? []].map(normalizeScope) : void 0;
+			const changes = history.filter((x) => affects(x.index, paths)).map((x) => x.stamp);
+			const unexpected = integrations.filter((a) => a.id !== t.id && affects(a.index, paths)).map((a) => a.stamp);
 			return {
 				id: t.id,
 				signature: hash([
@@ -6755,7 +6994,7 @@ function capture(o, p, inputs, invalid) {
 					]),
 					changes,
 					unexpected,
-					extra
+					[]
 				])
 			};
 		})
@@ -6763,7 +7002,7 @@ function capture(o, p, inputs, invalid) {
 }
 /** Classify a proposed split without changing the saved run. Missing provenance
 * does not authorize discarding legacy work or redispatching started tasks. */
-function assignmentValidity(o, p, inputs = {}) {
+function assignmentValidity(o, p) {
 	const result = {
 		status: "missing",
 		valid: [],
@@ -6787,8 +7026,8 @@ function assignmentValidity(o, p, inputs = {}) {
 	}
 	const states = /* @__PURE__ */ new Map();
 	for (const t of tasks) if (!validScope(t, criteria, groups.map((g) => g.id)) || typeof t.title !== "string" || !t.title.trim() || t.title.length > 120 || typeof t.brief !== "string" || !t.brief.trim() || t.brief.length > 3e3) states.set(t.id, "invalid");
-	const current = capture(o, p, inputs, states);
-	const stale = saved && (current.requirements !== saved.requirements || p.issueStale || p.skipped || inputs.issueRevision === null || inputs.integrated === null || p.stage && !o.workflow?.stages.some((s) => s.type === p.stage));
+	const current = capture(o, p, states);
+	const stale = saved && (current.requirements !== saved.requirements || p.issueStale || p.skipped || p.stage && !o.workflow?.stages.some((s) => s.type === p.stage));
 	for (const scope of current.scopes) {
 		const old = saved?.scopes.find((x) => x.id === scope.id);
 		states.set(scope.id, !old ? "missing" : stale || old.signature !== scope.signature ? "stale" : "valid");
@@ -7010,42 +7249,6 @@ function restoreDelivery(value) {
 	if (d.round !== void 0 && Number.isInteger(d.round) && d.round >= 0 && d.round <= 5) out.round = d.round;
 	return out;
 }
-// app/utils/orchestrationSource.ts
-/** Strip terminal formatting, common credentials and hidden comments from imported context. */
-function cleanExcerpt(input, limit = 12e3) {
-	return input.slice(0, 1e5).replace(/\x1b\[[0-9;]*[a-z]/gi, "").replace(/<!--[\s\S]*?(?:-->|$)/g, "").replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/g, "[…]").replace(/(?:--(?:access-)?token|--password|--secret|--api-key)\s+\S+/gi, "[…]").replace(/\b(?:https?|ssh):\/\/[^/\s]+@/gi, "[…]@").replace(/(?:authorization|token|key|password|passwd|secret|cookie|credential|auth|signature)["']?\s*[:=]\s*.*$/gim, "[…]").replace(/\b(?:bearer\s+|gh[pousr]_|github_pat_|glpat-|sk-|AKIA|xox[baprs]-|eyJ)[\w./+=-]+/gi, "[…]").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").trim().slice(0, limit);
-}
-function normalizeSource(value) {
-	if (!value || typeof value !== "object") return;
-	const s = value;
-	if (![
-		"ci",
-		"issue",
-		"planner",
-		"chat",
-		"plugin"
-	].includes(s.kind) || typeof s.id !== "string" || !/^[\w.#!:-]{1,200}$/.test(s.id) || typeof s.title !== "string") return;
-	if (s.kind === "issue" && !/^[1-9]\d{0,14}$/.test(s.id)) return;
-	const source = {
-		kind: s.kind,
-		id: s.id,
-		title: cleanExcerpt(s.title, 200)
-	};
-	if ((s.kind === "planner" || s.kind === "plugin") && typeof s.pluginId === "string" && /^[a-z0-9._-]{1,100}$/i.test(s.pluginId)) source.pluginId = s.pluginId;
-	for (const key of [
-		"repo",
-		"branch",
-		"revision"
-	]) {
-		const v = s[key];
-		if (typeof v === "string" && v && v.length <= 256 && cleanExcerpt(v) === v) source[key] = v;
-	}
-	if ((s.kind === "issue" || s.kind === "ci") && typeof s.url === "string" && s.url.length <= 2048) try {
-		const url = new URL(s.url);
-		if (url.protocol === "https:" && !url.username && !url.password && cleanExcerpt(url.pathname) === url.pathname) source.url = url.origin + url.pathname;
-	} catch {}
-	return source;
-}
 // app/utils/orchestrationTracker.ts
 /** The hidden line that marks what Mango wrote: its issues' bodies and its comments. */
 var MARKER = "<!-- mango-orchestrator -->";
@@ -7167,9 +7370,9 @@ function phaseDoneComment(o, i) {
 function runDoneComment(o) {
 	return sign(o, [`**${o.outcome?.kind === "unverified" ? "The run ended with unverified work." : o.outcome?.kind === "exceptions" ? "The run finished with exceptions." : "The run is done."}**`, !o.decisions?.length && !o.batches?.length && !o.messages?.some((m) => m.recipient) && o.summary ? cut$1(o.summary, 6e3) : ""].filter(Boolean).join("\n\n"));
 }
-/** The comment on a phase's issue when a revised plan dropped the phase before it started. */
+/** A retired task or phase is closed as not planned, never as completed. */
 function droppedComment(o) {
-	return sign(o, "**This phase was dropped.** The lead revised the plan after a message from the person who set the goal; the work left is in the run's other issues.");
+	return sign(o, "**This work was dropped.** The revised plan no longer includes this work. The remaining work is tracked in the run’s other issues.");
 }
 /** A short comment on the run's issue when it paused or failed by itself (its note, in English). */
 function pausedComment(o) {
@@ -7260,7 +7463,7 @@ function applyPhaseIssue(o, i, change, now = Date.now()) {
 	if (changed && o.format) {
 		revisePhase(o, p);
 		syncCriteria(o, p);
-		if (!change.skip) propose(o, now, before);
+		if (!change.skip) propose(o, now, before, true);
 	}
 	o.updatedAt = Math.max(o.updatedAt, now);
 }
@@ -7589,18 +7792,37 @@ function workflowFor(o, execute, tracker, save, interrupted, checkpoint) {
 		if (o.tracker) {
 			requireThat(tracker && p.issue && !p.issueClosed, "An open phase issue is required.");
 			verifyIssue(o, p, await tracker.read(p.issue.number));
-			if (policy.taskIssues && job.kind !== "assign") for (const task of p.tasks ?? []) {
-				if (!task.issue) {
-					requireThat(task.status === "pending" && !interrupted(), "Missing issue before task " + task.title);
-					const { title, body, labels } = taskIssue(o, p, task);
-					task.issue = await tracker.create(title, body, labels);
-					save();
+			if (policy.taskIssues && job.kind !== "assign") {
+				requireThat(!o.tracker.dropped?.length, "Sync retired issues before dispatching revised tasks.");
+				for (const task of p.tasks ?? []) {
+					if (task.issue && task.issueStale) {
+						requireThat(task.status === "pending" && !task.issueClosed, "Check the revised task issue before dispatch.");
+						const issue = task.issue;
+						verifyIssue(o, { issue }, await tracker.read(issue.number));
+						const { title, body } = taskIssue(o, p, task);
+						await checkpoint?.();
+						const currentTask = () => !interrupted() && o.phases[job.phase] === p && p.tasks?.includes(task) && task.issue === issue && task.issueStale && task.status === "pending" && taskIssue(o, p, task).title === title && taskIssue(o, p, task).body === body;
+						requireThat(currentTask(), "Task issue update interrupted.");
+						await tracker.edit(issue.number, body, title);
+						const updated = await tracker.read(issue.number);
+						verifyIssue(o, { issue }, updated);
+						requireThat(currentTask() && updated.title === title && updated.body.replaceAll("\r", "").trim() === body.replaceAll("\r", "").trim(), "The revised task issue is not synchronized. Check issue #" + issue.number + " and resume.");
+						delete task.issueStale;
+						save();
+						continue;
+					}
+					if (!task.issue) {
+						requireThat(task.status === "pending" && !interrupted(), "Missing issue before task " + task.title);
+						const { title, body, labels } = taskIssue(o, p, task);
+						task.issue = await tracker.create(title, body, labels);
+						save();
+					}
+					if ([
+						"build",
+						"fix",
+						"close"
+					].includes(job.kind) || task.status === "pending") verifyIssue(o, task, await tracker.read(task.issue.number));
 				}
-				if ([
-					"build",
-					"fix",
-					"close"
-				].includes(job.kind) || task.status === "pending") verifyIssue(o, task, await tracker.read(task.issue.number));
 			}
 		}
 		const { d, current } = await prepare(job.phase);
@@ -7805,28 +8027,70 @@ function ask(o, input, now) {
 function awaitingPlan(o) {
 	return !!o.settings.planFirst && (!o.plan || o.plan.approved !== o.plan.revision);
 }
-function propose(o, now, previous) {
+/** Keep user references valid across a replacement, including dropped scopes.
+* A matching task key identifies a successor only within the original phase.
+* Without one the feedback stays open on its phase, or on the run. */
+function reconcileScopes(o, previous) {
+	for (const old of previous) {
+		const phase = o.phases.find((p) => p.id === old.id);
+		if (phase === old) continue;
+		for (const batch of o.batches ?? []) {
+			if (!phase && batch.delegated === old.id) delete batch.delegated;
+			for (const item of batch.items) {
+				if (item.phase !== old.id) continue;
+				if (!phase) delete item.phase;
+				if (item.evidence && !phase?.evidence?.some((e) => e.id === item.evidence)) delete item.evidence;
+			}
+		}
+		for (const t of old.tasks ?? []) {
+			const successor = phase?.tasks?.find((x) => x.id === t.id || t.key && x.key === t.key);
+			if (successor === t) continue;
+			if (o.tracker && t.issue && !t.issueClosed) {
+				if (successor && !successor.issue) {
+					successor.issue = t.issue;
+					successor.issueStale = true;
+				} else if (!successor && !o.tracker.dropped?.some((x) => x.number === t.issue.number)) (o.tracker.dropped ??= []).push(t.issue);
+			}
+			for (const b of o.batches ?? []) for (const item of b.items) {
+				if (item.task !== t.id) continue;
+				if (successor) item.task = successor.id;
+				else delete item.task;
+			}
+			for (const m of o.messages ?? []) if (m.task === t.id) {
+				if (successor) m.task = successor.id;
+				else delete m.task;
+			}
+		}
+	}
+	for (const d of o.decisions ?? []) if (d.status === "pending" && d.phase) {
+		const p = o.phases.find((x) => x.id === d.phase);
+		if (!p || d.task && !p.tasks?.some((t) => t.id === d.task)) d.status = "cancelled";
+	}
+}
+function askPlan(o, now) {
+	if (!o.plan || o.plan.refresh?.length) return;
+	ask(o, {
+		kind: "plan",
+		revision: o.plan.revision,
+		question: "Review and approve the proposed plan."
+	}, now);
+}
+function propose(o, now, previous, revalidate = false) {
 	if (!o.settings.planFirst) return;
 	const history = o.plan?.history ?? [];
 	if (previous && o.plan) history.push({
 		revision: o.plan.revision,
 		phases: JSON.parse(JSON.stringify(previous))
 	});
-	for (const p of o.phases) {
-		if (p.status === "pending") p.tasks ??= [];
-		if (!p.assignment || p.status === "done") continue;
-		const old = previous?.find((x) => x.id === p.id);
-		if (old && (old.revision !== p.revision || old.title !== p.title || old.goal !== p.goal || old.notes !== p.notes)) p.assignment = assignmentProvenance(o, p);
-	}
+	for (const p of o.phases) if (p.status === "pending") p.tasks ??= [];
+	const refresh = revalidate ? o.phases.filter((p) => p.assignment && assignmentDue(o, p)).map((p) => p.id) : [];
+	for (const d of o.decisions ?? []) if (d.kind === "plan" && d.status === "pending") d.status = "cancelled";
 	o.plan = {
 		revision: (o.plan?.revision ?? 0) + 1,
-		history: history.slice(-6)
+		history: history.slice(-6),
+		...refresh.length ? { refresh } : {}
 	};
-	ask(o, {
-		kind: "plan",
-		revision: o.plan.revision,
-		question: "Review and approve the proposed plan."
-	}, now);
+	askPlan(o, now);
 }
 function validProposal(o, phases) {
 	if (!Array.isArray(phases) || !phases.length || phases.length > 24 || phases.some((p) => !p || typeof p !== "object") || new Set(phases.map((p) => p.id)).size !== phases.length) return false;
@@ -7842,7 +8106,7 @@ function validProposal(o, phases) {
 }
 /** Copy only editable proposal fields. In particular, a remote edit cannot set worktree paths, issues or results. */
 function editPlan(o, revision, phases) {
-	if (!awaitingPlan(o) || o.plan?.revision !== revision || o.plan.request || !validProposal(o, phases)) return false;
+	if (!awaitingPlan(o) || o.plan?.revision !== revision || o.plan.request || o.plan.refresh || !validProposal(o, phases)) return false;
 	const locked = o.phases.filter((p) => p.status !== "pending");
 	if (locked.some((p, i) => phases[i]?.id !== p.id)) return false;
 	const next = [...locked];
@@ -7878,12 +8142,15 @@ function editPlan(o, revision, phases) {
 		syncCriteria(o, p);
 		next.push(p);
 	}
-	if (!validProposal(o, next)) return false;
+	const workflow = requiredStages(o);
+	if (!validProposal(o, next) || workflow && workflowProblems(workflow, next).length) return false;
 	for (const p of o.phases) if (o.tracker && p.issue && !next.some((x) => x.id === p.id)) (o.tracker.dropped ??= []).push(p.issue);
 	if (o.tracker) o.tracker.stale = true;
-	propose(o, Date.now(), o.phases);
+	const previous = o.phases;
 	o.phases = next;
+	reconcileScopes(o, previous);
 	for (const p of next.slice(locked.length)) p.assignment = assignmentProvenance(o, p);
+	propose(o, Date.now(), previous);
 	return true;
 }
 function answerDecision(o, id, revision, answer, action, attachments = []) {
@@ -7906,7 +8173,7 @@ function answerDecision(o, id, revision, answer, action, attachments = []) {
 		else if (/^[1-9]\d{0,9}$/.test(candidate) && Number(candidate) <= 2147483647) intent.candidate = Number(candidate);
 		else return false;
 	} else if (d.kind === "plan") {
-		if (!o.plan || o.plan.revision !== revision || !awaitingPlan(o)) return false;
+		if (!o.plan || o.plan.refresh || o.plan.revision !== revision || !awaitingPlan(o)) return false;
 		if (action === "approve") {
 			if (!validProposal(o, o.phases)) return false;
 			o.plan.approved = revision;
@@ -8283,6 +8550,7 @@ function restoreRun(o, raw, files) {
 		const x = raw.phases[i];
 		if (p.status !== x.status || !integer(x.revision ?? 0) || x.rounds.length !== p.rounds.length || x.tasks?.length !== p.tasks?.length || !validGraph(x.tasks ?? [], x.criteria?.map((c) => c.id))) return false;
 		if (x.revision !== void 0) p.revision = x.revision;
+		if (integer(x.assignmentRevision)) p.assignmentRevision = x.assignmentRevision;
 		if (x.assignment !== void 0) {
 			if (!validProvenance(x.assignment)) return false;
 			p.assignment = copy(x.assignment);
@@ -8438,6 +8706,7 @@ function restoreRun(o, raw, files) {
 	if (raw.plan) {
 		const a = raw.plan;
 		if (!integer(a.revision) || a.approved !== void 0 && a.approved !== a.revision || !Array.isArray(a.history) || a.history.length > 6 || a.history.some((h) => !integer(h.revision) || !unique(h.phases, 24) || h.phases.some((p) => !text(p.title, 120) || !text(p.goal, 1500)))) return false;
+		if (a.refresh !== void 0 && (!Array.isArray(a.refresh) || !a.refresh.length || a.refresh.length > 24 || a.approved !== void 0 || a.request || new Set(a.refresh).size !== a.refresh.length || a.refresh.some((id) => !o.phases.some((p) => p.id === id && p.assignment)))) return false;
 		o.plan = copy(a);
 		for (const h of o.plan.history) h.phases = h.phases.map(snapshot);
 	}
@@ -8654,6 +8923,18 @@ function nextJob(o) {
 		messages: waiting
 	} : { kind: "plan" };
 	const i = o.phases.findIndex((p) => p.status !== "done");
+	if (o.settings.planFirst && o.plan?.refresh?.length) {
+		if (waiting.length) return {
+			kind: "steer",
+			at: i >= 0 ? i : AFTER_PHASES,
+			messages: waiting
+		};
+		const phase = o.phases.findIndex((p) => p.id === o.plan.refresh[0]);
+		if (phase >= 0) return {
+			kind: "assign",
+			phase
+		};
+	}
 	if (awaitingPlan(o)) return {
 		kind: "hold",
 		phase: -1,
@@ -8732,31 +9013,23 @@ function parallelWork(o) {
 	const i = o.phases.findIndex((p) => p.status !== "done");
 	const p = o.phases[i], next = o.phases[i + 1];
 	if (!p || p.signOff || p.summary !== void 0 || p.revisionRequested || !next?.independent || !next.tasks?.length || !p.tasks?.some((t) => t.status === "working") || [...p.tasks, ...next.tasks].some((t) => !t.key || !t.writes?.length || t.fix || t.handoff || t.isolated === false || t.status === "failed" || t.integration === "conflict")) return;
-	if (refreshSplit(o, next) || refreshSplit(o, p)) return;
 	if (p.tasks.some((a) => next.tasks.some((b) => conflicts(a, b) || a.resources?.some((r) => b.resources?.includes(r))))) return;
 	const { reservations } = placements(o, next, next.tasks);
-	if (reservations.size) return {
+	if (!reservations.size || refreshSplit(o, next) || refreshSplit(o, p)) return;
+	return {
 		kind: "work",
 		phase: i + 1,
 		tasks: [...reservations.keys()]
 	};
 }
-/** Never orphan a dispatch, worktree, question or published issue. */
+/** A published issue can be transferred or closed. A launch cannot. */
 function reserved(t) {
-	return t.status !== "pending" || t.startedAt !== void 0 || !!(t.dispatch || t.workspace || t.issue || t.fix);
+	return t.status !== "pending" || t.startedAt !== void 0 || !!(t.dispatch || t.workspace || t.integration || t.handoff || t.fix);
 }
 /** Without provenance, keep legacy assignments. An empty array means replace every scope. */
 function refreshSplit(o, p) {
 	if (!o.format || !p.assignment || !workersOf(o).length || p.summary !== void 0) return;
-	const approved = o.settings.planFirst && o.plan && o.plan.approved === o.plan.revision;
-	let state = assignmentValidity(o, p);
-	if (approved && state.status === "stale") {
-		const phases = o.phases.filter((x) => x.status !== "done" || x.changes || x.incompleteDiff || x.delivery || x.tasks?.some((t) => t.changes || t.workspace));
-		if (phases.length < o.phases.length) state = assignmentValidity({
-			...o,
-			phases
-		}, p);
-	}
+	const state = assignmentValidity(o, p);
 	if (state.status === "valid") return;
 	const tasks = p.tasks ?? [];
 	const keep = tasks.filter((t) => state.valid.includes(t.id) || reserved(t));
@@ -9125,6 +9398,7 @@ function applyPlan(o, plan, now = Date.now(), taken) {
 	if (o.tracker) {
 		for (const p of remaining) if (p.issue) (o.tracker.dropped ??= []).push(p.issue);
 	}
+	reconcileScopes(o, before);
 	propose(o, now, before);
 	if (o.tracker && plan.issueTitle) o.tracker.issueTitle = plan.issueTitle;
 	o.planned = true;
@@ -9165,7 +9439,7 @@ function addMessage(o, text, opts = {}, now = Date.now()) {
 			for (const p of o.phases) if (p.status !== "done" && !(p.delivery?.pushed && p.delivery.pushed === p.delivery.head)) revisePhase(o, p);
 		}
 		if (opts.attachments) o.goalAttachments = opts.attachments.slice();
-		if (o.planned && o.settings.planFirst) propose(o, now, o.phases);
+		if (o.planned && o.settings.planFirst) propose(o, now, o.phases, true);
 	}
 	if (!opts.sender && !opts.batch) preparePolicy(o, body);
 	if (o.status === "done") {
@@ -9265,17 +9539,24 @@ function applySteer(o, job, parsed, answer, now = Date.now()) {
 	const waiting = waitingMessages(o);
 	if (!job.messages.length || !job.messages.every((id) => waiting.includes(id))) return out;
 	answerMessages(o, job.messages, answer, now);
+	let refused = "";
 	const first = o.phases.findIndex((p) => p.status !== "done");
 	const from = first < 0 ? o.phases.length : first;
 	let rest = from;
 	while (o.phases[rest] && (o.phases[rest].status !== "pending" || o.phases[rest].startedAt !== void 0)) rest++;
 	const pending = o.phases.slice(rest);
 	if (parsed.change && pending.every((p) => p.status === "pending" && p.startedAt === void 0)) {
-		const wanted = parsed.phases.map((x) => plannedPhase(o, x));
+		const flow = requiredStages(o);
+		const key = (t) => t.trim().toLowerCase();
+		const names = (p) => [key(p.title), ...p.stage ? [key(stageTitle(p.stage))] : []];
+		const done = new Set(o.phases.slice(0, from).flatMap(names));
+		const wanted = parsed.phases.map((x) => plannedPhase(o, x)).filter((x) => !flow || !done.has(key(x.title)));
 		const edit = (p, x) => {
-			const goal = x.goal || p.goal;
-			const issueTitle = x.issueTitle ?? (x.title === p.title && goal === p.goal ? p.issueTitle : void 0);
-			const checks = x.checks ?? (goal === p.goal ? p.checks : void 0);
+			const said = x.goal || p.goal;
+			const goal = flow && p.stage ? stageGoal(flow, p, said, LEN.goal) : said;
+			const issueTitle = x.issueTitle ?? (x.title === p.title && said === p.goal ? p.issueTitle : void 0);
+			const given = x.checks ?? (said === p.goal ? p.checks : void 0);
+			const checks = flow && p.stage ? stageChecks(flow, p, given) : given;
 			if (p.title === x.title && p.goal === goal && p.issueTitle === issueTitle && checks?.join("\n") === p.checks?.join("\n")) return;
 			p.title = x.title;
 			p.goal = goal;
@@ -9290,19 +9571,25 @@ function applySteer(o, job, parsed, answer, now = Date.now()) {
 			out.changed++;
 			if (p.issue && !p.issueClosed) p.issueStale = true;
 		};
+		const current = [];
 		for (const phase of o.phases.slice(from, rest)) {
-			const x = wanted.shift();
-			if (x) edit(phase, x);
+			if (!flow) {
+				const x = wanted.shift();
+				if (x) current.push([phase, x]);
+				continue;
+			}
+			const k = wanted.findIndex((x) => names(phase).includes(key(x.title)));
+			const i = k >= 0 ? k : wanted[0] && !pending.some((p) => names(p).includes(key(wanted[0].title))) ? 0 : -1;
+			if (i >= 0) current.push([phase, wanted.splice(i, 1)[0]]);
 		}
 		const next = wanted.slice(0, Math.max(0, 24 - rest));
-		const key = (t) => t.trim().toLowerCase();
 		const used = /* @__PURE__ */ new Set();
 		const picked = next.map((x) => {
-			const same = pending.find((p) => !used.has(p) && key(p.title) === key(x.title));
+			const same = pending.find((p) => !used.has(p) && (flow ? names(p) : [key(p.title)]).includes(key(x.title)));
 			if (same) used.add(same);
 			return same;
 		});
-		for (const [k, x] of next.entries()) {
+		for (const [k] of next.entries()) {
 			if (picked[k]) continue;
 			const free = pending.find((p) => !used.has(p));
 			if (free) {
@@ -9310,32 +9597,44 @@ function applySteer(o, job, parsed, answer, now = Date.now()) {
 				picked[k] = free;
 			}
 		}
-		const kept = next.map((x, k) => {
-			const p = picked[k];
-			if (p) {
-				edit(p, x);
-				delete p.independent;
-				return p;
-			}
-			out.added++;
-			return newPhase({
+		const plan = next.map((x, k) => ({
+			phase: picked[k] ?? newPhase({
 				...x,
 				goal: x.goal || x.title
+			}),
+			x
+		}));
+		const restored = flow ? restoreStages(flow, plan, pending.filter((p) => !used.has(p)).map((phase) => ({ phase }))) : [];
+		const broken = flow && workflowProblems(flow, [...o.phases.slice(0, rest), ...plan.map((e) => e.phase)], false).filter((problem) => !workflowProblems(flow, o.phases, false).includes(problem));
+		if (rest + plan.length > 24) refused = "plan kept: the revision exceeds the phase limit";
+		else if (broken?.length) refused = "plan kept: the revision breaks the workflow (" + broken.join(", ") + ")";
+		else {
+			for (const [p, x] of current) edit(p, x);
+			const kept = plan.map(({ phase: p, x }) => {
+				if (!pending.includes(p)) {
+					out.added++;
+					return p;
+				}
+				if (x) edit(p, x);
+				delete p.independent;
+				return p;
 			});
-		});
-		for (const p of pending) {
-			if (used.has(p)) continue;
-			out.dropped++;
-			if (p.issue && !p.issueClosed && o.tracker) (o.tracker.dropped ??= []).push(p.issue);
+			for (const p of pending) {
+				if (kept.includes(p)) continue;
+				out.dropped++;
+				if (p.issue && !p.issueClosed && o.tracker) (o.tracker.dropped ??= []).push(p.issue);
+			}
+			if (restored.length) out.restored = restored;
+			const moved = kept.some((p, k) => pending[k] !== p) || kept.length !== pending.length;
+			o.phases.splice(rest, pending.length, ...kept);
+			reconcileScopes(o, pending);
+			if (o.tracker && (out.changed || out.added || out.dropped || moved)) o.tracker.stale = true;
+			if (out.added && (first < 0 || o.outcome?.kind === "incomplete")) resetCompletion(o);
 		}
-		const moved = kept.some((p, k) => pending[k] !== p) || kept.length !== pending.length;
-		o.phases.splice(rest, pending.length, ...kept);
-		if (o.tracker && (out.changed || out.added || out.dropped || moved)) o.tracker.stale = true;
-		if (out.added && (first < 0 || o.outcome?.kind === "incomplete")) resetCompletion(o);
 	}
 	if (parsed.change && o.format) {
 		for (const p of o.phases) syncCriteria(o, p);
-		if (out.changed || out.added || out.dropped || before.some((p, i) => o.phases[i]?.id !== p.id)) propose(o, now, before);
+		if (out.changed || out.added || out.dropped || before.some((p, i) => o.phases[i]?.id !== p.id)) propose(o, now, before, true);
 	}
 	if (!o.outcome && o.summary?.trim() && !managed(o) && o.tracker?.push && o.settings.commit && canFinalize(o)) o.tracker.pushPending = true;
 	const parts = [
@@ -9343,15 +9642,17 @@ function applySteer(o, job, parsed, answer, now = Date.now()) {
 		out.added ? `${out.added} added` : "",
 		out.dropped ? `${out.dropped} dropped` : ""
 	].filter(Boolean);
+	const kept = out.restored?.length ? `; required stages kept: ${out.restored.map(stageTitle).join(", ")}` : "";
 	log(o, "steered", now, {
 		persona: leadOf(o)?.id,
-		text: parts.length ? `plan revised: ${parts.join(", ")}` : "plan kept"
+		text: refused || (parts.length ? `plan revised: ${parts.join(", ")}` : "plan kept") + kept
 	});
 	return out;
 }
 function applyTasks(o, phase, tasks, now = Date.now()) {
 	const p = o.phases[phase];
-	if (!p || awaitingPlan(o) || p.summary !== void 0 || waitingMessages(o).length) return;
+	const preparing = !!p && o.settings.planFirst && o.plan?.refresh?.[0] === p.id;
+	if (!p || awaitingPlan(o) && !preparing || p.summary !== void 0 || waitingMessages(o).length) return;
 	const keep = refreshSplit(o, p);
 	if (!keep && (o.settings.planFirst || p.tasks?.some(reserved))) return;
 	const next = [...keep ?? [], ...tasks.slice(0, 8).map((t) => ({
@@ -9360,10 +9661,20 @@ function applyTasks(o, phase, tasks, now = Date.now()) {
 		status: "pending"
 	}))];
 	if (next.length > 8 || !validGraph(next, p.criteria?.map((c) => c.id), o.workerGroups?.map((g) => g.id))) return;
-	const before = o.settings.planFirst ? JSON.parse(JSON.stringify(o.phases)) : void 0;
+	const before = o.settings.planFirst && !preparing ? JSON.parse(JSON.stringify(o.phases)) : void 0;
+	const prior = { ...p };
 	p.tasks = next;
+	reconcileScopes(o, [prior]);
 	if (o.format && (keep || !next.length || next.some((t) => t.key))) p.assignment = assignmentProvenance(o, p);
 	if (before) propose(o, now, before);
+	if (preparing && o.plan?.refresh) {
+		o.plan.refresh.shift();
+		if (!o.plan.refresh.length) {
+			delete o.plan.refresh;
+			askPlan(o, now);
+		}
+	}
+	if (o.settings.planFirst && o.plan) p.assignmentRevision = o.plan.revision;
 	log(o, "assigned", now, {
 		phase,
 		persona: leadOf(o)?.id,
@@ -9757,6 +10068,7 @@ function applyCheck(o, parsed, now = Date.now(), explanation = "") {
 /** Reuse is only a writing shortcut. The check, delivery audit and final push
 * still run. Require a dedicated wrap for exceptions and incomplete reviews. */
 function reusableSummary(o, summary) {
+	if (o.settings.commit && !managed(o)) return false;
 	if (typeof summary !== "string" || !canFinalize(o) || summary.length > LEN.summary || summary.trim().length < 80 || summary.trim().split(/\s+/).length > 250 || proseOf(summary) !== summary.trim() || runOutcome({
 		...o,
 		status: "done"
@@ -10004,7 +10316,7 @@ function orientation(o, at) {
 	const built = [];
 	for (const [n, p] of o.phases.entries()) {
 		if (p.status !== "done" || p.skipped || !p.summary || room <= 0) continue;
-		const line = `- ${n + 1}. ${clean(p.summary, Math.min(ORIENT.summary, room))}`;
+		const line = `- ${n + 1}. ${clean(maskCredentials(p.summary, ORIENT.summary), Math.min(ORIENT.summary, room))}`;
 		built.push(line);
 		room -= line.length;
 	}
@@ -10103,25 +10415,35 @@ function promptFor(o, job, persona, opts = {}) {
 }
 function jobPrompt(o, job, persona, opts) {
 	const workers = workersOf(o);
+	/**
+	* What earlier stages found, for a stage that compares, diagnoses or synthesizes it: a worker never saw it, and a
+	* lead in a new conversation remembers none of it (a read-only workflow leaves nothing in the code to reread).
+	*/
+	const evidence = (at, lead) => {
+		const p = o.phases[at];
+		return p && buildsOnEvidence(o, p) && (!lead || opts.fresh) ? priorEvidence(o, at, (id) => personaOf(o, id)?.name) : "";
+	};
 	if (o.workflow?.readOnly) {
 		if (job.kind === "work") {
 			const t = o.phases[job.phase]?.tasks?.find((t) => t.id === opts.task);
 			return [
 				phaseHeader(o, job.phase),
+				evidence(job.phase, false),
 				"Your task: " + t?.title,
 				t?.brief,
 				"Inspect only. Report evidence with sources and uncertainties."
-			].join("\n\n");
+			].filter(Boolean).join("\n\n");
 		}
 		if (job.kind === "build" || job.kind === "fix") {
 			const p = o.phases[job.phase];
 			return [
 				phaseHeader(o, job.phase),
+				evidence(job.phase, true),
 				job.kind === "build" ? "Finish the whole phase with a written report." : "The reviewers asked for changes to this report.",
-				...p.tasks?.map((t) => t.title + ": " + t.report) ?? [],
+				...p.tasks?.map((t) => maskCredentials(t.title, LEN.title) + ": " + maskCredentials(t.report, LEN.report)) ?? [],
 				...findingsOf(p).map((f) => findingLine(f)),
 				"Cite sources and locations, distinguish observations from inferences and explain unresolved disagreements. Do not change files."
-			].join("\n\n");
+			].filter(Boolean).join("\n\n");
 		}
 	}
 	/** A lead whose conversation starts now gets where the run stands. */
@@ -10160,6 +10482,7 @@ function jobPrompt(o, job, persona, opts) {
 				phase.checks?.length ? "Acceptance criteria: " + JSON.stringify(phase.checks) : "",
 				phaseHeader(o, job.phase),
 				orient(job.phase) || earlierPhases(o, job.phase),
+				evidence(job.phase, true),
 				issueNotes(o.phases[job.phase]),
 				o.phases[job.phase - 1]?.earlyReview?.notes ? "Preliminary ideas from your earlier review. Recheck against the current goal and project: " + o.phases[job.phase - 1].earlyReview.notes : "",
 				`Split this phase into tasks for the workers:\n${workers.map((w) => `- ${w.name}${w.focus ? `: ${w.focus}` : ""}`).join("\n")}`,
@@ -10179,7 +10502,8 @@ function jobPrompt(o, job, persona, opts) {
 			const before = o.phases.slice(0, job.phase).filter((p) => p.status === "done" && !p.skipped);
 			return [
 				phaseHeader(o, job.phase),
-				opts.fresh && before.length ? `Done before this phase: ${before.map((p) => p.title).join(", ")}. Read the code for how it was built.` : "",
+				issueNotes(o.phases[job.phase]),
+				evidence(job.phase, false) || (opts.fresh && before.length ? `Done before this phase: ${before.map((p) => p.title).join(", ")}. Read the code for how it was built.` : ""),
 				`Your task: ${task?.title ?? "the task below"}\n${task?.brief ?? ""}`.trim(),
 				task?.handoff ? "A prerequisite failed. Resolve and verify its outputs before dependents start. Original report: " + task.handoff.report : "",
 				task?.key ? "Your scope: " + JSON.stringify({
@@ -10204,6 +10528,7 @@ function jobPrompt(o, job, persona, opts) {
 			return [
 				phaseHeader(o, job.phase),
 				orient(job.phase) || earlierPhases(o, job.phase),
+				evidence(job.phase, true),
 				issueNotes(o.phases[job.phase]),
 				o.phases[job.phase].earlyReview?.notes ? "Your preliminary notes. Verify them against the final changes: " + o.phases[job.phase].earlyReview.notes : "",
 				canDelegateFeedback(o, o.phases[job.phase]) ? "The user feedback ids below are finding IDs for the optional fix handoff. " + fixOptions(o, o.phases[job.phase], -1) : feedbackFor(o, o.phases[job.phase]).length ? "Integrate and verify the submitted feedback now. Do not delegate again." : "",
@@ -10266,7 +10591,7 @@ function jobPrompt(o, job, persona, opts) {
 				opts.fresh ? "" : messageLines(o),
 				o.workflow?.readOnly ? "Check the conclusions against primary sources. Cite evidence and limitations. Do not edit files or run builds." : "Look at the real project, not the summaries: build it, run the tests, start it and try the main things the goal asks for. Do not change files in this turn.",
 				room ? `If the goal is met, reply "complete": true. If something important is missing or broken, reply "complete": false with up to ${room} phases that finish it (only what the goal needs, not nice-to-haves).` : "If the goal is met, reply \"complete\": true; otherwise \"complete\": false with no phases, and say in a line what is missing.",
-				"Only if complete and no required commit remains, include \"finalSummary\" in the block. Under 250 words. Use four lines starting with Changed, Try, Checked and Limitations. Explain what you delivered, how to try it, actual checks and results, and remaining weaknesses. Omit sensitive data.",
+				o.settings.commit && !managed(o) ? "Leave the final summary and any outstanding commit to the wrap-up turn." : "Only if complete and no required commit remains, include \"finalSummary\" in the block. Under 250 words. Use four lines starting with Changed, Try, Checked and Limitations. Explain what you delivered, how to try it, actual checks and results, and remaining weaknesses. Omit sensitive data.",
 				managed(o) ? "Include every verified pull request URL: " + o.phases.map((p) => p.delivery?.pull?.url).filter(Boolean).join(" ") : "",
 				room && o.tracker ? GITHUB_STYLE : "",
 				`Reply with a few lines, then the block:\n\n${replyFormat("mango-check", !!o.tracker)}`
@@ -10298,6 +10623,7 @@ function jobPrompt(o, job, persona, opts) {
 				after ? `Every planned phase is done. If the messages need more work, reply "change": true with the phases to add, in order (at most ${room}); otherwise "change": false.` : started ? `If the plan should change, reply "change": true with the rest of the plan as it should be now, in order: first phase ${at + 1} (in progress: keep it first; you may reword its title and goal, which holds for the rest of the phase), then the phases not started yet. Keep, reword, reorder, drop or add them (at most ${room} after phase ${at + 1}). Otherwise reply "change": false.` : `If the plan should change, reply "change": true with every phase not started yet, as it should be now, in order: keep, reword, reorder, drop or add them (at most ${room}). Otherwise reply "change": false.`,
 				o.phases[at + 1]?.startedAt ? "The next phase also has work in progress. Keep both started phases first, in their current order." : "",
 				"A phase's goal says concretely what it delivers and how to tell it works. Leave out phases that are done.",
+				requiredStages(o) && o.phases.slice(at).some((p) => p.stage) ? "This run follows a set workflow. Keep every stage not done yet (" + o.phases.slice(at).filter((p) => p.stage).map((p) => stageTitle(p.stage)).join(", ") + ") in its order with its checks and sign-off. You may reword a stage's goal and add phases; a stage you leave out stays in the plan." : "",
 				o.tracker ? `${GITHUB_STYLE} For unchanged phases repeat only the exact title.` : "",
 				`Reply with a few lines for the person: what you understood and what changes. Then the block:\n\n${replyFormat("mango-steer", !!o.tracker)}`
 			].filter(Boolean).join("\n\n");
@@ -10595,7 +10921,8 @@ function parseTasks(text, o) {
 	const v = taggedJson(text, "mango-tasks");
 	const list = v ? v.tasks : void 0;
 	if (!Array.isArray(list)) return null;
-	const phase = o.phases.find((p) => p.status !== "done");
+	const refreshing = o.plan?.refresh?.[0];
+	const phase = o.phases.find((p) => refreshing ? p.id === refreshing : p.status !== "done");
 	const keep = phase && refreshSplit(o, phase);
 	if (keep) {
 		const graph = parseGraph([...keep.map((t) => ({
@@ -10967,6 +11294,7 @@ function normalizePhase(v, personas, lead, workers, remote) {
 			if (issue) {
 				task.issue = issue;
 				if (t.issueClosed === true) task.issueClosed = true;
+				else if (t.issueStale === true) task.issueStale = true;
 			}
 			const batch = task.fix?.batch ? -2 : task.fix?.round ?? -1;
 			const n = counts.get(batch) ?? 0;
@@ -11209,7 +11537,7 @@ function normalizeOrchestration(value) {
 			}
 			if (typeof t.problem === "string" && t.problem.trim()) tracker.problem = clean(t.problem, LEN.note);
 			if (t.stale === true) tracker.stale = true;
-			const dropped = (Array.isArray(t.dropped) ? t.dropped : []).map(normalizeIssueRef).filter((x) => !!x).slice(0, 24);
+			const dropped = (Array.isArray(t.dropped) ? t.dropped : []).map(normalizeIssueRef).filter((x) => !!x).slice(0, 216);
 			if (dropped.length) tracker.dropped = dropped;
 			o.tracker = tracker;
 		}
@@ -11647,6 +11975,58 @@ function createControl() {
 		changed: () => new Promise((resolve) => waiters.push(resolve))
 	};
 }
+var LAUNCH_FIELDS = [
+	"status",
+	"dispatch",
+	"startedAt",
+	"persona",
+	"isolated",
+	"assigned"
+];
+/** The tasks of a work job before `beginJob`; call `launched` right after it. */
+function launchesOf(o, job) {
+	const p = o.phases[job.phase];
+	const before = /* @__PURE__ */ new Map();
+	for (const t of p?.tasks ?? []) {
+		if (!job.tasks.includes(t.id)) continue;
+		const task = Object.fromEntries(LAUNCH_FIELDS.map((k) => [k, k === "assigned" && t.assigned ? { ...t.assigned } : t[k]]));
+		before.set(t.id, {
+			task,
+			phase: {
+				status: p.status,
+				startedAt: p.startedAt
+			}
+		});
+	}
+	return { launched(id) {
+		const b = before.get(id);
+		if (b) b.dispatch = p?.tasks?.find((t) => t.id === id)?.dispatch;
+		return b;
+	} };
+}
+/**
+* Put a worker launch back as it was before `beginJob`, only when the engine can prove it never started: the driver
+* refused it (or the checkpoint before it failed) before the agent received the prompt, no attempt was recorded for
+* its dispatch, and the task holds nothing but what `beginJob` gave it (no worktree, report, changes or integration).
+* Anything else is uncertain and keeps its dispatch, so the scheduler keeps treating it as started.
+* A batch's members are released one by one; the phase goes back to pending once none of its tasks has begun.
+*/
+function releaseLaunch(o, phase, task, b) {
+	if (!o.format || !phase || !task || !b?.dispatch || !phase.tasks?.includes(task)) return false;
+	if (task.status !== "working" || task.dispatch !== b.dispatch || task.workspace || task.report !== void 0 || task.endedAt !== void 0 || task.changes || task.integration || task.resolvedTree) return false;
+	if (o.attempts?.some((a) => a.dispatch === b.dispatch)) return false;
+	for (const k of LAUNCH_FIELDS) {
+		const value = b.task[k];
+		if (value === void 0) delete task[k];
+		else Object.assign(task, { [k]: structuredClone(value) });
+	}
+	const untouched = (t) => t.status === "pending" && t.startedAt === void 0 && !t.dispatch && !t.workspace;
+	if (b.phase.status === "pending" && b.phase.startedAt === void 0 && (phase.status === "working" || phase.status === "fixing") && phase.summary === void 0 && !phase.rounds.length && phase.tasks.every(untouched)) {
+		phase.status = "pending";
+		delete phase.startedAt;
+	}
+	return true;
+}
 /** Snapshot only the inputs that authorize this turn. Saving a heartbeat, collecting
 * a diff or receiving a parallel review must not invalidate another persona's job. */
 function turnGuard(o, id, job, taskId) {
@@ -11727,6 +12107,7 @@ function turnGuard(o, id, job, taskId) {
 			const waiting = waitingMessages(o);
 			return nextJob(o).kind === job.kind && messages.every((id) => waiting.includes(id));
 		}
+		if (job?.kind === "assign" && phase && o.settings.planFirst && o.plan?.refresh) return !o.plan.request && o.plan.refresh[0] === phase.id;
 		return !awaitingPlan(o) && !o.plan?.request;
 	};
 }
@@ -11798,6 +12179,7 @@ async function drive(o, deps) {
 			inflight.delete(unit.persona);
 			landed++;
 			if (ctl.stopping || o.status !== "running") return turn.invalidate("interrupted");
+			if ("released" in out && out.released) return deps.save();
 			if (!stillChecked() || !current()) {
 				turn.invalidate("superseded");
 				problem ??= problemOf({
@@ -11851,6 +12233,7 @@ async function drive(o, deps) {
 	};
 	function dispatch(job) {
 		const tasks = o.phases[job.phase].tasks;
+		const batch = launchesOf(o, job);
 		beginJob(o, job, now());
 		deps.save();
 		for (const id of job.tasks) {
@@ -11858,7 +12241,8 @@ async function drive(o, deps) {
 			if (t.status === "working") launch({
 				persona: t.persona,
 				job,
-				task: id
+				task: id,
+				before: batch.launched(id)
 			});
 		}
 	}
@@ -11891,7 +12275,7 @@ async function drive(o, deps) {
 			if (managed(o)) {
 				if (inflight.size && (job.kind !== "work" || !job.tasks.length || !o.phases[job.phase]?.delivery)) return;
 				const policy = o.policy;
-				if (job.kind !== "hold") {
+				if (job.kind !== "hold" && !(job.kind === "assign" && o.settings.planFirst)) {
 					observingPhase = "phase" in job ? o.phases[job.phase] : void 0;
 					observingJob = job;
 					try {
@@ -11960,12 +12344,14 @@ async function drive(o, deps) {
 						...job,
 						tasks: ids
 					};
+					const batch = launchesOf(o, sub);
 					beginJob(o, sub, now());
 					deps.save();
 					for (const id of ids) launch({
 						persona: tasks.find((t) => t.id === id).persona,
 						job: sub,
-						task: id
+						task: id,
+						before: batch.launched(id)
 					});
 					return;
 				}
@@ -12545,11 +12931,17 @@ async function runUnit(o, unit, deps, problemOf, current, turn) {
 				if (previousTalk === void 0) delete o.talks[unit.persona];
 				else o.talks[unit.persona] = previousTalk;
 			}
+			const released = !repair && releaseLaunch(o, phase, task, unit.before);
 			deps.save();
+			if (released && (deps.control.pausing || deps.control.stopping)) return {
+				notStarted: true,
+				released: true,
+				apply() {}
+			};
 			if (deps.control.pausing || displaced()) return {
 				notStarted: true,
 				apply() {
-					if (task) task.status = "pending";
+					if (task && task.dispatch === unit.before?.dispatch && task.status === "working") task.status = "pending";
 				}
 			};
 		}
@@ -12647,6 +13039,7 @@ async function runUnit(o, unit, deps, problemOf, current, turn) {
 		if ((o.format || manual) && deps.checkpoint) await deps.checkpoint();
 	} catch (error) {
 		if (manual) delete o.recheckInFlight;
+		if (releaseLaunch(o, phase, task, unit.before)) deps.save();
 		throw error;
 	}
 	if (!canStart()) {

@@ -86,11 +86,18 @@ test('contradictions are rejected before filtering malformed or excess findings'
 
 for (const source of ['steer', 'issue']) test(source + ' reconciles criterion IDs and requires fresh approval', () => {
   const o = planned(true)
-  const id = o.phases[0]!.tasks![0]!.id
+  let id = o.phases[0]!.tasks![0]!.id
   if (source === 'steer') {
     beginJob(o, nextJob(o))
     steer(o)
-  } else applyPhaseIssue(o, 0, { checks: ['New'], notes: null })
+  } else {
+    applyPhaseIssue(o, 0, { checks: ['New'], notes: null })
+    assert.equal(nextJob(reload(o)).kind, 'assign')
+    assert.ok(!o.decisions!.some(d => d.status === 'pending'))
+    applyTasks(o, 0, [{ key: 'new', persona: '', title: 'Revised', brief: 'New requirements', writes: ['new.ts'] }])
+    assert.notEqual(o.phases[0]!.tasks![0]!.id, id)
+    id = o.phases[0]!.tasks![0]!.id
+  }
   assert.equal(nextJob(o).kind, 'hold')
   const saved = reload(o)
   assert.equal(saved.phases[0]!.tasks![0]!.id, id)

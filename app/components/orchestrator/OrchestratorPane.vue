@@ -3,6 +3,7 @@ import { ArrowLeft, Inbox, Sparkles, Network, TriangleAlert } from 'lucide-vue-n
 import { openExternal } from '~/composables/useBackend'
 import { isEnvPath } from '~/utils/envPath'
 import { parseOrchestratorTab } from '~/utils/orchestratorTabs'
+import { graphTitle } from '~/utils/runGraph'
 import { closureWait, followUpNeeded, followUpQueued, runHeader, runOutcomeView, runRipeness, runState, runTone } from '~/utils/orchestratorView'
 import { formatDuration, useNow } from '~/utils/time'
 import { useOrchestrator } from '~/stores/orchestrator'
@@ -43,6 +44,9 @@ watchEffect(() => {
   }
 })
 const header = computed(() => run.value && runHeader(run.value))
+const inGraph = computed(() => ui.current.view === 'graph')
+const displayedTitle = computed(() => inGraph.value ? graphTitle(run.value?.title) : run.value?.title)
+const displayedHeading = computed(() => inGraph.value ? graphTitle(header.value?.title) : header.value?.title)
 
 /* Time running and relative times move on by themselves. */
 const now = useNow(10_000)
@@ -106,7 +110,7 @@ function openIssue(url: string) {
 }
 
 function rename(e: Event) {
-  if (run.value) orch.update(run.value.id, { title: (e.target as HTMLInputElement).value })
+  if (run.value && !inGraph.value) orch.update(run.value.id, { title: (e.target as HTMLInputElement).value })
 }
 function setUp() {
   viewing.value = null
@@ -127,11 +131,11 @@ function setUp() {
               class="orc__title"
               type="text"
               maxlength="200"
-              :value="run.title"
-              :placeholder="header.title"
+              :value="displayedTitle"
+              :placeholder="displayedHeading"
               :aria-label="t('orchestrator.titleLabel')"
-              :title="header.title"
-              :readonly="elsewhere || !!archived"
+              :title="displayedHeading"
+              :readonly="inGraph || elsewhere || !!archived"
               spellcheck="false"
               autocomplete="off"
               @change="rename"

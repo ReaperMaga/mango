@@ -1,14 +1,9 @@
 import type { AssignmentProvenance, Orchestration, Phase, PhaseTask, RunChanges } from '../types/orchestration.ts'
 import { fingerprint } from './chatSaves.ts'
 import { envOf, toShared } from './envShared.ts'
-import { overlap, scopeContains, safeScope, validDag, validScope } from './runTasks.ts'
+import { normalizeScope, safeScope, validDag, validScope } from './runTasks.ts'
 import { validGroups, validRunId } from './runWorkflow.ts'
 
-/** Additional observed inputs. A failed read is distinct from an empty diff. */
-export interface AssignmentInputs {
-  issueRevision?: string | null
-  integrated?: RunChanges[] | null
-}
 type Status = 'valid' | 'missing' | 'invalid' | 'stale'
 export interface AssignmentValidity {
   status: Status
@@ -26,35 +21,67 @@ export function validProvenance(a: AssignmentProvenance) {
     new Set(a.scopes.map(s => s.id)).size === a.scopes.length
 }
 
-function affects(t: PhaseTask, change: RunChanges) {
-  // The workspace API caps file lists at 500. A truncated list cannot prove disjointness.
-  if (!change.base || !change.current || change.files.length >= 500 || !change.files.every(safeScope)) return true
-  if (!change.files.length) return change.base !== change.current
-  if (!t.writes?.length) return true
-  const paths = [...t.writes, ...(t.reads ?? [])]
-  return change.files.some(file => paths.some(path => overlap(path, file)))
+// The index is disposable. Always compare every raw path before reuse, including
+// on reactive arrays, since an integration can update a file list in place.
+interface PathIndex {
+  files: string[]
+  expected?: string[]
+  exact: Set<string>
+  parents: Set<string>
+}
+const indexes = new WeakMap<string[], PathIndex>()
+
+function covers(roots: Set<string>, path: string) {
+  while (true) {
+    if (roots.has(path)) return true
+    const slash = path.lastIndexOf('/')
+    if (slash < 0) return false
+    path = path.slice(0, slash)
+  }
 }
 
-/** A known change outside the agreed scope or a conflict resolution can
- * invalidate siblings. An expected dependency output should release them. */
-function unexpectedInput(t: PhaseTask, producer: PhaseTask) {
-  if (producer.id === t.id || producer.integration !== 'integrated') return false
-  if (producer.resolvedTree) return true
-  const change = producer.changes
-  if (!change) return !!producer.workspace
-  if (change.files.length >= 500 || !change.files.length && change.base !== change.current) return true
-  const scope = [...(t.writes ?? []), ...(t.reads ?? [])]
-  return change.files.some(path => !safeScope(path) || !producer.writes?.some(w => scopeContains(w, path)) &&
-    (!t.writes?.length || scope.some(input => overlap(input, path))))
+// null means a change whose footprint is unknown. A producer's declared
+// outputs are expected by siblings, but never discount malformed paths.
+function indexChanges(change?: RunChanges, expected?: string[]): PathIndex | null {
+  if (!change?.base || !change.current || !Array.isArray(change.files)) return null
+  const files = change.files
+  const count = files.length
+  if (count >= 500 || !count && change.base !== change.current) return null
+  if (expected !== undefined && (!Array.isArray(expected) || expected.length > 20 || !expected.every(safeScope))) return null
+  const cached = indexes.get(files)
+  if (cached && cached.files.length === count && cached.expected?.length === expected?.length &&
+    !cached.expected?.some((path, i) => path !== expected![i]) && cached.files.every((path, i) => path === files[i])) return cached
+
+  const roots = expected && new Set(expected.map(normalizeScope))
+  const index: PathIndex = { files: [], expected: expected?.slice(), exact: new Set(), parents: new Set() }
+  for (let i = 0; i < count; i++) {
+    const file = files[i]
+    if (!safeScope(file)) return null
+    index.files.push(file)
+    const path = normalizeScope(file)
+    if (roots && covers(roots, path)) continue
+    index.exact.add(path)
+    for (let slash = path.indexOf('/'); slash >= 0; slash = path.indexOf('/', slash + 1)) {
+      index.parents.add(path.slice(0, slash))
+    }
+  }
+  indexes.set(files, index)
+  return index
+}
+
+function affects(index: PathIndex | null, paths: string[] | undefined) {
+  if (!index) return true
+  if (!paths) return !!index.exact.size
+  return paths.some(path => index.parents.has(path) || covers(index.exact, path))
 }
 
 /** Capture only after criteria remapping and workflow expansion, before dispatch.
  * The scheduler checks approval separately. No issue text or patches are copied. */
-export function assignmentProvenance(o: Orchestration, p: Phase, inputs: AssignmentInputs = {}): AssignmentProvenance {
-  return capture(o, p, inputs)
+export function assignmentProvenance(o: Orchestration, p: Phase): AssignmentProvenance {
+  return capture(o, p)
 }
 
-function capture(o: Orchestration, p: Phase, inputs: AssignmentInputs, invalid?: ReadonlyMap<string, Status>): AssignmentProvenance {
+function capture(o: Orchestration, p: Phase, invalid?: ReadonlyMap<string, Status>): AssignmentProvenance {
   const env = envOf(o.projectPath)
   const hash = (value: unknown) => {
     const json = JSON.stringify(value)
@@ -64,36 +91,50 @@ function capture(o: Orchestration, p: Phase, inputs: AssignmentInputs, invalid?:
   const stage = o.workflow?.stages.find(s => s.type === p.stage)
   const criteria = p.criteria ?? []
   const covered = new Set(tasks.flatMap(t => Array.isArray(t.criteria) ? t.criteria : []))
+  // Retain the reserved null, false and trailing [] in version 1 fingerprints.
   const requirements = hash([o.id, o.goal, o.goalAttachments ?? [], !!o.settings.requireTests, o.workflow?.id,
     o.workflow?.readOnly, p.stage, stage?.instructions, stage?.checks, !!p.signOff, !!p.independent,
-    p.id, p.title, p.goal, p.issueTitle, p.notes || '', inputs.issueRevision, inputs.integrated === null,
+    p.id, p.title, p.goal, p.issueTitle, p.notes || '', null, false,
     o.messages?.filter(m => !m.sender && !m.recipient && (m.goal || (m.batch ? tasks.length > 0 : m.answered === undefined))).map(m => [m.id, m.text, m.attachments]) ?? [],
     p.checks?.filter(check => !criteria.some(c => c.description === check && covered.has(c.id))) ?? [],
     criteria.filter(c => !covered.has(c.id)).map(c => [c.id, c.description, c.method, c.required])])
   const index = o.phases.findIndex(x => x.id === p.id)
   const previous = o.workflow?.readOnly ? [] : o.phases.slice(0, Math.max(0, index)).filter(x => !x.skipped)
-  const scopes = tasks.filter(t => !invalid?.has(t.id)).map(t => {
+  const candidates = tasks.filter(t => !invalid?.has(t.id))
+  const history: { index: PathIndex | null; stamp: unknown[] }[] = []
+  if (!candidates.length) return { version: 1, requirements, scopes: [] }
+  for (const x of previous) {
+    // An approved plan can cover a sequence without workspace snapshots.
+    // A failed read or any recorded workspace input must still invalidate it.
+    if (o.settings.planFirst && x.status === 'done' && !x.changes && !x.incompleteDiff && !x.delivery &&
+      !x.tasks?.some(t => t.changes || t.workspace || t.resolvedTree)) continue
+    for (const a of x.tasks ?? []) {
+      if (a.integration !== 'integrated') continue
+      history.push({ index: a.resolvedTree ? null : indexChanges(a.changes),
+        stamp: [x.id, a.id, a.changes?.base, a.changes?.current, a.resolvedTree] })
+    }
+    if (x.status === 'done') history.push({ index: x.incompleteDiff ? null : indexChanges(x.changes),
+      stamp: [x.id, x.revision, x.changes?.base, x.changes?.current, x.delivery?.head] })
+  }
+  const integrations = tasks.filter(a => a.integration === 'integrated' && (a.resolvedTree || a.changes || a.workspace))
+    .map(a => ({ id: a.id, index: a.resolvedTree ? null : indexChanges(a.changes, a.writes),
+      stamp: [a.id, a.changes?.current, a.resolvedTree] }))
+  const scopes = candidates.map(t => {
     const groups = o.workerGroups?.filter(g => !t.groupId || t.groupId === g.id) ?? []
     const relevant = criteria.filter(c => !t.criteria?.length || t.criteria.includes(c.id))
-    const changes = previous.flatMap(x => {
-      const integrations = (x.tasks ?? []).filter(a => a.integration === 'integrated' &&
-        (!a.changes || a.resolvedTree || affects(t, a.changes)))
-        .map(a => [x.id, a.id, a.changes?.base, a.changes?.current, a.resolvedTree])
-      if (x.status !== 'done' || !x.incompleteDiff && x.changes && !affects(t, x.changes)) return integrations
-      return [...integrations, [x.id, x.revision, x.changes?.base, x.changes?.current, x.delivery?.head]]
-    })
-    const unexpected = tasks.filter(a => unexpectedInput(t, a)).map(a => [a.id, a.changes?.current, a.resolvedTree])
-    const extra = inputs.integrated?.filter(c => affects(t, c)).map(c => [c.base, c.current]) ?? []
+    const paths = t.writes?.length ? [...t.writes, ...(t.reads ?? [])].map(normalizeScope) : undefined
+    const changes = history.filter(x => affects(x.index, paths)).map(x => x.stamp)
+    const unexpected = integrations.filter(a => a.id !== t.id && affects(a.index, paths)).map(a => a.stamp)
     return { id: t.id, signature: hash([t.title, t.brief, t.key, t.dependsOn ?? [], t.reads ?? [], t.writes ?? [],
       t.resources ?? [], t.groupId, t.criteria ?? [], groups.map(g => [g.id, g.agent, g.model, g.effort, g.count]),
-      relevant.map(c => [c.id, c.description, c.method, c.required, !!p.checks?.includes(c.description)]), changes, unexpected, extra]) }
+      relevant.map(c => [c.id, c.description, c.method, c.required, !!p.checks?.includes(c.description)]), changes, unexpected, []]) }
   })
   return { version: 1, requirements, scopes }
 }
 
 /** Classify a proposed split without changing the saved run. Missing provenance
  * does not authorize discarding legacy work or redispatching started tasks. */
-export function assignmentValidity(o: Orchestration, p: Phase, inputs: AssignmentInputs = {}): AssignmentValidity {
+export function assignmentValidity(o: Orchestration, p: Phase): AssignmentValidity {
   const result: AssignmentValidity = { status: 'missing', valid: [], missing: [], invalid: [], stale: [] }
   if (p.tasks === undefined) return result
   const invalid = { ...result, status: 'invalid' as const }
@@ -114,9 +155,9 @@ export function assignmentValidity(o: Orchestration, p: Phase, inputs: Assignmen
       typeof t.brief !== 'string' || !t.brief.trim() || t.brief.length > 3000) states.set(t.id, 'invalid')
   }
   // Keep the criterion coverage of an invalid scope so unrelated siblings can still be reused.
-  const current = capture(o, p, inputs, states)
+  const current = capture(o, p, states)
   const stale = saved && (current.requirements !== saved.requirements || p.issueStale || p.skipped ||
-    inputs.issueRevision === null || inputs.integrated === null || p.stage && !o.workflow?.stages.some(s => s.type === p.stage))
+    p.stage && !o.workflow?.stages.some(s => s.type === p.stage))
   for (const scope of current.scopes) {
     const old = saved?.scopes.find(x => x.id === scope.id)
     states.set(scope.id, !old ? 'missing' : stale || old.signature !== scope.signature ? 'stale' : 'valid')

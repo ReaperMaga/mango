@@ -229,7 +229,7 @@ test('answering a follow-up cannot turn a negative check into success, adding wo
   addMessage(o, 'Add a phase for CSV export')
   resume(o)
   assert.equal((await run()).kind, 'done')
-  assert.deepEqual(jobs, ['steer', 'build', 'check'])
+  assert.deepEqual(jobs, ['steer', 'build', 'check', 'wrap'])
   assert.equal(runOutcome(o), 'complete')
 })
 
@@ -319,7 +319,7 @@ test('follow-ups during wrap-up and after completion only repeat work when the l
   addMessage(o, 'Add a phase for CSV export')
   resume(o)
   assert.equal((await run()).kind, 'done')
-  assert.deepEqual(jobs, ['steer', 'build', 'check'])
+  assert.deepEqual(jobs, ['steer', 'build', 'check', 'wrap'])
   assert.deepEqual(o.phases.slice(0, built.length), built)
   assert.equal(o.phases.length, built.length + 1)
   assert.notEqual(o.summary, 'Original summary')
@@ -409,6 +409,7 @@ const SECOND_SUMMARY = 'Invoices are saved and edited with validation, and the C
 
 test('a message during a summarized check discards that check and its summary; the lead answers it before the run ends', async () => {
   const o = team()
+  o.settings.commit = false
   startRun(o, 1)
   const jobs: Array<string | null> = []
   let checks = 0

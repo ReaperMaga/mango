@@ -802,7 +802,7 @@ test('plan splits retain independent scopes and reconnect replacements to saved 
 test('only an explicit positive check with delivery, usage, checks and limitations saves the wrap turn', () => {
   const summary = 'Changed the keyboard shortcuts in the editor.\nTry opening the command palette.\nChecked the focus order and ran 12 tests successfully.\nLimitations include untested accessibility on Linux.'
   const ready = () => {
-    const o = team(0, 0)
+    const o = team(0, 0, { commit: false })
     startRun(o)
     applyPlan(o, { phases: [{ title: 'Editor', goal: 'Keyboard shortcuts' }] })
     applyBuild(o, 0, 'Updated shortcuts')
@@ -823,14 +823,14 @@ test('only an explicit positive check with delivery, usage, checks and limitatio
   assert.equal(steered.summary, undefined)
   assert.equal(nextJob(steered).kind, 'steer')
   const o = ready()
+  o.settings.commit = true
   o.tracker = { kind: 'github', repo: 'org/repo', push: true }
   applyCheck(o, check(summary))
   assert.equal(o.status, 'running')
-  assert.equal(o.tracker.pushPending, true)
+  assert.equal(o.tracker.pushPending, undefined)
   const saved = normalizeOrchestration(JSON.parse(JSON.stringify(o)))!
-  assert.equal(saved.summary, summary)
-  assert.equal(saved.tracker?.pushPending, true)
-  assert.equal(nextJob(saved).kind, 'done')
+  assert.equal(saved.summary, undefined)
+  assert.equal(nextJob(saved).kind, 'wrap')
   const local = ready()
   applyCheck(local, check(summary))
   assert.equal(local.status, 'done')

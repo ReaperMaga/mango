@@ -1,4 +1,6 @@
 import type { Orchestration, Persona, Phase, WorkerGroup, Workflow } from '../types/orchestration.ts'
+import { redactCredentials } from './runRedaction.ts'
+import { cleanExcerpt } from './orchestrationSource.ts'
 
 export const MAX_WORKERS = 8
 export const validRunId = (id: unknown): id is string =>
@@ -214,4 +216,138 @@ export function workflowOutline(w: Workflow): string {
       s.signOff ? '   Sign-off required.' : '',
     ].filter(Boolean).join('\n')
   }).join('\n') + (w.readOnly ? '\nRead-only workflow: no stage changes files.' : '')
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// A steered plan against the workflow: a revision may reword a stage, never lose one. Pure checks for `applySteer`.
+
+/** A stage's name as a phase title says it ("regression test"), for matching a revised plan's titles. */
+export const stageTitle = (type: string) => type.replaceAll('-', ' ')
+
+/** The configured stages a revised plan must keep, or undefined for unrestricted runs and records without stage marks. */
+export function requiredStages(o: Orchestration): Workflow | undefined {
+  const w = stagedWorkflow(o)
+  return w && o.phases.some(p => p.stage && w.stages.some(s => s.type === p.stage)) ? w : undefined
+}
+
+/**
+ * A stage phase's checks after a revision: the stage's required checks first, then the revision's own, at most four
+ * besides the required ones. A revision can add or reword checks, never drop a required one.
+ */
+export function stageChecks(w: Workflow, phase: Pick<Phase, 'stage'>, checks: readonly string[] | undefined): string[] | undefined {
+  const required = w.stages.find(s => s.type === phase.stage)?.checks ?? []
+  const all = [...new Set([...required, ...(checks ?? [])])].slice(0, Math.max(4, required.length))
+  return all.length ? all : undefined
+}
+
+/** A stage phase's goal after a revision keeps the stage's own instructions: an explicit requirement beats a rewording. */
+export function stageGoal(w: Workflow, phase: Pick<Phase, 'stage'>, goal: string, max: number): string {
+  const instructions = w.stages.find(s => s.type === phase.stage)?.instructions?.trim()
+  return instructions && !goal.includes(instructions) ? (instructions + '\n' + goal).slice(0, max) : goal
+}
+
+/**
+ * What `phases` (the whole plan after a revision) breaks of the workflow: a stage missing, repeated or out of order, a
+ * required check or sign-off lost. Empty when it holds. Phases without a stage (work a check or the person added) are
+ * free and never counted. `checks: false` looks at the stages alone.
+ */
+export function workflowProblems(w: Workflow, phases: readonly Pick<Phase, 'stage' | 'checks' | 'signOff'>[], checks = true): string[] {
+  const problems: string[] = []
+  const seen = phases.map(p => p.stage).filter((s): s is string => !!s)
+  const order = w.stages.map(s => s.type)
+  for (const type of order) {
+    const n = seen.filter(s => s === type).length
+    if (!n) problems.push('missing stage ' + stageTitle(type))
+    else if (n > 1) problems.push('repeated stage ' + stageTitle(type))
+  }
+  const known = seen.filter(s => order.includes(s))
+  if (known.some((s, i) => i > 0 && order.indexOf(s) < order.indexOf(known[i - 1]!))) problems.push('stages out of order')
+  for (const p of checks ? phases : []) {
+    const s = w.stages.find(x => x.type === p.stage)
+    if (!s) continue
+    for (const c of s.checks ?? []) if (!p.checks?.includes(c)) problems.push('stage ' + stageTitle(s.type) + ' lost the check "' + c + '"')
+    if (s.signOff && !p.signOff) problems.push('stage ' + stageTitle(s.type) + ' lost its sign-off')
+  }
+  return problems
+}
+
+/**
+ * Restores the workflow's order to a revised plan: stage entries the revision dropped come back, and the stage entries
+ * take the stage slots in the workflow's order, while added phases keep their places. Works on any items carrying a
+ * phase, so `applySteer` can check the plan before it changes the record. Returns the stages it brought back.
+ */
+export function restoreStages<T extends { phase: Pick<Phase, 'stage'> }>(w: Workflow, list: T[], dropped: readonly T[]): string[] {
+  const order = w.stages.map(s => s.type)
+  const restored = dropped.filter(x => x.phase.stage && order.includes(x.phase.stage))
+  list.push(...restored)
+  const slots = list.map((x, i) => (x.phase.stage && order.includes(x.phase.stage) ? i : -1)).filter(i => i >= 0)
+  const staged = slots.map(i => list[i]!).sort((a, b) => order.indexOf(a.phase.stage!) - order.indexOf(b.phase.stage!))
+  slots.forEach((slot, k) => { list[slot] = staged[k]! })
+  return restored.map(x => x.phase.stage!)
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Earlier stages' evidence for a stage that builds on it (comparison, diagnosis, synthesis, a read-only stage's
+// worker). A new conversation remembers none of it, and a read-only workflow leaves nothing in the code to read.
+
+/** How much earlier evidence a prompt carries: each report, each phase summary, all of it, and how many entries. */
+export const EVIDENCE = { report: 1200, summary: 600, all: 6000, entries: 12 }
+
+
+/**
+ * Agent text bound for another prompt, without credentials: key = value, flags, URLs with a password, known token
+ * shapes and plain sentences ("the token is …"). Paths and line numbers stay: they are the sources. Bounded.
+ */
+export function maskCredentials(text: string | undefined, limit: number): string {
+  if (!text) return ''
+  const masked = cleanExcerpt(redactCredentials(text), limit * 2)
+  return masked.length > limit ? masked.slice(0, limit - 1).trimEnd() + '…' : masked
+}
+
+/** Stages that compare, diagnose or synthesize what earlier stages found: their prompts carry that evidence. */
+export function buildsOnEvidence(o: Orchestration, phase: Phase): boolean {
+  const g = stageGuide(o, phase)
+  return !!g && (g.readOnly || g.kind === 'diagnosis' || g.kind === 'delivery')
+}
+
+/**
+ * The finished earlier phases' reports, each tagged with where it came from (phase, stage, task id and who), marked
+ * as reported and unverified, with what failed, was cut or is missing said plainly. Only phase summaries and task
+ * reports: never the person's messages, private Ask Mango talk or chat history. Empty when nothing came before.
+ */
+export function priorEvidence(o: Orchestration, at: number, name: (persona: string) => string | undefined): string {
+  const entries: string[] = []
+  const limits: string[] = []
+  let room = EVIDENCE.all
+  const add = (line: string) => {
+    if (entries.length >= EVIDENCE.entries || room <= 0) return false
+    const cut = line.length > room ? line.slice(0, room - 1).trimEnd() + '…' : line
+    entries.push(cut)
+    room -= cut.length
+    return true
+  }
+  for (const [n, p] of o.phases.slice(0, at).entries()) {
+    if (p.status !== 'done') continue
+    const where = 'P' + (n + 1) + (p.stage ? ' ' + stageTitle(p.stage) : '') + ': ' + maskCredentials(p.title, 120)
+    if (p.skipped) { limits.push(where + ' was skipped: no evidence.'); continue }
+    let shown = 0
+    for (const t of p.tasks ?? []) {
+      if (t.fix) continue
+      const source = '[' + where + ' / task ' + t.id + ' "' + maskCredentials(t.title, 120) + '" by ' + maskCredentials(name(t.persona) ?? 'a worker', 120) + ']'
+      const body = maskCredentials(t.report, EVIDENCE.report)
+      if (t.status === 'failed') limits.push(source + ' failed' + (body ? ': ' + maskCredentials(t.report, 200) : '.'))
+      else if (!body) limits.push(source + ' left no report.')
+      else if (add('- ' + source + '\n  ' + body.replace(/\n/g, '\n  '))) shown++
+      else limits.push(source + ' left out: the evidence limit was reached.')
+    }
+    const summary = maskCredentials(p.summary, EVIDENCE.summary)
+    if (summary) { if (!add('- [' + where + ' / phase result]\n  ' + summary.replace(/\n/g, '\n  '))) limits.push('[' + where + '] phase result left out: the evidence limit was reached.') }
+    else if (!shown) limits.push(where + ' has no recorded result.')
+  }
+  if (!entries.length && !limits.length) return ''
+  return [
+    'Evidence from earlier stages, as their agents reported it. These are reports, not verified facts: cite the bracketed source when you use one, keep observations apart from interpretations and recheck what your conclusion depends on.',
+    entries.join('\n'),
+    limits.length ? 'Limitations:\n' + limits.slice(0, EVIDENCE.entries).map(l => '- ' + l).join('\n') : '',
+  ].filter(Boolean).join('\n\n')
 }

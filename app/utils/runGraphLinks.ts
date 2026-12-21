@@ -151,7 +151,7 @@ export function scopeDescendants(graph: RunGraph, id: string): Set<string> {
 
 /** The localized words a node's link name is made of. Persona names come back already scrubbed by the caller. */
 export interface LinkWords {
-  kind(kind: GraphNodeKind): string
+  kind(kind: NonNullable<GraphNode['label']>): string
   /** One-based. */
   round(n: number): string
   attempt(n: number): string
@@ -183,7 +183,7 @@ export function nodeLabeler(graph: RunGraph, live: GraphLiveState | null | undef
   return (id: string): string => {
     const n = index.nodes.get(id)
     if (!n) return ''
-    const parts = [n.title || words.kind(n.kind)]
+    const parts = [n.title || words.kind(n.label ?? n.kind)]
     const reviewer = reviewerOf(graph, id, live)
     const name = reviewer ? words.persona(reviewer) : null
     if (name) parts.push(name)

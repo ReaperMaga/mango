@@ -53,11 +53,11 @@ const uid = useId()
 // ---------------------------------------------------------------------------------------------------------
 // Words
 
-const kindText = (kind: GraphNodeKind) => t('graphUI.kind.' + kind)
+const kindText = (kind: NonNullable<GraphNode['label']>) => t('graphUI.kind.' + kind)
 const statusText = (status: GraphStatus) => t('graphUI.status.' + status)
 
 const index = computed(() => graphIndex(props.graph))
-const titleOf = (node: GraphNode | undefined) => (node ? node.title?.trim() || kindText(node.kind) : t('graphUI.unknownStep'))
+const titleOf = (node: GraphNode | undefined) => (node ? node.title?.trim() || kindText(node.label ?? node.kind) : t('graphUI.unknownStep'))
 /** A node named in a reason or an input: its title, with its attempt when it has one, so tries never read the same. */
 function nodeTitle(id: string | null) {
   const node = id ? index.value.nodes.get(id) : undefined
@@ -270,7 +270,7 @@ const isOpen = (node: GraphNode) => node.kind === 'phase' && !!node.phaseId && e
 // Search: localized kind and status, owner and title all match.
 const hits = computed(() => searchGraph(props.graph, query.value, node => {
   const s = stateOf(node.id)
-  return [node.title, kindText(node.kind), attemptText(node), s ? statusText(s.status) : '',
+  return [node.title, kindText(node.label ?? node.kind), attemptText(node), s ? statusText(s.status) : '',
     s?.operation && t('graphUI.operation.' + s.operation), ownerText(s)].filter(Boolean).join(' ')
 }))
 const hitSet = computed(() => {
@@ -349,7 +349,7 @@ function wordsOf(s: Shown, hit: boolean, lang: string): Words {
   const owner = ownerText(s.state)
   const stepsText = steps >= 0 ? t('graphUI.steps', { n: steps }, steps) : ''
   const time = isActiveStatus(s.state?.status) ? '' : clockText(elapsedMs(s.state, 0))
-  const parts = [s.node.title ? kindText(s.node.kind) + ' · ' + s.node.title : kindText(s.node.kind)]
+  const parts = [s.node.title ? kindText(s.node.label ?? s.node.kind) + ' · ' + s.node.title : kindText(s.node.label ?? s.node.kind)]
   if (s.state?.operation) parts.push(t('graphUI.operation.' + s.state.operation))
   if (attempt) parts.push(attempt)
   parts.push(status)
@@ -641,7 +641,7 @@ const worldStyle = computed(() => ({
         >
           <component :is="ICONS[row.node.kind]" class="graph__icon" aria-hidden="true" />
           <span class="graph__row-title">{{ titleOf(row.node) }}</span>
-          <span class="graph__row-kind">{{ kindText(row.node.kind) }}<template v-if="attemptText(row.node)"> · {{ attemptText(row.node) }}</template></span>
+          <span class="graph__row-kind">{{ kindText(row.node.label ?? row.node.kind) }}<template v-if="attemptText(row.node)"> · {{ attemptText(row.node) }}</template></span>
           <span class="graph__status" :class="`tone-${statusTone(row.state?.status)}`">
             <UiRipenessDot :status="statusTone(row.state?.status)" :size="10" />
             {{ row.state ? statusText(row.state.status) : t('graphUI.unavailable') }}

@@ -6,7 +6,7 @@ import {
 } from 'lucide-vue-next'
 import type { Orchestration } from '~/types/orchestration'
 import type {
-  GraphDestination, GraphDetail, GraphLiveState, GraphNode, GraphNodeKind, GraphStatus, RunGraph,
+  GraphDestination, GraphDetail, GraphLiveState, GraphNode, GraphStatus, RunGraph,
 } from '~/types/runGraph'
 import type { RunTimings } from '~/utils/runTimings'
 import { scrubText } from '~/utils/runGraph'
@@ -38,7 +38,7 @@ const state = computed(() => props.live.runId === props.graph.runId ? props.live
 /** Rebuilt from the record when the selection or the run changes; never kept. */
 const details = computed(() => node.value ? inspectRunNode(props.run, props.graph, props.nodeId) : null)
 
-const kindText = (k: GraphNodeKind) => t('graphUI.kind.' + k)
+const kindText = (k: NonNullable<GraphNode['label']>) => t('graphUI.kind.' + k)
 function attemptText(n: GraphNode): string {
   const retry = attemptLabels(props.graph).get(n.id)
   if (retry?.retry) {
@@ -101,7 +101,7 @@ const reasonLink = computed(() => {
   if (!r || reason.value?.nodeId) return null
   if (r.code === 'file' || r.code === 'resource') return r.heldByNodeId && nodesById.value.has(r.heldByNodeId) ? r.heldByNodeId : null
   // A pending decision or approval names its node: offer it as a link after the text.
-  if ((r.code === 'decision' || r.code === 'approval' || r.code === 'integration') && r.nodeId && r.nodeId !== props.nodeId && nodesById.value.has(r.nodeId)) return r.nodeId
+  if ('nodeId' in r && r.nodeId && r.nodeId !== props.nodeId && nodesById.value.has(r.nodeId)) return r.nodeId
   return null
 })
 
@@ -170,7 +170,7 @@ defineExpose({ focus })
   <section class="gi run-stack" :aria-labelledby="headingId" @keydown.esc.stop.prevent="close">
     <header class="gi__head">
       <div class="gi__titles">
-        <h3 :id="headingId" ref="heading" class="gi__title" tabindex="-1">{{ node ? (node.title || kindText(node.kind)) : t('graphUI.inspector') }}</h3>
+        <h3 :id="headingId" ref="heading" class="gi__title" tabindex="-1">{{ node ? (node.title || kindText(node.label ?? node.kind)) : t('graphUI.inspector') }}</h3>
         <span v-if="node && attemptText(node)" class="run-muted">{{ attemptText(node) }}</span>
       </div>
       <UiIconButton :label="t('graphUI.closeInspector')" size="sm" @click="close"><X /></UiIconButton>

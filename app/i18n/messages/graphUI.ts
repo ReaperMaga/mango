@@ -130,6 +130,9 @@ const kind = {
   decision: ['Decision', 'Entscheidung', 'Решение'],
   steer: ['Steering', 'Kursänderung', 'Корректировка'],
   build: ['Implementation', 'Umsetzung', 'Реализация'],
+  investigation: ['Investigation', 'Untersuchung', 'Исследование'],
+  diagnosis: ['Analysis', 'Analyse', 'Анализ'],
+  report: ['Report', 'Bericht', 'Отчёт'],
   integration: ['Integration', 'Integration', 'Интеграция'],
   verification: ['Verification', 'Prüfung', 'Проверка'],
   earlyReview: ['Early review', 'Vorabreview', 'Раннее ревью'],
@@ -177,6 +180,7 @@ const status = {
 
 const reason = {
   prerequisite: ['Waiting for a prerequisite', 'Wartet auf Vorarbeit', 'Ожидание зависимостей'],
+  issueSync: ['Waiting for the revised issue to sync', 'Wartet auf die Synchronisierung des geänderten Issues', 'Ожидание синхронизации обновлённой задачи'],
   decision: ['Waiting for a decision', 'Wartet auf Entscheidung', 'Ожидание решения'],
   approval: ['Waiting for approval', 'Wartet auf Freigabe', 'Ожидание утверждения'],
   integration: ['Waiting for integration', 'Wartet auf Integration', 'Ожидание интеграции'],

@@ -31,6 +31,10 @@ export interface GraphNode {
   readonly attempt: GraphAttempt | null
   /** Sanitized public title only. Localize the kind in the renderer. */
   readonly title: string | null
+  /** Localized stage label for a lead turn. Its execution identity stays build. */
+  readonly label?: GraphNodeKind | 'investigation' | 'diagnosis' | 'report'
+  /** A replacement split precedes the proposal and stays visible outside the phase frame. */
+  readonly proposal?: true
 }
 
 export interface GraphEdge {
@@ -58,7 +62,7 @@ export type GraphStatus =
   | 'unverified' | 'accepted-exception'
 
 export type GraphReason =
-  | { readonly code: 'prerequisite' | 'decision' | 'approval' | 'integration'; readonly nodeId: string | null }
+  | { readonly code: 'prerequisite' | 'decision' | 'approval' | 'integration' | 'issueSync'; readonly nodeId: string | null }
   | { readonly code: 'file' | 'resource'; readonly label: string | null; readonly heldByNodeId: string | null }
   | { readonly code: 'worker' | 'permission' | 'ci' | 'steering' | 'changed-input' | 'conflict'
       | 'limit' | 'timeout' | 'missing-history' | 'unverified' | 'unknown' }

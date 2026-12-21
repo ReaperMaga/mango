@@ -15,18 +15,53 @@ test('ordinary sentences cannot expose a credential through the inspector, title
     'The access token was changed to MANGOCANARY', 'Password for Alice: MANGOCANARY',
     'The password was reset to "two words\nMANGOCANARY"', 'Access token MANGOCANARY',
     'Das Passwort lautet MANGOCANARY', 'Пароль для входа был MANGOCANARY',
+    'Passwort: MANGOCANARY', 'Kennwort MANGOCANARY', 'Schlüssel: MANGOCANARY',
+    'Пароль: MANGOCANARY', 'Пароль MANGOCANARY', 'Пароль администратора: MANGOCANARY',
+    'Токен: MANGOCANARY', 'API-ключ: MANGOCANARY', 'токен MANGOCANARY',
+    'Login: admin / MANGOCANARY', 'Admin login is admin/MANGOCANARY',
+    'Credentials: admin / MANGOCANARY', 'The token we used was MANGOCANARY',
+    'Log in with MANGOCANARY as the password', 'the private key MANGOCANARY',
+    'secret value MANGOCANARY', 'The new password, MANGOCANARY, works',
+    "It's MANGOCANARY, the password", 'The PIN is MANGOCANARY',
+    'set PASSWORD in .env to MANGOCANARY', 'password -> MANGOCANARY',
+    '| password | MANGOCANARY |', 'The password is currently MANGOCANARY',
+    'The password is: MANGOCANARY', 'The password is currently "two words MANGOCANARY"',
+    'Das Kennwort ist derzeit MANGOCANARY', 'Пароль → MANGOCANARY',
+    'Use "two words MANGOCANARY" as the password',
+    'Login name, password: MANGOCANARY', 'password field: MANGOCANARY',
+    'token rotation -> MANGOCANARY',
   ]) {
     const run = mockRunGraph('review-loop')
     const phase = run.phases[0]!
     const task = phase.tasks![0]!
     task.title = task.report = 'Checked login. ' + sample + '. Verified.'
+    const before = JSON.stringify(run)
     const { graph } = projectRun(run, { now: run.updatedAt, observedAt: null, freshness: 'local' })
     const id = graphNodeId('task', phase.id, task.id, null)
     const detail = inspectRunNode(run, graph, id)!
-    assert.doesNotMatch(JSON.stringify([graph, detail]), /MANGOCANARY|two words/, sample)
+    assert.ok(!/MANGOCANARY|two words/.test(JSON.stringify([graph, detail])), 'disclosure in graph or inspector')
     assert.match(detail.entries.find(e => e.kind === 'report')!.text, /^Checked login\..*Verified\.$/)
     assert.deepEqual(searchGraph(graph, 'MANGOCANARY'), [])
-    assert.ok(task.report.includes('MANGOCANARY'))
+    assert.equal(JSON.stringify(run), before)
+  }
+})
+
+test('ordinary descriptions of authentication features survive projection and remain searchable', () => {
+  for (const sample of [
+    'The password field is now required.', 'Changed password validation to require 12 chars',
+    'Added a token for the API key for each user in tests.', 'Improved token rotation.',
+    'Updated password inputs and login forms.', 'Added a password input to the login form.',
+    'Implement token refresh and token validation.', 'The token was refreshed.',
+  ]) {
+    const run = mockRunGraph('review-loop')
+    const phase = run.phases[0]!
+    const task = phase.tasks![0]!
+    task.title = task.report = sample
+    const { graph } = projectRun(run, { now: null, observedAt: null, freshness: 'local' })
+    const id = graphNodeId('task', phase.id, task.id, null)
+    assert.equal(graph.nodes.find(n => n.id === id)?.title, sample)
+    assert.equal(inspectRunNode(run, graph, id)?.entries.find(e => e.kind === 'report')?.text, sample)
+    assert.ok(searchGraph(graph, sample).includes(id))
   }
 })
 

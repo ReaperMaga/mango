@@ -75,18 +75,21 @@ test('integrated inputs invalidate the reader and dependents, unknown changes in
   assert.deepEqual(assignmentValidity(o, p).valid, ids)
   prior.changes.files = Array(500).fill('other')
   assert.deepEqual(assignmentValidity(o, p).stale, ids)
+  prior.changes.files = ['other']
+  prior.status = 'pending'
   delete tasks[2]!.writes
   assert.ok(conflicts(tasks[2]!, tasks[0]!))
   p.assignment = assignmentProvenance(o, p)
-  assert.deepEqual(assignmentValidity(o, p, { integrated: [{ ...prior.changes, files: ['other'] }] }).stale, ids.slice(2))
+  prior.tasks = [{ id: 'producer', persona: 'worker', title: 'Prep', brief: 'Prepare',
+    status: 'done', integration: 'integrated', changes: prior.changes }]
+  assert.deepEqual(assignmentValidity(o, p).stale, ids.slice(2))
+  prior.changes.files[0] = 'api'
+  assert.deepEqual(assignmentValidity(o, p).stale, ids)
 })
 
 test('missing inputs, issue edits, steering and workflow changes require revalidation', () => {
   const { o, p, ids } = fixture()
-  for (const inputs of [{ issueRevision: null }, { integrated: null }, { issueRevision: 'changed' }]) {
-    assert.deepEqual(assignmentValidity(o, p, inputs).stale, ids)
-  }
-  for (const edit of [{ notes: 'New requirements' }, { goal: 'Updated' }, { issueStale: true }, { stage: 'verify' }]) {
+  for (const edit of [{ issueTitle: 'Revised title' }, { notes: 'New requirements' }, { goal: 'Updated' }, { issueStale: true }, { stage: 'verify' }]) {
     assert.deepEqual(assignmentValidity(o, { ...p, ...edit }).stale, ids)
   }
   o.messages = [{ id: 'm', at: 1, text: 'Change the target' }]
@@ -154,4 +157,46 @@ test('approval cannot refresh an input that changed after the proposal was shown
   prior.changes = { base: 'a', current: 'b', patch: '', files: ['src/types'] }
   assert.ok(answerDecision(o, question.id, question.revision, '', 'approve'))
   assert.equal(nextJob(o).kind, 'assign')
+})
+
+test('cached change lists detect edited paths, invalid snapshots and incomplete reads', () => {
+  const { o, p, ids } = fixture()
+  const prior = o.phases[0]!
+  prior.status = 'done'
+  const files = ['api-tools', 'src/types2', 'other']
+  prior.changes = { base: 'a', current: 'b', patch: '', files }
+  const check = () => assignmentValidity(o, p)
+  assert.deepEqual(check().valid, ids)
+  for (const file of ['src', 'src/types', 'SRC\\types\\entry.ts']) {
+    files[2] = file
+    assert.deepEqual(check().stale, ids.slice(0, 2))
+  }
+  files[2] = 'invalid/../path'
+  assert.deepEqual(check().stale, ids)
+  files.pop()
+  assert.deepEqual(check().valid, ids)
+  prior.incompleteDiff = true
+  assert.deepEqual(check().stale, ids)
+  delete prior.incompleteDiff
+  assert.deepEqual(check().valid, ids)
+  prior.changes.current = ''
+  assert.deepEqual(check().stale, ids)
+  prior.changes.current = 'b'
+  files.length = 0
+  assert.deepEqual(check().stale, ids)
+  prior.changes.current = 'a'
+  assert.deepEqual(check().valid, ids)
+})
+
+test('normalization matches composed paths and detects producer writes changing in place', () => {
+  const { o, p, tasks, ids } = fixture()
+  const producer = tasks[0]!
+  producer.writes = ['caf\u00e9']
+  tasks[2]!.reads = ['caf\u00e9/file']
+  p.assignment = assignmentProvenance(o, p)
+  producer.integration = 'integrated'
+  producer.changes = { base: 'a', current: 'b', files: ['CAFE\u0301\\file'], patch: '' }
+  assert.deepEqual(assignmentValidity(o, p).valid, ids)
+  producer.writes[0] = 'api'
+  assert.deepEqual(assignmentValidity(o, p).stale, ids)
 })

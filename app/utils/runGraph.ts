@@ -19,6 +19,8 @@ import {
 import type { Job } from './orchestration.ts'
 import { automaticPush, managed } from './executionPolicy.ts'
 import { checkSuperseded, runOutcome } from './runFacts.ts'
+import { redactCredentials } from './runRedaction.ts'
+import { stageGuide } from './runWorkflow.ts'
 import { closureHolds } from './runDecisions.ts'
 import { conflicts, placements, taskComplete } from './runTasks.ts'
 import { cleanExcerpt } from './orchestrationSource.ts'
@@ -57,44 +59,6 @@ export interface RunProjection {
 // ---------------------------------------------------------------------------------------------------------
 // Text
 
-// Credentials, before anything else reads the text: a quoted value is removed whole, never only its first word.
-// Include line breaks inside quotes and escaped spaces inside a shell word. Stop at
-// the bounded end of input if the report cuts off in the middle of a credential.
-const QUOTED_OR_WORD = String.raw`(?:"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?$)|\x60[^\x60]*(?:\x60|$)|(?:\\[\s\S]|[^\s"'\x60\\])+\\?)`
-const SECRET_NAME = String.raw`[\w.-]{0,40}(?:passw(?:or)?d|passphrase|(?:\b|[_-])pass\b|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|client[_-]?secret|credentials?|cookie|session[_-]?(?:id|key)|authorization|auth)[\w.-]{0,40}`
-// Mask a whole disclosure rather than mistaking a verb or account name
-// for the value. Periods inside words and quoted line breaks are not ends.
-const SECRET_NOUN = /(?:password|passwd|passphrase|passcode|pwd|api[ _-]?key|(?:client[ _-]?)?secret|(?:access[ _-]?|auth[ _-]?|refresh[ _-]?)?token|passwort|kennwort|schlüssel|пароль|токен|ключ)/.source
-const DISCLOSURE = /(?:(?:is|to)\s+(?:now|set|changed|the)|was|were|for|has|had|of|now|changed|set|reset|equals|remains|ist|lautet|für|wurde|был|для|теперь|стал)/.source
-const CLAUSE = /(?:"[^"]*(?:"|$)|'[^']*(?:'|$)|\x60[^\x60]*(?:\x60|$)|[^\x60'".]|\.(?!\s|$))+/.source
-const CREDENTIALS: readonly [RegExp, string][] = [
-  // Strip key blocks before a name or flag can remove the opening marker.
-  [/-----BEGIN [\w -]{0,40}PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [\w -]{0,40}PRIVATE KEY(?: BLOCK)?-----|$)/gi, '[credential]'],
-  // Authentication headers given to curl, wget, httpie: the whole header goes.
-  [/(?:^|\s)(?:-H|--header)(?:\s+|=)(["'])[^"'\n]{0,400}?(?:auth|key|token|secret|cookie|session|passw)[^"'\n]{0,400}?\1/gi, ' [credential]'],
-  // `curl -u name:secret`, `--user`, `--proxy-user`, `-U`: basic credentials, quoted or not.
-  [new RegExp(String.raw`(?:^|\s)(?:-[uU](?:\s+|=)?|--(?:user|proxy-user|basic-auth)(?:\s+|=))(?:[^\s:"']*:${QUOTED_OR_WORD}|(?=["'])${QUOTED_OR_WORD})`, 'g'), ' [credential]'],
-  // Flags that carry a secret as their argument.
-  // Docker login and sshpass take a separate argument, mysql also accepts -pVALUE.
-  [new RegExp(String.raw`(\b(?:docker\s+login|sshpass|mysql)\b[^;|&\n]{0,400}?\s)-p(?:\s+|=)?${QUOTED_OR_WORD}`, 'g'), '$1[credential]'],
-  [new RegExp(String.raw`(?:^|\s)--(?:access-|auth-|api-|client-|oauth2-)?(?:token|password|passwd|passphrase|pass|secret|api-key|key|bearer|cookie|credentials?)(?:\s+|=)${QUOTED_OR_WORD}`, 'gi'), ' [credential]'],
-  [new RegExp(String.raw`(?:^|\s)-b(?:\s+|=)${QUOTED_OR_WORD}`, 'g'), ' [credential]'],
-  [new RegExp(String.raw`(?<![\p{L}\d])(?!(?:the\s+)?token was (?:refreshed|revoked|rotated|renewed|invalidated)[.!?]?\s*$)(?:the\s+)?${SECRET_NOUN}["'*\x60]{0,3}\s+(?=${DISCLOSURE}(?![\p{L}\d]))${CLAUSE}`, 'giu'), '[credential]'],
-  // Unambiguous names can precede ordinary words.
-  [new RegExp(String.raw`(\b(?:[\w.-]{1,40}[_-]pass|(?:[\w.-]{1,40}[_-])?(?:password|passwd|passphrase|passcode|pwd|api[ _-]?key|client[ _-]?secret|access[ _-]?token|refresh[ _-]?token)|aws_(?:secret_access_key|session_token)))\s+(?:(?:is|to)\s+)?(?![:=])${QUOTED_OR_WORD}`, 'gi'), '$1 [credential]'],
-  [new RegExp(String.raw`(\b${SECRET_NAME})\s+(?:is|to)\s+${QUOTED_OR_WORD}`, 'gi'), '$1 [credential]'],
-  // Header continuations and Markdown-wrapped names in agent reports.
-  [new RegExp(String.raw`(\b${SECRET_NAME})["'\x60*]{0,3}\s*[:=]\s*${QUOTED_OR_WORD}`, 'gi'), '$1=[credential]'],
-  [/=\[credential\][^\n]*(?:\n[ \t]+[^\n]*)+/g, '=[credential]'],
-  [new RegExp(String.raw`(\b${SECRET_NAME})\s+(?=[\w/+=.~-]*\d)[\w/+=.~-]{12,}`, 'gi'), '$1 [credential]'],
-  // Schemes and well-known token shapes.
-  [new RegExp(String.raw`\b(?:bearer|basic|token|secret)\s+(?=["'\x60])${QUOTED_OR_WORD}`, 'gi'), '[credential]'],
-  [/\b(?:bearer|basic|token)\s+[A-Za-z0-9._~+/=-]{6,}/gi, '[credential]'],
-  [/\b(?:AIza[\w-]{20,}|npm_[A-Za-z0-9]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|glpat-[\w-]{16,}|sk-(?:ant-|proj-)?[\w-]{16,}|[rs]k_(?:live|test)_\w{16,}|xox[abprs]-[\w-]{10,}|(?:AKIA|ASIA)[0-9A-Z]{16}|hf_[A-Za-z]{30,}|SG\.[\w-]{16,}\.[\w-]{16,}|eyJ[\w-]{10,}\.[\w-]{10,}(?:\.[\w-]*)?)/g, '[credential]'],
-  // Credentials in a URL's authority, with or without a scheme.
-  [/\b[\w.%+-]{1,100}:[^\s@/]{1,200}@(?=[\w-])/g, '[credential]@'],
-]
-
 // A path segment may hold up to three spaces when another separator follows it (`C:\Users\John Doe\x`).
 const SEGMENTS = String.raw`(?:[^\\/\s'"\x60<>|]+(?: [^\\/\s'"\x60<>|%$~][^\\/\s'"\x60<>|]*){0,3}[\\/])*[^\s'"\x60)\]>|]*`
 const HOME_VARS = 'HOME|USERPROFILE|HOMEPATH|APPDATA|LOCALAPPDATA|TMPDIR|TEMP|TMP|PWD|OLDPWD'
@@ -109,9 +73,7 @@ const ABSOLUTE = new RegExp(String.raw`(?:${PATH_START}${SEGMENTS}|(?:env|file):
  */
 export function scrubText(input: string | undefined | null, limit: number): string {
   if (typeof input !== 'string' || !input) return ''
-  let text = input.slice(0, 20000).replace(/\x1b\[[0-9;]*[a-z]/gi, '')
-    .replace(/<!--[\s\S]*?(?:-->|$)/g, '').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '')
-  for (const [pattern, replacement] of CREDENTIALS) text = text.replace(pattern, replacement)
+  let text = redactCredentials(input)
   text = cleanExcerpt(text, 20000)
     .replace(/^(?:diff --git |@@ |--- (?:a\/|\/dev\/null)|\+\+\+ b\/)[\s\S]*/m, '[…]')
     .replace(/\b[a-z][\w+.-]*:\/\/[^\s]+/gi, '[…]')
@@ -121,7 +83,12 @@ export function scrubText(input: string | undefined | null, limit: number): stri
   return text.length > limit ? text.slice(0, limit - 1).trimEnd() + '…' : text
 }
 
-const titleText = (s: string | undefined | null) => scrubText(s, graphDetailLimits.titleChars) || null
+/** Shared by graph nodes and the surrounding workspace, including accessible names. */
+export function graphTitle(text: string | undefined | null): string {
+  return scrubText(text, graphDetailLimits.titleChars)
+}
+
+const titleText = (s: string | undefined | null) => graphTitle(s) || null
 
 /** Apply the same path rules to reservation labels, changed files and scopes. */
 export function relativePath(path: string | undefined, limit = 300): string {
@@ -178,11 +145,12 @@ export function cycleKey(cycle?: number) {
   return cycle ? 'cycle-' + cycle : null
 }
 
-function walk(o: Orchestration): Walk {
+function walk(o: Orchestration, job?: Job | null): Walk {
   const w: Walk = { nodes: [], edges: [], facts: new Map(), projected: new Set(), rows: new Map() }
   const raw: { kind: 'dependency' | 'history'; from: string; to: string }[] = []
   const edgeIds = new Set<string>()
   const taskNodes = new Map<string, string>()
+  const produces = new Map<string, number>()
   const reviewers = reviewersOf(o).map(r => r.id)
   const maxRounds = clampRounds(o.settings.reviewRounds)
   const reviewing = maxRounds > 0 && reviewers.length > 0
@@ -193,7 +161,11 @@ function walk(o: Orchestration): Walk {
     title: string | null, fact: Fact, projected = false): string {
     const id = graphNodeId(kind, phaseId, entity, attempt?.id ?? null)
     if (w.facts.has(id)) return id
-    w.nodes.push({ id, kind, phaseId, attempt, title })
+    const stage = fact.t === 'build' ? stageGuide(o, fact.p) : undefined
+    const label = stage?.kind === 'planning' ? 'plan' : stage?.kind === 'delivery' ? 'report' :
+      stage?.kind === 'implementation' ? undefined : stage?.kind
+    const proposal = kind === 'assign' && phaseId && produces.has(phaseId)
+    w.nodes.push({ id, kind, phaseId, attempt, title, ...(label ? { label } : {}), ...(proposal ? { proposal: true } : {}) })
     w.facts.set(id, fact)
     if (projected) w.projected.add(id)
     return id
@@ -223,10 +195,20 @@ function walk(o: Orchestration): Walk {
   // A proposal contains a snapshot of the preceding revision. Its locked
   // prefix was already underway before the new proposal existed.
   const proposals = new Map<number, number[]>()
+  // A read-only split that produced a proposal precedes its approval. Keep
+  // the assignment ID stable when the turn lands and the plan is saved.
+  for (const p of o.phases) {
+    const revision = o.plan?.refresh?.includes(p.id) ? o.plan.revision : p.assignmentRevision
+    if (revision && revisions.includes(revision) && !(job?.kind === 'assign' && o.phases[job.phase] === p && !o.plan?.refresh)) {
+      produces.set(p.id, revision)
+    }
+  }
   for (const revision of revisions) {
     const snapshot = o.plan?.history.find(h => h.revision === revision - 1)?.phases ??
       (pendingPlan && revision === revisionNow ? o.phases : [])
-    const after = snapshot.filter((p, i) => p.status !== 'pending' && p.id === o.phases[i]?.id).length
+    const first = o.phases.findIndex(p => produces.get(p.id) === revision)
+    const locked = snapshot.filter((p, i) => p.status !== 'pending' && p.id === o.phases[i]?.id).length
+    const after = first < 0 ? locked : Math.min(first, locked)
     proposals.set(after, [...proposals.get(after) ?? [], revision])
   }
   function proposalsAt(i: number) {
@@ -237,8 +219,14 @@ function walk(o: Orchestration): Walk {
     }
     for (const revision of proposals.get(i) ?? []) {
       const latest = revision === revisionNow
+      for (const [k, p] of o.phases.entries()) {
+        if (produces.get(p.id) !== revision) continue
+        const id = add('assign', p.id, null, null, null, { t: 'assign', p, i: k }, !!o.plan?.refresh?.includes(p.id))
+        links('dependency', anchor, [id])
+        anchor = [id]
+      }
       const plan = add('plan', null, null, attemptKey(revision, null, null), null,
-        { t: 'plan', revision, latest }, latest && !!pendingPlan)
+        { t: 'plan', revision, latest }, latest && !!(pendingPlan || o.plan?.refresh))
       links('dependency', anchor, [plan])
       anchor = [plan]
       if (o.settings.planFirst) {
@@ -373,8 +361,9 @@ function walk(o: Orchestration): Walk {
 
     // The lead's assignment turn: only where tasks come from one (not a validated plan), or one is still due.
     const assigned = tasks.some(t => !t.key) || o.attempts?.some(a => a.phase === p.id && a.kind === 'assign')
-    const assignDue = live && (p.tasks === undefined || i === firstUnfinished) && assignmentDue(o, p)
-    if (assigned || assignDue) {
+    const known = job && 'phase' in job && job.phase === i && (job.kind === 'assign' || job.kind === 'work' || job.kind === 'build')
+    const assignDue = live && (known ? job.kind === 'assign' : (p.tasks === undefined || i === firstUnfinished) && assignmentDue(o, p))
+    if (!produces.has(p.id) && (assigned || assignDue)) {
       const id = add('assign', p.id, null, null, null, { t: 'assign', p, i }, assignDue)
       links('dependency', start, [id])
       entry = [id]
@@ -658,6 +647,11 @@ function walk(o: Orchestration): Walk {
         if (previous) link('history', previous, id)
         else links('history', closing ? (a.phase ? exitsByPhase.get(a.phase) : anchor) ?? planAnchor : planAnchor, [id])
         issues.set(key, id)
+        if (a.phase && a.operation === 'edit' && a.status === 'failed' && o.phases.some(p => p.id === a.phase && p.issueStale)) {
+          const assign = graphNodeId('assign', a.phase, null, null)
+          if (w.facts.has(assign) && !produces.has(a.phase)) link('dependency', id, assign)
+          else for (const n of w.nodes) if (n.phaseId === a.phase && (n.kind === 'task' || n.kind === 'build')) link('dependency', id, n.id)
+        }
         if (closing) link('history', id, outcome)
         continue
       }
@@ -882,7 +876,7 @@ function sameStructure(a: RunGraph, { nodes, edges }: Walk, runId: string) {
   if (a.runId !== runId || a.nodes.length !== nodes.length || a.edges.length !== edges.length) return false
   for (let k = 0; k < nodes.length; k++) {
     const x = a.nodes[k]!, y = nodes[k]!
-    if (x.id !== y.id || x.title !== y.title) return false
+    if (x.id !== y.id || x.title !== y.title || x.label !== y.label || x.proposal !== y.proposal) return false
   }
   for (let k = 0; k < edges.length; k++) if (a.edges[k]!.id !== edges[k]!.id || a.edges[k]!.kind !== edges[k]!.kind) return false
   return true
@@ -905,12 +899,16 @@ export function attemptNodeIds(o: Orchestration): ReadonlyMap<string, string> {
  * structure is unchanged, so clocks, token counts and chats streaming never cause a relayout.
  */
 export function projectRun(o: Orchestration, live: RunLiveInput, previous?: RunProjection | null): RunProjection {
-  const w = walk(o)
+  let job: Job | null = null
+  if (o.status === 'running' || o.status === 'paused') {
+    try { job = nextJob(o) } catch { job = null }
+  }
+  const w = walk(o, job)
   const graph = previous && sameStructure(previous.graph, w, o.id)
     ? previous.graph : { runId: o.id, nodes: w.nodes, edges: w.edges }
   const now = live.freshness === 'remote-stale' ? live.observedAt : live.freshness === 'unknown' ? null : live.now
   const timings = runTimings(o, now ?? NaN, graph, w.rows)
-  const state = liveState(o, w, { ...live, now }, timings)
+  const state = liveState(o, w, { ...live, now }, timings, job)
   const estimate = o.phases.length ? criticalPath(graph, state) : null
   return { graph, live: { ...state, criticalPath: live.criticalPath ?? estimate }, timings }
 }
@@ -939,7 +937,7 @@ function measure(rows: RunAttempt[], now: number | null, fallback?: { startedAt?
 
 type Halt = 'paused' | 'stopped' | 'interrupted' | 'failed' | null
 
-function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunTimings): GraphLiveState {
+function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunTimings, job: Job | null): GraphLiveState {
   const result = runOutcome(o)
   const running = new Set(input.running ?? [])
   const permissions = new Set(input.permissions ?? [])
@@ -947,10 +945,6 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
   const halt: Halt = o.status === 'running' ? null : result === 'stopped' ? 'stopped' : result === 'interrupted' ? 'interrupted' :
     o.status === 'failed' ? 'failed' : o.status === 'paused' ? 'paused' : null
   const lead = leadOf(o)?.id ?? null
-  let job: Job | null = null
-  if (o.status === 'running' || o.status === 'paused') {
-    try { job = nextJob(o) } catch { job = null }
-  }
   // Work the driver may hand out beside the current phase (`parallelWork`, read only), by the same rules it uses.
   let speculative: Extract<Job, { kind: 'work' }> | undefined
   if (o.status === 'running' && !halt) {
@@ -1057,6 +1051,7 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
       case 'goal': return { status: o.status === 'draft' ? 'planned' : 'unknown' }
       case 'plan': {
         if (!f.latest) return { status: 'superseded', persona: lead }
+        if (o.plan?.refresh) return later()
         if (o.planned && !o.plan?.request) return { status: 'finished', persona: lead }
         if (o.status === 'draft') return { status: 'planned', persona: lead }
         return isJob('plan') || runningRow(node.id) ? leadJob() : later()
@@ -1067,7 +1062,7 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
         if (projected && !f.decision && f.revision !== o.plan?.revision) return { status: 'planned' }
         if (f.revision !== o.plan?.revision) return { status: 'superseded', reason: { code: 'unknown' } }
         if (o.plan?.approved === f.revision) return { status: 'finished' }
-        if (!o.planned) return { status: 'planned' }
+        if (!o.planned || o.plan?.refresh) return { status: 'planned' }
         if (halt && halt !== 'paused') return { status: halt === 'failed' ? 'interrupted' : halt }
         return { status: 'waiting', reason: { code: 'approval', nodeId: node.id } }
       }
@@ -1078,6 +1073,8 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
       case 'phase': return phaseState(f.p, f.i)
       case 'assign': {
         const next = job?.kind === 'assign' && job.phase === f.i
+        const reason = issueHold(f.p)
+        if (reason && projected) return { status: 'blocked', reason, persona: lead }
         if (!next && !projected && f.p.tasks !== undefined) return { status: 'finished', persona: lead }
         return next || runningRow(node.id) ? leadJob() : later()
       }
@@ -1264,8 +1261,13 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
     if (p.status === 'done' || p.skipped) return { status: 'skipped', persona }
     const question = o.decisions?.find(d => d.status === 'pending' && d.task === t.id)
     if (question) return { status: 'waiting', reason: { code: 'decision', nodeId: graphNodeId('decision', p.id, question.id, null) }, persona }
+    const sync = issueHold(p)
+    if (sync) return { status: 'blocked', reason: sync, persona }
     if (job?.kind === 'assign' && job.phase === i) {
       return { status: 'waiting', reason: { code: 'prerequisite', nodeId: graphNodeId('assign', p.id, null, null) }, persona }
+    }
+    if (job?.kind === 'hold' && o.plan && o.plan.approved !== o.plan.revision) {
+      return { status: 'waiting', reason: blockerOf(i), persona }
     }
     if (!t.key && !t.fix) {
       // Legacy and lead-assigned tasks run in order of the list, one per persona.
@@ -1311,6 +1313,13 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
     return { status: 'queued', reason: blockerOf(i), persona }
   }
 
+  function issueHold(p: Phase): GraphReason | undefined {
+    if (!o.tracker || !p.issueStale || !p.assignment || p.summary !== undefined ||
+        o.settings.planFirst && o.plan?.approved !== o.plan?.revision) return
+    const edit = o.attempts?.findLast(a => a.phase === p.id && a.operation === 'edit')
+    return { code: 'issueSync', nodeId: edit?.status === 'failed' ? w.rows.get(edit.id) ?? null : null }
+  }
+
   /** Why a phase's ready work is not being handed out: an earlier phase, a decision, steering or the plan. */
   function blockerOf(i: number): GraphReason | undefined {
     if (!job) return
@@ -1337,6 +1346,8 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
     const pick = (list: GraphStatus[]) => states.find(s => list.includes(s.status))
     const busy = pick(['running', 'reviewing', 'integrating', 'verifying'])
     if (busy) return { status: busy.status }
+    const sync = issueHold(p)
+    if (sync) return { status: 'blocked', reason: sync }
     if (halt && p.status !== 'pending') return { status: inFlight(null, false) }
     if (pick(['ready'])) return { status: 'ready' }
     const stuck = pick(['blocked'])

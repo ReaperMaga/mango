@@ -266,8 +266,67 @@ export type DriveEnd =
 
 interface Problem { note: string; code: OrchestrationNote; fail?: boolean }
 
-/** One persona's part of a job: its turn(s). */
-interface Unit { persona: string; job: Exclude<Job, { kind: 'close' | 'done' | 'hold' }>; task?: string; earlyReview?: boolean }
+/** One persona's part of a job: its turn(s). `before`: the task as it was ahead of `beginJob`, for a worker launch. */
+interface Unit { persona: string; job: Exclude<Job, { kind: 'close' | 'done' | 'hold' }>; task?: string; earlyReview?: boolean; before?: Launch }
+
+/**
+ * What `beginJob` changes on one task of a worker batch, kept in memory only for this drive. A launch proven never to
+ * have reached its agent puts exactly these back (`releaseLaunch`), so the saved run no longer shows a dispatch,
+ * start time or reserved slot for work that never began, and Resume revalidates the task like any pending one.
+ */
+interface Launch {
+  task: Pick<PhaseTask, 'status' | 'dispatch' | 'startedAt' | 'persona' | 'isolated' | 'assigned'>
+  phase: Pick<Phase, 'status' | 'startedAt'>
+  /** The dispatch `beginJob` gave this launch: the only one its callbacks may release or touch. */
+  dispatch?: string
+}
+
+const LAUNCH_FIELDS = ['status', 'dispatch', 'startedAt', 'persona', 'isolated', 'assigned'] as const
+
+/** The tasks of a work job before `beginJob`; call `launched` right after it. */
+function launchesOf(o: Orchestration, job: Extract<Job, { kind: 'work' }>) {
+  const p = o.phases[job.phase]
+  const before = new Map<string, Launch>()
+  for (const t of p?.tasks ?? []) {
+    if (!job.tasks.includes(t.id)) continue
+    // Pinia hands us reactive proxies, which structuredClone cannot copy.
+    const task = Object.fromEntries(LAUNCH_FIELDS.map(k => [k, k === 'assigned' && t.assigned ? { ...t.assigned } : t[k]])) as Launch['task']
+    before.set(t.id, { task, phase: { status: p!.status, startedAt: p!.startedAt } })
+  }
+  return {
+    launched(id: string) {
+      const b = before.get(id)
+      if (b) b.dispatch = p?.tasks?.find(t => t.id === id)?.dispatch
+      return b
+    },
+  }
+}
+
+/**
+ * Put a worker launch back as it was before `beginJob`, only when the engine can prove it never started: the driver
+ * refused it (or the checkpoint before it failed) before the agent received the prompt, no attempt was recorded for
+ * its dispatch, and the task holds nothing but what `beginJob` gave it (no worktree, report, changes or integration).
+ * Anything else is uncertain and keeps its dispatch, so the scheduler keeps treating it as started.
+ * A batch's members are released one by one; the phase goes back to pending once none of its tasks has begun.
+ */
+function releaseLaunch(o: Orchestration, phase: Phase | undefined, task: PhaseTask | undefined, b: Launch | undefined) {
+  if (!o.format || !phase || !task || !b?.dispatch || !phase.tasks?.includes(task)) return false
+  if (task.status !== 'working' || task.dispatch !== b.dispatch || task.workspace || task.report !== undefined ||
+    task.endedAt !== undefined || task.changes || task.integration || task.resolvedTree) return false
+  if (o.attempts?.some(a => a.dispatch === b.dispatch)) return false
+  for (const k of LAUNCH_FIELDS) {
+    const value = b.task[k]
+    if (value === undefined) delete task[k]
+    else Object.assign(task, { [k]: structuredClone(value) })
+  }
+  const untouched = (t: PhaseTask) => t.status === 'pending' && t.startedAt === undefined && !t.dispatch && !t.workspace
+  if (b.phase.status === 'pending' && b.phase.startedAt === undefined && (phase.status === 'working' || phase.status === 'fixing') &&
+    phase.summary === undefined && !phase.rounds.length && phase.tasks.every(untouched)) {
+    phase.status = 'pending'
+    delete phase.startedAt
+  }
+  return true
+}
 
 /** Snapshot only the inputs that authorize this turn. Saving a heartbeat, collecting
  * a diff or receiving a parallel review must not invalidate another persona's job. */
@@ -309,11 +368,14 @@ function turnGuard(o: Orchestration, id: string, job?: Job, taskId?: string) {
       const waiting = waitingMessages(o)
       return nextJob(o).kind === job.kind && messages.every(id => waiting.includes(id))
     }
+    if (job?.kind === 'assign' && phase && o.settings.planFirst && o.plan?.refresh) {
+      return !o.plan.request && o.plan.refresh[0] === phase.id
+    }
     return !awaitingPlan(o) && !o.plan?.request
   }
 }
 
-type Outcome = { apply: () => void; notStarted?: true } | { problem: Problem }
+type Outcome = { apply: () => void; notStarted?: true; released?: true } | { problem: Problem }
 
 /** The note the engine writes on a run, in English (`noteCode` carries it for the interface to translate). */
 export function noteText(code: OrchestrationNote, name: (persona: string | undefined) => string): string {
@@ -386,6 +448,8 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
         landed++
         // Stopped: whatever came back is dropped.
         if (ctl.stopping || o.status !== 'running') return turn.invalidate('interrupted')
+        // A worker launch put back as never started: nothing of it is left to apply or to compare.
+        if ('released' in out && out.released) return deps.save()
         if (!stillChecked() || !current()) {
           turn.invalidate('superseded')
           problem ??= problemOf({ code: 'turnError', persona: unit.persona,
@@ -442,11 +506,12 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
 
   function dispatch(job: Extract<Job, { kind: 'work' }>) {
     const tasks = o.phases[job.phase]!.tasks!
+    const batch = launchesOf(o, job)
     beginJob(o, job, now())
     deps.save()
     for (const id of job.tasks) {
       const t = tasks.find(t => t.id === id)!
-      if (t.status === 'working') launch({ persona: t.persona, job, task: id })
+      if (t.status === 'working') launch({ persona: t.persona, job, task: id, before: batch.launched(id) })
     }
   }
 
@@ -476,7 +541,9 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
       if (managed(o)) {
         if (inflight.size && (job.kind !== 'work' || !job.tasks.length || !o.phases[job.phase]?.delivery)) return
         const policy = o.policy
-        if (job.kind !== 'hold') {
+        // A replacement proposal is read-only. Checkout, issue updates and
+        // all managed work must wait for approval of the refreshed revision.
+        if (job.kind !== 'hold' && !(job.kind === 'assign' && o.settings.planFirst)) {
           observingPhase = 'phase' in job ? o.phases[job.phase] : undefined
           observingJob = job
           try { await gate.beforeJob(job) } finally { observingPhase = undefined; observingJob = undefined }
@@ -533,10 +600,11 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
             }
             return
           }
-          const sub: Job = { ...job, tasks: ids }
+          const sub = { ...job, tasks: ids }
+          const batch = launchesOf(o, sub)
           beginJob(o, sub, now())
           deps.save()
-          for (const id of ids) launch({ persona: tasks.find(t => t.id === id)!.persona, job: sub, task: id })
+          for (const id of ids) launch({ persona: tasks.find(t => t.id === id)!.persona, job: sub, task: id, before: batch.launched(id) })
           return
         }
         case 'review': {
@@ -1067,9 +1135,13 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
         if (previousTalk === undefined) delete o.talks[unit.persona]
         else o.talks[unit.persona] = previousTalk
       }
+      // Pause, Stop or a changed run before the agent received the prompt: the launch is undone, the rest stays.
+      const released = !repair && releaseLaunch(o, phase, task, unit.before)
       deps.save()
+      if (released && (deps.control.pausing || deps.control.stopping)) return { notStarted: true, released: true, apply() {} }
       if (deps.control.pausing || displaced()) {
-        return { notStarted: true, apply() { if (task) task.status = 'pending' } }
+        // Only this launch's own dispatch: a stale callback never touches a later one.
+        return { notStarted: true, apply() { if (task && task.dispatch === unit.before?.dispatch && task.status === 'working') task.status = 'pending' } }
       }
     }
     if (r.status === 'stopped') return { problem: problemOf({ code: 'turnStopped', persona: unit.persona }) }
@@ -1140,6 +1212,7 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
   } catch (error) {
     // No dispatch was possible. Keep the person's authorization for Resume.
     if (manual) delete o.recheckInFlight
+    if (releaseLaunch(o, phase, task, unit.before)) deps.save()
     throw error
   }
   if (!canStart()) {

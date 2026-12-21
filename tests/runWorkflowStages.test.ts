@@ -1,9 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Orchestration, Workflow } from '../app/types/orchestration.ts'
-import { applyPlan, newOrchestration, normalizeOrchestration, startRun } from '../app/utils/orchestration.ts'
+import { addMessage, applyPlan, newOrchestration, normalizeOrchestration, promptFor, startRun } from '../app/utils/orchestration.ts'
+import { createControl, drive, type TurnResult } from '../app/utils/orchestrationEngine.ts'
+import { mockJobOf, mockTeamReply } from '../app/utils/mockTeam.ts'
 import {
-  STAGE_GUIDES, STAGES, WORKFLOWS, emptyAssignmentReason, leadOnlyPhase, setWorkerGroups, smallPhase, stageGuide,
+  EVIDENCE, STAGE_GUIDES, STAGES, WORKFLOWS, buildsOnEvidence, emptyAssignmentReason, maskCredentials, priorEvidence, leadOnlyPhase, setWorkerGroups, smallPhase, stageGuide,
   stageLines, stagedWorkflow, validateWorkflow, workflowOutline,
 } from '../app/utils/runWorkflow.ts'
 
@@ -171,4 +173,110 @@ test('a phase whose plan already holds tasks or whose stage is unknown is never 
   startRun(first)
   applyPlan(first, { phases: [] })
   assert.ok(first.phases.every(p => Array.isArray(p.tasks) && !leadOnlyPhase(first, p)))
+})
+
+// -- Earlier stages' evidence in fresh conversations ------------------------------------------------------
+
+/** Synthetic credentials: none of these may reach a later prompt. */
+const SECRETS = ['sk-ant-FAKEFAKEFAKEFAKEFAKE0001', 'hunter2-not-real', 'ghp_FAKEFAKEFAKEFAKEFAKEFAKE0002', 'tok-PLAIN-77aa']
+const leaky = (marker: string) => `${marker}: docs/limits.md:12 says the cap is 50 requests a minute; src/api.ts:40 enforces 60. ` +
+  `Observed while reading. The api key is ${SECRETS[0]}, password: ${SECRETS[1]}, GH_TOKEN=${SECRETS[2]} and the session token is ${SECRETS[3]}. ` +
+  'Limitation: the staging docs were not reachable.'
+
+test('a fresh Research run carries gather and compare results into the later stages, masked and source-tagged', async () => {
+  const o = newOrchestration('/app', { ...model, mode: 'auto' })
+  o.goal = 'Compare the documented and enforced rate limits'
+  o.workflow = preset('research')
+  o.settings.commit = false
+  assert.equal(o.settings.freshPhases, true)
+  startRun(o)
+  const builds: { stage: string; prompt: string }[] = []
+  const runTurn = async (_persona: string, prompt: string): Promise<TurnResult> => {
+    const job = mockJobOf(prompt)
+    if (job === 'build') {
+      const p = o.phases.find(p => p.status !== 'done')!
+      builds.push({ stage: p.stage!, prompt })
+      if (p.stage === 'gather-sources') return { status: 'done', text: leaky('GATHER-7781') }
+      if (p.stage === 'compare-evidence') return { status: 'done', text: 'COMPARE-4410: the documented cap and the enforced cap disagree (docs/limits.md:12 vs src/api.ts:40).' }
+      return { status: 'done', text: 'SYNTH-0099: the code enforces 60, the docs say 50.' }
+    }
+    if (job === 'plan') addMessage(o, 'MSG-PRIVATE-NOTE for the lead only', { recipient: o.personas[0]!.id })
+    return { status: 'done', text: mockTeamReply(prompt) ?? 'ok' }
+  }
+  let result = await drive(o, { runTurn, save() {}, control: createControl() })
+  for (let i = 0; result.kind === 'paused' && result.by !== 'person' && i < 3; i++) result = await drive(o, { runTurn, save() {}, control: createControl() })
+  const at = (stage: string) => builds.find(b => b.stage === stage)!.prompt
+  assert.deepEqual(builds.map(b => b.stage), ['gather-sources', 'compare-evidence', 'synthesize'])
+  assert.doesNotMatch(at('gather-sources'), /Evidence from earlier stages/)
+  const compare = at('compare-evidence')
+  assert.match(compare, /GATHER-7781/)
+  assert.match(compare, /\[P1 gather sources: gather sources \/ phase result\]/)
+  assert.match(compare, /docs\/limits\.md:12/, 'source locations stay')
+  assert.match(compare, /not verified facts/)
+  const synth = at('synthesize')
+  assert.match(synth, /GATHER-7781/)
+  assert.match(synth, /COMPARE-4410/)
+  assert.match(synth, /\[P2 compare evidence: compare evidence \/ phase result\]/)
+  for (const prompt of [compare, synth]) {
+    for (const secret of SECRETS) assert.ok(!prompt.includes(secret), secret)
+    assert.ok(!prompt.includes('MSG-PRIVATE-NOTE'))
+  }
+})
+
+test('priorEvidence: worker reports with their sources, failures and limits said, bounded and private', () => {
+  const o = run(preset('research'))
+  const [gather, compare] = o.phases
+  const worker = o.personas.find(p => p.role === 'worker')!
+  gather!.status = 'done'
+  gather!.summary = 'Two sources found.'
+  gather!.tasks = [
+    { id: 'k-1', title: 'Read the docs', brief: 'b', persona: worker.id, status: 'done', report: leaky('WORKER-1') },
+    { id: 'k-2', title: 'Read the code', brief: 'b', persona: worker.id, status: 'failed', report: 'Could not open src/api.ts' },
+    { id: 'k-3', title: 'Read the changelog', brief: 'b', persona: worker.id, status: 'done' },
+  ] as never
+  addMessage(o, 'MSG-TEAM-NOTE')
+  const text = priorEvidence(o, 1, id => o.personas.find(p => p.id === id)?.name)
+  assert.match(text, new RegExp(`\\[P1 gather sources: gather sources / task k-1 "Read the docs" by ${worker.name}\\]`))
+  assert.match(text, /WORKER-1/)
+  assert.match(text, /Limitations:\n.*k-2 "Read the code".* failed: Could not open src\/api\.ts/)
+  assert.match(text, /k-3 "Read the changelog".* left no report\./)
+  for (const secret of SECRETS) assert.ok(!text.includes(secret), secret)
+  assert.ok(!text.includes('MSG-TEAM-NOTE'))
+  assert.equal(priorEvidence(o, 0, () => undefined), '')
+  // A worker in the comparison stage gets it too, whether or not its conversation is new.
+  compare!.tasks = [{ id: 'k-9', title: 'Weigh the sources', brief: 'b', persona: worker.id, status: 'pending' }] as never
+  const work = promptFor(o, { kind: 'work', phase: 1, tasks: ['k-9'] } as never, worker, { task: 'k-9' })
+  assert.match(work, /WORKER-1/)
+  // Bounded however long and many the reports are.
+  gather!.tasks = Array.from({ length: 30 }, (_, i) => ({ id: 'k-' + i, title: 'T' + i, brief: 'b', persona: worker.id, status: 'done', report: 'x'.repeat(5000) })) as never
+  const big = priorEvidence(o, 1, () => 'W')
+  assert.ok(big.length < EVIDENCE.all + 3000, String(big.length))
+  assert.match(big, /the evidence limit was reached/)
+})
+
+test('which stages build on evidence, and a lead that remembers gets no repeat', () => {
+  const research = run(preset('research'))
+  assert.ok(research.phases.every(p => buildsOnEvidence(research, p)))
+  const bug = run(preset('bug'))
+  assert.deepEqual(bug.phases.map(p => buildsOnEvidence(bug, p)), [true, true, false, false, false])
+  const build = run(preset('build'))
+  assert.ok(build.phases.every(p => !buildsOnEvidence(build, p)), 'unstaged runs are unchanged')
+  bug.phases[0]!.status = 'done'
+  bug.phases[0]!.summary = 'REPRO-5: the crash happens on an empty invoice.'
+  const lead = bug.personas[0]!
+  const job = { kind: 'build', phase: 1 } as never
+  assert.match(promptFor(bug, job, lead, { fresh: true }), /REPRO-5/)
+  assert.doesNotMatch(promptFor(bug, job, lead, { fresh: false }), /Evidence from earlier stages/)
+})
+
+test('maskCredentials keeps sources and drops secrets in every form', () => {
+  for (const sample of ['The password is currently CANARY', 'Passwort: CANARY', 'Пароль: CANARY']) {
+    assert.doesNotMatch(maskCredentials(sample, 200), /CANARY/)
+  }
+  const text = maskCredentials(leaky('M'), 2000)
+  for (const secret of SECRETS) assert.ok(!text.includes(secret), secret)
+  assert.match(text, /docs\/limits\.md:12/)
+  assert.match(text, /src\/api\.ts:40/)
+  assert.equal(maskCredentials('x'.repeat(5000), 100).length, 100)
+  assert.equal(maskCredentials(undefined, 10), '')
 })

@@ -133,6 +133,8 @@ export interface PhaseTask {
   changes?: RunChanges
   issue?: IssueRef
   issueClosed?: true
+  /** An unstarted task retained its issue across a scope change. */
+  issueStale?: true
   id: string
   /** The persona doing it: a worker, or the lead. */
   persona: string
@@ -184,6 +186,8 @@ export interface PhaseDelivery {
 export interface Phase {
   /** Inputs at assignment time. Absent for legacy splits. Never grants plan approval. */
   assignment?: AssignmentProvenance
+  /** Proposal produced by the most recent replacement assignment. */
+  assignmentRevision?: number
   /** A missing workspace snapshot cannot establish disjoint inputs for later tasks. */
   incompleteDiff?: boolean
   /** Approved to start isolated tasks alongside the preceding phase. */
@@ -265,7 +269,7 @@ export interface OrchestrationTracker {
   problem?: string
   /** The run's issue lists phases that changed since it was written (a revised plan): it is written again. */
   stale?: true
-  /** Issues of phases a revised plan dropped before they started: each gets a comment and is closed, then leaves this list. */
+  /** Issues of phases and tasks dropped before launch. Close each as not planned. */
   dropped?: IssueRef[]
 }
 
@@ -412,7 +416,7 @@ export interface Orchestration {
   decisions?: Decision[]
   /** Bounded coordinator delivery receipts. Clients can distinguish receipt from merely writing the inbox file. */
   receipts?: { id: string; accepted: boolean }[]
-  plan?: { revision: number; approved?: number; history: { revision: number; phases: Phase[] }[]; request?: string }
+  plan?: { revision: number; approved?: number; history: { revision: number; phases: Phase[] }[]; request?: string; refresh?: string[] }
   batches?: ReviewBatch[]
   policy?: ExecutionPolicy
   id: string

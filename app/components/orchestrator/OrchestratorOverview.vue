@@ -3,6 +3,7 @@ import { Activity, ArrowLeft, CircleMinus, Columns2, Images, ListTodo, ListTree,
 import type { Orchestration } from '~/types/orchestration'
 import type { OrchestrationStats } from '~/utils/orchestration'
 import { shouldShowPendingPlan } from '~/utils/runGraphNavigation'
+import { graphTitle } from '~/utils/runGraph'
 import { findingCounts, groupFindings } from '~/utils/reviewFindings'
 import type { OutcomeItem, RunState } from '~/utils/orchestratorView'
 import { formatCost, phaseState, recoveryAdvice, runOutcomeView, selectedPhaseIndex } from '~/utils/orchestratorView'
@@ -130,8 +131,11 @@ const phases = computed(() => props.run.phases.map((phase, index) => ({
   rounds: phase.rounds.map(round => ({ round, groups: groupFindings(round) })),
 })))
 const counts = computed(() => findingCounts(phases.value.flatMap(p => p.rounds.flatMap(r => r.groups))))
-const phaseChoices = computed(() => phases.value.map(({ index, phase }) => ({
-  value: index, label: `${index + 1} · ${phase.title}`,
+const navigationPhases = computed(() => phases.value.map(({ phase, index, done }) => ({
+  index, phase, done, label: view.value === 'graph' ? graphTitle(phase.title) : phase.title,
+})))
+const phaseChoices = computed(() => navigationPhases.value.map(({ index, phase, label }) => ({
+  value: index, label: `${index + 1} · ${label}`,
   aside: t(`orchestrator.overview.phaseState.${phaseState(phase)}`),
 })))
 const numbers = computed(() => {
@@ -222,20 +226,20 @@ function move(e: KeyboardEvent, index: number) {
       </div>
       <OrchestratorMeter class="ov__meter" :run="run" :stats="stats" :state="state" :max-segments="20" />
       <ol ref="nav" class="steps" role="list">
-        <li v-for="{ phase, index, done } in phases" :key="phase.id">
+        <li v-for="{ phase, index, done, label } in navigationPhases" :key="phase.id">
           <button
             type="button"
             class="step"
             :class="{ 'is-done': phaseState(phase) === 'done', 'is-current': index === stats?.phase }"
             :aria-pressed="!currentAction && selected?.phase.id === phase.id"
-            :title="phase.title"
+            :title="label"
             @click="select(index)"
             @keydown.down.prevent="move($event, index)"
             @keydown.up.prevent="move($event, index)"
           >
             <span class="step__mark tabular"><Check v-if="phaseState(phase) === 'done'" aria-hidden="true" /><template v-else>{{ index + 1 }}</template></span>
             <span class="step__info">
-              <span class="step__title">{{ phase.title }}</span>
+              <span class="step__title">{{ label }}</span>
               <span class="step__meta">
                 {{ t(`orchestrator.overview.phaseState.${phaseState(phase)}`) }}
                 <template v-if="phase.tasks?.length"> · {{ t('orchestrator.overview.tasksValue', { done, total: phase.tasks.length }) }}</template>

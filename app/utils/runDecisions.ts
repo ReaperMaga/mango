@@ -1,9 +1,9 @@
 import type { Attachment } from '../types/chat.ts'
 import type { Decision, DecisionAction, Evidence, FeedbackItem, Orchestration, Phase, PhaseTask } from '../types/orchestration.ts'
-import { findingBlocks, reviewersOf } from './orchestration.ts'
+import { assignmentDue, findingBlocks, reviewersOf } from './orchestration.ts'
 import { managed } from './executionPolicy.ts'
 import { managedReviewComplete } from './orchestrationWorkflow.ts'
-import { recordId, validRunId } from './runWorkflow.ts'
+import { recordId, requiredStages, validRunId, workflowProblems } from './runWorkflow.ts'
 import { assignmentProvenance } from './runAssignments.ts'
 import { safeScope, validGraph } from './runTasks.ts'
 import { criterionPasses, exitedRun, matchesTest } from './criterionEvidence.ts'
@@ -122,22 +122,65 @@ export function awaitingPlan(o: Orchestration) {
   return !!o.settings.planFirst && (!o.plan || o.plan.approved !== o.plan.revision)
 }
 
-export function propose(o: Orchestration, now: number, previous?: Phase[]) {
+/** Keep user references valid across a replacement, including dropped scopes.
+ * A matching task key identifies a successor only within the original phase.
+ * Without one the feedback stays open on its phase, or on the run. */
+export function reconcileScopes(o: Orchestration, previous: Phase[]) {
+  for (const old of previous) {
+    const phase = o.phases.find(p => p.id === old.id)
+    if (phase === old) continue
+    for (const batch of o.batches ?? []) {
+      if (!phase && batch.delegated === old.id) delete batch.delegated
+      for (const item of batch.items) {
+        if (item.phase !== old.id) continue
+        if (!phase) delete item.phase
+        if (item.evidence && !phase?.evidence?.some(e => e.id === item.evidence)) delete item.evidence
+      }
+    }
+    for (const t of old.tasks ?? []) {
+      const successor = phase?.tasks?.find(x => x.id === t.id || t.key && x.key === t.key)
+      if (successor === t) continue
+      if (o.tracker && t.issue && !t.issueClosed) {
+        if (successor && !successor.issue) {
+          successor.issue = t.issue
+          successor.issueStale = true
+        } else if (!successor && !o.tracker.dropped?.some(x => x.number === t.issue!.number)) {
+          (o.tracker.dropped ??= []).push(t.issue)
+        }
+      }
+      for (const b of o.batches ?? []) for (const item of b.items) {
+        if (item.task !== t.id) continue
+        if (successor) item.task = successor.id
+        else delete item.task
+      }
+      for (const m of o.messages ?? []) if (m.task === t.id) {
+        if (successor) m.task = successor.id
+        else delete m.task
+      }
+    }
+  }
+  for (const d of o.decisions ?? []) if (d.status === 'pending' && d.phase) {
+    const p = o.phases.find(x => x.id === d.phase)
+    if (!p || d.task && !p.tasks?.some(t => t.id === d.task)) d.status = 'cancelled'
+  }
+}
+
+export function askPlan(o: Orchestration, now: number) {
+  if (!o.plan || o.plan.refresh?.length) return
+  ask(o, { kind: 'plan', revision: o.plan.revision, question: 'Review and approve the proposed plan.' }, now)
+}
+
+export function propose(o: Orchestration, now: number, previous?: Phase[], revalidate = false) {
   if (!o.settings.planFirst) return
   const history = o.plan?.history ?? []
   if (previous && o.plan) history.push({ revision: o.plan.revision, phases: JSON.parse(JSON.stringify(previous)) })
-  // Bind revised phase instructions to the proposal when it is made. Approval
-  // must never bless inputs that moved while the person was reviewing it.
-  for (const p of o.phases) {
-    if (p.status === 'pending') p.tasks ??= []
-    if (!p.assignment || p.status === 'done') continue
-    const old = previous?.find(x => x.id === p.id)
-    if (old && (old.revision !== p.revision || old.title !== p.title || old.goal !== p.goal || old.notes !== p.notes)) {
-      p.assignment = assignmentProvenance(o, p)
-    }
-  }
-  o.plan = { revision: (o.plan?.revision ?? 0) + 1, history: history.slice(-6) }
-  ask(o, { kind: 'plan', revision: o.plan.revision, question: 'Review and approve the proposed plan.' }, now)
+  // An edited requirement is not a new split. Keep the old signatures until
+  // the lead has actually replaced stale scopes in a read-only turn.
+  for (const p of o.phases) if (p.status === 'pending') p.tasks ??= []
+  const refresh = revalidate ? o.phases.filter(p => p.assignment && assignmentDue(o, p)).map(p => p.id) : []
+  for (const d of o.decisions ?? []) if (d.kind === 'plan' && d.status === 'pending') d.status = 'cancelled'
+  o.plan = { revision: (o.plan?.revision ?? 0) + 1, history: history.slice(-6), ...(refresh.length ? { refresh } : {}) }
+  askPlan(o, now)
 }
 
 export function validProposal(o: Orchestration, phases: Phase[]) {
@@ -162,7 +205,7 @@ export function validProposal(o: Orchestration, phases: Phase[]) {
 
 /** Copy only editable proposal fields. In particular, a remote edit cannot set worktree paths, issues or results. */
 export function editPlan(o: Orchestration, revision: number, phases: Phase[]): boolean {
-  if (!awaitingPlan(o) || o.plan?.revision !== revision || o.plan.request || !validProposal(o, phases)) return false
+  if (!awaitingPlan(o) || o.plan?.revision !== revision || o.plan.request || o.plan.refresh || !validProposal(o, phases)) return false
   const locked = o.phases.filter(p => p.status !== 'pending')
   if (locked.some((p, i) => phases[i]?.id !== p.id)) return false
   const next = [...locked]
@@ -181,12 +224,15 @@ export function editPlan(o: Orchestration, revision: number, phases: Phase[]): b
     syncCriteria(o, p)
     next.push(p)
   }
-  if (!validProposal(o, next)) return false
+  const workflow = requiredStages(o)
+  if (!validProposal(o, next) || workflow && workflowProblems(workflow, next).length) return false
   for (const p of o.phases) if (o.tracker && p.issue && !next.some(x => x.id === p.id)) (o.tracker.dropped ??= []).push(p.issue)
   if (o.tracker) o.tracker.stale = true
-  propose(o, Date.now(), o.phases)
+  const previous = o.phases
   o.phases = next
+  reconcileScopes(o, previous)
   for (const p of next.slice(locked.length)) p.assignment = assignmentProvenance(o, p)
+  propose(o, Date.now(), previous)
   return true
 }
 
@@ -205,7 +251,7 @@ export function answerDecision(o: Orchestration, id: string, revision: number, a
     else if (/^[1-9]\d{0,9}$/.test(candidate) && Number(candidate) <= 2147483647) intent.candidate = Number(candidate)
     else return false
   } else if (d.kind === 'plan') {
-    if (!o.plan || o.plan.revision !== revision || !awaitingPlan(o)) return false
+    if (!o.plan || o.plan.refresh || o.plan.revision !== revision || !awaitingPlan(o)) return false
     if (action === 'approve') {
       if (!validProposal(o, o.phases)) return false
       o.plan.approved = revision

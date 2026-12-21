@@ -25,6 +25,10 @@ import type { Workflow, WorkflowAction } from '../app/utils/orchestrationWorkflo
 import { mockRepository } from '../app/utils/mockWorkflow.ts'
 import { MOCK_SUMMARY, asksForTasks, mockJobOf, mockTeamReply, type MockJob } from '../app/utils/mockTeam.ts'
 import { runOutcome } from '../app/utils/runFacts.ts'
+import { applyPlan, applySteer, applyTaskReport, applyTasks, beginJob, parsePlan, parseTasks, submitReview } from '../app/utils/orchestration.ts'
+import { projectRun } from '../app/utils/runGraph.ts'
+import { reasonWords } from '../app/utils/runGraphCanvas.ts'
+import { layoutRun } from '../app/utils/runGraphLayout.ts'
 
 const CODEX = { agent: 'codex' as const, model: 'default' }
 const block = (tag: string, v: unknown) => 'Looked at the project first.\n\n```' + tag + '\n' + JSON.stringify(v, null, 2) + '\n```\n'
@@ -58,7 +62,7 @@ function team(opts: { workers?: number; reviewers?: number; settings?: Partial<O
   const workers = opts.workers ?? 2
   if (workers) assert.ok(setWorkerGroups(o, [{ ...CODEX, count: workers, id: 'group' }]))
   for (let i = 0; i < (opts.reviewers ?? 2); i++) o.personas.push({ ...newPersona('reviewer', CODEX), id: `r${i}`, name: `Reviewer ${i}`, focus: 'things' })
-  Object.assign(o.settings, { reviewRounds: 2, ...opts.settings })
+  Object.assign(o.settings, { reviewRounds: 2, commit: false, ...opts.settings })
   return o
 }
 
@@ -243,7 +247,11 @@ function fakeGithub() {
     },
     async comment(n, body) { issues.get(n)!.comments.push({ author: 'mango', association: 'OWNER', body, createdAt: '' }) },
     async close(n) { issues.get(n)!.state = 'closed' },
-    async edit(n, body) { issues.get(n)!.body = body },
+    async edit(n, body, title) {
+      const issue = issues.get(n)!
+      issue.body = body
+      if (title) issue.title = title
+    },
     async read(n) { return JSON.parse(JSON.stringify(issues.get(n))) },
   } as TrackerDeps
   return { issues, deps }
@@ -394,8 +402,18 @@ test('a check that says the goal is not met with no phase ends incomplete, with 
   assert.equal(runOutcome(o), 'incomplete')
 })
 
-test('a failed final push pauses after the reused summary; resume only pushes again', async () => {
-  const o = team({ workers: 0, reviewers: 1 })
+test('commit without push keeps the wrap even when the check claims a sufficient final summary', async () => {
+  const o = team({ workers: 0, reviewers: 0, settings: { commit: true, reviewRounds: 0 } })
+  startRun(o)
+  const f = scripted(o, t => t.job === 'check' ? block('mango-check', { complete: true, phases: [], finalSummary: SUMMARY }) : null)
+  assert.deepEqual(await drive(o, f.deps()), { kind: 'done' })
+  assert.deepEqual(f.turns.slice(-2).map(t => t.job), ['check', 'wrap'])
+  assert.match(f.turns.at(-1)!.prompt, /Commit anything still uncommitted first/)
+  assert.ok(o.summary!.startsWith(MOCK_SUMMARY))
+})
+
+test('commit with push wraps before final publication, then a failed push resumes without repeating the wrap', async () => {
+  const o = team({ workers: 0, reviewers: 1, settings: { commit: true } })
   o.tracker = { kind: 'github', repo: 'you/p', push: true }
   startRun(o, 1)
   const gh = fakeGithub()
@@ -403,8 +421,8 @@ test('a failed final push pauses after the reused summary; resume only pushes ag
   const reject = async () => { pushes++; if (o.summary) throw new Error('Push rejected.') }
   const f = scripted(o, t => t.job === 'check' ? checkReply(SUMMARY) : null)
   assert.deepEqual(await drive(o, f.deps({ tracker: gh.deps, push: reject })), { kind: 'paused', by: 'engine' })
-  assert.equal(f.count('wrap'), 0)
-  assert.match(o.summary!, /Invoices are saved/)
+  assert.equal(f.count('wrap'), 1)
+  assert.ok(o.summary!.startsWith(MOCK_SUMMARY))
   assert.equal(o.tracker!.pushPending, true)
   assert.notEqual(o.status, 'done')
   assert.equal(gh.issues.get(o.tracker!.issue!.number)!.state, 'open')
@@ -417,7 +435,7 @@ test('a failed final push pauses after the reused summary; resume only pushes ag
   assert.equal(retried, 1)
   assert.equal(back.status, 'done')
   assert.ok(back.tracker!.issueClosed && !back.tracker!.pushPending)
-  assert.match(back.summary!, /Invoices are saved/)
+  assert.equal(back.summary, o.summary)
 })
 
 test('a reload after the summarized check finishes without another turn', async () => {
@@ -470,6 +488,161 @@ const managedGoal = [
   'Commit and push all completed changes.',
   'Always create Pull Requests.',
 ].join('\n')
+
+const projected = (o: Orchestration) => projectRun(o, { now: o.updatedAt, observedAt: null, freshness: 'local' })
+function reload(o: Orchestration) {
+  const saved = normalizeOrchestration(JSON.parse(JSON.stringify(o)))
+  assert.ok(saved, 'every checkpoint must load')
+  return saved
+}
+
+test('feedback follows a replacement key and falls back to the phase when a task is retired', () => {
+  for (const replace of [true, false]) {
+    const o = team({ workers: 1, reviewers: 0 })
+    startRun(o)
+    applyPlan(o, parsePlan(planReply(graph), o)!)
+    const p = o.phases[0]!
+    const ui = p.tasks!.find(t => t.key === 'ui')!
+    const work = nextJob(o)
+    assert.equal(work.kind, 'work')
+    beginJob(o, work)
+    assert.equal(ui.status, 'pending')
+    assert.ok(submitReview(o, [{ id: 'note', text: 'Use a modal', priority: 'high', status: 'open', phase: p.id, task: ui.id }]))
+    reload(o)
+    applyTaskReport(o, 0, work.tasks[0]!, 'API ready')
+    reload(o)
+    const steer = nextJob(o)
+    assert.equal(steer.kind, 'steer')
+    applySteer(o, steer, { change: false, phases: [] }, 'Will handle')
+    reload(o)
+    assert.equal(nextJob(o).kind, 'assign')
+    applyTasks(o, 0, parseTasks(block('mango-tasks', { tasks: replace ? [graph(0)[1]] : [] }), o)!)
+    const saved = reload(o)
+    const item = saved.batches![0]!.items[0]!
+    assert.equal(item.status, 'open')
+    assert.equal(item.phase, p.id)
+    assert.notEqual(item.task, ui.id)
+    assert.equal(item.task, saved.phases[0]!.tasks!.find(t => t.key === 'ui')?.id)
+    assert.equal(!!item.task, replace)
+  }
+})
+
+test('issue feedback replaces an obsolete split before approval and the graph orders the new proposal after the assignment', async () => {
+  const o = team({ workers: 1, reviewers: 0, settings: { planFirst: true } })
+  o.tracker = { kind: 'github', repo: 'you/p' }
+  startRun(o)
+  const gh = fakeGithub()
+  const f = scripted(o, t => {
+    if (t.job === 'plan') return planReply(i => i ? graph(i) : [])
+    if (t.job === 'build' && !t.phase) gh.issues.get(o.phases[1]!.issue!.number)!.comments.push({
+      author: 'owner', association: 'OWNER', body: 'Cancel the API. Only write the guide.', createdAt: '' })
+    if (t.job === 'assign') return block('mango-tasks', { tasks: [{ key: 'guide', title: 'Docs', brief: 'Write the guide', writes: ['guide.md'] }] })
+    return null
+  })
+  const deps = f.deps({ tracker: gh.deps })
+  await drive(o, deps)
+  const first = o.decisions!.at(-1)!
+  assert.ok(answerDecision(o, first.id, 1, '', 'approve'))
+  resume(o)
+  assert.equal((await drive(o, deps)).kind, 'paused', o.note)
+  assert.equal(f.count('assign'), 1)
+  assert.match(f.turns.at(-1)!.prompt, /Cancel the API/)
+  assert.equal(f.count('work'), 0)
+  const saved = reload(o)
+  const second = saved.decisions!.at(-1)!
+  assert.equal(second.revision, 2)
+  assert.deepEqual(planned(saved, 1), ['guide'])
+  const { graph: g, live } = projected(saved)
+  const id = (kind: string) => g.nodes.findLast(n => n.kind === kind)!.id
+  const edge = (from: string, to: string) => g.edges.some(e => e.kind === 'dependency' && e.from === id(from) && e.to === id(to))
+  assert.ok(edge('assign', 'plan') && edge('plan', 'approval') && edge('approval', 'task'))
+  assert.equal(edge('approval', 'assign'), false)
+  const collapsed = layoutRun(g, [])
+  assert.ok(collapsed.nodes.has(id('assign')), 'a collapsed phase cannot hide the assignment before its own approval')
+  assert.equal(live.nodes.get(id('assign'))?.status, 'finished')
+  assert.equal(live.nodes.get(id('task'))?.reason?.code, 'approval')
+  assert.ok(!answerDecision(saved, second.id, 1, '', 'approve'))
+  assert.ok(answerDecision(saved, second.id, 2, '', 'approve'))
+  resume(saved)
+  const finish = scripted(saved)
+  assert.equal((await drive(saved, finish.deps({ tracker: gh.deps }))).kind, 'done', saved.note)
+  assert.deepEqual(finish.turns.filter(t => t.job === 'work').map(t => t.task), ['guide'])
+  assert.match(finish.turns.find(t => t.job === 'work')!.prompt, /Cancel the API/)
+})
+
+test('a failed phase rewrite blocks the phase, assignment and workers with a link to the observed edit', async () => {
+  const o = team({ reviewers: 0 })
+  o.tracker = { kind: 'github', repo: 'you/p' }
+  startRun(o)
+  const gh = fakeGithub()
+  const f = scripted(o, t => {
+    if (t.job === 'plan') return planReply(i => i ? graph(i) : [])
+    if (t.job === 'build' && !t.phase) addMessage(o, 'Change the editor')
+    if (t.job === 'steer') return block('mango-steer', { change: true, phases: [{ title: 'Editor', goal: 'Revised' }] })
+    return null
+  })
+  const tracker = { ...gh.deps, async edit(n: number, body: string, title?: string) {
+    if (n === o.phases[1]?.issue?.number) throw Error('offline')
+    await gh.deps.edit(n, body, title)
+  } }
+  assert.equal((await drive(o, f.deps({ tracker }))).kind, 'paused')
+  assert.match(o.note!, /Sync the revised issue/)
+  const saved = reload(o)
+  const { graph: g, live } = projected(saved)
+  const failed = saved.attempts!.findLast(a => a.operation === 'edit' && a.status === 'failed')!
+  const update = live.attemptNodes.get(failed.id)!
+  assert.ok(update)
+  for (const kind of ['phase', 'assign', 'task']) {
+    const node = g.nodes.find(n => n.phaseId === saved.phases[1]!.id && n.kind === kind)!
+    const state = live.nodes.get(node.id)!
+    assert.equal(state.status, 'blocked')
+    assert.deepEqual(state.reason, { code: 'issueSync', nodeId: update })
+    assert.equal(reasonWords(state.reason, state.status, () => true)?.key, 'reason.issueSync')
+    if (kind === 'assign') assert.ok(g.edges.some(e => e.from === update && e.to === node.id && e.kind === 'dependency'))
+  }
+})
+
+test('managed task issues preserve started work, rewrite retained keys and retire dropped issues before dispatch', async () => {
+  const o = team({ workers: 1, reviewers: 0 })
+  o.goal = managedGoal + ' Alles soll in Issues unterteilt werden, bevor es committet wird.'
+  startRun(o)
+  assert.ok(o.policy?.taskIssues)
+  o.tracker!.repo = 'you/p'
+  const gh = fakeGithub()
+  const git = mockRepository()
+  const refs = new Map<string, number>()
+  const f = scripted(o, t => {
+    if (t.job === 'plan') return block('mango-plan', { phases: [{ ...PHASES[0], tasks: graph(0) }] })
+    if (t.job === 'work' && t.task === 'api') {
+      for (const task of o.phases[0]!.tasks!) refs.set(task.key!, task.issue!.number)
+      addMessage(o, 'Cancel UI, only run API tests')
+    }
+    if (t.job === 'steer') return block('mango-steer', { change: true, phases: [{ title: 'Storage', goal: 'API tests only' }] })
+    if (t.job === 'assign') return block('mango-tasks', { tasks: [{ key: 'tests', brief: 'Only API tests', title: 'API regression', writes: ['api.test.ts'] }] })
+    if (t.job === 'work' && t.task === 'tests') {
+      assert.equal(gh.issues.get(refs.get('ui')!)!.state, 'closed')
+      assert.match(gh.issues.get(refs.get('tests')!)!.body, /Only API tests/)
+    }
+    if (t.job === 'build') git.commit()
+    return null
+  })
+  const workflow: Workflow = (repo, action) => git.run(repo ?? null, action)
+  const offline = { ...gh.deps, async edit(n: number, body: string, title?: string) {
+    if (n === refs.get('tests')) throw Error('Task edit unavailable')
+    return gh.deps.edit(n, body, title)
+  } }
+  assert.equal((await drive(o, f.deps({ tracker: offline, workflow }))).kind, 'paused')
+  assert.match(o.note!, /Task edit unavailable/)
+  assert.deepEqual(f.turns.filter(t => t.job === 'work').map(t => t.task), ['api'])
+  Object.assign(o, reload(o))
+  assert.ok(o.phases[0]!.tasks![1]!.issueStale)
+  resume(o)
+  const result = await drive(o, f.deps({ tracker: gh.deps, workflow }))
+  assert.equal(result.kind, 'done', o.note)
+  assert.equal(f.count('assign'), 1)
+  assert.deepEqual(f.turns.filter(t => t.job === 'work').map(t => t.task), ['api', 'tests'])
+  assert.deepEqual(reload(o).phases[0]!.tasks!.map(t => t.issue!.number), [refs.get('api'), refs.get('tests')])
+})
 
 test('managed delivery: a summarized check still runs the final audit, and every PR reaches the summary', async () => {
   const o = team({ workers: 1, reviewers: 1, settings: { commit: false } })
@@ -543,6 +716,7 @@ test('a read-only diagnostic workflow keeps every stage, never assigns, and save
   const [before, after] = runs as [typeof runs[0], typeof runs[0]]
   for (const { o, f } of runs) {
     assert.deepEqual(o.phases.map(p => p.stage), preset.stages.map(s => s.type))
+    assert.deepEqual(projected(o).graph.nodes.filter(n => n.kind === 'build').map(n => n.label), ['investigation', 'diagnosis', 'report'])
     assert.equal(f.count('assign'), 0)
     assert.equal(f.count('work'), 0)
   }

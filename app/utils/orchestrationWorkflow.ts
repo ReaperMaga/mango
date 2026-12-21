@@ -262,7 +262,27 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
       requireThat(tracker && p.issue && !p.issueClosed, 'An open phase issue is required.')
       verifyIssue(o, p, await tracker.read(p.issue.number))
       if (policy.taskIssues && job.kind !== 'assign') {
+        requireThat(!o.tracker.dropped?.length, 'Sync retired issues before dispatching revised tasks.')
         for (const task of p.tasks ?? []) {
+          if (task.issue && task.issueStale) {
+            requireThat(task.status === 'pending' && !task.issueClosed, 'Check the revised task issue before dispatch.')
+            const issue = task.issue
+            verifyIssue(o, { issue }, await tracker.read(issue.number))
+            const { title, body } = taskIssue(o, p, task)
+            await checkpoint?.()
+            const currentTask = () => !interrupted() && o.phases[job.phase] === p && p.tasks?.includes(task) &&
+              task.issue === issue && task.issueStale && task.status === 'pending' &&
+              taskIssue(o, p, task).title === title && taskIssue(o, p, task).body === body
+            requireThat(currentTask(), 'Task issue update interrupted.')
+            await tracker.edit(issue.number, body, title)
+            const updated = await tracker.read(issue.number)
+            verifyIssue(o, { issue }, updated)
+            requireThat(currentTask() && updated.title === title && updated.body.replaceAll('\r', '').trim() === body.replaceAll('\r', '').trim(),
+              'The revised task issue is not synchronized. Check issue #' + issue.number + ' and resume.')
+            delete task.issueStale
+            save()
+            continue
+          }
           if (!task.issue) {
             requireThat(task.status === 'pending' && !interrupted(), 'Missing issue before task ' + task.title)
             const { title, body, labels } = taskIssue(o, p, task)

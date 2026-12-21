@@ -69,6 +69,24 @@ for a paired two-phase scenario that also supplies a sufficient final summary. I
 instead of 27**, with eight review turns and one completion check in both cases. These scripted
 results do not measure real agent latency. The 25–40% target remains unproven.
 
+### Assignment validation during live updates
+
+Run `MANGO_ASSIGNMENT_BENCH=1 node --test tests/runAssignmentPerformance.test.ts` in a POSIX
+shell to print timing samples. On PowerShell, set `$env:MANGO_ASSIGNMENT_BENCH = '1'` first.
+The regression test separately counts file reads and checks invalidation after an in-place edit.
+For the comparison, run the same fixture against the source from `e35e772` and the revised code.
+
+| Phases | Files per earlier phase | nextJob before → after (ms) | Graph projection before → after (ms) |
+| ---: | ---: | ---: | ---: |
+| 12 | 150 | 4.405 → 0.076 | 10.219 → 1.848 |
+| 12 | 400 | 11.060 → 0.059 | 23.665 → 1.611 |
+| 15 | 150 | 5.234 → 0.058 | 12.047 → 1.678 |
+| 15 | 400 | 14.323 → 0.073 | 34.771 → 1.523 |
+
+These are local means over 30 calls after five warmups on Windows with Node 26.13.0.
+The fixture uses eight tasks, an in-memory run and unchanged historical file lists. Cold indexing,
+Vue rendering, Git, real model latency and overall completion time are outside this measurement.
+
 ## Git operations on disposable repositories
 
 ```sh

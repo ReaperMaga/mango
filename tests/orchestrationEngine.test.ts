@@ -136,8 +136,8 @@ test('a missing screenshot cannot block a run or erase its text results', async 
   assert.equal(o.phases[0]!.screenshot?.file, undefined)
   assert.match(o.phases[0]!.summary!, /Foundation/)
   assert.equal(o.phases[1]!.screenshot, undefined)
-  assert.deepEqual(f.log.map(l => l.job), ['plan', 'build', 'build', 'build', 'build', 'check'])
-  assert.match(o.summary!, /mock run/)
+  assert.deepEqual(f.log.map(l => l.job), ['plan', 'build', 'build', 'build', 'build', 'check', 'wrap'])
+  assert.match(o.summary!, /sample app in the preview/)
 })
 
 test('parallel tasks keep their own reports and screenshots across reload without passing paths to the lead', async () => {
@@ -204,7 +204,7 @@ test('independent fixes run within the worker limit, then the lead handles failu
     return null
   })
   assert.deepEqual(await drive(o, deps(f)), { kind: 'done' })
-  assert.deepEqual(f.log.map(l => l.job), ['fix', 'work', 'work', 'work', 'fix', 'review', 'check'])
+  assert.deepEqual(f.log.map(l => l.job), ['fix', 'work', 'work', 'work', 'fix', 'review', 'check', 'wrap'])
   assert.equal(f.maxWorkers, 2)
   assert.match(f.log[0]!.prompt, /w0: Worker 0.*Changed src\/0.ts/)
   const worker = f.log.find(l => l.persona === 'w0')!.prompt
@@ -292,7 +292,7 @@ test('parallel 1 runs one task at a time; a team of only the lead builds alone',
   const g = fakeTeam(solo)
   assert.deepEqual(await drive(solo, deps(g)), { kind: 'done' })
   assert.deepEqual([...new Set(g.log.map(l => l.persona))], ['lead'])
-  assert.deepEqual(g.log.map(l => l.job), ['plan', 'build', 'build', 'build', 'build', 'check'])
+  assert.deepEqual(g.log.map(l => l.job), ['plan', 'build', 'build', 'build', 'build', 'check', 'wrap'])
 })
 
 test('reviews of one round run at the same time', async () => {

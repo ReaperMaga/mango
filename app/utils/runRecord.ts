@@ -221,6 +221,7 @@ export function restoreRun(o: Orchestration, raw: Orchestration, files: (value: 
     if (p.status !== x.status || !integer(x.revision ?? 0) || x.rounds.length !== p.rounds.length ||
       x.tasks?.length !== p.tasks?.length || !validGraph(x.tasks ?? [], x.criteria?.map(c => c.id))) return false
     if (x.revision !== undefined) p.revision = x.revision
+    if (integer(x.assignmentRevision)) p.assignmentRevision = x.assignmentRevision
     if (x.assignment !== undefined) {
       if (!validProvenance(x.assignment)) return false
       p.assignment = copy(x.assignment)
@@ -352,6 +353,9 @@ export function restoreRun(o: Orchestration, raw: Orchestration, files: (value: 
     if (!integer(a.revision) || a.approved !== undefined && a.approved !== a.revision ||
       !Array.isArray(a.history) || a.history.length > 6 || a.history.some(h =>
         !integer(h.revision) || !unique(h.phases, 24) || h.phases.some(p => !text(p.title, 120) || !text(p.goal, 1500)))) return false
+    if (a.refresh !== undefined && (!Array.isArray(a.refresh) || !a.refresh.length || a.refresh.length > 24 ||
+      a.approved !== undefined || a.request || new Set(a.refresh).size !== a.refresh.length ||
+      a.refresh.some(id => !o.phases.some(p => p.id === id && p.assignment)))) return false
     o.plan = copy(a)
     for (const h of o.plan.history) h.phases = h.phases.map(snapshot)
   }
