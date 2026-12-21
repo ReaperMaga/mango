@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-02T12:00:00Z",
+  "generatedAt": "2026-12-21T03:02:24Z",
   "title": "Design System: Mango",
   "extensions": {
     "colorMeta": {
@@ -173,6 +173,36 @@
         "role": "neutral",
         "displayName": "Strong Line",
         "canonical": "oklch(0.38 0.014 160)",
+        "tonalRamp": [
+          "oklch(0.15 0.004 160)",
+          "oklch(0.26 0.008 160)",
+          "oklch(0.38 0.011 160)",
+          "oklch(0.50 0.013 160)",
+          "oklch(0.62 0.014 160)",
+          "oklch(0.74 0.013 160)",
+          "oklch(0.85 0.011 160)",
+          "oklch(0.95 0.009 160)"
+        ]
+      },
+      "field-bg": {
+        "role": "neutral",
+        "displayName": "Field Background",
+        "canonical": "color-mix(in oklab, var(--bg-panel) 84%, var(--bg-inset))",
+        "tonalRamp": [
+          "oklch(0.15 0.003 160)",
+          "oklch(0.26 0.006 160)",
+          "oklch(0.38 0.009 160)",
+          "oklch(0.50 0.010 160)",
+          "oklch(0.62 0.011 160)",
+          "oklch(0.74 0.010 160)",
+          "oklch(0.85 0.009 160)",
+          "oklch(0.95 0.007 160)"
+        ]
+      },
+      "field-line": {
+        "role": "neutral",
+        "displayName": "Field Border",
+        "canonical": "color-mix(in oklab, var(--line) 62%, var(--line-strong))",
         "tonalRamp": [
           "oklch(0.15 0.004 160)",
           "oklch(0.26 0.008 160)",
@@ -1220,7 +1250,7 @@
       },
       "body": {
         "displayName": "Body",
-        "purpose": "The 13.5px base: welcome action titles, palette results, pane titles."
+        "purpose": "The 13.5px base for field values, welcome action titles, palette results and pane titles."
       },
       "body-chat": {
         "displayName": "Body, chat",
@@ -1228,15 +1258,15 @@
       },
       "body-sm": {
         "displayName": "Body, small",
-        "purpose": "The workhorse of the chrome: menu items, inputs, thread titles, tabs, tool lines."
+        "purpose": "The workhorse of the chrome: menu items, compact inputs, thread titles, tabs, tool lines."
       },
       "label": {
         "displayName": "Label",
-        "purpose": "Button labels and emphasised control text."
+        "purpose": "Field and button labels and emphasised control text."
       },
       "caption": {
         "displayName": "Caption",
-        "purpose": "Meta lines, hints, field labels, status words."
+        "purpose": "Meta lines, hints, optional field notes and status words."
       },
       "micro": {
         "displayName": "Micro",
@@ -1275,7 +1305,12 @@
       {
         "name": "focus-halo",
         "value": "0 0 0 3px var(--accent-soft)",
-        "purpose": "Field-level focus: text inputs and the commit message, with an accent-line edge; the composer only while a file is dragged over it."
+        "purpose": "The chat composer during a file drag."
+      },
+      {
+        "name": "field-focus",
+        "value": "outline: 2px solid var(--accent-soft)",
+        "purpose": "Surrounds the focused field and its label, with a focus-ring border."
       },
       {
         "name": "focus-ring",
@@ -1870,9 +1905,9 @@
       "name": "Text Field",
       "kind": "input",
       "refersTo": "input",
-      "description": "Label over an inset input over one line of hint. Focus turns the border to the accent line and adds a 3px accent wash.",
-      "html": "<div class=\"ds-field\"><label class=\"ds-field__label\" for=\"ds-field-demo\">Repository URL</label><input id=\"ds-field-demo\" class=\"ds-input\" type=\"text\" placeholder=\"owner/repo or a git URL\" value=\"tauri-apps/tauri\"><p class=\"ds-field__msg\">Clones https://github.com/tauri-apps/tauri.git</p></div>",
-      "css": ".ds-field { display: grid; gap: 6px; width: 320px; max-width: 100%; font-family: var(--font-ui); } .ds-field__label { font-size: var(--text-xs); font-weight: 560; color: var(--fg-muted); } .ds-field__msg { margin: 0; font-size: var(--text-xs); line-height: var(--leading-tight); color: var(--fg-subtle); } .ds-input { height: 32px; width: 100%; padding: 0 var(--space-3); font-family: var(--font-ui); font-size: var(--text-sm); color: var(--fg); background: var(--bg-inset); border: 1px solid var(--line); border-radius: var(--radius-sm); caret-color: var(--accent); transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); } .ds-input::placeholder { color: var(--fg-faint); } .ds-input:focus, .ds-input:focus-visible { outline: none; border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }"
+      "description": "The label stays above the value within one border. Focus highlights the label and outlines the whole field.",
+      "html": "<label class=\"ds-field\"><span class=\"ds-field__label\">Name</span><input class=\"ds-input\" type=\"text\" placeholder=\"my-app\" value=\"invoicing\"></label>",
+      "css": ".ds-field { display: grid; gap: var(--space-1); width: 320px; max-width: 100%; padding: var(--space-2) var(--space-3); font-family: var(--font-ui); background: var(--field-bg); border: 1px solid var(--field-line); border-radius: var(--radius-md); transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out); } .ds-field__label { font-size: var(--text-sm); font-weight: 560; line-height: var(--leading-normal); color: var(--fg-muted); } .ds-input { min-width: 0; min-height: var(--space-6); padding: 0; border: 0; font-family: inherit; font-size: var(--text-md); color: var(--fg); background: transparent; caret-color: var(--accent); } .ds-input::placeholder { color: var(--fg-subtle); } .ds-field:hover { border-color: var(--line-strong); } .ds-field:focus-within { border-color: var(--focus-ring); outline: 2px solid var(--accent-soft); background: var(--bg-panel); } .ds-field:focus-within .ds-field__label { color: var(--accent-ink); } .ds-input:focus-visible { outline: none; }"
     },
     {
       "name": "Menu",
@@ -2005,7 +2040,7 @@
       "**Do** use `accent` with `accent-fg` for fills and `accent-ink` for accent-coloured text and icons (The Fill-or-Ink Rule).",
       "**Do** use `ripe-*` for marks, borders and washes and `ripe-*-fg` for status words (The Two-Grade Rule).",
       "**Do** show thread status with the ripeness dot wherever a thread is named, and back it with a status word where there is room.",
-      "**Do** lift surfaces by lightness: ground, island, panel, raised (app, canvas, panel, raised in Classic), with the inset well for code and inputs.",
+      "**Do** lift surfaces by lightness: ground, island, panel, raised (app, canvas, panel, raised in Classic), with the inset well for code and compact inputs.",
       "**Do** make a new part of the window an `.island` placed by the frame, and space it with `--island-gap` and `--island-pad` only (The Island Rule, The Frame Spaces Rule).",
       "**Do** put resize handles and splitters in the gap between islands, centred on it.",
       "**Do** inset a native webview from its island's rounded corners (The Native Inset Rule), and check every frame change in both Islands and Classic.",

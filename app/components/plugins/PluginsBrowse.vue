@@ -165,7 +165,7 @@ function onSearchKey(e: KeyboardEvent) {
         ref="searchEl"
         v-model="text"
         type="search"
-        class="pb__input"
+        class="input-compact pb__input"
         :placeholder="t('plugins.browse.search')"
         :aria-label="t('plugins.browse.search')"
         spellcheck="false"
@@ -362,23 +362,11 @@ function onSearchKey(e: KeyboardEvent) {
   color: var(--fg-faint);
   pointer-events: none;
 }
-.pb__input {
+.pb__input.input-compact {
   width: 100%;
-  height: 28px;
   padding: 0 30px;
-  color: var(--fg);
-  background: var(--bg-canvas);
-  border: 0;
-  border-radius: var(--radius-sm);
-  box-shadow: inset 0 0 0 1px var(--line);
-  font-size: var(--text-sm);
-  transition: box-shadow var(--dur-fast) var(--ease-out);
 }
-.pb__input::placeholder { color: var(--fg-faint); }
 .pb__input::-webkit-search-cancel-button { display: none; }
-.pb__input:hover:not(:focus) { box-shadow: inset 0 0 0 1px var(--line-strong); }
-.pb__input:focus-visible { outline: none; }
-.pb__input:focus { box-shadow: inset 0 0 0 1px var(--accent-line), 0 0 0 3px var(--accent-soft); }
 .pb__clear { position: absolute; right: 2px; }
 .spin { animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

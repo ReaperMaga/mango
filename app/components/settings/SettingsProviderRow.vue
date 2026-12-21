@@ -186,22 +186,22 @@ async function saveForm() {
       <SettingsGroup :title="t('agents.providers.endpoint')">
         <SettingsRow :label="t('agents.providers.custom.name')">
           <template #default="{ labelId }">
-            <input :id="`${prefix}-name`" v-model="form.name" class="input wide" :aria-labelledby="labelId" autocomplete="off" spellcheck="false" :placeholder="t('agents.providers.custom.namePlaceholder')">
+            <input :id="`${prefix}-name`" v-model="form.name" class="input-compact input wide" :aria-labelledby="labelId" autocomplete="off" spellcheck="false" :placeholder="t('agents.providers.custom.namePlaceholder')">
           </template>
         </SettingsRow>
         <SettingsRow :label="t('agents.providers.custom.baseUrl')" :hint="t('agents.providers.custom.baseUrlHint')">
           <template #default="{ labelId }">
-            <input :id="`${prefix}-url`" v-model="form.baseUrl" class="input wide mono" :aria-labelledby="labelId" autocomplete="off" spellcheck="false" inputmode="url" placeholder="https://api.example.com/anthropic">
+            <input :id="`${prefix}-url`" v-model="form.baseUrl" class="input-compact input wide mono" :aria-labelledby="labelId" autocomplete="off" spellcheck="false" inputmode="url" placeholder="https://api.example.com/anthropic">
           </template>
         </SettingsRow>
         <SettingsRow :label="t('agents.providers.custom.models')" :hint="t('agents.providers.custom.modelsHint')">
           <template #default="{ labelId }">
-            <textarea :id="`${prefix}-models`" v-model="form.models" class="input wide models mono" :aria-labelledby="labelId" rows="3" autocomplete="off" spellcheck="false" />
+            <textarea :id="`${prefix}-models`" v-model="form.models" class="input-compact input wide models mono" :aria-labelledby="labelId" rows="3" autocomplete="off" spellcheck="false" />
           </template>
         </SettingsRow>
         <SettingsRow :label="t('agents.providers.custom.fastModel')" :hint="t('agents.providers.custom.fastModelHint')">
           <template #default="{ labelId }">
-            <input :id="`${prefix}-fast`" v-model="form.fastModel" class="input wide mono" :aria-labelledby="labelId" autocomplete="off" spellcheck="false">
+            <input :id="`${prefix}-fast`" v-model="form.fastModel" class="input-compact input wide mono" :aria-labelledby="labelId" autocomplete="off" spellcheck="false">
           </template>
         </SettingsRow>
         <SettingsRow :label="t('agents.providers.custom.apiKeyHeader')" :hint="t('agents.providers.custom.apiKeyHeaderHint')">
@@ -275,7 +275,7 @@ async function saveForm() {
                 :id="`${prefix}-key`"
                 ref="keyInput"
                 v-model="key"
-                class="input"
+                class="input-compact input"
                 type="password"
                 :aria-labelledby="labelId"
                 :aria-invalid="!!keyError || undefined"
@@ -351,23 +351,6 @@ async function saveForm() {
 .warn { color: var(--ripe-waiting-fg); }
 .line { display: block; }
 .input.mono { font-family: var(--font-mono); font-size: var(--text-xs); }
-/* An input: a well a step below the card, as UiField draws it. */
-.input {
-  height: 32px;
-  padding: 0 10px;
-  color: var(--fg);
-  background: var(--bg-inset);
-  border: 0;
-  border-radius: var(--radius-md);
-  box-shadow: inset 0 0 0 1px var(--line-soft);
-  font-size: var(--text-sm);
-  transition: box-shadow var(--dur-fast) var(--ease-out);
-}
-.input::placeholder { color: var(--fg-faint); }
-.input:hover:not(:disabled):not(:focus) { box-shadow: inset 0 0 0 1px var(--line); }
-.input:focus-visible { outline: none; }
-.input:focus { box-shadow: inset 0 0 0 1px var(--accent-line), 0 0 0 3px var(--accent-soft); }
-.input[aria-invalid='true'] { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ripe-error) 60%, transparent); }
 .wide { width: 280px; max-width: 100%; }
 .input.models { height: auto; min-height: 32px; padding: 6px var(--space-3); resize: vertical; line-height: var(--leading-tight); }
 

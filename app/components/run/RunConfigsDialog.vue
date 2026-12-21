@@ -676,8 +676,6 @@ function addVar() {
 
 .rcd__cmds { display: flex; flex-direction: column; gap: var(--space-3); }
 .rcd__cmd { display: flex; flex-direction: column; gap: var(--space-3); }
-/* One command: the section names it, so its field has no label of its own. */
-.rcd__cmd :deep(.field__label:empty) { display: none; }
 /* Several commands: each in a quiet box of its own, numbered in the order they start. */
 .rcd__cmd.is-several {
   padding: var(--space-2) var(--space-3) var(--space-3);

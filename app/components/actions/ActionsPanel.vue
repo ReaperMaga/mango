@@ -234,8 +234,8 @@ const backLabel = computed(() => (run.value ? `#${run.value.number}` : ''))
             <template #default="{ open: menuOpen, toggle }">
               <button
                 type="button"
-                class="ap__flow"
-                :class="{ 'is-open': menuOpen, 'is-set': workflowName }"
+                class="ap__flow input-select input-select--small"
+                :class="{ 'is-set': workflowName }"
                 :aria-expanded="menuOpen"
                 aria-haspopup="menu"
                 :aria-label="`${t('actions.workflow')}: ${workflowName ?? t('actions.allWorkflows')}`"
@@ -244,7 +244,7 @@ const backLabel = computed(() => (run.value ? `#${run.value.number}` : ''))
               >
                 <ListFilter aria-hidden="true" />
                 <span v-if="workflowName">{{ workflowName }}</span>
-                <ChevronDown class="ap__flow-chev" aria-hidden="true" />
+                <ChevronDown class="select-caret" aria-hidden="true" />
               </button>
             </template>
           </UiMenu>
@@ -411,23 +411,9 @@ const backLabel = computed(() => (run.value ? `#${run.value.number}` : ''))
 }
 .ap__seg-btn:hover { color: var(--fg); }
 .ap__seg-btn.is-on { background: var(--bg-raised); color: var(--fg); }
-.ap__seg-btn:focus-visible, .ap__flow:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.ap__flow {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  height: 26px;
-  padding: 0 6px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-xs);
-  color: var(--fg-subtle);
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
+.ap__seg-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .ap__flow > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ap__flow svg { flex: none; width: 13px; height: 13px; stroke-width: 1.85; }
-.ap__flow-chev { color: var(--fg-faint); }
-.ap__flow:hover, .ap__flow.is-open { background: var(--bg-hover); color: var(--fg); }
 .ap__flow.is-set { color: var(--accent-ink); }
 
 .ap__quiet {

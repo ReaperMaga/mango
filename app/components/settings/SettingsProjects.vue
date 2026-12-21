@@ -253,7 +253,7 @@ function askRemove() {
         <template #default="{ labelId }">
           <input
             v-model="nameDraft"
-            class="pp__field"
+            class="input-compact pp__field"
             type="text"
             :placeholder="folderName(project.path)"
             :aria-labelledby="labelId"
@@ -379,21 +379,7 @@ function askRemove() {
 .pp__field {
   width: 220px;
   max-width: 100%;
-  height: 28px;
-  padding: 0 10px;
-  font: inherit;
-  font-size: var(--text-sm);
-  color: var(--fg);
-  background: var(--bg-inset);
-  border: 0;
-  border-radius: var(--radius-sm);
-  box-shadow: inset 0 0 0 1px var(--line);
-  transition: box-shadow var(--dur-fast) var(--ease-out);
 }
-.pp__field:hover:not(:focus) { box-shadow: inset 0 0 0 1px var(--line-strong); }
-.pp__field:focus-visible { outline: none; }
-.pp__field:focus { box-shadow: inset 0 0 0 1px var(--accent-line), 0 0 0 3px var(--accent-soft); }
-.pp__field::placeholder { color: var(--fg-faint); }
 
 .pp__hues { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
 .pp__hue {

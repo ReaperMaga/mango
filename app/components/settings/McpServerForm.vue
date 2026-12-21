@@ -160,7 +160,7 @@ function onEscape() {
           <input
             :id="ids.name"
             v-model="name"
-            class="mf__in"
+            class="input-compact mf__in"
             type="text"
             placeholder="github"
             autocomplete="off"
@@ -192,7 +192,7 @@ function onEscape() {
           <input
             :id="ids.command"
             v-model="commandLine"
-            class="mf__in"
+            class="input-compact mf__in"
             type="text"
             placeholder="npx -y @modelcontextprotocol/server-everything"
             autocomplete="off"
@@ -214,7 +214,7 @@ function onEscape() {
           <input
             :id="ids.url"
             v-model="url"
-            class="mf__in"
+            class="input-compact mf__in"
             type="url"
             placeholder="https://example.com/mcp"
             autocomplete="off"
@@ -269,22 +269,9 @@ function onEscape() {
 .mf__in {
   width: 300px;
   max-width: 100%;
-  height: 28px;
-  padding: 0 10px;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
-  color: var(--fg);
-  background: var(--bg-inset);
-  border: 0;
-  border-radius: var(--radius-sm);
-  box-shadow: inset 0 0 0 1px var(--line);
-  transition: box-shadow var(--dur-fast) var(--ease-out);
 }
-.mf__in::placeholder { color: var(--fg-faint); }
-.mf__in:hover:not(:focus) { box-shadow: inset 0 0 0 1px var(--line-strong); }
-.mf__in:focus-visible { outline: none; }
-.mf__in:focus { box-shadow: inset 0 0 0 1px var(--accent-line), 0 0 0 3px var(--accent-soft); }
-.mf__in[aria-invalid='true'] { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ripe-error) 60%, transparent); }
 .mf__err { color: var(--ripe-error-fg); }
 
 .mf__error { margin: var(--space-4) 2px 0; font-size: var(--text-sm); color: var(--ripe-error-fg); text-wrap: pretty; }

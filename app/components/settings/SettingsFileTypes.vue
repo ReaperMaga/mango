@@ -109,7 +109,7 @@ const kinds = Object.keys(DEFAULT_SYSTEM_GROUPS) as DefaultGroup[]
         <input
           ref="input"
           v-model="typed"
-          class="ftypes__in"
+          class="input-compact ftypes__in"
           :class="{ 'is-error': problem }"
           type="text"
           :aria-label="t('settings.editor.fileTypes.newType')"
@@ -177,23 +177,9 @@ const kinds = Object.keys(DEFAULT_SYSTEM_GROUPS) as DefaultGroup[]
 }
 .ftypes__in {
   flex: 0 1 200px;
-  height: 28px;
-  min-width: 0;
-  padding: 0 10px;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
-  color: var(--fg);
-  background: var(--bg-inset);
-  border: 0;
-  border-radius: var(--radius-sm);
-  box-shadow: inset 0 0 0 1px var(--line);
-  transition: box-shadow var(--dur-fast) var(--ease-out);
 }
-.ftypes__in::placeholder { color: var(--fg-faint); }
-.ftypes__in:hover:not(:focus) { box-shadow: inset 0 0 0 1px var(--line-strong); }
-.ftypes__in:focus-visible { outline: none; }
-.ftypes__in:focus { box-shadow: inset 0 0 0 1px var(--accent-line), 0 0 0 3px var(--accent-soft); }
-.ftypes__in.is-error { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ripe-error) 60%, transparent); }
 .ftypes__msg {
   margin: 0;
   padding: 0 var(--space-4) var(--space-3);

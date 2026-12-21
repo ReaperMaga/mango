@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown, CircleAlert, CircleCheck, FolderPlus, Server, TriangleAlert } from 'lucide-vue-next'
+import { ChevronDown, CircleAlert, CircleCheck, FolderOpen, FolderPlus, Server, TriangleAlert } from 'lucide-vue-next'
 import type { EnvRemote, LoreNew } from '~/types/ipc'
 import type { MenuItem } from '~/types/ui'
 import { ENV_WORK_DIR, useEnvironments } from '~/stores/environments'
@@ -292,7 +292,7 @@ async function submit() {
       </UiField>
 
       <UiField :label="where ? t('project.new.locationEnv') : t('project.new.location')" for="np-location" :error="touched ? locationError : null">
-        <div class="np__picker">
+        <div class="field-row">
           <input
             id="np-location"
             v-model="location"
@@ -302,7 +302,10 @@ async function submit() {
             spellcheck="false"
             :disabled="busy"
           >
-          <UiButton :disabled="busy" :aria-expanded="where ? browsing : undefined" @click="browse">{{ where && browsing ? t('common.actions.done') : t('project.browse') }}</UiButton>
+          <UiIconButton size="sm" :disabled="busy" :aria-expanded="where ? browsing : undefined"
+            :label="where && browsing ? t('common.actions.done') : t('project.browse')" @click="browse">
+            <CircleCheck v-if="where && browsing" /><FolderOpen v-else />
+          </UiIconButton>
         </div>
       </UiField>
       <ProjectEnvFolders
@@ -343,8 +346,7 @@ async function submit() {
               <button
                 id="np-lore-server"
                 type="button"
-                class="np__select"
-                :class="{ 'is-open': menuOpen }"
+                class="input input-select"
                 aria-haspopup="menu"
                 :aria-expanded="menuOpen"
                 :disabled="busy"
@@ -352,7 +354,7 @@ async function submit() {
               >
                 <span class="np__select-label">{{ loreServerLabel }}</span>
                 <code v-if="loreUrl" class="np__select-sub">{{ loreUrl }}</code>
-                <ChevronDown class="np__select-chev" aria-hidden="true" />
+                <ChevronDown class="select-caret" aria-hidden="true" />
               </button>
             </template>
           </UiMenu>
@@ -429,9 +431,7 @@ async function submit() {
 
 <style scoped>
 .np { display: grid; }
-.np__picker { display: flex; gap: var(--space-2); }
-.np__picker .input { flex: 1; min-width: 0; }
-.np .np__picker .input.np__mono { font-family: var(--font-mono); font-size: var(--text-xs); }
+.np .input.np__mono { font-family: var(--font-mono); font-size: var(--text-sm); }
 .np .input:disabled { color: var(--fg-muted); cursor: default; }
 .np__browse { margin-top: var(--space-2); }
 
@@ -462,28 +462,8 @@ async function submit() {
 .np__link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 /* The server choice: a select like Where. */
-.np__select {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  min-width: 0;
-  height: 32px;
-  padding: 0 var(--space-2) 0 var(--space-3);
-  background: var(--bg-inset);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  color: var(--fg);
-  font-size: var(--text-sm);
-  white-space: nowrap;
-  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
-}
-.np__select:hover:not(:disabled), .np__select.is-open { border-color: var(--line-strong); }
-.np__select:focus-visible { outline: none; border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
-.np__select:disabled { opacity: 0.55; }
 .np__select-label { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; }
 .np__select-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--text-xs); color: var(--fg-subtle); }
-.np__select-chev { flex: none; width: 14px; height: 14px; margin-left: auto; color: var(--fg-subtle); }
 
 /* How the chosen server answered this computer. */
 .np__state {

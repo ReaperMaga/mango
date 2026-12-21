@@ -302,7 +302,7 @@ function close() {
         :hint="t('envs.host.keyFileHint')"
         :error="errorFor('identityFile')"
       >
-        <div class="hf__picker">
+        <div class="field-row">
           <input
             id="hf-key"
             v-model="identityFile"
@@ -313,7 +313,7 @@ function close() {
             spellcheck="false"
             :disabled="password"
           >
-          <UiButton v-if="canBrowse" :disabled="password" @click="browseKey">{{ t('envs.host.browse') }}</UiButton>
+          <UiButton v-if="canBrowse" size="sm" variant="ghost" :disabled="password" @click="browseKey">{{ t('envs.host.browse') }}</UiButton>
         </div>
       </UiField>
 
@@ -483,14 +483,12 @@ function close() {
   color: var(--fg-subtle);
   line-height: var(--leading-tight);
 }
-.hf__picker { display: flex; gap: var(--space-2); }
 .hf__password { display: flex; align-items: flex-start; gap: var(--space-2); margin-top: var(--space-3); cursor: pointer; }
 .hf__password input { flex: none; margin-top: 3px; accent-color: var(--accent); }
 .hf__password-text { display: grid; gap: 2px; min-width: 0; }
 .hf__password-label { font-size: var(--text-sm); color: var(--fg); }
 /* Checks the whole server, not one field: it leads the footer. */
 .hf__check { margin-right: auto; }
-.hf__picker .input { flex: 1; min-width: 0; }
 
 /* ---- check result ---- */
 .hf__probe {

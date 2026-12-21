@@ -110,6 +110,8 @@
      paints the window, islands and accent fills while the --bg-* and --accent tokens
      stay real colours for color-mix(), masks and small marks. */
   --paint-app: var(--bg-app);
+  --field-bg: color-mix(in oklab, var(--bg-panel) 84%, var(--bg-inset));
+  --field-line: color-mix(in oklab, var(--line) 62%, var(--line-strong));
   --paint-ground: var(--bg-ground);
   --paint-island: var(--bg-island);
   --paint-accent: var(--accent);

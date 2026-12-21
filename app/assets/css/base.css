@@ -79,6 +79,77 @@ button:disabled {
   border-radius: var(--radius-xs);
 }
 
+/* Single-control fields share their outline with the label. Compound fields
+   (e.g. a list of ports) keep a separate label and individual input outlines. */
+.input-surface, .input-compact, .input-select:where(:not(.input)) {
+  min-width: 0;
+  background: var(--field-bg);
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius-md);
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+
+  &:hover { border-color: var(--line-strong); }
+  /* Keep the field active when focus moves to a teleported menu. */
+  &:focus-within, &[aria-expanded='true'], &:has(> .menu > :where(.input-select[aria-expanded='true'])) {
+    border-color: var(--focus-ring);
+    outline: 2px solid var(--accent-soft);
+    outline-offset: 0;
+    background: var(--bg-panel);
+    & > .input-caption { color: var(--accent-ink); }
+  }
+  &.is-error, &.has-error, &[aria-invalid='true'] {
+    border-color: var(--ripe-error);
+    outline-color: color-mix(in oklab, var(--ripe-error) 14%, transparent);
+  }
+}
+.input-compact {
+  background: var(--bg-inset);
+  color: var(--fg);
+  font-size: var(--text-sm);
+}
+input.input-compact, textarea.input-compact {
+  height: var(--space-8);
+  padding: 0 var(--space-2);
+}
+.input-compact::placeholder { color: var(--fg-subtle); }
+.input-surface { border-radius: var(--radius-lg); }
+.input-caption { font-size: var(--text-sm); font-weight: 560; color: var(--fg-muted); }
+.input-surface.is-error > .input-caption { color: var(--ripe-error-fg); }
+
+/* A picker embedded in UiField shares the surrounding label and outline.
+   Standalone pickers keep one line, including in narrow tool windows. */
+.input-select {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  color: var(--fg);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  text-align: left;
+  &:where(:not(.input)) { height: var(--space-8); padding: 0 var(--space-2) 0 var(--space-3); }
+  &:disabled { opacity: 0.6; cursor: default; }
+  & > .select-caret {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-inline-start: auto;
+    color: var(--fg-subtle);
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+  &:is(:focus-visible, [aria-expanded='true']) > .select-caret { color: var(--accent-ink); }
+  &[aria-expanded='true'] > .select-caret { transform: rotate(180deg); }
+}
+.input-select--small {
+  height: 28px;
+  padding-inline: var(--space-2);
+  gap: var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--fg-muted);
+}
+.select-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
 a {
   color: var(--accent-ink);
   text-underline-offset: 3px;
@@ -338,4 +409,4 @@ body.is-reordering .sb__actions { opacity: 0 !important; }
 .pop-detail b { color: var(--fg); font-weight: 600; }
 
 /* The control that opened a menu stays marked while it is open (menus set aria-expanded on it). */
-[aria-haspopup][aria-expanded='true'] { background: var(--bg-active); color: var(--fg); }
+[aria-haspopup][aria-expanded='true']:not(:where(.input-select)) { background: var(--bg-active); color: var(--fg); }

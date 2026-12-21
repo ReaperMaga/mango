@@ -77,14 +77,13 @@ const exposed = computed(() => !addressError.value && exposesPublicly(address.va
             <button
               :id="`${idPrefix}-address`"
               type="button"
-              class="lpf__select"
-              :class="{ 'is-open': open }"
+              class="input input-select"
               aria-haspopup="menu"
               :aria-expanded="open"
               @click="toggle"
             >
-              <span class="lpf__select-label">{{ label }}</span>
-              <ChevronDown aria-hidden="true" />
+              <span class="select-value">{{ label }}</span>
+              <ChevronDown class="select-caret" aria-hidden="true" />
             </button>
           </template>
         </UiMenu>
@@ -128,27 +127,7 @@ const exposed = computed(() => !addressError.value && exposesPublicly(address.va
 .lpf__mono { margin-top: 6px; font-family: var(--font-mono); font-size: var(--text-xs); }
 .lpf__port { font-variant-numeric: tabular-nums; }
 
-/* A menu trigger that reads as a field (as in the create dialog). */
-.lpf__select {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  height: 32px;
-  padding: 0 var(--space-2) 0 var(--space-3);
-  background: var(--bg-inset);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  text-align: left;
-  color: var(--fg);
-  transition: border-color var(--dur-fast) var(--ease-out);
-}
-.lpf__select:hover { border-color: var(--line-strong); }
-.lpf__select.is-open { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
-.lpf__select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.lpf__select-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.lpf__select :deep(svg) { flex: none; width: 14px; height: 14px; color: var(--fg-subtle); }
+.select-value { font-variant-numeric: tabular-nums; }
 
 .lpf__hint { margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); text-wrap: pretty; }
 .lpf__warn {

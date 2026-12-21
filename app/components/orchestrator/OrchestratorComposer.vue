@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { FolderOpen, Mic, Paperclip, Square, X } from 'lucide-vue-next'
+import { FolderOpen, Maximize2, Mic, Minimize2, Paperclip, Square, X } from 'lucide-vue-next'
 import type { Attachment } from '~/types/chat'
 import type { Orchestration } from '~/types/orchestration'
+import { formatLocale } from '~/i18n'
 import { useWorkspace } from '~/stores/workspace'
 import { useVoice } from '~/stores/voice'
 import { useDictation } from '~/composables/useDictation'
@@ -16,6 +17,8 @@ const props = defineProps<{
   run: Orchestration
   id?: string
   label?: string
+  heading?: string
+  validation?: string
   placeholder?: string
   rows?: number
   disabled?: boolean
@@ -24,12 +27,19 @@ const props = defineProps<{
 }>()
 const text = defineModel<string>({ required: true })
 const files = defineModel<Attachment[]>('attachments', { required: true })
-const emit = defineEmits<{ submit: []; blur: []; 'update:busy': [busy: boolean] }>()
+const emit = defineEmits<{ submit: []; 'update:busy': [busy: boolean] }>()
 const { t } = useI18n()
 const voice = useVoice()
 const ws = useWorkspace()
 const field = ref<HTMLTextAreaElement | null>(null)
 const zone = ref<HTMLElement | null>(null)
+const expanded = ref(false)
+function toggleSize() {
+  // A manual drag leaves an inline height, which would override both presets.
+  zone.value?.style.removeProperty('height')
+  expanded.value = !expanded.value
+  focus()
+}
 const live = ref('')
 const loading = ref(false)
 // Files picked for a private question stay on the desktop, even for an environment-driven run.
@@ -146,12 +156,20 @@ function key(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div ref="zone" class="compose" :data-own-escape="speaking || undefined" @keydown="key" @focusout="blur">
+  <div ref="zone" class="compose input-surface" :class="{ expanded, 'is-error': validation }" :data-own-escape="speaking || undefined" @keydown="key" @focusout="blur" @click.self="focus">
+    <div v-if="heading" class="input-caption">
+      <label :for="id">{{ heading }}</label>
+      <UiIconButton size="sm" :label="t(expanded ? 'setupUI.collapseGoal' : 'setupUI.expandGoal')" @click="toggleSize">
+        <Minimize2 v-if="expanded" /><Maximize2 v-else />
+      </UiIconButton>
+    </div>
     <textarea
-      :id="id" ref="field" v-model="text" :aria-label="label || placeholder" :placeholder="placeholder"
-      :rows="rows ?? 3" :maxlength="maxlength" :disabled="disabled" @paste="onPaste" @blur="emit('blur')"
+      :id="id" ref="field" v-model="text" :aria-label="heading ? undefined : label || placeholder"
+      :aria-invalid="!!validation || undefined" :aria-describedby="validation ? id + '-error' : undefined" :placeholder="placeholder"
+      :rows="rows ?? 3" :maxlength="maxlength" :disabled="disabled" @paste="onPaste"
     />
     <p v-if="live" class="live">{{ live }}</p>
+    <p v-if="validation" :id="id + '-error'" role="alert">{{ validation }}</p>
     <div class="bar">
       <input ref="fileInput" type="file" multiple hidden @change="onFileInput">
       <UiButton size="sm" variant="ghost" :disabled="disabled" :title="t('chat.composer.attach')" :aria-label="t('setupUI.attach')" @click="pick">
@@ -162,7 +180,7 @@ function key(e: KeyboardEvent) {
           <UiIconButton size="sm" :label="t('setupUI.artifact')" :disabled="disabled || attachments.length + pending.length >= MAX_ATTACHMENTS" @click="show"><FolderOpen /></UiIconButton>
         </template>
       </UiMenu>
-      <span class="speech" role="status">
+      <span v-if="speaking" class="speech" role="status">
         <template v-if="phase === 'recording'">
           <span class="sr-only">{{ t('chat.composer.recording') }}</span>
           <meter :aria-label="t('chat.composer.recording')" :value="level" max="1" />
@@ -174,6 +192,7 @@ function key(e: KeyboardEvent) {
         <Square v-if="speaking" /><Mic v-else /><span class="mic-label">{{ dictateLabel }}</span>
       </UiButton>
       <UiIconButton v-if="speaking" size="sm" :label="t('common.actions.cancel')" @click="discard"><X /></UiIconButton>
+      <span v-if="maxlength" class="count tabular">{{ text.length.toLocaleString(formatLocale()) }} / {{ maxlength.toLocaleString(formatLocale()) }}</span>
     </div>
     <template v-if="attachments.length || pending.length">
       <ChatAttachmentList :attachments="attachments" :pending="pending" :removable="!disabled" @remove="removeAttachment" />
@@ -207,12 +226,15 @@ function key(e: KeyboardEvent) {
   max-height: max(12lh, 55vh);
   min-width: 0;
   padding: var(--space-2);
-  background: var(--bg-inset);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
-.compose:focus-within { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
+.compose:has(> .input-caption) {
+  grid-template-rows: auto minmax(2lh, 1fr);
+  padding: var(--space-2) var(--space-4);
+}
+.compose.expanded { height: min(22lh, 55vh); }
+.input-caption { display: flex; align-items: center; justify-content: space-between; }
+.input-caption label { flex: 1; cursor: text; }
+.input-caption + textarea { padding-inline: 0; font-size: var(--text-lg); }
 textarea {
   display: block;
   width: 100%;
@@ -229,9 +251,18 @@ textarea {
 }
 textarea::placeholder, p { color: var(--fg-subtle); }
 .bar, .speech { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
-.bar { margin: var(--space-2) var(--space-1) 0 0; }
-.speech { margin-left: auto; font-size: var(--text-xs); }
+.bar {
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line);
+}
+.speech, .count { font-size: var(--text-xs); }
+.count { margin-inline: auto var(--space-2); color: var(--fg-subtle); }
+@container composer (max-width: 360px) {
+  .bar:has(.speech) .count { display: none; }
+}
 @container composer (max-width: 300px) {
+  .count { display: none; }
   .bar:has(.menu, meter) .attach-label { display: none; }
   .bar:has(meter) .mic-label { display: none; }
 }

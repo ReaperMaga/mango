@@ -81,33 +81,14 @@ const current = computed(() => props.options.find(o => o.value === props.modelVa
 <template>
   <UiMenu :items="items" :placement="placement ?? 'over'" :width="220" :label="label ?? t('common.actions.choose')">
     <template #default="{ toggle, open }">
-      <button type="button" class="ssel" :class="{ 'is-open': open }" :aria-labelledby="labelledby" aria-haspopup="menu" :aria-expanded="open" @click="toggle">
-        <span class="ssel__value">{{ current }}</span><ChevronDown aria-hidden="true" />
+      <button type="button" class="ssel input-select" :title="current" :aria-labelledby="labelledby"
+        :aria-label="labelledby ? undefined : label" aria-haspopup="menu" :aria-expanded="open" @click="toggle">
+        <span class="select-value">{{ current }}</span><ChevronDown class="select-caret" aria-hidden="true" />
       </button>
     </template>
   </UiMenu>
 </template>
 
 <style scoped>
-/* A field-like button: the choice on the left, the chevron at the right edge. */
-.ssel {
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-width: 150px;
-  max-width: 100%;
-  height: 28px;
-  padding: 0 var(--space-2) 0 10px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-canvas);
-  box-shadow: inset 0 0 0 1px var(--line);
-  font-size: var(--text-sm);
-  color: var(--fg);
-  white-space: nowrap;
-  transition: box-shadow var(--dur-fast) var(--ease-out);
-}
-.ssel:hover, .ssel.is-open { box-shadow: inset 0 0 0 1px var(--line-strong); }
-.ssel__value { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.ssel svg { flex: none; width: 13px; height: 13px; color: var(--fg-faint); }
+.ssel { min-width: 150px; }
 </style>

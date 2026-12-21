@@ -52,8 +52,8 @@ onMounted(() => { if (!envs.loaded) envs.load().catch(() => {}) })
       <button
         :id="id"
         type="button"
-        class="pw"
-        :class="[`pw--${variant}`, { 'is-open': isOpen }]"
+        class="input-select"
+        :class="{ input: variant === 'field', 'input-select--small': variant === 'quiet' }"
         aria-haspopup="menu"
         :aria-expanded="isOpen"
         :disabled="disabled"
@@ -65,48 +65,16 @@ onMounted(() => { if (!envs.loaded) envs.load().catch(() => {}) })
         <span class="pw__label" :class="{ 'is-placeholder': !modelValue && placeholder }">{{ shown.label }}</span>
         <span v-if="shown.sub" class="pw__sub">{{ shown.sub }}</span>
         <EnvsEnvStatus v-if="mark" class="pw__mark" :status="mark.status" />
-        <ChevronDown class="pw__chev" aria-hidden="true" />
+        <ChevronDown class="select-caret" aria-hidden="true" />
       </button>
     </template>
   </UiMenu>
 </template>
 
 <style scoped>
-.pw {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  max-width: 100%;
-  color: var(--fg);
-  font-size: var(--text-sm);
-  white-space: nowrap;
-  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.pw:disabled { opacity: 0.55; }
-.pw--field {
-  width: 100%;
-  height: 32px;
-  padding: 0 var(--space-2) 0 10px;
-  background: var(--bg-inset);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-}
-.pw--field:hover:not(:disabled), .pw--field.is-open { border-color: var(--line-strong); }
-.pw--field:focus-visible { outline: none; border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
-.pw--quiet {
-  height: 26px;
-  padding: 0 4px 0 6px;
-  border-radius: var(--radius-sm);
-  font-weight: 560;
-}
-.pw--quiet:hover:not(:disabled), .pw--quiet.is-open { background: var(--bg-hover); }
-
 .pw__icon { flex: none; width: 14px; height: 14px; stroke-width: 1.75; color: var(--fg-subtle); }
 .pw__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pw__label.is-placeholder { color: var(--fg-faint); }
 .pw__sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle); font-weight: 400; }
 .pw__mark { flex: none; }
-.pw__chev { flex: none; width: 14px; height: 14px; margin-left: auto; color: var(--fg-subtle); }
-.pw--quiet .pw__chev { margin-left: 0; }
 </style>

@@ -64,6 +64,9 @@ export const git: Messages['git'] = {
   },
   renamedFrom: 'Umbenannt von {path}',
   panel: {
+    filterFiles: 'Dateien filtern…',
+    unstageMatching: 'Gefilterte Dateien unstagen',
+    clearBeforeCommit: 'Filter löschen, um alle Dateien für diesen Commit zu prüfen.',
     couldNotRefresh: 'Aktualisieren fehlgeschlagen.',
     detached: '{head} (losgelöst)',
     noBranch: 'Kein Branch',

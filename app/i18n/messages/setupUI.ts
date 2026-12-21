@@ -1,5 +1,7 @@
 export const setupUI = {
   en: {
+    expandGoal: "Expand goal",
+    collapseGoal: "Collapse goal",
     attach: "Attach files",
     artifact: "Run files",
     voice: "Settings → Voice",
@@ -123,6 +125,8 @@ export const setupUI = {
     relink: "Appending keeps the goal and replaces its link to “{name}”.",
   },
   de: {
+    expandGoal: "Ziel vergrößern",
+    collapseGoal: "Ziel verkleinern",
     attach: "Dateien anhängen",
     artifact: "Durchlaufdateien",
     voice: "Einstellungen → Spracheingabe",
@@ -246,6 +250,8 @@ export const setupUI = {
     relink: "Beim Anhängen bleibt das Ziel erhalten. Der Link zu „{name}“ wird ersetzt.",
   },
   ru: {
+    expandGoal: "Развернуть цель",
+    collapseGoal: "Свернуть цель",
     attach: "Прикрепить файлы",
     artifact: "Файлы запуска",
     voice: "Настройки → Голос",

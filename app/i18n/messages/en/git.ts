@@ -62,6 +62,9 @@ export const git = {
   },
   renamedFrom: 'Renamed from {path}',
   panel: {
+    filterFiles: 'Filter files…',
+    unstageMatching: 'Unstage matching files',
+    clearBeforeCommit: 'Clear the filter to review all files included in this commit.',
     couldNotRefresh: 'Couldn\'t refresh.',
     detached: '{head} (detached)',
     noBranch: 'No branch',

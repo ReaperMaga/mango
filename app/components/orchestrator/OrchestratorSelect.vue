@@ -44,17 +44,17 @@ async function open(toggle: () => void) {
 
 <template>
   <UiMenu class="orc-select" :class="size && 'orc-select--' + size" :label="label" :items="items"
-    :width="width" :max-width="size === 'count' ? width : Math.max(width, 420)" :max-height="360" :search="searchable">
+    :width="width" :max-width="size === 'count' ? width : Math.max(width, 420)" :max-height="360" :search="searchable" fixed-search>
     <template #default="{ toggle, open: expanded }">
-      <button :id="id" ref="trigger" class="choice" type="button" aria-haspopup="menu" :aria-expanded="expanded"
+      <button :id="id" ref="trigger" class="choice input-select" :class="{ input: size === 'field' }" type="button" aria-haspopup="menu" :aria-expanded="expanded"
         :disabled="disabled || !options.length" :aria-label="label" :aria-describedby="valueId"
         :title="label === caption ? label : label + ' · ' + caption"
         @click="open(toggle)" @keydown.down.prevent="open(toggle)" @keydown.up.prevent="open(toggle)">
         <slot><component :is="current.icon" v-if="current?.icon" class="icon" aria-hidden="true" /></slot>
-        <span :id="valueId" class="caption" :class="{ placeholder: !current }">
+        <span :id="valueId" class="select-value" :class="{ placeholder: !current }">
           {{ current?.label ?? caption }}<span v-if="current?.aside" class="aside"> · {{ current.aside }}</span>
         </span>
-        <ChevronDown class="caret" aria-hidden="true" />
+        <ChevronDown class="select-caret" aria-hidden="true" />
       </button>
     </template>
   </UiMenu>
@@ -62,32 +62,9 @@ async function open(toggle: () => void) {
 
 <style scoped>
 .orc-select { max-width: 100%; }
-.choice {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  min-width: 0;
-  height: 30px;
-  padding: 0 var(--space-2) 0 10px;
-  color: var(--fg);
-  font-size: var(--text-sm);
-  text-align: left;
-  background: var(--bg-inset);
-  border-radius: var(--radius-sm);
-  box-shadow: inset 0 0 0 1px var(--line);
-  transition: background var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
-}
-.orc-select--field .choice { height: 34px; border-radius: var(--radius-md); }
-.orc-select--chip .choice { height: 28px; gap: var(--space-1); padding-inline: var(--space-2); background: transparent; color: var(--fg-muted); font-weight: 540; }
+.choice { width: 100%; }
+.orc-select--chip .choice { height: 28px; gap: var(--space-1); padding-inline: var(--space-2); }
 .orc-select--count { flex: 0 0 80px; font-variant-numeric: tabular-nums; }
-.caption { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.caret, .icon { width: 14px; height: 14px; flex: none; color: var(--fg-subtle); }
-.caret { margin-left: auto; transition: transform var(--dur-fast) var(--ease-out); }
+.icon { width: 14px; height: 14px; flex: none; color: var(--fg-subtle); }
 .placeholder, .aside { color: var(--fg-subtle); }
-.choice:enabled:hover { background: var(--bg-hover); color: var(--fg); box-shadow: inset 0 0 0 1px var(--line-strong); }
-.choice[aria-expanded=true] { box-shadow: inset 0 0 0 1px var(--accent-line); color: var(--fg); }
-.choice[aria-expanded=true] .caret { color: var(--accent-ink); transform: rotate(180deg); }
-.choice:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.choice:disabled { opacity: 0.6; cursor: default; }
 </style>

@@ -149,11 +149,15 @@ defineExpose({ addRow })
   <!-- Rows of the variables card: one per variable, then the row that adds one -->
   <div ref="rootEl" class="envf">
     <div v-if="rows.length" ref="list" class="envf__list">
+      <div class="envf__row envf__labels" aria-hidden="true">
+        <span>{{ t('settings.envFields.name') }}</span>
+        <span>{{ t('settings.mcpPairs.value') }}</span>
+      </div>
       <div v-for="(row, i) in rows" :key="row.id" class="envf__item">
         <div class="envf__row" role="group" :aria-label="row.key.trim() || t('settings.mcpPairs.new.variable')">
           <input
             v-model="row.key"
-            class="envf__in envf__key"
+            class="envf__in envf__key input-compact"
             :class="{ 'is-error': problems[row.id]?.tone === 'error', 'is-warn': problems[row.id]?.tone === 'warn' }"
             :data-row="row.id"
             data-part="key"
@@ -169,28 +173,30 @@ defineExpose({ addRow })
             @paste="onKeyPaste($event, row)"
             @keydown.enter.prevent="onKeyEnter(row)"
           >
-          <input
-            v-model="row.value"
-            class="envf__in envf__value"
-            :class="{ 'is-masked': !row.shown }"
-            :data-row="row.id"
-            data-part="value"
-            type="text"
-            :aria-label="row.shown ? t('settings.mcpPairs.value') : t('settings.mcpPairs.valueHidden')"
-            :placeholder="t('settings.mcpPairs.valuePlaceholder')"
-            autocomplete="off"
-            autocapitalize="off"
-            spellcheck="false"
-            data-1p-ignore
-            data-lpignore="true"
-            @copy="guardCopy($event, row)"
-            @cut="guardCopy($event, row)"
-            @input="write"
-            @keydown.enter.prevent="onValueEnter(i)"
-          >
-          <UiIconButton size="sm" :label="row.shown ? t('settings.mcpPairs.hideValue') : t('settings.mcpPairs.showValue')" :active="row.shown" @click="row.shown = !row.shown">
-            <EyeOff v-if="row.shown" /><Eye v-else />
-          </UiIconButton>
+          <div class="envf__value input-compact">
+            <input
+              v-model="row.value"
+              class="envf__in"
+              :class="{ 'is-masked': !row.shown }"
+              :data-row="row.id"
+              data-part="value"
+              type="text"
+              :aria-label="row.shown ? t('settings.mcpPairs.value') : t('settings.mcpPairs.valueHidden')"
+              :placeholder="t('settings.mcpPairs.valuePlaceholder')"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              data-1p-ignore
+              data-lpignore="true"
+              @copy="guardCopy($event, row)"
+              @cut="guardCopy($event, row)"
+              @input="write"
+              @keydown.enter.prevent="onValueEnter(i)"
+            >
+            <UiIconButton size="sm" :label="row.shown ? t('settings.mcpPairs.hideValue') : t('settings.mcpPairs.showValue')" :active="row.shown" @click="row.shown = !row.shown">
+              <EyeOff v-if="row.shown" /><Eye v-else />
+            </UiIconButton>
+          </div>
           <UiIconButton size="sm" :label="t('settings.mcpPairs.remove.variable')" @click="removeRow(i)"><X /></UiIconButton>
         </div>
         <p
@@ -219,32 +225,28 @@ defineExpose({ addRow })
 </template>
 
 <style scoped>
-.envf__item { padding: 6px var(--space-3) 6px var(--space-4); }
-.envf__item + .envf__item, .envf__foot { box-shadow: 0 -1px 0 var(--line-soft); }
-.envf__row { display: flex; align-items: center; gap: var(--space-2); }
-
-.envf__in {
-  height: 28px;
-  min-width: 0;
-  padding: 0 10px;
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  color: var(--fg);
-  background: var(--bg-inset);
-  border: 0;
-  border-radius: var(--radius-sm);
-  box-shadow: inset 0 0 0 1px var(--line);
-  transition: box-shadow var(--dur-fast) var(--ease-out);
+.envf__list { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4); }
+.envf__item { min-width: 0; }
+.envf__row {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1fr) var(--space-6);
+  align-items: center;
+  gap: var(--space-2);
 }
-.envf__key { flex: 0 1 200px; }
-.envf__value { flex: 1 1 0; }
-.envf__in::placeholder { color: var(--fg-faint); }
-.envf__in:hover:not(:focus) { box-shadow: inset 0 0 0 1px var(--line-strong); }
-.envf__in:focus-visible { outline: none; }
-.envf__in:focus { box-shadow: inset 0 0 0 1px var(--accent-line), 0 0 0 3px var(--accent-soft); }
-.envf__value.is-masked { -webkit-text-security: disc; }
-.envf__key.is-error { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ripe-error) 60%, transparent); }
-.envf__key.is-warn { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ripe-waiting) 55%, transparent); }
+.envf__labels { color: var(--fg-muted); font-weight: 540; font-size: var(--text-sm); }
+.envf__in {
+  min-width: 0;
+  padding: 0 var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+.envf__key.input-compact, .envf__value { height: calc(var(--space-8) + var(--space-1)); }
+.envf__value { display: flex; align-items: center; padding-right: var(--space-1); }
+.envf__value .envf__in { flex: 1; height: 100%; background: transparent; border: 0; outline: none; }
+.envf__in::placeholder { color: var(--fg-subtle); }
+.envf__in.is-masked { -webkit-text-security: disc; }
+.envf__key.is-warn { border-color: var(--ripe-waiting); }
+.envf__foot { border-top: 1px solid var(--line-soft); }
 
 .envf__msg {
   margin: var(--space-1) 0 0;
