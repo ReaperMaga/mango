@@ -2,6 +2,18 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.57.0
+
+### New
+
+- Keep workers busy across independent tasks and approved phases.
+
+### Fixes
+
+- Enforce GitHub requirements and move settled teams out of the active sidebar.
+- Honor German requests for issues and pull requests.
+- Refresh the tracker repository when a run resumes.
+
 ## 0.56.0
 
 ### New
