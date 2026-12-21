@@ -85,7 +85,7 @@ export function workspaceSession(o: Orchestration, driver: WorkspaceDriver, chec
       task.workspace = workspace
       await checkpoint()
     }),
-    integrate: (phase: Phase, task: PhaseTask) => {
+    integrate: (phase: Phase, task: PhaseTask, observe: (execute: () => Promise<void>) => Promise<void> = execute => execute()) => {
       const current = integrationGuard(o, phase, task)
       const expectedResult = task.workspace?.result
       const check = () => {
@@ -101,8 +101,10 @@ export function workspaceSession(o: Orchestration, driver: WorkspaceDriver, chec
           await snapshot(phase)
           check()
         }
-        const result = await driver({ op: 'integrate', ...phaseOp(phase, task), expectedResult, acceptCurrent: task.resolvedTree })
-        if (result.workspace?.result !== expectedResult) throw new Error('The worker change has moved.')
+        await observe(async () => {
+          const result = await driver({ op: 'integrate', ...phaseOp(phase, task), expectedResult, acceptCurrent: task.resolvedTree })
+          if (result.workspace?.result !== expectedResult) throw new Error('The worker change has moved.')
+        })
         await snapshot(phase)
         await checkpoint()
       })

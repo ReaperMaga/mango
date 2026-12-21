@@ -18,14 +18,14 @@ test('phase expansion preserves topology, live observations and distinct review 
   assert.equal(expanded.live.nodes.get(fix.id)?.measurements?.costUsd, null)
 })
 
-test('node and directed edge identities distinguish retries, tuple boundaries and edge kinds', () => {
+test('node and directed edge identities distinguish retries and tuple boundaries, independent of edge style', () => {
   const a = graphNodeId('task', 'a', 'b-c', '1')
   const b = graphNodeId('task', 'a-b', 'c', '1')
   assert.notEqual(a, b)
   assert.notEqual(graphNodeId('plan', null, null, null), graphNodeId('plan', 'null', null, null))
   assert.equal(new Set(Array.from({ length: 512 }, (_, i) => graphNodeId('task', 'a', 'b-c', String(i)))).size, 512)
   assert.notEqual(graphEdge('dependency', a, b).id, graphEdge('dependency', b, a).id)
-  assert.notEqual(graphEdge('dependency', a, b).id, graphEdge('planned', a, b).id)
+  assert.equal(graphEdge('dependency', a, b).id, graphEdge('history', a, b).id)
 })
 
 test('every edge, inspector and live observation belongs to its projection', () => {

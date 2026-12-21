@@ -357,6 +357,10 @@ export interface RunOutcome {
  * Missing measurements are unknown. Never store prompts, tool output or private messages here. */
 export interface RunAttempt {
   id: string
+  /** Goal generation at dispatch for checks, summaries and final pushes. */
+  cycle?: number
+  /** The managed job gated by this checkout verification. */
+  before?: 'review' | 'close' | 'build' | 'fix'
   /** Publication substep. Contains no issue text, URLs or repository coordinates. */
   operation?: 'create' | 'comment' | 'edit' | 'close' | 'publish' | 'open' | 'merge'
   kind: 'plan' | 'steer' | 'assign' | 'work' | 'build' | 'review' | 'fix' | 'check' | 'wrap'
@@ -425,6 +429,10 @@ export interface Orchestration {
   planned?: true
   /** Completion checks done. */
   checks: number
+  /** Display history only. The scheduler uses checks and lastCheck exclusively.
+   * after counts the locked phases before this check. */
+  completionCycle?: number
+  checkHistory?: { cycle: number; n: number; after: number; result: CheckOutcome; summarized?: true }[]
   /** How the last completion check ended. */
   lastCheck?: CheckOutcome
   /** Input fingerprint at the positive check. Older runs have no stamp. */

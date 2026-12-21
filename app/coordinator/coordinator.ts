@@ -314,7 +314,9 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     const askedAt = t.messages.length - 1
     t.updatedAt = now()
     saveChat(t)
-    if (lost || control.stopping) return NOT_STARTED
+    const spawn = opts.spawnFor(cli, provider, worktree?.path)
+    readControl()
+    if (refused()) return NOT_STARTED
     const sys = systemPromptFor(o, p)
     let agentRun: AgentRun | null = null
     let steerable = false
@@ -368,7 +370,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
         sessionId: t.sessionId ?? null, needContext: !(t.context && t.context.max > 0),
         ...(sys ? { appendSystemPrompt: cli === 'claude' ? sys.replace(/\s*\n\s*/g, ' ') : sys } : {}),
         ...(provider ? { provider: provider.name } : {}),
-        spawn: opts.spawnFor(cli, provider, worktree?.path),
+        spawn,
         onSteerReady: () => { steerable = true },
         emit,
       })

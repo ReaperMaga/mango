@@ -520,6 +520,20 @@ test('fs and terminal requests are answered "method not found"', async () => {
   assert.equal(t.fake.sent.find(m => m.method === 'initialize')!.params.clientCapabilities.fs.writeTextFile, false)
 })
 
+test('only a foreground shell completion with an explicit exit reports the exit code', async () => {
+  for (const [metadata, expected] of [[{ exit: 0 }, 0], [{ exit: 1 }, 1], [{ status: 'running', exit: 0 }, undefined], [{}, undefined]] as const) {
+    const t = turn(agent(INIT_V2, m => [
+      update({ sessionUpdate: 'tool_call', toolCallId: 'c1', name: 'shell', title: 'pnpm test', kind: 'execute', status: 'in_progress', rawInput: { command: 'pnpm test' } }),
+      update({ sessionUpdate: 'tool_call_update', toolCallId: 'c1', status: 'completed', rawOutput: { metadata } }),
+      result(m.id!, { stopReason: 'end_turn' }),
+    ]))
+    await t.finished
+    const end = t.events.find(e => e.type === 'tool-end')
+    assert.ok(end)
+    assert.equal(end.exitCode, expected)
+  }
+})
+
 test('a shell command starts once it has its command; the plan becomes a row', async () => {
   const t = turn(agent(INIT_V2, m => [
     update({ sessionUpdate: 'tool_call', toolCallId: 'c1', name: 'shell', title: 'shell', kind: 'execute', status: 'pending', locations: [{ path: '/p' }], rawInput: { cwd: '/p' } }),

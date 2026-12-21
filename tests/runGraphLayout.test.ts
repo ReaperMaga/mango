@@ -14,7 +14,7 @@ import {
 } from '../app/utils/runGraphLayout.ts'
 import {
   ancestors, centerOn, criticalPath, descendants, fitRect, focusNodes, followTarget, inView, neighborIn,
-  reconcileViewport, rectOf, searchGraph, zoomAt,
+  reconcileViewport, rectOf, searchGraph, ZOOM, zoomAt,
 } from '../app/utils/runGraphTraversal.ts'
 import { collapsed, expanded, incompleteHistory } from './fixtures/runGraph.ts'
 
@@ -31,7 +31,7 @@ const state = (status: GraphStatus, wallMs: number | null = null): GraphNodeStat
 
 function liveOf(graph: RunGraph, statusOf: (n: GraphNode, i: number) => GraphNodeState, history: GraphLiveState['history'] = 'complete'): GraphLiveState {
   return {
-    runId: graph.runId, freshness: 'local', observedAt: 0, history, measurements: null, criticalPath: null,
+    attemptNodes: new Map(), plannedEdges: new Set(), runId: graph.runId, freshness: 'local', observedAt: 0, history, measurements: null, criticalPath: null,
     nodes: new Map(graph.nodes.map((n, i) => [n.id, statusOf(n, i)])),
   }
 }
@@ -77,8 +77,26 @@ function bigRun(phases: number, tasks: number): RunGraph {
   const completion = node('completion', null, null)
   const outcome = node('outcome', null, null)
   nodes.push(completion, outcome)
-  edges.push(graphEdge('planned', prev.id, completion.id), graphEdge('planned', completion.id, outcome.id))
+  edges.push(graphEdge('dependency', prev.id, completion.id), graphEdge('dependency', completion.id, outcome.id))
   return { runId: 'big', nodes, edges }
+}
+
+/** Phases of `tasks`-long dependency chains, each phase after the last: long chains in adjacent frames. */
+function phaseChains(phases: number, tasks: number): RunGraph {
+  const plan = node('plan', null, null)
+  const nodes: GraphNode[] = [plan]
+  const edges: GraphEdge[] = []
+  let prev = plan
+  for (let p = 0; p < phases; p++) {
+    const id = `c${p}`
+    const group = node('phase', id, null)
+    const ts = Array.from({ length: tasks }, (_, t) => node('task', id, `t${t}`))
+    nodes.push(group, ...ts)
+    edges.push(graphEdge('history', prev.id, group.id), graphEdge('dependency', prev.id, ts[0]!.id))
+    ts.slice(1).forEach((t, i) => edges.push(graphEdge('dependency', ts[i]!.id, t.id)))
+    prev = ts.at(-1)!
+  }
+  return { runId: 'chains', nodes, edges }
 }
 
 function chain(n: number): RunGraph {
@@ -103,7 +121,44 @@ const overlaps = (a: GraphRect, b: GraphRect) =>
 const contains = (outer: GraphRect, inner: GraphRect) =>
   outer.x <= inner.x && outer.y <= inner.y && outer.x + outer.width >= inner.x + inner.width && outer.y + outer.height >= inner.y + inner.height
 
-/** No two laid-out rects overlap unless one is the frame holding the other; every route is orthogonal. */
+/** Whether an axis-parallel segment passes through a rect's interior (its border, within a unit, does not count). */
+function crosses(p: { x: number; y: number }, q: { x: number; y: number }, r: GraphRect, inset = 1) {
+  const x1 = r.x + inset, x2 = r.x + r.width - inset, y1 = r.y + inset, y2 = r.y + r.height - inset
+  if (x1 >= x2 || y1 >= y2) return false
+  return Math.max(p.x, q.x) > x1 && Math.min(p.x, q.x) < x2 && Math.max(p.y, q.y) > y1 && Math.min(p.y, q.y) < y2
+}
+
+/**
+ * No route passes through a node it does not connect. Its own ends and the frames of the phases holding them
+ * are passed through by design; any other node, member or frame, is not.
+ */
+function assertClear(graph: RunGraph, layout: GraphLayout) {
+  const groupOf = new Map(graph.nodes.filter(n => n.kind === 'phase' && n.phaseId !== null).map(n => [n.phaseId!, n.id]))
+  const open = [...new Set(graph.nodes.filter(n => n.kind !== 'phase' && n.phaseId !== null && layout.nodes.has(n.id)).map(n => n.phaseId!))]
+  const rects = [...layout.nodes]
+  let checked = 0
+  for (const edge of graph.edges) {
+    const points = layout.edges.get(edge.id)
+    if (!points) continue
+    const ends = [visibleNodeId(graph, open, edge.from)!, visibleNodeId(graph, open, edge.to)!]
+    const own = new Set(ends)
+    for (const id of ends) {
+      const phase = graph.nodes.find(n => n.id === id)?.phaseId
+      const group = phase ? groupOf.get(phase) : undefined
+      if (group) own.add(group)
+    }
+    for (let i = 1; i < points.length; i++) {
+      for (const [id, r] of rects) {
+        if (own.has(id)) continue
+        checked++
+        assert.ok(!crosses(points[i - 1]!, points[i]!, r), `${edge.id} crosses ${id} between ${JSON.stringify(points[i - 1])} and ${JSON.stringify(points[i])}`)
+      }
+    }
+  }
+  return checked
+}
+
+/** No two laid-out rects overlap unless one is the frame holding the other; every route is orthogonal and clear. */
 function assertSound(graph: RunGraph, layout: GraphLayout) {
   const groups = new Map(graph.nodes.filter(n => n.kind === 'phase').map(n => [n.id, n.phaseId]))
   const entries = [...layout.nodes]
@@ -121,6 +176,7 @@ function assertSound(graph: RunGraph, layout: GraphLayout) {
     for (const p of points) assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y))
   }
   for (const r of layout.nodes.values()) assert.ok(contains(layout.bounds, r))
+  assertClear(graph, layout)
 }
 
 /** A forward route leaves its source's right side and enters its target's left side. */
@@ -207,7 +263,7 @@ test('malformed graphs lay out safely: missing ends, self-loops, cycles, duplica
     nodes: [a, b, c, d, { ...a, title: 'duplicate' }],
     edges: [
       graphEdge('dependency', a.id, b.id), graphEdge('dependency', b.id, c.id), graphEdge('dependency', c.id, a.id),
-      graphEdge('history', a.id, a.id), graphEdge('dependency', a.id, 'missing'), graphEdge('planned', 'missing', c.id),
+      graphEdge('history', a.id, a.id), graphEdge('dependency', a.id, 'missing'), graphEdge('dependency', 'missing', c.id),
     ],
   }
   const layout = layoutRun(graph, ['ghost'])
@@ -260,9 +316,9 @@ test('the critical path is an estimate: durations only when all are measured, el
   assert.equal(steps.kind, 'estimate')
   assert.equal(steps.basis, 'dependencies')
   assert.equal(steps.durationMs, null)
-  assert.deepEqual(steps.nodeIds, [byKind(graph, 'plan').id, byKind(graph, 'task', 'writer').id, byKind(graph, 'integration').id])
+  assert.deepEqual(steps.nodeIds, ['finding', 'fix', 'recheck', 'completion', 'outcome'].map(k => byKind(graph, k as GraphNodeKind).id))
   // Every dependency node measured: the longer task wins on durations.
-  const ms: Record<string, number> = { plan: 10, writer: 50, tests: 80, integration: 5, finding: 1, fix: 20, recheck: 30 }
+  const ms: Record<string, number> = { plan: 10, writer: 50, tests: 80, integration: 5, finding: 1, fix: 20, recheck: 30, completion: 2, outcome: 0 }
   const timed = liveOf(graph, n => state('finished', ms[JSON.parse(n.id)[2] ?? JSON.parse(n.id)[0]] ?? ms[n.kind] ?? null))
   const path = criticalPath(graph, timed)!
   assert.equal(path.basis, 'durations')
@@ -378,4 +434,154 @@ test('500 nodes: live clock and token updates keep identity and never relayout',
   assert.notEqual(next, first)
   assert.equal(cache.runs, 2)
   for (const id of first.nodes.keys()) assert.ok(next.nodes.has(id) || graph.nodes.find(n => n.id === id)?.phaseId === 'p5', id)
+})
+
+/** Steering under an expanded phase's first task, beside a two-task chain, then an expanded phase after it. */
+function steered(): RunGraph {
+  const goal = node('goal', null, null), plan = node('plan', null, null)
+  const p = node('phase', 'build', null), a = node('task', 'build', 'a'), b = node('task', 'build', 'b')
+  const build = node('integration', 'build', null), review = node('review', 'build', 'r0')
+  const q = node('phase', 'next', null), c = node('task', 'next', 'c'), d = node('task', 'next', 'd'), e = node('integration', 'next', null)
+  const steer = node('steer', null, 'm1'), steer2 = node('steer', null, 'm2'), outcome = node('outcome', null, null)
+  return {
+    runId: 'steered',
+    nodes: [goal, plan, p, a, b, build, review, q, c, d, e, steer, steer2, outcome],
+    edges: [
+      graphEdge('history', goal.id, plan.id), graphEdge('history', plan.id, p.id), graphEdge('dependency', plan.id, a.id),
+      graphEdge('dependency', a.id, b.id), graphEdge('dependency', b.id, build.id), graphEdge('history', build.id, review.id),
+      graphEdge('history', a.id, steer.id), graphEdge('history', c.id, steer2.id),
+      graphEdge('history', p.id, q.id), graphEdge('dependency', review.id, c.id), graphEdge('dependency', a.id, d.id),
+      graphEdge('dependency', c.id, d.id), graphEdge('dependency', d.id, e.id), graphEdge('dependency', e.id, outcome.id),
+      // Into the middle of a chain from outside, and a back edge between the two frames' members.
+      graphEdge('dependency', steer.id, b.id), graphEdge('history', d.id, b.id),
+    ],
+  }
+}
+
+test('routes out of and into expanded phases cross no unrelated node', () => {
+  const graph = steered()
+  const layout = layoutRun(graph, ['build', 'next'])
+  assertSound(graph, layout)
+  const a = byKind(graph, 'task', 'a'), steer = byKind(graph, 'steer', 'm1')
+  // The reported case: task A to its steering keeps clear of task B and the integration after it.
+  const toSteer = graph.edges.find(e => e.from === a.id && e.to === steer.id)!
+  assertDirected(layout, toSteer, a.id, steer.id)
+  for (const k of [byKind(graph, 'task', 'b'), byKind(graph, 'integration')]) {
+    const r = layout.nodes.get(k.id)!
+    const points = layout.edges.get(toSteer.id)!
+    for (let i = 1; i < points.length; i++) assert.ok(!crosses(points[i - 1]!, points[i]!, r), k.id)
+  }
+  // The back edge between the frames still runs right to left, out of D's left side into B's right side.
+  const back = layout.edges.get(graph.edges.at(-1)!.id)!
+  const d = layout.nodes.get(byKind(graph, 'task', 'd').id)!, b = layout.nodes.get(byKind(graph, 'task', 'b').id)!
+  const near = (p: { x: number; y: number }, q: { x: number; y: number }) => Math.abs(p.x - q.x) < 0.01 && Math.abs(p.y - q.y) < 0.01
+  assert.ok(near(back[0]!, { x: d.x, y: d.y + d.height / 2 }), JSON.stringify(back[0]))
+  assert.ok(near(back.at(-1)!, { x: b.x + b.width, y: b.y + b.height / 2 }), JSON.stringify(back.at(-1)))
+  // Every expansion of the two phases stays clear, and repeats exactly.
+  for (const open of [[], ['build'], ['next'], ['next', 'build']]) {
+    const l = layoutRun(graph, open)
+    assertSound(graph, l)
+    assert.deepEqual(layoutRun(graph, [...open].reverse()), l)
+  }
+})
+
+test('long chains in adjacent expanded phases and 500-node runs route clear of every other node', t => {
+  const cases: Array<[string, RunGraph, string[]]> = [
+    ['11 chains of 8', phaseChains(11, 8), Array.from({ length: 11 }, (_, i) => `c${i}`)],
+    ['alternate chains', phaseChains(11, 8), Array.from({ length: 11 }, (_, i) => `c${i}`).filter((_, i) => i % 2)],
+    ['run 500 expanded', bigRun(25, 13), Array.from({ length: 25 }, (_, i) => `p${i}`)],
+    ['run 500 some', bigRun(25, 13), ['p0', 'p1', 'p7', 'p24']],
+  ]
+  for (const [name, graph, open] of cases) {
+    let layout!: GraphLayout
+    const ms = time(() => { layout = layoutRun(graph, open) })
+    const checked = assertClear(graph, layout)
+    t.diagnostic(`${name}: ${layout.nodes.size} laid out, ${layout.edges.size} routes in ${ms.toFixed(1)} ms, ${checked} segment-rect checks`)
+    assertSound(graph, layout)
+    assert.ok(ms < 3000, `${name} took ${ms} ms`)
+  }
+})
+
+/** The whole rect is in the view, inside the fit's padding (to rounding). */
+function assertFits(rect: GraphRect, view: { width: number; height: number }, padding = 24) {
+  const fit = fitRect(rect, view, padding)
+  assert.ok(fit.zoom > 0 && fit.zoom <= 1, `zoom ${fit.zoom}`)
+  assert.ok(inView(rect, fit.offset, fit.zoom, view, padding - 0.01), `${rect.width}x${rect.height} in ${view.width}x${view.height} at ${fit.zoom}`)
+  return fit
+}
+
+test('fit shows the whole graph, below the manual zoom range when it has to', t => {
+  const cases: Array<[string, RunGraph, string[], { width: number; height: number }]> = [
+    ['11 collapsed phases', bigRun(11, 8), [], { width: 720, height: 500 }],
+    ['11 expanded chains of 8', phaseChains(11, 8), Array.from({ length: 11 }, (_, i) => `c${i}`), { width: 1440, height: 900 }],
+    ['narrow window', bigRun(6, 7), ['p1', 'p3'], { width: 320, height: 600 }],
+    ['minimum window', phaseChains(11, 8), Array.from({ length: 11 }, (_, i) => `c${i}`), { width: 960, height: 600 }],
+    ['500 chain', chain(500), [], { width: 720, height: 500 }],
+    ['500 expanded', bigRun(25, 13), Array.from({ length: 25 }, (_, i) => `p${i}`), { width: 1440, height: 900 }],
+    ['500 wide', wide(498), ['w'], { width: 720, height: 500 }],
+  ]
+  for (const [name, graph, open, view] of cases) {
+    const layout = layoutRun(graph, open)
+    const fit = assertFits(layout.bounds, view)
+    t.diagnostic(`${name}: ${Math.round(layout.bounds.width)}x${Math.round(layout.bounds.height)} in ${view.width}x${view.height}, zoom ${fit.zoom.toFixed(4)}`)
+  }
+  // The reported sizes need far less than the manual minimum.
+  assert.ok(fitRect(layoutRun(bigRun(11, 8), []).bounds, { width: 720, height: 500 }).zoom < ZOOM.min)
+  // Degenerate rects and views stay finite; a small graph is never magnified past 1.
+  for (const rect of [{ x: 0, y: 0, width: 0, height: 0 }, { x: 5, y: 5, width: 0, height: 900 }, { x: -50, y: 0, width: 1e6, height: 0 }]) {
+    const fit = fitRect(rect, { width: 0, height: 0 })
+    assert.ok(Number.isFinite(fit.zoom) && fit.zoom > 0 && Number.isFinite(fit.offset.x) && Number.isFinite(fit.offset.y))
+  }
+  assert.equal(fitRect({ x: 0, y: 0, width: 10, height: 10 }, { width: 800, height: 400 }).zoom, 1)
+})
+
+test('manual zoom keeps its range and climbs back from a fit below it', () => {
+  const at = { x: 100, y: 100 }
+  // Within the range: unchanged behaviour.
+  assert.equal(zoomAt({ x: 0, y: 0 }, 1, 0.01, at).zoom, ZOOM.min)
+  assert.equal(zoomAt({ x: 0, y: 0 }, 1, 99, at).zoom, ZOOM.max)
+  assert.equal(centerOn({ x: 0, y: 0, width: 10, height: 10 }, { width: 100, height: 100 }, 0.01).zoom, ZOOM.min)
+  // After a fit at 0.05: zooming out does not jump or shrink further, zooming in goes one step, not to the minimum.
+  const out = zoomAt({ x: 3, y: 4 }, 0.05, 0.05 / ZOOM.step, at)
+  assert.deepEqual(out, { zoom: 0.05, offset: { x: 3, y: 4 } })
+  const zin = zoomAt({ x: 3, y: 4 }, 0.05, 0.05 * ZOOM.step, at)
+  assert.ok(Math.abs(zin.zoom - 0.06) < 1e-12)
+  // The point under the pointer stays put.
+  const wx = (at.x - 3) / 0.05
+  assert.ok(Math.abs(wx * zin.zoom + zin.offset.x - at.x) < 1e-9)
+  // Repeated steps climb back into the range and stop at its top.
+  let z = 0.05, o = { x: 0, y: 0 }
+  for (let i = 0; i < 40; i++) ({ zoom: z, offset: o } = zoomAt(o, z, z * ZOOM.step, at))
+  assert.equal(z, ZOOM.max)
+  assert.equal(zoomAt(o, z, 0.001, at).zoom, ZOOM.min)
+})
+
+test('random phase graphs with cycles, back edges and partial expansion route clear of every other node', t => {
+  let seed = 1
+  const random = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 }
+  const kinds: GraphEdge['kind'][] = ['dependency', 'history']
+  let routes = 0
+  for (let trial = 0; trial < 200; trial++) {
+    seed = trial + 1
+    const nodes: GraphNode[] = [node('plan', null, null)]
+    const phases = 1 + Math.floor(random() * 4)
+    for (let p = 0; p < phases; p++) {
+      nodes.push(node('phase', `p${p}`, null))
+      const members = 1 + Math.floor(random() * 6)
+      for (let i = 0; i < members; i++) nodes.push(node('task', `p${p}`, `t${i}`))
+    }
+    for (let i = 0; i < 1 + random() * 4; i++) nodes.push(node(random() < 0.5 ? 'steer' : 'decision', null, `x${i}`))
+    const edges: GraphEdge[] = []
+    const count = nodes.length + Math.floor(random() * nodes.length)
+    for (let i = 0; i < count; i++) {
+      const a = nodes[Math.floor(random() * nodes.length)]!, b = nodes[Math.floor(random() * nodes.length)]!
+      edges.push(graphEdge(kinds[i % kinds.length]!, a.id, b.id))
+    }
+    const graph: RunGraph = { runId: `random-${trial}`, nodes, edges }
+    const open = Array.from({ length: phases }, (_, p) => `p${p}`).filter(() => random() < 0.7)
+    const layout = layoutRun(graph, open)
+    assertSound(graph, layout)
+    routes += layout.edges.size
+  }
+  t.diagnostic(`200 random graphs, ${routes} routes, none through another node`)
 })

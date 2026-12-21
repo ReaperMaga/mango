@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { newOrchestration, startRun } from '../app/utils/orchestration.ts'
+import { applyPlan, newOrchestration, normalizeOrchestration, pause, resume, startRun } from '../app/utils/orchestration.ts'
+import { recordAttempt } from '../app/utils/runFacts.ts'
+import { MAX_ATTEMPTS } from '../app/utils/runRecord.ts'
 import type { RunAttempt } from '../app/types/orchestration.ts'
 import { runTimings } from '../app/utils/runTimings.ts'
 
@@ -70,11 +72,81 @@ test('skew, missing history and retention gaps are not reported as zero or full 
   const partial = runTimings(o, 180)
   assert.equal(partial.history, 'partial')
   assert.equal(partial.firstImplementationMs, null)
-  assert.equal(partial.agentMs, 30)
+  assert.equal(partial.agentMs, null)
+  assert.equal(partial.intervals[0]?.durationMs, 30)
   o.status = 'done'
   o.endedAt = 160
   o.activeMs = 50
   assert.equal(runTimings(o, 900).wallMs, 60)
+})
+
+function assertPartial(t: ReturnType<typeof runTimings>) {
+  assert.equal(t.history, 'partial')
+  for (const key of ['turns', 'agentMs', 'agentWallMs', 'parallelMs', 'peakAgents', 'tokens', 'costUsd',
+    'firstImplementationMs', 'firstImplementationNodeId'] as const) assert.equal(t[key], null, key)
+}
+
+test('2,000 observed turns retain bounded intervals without claiming totals after eviction', () => {
+  const o = run()
+  for (let i = 0; i < 2000; i++) {
+    const start = 100 + 1000 * i
+    assert.ok(recordAttempt(o, { ...row('a' + i, 'work', start, start + 900), costUsd: 1 }))
+  }
+  assert.equal(o.attemptsTruncated, true)
+  const t = runTimings(o, 2000100)
+  assertPartial(t)
+  assert.deepEqual([t.activeMs, t.wallMs], [2000000, 2000000])
+  assert.equal(t.intervals.length, MAX_ATTEMPTS)
+  assert.ok(t.intervals.every(i => i.durationMs === 900))
+})
+
+test('format-2 resumption preserves gaps evidenced by earlier events or saved worker output', () => {
+  for (const events of [true, false]) {
+    const old = run()
+    delete old.attempts
+    applyPlan(old, { phases: ['First', 'Second'].map(title => ({ title, goal: title })) }, 110)
+    const p = old.phases[0]!
+    p.status = 'done'
+    if (events) old.events.push({ kind: 'built', at: 120, phase: 0 })
+    else {
+      old.events = []
+      p.tasks = [{ id: 'one', title: 'work', brief: 'work', persona: old.personas[0]!.id, status: 'done', report: 'done' }]
+    }
+    pause(old, 'pause', 130)
+    const o = normalizeOrchestration(JSON.parse(JSON.stringify(old)))!
+    assert.equal(o.format, 2)
+    resume(o, 150)
+    if (!events) {
+      assert.equal(o.phases[0]?.tasks?.[0]?.report, 'done')
+      assert.ok(recordAttempt(o, { ...row('a0', 'build', 160, 170), phase: o.phases[1]!.id }))
+    }
+    for (const kind of ['check', 'wrap'] as const)
+      assert.ok(recordAttempt(o, row('a' + (o.attemptSequence ?? 0), kind, 180, 190)))
+    pause(o, 'pause', 200)
+    const restored = normalizeOrchestration(JSON.parse(JSON.stringify(o)))!
+    assertPartial(runTimings(restored, 220))
+  }
+})
+
+test('explicit observation loss survives restore and invalid intervals invalidate totals', () => {
+  const o = run(row('a0', 'plan', 120, 130))
+  o.observationsPartial = true
+  pause(o, 'pause', 140)
+  assertPartial(runTimings(normalizeOrchestration(JSON.parse(JSON.stringify(o)))!, 200))
+  const skew = run(row('a0', 'plan', 100, 120), row('a1', 'build', 150, 140))
+  assertPartial(runTimings(skew, 180))
+  assert.equal(runTimings(skew, 180).intervals.length, 1)
+})
+
+test('a later build cannot account for earlier work even with an observed plan', () => {
+  const o = run(row('a0', 'plan', 100, 110), row('a1', 'build', 150, 160))
+  applyPlan(o, { phases: [{ title: 'First', goal: 'First' }] }, 110)
+  assert.equal(runTimings(o, 180).history, 'complete')
+  o.events.push({ kind: 'built', at: 120, phase: 0 })
+  assertPartial(runTimings(o, 180))
+  o.events.pop()
+  o.phases[0]!.tasks = [{ id: 'one', title: 'work', brief: 'work', persona: o.personas[0]!.id, status: 'done', report: 'done' }]
+  assertPartial(runTimings(o, 180))
 })
 
 test('500 concurrent and adjacent observations retain attribution through clock and usage updates', () => {

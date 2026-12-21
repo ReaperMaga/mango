@@ -411,3 +411,29 @@ test('a decision arriving at the publication checkpoint blocks the saved final p
   assert.equal(pushes, 0)
   assert.ok(o.summary)
 })
+
+test('a rejected checkpoint leaves the paid recheck available on Resume', async () => {
+  let o = run()
+  applyCheck(o, { complete: false, phases: [] })
+  o = reload(o)
+  assert.ok(requestRecheck(o))
+  resume(o)
+  let calls = 0
+  await drive(o, { control: createControl(), save() {},
+    async checkpoint() { if (o.recheckInFlight) throw Error('disk full') },
+    async runTurn() { calls++; throw Error('unexpected dispatch') },
+  })
+  assert.equal(calls, 0)
+  assert.equal(o.checks, 1)
+  assert.equal(o.recheckInFlight, undefined)
+  o = reload(o)
+  assert.equal(o.recheckRequested, true)
+  resume(o)
+  await drive(o, { control: createControl(), save() {}, async runTurn() {
+    calls++
+    return { status: 'done', text: checkBlock(false) }
+  } })
+  assert.equal(calls, 1)
+  assert.equal(o.checks, 2)
+  assert.equal(canRecheck(o), false)
+})

@@ -98,7 +98,7 @@ Open the worker’s chat to see its tools and permission prompts. **Team** shows
 
 New runs keep a bounded history of attempts on both desktop and environment drivers. A worker reservation alone does not start an agent timer. Wall time includes pauses between the start and end of a run. Active time excludes pauses. Agent time adds up observed turns, so two agents working together for a minute can account for two minutes of agent time. Overlap counts that shared minute once. Operations such as integration and CI are timed separately.
 
-The history keeps at most 512 attempts within 128 KiB. Earlier runs can have no timing history, and long or interrupted runs can have gaps. An interrupted attempt with no known end contributes no duration. A stale remote copy cannot confirm current activity. Reading it leaves ownership with the driver.
+The history keeps at most 512 attempts within 128 KiB. Earlier runs can have no timing history, and long or interrupted runs can have gaps. You can still inspect individual measured intervals when history is partial. Whole-run agent time, turns, usage and time to first implementation remain unknown in that case. An interrupted attempt with no known end contributes no duration. A stale remote copy freezes at the last confirmed snapshot. Reading it leaves ownership with the driver.
 
 **Reviews** lists open findings first. When findings have different statuses, select a status to filter the list. Expand a finding to see the reviewer’s explanation, linked files, follow-up tasks and rechecks. Below the findings, open a review round to read the verdicts and the lead’s reply. The latest round appears first.
 
@@ -128,7 +128,7 @@ Mango reserves the manual recheck before sending it. If the run stops or the dri
 
 **Results** starts with the phase status and a short summary. Use **Show all** to read a longer summary. Deferred work, accepted exceptions and changes after review appear just below it. Expand a check, test or report for its evidence. **Open task** takes you to the assignment. Use **Compare results** to inspect another completed phase without leaving this one.
 
-A reported success and an observed test run are different kinds of evidence. A required automated test needs a matching completed tool result. A manual check needs human confirmation. Missing or stopped checks remain unverified. A change can make earlier evidence stale.
+A required automated test needs a matching command and an explicit successful process exit from the agent tool. An agent's report, a background launch or a command that allows no tests cannot establish a pass. If the agent omits the exit code, the check stays unverified. Ask the lead to rerun tests after edits, other shell commands or delegated work. A manual check needs human confirmation.
 
 If a requirement is unmet, inspect its evidence, request changes or accept with a reason where allowed. An exception stays visible separately from a pass. A held phase prevents the next phase, issue closure and push.
 

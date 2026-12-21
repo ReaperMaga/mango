@@ -426,6 +426,7 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
   // The browser preview has no backend to run CLIs: simulate, and say so.
   if (!isTauri()) {
     thread.simulated = true
+    if (!store._dispatchJob(threadId)) return false
     await runMockAgent(store, threadId, text.trim() || attachments.map(a => a.name).join(', '))
     return true
   }
@@ -612,6 +613,7 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
         const part = to && findIn(to, 'tool', e.id)
         if (!part) break
         part.status = e.status
+        if (e.exitCode !== undefined) part.exitCode = e.exitCode
         if (e.summary !== undefined) part.summary = e.summary
         if (e.output !== undefined) part.output = e.output
         if (e.diff !== undefined) part.diff = e.diff
@@ -778,6 +780,7 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
     const teamPrompt = cliOf(thread.agent) === 'claude' ? team.replace(/\s*\n\s*/g, ' ') : team
     const appendSystemPrompt = [teamPrompt, pluginPrompt].filter(Boolean).join(cliOf(thread.agent) === 'claude' ? ' ' : '\n\n')
     if (starting.get(threadId) !== turn) return standDown()
+    if (!store._dispatchJob(threadId)) return standDown()
     const run = adapter.run({
       cwd: place.cwd,
       remote: !!place.remote,

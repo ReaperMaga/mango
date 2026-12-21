@@ -32,7 +32,7 @@ function serverLeftRunning() {
           out({ type: 'system', subtype: 'init', session_id: 's1' })
           out({ type: 'assistant', message: { id: 'a1', content: [{ type: 'tool_use', id: 'tu1', name: 'Bash', input: { command: 'npm run dev', run_in_background: true } }] } })
           out({ type: 'system', subtype: 'task_started', task_id: 'b1', tool_use_id: 'tu1', task_type: 'local_bash', description: 'npm run dev', is_backgrounded: true })
-          out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'tu1', content: 'Command running in background with ID: b1' }] } })
+          out({ type: 'user', tool_use_result: { exitCode: 0 }, message: { content: [{ type: 'tool_result', tool_use_id: 'tu1', content: 'Started' }] } })
           out({ type: 'assistant', message: { id: 'a2', content: [{ type: 'text', text: 'Done.' }] } })
           out({ type: 'result', subtype: 'success', session_id: 's1', result: 'Done.' })
         },
@@ -51,6 +51,9 @@ test('claude: a background task left running keeps the run open after the answer
   t.run.wrapUp!()
   for (let i = 0; i < 200 && !t.events.some(e => e.type === 'answered'); i++) await wait(5)
   assert.ok(t.events.some(e => e.type === 'answered'))
+  const tool = t.events.find(e => e.type === 'tool-end')
+  assert.equal(tool?.summary, 'in background')
+  assert.equal(tool?.exitCode, undefined)
   await wait(50)
   assert.equal(t.events.some(e => e.type === 'turn-end'), false)
 

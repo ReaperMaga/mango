@@ -50,7 +50,7 @@ const MODES: Record<PermissionMode, string> = {
 
 const MAX_OUTPUT = 20_000
 
-interface ToolShape { tool: ToolKind; label?: string; target: string; description?: string; summary?: string; diff?: DiffLine[] }
+interface ToolShape { tool: ToolKind; label?: string; target: string; description?: string; summary?: string; diff?: DiffLine[]; background?: boolean }
 
 const rel = (path: unknown, cwd: string): string => {
   const p = typeof path === 'string' ? path : ''
@@ -123,7 +123,8 @@ function describeTool(name: string, input: any, cwd: string): ToolShape {
     case 'Bash': {
       // The call's own words for what the command does ("Run the store tests"), the row's label when given.
       const description = typeof i.description === 'string' ? i.description.trim().replace(/\s+/g, ' ') : ''
-      return { tool: 'bash', target: String(i.command ?? ''), ...(description ? { description } : {}) }
+      return { tool: 'bash', target: String(i.command ?? ''), ...(description ? { description } : {}),
+        ...(i.run_in_background === true ? { background: true } : {}) }
     }
     case 'BashOutput':
       return { tool: 'bash', label: 'Checked', target: `output of ${i.bash_id ?? 'background command'}` }
@@ -734,7 +735,7 @@ function run(options: AgentRunOptions): AgentRun {
       else if (t?.shape.tool === 'search' || t?.shape.tool === 'other' || t?.shape.tool === 'web') output = text ? clip(text) : undefined
       const images = resultImages(b.content)
       if (isError) summary = 'failed'
-      else if (t?.shape.tool === 'bash' && /running in background with ID/i.test(text)) summary = 'in background'
+      else if (t?.shape.tool === 'bash' && (t.shape.background || /running in background with ID/i.test(text))) summary = 'in background'
       else if (t?.shape.tool === 'read' && images.length) summary = images.length === 1 ? 'image' : `${images.length} images`
       else if (t?.shape.tool === 'read') {
         const n = typeof extra?.file?.numLines === 'number' ? extra.file.numLines : (text ? text.split('\n').length : 0)
@@ -743,7 +744,10 @@ function run(options: AgentRunOptions): AgentRun {
       else if (diff && t?.shape.tool === 'write') summary = `+${diff.filter(l => l.kind === 'add').length}`
       const sub = subagents.get(b.tool_use_id)
       if (sub && !isError && (sub.background || extra?.status === 'async_launched')) summary = 'in background'
-      emit({ type: 'tool-end', id: b.tool_use_id, status: isError ? 'error' : 'ok', summary, output, diff, ...(images.length ? { images } : {}), ...scoped(t?.scope) })
+      const exited = t?.shape.tool === 'bash' && !t.shape.background && content.length === 1 && summary !== 'in background' &&
+        !extra?.interrupted && !extra?.backgroundTaskId && !extra?.timedOut && Number.isSafeInteger(extra?.exitCode)
+      emit({ type: 'tool-end', id: b.tool_use_id, status: isError ? 'error' : 'ok', summary, output, diff,
+        ...(exited ? { exitCode: extra.exitCode } : {}), ...(images.length ? { images } : {}), ...scoped(t?.scope) })
       // The main session changed folders. A sub-agent's switch moves only that sub-agent.
       if (!isError && !t?.scope && extra && typeof extra === 'object') worktreeMove(t?.name, extra)
       // A sub-agent that was waited for is done when its result is in; one in the background reports later.

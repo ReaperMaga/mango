@@ -3,7 +3,7 @@ import type { DecisionAction, FeedbackItem, Orchestration, Phase } from '../type
 import { storedFiles, submitReview } from './orchestration.ts'
 import { answerDecision, confirmCriterion, confirmFeedback, editPlan } from './runDecisions.ts'
 import { cleanExcerpt } from './orchestrationSource.ts'
-import { criterionState } from './criterionEvidence.ts'
+import { criterionState, unfinishedCheck } from './criterionEvidence.ts'
 import { runOutcome } from './runFacts.ts'
 import { runOutcomeView } from './orchestratorView.ts'
 
@@ -113,18 +113,22 @@ export function runContext(o: Orchestration, question: string, selected: string,
   return { phaseId: p?.id, prompt }
 }
 
-/** Never execute commands from agent prose. Use only a finished tool row from this turn after its last edit. */
+/** A tool acknowledgement alone says nothing about the process exit. Only
+ * retain the suffix after the last possible mutation (including delegation). */
 export function observedChecks(phase: Phase | undefined, turn: Message[]) {
   const rows = turn.filter(m => m.role === 'agent').flatMap(m => m.parts).filter(p => p.type === 'tool')
-  const lastWrite = rows.findLastIndex(r => r.tool === 'edit' || r.tool === 'write')
-  return rows.slice(lastWrite + 1).flatMap(r => {
+  const checks: { criterion: string; command: string; exit: number; summary: string }[] = []
+  for (const r of rows) {
+    if (r.tool === 'read' || r.tool === 'search') continue
     const command = r.target.trim()
-    if (r.tool !== 'bash' || r.status === 'running' ||
-      !/^(?:(?:npm|pnpm|yarn|bun|cargo|go) (?:run )?test|node --test|pytest|python -m pytest|vitest run)(?: [\w./:=@-]+)*$/.test(command)) return []
+    if (r.tool !== 'bash' || r.status === 'running' || unfinishedCheck(command, r.summary) ||
+      !/^(?:(?:npm|pnpm|yarn|bun|cargo|go) (?:run )?test|node --test|pytest|python -m pytest|vitest run)(?: [\w./:=@-]+)*$/.test(command) ||
+      !Number.isSafeInteger(r.exitCode) || r.status !== 'ok' && r.exitCode === 0) {
+      checks.length = 0
+      continue
+    }
     const criterion = phase?.criteria?.find(c => c.method === 'test' && c.description.trim() === command)
-    const code = Number(/^exit (\d+)$/.exec(r.summary ?? '')?.[1])
-    // A summary may supply the failure code, but cannot reverse a failed tool status.
-    const exit = Number.isSafeInteger(code) && code > 0 ? code : r.status === 'ok' ? 0 : 1
-    return [{ criterion: criterion?.id ?? '', command, exit, summary: cleanExcerpt(r.summary || command, 600) }]
-  }).slice(-20)
+    checks.push({ criterion: criterion?.id ?? '', command, exit: r.exitCode!, summary: cleanExcerpt(r.summary || command, 600) })
+  }
+  return checks.slice(-20)
 }

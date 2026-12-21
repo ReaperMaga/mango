@@ -136,29 +136,39 @@ export function reconcileViewport(viewport: GraphViewport, graph: RunGraph): Gra
 
 /* Viewport geometry: a world point shows at `world * zoom + offset` in the view. */
 
+/** The zoom range for manual zooming. Fit may go below `min` so that the whole graph shows. */
 export const ZOOM = { min: 0.2, max: 2, step: 1.2 } as const
 
 const clampZoom = (zoom: number, min: number = ZOOM.min, max: number = ZOOM.max) => Math.min(max, Math.max(min, zoom))
 
-/** The offset and zoom that fit a world rect into a view of this size, centred, never zoomed past `max` (1 by default). */
+/**
+ * The offset and zoom that fit a world rect into a view of this size, centred, never zoomed past `max` (1 by
+ * default). The zoom goes below `ZOOM.min` when the rect needs it, so a fit always shows all of it.
+ */
 export function fitRect(rect: GraphRect, view: { width: number; height: number }, padding = 24, max = 1) {
   const w = Math.max(1, view.width - 2 * padding), h = Math.max(1, view.height - 2 * padding)
-  const zoom = clampZoom(Math.min(rect.width ? w / rect.width : max, rect.height ? h / rect.height : max, max))
-  return centerOn(rect, view, zoom)
+  const zoom = Math.min(rect.width > 0 ? w / rect.width : max, rect.height > 0 ? h / rect.height : max, max)
+  return centred(rect, view, zoom > 0 && Number.isFinite(zoom) ? zoom : Math.min(max, ZOOM.min))
 }
 
-/** The offset that centres a world rect at this zoom. */
+/** The offset that centres a world rect at this zoom, clamped to the manual range. */
 export function centerOn(rect: GraphRect, view: { width: number; height: number }, zoom: number) {
-  const z = clampZoom(zoom)
+  return centred(rect, view, clampZoom(zoom))
+}
+
+function centred(rect: GraphRect, view: { width: number; height: number }, zoom: number) {
   return {
-    zoom: z,
-    offset: { x: view.width / 2 - (rect.x + rect.width / 2) * z, y: view.height / 2 - (rect.y + rect.height / 2) * z },
+    zoom,
+    offset: { x: view.width / 2 - (rect.x + rect.width / 2) * zoom, y: view.height / 2 - (rect.y + rect.height / 2) * zoom },
   }
 }
 
-/** Zoom around a view point (the pointer, or the view's centre), keeping that point still. */
+/**
+ * Zoom around a view point (the pointer, or the view's centre), keeping that point still. Below `ZOOM.min`
+ * (after a fit of a large graph) zooming out stays where it is and zooming in climbs back step by step.
+ */
 export function zoomAt(offset: GraphPoint, zoom: number, next: number, at: GraphPoint) {
-  const z = clampZoom(next)
+  const z = clampZoom(next, zoom > 0 ? Math.min(ZOOM.min, zoom) : ZOOM.min)
   const wx = (at.x - offset.x) / zoom, wy = (at.y - offset.y) / zoom
   return { zoom: z, offset: { x: at.x - wx * z, y: at.y - wy * z } }
 }
@@ -216,8 +226,8 @@ function measuredMs(state: GraphNodeState | undefined): number | null {
 }
 
 /**
- * The critical path, always an estimate, over dependency edges only (history and plans do not make one step
- * wait for another). Durations are its basis only when the history is complete and every node on the chain
+ * The critical path, always an estimate, over dependency edges including planned prerequisites.
+ * Durations are its basis only when the history is complete and every node on the chain
  * has a measured duration (a running node's elapsed time so far counts; skipped and superseded ones weigh
  * nothing). Otherwise the basis is dependencies, the longest chain by steps, with no duration. Null when no
  * dependency edge exists. Cycles are cut where a depth-first walk in node order meets them; ties go to the

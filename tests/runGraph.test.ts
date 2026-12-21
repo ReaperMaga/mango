@@ -4,11 +4,12 @@ import type { Decision, Finding, Orchestration, Persona, Phase, PhaseTask, RunAt
 import { graphDetailLimits, graphEdge, graphNodeId } from '../app/types/runGraph.ts'
 import type { GraphNodeKind, RunGraph } from '../app/types/runGraph.ts'
 import { DEFAULT_SETTINGS, demoOrchestration } from '../app/utils/orchestration.ts'
-import { attemptKey, attemptNodeIds, projectRun, runGraph } from '../app/utils/runGraph.ts'
+import { attemptKey, attemptNodeIds, projectRun, runGraph, scrubText } from '../app/utils/runGraph.ts'
+import { addMessage, applyCheck, applySteer, beginJob, failTask, nextJob, parallelWork, requestRecheck } from '../app/utils/orchestration.ts'
 import type { RunLiveInput } from '../app/utils/runGraph.ts'
 import { inspectRunNode, parseNodeId } from '../app/utils/runGraphInspector.ts'
 import { createLayoutCache } from '../app/utils/runGraphLayout.ts'
-import { closureHolds } from '../app/utils/runDecisions.ts'
+import { answerDecision, closureHolds, recordEvidence, taskQuestion } from '../app/utils/runDecisions.ts'
 
 const T = 1_700_000_000_000
 const local: RunLiveInput = { now: T + 60_000, freshness: 'local', observedAt: T + 60_000 }
@@ -109,27 +110,29 @@ test('a full run projects every relevant stage with stable ids and directed edge
   assert.equal(live.nodes.get(plan2)?.status, 'finished')
   assert.ok(has(g, id('approval', null, null, attemptKey(2, null, null).id), id('task', 'p1', 'a'), 'dependency'))
   // Dependencies, integration, parallel reviewers, finding -> worker fix -> lead fix -> recheck.
-  assert.ok(has(g, id('task', 'p1', 'a'), id('task', 'p1', 'b'), 'dependency'))
-  assert.ok(has(g, id('task', 'p1', 'b'), id('integration', 'p1'), 'dependency'))
-  assert.ok(has(g, id('integration', 'p1'), id('build', 'p1'), 'dependency'))
-  assert.ok(has(g, id('build', 'p1'), id('review', 'p1', 'r1', round(0)), 'history'))
-  assert.ok(has(g, id('build', 'p1'), id('review', 'p1', 'r2', round(0)), 'history'))
+  assert.ok(has(g, id('task', 'p1', 'a'), id('integration', 'p1', 'a'), 'dependency'))
+  assert.ok(has(g, id('integration', 'p1', 'a'), id('task', 'p1', 'b'), 'dependency'))
+  assert.ok(has(g, id('task', 'p1', 'b'), id('integration', 'p1', 'b'), 'dependency'))
+  assert.ok(has(g, id('integration', 'p1', 'b'), id('build', 'p1'), 'dependency'))
+  assert.ok(has(g, id('build', 'p1'), id('commit', 'p1', 'review', round(0)), 'dependency'))
+  assert.ok(has(g, id('commit', 'p1', 'review', round(0)), id('verification', 'p1', 'review', round(0))))
+  for (const r of ['r1', 'r2']) assert.ok(has(g, id('verification', 'p1', 'review', round(0)), id('review', 'p1', r, round(0)), 'dependency'))
   assert.ok(has(g, id('review', 'p1', 'r1', round(0)), id('finding', 'p1', 'f1'), 'history'))
   assert.ok(has(g, id('finding', 'p1', 'f1'), id('fix', 'p1', 'fx', round(0)), 'dependency'))
   assert.ok(has(g, id('fix', 'p1', 'fx', round(0)), id('fix', 'p1', null, round(0)), 'dependency'))
-  assert.ok(has(g, id('fix', 'p1', null, round(0)), id('recheck', 'p1', 'r1', round(1)), 'history'))
+  assert.ok(has(g, id('fix', 'p1', null, round(0)), id('commit', 'p1', 'review', round(1))))
+  assert.ok(has(g, id('verification', 'p1', 'review', round(1)), id('recheck', 'p1', 'r1', round(1)), 'dependency'))
   assert.ok(has(g, id('finding', 'p1', 'f1'), id('recheck', 'p1', 'r1', round(1))))
   assert.notEqual(id('review', 'p1', 'r1', round(0)), id('recheck', 'p1', 'r1', round(1)), 'rounds are distinct attempts')
   // Closure and delivery, then the check that added the next phase and the future steps after it.
-  assert.ok(has(g, id('verification', 'p1'), id('commit', 'p1'), 'dependency'))
-  assert.ok(has(g, id('commit', 'p1'), id('ci', 'p1'), 'dependency'))
+  assert.ok(has(g, id('verification', 'p1'), id('ci', 'p1'), 'dependency'))
   assert.ok(has(g, id('ci', 'p1'), id('publication', 'p1'), 'dependency'))
   const check1 = id('completion', null, null, attemptKey(null, null, 1).id)
   assert.ok(has(g, id('publication', 'p1'), check1, 'dependency'))
   assert.ok(has(g, check1, id('task', 'p2', 'c'), 'dependency'))
   assert.equal(live.nodes.get(check1)?.status, 'incomplete', 'a check that added work is no success')
   const check2 = id('completion', null, null, attemptKey(null, null, 2).id)
-  assert.ok(g.edges.some(e => e.to === check2 && e.kind === 'planned'), 'future steps are planned edges')
+  assert.ok(g.edges.some(e => e.to === check2 && live.plannedEdges.has(e.id)), 'future steps are planned edges')
   assert.equal(live.nodes.get(check2)?.status, 'planned')
   assert.equal(live.nodes.get(id('ci', 'p1'))?.status, 'finished')
   assert.equal(live.nodes.get(id('verification', 'p1'))?.status, 'finished')
@@ -154,7 +157,7 @@ test('a strict reviewer approving over a major finding still blocks: finding, fi
   wellFormed(g, live)
   const fix = id('fix', 'p1', null, round(0))
   assert.ok(g.nodes.some(n => n.id === fix), 'a fix round is due')
-  assert.ok(has(g, id('finding', 'p1', 'f1'), fix, 'planned'))
+  assert.ok(live.plannedEdges.has(graphEdge('dependency', id('finding', 'p1', 'f1'), fix).id))
   assert.ok(!has(g, id('finding', 'p1', 'f2'), fix), 'an advisory minor finding forces no fix')
   assert.equal(live.nodes.get(id('finding', 'p1', 'f1'))?.status, 'blocked')
   assert.deepEqual(live.nodes.get(id('finding', 'p1', 'f1'))?.reason, { code: 'prerequisite', nodeId: fix })
@@ -447,6 +450,25 @@ test('a 500-node run keeps identity and its graph object through clock, token an
   assert.equal(running.status, 'running')
   assert.equal(running.measurements?.tokens, 100 + 20 * 10 + 50)
 
+  const active = o.phases.at(-1)!
+  const last = id('task', active.id, 't19-7')
+  const build = id('build', active.id)
+  const edge = graphEdge('dependency', last, build)
+  assert.ok(first.live.plannedEdges.has(edge.id))
+  for (const [k, persona] of ['lead', 'r1', 'r2'].entries()) {
+    const row: RunAttempt = { id: 'start' + k, kind: k ? 'review' : 'build', persona, phase: active.id, round: 0,
+      startedAt: T + 30_000 + k, status: 'running' }
+    o.attempts!.push(row)
+    if (k) active.summary = 'Built'
+    const next = projectRun(o, local, previous)
+    assert.equal(next.graph, first.graph, 'observing a planned job preserves topology')
+    assert.ok(!next.live.plannedEdges.has(edge.id))
+    assert.equal(next.live.attemptNodes.get(row.id), k ? id('review', active.id, persona, round(0)) : build)
+    assert.equal(cache.layout(next.graph, expanded), layout)
+    previous = next
+  }
+  assert.equal(cache.runs, 1)
+
   // A real structural change (a task finishing in the record) produces a new graph with the same surviving ids.
   const changed = structuredClone(o)
   changed.phases[19]!.tasks!.push(task('extra', { dependsOn: ['t19-7'] }))
@@ -461,10 +483,10 @@ test('operations need a confirmed start, no open chat, and freeze when the remot
     const p = phase('p1', { status: 'working', tasks: [task('a', { isolated: true, status: 'done', integration: 'integrating' })],
       delivery: { branch: 'feat/mango-p1', base: 'main', start: 'a', head: 'b' } })
     const o = run({ phases: [p] })
-    assert.equal(projectRun(o, local).live.nodes.get(id('integration', 'p1'))?.status, 'ready')
+    assert.equal(projectRun(o, local).live.nodes.get(id('integration', 'p1', 'a'))?.status, 'waiting')
     o.attempts = [{ id: 'a0', kind, phase: p.id, startedAt: T + 10, status: 'running' }]
     const live = projectRun(o, { ...local, freshness: 'remote-current' })
-    const node = live.graph.attemptNodes!.get('a0')!
+    const node = live.live.attemptNodes.get('a0')!
     const state = live.live.nodes.get(node)!
     assert.equal(state.status, kind === 'integration' ? 'integrating' : kind === 'publication' ? 'running' : 'verifying')
     assert.equal(state.measurements?.turns, null)
@@ -491,7 +513,7 @@ test('parallel repair and decision intervals link to their own parent exactly on
     ] })
   const { graph, live, timings } = projectRun(o, local)
   wellFormed(graph, live)
-  const node = (a: string) => graph.attemptNodes!.get(a)!
+  const node = (a: string) => live.attemptNodes.get(a)!
   assert.ok(has(graph, node('a0'), node('a2'), 'history'))
   assert.ok(!has(graph, node('a1'), node('a2')))
   assert.equal(live.nodes.get(node('a2'))?.personaId, 'r1')
@@ -509,7 +531,7 @@ test('issue edits, submission, CI and merge are separate even when push and CI f
     })) })
   const { graph, live, timings } = projectRun(o, local)
   wellFormed(graph, live)
-  const node = (i: number) => graph.attemptNodes!.get('a' + i)!
+  const node = (i: number) => live.attemptNodes.get('a' + i)!
   assert.equal(new Set(timings.intervals.map(t => t.nodeId)).size, 7)
   assert.equal(timings.turns, null)
   assert.equal(live.nodes.get(node(0))?.operation, 'create')
@@ -549,5 +571,360 @@ test('verification reflects the last observed exit, including commands outside c
     const details = JSON.stringify(inspectRunNode(o, graph, node))
     assert.doesNotMatch(details, /raw tool output/)
     assert.equal(details.includes('observed-pass'), exit === 0)
+  }
+})
+
+// ---------------------------------------------------------------------------------------------------------
+// Round 1 review findings: privacy and truthful evidence states.
+
+function deepFreeze<T>(x: T): T {
+  if (x && typeof x === 'object' && !Object.isFrozen(x)) {
+    Object.freeze(x)
+    for (const v of Object.values(x)) deepFreeze(v)
+  }
+  return x
+}
+
+test('scrubText removes complete credentials and paths but keeps safe text (f-mxwzv2dlqzyv, f-mxwzw5mcmu4z)', () => {
+  const B = String.fromCharCode(92)
+  const cases: [string, string[], string[]][] = [
+    ['Ran curl -u service:syntheticSecret https://example.invalid then done', ['syntheticSecret', 'service:'], ['Ran curl', 'then done']],
+    ['curl --user "service:two words" -s ok', ['two words', 'service'], ['ok']],
+    ['curl -uagent:syntheticSecret -o result', ['agent', 'syntheticSecret'], ['result']],
+    ['curl -u service:"two words" done', ['service', 'two', 'words'], ['done']],
+    ['password "multi word value" done', ['multi', 'word value'], ['done']],
+    ['--password "' + 'a '.repeat(250) + 'private-tail" done', ['private-tail'], ['done']],
+    ['aws_secret_access_key alphabeticSecret ok', ['alphabeticSecret'], ['ok']],
+    ['login --password "correct horse battery staple" ok', ['correct', 'horse', 'battery', 'staple'], ['login', 'ok']],
+    ["deploy --token='abc def ghi' now", ['abc', 'def', 'ghi'], ['deploy']],
+    ['curl -H "Authorization: Bearer abc.def ghi" -o out.json', ['abc.def', 'ghi'], ['curl']],
+    ['password = "multi word secret value"', ['multi', 'word', 'secret value'], []],
+    [`Logs at C:${B}Users${B}John Doe${B}secret${B}log.txt and more`, ['John', 'Doe', 'secret', 'log.txt'], ['Logs at', 'and more']],
+    [`Opened "C:${B}Program Files${B}My App" here`, ['Program Files', 'My App'], ['Opened', 'here']],
+    [`See ~${B}AppData${B}x and %USERPROFILE%${B}proj and %AppData%${B}y`, ['AppData', 'USERPROFILE', 'proj'], ['See', 'and']],
+    ['Use $HOME/x, ${HOME}/y and $env:USERPROFILE' + B + 'z here', ['HOME', 'USERPROFILE', '/x', '/y'], ['Use', 'here']],
+    ['/home/John Doe/project/a.ts failed', ['John', 'Doe/project'], ['failed']],
+    ['aws_secret_access_key wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY trailing', ['wJalrXUtnFEMI', 'EXAMPLEKEY'], ['trailing']],
+    ['google AIzaSyA1234567890abcdefghijklmnopqrstuv and npm npm_abcdefghijklmnopqrstuvwxyz0123456789 done',
+      ['AIzaSy', 'npm_abc'], ['google', 'done']],
+    ['clone user:hunter22@git.example.com ok', ['hunter22'], ['clone', 'ok']],
+  ]
+  for (const [input, leaks, kept] of cases) {
+    const out = scrubText(input, 600)
+    for (const leak of leaks) assert.ok(!out.includes(leak), `${JSON.stringify(out)} leaks ${leak}`)
+    for (const k of kept) assert.ok(out.includes(k), `${JSON.stringify(out)} keeps ${k}`)
+  }
+  // Useful text stays as it was.
+  for (const safe of ['Fix src/a.ts and run pnpm test', 'mkdir -p dist; sort -u list.txt', 'Use ${count} items, 50% done, ~5/10 tests',
+    'The token was refreshed']) assert.equal(scrubText(safe, 600), safe)
+  // Bounded: a long hostile input finishes quickly and is cut to the limit.
+  const hostile = 'C:' + B + ('a b c d ' + B).repeat(5000) + ' --password "' + 'x '.repeat(5000)
+  const started = performance.now()
+  assert.ok(scrubText(hostile, 120).length <= 120)
+  assert.ok(performance.now() - started < 1000, 'linear enough on hostile input')
+})
+
+test('the inspector shows no credential or private path from any agent-written field (f-mxwzv2dlqzyv, f-mxwzw5mcmu4z)', () => {
+  const B = String.fromCharCode(92)
+  const report = 'Ran curl -u service:syntheticSecret https://example.invalid and login --password "correct horse battery" then ' +
+    `wrote C:${B}Users${B}John Doe${B}out.txt, ~${B}AppData${B}cache and %USERPROFILE%${B}proj; aws_secret_access_key wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY`
+  const leaks = ['syntheticSecret', 'horse', 'battery', 'John Doe', 'AppData', 'USERPROFILE', 'wJalr', 'AIzaSy', 'npm_abc']
+  const p1 = phase('p1', {
+    status: 'working', summary: report, goal: report,
+    tasks: [task('a', { persona: 'w1', status: 'done', title: 'Use AIzaSyA1234567890abcdefghijklmnopqrstuv', report, brief: report,
+      resources: ['npm_abcdefghijklmnopqrstuvwxyz0123456789'], writes: ['src/a.ts', '%USERPROFILE%' + B + 'x', '$HOME/x'] })],
+    rounds: [{ reviews: [{ persona: 'r1', verdict: 'changes', summary: report, at: T,
+      findings: [finding('f1', 'major', { title: 'Token npm_abcdefghijklmnopqrstuvwxyz0123456789 leaked', detail: report })] }] }],
+  })
+  const decisions: Decision[] = [{ id: 'd1', kind: 'closure', phase: 'p1', question: report, at: T, status: 'answered', action: 'accept', answer: report }]
+  const o = deepFreeze(run({ phases: [p1], decisions, summary: report }))
+  const { graph: g } = projectRun(o, local)
+  const titles = JSON.stringify(g.nodes.map(n => n.title))
+  for (const leak of leaks) assert.ok(!titles.includes(leak), 'title leaks ' + leak)
+  for (const n of g.nodes) {
+    const json = JSON.stringify(inspectRunNode(o, g, n.id))
+    for (const leak of leaks) assert.ok(!json.includes(leak), `${n.id} leaks ${leak}`)
+  }
+  const details = inspectRunNode(o, g, id('task', 'p1', 'a'))!
+  assert.ok(details.entries.some(e => e.kind === 'report' && e.text.startsWith('Ran curl')), 'safe text of the report stays')
+  assert.ok(details.entries.some(e => e.kind === 'scope' && e.text === 'src/a.ts'))
+})
+
+test('a tool row never inherits another command’s pass; displaced and mismatched rows are not passes (f-mxwzv2dloyww)', () => {
+  const tool = (eid: string, command: string, exit: number, extra: Record<string, unknown> = {}) =>
+    ({ id: eid, criterion: 'c1', task: 'a', actor: 'w1', at: T, source: 'tool' as const, revision: 0, summary: 's', command, exit, ...extra })
+  const results = (evidence: NonNullable<Phase['evidence']>) => {
+    const p = phase('p1', { status: 'working', summary: 'Built', tasks: [task('a', { persona: 'w1', status: 'done' })],
+      criteria: [{ id: 'c1', description: 'pnpm test', method: 'test', required: true, result: 'passed' }], evidence })
+    const o = deepFreeze(run({ phases: [p] }))
+    const { graph: g } = projectRun(o, local)
+    return inspectRunNode(o, g, id('task', 'p1', 'a'))!.entries.filter(e => e.kind === 'evidence')
+      .map(e => [e.text, e.kind === 'evidence' ? e.result : null])
+  }
+  // A failing specific command followed by the passing criterion command: only the exact passing row is a pass.
+  assert.deepEqual(results([tool('e1', 'pnpm test unit', 1), tool('e2', 'pnpm test', 0)]),
+    [['pnpm test unit', 'stale'], ['pnpm test', 'observed-pass']])
+  // The newest row fails: the earlier pass of the same command is displaced.
+  const displaced = results([tool('e1', 'pnpm test', 0), tool('e2', 'pnpm test', 1)])
+  assert.ok(!displaced.some(([, r]) => r === 'observed-pass'), 'a displaced pass is not a pass')
+  assert.ok(displaced.some(([, r]) => r === 'observed-fail'))
+  // A different command that exited 0 does not prove a command-shaped criterion.
+  assert.deepEqual(results([tool('e1', 'pnpm test unit', 0)]), [['pnpm test unit', 'unknown']])
+  // A row linked to a missing criterion, an interrupted run or an unfinished run is never a pass.
+  assert.deepEqual(results([tool('e1', 'pnpm test', 0, { criterion: 'gone' })]), [['pnpm test', 'unknown']])
+  assert.deepEqual(results([tool('e1', 'pnpm test', 0, { observation: { attempt: 'a1', state: 'interrupted' } })]), [['pnpm test', 'interrupted']])
+  assert.deepEqual(results([tool('e1', 'pnpm test', undefined as unknown as number)]), [['pnpm test', 'unknown']])
+  // A newer manual note displaces the tool pass for that criterion.
+  assert.deepEqual(results([tool('e1', 'pnpm test', 0), { id: 'e2', criterion: 'c1', task: 'a', actor: 'lead', at: T, source: 'agent', revision: 0, summary: 'Looks fine' }]),
+    [['pnpm test', 'stale'], ['Looks fine', 'reported']])
+})
+
+test('a lead fix lists only the findings raised by then and still open, not a later recheck’s (f-mxwzv2dlqdnq)', () => {
+  const p1 = phase('p1', {
+    status: 'reviewing', summary: 'Built', tasks: [],
+    rounds: [
+      { reviews: [{ persona: 'r1', verdict: 'changes', summary: 'One', at: T,
+        findings: [finding('f1', 'blocker', { status: 'fixed', recheck: { at: T + 20, round: 1, note: 'ok' } })] }], fixed: 'Fixed f1' },
+      { reviews: [{ persona: 'r1', verdict: 'changes', summary: 'Two', at: T + 20,
+        findings: [finding('f2', 'blocker', { status: 'fixed', recheck: { at: T + 40, round: 2, note: 'ok' } })] }], fixed: 'Fixed f2' },
+      { reviews: [{ persona: 'r1', verdict: 'approve', summary: 'Good', at: T + 40, findings: [] }] },
+    ],
+  })
+  const o = deepFreeze(run({ phases: [p1], settings: { ...DEFAULT_SETTINGS, workspace: 'shared', reviewRounds: 3 } }))
+  const { graph: g } = projectRun(o, local)
+  const titles = (r: number) => inspectRunNode(o, g, id('fix', 'p1', null, round(r)))!.entries.filter(e => e.kind === 'finding').map(e => e.text)
+  assert.deepEqual(titles(0), ['Finding f1'])
+  assert.deepEqual(titles(1), ['Finding f2'])
+  // The graph agrees: each fix answers only its own round's finding.
+  assert.ok(has(g, id('finding', 'p1', 'f1'), id('fix', 'p1', null, round(0))))
+  assert.ok(!has(g, id('finding', 'p1', 'f2'), id('fix', 'p1', null, round(0))))
+})
+
+test('an unverified worker attempt stays visible after the task and the run finish (f-mxwzv2dlqy2w, f-mxwzvrskfcxc)', () => {
+  const p1 = phase('p1', { status: 'done', summary: 'Built', startedAt: T, endedAt: T + 100,
+    tasks: [task('a', { persona: 'w1', status: 'done', startedAt: T, endedAt: T + 50, report: 'Done; the background test was stopped' })] })
+  const attempts: RunAttempt[] = [{ id: 'a1', kind: 'work', phase: 'p1', task: 'a', persona: 'w1', startedAt: T, endedAt: T + 50, status: 'unverified' }]
+  const o = deepFreeze(run({ status: 'done', phases: [p1], attempts, attemptSequence: 1, checks: 1, lastCheck: 'complete', summary: 'All done' }))
+  const { graph: g, live } = projectRun(o, local)
+  wellFormed(g, live)
+  assert.equal(live.nodes.get(id('task', 'p1', 'a'))?.status, 'unverified')
+  assert.deepEqual(live.nodes.get(id('task', 'p1', 'a'))?.reason, { code: 'unverified' })
+  assert.equal(live.nodes.get(id('phase', 'p1'))?.status, 'unverified', 'the collapsed group does not read finished')
+  // A later verified retry finishes the task; the earlier try keeps its own unverified state.
+  const retried = deepFreeze(run({ status: 'done', phases: [p1], checks: 1, lastCheck: 'complete', summary: 'All done', attemptSequence: 2,
+    attempts: [attempts[0]!, { id: 'a2', kind: 'work', phase: 'p1', task: 'a', persona: 'w1', startedAt: T + 60, endedAt: T + 90, status: 'finished' }] }))
+  const second = projectRun(retried, local)
+  assert.equal(second.live.nodes.get(id('task', 'p1', 'a'))?.status, 'finished')
+  const earlier = second.live.attemptNodes.get('a1')!
+  assert.notEqual(earlier, id('task', 'p1', 'a'))
+  assert.equal(second.live.nodes.get(earlier)?.status, 'unverified')
+})
+
+test('eligible speculative work shows ready; without speculation the real gate is named (f-mxwzvrskw2iq)', () => {
+  const make = (workspace: 'isolated' | 'shared') => deepFreeze(run({
+    settings: { ...DEFAULT_SETTINGS, planFirst: true, workspace },
+    plan: { revision: 1, approved: 1, history: [] },
+    phases: [
+      phase('p1', { status: 'working', startedAt: T, tasks: [task('a', { persona: 'w1', status: 'working', startedAt: T }), task('b', { persona: 'w2' })] }),
+      phase('p2', { independent: true, tasks: [task('c', { writes: ['lib/c.ts'] })] }),
+    ],
+  }))
+  const o = make('isolated')
+  assert.deepEqual(parallelWork(o)?.tasks, ['c'], 'the driver would hand it out now')
+  const { live } = projectRun(o, local)
+  assert.equal(live.nodes.get(id('task', 'p2', 'c'))?.status, 'ready')
+  assert.equal(live.nodes.get(id('task', 'p2', 'c'))?.reason, null)
+  assert.equal(live.nodes.get(id('phase', 'p2'))?.status, 'ready')
+  // A shared checkout cannot overlap phases: the task waits for the first phase.
+  const shared = make('shared')
+  assert.equal(parallelWork(shared), undefined)
+  const s = projectRun(shared, local).live.nodes.get(id('task', 'p2', 'c'))
+  assert.notEqual(s?.status, 'ready')
+  assert.equal(s?.reason?.code, 'prerequisite')
+  // Paused: nothing is handed out, nothing reads ready.
+  const paused = deepFreeze({ ...make('isolated'), status: 'paused' as const })
+  assert.notEqual(projectRun(paused, local).live.nodes.get(id('task', 'p2', 'c'))?.status, 'ready')
+})
+
+test('a closed phase group shows a failed check or an open blocking finding, never finished (f-mxwzw5mcupmg)', () => {
+  // The last observed pnpm test exited 1.
+  const failing = deepFreeze(run({ phases: [phase('p1', { status: 'done', summary: 'Built', tasks: [],
+    evidence: [
+      { id: 'e1', actor: 'lead', at: T, revision: 0, source: 'tool', command: 'pnpm test', exit: 0, summary: 's' },
+      { id: 'e2', actor: 'lead', at: T + 1, revision: 0, source: 'tool', command: 'pnpm test', exit: 1, summary: 's' },
+    ] })] }))
+  const a = projectRun(failing, local).live
+  assert.equal(a.nodes.get(id('verification', 'p1'))?.status, 'failed')
+  assert.equal(a.nodes.get(id('phase', 'p1'))?.status, 'failed')
+  assert.deepEqual(a.nodes.get(id('phase', 'p1'))?.reason, { code: 'prerequisite', nodeId: id('verification', 'p1') })
+  // A legacy record: a Strict reviewer approved over an open major finding.
+  const legacy = deepFreeze(run({ format: undefined, phases: [phase('p1', { status: 'done', summary: 'Built', tasks: [],
+    rounds: [{ reviews: [{ persona: 'r1', verdict: 'approve', summary: 'ok', at: T, findings: [finding('f1', 'major', { strictness: 3 })] }] }] })] }))
+  const b = projectRun(legacy, local).live
+  assert.equal(b.nodes.get(id('finding', 'p1', 'f1'))?.status, 'blocked')
+  assert.equal(b.nodes.get(id('phase', 'p1'))?.status, 'incomplete')
+  assert.deepEqual(b.nodes.get(id('phase', 'p1'))?.reason, { code: 'prerequisite', nodeId: id('finding', 'p1', 'f1') })
+  // An incomplete review is not a finished phase either.
+  const partial = deepFreeze(run({ phases: [phase('p1', { status: 'done', summary: 'Built', tasks: [],
+    rounds: [{ reviews: [{ persona: 'r1', verdict: 'incomplete', summary: 'cut short', at: T, findings: [] }] }] })] }))
+  assert.equal(projectRun(partial, local).live.nodes.get(id('phase', 'p1'))?.status, 'incomplete')
+  // An exception accepted at the current revision covers the open finding; a clean phase is finished.
+  const excepted = deepFreeze(run({ phases: [phase('p1', { status: 'done', summary: 'Built', tasks: [], closure: { revision: 0, exception: 'Accepted' },
+    rounds: [{ reviews: [{ persona: 'r1', verdict: 'approve', summary: 'ok', at: T, findings: [finding('f1', 'major')] }] }] })] }))
+  assert.equal(projectRun(excepted, local).live.nodes.get(id('phase', 'p1'))?.status, 'accepted-exception')
+  const clean = deepFreeze(run({ phases: [phase('p1', { status: 'done', summary: 'Built', tasks: [],
+    evidence: [{ id: 'e1', actor: 'lead', at: T, revision: 0, source: 'tool', command: 'pnpm test', exit: 0, summary: 's' }] })] }))
+  assert.equal(projectRun(clean, local).live.nodes.get(id('phase', 'p1'))?.status, 'finished')
+})
+
+test('planned prerequisites reach the outcome, even before the first task starts', () => {
+  const o = run({ phases: [phase('p', { tasks: ['a', 'b', 'c', 'd'].map((key, i, all) =>
+    task(key, { dependsOn: i ? [all[i - 1]!] : [] })) })] })
+  const { graph, live } = projectRun(o, local)
+  const kinds = live.criticalPath?.nodeIds.map(id => graph.nodes.find(n => n.id === id)?.kind)
+  assert.deepEqual(kinds?.slice(-9), ['task', 'task', 'task', 'task', 'build', 'review', 'completion', 'summary', 'outcome'])
+  assert.equal(live.criticalPath?.durationMs, null)
+})
+
+test('cross-phase speculative assignments integrate in order and release only their own dependents', () => {
+  const isolated = (key: string, parent?: string) => task(key, { isolated: true, status: 'done',
+    integration: 'integrated', dependsOn: parent ? [parent] : [], changes: { base: 'a', current: 'b', patch: '', files: [key + '.ts'] } })
+  const o = run({ settings: { ...DEFAULT_SETTINGS, planFirst: true, workspace: 'isolated', reviewRounds: 0 },
+    plan: { revision: 1, approved: 1, history: [] },
+    phases: [phase('one', { status: 'done', summary: 'OK', tasks: [isolated('a')] }),
+      phase('two', { independent: true, status: 'working', tasks: [isolated('b'), isolated('c', 'b')] })],
+    attempts: ['a', 'b', 'c'].map((task, k) => ({ id: 'a' + k, kind: 'integration', task,
+      phase: k ? 'two' : 'one', startedAt: T + k, endedAt: T + k + 1, status: 'finished' })) })
+  const { graph, live } = projectRun(o, local)
+  wellFormed(graph, live)
+  const b = live.attemptNodes.get('a1')!, c = live.attemptNodes.get('a2')!
+  assert.equal(b, id('integration', 'two', 'b'))
+  assert.ok(has(graph, id('build', 'one'), b))
+  assert.ok(!has(graph, id('build', 'one'), id('task', 'two', 'b')))
+  assert.ok(has(graph, b, id('task', 'two', 'c')))
+  assert.ok(has(graph, id('task', 'two', 'c'), c))
+  assert.ok(has(graph, c, id('build', 'two')))
+  assert.doesNotMatch(JSON.stringify(inspectRunNode(o, graph, b)), /c\.ts/)
+})
+
+test('a failed attempt is history as soon as the lead reserves its handoff', () => {
+  const p = phase('p', { status: 'working', tasks: [task('a', { persona: 'w1', dispatch: 'old', status: 'working' }),
+    task('b', { dependsOn: ['a'] })] })
+  const o = run({ phases: [p], attempts: [{ id: 'a0', kind: 'work', task: 'a', phase: 'p', persona: 'w1',
+    dispatch: 'old', startedAt: T, endedAt: T + 1, status: 'failed' }] })
+  failTask(o, 0, 'a', 'failure', T + 1)
+  beginJob(o, nextJob(o), T + 2)
+  const { graph, live } = projectRun(o, local)
+  wellFormed(graph, live)
+  const lead = live.nodes.get(id('task', 'p', 'a'))!
+  assert.equal(lead.personaId, 'lead')
+  assert.equal(lead.status, 'ready')
+  assert.equal(live.nodes.get(id('phase', 'p'))?.status, 'ready')
+  assert.equal(live.nodes.get(live.attemptNodes.get('a0')!)?.status, 'failed')
+})
+
+test('optional advice cannot replace a question or precede the worker that asked it', () => {
+  const t = task('a', { persona: 'w1', dispatch: 'asked', status: 'working' })
+  const p = phase('p', { status: 'working', tasks: [t] })
+  const o = run({ phases: [p], settings: { ...DEFAULT_SETTINGS, extraTurns: 1 } })
+  assert.ok(taskQuestion(o, p, t, { question: 'Choose?', recipient: 'w2' }, T + 2))
+  const d = o.decisions![0]!
+  o.attempts = [
+    { id: 'a0', kind: 'work', task: t.id, phase: p.id, dispatch: 'asked', persona: 'w1', startedAt: T, endedAt: T + 1, status: 'finished' },
+    { id: 'a1', kind: 'decision', task: t.id, phase: p.id, dispatch: d.id, persona: 'w2', startedAt: T + 3, endedAt: T + 4, status: 'failed' },
+  ]
+  const pending = projectRun(o, local)
+  const decision = id('decision', p.id, d.id)
+  assert.equal(pending.live.nodes.get(decision)?.status, 'waiting')
+  assert.equal(pending.live.nodes.get(decision)?.reason?.code, 'decision')
+  assert.equal(pending.live.nodes.get(pending.live.attemptNodes.get('a1')!)?.status, 'failed')
+  assert.ok(answerDecision(o, d.id, d.revision, 'Blue', 'answer'))
+  t.status = 'working'
+  t.dispatch = 'new'
+  o.attempts.push({ id: 'a2', kind: 'work', task: t.id, phase: p.id, persona: 'w1', dispatch: 'new',
+    startedAt: d.answeredAt!, status: 'running' })
+  const { live, graph } = projectRun(o, local)
+  wellFormed(graph, live)
+  assert.ok(has(graph, live.attemptNodes.get('a0')!, decision))
+  assert.ok(has(graph, decision, live.attemptNodes.get('a2')!))
+  assert.ok(!has(graph, decision, live.attemptNodes.get('a0')!))
+})
+
+test('an answered change request leaves approval and a check can propose only future work', () => {
+  const approval = (n: number) => id('approval', null, null, attemptKey(n, null, null).id)
+  const proposal = (n: number) => id('plan', null, null, attemptKey(n, null, null).id)
+  for (const action of ['changes', 'clarify', 'approve'] as const) {
+    const p = phase('p', { tasks: [] })
+    const o = run({ phases: [p], settings: { ...DEFAULT_SETTINGS, planFirst: true, reviewRounds: 0 },
+      plan: { revision: 1, history: [] }, decisions: [{ id: 'd', kind: 'plan', revision: 1, question: 'Approve?', status: 'pending', at: T }] })
+    assert.ok(answerDecision(o, 'd', 1, 'Answer', action))
+    if (action !== 'approve') {
+      const { live } = projectRun(o, local)
+      assert.equal(live.nodes.get(approval(1))?.status, 'superseded')
+      assert.equal(live.nodes.get(proposal(2))?.status, 'ready')
+      continue
+    }
+    p.status = 'done'
+    p.summary = 'Done'
+    applyCheck(o, { complete: false, phases: [{ title: 'Follow-up', goal: 'More work' }] }, T + 5)
+    const { graph, live } = projectRun(o, local)
+    wellFormed(graph, live)
+    const check = id('completion', null, null, attemptKey(null, null, 1).id)
+    assert.ok(has(graph, approval(1), id('build', 'p')))
+    assert.ok(has(graph, id('build', 'p'), check))
+    assert.ok(has(graph, check, proposal(2)))
+    assert.ok(has(graph, approval(2), id('build', o.phases[1]!.id)))
+    assert.equal(live.nodes.get(approval(2))?.status, 'waiting')
+    assert.equal(live.nodes.get(approval(1))?.status, 'finished')
+  }
+})
+
+test('an incomplete check keeps its result and timing after a recheck or steering', () => {
+  for (const steer of [false, true]) {
+    const o = run({ phases: [phase('p', { status: 'done', summary: 'Built', tasks: [] })],
+      settings: { ...DEFAULT_SETTINGS, reviewRounds: 0 },
+      attempts: [{ id: 'a0', kind: 'check', persona: 'lead', revision: 1, startedAt: T, endedAt: T + 5, status: 'finished' }] })
+    applyCheck(o, { complete: false, phases: [] }, T + 5)
+    const original = projectRun(o, local).live.attemptNodes.get('a0')!
+    if (steer) {
+      addMessage(o, 'Please add export', {}, T + 6)
+      const job = nextJob(o)
+      assert.ok(job.kind === 'steer')
+      applySteer(o, job, { change: true, phases: [{ title: 'Export', goal: 'Allow export' }] }, 'Added', T + 7)
+    } else {
+      o.status = 'paused'
+      assert.ok(requestRecheck(o))
+      o.status = 'running'
+      applyCheck(o, { complete: true, phases: [] }, T + 6)
+    }
+    const { live, graph } = projectRun(o, local)
+    wellFormed(graph, live)
+    assert.equal(live.attemptNodes.get('a0'), original)
+    assert.equal(live.nodes.get(original)?.status, 'incomplete')
+    assert.equal(live.nodes.get(original)?.measurements?.wallMs, 5)
+    const fresh = graph.nodes.find(n => n.kind === 'completion' && n.id !== original)!
+    assert.equal(live.nodes.get(fresh.id)?.measurements, null)
+    if (steer) {
+      const build = id('build', o.phases[1]!.id)
+      const assign = id('assign', o.phases[1]!.id)
+      assert.ok(has(graph, original, assign))
+      assert.ok(has(graph, assign, build))
+      assert.ok(has(graph, build, fresh.id))
+    } else assert.equal(live.nodes.get(fresh.id)?.status, 'finished')
+  }
+})
+
+test('known background and non-executing receipts cannot pass closure, verification or the inspector', () => {
+  for (const [command, summary] of [['pnpm test', 'in background'], ['vitest run --passWithNoTests', 'ok']] as const) {
+    const p = phase('p', { status: 'done', summary: 'Built', criteria: [
+      { id: 'c', description: command, required: true, method: 'test', result: 'pending' },
+    ] })
+    const o = run({ phases: [p] })
+    recordEvidence(p, { actor: 'lead', source: 'tool', command, exit: 0, criterion: 'c', at: T, summary })
+    assert.deepEqual(closureHolds(o, p), [command])
+    const { graph, live } = projectRun(o, local)
+    const check = id('verification', 'p')
+    assert.equal(live.nodes.get(check)?.status, 'unverified')
+    assert.doesNotMatch(JSON.stringify(inspectRunNode(o, graph, check)), /observed-pass/)
   }
 })

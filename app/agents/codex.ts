@@ -737,7 +737,7 @@ function run(options: AgentRunOptions): AgentRun {
     emit({ type: 'tool-start', id, tool, target, ...(label ? { label } : {}), ...scoped(ctx.scope) })
   }
 
-  const endTool = (ctx: ThreadState, id: string, status: 'ok' | 'error', rest: { summary?: string; output?: string; diff?: DiffLine[]; images?: ToolImage[] } = {}) => {
+  const endTool = (ctx: ThreadState, id: string, status: 'ok' | 'error', rest: { exitCode?: number; summary?: string; output?: string; diff?: DiffLine[]; images?: ToolImage[] } = {}) => {
     if (!ctx.openTools.delete(id)) return
     emit({ type: 'tool-end', id, status, ...rest, ...scoped(ctx.scope) })
   }
@@ -1063,7 +1063,10 @@ function run(options: AgentRunOptions): AgentRun {
           if (!term.ended) endTerminalTask(term, term.stopRequested ? 'stopped' : ok ? 'done' : 'error', summary)
         }
         ctx.commandOutput.delete(item.id)
-        endTool(ctx, item.id, ok ? 'ok' : 'error', { ...(summary ? { summary } : {}), ...(output ? { output } : {}) })
+        endTool(ctx, item.id, ok ? 'ok' : 'error', {
+          ...(tool === 'bash' && Number.isSafeInteger(item.exitCode) && !term?.stopRequested ? { exitCode: item.exitCode } : {}),
+          ...(summary ? { summary } : {}), ...(output ? { output } : {}),
+        })
         break
       }
       case 'fileChange': {

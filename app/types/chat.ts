@@ -49,6 +49,8 @@ export type Part =
        */
       description?: string
       status: 'running' | 'ok' | 'error'
+      /** Only when the adapter received a numeric process exit. */
+      exitCode?: number
       summary?: string
       output?: string
       diff?: DiffLine[]

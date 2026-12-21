@@ -56,11 +56,14 @@ function active(expanded: boolean): Fixture {
         graphEdge('history', review.id, finding.id),
         graphEdge('dependency', finding.id, fix.id),
         graphEdge('dependency', fix.id, recheck.id),
-        graphEdge('planned', recheck.id, completion.id),
-        graphEdge('planned', completion.id, outcome.id),
+        graphEdge('dependency', recheck.id, completion.id),
+        graphEdge('dependency', completion.id, outcome.id),
       ],
     },
     live: {
+      attemptNodes: new Map(), plannedEdges: new Set([
+        graphEdge('dependency', recheck.id, completion.id).id, graphEdge('dependency', completion.id, outcome.id).id,
+      ]),
       runId, freshness: 'local', observedAt: 1700000010000, history: 'complete',
       measurements: null, criticalPath: null,
       nodes: new Map([
@@ -105,6 +108,7 @@ export const incompleteHistory: Fixture = {
     edges: [graphEdge('history', completion.id, outcome.id)],
   },
   live: {
+    attemptNodes: new Map(), plannedEdges: new Set(),
     runId: 'partial', freshness: 'remote-stale', observedAt: null, history: 'partial',
     measurements: null, criticalPath: null,
     nodes: new Map([

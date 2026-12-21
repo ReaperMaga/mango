@@ -10,8 +10,16 @@
 import type { Criterion, Evidence, Phase } from '../types/orchestration.ts'
 
 /** A tool's run that really ended with an exit code (older records have no observation). */
-export function exitedRun(e: Pick<Evidence, 'observation' | 'exit'>): boolean {
-  return Number.isSafeInteger(e.exit) && (e.observation === undefined || e.observation?.state === 'exited')
+export function exitedRun(e: Pick<Evidence, 'observation' | 'exit' | 'command'> & { summary?: string }): boolean {
+  return Number.isSafeInteger(e.exit) && (e.observation === undefined || e.observation?.state === 'exited') &&
+    !unfinishedCheck(e.command ?? '', e.summary)
+}
+
+/** Some older drivers inferred zero from a tool acknowledgement. Reject known
+ * non-results at read time too, including checks configured to run no tests. */
+export function unfinishedCheck(command: string, summary?: string) {
+  return summary !== command && /(?:in background|timed? out|timeout|did not finish|interrupted|stopped|cancelled|no tests? (?:ran|found))/i.test(summary ?? '') ||
+    /(?:^|\s)(?:--(?:pass-?with-?no-?tests|dry-?run|no-?run|list(?:-?tests(?:-?only)?)?|collect-?only|help|version|watch(?:all)?|update(?:snapshot)?|fix)|-[hu])(?:[=\s]|$)/i.test(command)
 }
 
 /** The latest evidence linked to the criterion that is still current: this revision, not stale. */

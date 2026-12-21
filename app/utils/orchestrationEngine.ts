@@ -242,7 +242,7 @@ export interface EngineDeps {
    */
   runTurn(personaId: string, prompt: string, opts?: { fresh?: boolean; part?: number; attachments?: Attachment[]; readOnly?: boolean; phase?: Phase; task?: PhaseTask }, current?: () => boolean, observer?: TurnObserver): Promise<TurnResult>
   checkpoint?(): Promise<void>
-  integrate?(phase: Phase, task: PhaseTask): Promise<void>
+  integrate?(phase: Phase, task: PhaseTask, observe?: (execute: () => Promise<void>) => Promise<void>): Promise<void>
   /** The record changed: save it (debounced by the store). */
   save(): void
   control: Control
@@ -371,6 +371,7 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
       ...attemptScope(phase, phase?.tasks?.find(t => t.id === unit.task)),
       ...(job.kind === 'plan' && o.settings.planFirst ? { revision: (o.plan?.revision ?? 0) + 1 } : {}),
       ...(job.kind === 'check' ? { revision: o.checks + 1 } : {}),
+      ...(job.kind === 'check' || job.kind === 'wrap' ? { cycle: o.completionCycle } : {}),
       ...(job.kind === 'steer' ? { dispatch: job.messages[0] } : {}),
       round: 'round' in job ? job.round : undefined,
     })
@@ -468,7 +469,8 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
         const policy = o.policy
         if (job.kind !== 'hold') {
           observingPhase = 'phase' in job ? o.phases[job.phase] : undefined
-          try { await gate.beforeJob(job) } finally { observingPhase = undefined }
+          observingJob = job
+          try { await gate.beforeJob(job) } finally { observingPhase = undefined; observingJob = undefined }
         }
         if (problem || ctl.pausing || ctl.stopping || o.status !== 'running' || !stillChecked()) return
         const current = nextJob(o)
@@ -551,6 +553,7 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
 
   // ---- GitHub (see the top of the file). Nothing here is kept beyond this drive but what was tried.
   let observingPhase: Phase | undefined
+  let observingJob: Job | undefined
   const tracker = o.tracker && deps.tracker
   function observePublication<T>(operation: RunAttempt['operation'], execute: () => Promise<T>, number?: number) {
     if (managed(o) && waitingMessages(o).length) throw new WorkflowInterrupted('Publication paused for feedback.')
@@ -581,7 +584,13 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
         return runs.every(x => x.status === 'completed' && x.conclusion === 'success') ? 'finished' : 'unverified'
       })
     }
-    if (action.kind === 'verify') return observeOperation(o, deps, { kind: 'verification', ...attemptScope(observingPhase) }, execute)
+    if (action.kind === 'verify') {
+      const before = observingJob?.kind
+      const round = observingJob && 'round' in observingJob ? observingJob.round :
+        observingPhase?.rounds.filter(r => r.fixed !== undefined).length
+      return observeOperation(o, deps, { kind: 'verification', ...attemptScope(observingPhase), round,
+        before: before === 'review' || before === 'close' || before === 'build' || before === 'fix' ? before : undefined }, execute)
+    }
     if (action.kind === 'publish' || action.kind === 'open' || action.kind === 'merge') return observePublication(action.kind, execute)
     return execute()
   })
@@ -919,7 +928,8 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
             deps.save()
             await deps.checkpoint?.()
             if (ctl.stopping || ctl.pausing || !due()) throw new IntegrationDeferred('the run changed')
-            await observeOperation(o, deps, { kind: 'integration', ...attemptScope(current, pending) }, () => deps.integrate!(current, pending))
+            await deps.integrate(current, pending, execute =>
+              observeOperation(o, deps, { kind: 'integration', ...attemptScope(current, pending) }, execute))
             pending.integration = 'integrated'
             deps.save()
             await deps.checkpoint?.()
@@ -941,7 +951,9 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
             await deps.checkpoint?.()
             if (!stillChecked() || !pushDue() || ctl.stopping || ctl.pausing) continue
             const repo = o.tracker.repo
-            await observeOperation(o, deps, { kind: 'publication', operation: 'publish' }, () => deps.push!(repo))
+            const phase = o.summary === undefined ? o.phases.findLast(p => p.status === 'done' && !p.skipped) : undefined
+            await observeOperation(o, deps, { kind: 'publication', operation: 'publish', ...attemptScope(phase),
+              cycle: phase ? undefined : o.completionCycle }, () => deps.push!(repo))
             delete o.tracker.pushPending
             deps.save()
           } catch (e) {
@@ -1111,7 +1123,13 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
   ].filter(Boolean).join('\n\n')
   const manual = job.kind === 'check' && o.recheckRequested
   if (manual) o.recheckInFlight = true
-  if ((o.format || manual) && deps.checkpoint) await deps.checkpoint()
+  try {
+    if ((o.format || manual) && deps.checkpoint) await deps.checkpoint()
+  } catch (error) {
+    // No dispatch was possible. Keep the person's authorization for Resume.
+    if (manual) delete o.recheckInFlight
+    throw error
+  }
   if (!canStart()) {
     if (manual) delete o.recheckInFlight
     return interrupted({ status: 'stopped', text: '', notStarted: true })

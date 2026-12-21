@@ -801,7 +801,9 @@ function run(options: AgentRunOptions): AgentRun {
       if (isSubagentTool(tool)) linkChildFromTool(tool, text)
       const background = meta?.status === 'running' && (tool.kind === 'execute' || isSubagentTool(tool))
       const summary = failed && output ? output.split('\n')[0]!.slice(0, 160) : background ? 'in background' : undefined
-      emit({ type: 'tool-end', id, status: failed ? 'error' : 'ok', ...(output ? { output } : {}), ...(summary ? { summary } : {}), ...scoped(tool.scope) })
+      emit({ type: 'tool-end', id, status: failed ? 'error' : 'ok',
+        ...(tool.kind === 'execute' && !background && Number.isSafeInteger(meta?.exit) ? { exitCode: meta.exit } : {}),
+        ...(output ? { output } : {}), ...(summary ? { summary } : {}), ...scoped(tool.scope) })
     }
     else if (u.status === 'in_progress' && tool.started) {
       const live = contentText(u.content)

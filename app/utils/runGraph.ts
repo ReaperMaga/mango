@@ -13,7 +13,7 @@ import type {
 } from '../types/runGraph.ts'
 import { graphDetailLimits, graphEdge, graphNodeId } from '../types/runGraph.ts'
 import {
-  clampRounds, dueReviewers, findingBlocks, leadOf, MAX_CHECKS, MAX_EVENTS, nextJob, reviewersOf,
+  canOverlapPhases, clampRounds, dueReviewers, findingBlocks, leadOf, MAX_CHECKS, MAX_EVENTS, nextJob, parallelWork, reviewersOf,
   roundNeedsFix, titleOf,
 } from './orchestration.ts'
 import type { Job } from './orchestration.ts'
@@ -57,14 +57,49 @@ export interface RunProjection {
 // ---------------------------------------------------------------------------------------------------------
 // Text
 
-const ABSOLUTE = /(?:\b[A-Za-z]:[\\/]|\\\\|env:\/\/|file:\/\/|~\/|\/(?:home|Users|root|tmp|var|mnt|opt|etc|private|srv|usr|Volumes)\/)[^\s'"`)\]>]*/g
+// Credentials, before anything else reads the text: a quoted value is removed whole, never only its first word.
+const QUOTED_OR_WORD = String.raw`(?:"(?:\\[^\n]|[^"\\\n])*(?:"|(?=\n|$))|'(?:\\[^\n]|[^'\\\n])*(?:'|(?=\n|$))|[^\s"']+)`
+const SECRET_NAME = String.raw`[\w.-]{0,40}(?:passw(?:or)?d|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|client[_-]?secret|credentials?|cookie|session[_-]?(?:id|key)|authorization|auth)[\w.-]{0,40}`
+const CREDENTIALS: readonly [RegExp, string][] = [
+  // Authentication headers given to curl, wget, httpie: the whole header goes.
+  [/(?:^|\s)(?:-H|--header)(?:\s+|=)(["'])[^"'\n]{0,400}?(?:auth|key|token|secret|cookie|session|passw)[^"'\n]{0,400}?\1/gi, ' [credential]'],
+  // `curl -u name:secret`, `--user`, `--proxy-user`, `-U`: basic credentials, quoted or not.
+  [new RegExp(String.raw`(?:^|\s)(?:-[uU](?:\s+|=)?|--(?:user|proxy-user|basic-auth)(?:\s+|=))(?:[^\s:"']*:${QUOTED_OR_WORD}|(?=["'])${QUOTED_OR_WORD})`, 'g'), ' [credential]'],
+  // Flags that carry a secret as their argument.
+  [new RegExp(String.raw`(?:^|\s)--(?:access-|auth-|api-|client-|oauth2-)?(?:token|password|passwd|pass|secret|api-key|key|bearer|cookie|credentials?)(?:\s+|=)${QUOTED_OR_WORD}`, 'gi'), ' [credential]'],
+  [new RegExp(String.raw`(?:^|\s)-b(?:\s+|=)${QUOTED_OR_WORD}`, 'g'), ' [credential]'],
+  // Unambiguous names can precede ordinary words. For general prose like "the token was", require a token shape.
+  [new RegExp(String.raw`(\b(?:password|passwd|aws_secret_access_key|api[_-]?key))\s+(?![:=])${QUOTED_OR_WORD}`, 'gi'), '$1 [credential]'],
+  [new RegExp(String.raw`(\b${SECRET_NAME}["']?)\s*[:=]\s*${QUOTED_OR_WORD}`, 'gi'), '$1=[credential]'],
+  [new RegExp(String.raw`(\b${SECRET_NAME})\s+(?=[\w/+=.~-]*\d)[\w/+=.~-]{12,}`, 'gi'), '$1 [credential]'],
+  // Schemes and well-known token shapes.
+  [/\b(?:bearer|basic|token)\s+[A-Za-z0-9._~+/=-]{6,}/gi, '[credential]'],
+  [/\b(?:AIza[\w-]{20,}|npm_[A-Za-z0-9]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|glpat-[\w-]{16,}|sk-(?:ant-|proj-)?[\w-]{16,}|[rs]k_(?:live|test)_\w{16,}|xox[abprs]-[\w-]{10,}|(?:AKIA|ASIA)[0-9A-Z]{16}|hf_[A-Za-z]{30,}|SG\.[\w-]{16,}\.[\w-]{16,}|eyJ[\w-]{10,}\.[\w-]{10,}(?:\.[\w-]*)?)/g, '[credential]'],
+  // Credentials in a URL's authority, with or without a scheme.
+  [/\b[\w.%+-]{1,100}:[^\s@/:]{1,200}@(?=[\w-]+\.)/g, '[credential]@'],
+]
 
-/** Team-visible text only, without credentials, hidden comments, control characters or absolute paths. */
+// A path segment may hold up to three spaces when another separator follows it (`C:\Users\John Doe\x`).
+const SEGMENTS = String.raw`(?:[^\\/\s'"\x60<>|]+(?: [^\\/\s'"\x60<>|%$~][^\\/\s'"\x60<>|]*){0,3}[\\/])*[^\s'"\x60)\]>|]*`
+const HOME_VARS = 'HOME|USERPROFILE|HOMEPATH|APPDATA|LOCALAPPDATA|TMPDIR|TEMP|TMP|PWD|OLDPWD'
+const PATH_START = String.raw`(?:\b[A-Za-z]:[\\/]|\\\\|~(?:[A-Za-z_][\w.-]{0,31})?[\\/]|%[A-Za-z_]\w{0,40}%(?=[\\/])|%(?:${HOME_VARS})%|\$(?:env:)?[A-Za-z_]\w{0,40}(?=[\\/])|\$\{[A-Za-z_]\w{0,40}\}(?=[\\/])|\$(?:env:)?(?:${HOME_VARS})\b|\$\{(?:${HOME_VARS})\})`
+/** A quoted absolute or home-relative path, which may hold spaces anywhere. */
+const QUOTED_PATH = new RegExp(String.raw`(["'\x60])(?:${PATH_START}|\/)[^"'\x60\n]{0,400}?\1`, 'gi')
+const ABSOLUTE = new RegExp(String.raw`(?:${PATH_START}${SEGMENTS}|(?:env|file):\/\/[^\s'"\x60)\]>]*|\/(?:home|Users|root|tmp|var|mnt|opt|etc|private|srv|usr|Volumes)\/${SEGMENTS})`, 'gi')
+
+/**
+ * Team-visible text only, without credentials, hidden comments, control characters or absolute paths. Bounded: the
+ * input is cut before any pattern runs, including unterminated quoted credentials.
+ */
 export function scrubText(input: string | undefined | null, limit: number): string {
   if (typeof input !== 'string' || !input) return ''
-  const text = cleanExcerpt(input.slice(0, 20000), 20000)
+  let text = input.slice(0, 20000).replace(/\x1b\[[0-9;]*[a-z]/gi, '')
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, '').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '')
+  for (const [pattern, replacement] of CREDENTIALS) text = text.replace(pattern, replacement)
+  text = cleanExcerpt(text, 20000)
     .replace(/^(?:diff --git |@@ |--- (?:a\/|\/dev\/null)|\+\+\+ b\/)[\s\S]*/m, '[…]')
     .replace(/\b[a-z][\w+.-]*:\/\/[^\s]+/gi, '[…]')
+    .replace(QUOTED_PATH, '[…]')
     .replace(ABSOLUTE, '[…]').replace(/(^|[\s"'(=])\/[^\s]+/g, '$1[…]')
     .replace(/\s+/g, ' ').trim()
   return text.length > limit ? text.slice(0, limit - 1).trimEnd() + '…' : text
@@ -84,20 +119,21 @@ type Fact =
   | { t: 'assign'; p: Phase; i: number }
   | { t: 'task'; p: Phase; i: number; task: PhaseTask; retry?: RunAttempt | 'handoff' }
   | { t: 'fixTask'; p: Phase; i: number; task: PhaseTask; round: number | null }
-  | { t: 'integration'; p: Phase; i: number }
+  | { t: 'integration'; p: Phase; i: number; task: PhaseTask; source: string }
   | { t: 'earlyReview'; p: Phase; i: number }
   | { t: 'build'; p: Phase; i: number; after: number | null; last: boolean }
   | { t: 'review'; p: Phase; i: number; round: number; persona: string }
   | { t: 'finding'; p: Phase; i: number; f: Finding; persona: string; round: number }
   | { t: 'fix'; p: Phase; i: number; round: number }
   | { t: 'verification'; p: Phase; i: number }
+  | { t: 'commitCheck'; p: Phase; i: number; round: number }
   | { t: 'decision'; d: Decision }
-  | { t: 'commit' | 'ci' | 'publication'; p: Phase; i: number }
+  | { t: 'commit' | 'ci' | 'publication'; p: Phase; i: number; round?: number }
   | { t: 'repair'; row: RunAttempt }
   | { t: 'retry'; row: RunAttempt }
-  | { t: 'completion'; n: number }
-  | { t: 'summary' }
-  | { t: 'runPublication' }
+  | { t: 'completion'; n: number; cycle: number; result?: Orchestration['lastCheck'] }
+  | { t: 'summary'; historical?: boolean }
+  | { t: 'runPublication'; historical?: boolean }
   | { t: 'outcome' }
 
 interface Walk {
@@ -108,8 +144,6 @@ interface Walk {
   projected: Set<string>
   /** Attempt row id -> the node it measures. */
   rows: Map<string, string>
-  /** Checks that added phases (1-based). */
-  added: Set<number>
 }
 
 /** One tuple for attempts without a saved id, like the fixture's `[revision, round, try]`. */
@@ -117,8 +151,12 @@ export function attemptKey(revision: number | null, round: number | null, tryNum
   return { id: JSON.stringify([revision, round, tryNumber]), revision, round, tryNumber }
 }
 
+export function cycleKey(cycle?: number) {
+  return cycle ? 'cycle-' + cycle : null
+}
+
 function walk(o: Orchestration): Walk {
-  const w: Walk = { nodes: [], edges: [], facts: new Map(), projected: new Set(), rows: new Map(), added: new Set() }
+  const w: Walk = { nodes: [], edges: [], facts: new Map(), projected: new Set(), rows: new Map() }
   const raw: { kind: 'dependency' | 'history'; from: string; to: string }[] = []
   const edgeIds = new Set<string>()
   const taskNodes = new Map<string, string>()
@@ -154,77 +192,87 @@ function walk(o: Orchestration): Walk {
   const revisionNow = pendingPlan ? (o.plan?.revision ?? 0) + 1 : o.plan?.revision
   const revisions = revisionNow === undefined ? [] :
     [...new Set([...(o.plan?.history.map(h => h.revision) ?? []), ...(o.plan ? [o.plan.revision] : []), revisionNow])].sort((a, b) => a - b)
-  if (!revisions.length) {
-    const plan = add('plan', null, null, null, null, { t: 'plan', revision: null, latest: true }, !o.planned)
-    link('history', goal, plan)
-    anchor = [plan]
-  } else {
-    let previous = goal
-    for (const revision of revisions) {
+  let planAnchor = anchor
+  const exitsByPhase = new Map<string, string[]>()
+  // A proposal contains a snapshot of the preceding revision. Its locked
+  // prefix was already underway before the new proposal existed.
+  const proposals = new Map<number, number[]>()
+  for (const revision of revisions) {
+    const snapshot = o.plan?.history.find(h => h.revision === revision - 1)?.phases ??
+      (pendingPlan && revision === revisionNow ? o.phases : [])
+    const after = snapshot.filter((p, i) => p.status !== 'pending' && p.id === o.phases[i]?.id).length
+    proposals.set(after, [...proposals.get(after) ?? [], revision])
+  }
+  function proposalsAt(i: number) {
+    if (!revisions.length && !i) {
+      const plan = add('plan', null, null, null, null, { t: 'plan', revision: null, latest: true }, !o.planned)
+      link('dependency', goal, plan)
+      planAnchor = anchor = [plan]
+    }
+    for (const revision of proposals.get(i) ?? []) {
       const latest = revision === revisionNow
       const plan = add('plan', null, null, attemptKey(revision, null, null), null,
         { t: 'plan', revision, latest }, latest && !!pendingPlan)
-      link('history', previous, plan)
-      previous = plan
+      links('dependency', anchor, [plan])
       anchor = [plan]
       if (o.settings.planFirst) {
         const decision = o.decisions?.findLast(d => d.kind === 'plan' && d.revision === revision)
         const approval = add('approval', null, null, attemptKey(revision, null, null), null,
           { t: 'approval', revision, decision }, latest && o.plan?.approved !== revision && !decision)
         link('dependency', plan, approval)
-        previous = approval
         anchor = [approval]
       }
+      planAnchor = anchor
     }
   }
-  const planAnchor = anchor
-  const exitsByPhase = new Map<string, string[]>()
 
-  // Which completion check added which phases. The log says how many each check added ("2 phases added"); when it
-  // was cut short, the newest contiguous group belongs to the newest check that added work.
-  const addedBy = new Map<number, number>()
+  // Check positions survive new completion cycles. Older runs can still
+  // identify added phases and the most recent check via the saved log.
+  const cycle = o.completionCycle ?? 0
+  const history = o.checkHistory ?? []
+  const checks: { cycle: number; n: number; after: number; result?: Orchestration['lastCheck']; summarized?: true }[] = history.filter(h => h.cycle < cycle)
+  const events = o.events.filter(e => e.kind === 'checked').slice(-o.checks)
   const added = o.phases.flatMap((p, i) => p.added ? [i] : [])
-  const checked = o.events.filter(e => e.kind === 'checked')
-  const counts = checked.length === o.checks ? checked.map(e => Number(/^(\d+) phases? added/.exec(e.text ?? '')?.[1] ?? 0)) : null
-  if (counts && counts.reduce((s, c) => s + c, 0) === added.length) {
-    let next = 0
-    counts.forEach((c, k) => {
-      if (c > 0) {
-        addedBy.set(added[next]!, k + 1)
-        w.added.add(k + 1)
-      }
-      next += c
-    })
-  } else {
-    const groups = added.filter(i => !o.phases[i - 1]?.added)
-    let n = o.lastCheck === 'added' ? o.checks : o.checks - 1
-    for (const start of [...groups].reverse()) {
-      const k = Math.max(1, Math.min(MAX_CHECKS, n--))
-      addedBy.set(start, k)
-      w.added.add(k)
+  for (let n = 1; n <= Math.min(o.checks, MAX_CHECKS); n++) {
+    const saved = history.find(h => h.cycle === cycle && h.n === n)
+    if (saved) {
+      checks.push(saved)
+      continue
     }
+    const text = events.length === o.checks ? events[n - 1]?.text : undefined
+    const count = Number(/^(\d+) phases? added/.exec(text ?? '')?.[1] ?? 0)
+    const result = n === o.checks && o.lastCheck || (count || !cycle && added.length && n < o.checks ? 'added' :
+      text === 'not complete, no phase added' ? 'stuck' : undefined)
+    const after = result === 'added' ? added[0] ?? o.phases.length : o.phases.length
+    if (result === 'added') added.splice(0, count || 1)
+    checks.push({ cycle, n, after, result })
   }
-
-  let checksShown = 0
-  const checkNode = (k: number, projected: boolean) =>
-    add('completion', null, null, attemptKey(null, null, k), null, { t: 'completion', n: k }, projected)
-  function checksUpTo(k: number) {
-    while (checksShown < Math.min(k, o.checks)) {
-      checksShown++
-      const id = checkNode(checksShown, false)
+  const checkNode = (n: number, projected: boolean, generation = cycle, result?: Orchestration['lastCheck']) =>
+    add('completion', null, cycleKey(generation), attemptKey(null, null, n), null, { t: 'completion', n, cycle: generation, result }, projected)
+  for (let i = 0; i <= o.phases.length; i++) {
+    for (const h of checks) {
+      if (Math.min(h.after, o.phases.length) !== i) continue
+      const id = checkNode(h.n, false, h.cycle, h.result)
       links('dependency', anchor, [id])
       anchor = [id]
+      if (h.cycle < cycle && h.summarized) {
+        const summary = add('summary', null, cycleKey(h.cycle), null, null, { t: 'summary', historical: true })
+        link('dependency', id, summary)
+        anchor = [summary]
+        if (o.attempts?.some(a => a.operation === 'publish' && !a.phase && (a.cycle ?? 0) === h.cycle)) {
+          const push = add('publication', null, cycleKey(h.cycle), null, null, { t: 'runPublication', historical: true })
+          link('dependency', summary, push)
+          anchor = [push]
+        }
+      }
     }
-  }
-
-  o.phases.forEach((p, i) => {
-    const by = addedBy.get(i)
-    if (by !== undefined) checksUpTo(by)
+    proposalsAt(i)
+    const p = o.phases[i]
+    if (!p) break
     const exits = projectPhase(p, i, anchor)
     exitsByPhase.set(p.id, exits)
     if (exits.length) anchor = exits
-  })
-  checksUpTo(o.checks)
+  }
 
   // After the phases: the next check (when one can still come), the summary, run publication and the outcome.
   const finished = o.status === 'done'
@@ -235,12 +283,12 @@ function walk(o: Orchestration): Walk {
     anchor = [id]
   }
   if (o.summary?.trim() || (active && o.planned && o.outcome?.kind !== 'incomplete')) {
-    const id = add('summary', null, null, null, null, { t: 'summary' }, !o.summary?.trim())
+    const id = add('summary', null, cycleKey(cycle), null, null, { t: 'summary' }, !o.summary?.trim())
     links('dependency', anchor, [id])
     anchor = [id]
   }
   if (!managed(o) && o.tracker?.push && o.settings.commit) {
-    const id = add('publication', null, null, null, null, { t: 'runPublication' }, !finished && !o.tracker.pushPending)
+    const id = add('publication', null, cycleKey(cycle), null, null, { t: 'runPublication' }, !finished && !o.tracker.pushPending)
     links('dependency', anchor, [id])
     anchor = [id]
   }
@@ -276,7 +324,7 @@ function walk(o: Orchestration): Walk {
   attachAttempts()
   // A node with a saved attempt has started: it is no longer only where the run is headed.
   for (const id of w.rows.values()) w.projected.delete(id)
-  for (const e of raw) w.edges.push(graphEdge(w.projected.has(e.from) || w.projected.has(e.to) ? 'planned' : e.kind, e.from, e.to))
+  for (const e of raw) w.edges.push(graphEdge(e.kind, e.from, e.to))
   return w
 
   function firstOf(i: number) {
@@ -293,7 +341,7 @@ function walk(o: Orchestration): Walk {
       return [group]
     }
     const tasks = p.tasks?.filter(t => !t.fix) ?? []
-    const independent = !!p.independent && i > 0
+    const independent = !!p.independent && i > 0 && canOverlapPhases(o)
     const start = independent ? planAnchor : before
     let entry = start
 
@@ -308,9 +356,23 @@ function walk(o: Orchestration): Walk {
 
     // Worker tasks and their dependencies. Failed tries before a handoff are their own nodes.
     const taskIds = new Map<string, string>()
+    // Integration belongs to the individual result. Only the integrated
+    // output can release a dependent assignment, including delegated fixes.
+    const outputs = new Map<string, string>()
+    function output(task: PhaseTask, source: string) {
+      const isolated = task.isolated ?? (task.key && task.status === 'pending' && o.settings.workspace === 'isolated')
+      if (!isolated && !task.workspace && !task.integration && !o.attempts?.some(a =>
+        a.kind === 'integration' && a.phase === p.id && a.task === task.id)) return source
+      const id = add('integration', p.id, task.id, null, titleText(task.title),
+        { t: 'integration', p, i, task, source }, !task.integration)
+      link('dependency', source, id)
+      if (independent) links('dependency', before, [id])
+      return id
+    }
     for (const task of tasks) {
       const id = add('task', p.id, task.id, null, titleText(task.title), { t: 'task', p, i, task })
       taskIds.set(task.id, id)
+      outputs.set(task.id, output(task, id))
       taskNodes.set(task.id, id)
       if (task.handoff && !o.attempts?.some(a => a.kind === 'work' && a.task === task.id)) {
         const retry = add('task', p.id, task.id, attemptKey(null, null, 1), titleText(task.title),
@@ -320,20 +382,12 @@ function walk(o: Orchestration): Walk {
     }
     for (const task of tasks) {
       const id = taskIds.get(task.id)!
-      const parents = (task.dependsOn ?? []).map(x => taskIds.get(x)).filter((x): x is string => !!x)
+      const parents = (task.dependsOn ?? []).map(x => outputs.get(x)).filter((x): x is string => !!x)
       if (parents.length) links('dependency', parents, [id])
       else links('dependency', entry, [id])
     }
     const parents = new Set(tasks.flatMap(t => t.dependsOn ?? []))
     const leaves = tasks.filter(t => !parents.has(t.id))
-
-    // Isolated work comes back through integration before the lead builds on it.
-    let integration: string | undefined
-    if (tasks.some(t => t.isolated || t.workspace || t.integration)) {
-      integration = add('integration', p.id, null, null, null, { t: 'integration', p, i },
-        !tasks.some(t => t.integration))
-      links('dependency', tasks.filter(t => t.isolated || t.workspace || t.integration).map(t => taskIds.get(t.id)!), [integration])
-    }
 
     if (p.earlyReview) {
       const id = add('earlyReview', p.id, null, null, null, { t: 'earlyReview', p, i })
@@ -349,8 +403,7 @@ function walk(o: Orchestration): Walk {
       null, { t: 'build', p, i, after, last: k === builds.length - 1 },
       after === null ? p.summary === undefined && !done : pendingRebuild && k === builds.length - 1))
     const first = buildIds[0]!
-    if (integration) link('dependency', integration, first)
-    links('dependency', leaves.filter(t => !(t.isolated || t.workspace)).map(t => taskIds.get(t.id)!), [first])
+    links('dependency', leaves.map(t => outputs.get(t.id)!), [first])
     if (!tasks.length) links('dependency', entry, [first])
     if (p.earlyReview) link('history', graphNodeId('earlyReview', p.id, null, null), first)
     if (independent) links('dependency', before, [first])
@@ -370,10 +423,30 @@ function walk(o: Orchestration): Walk {
       const prior = buildIds.at(-2)
       if (prior) link('history', prior, id)
       else links('history', entry, [id])
-      link('dependency', id, last)
+      outputs.set(task.id, output(task, id))
+      link('dependency', outputs.get(task.id), last)
     }
     for (const task of feedback) for (const parent of task.dependsOn ?? []) {
-      link('dependency', taskNodes.get(parent), taskNodes.get(task.id))
+      link('dependency', outputs.get(parent), taskNodes.get(task.id))
+    }
+
+    const d = p.delivery
+    const policy = managed(o) ? o.policy : undefined
+    const checks = o.attempts?.filter(a => a.phase === p.id && a.kind === 'verification') ?? []
+    const managedCommit = !!(policy && (o.settings.commit || policy.ci || policy.pullRequests || automaticPush(o)))
+    const needsCommit = managedCommit || checks.some(a => a.before === 'review' || a.before === 'close')
+    // An implementation commit is verified before reviewers receive it.
+    // The later acceptance gate uses criterion evidence, never this receipt.
+    function commitGate(r: number, inputs: string[], close = false) {
+      if (!needsCommit) return inputs
+      const key = attemptKey(null, r, null)
+      const kind = close ? 'close' : 'review'
+      const recorded = checks.some(a => (!a.before || a.before === kind) && (a.round ?? 0) === r)
+      const commit = add('commit', p.id, kind, key, null, { t: 'commit', p, i, round: r }, !recorded && !d?.head)
+      const verification = add('verification', p.id, kind, key, null, { t: 'commitCheck', p, i, round: r }, !recorded && !done)
+      links('dependency', inputs, [commit])
+      link('dependency', commit, verification)
+      return [verification]
     }
 
     // Review rounds: parallel reviewers, findings, the lead's fix (and its worker batch), rechecks.
@@ -406,7 +479,7 @@ function walk(o: Orchestration): Walk {
           if (!round.reviews.some(v => v.persona === persona)) ids.push(reviewNode(r, persona, true))
         }
       }
-      links('history', predecessorOf(r), ids)
+      links('dependency', commitGate(r, predecessorOf(r)), ids)
       const rebuild = builds.indexOf(r)
       if (rebuild > 0) links('history', ids, [buildIds[rebuild]!])
       roundIds.push(ids)
@@ -420,18 +493,19 @@ function walk(o: Orchestration): Walk {
         fixIds.set(r, fix)
         if (rebuild > 0) link('history', fix, buildIds[rebuild])
         for (const f of addressedBy(p, r)) link('dependency', graphNodeId('finding', p.id, f.id, null), fix)
-        links('history', ids, [fix])
+        links('dependency', ids, [fix])
         const batch = p.tasks?.filter(t => t.fix && !t.fix.batch && t.fix.round === r) ?? []
         const batchIds = new Map(batch.map(t => [t.id, add('fix', p.id, t.id, attemptKey(null, r, null), titleText(t.title),
           { t: 'fixTask', p, i, task: t, round: r })]))
         for (const [task, id] of batchIds) taskNodes.set(task, id)
+        for (const t of batch) outputs.set(t.id, output(t, batchIds.get(t.id)!))
         for (const t of batch) {
           const id = batchIds.get(t.id)!
           for (const f of t.fix!.findings) link('dependency', graphNodeId('finding', p.id, f, null), id)
-          const parents = (t.dependsOn ?? []).map(x => batchIds.get(x)).filter((x): x is string => !!x)
+          const parents = (t.dependsOn ?? []).map(x => outputs.get(x)).filter((x): x is string => !!x)
           links('dependency', parents, [id])
           if (!parents.length && !t.fix!.findings.length) links('history', ids, [id])
-          link('dependency', id, fix)
+          link('dependency', outputs.get(t.id), fix)
         }
       }
     })
@@ -441,13 +515,13 @@ function walk(o: Orchestration): Walk {
       const last = p.rounds[r - 1]
       if (r === 0) {
         const ids = reviewers.map(persona => reviewNode(0, persona, true))
-        links('history', [buildIds.at(-1)!], ids)
+        links('dependency', commitGate(0, [buildIds.at(-1)!]), ids)
         roundIds.push(ids)
       } else if (r < maxRounds && (last!.rewritten ? builds.indexOf(r - 1) > 0 && !pendingRebuild :
         fixIds.has(r - 1))) {
         const due = last!.rewritten ? reviewers : recheckers(p, r - 1)
         const ids = due.map(persona => reviewNode(r, persona, true))
-        links('history', predecessorOf(r), ids)
+        links('dependency', commitGate(r, predecessorOf(r)), ids)
         if (ids.length) roundIds.push(ids)
       }
     }
@@ -461,9 +535,24 @@ function walk(o: Orchestration): Walk {
     let exits = roundIds.at(-1)?.length ? roundIds.at(-1)! : [buildIds.at(-1)!]
     if (pendingRebuild) exits = [buildIds.at(-1)!]
 
+    if (!roundIds.length || checks.some(a => a.before === 'close')) {
+      const round = checks.findLast(a => a.before === 'close')?.round ?? 0
+      exits = commitGate(round, exits, true)
+    }
+    // A resumed checkout may require verification before re-entering a
+    // build or fix. Keep those observations separate from review receipts.
+    for (const a of checks) {
+      if (a.before !== 'build' && a.before !== 'fix') continue
+      const target = a.before === 'build' ? buildIds.at(-1) : fixIds.get(a.round ?? 0)
+      const id = add('verification', p.id, a.before, savedAttempt(a), null, { t: 'retry', row: a })
+      w.rows.set(a.id, id)
+      links('history', entry, [id])
+      link('dependency', id, target)
+    }
+
     // Closure: acceptance criteria, evidence, sign-off and the closure decision.
     const gated = !!(p.criteria?.length || p.evidence?.length || p.signOff || o.settings.signOff || o.settings.requireTests ||
-      p.closure || p.delivery?.validation || o.policy?.validation || o.attempts?.some(a => a.phase === p.id && a.kind === 'verification'))
+      p.closure || p.delivery?.validation || o.policy?.validation || !needsCommit && checks.length)
     if (gated) {
       const id = add('verification', p.id, null, null, null, { t: 'verification', p, i }, live && !p.closure &&
         !p.evidence?.length && !p.criteria?.some(c => c.result !== 'pending'))
@@ -476,16 +565,14 @@ function walk(o: Orchestration): Walk {
       if (d.phase !== p.id || d.kind === 'plan') continue
       const id = add('decision', p.id, d.id, null, titleText(d.question), { t: 'decision', d })
       const target = d.task ? taskNodes.get(d.task) : undefined
-      if (target) link('dependency', id, target)
+      if (target) continue // connected to the correct attempts after splitting retries
       else if (d.kind === 'closure' || d.kind === 'publication') link('dependency', id, exits[0])
       else link('dependency', id, first)
     }
 
     // Delivery: the commit, its CI and the publication, when the run records them.
-    const d = p.delivery
-    const policy = managed(o) ? o.policy : undefined
     if (d || live && policy) {
-      if (o.settings.commit || policy?.ci || policy?.pullRequests || automaticPush(o) || d?.head && d.head !== d.start) {
+      if (!needsCommit && (o.settings.commit || policy?.ci || policy?.pullRequests || automaticPush(o) || d?.head && d.head !== d.start)) {
         const commit = add('commit', p.id, null, null, null, { t: 'commit', p, i }, !d?.head || d.head === d.start)
         links('dependency', exits, [commit])
         exits = [commit]
@@ -511,23 +598,16 @@ function walk(o: Orchestration): Walk {
         exits = [publication]
       }
     }
+    if (!d && !policy && (o.tracker?.push && o.settings.commit || o.attempts?.some(a => a.phase === p.id && a.operation === 'publish'))) {
+      const push = add('publication', p.id, null, null, null, { t: 'publication', p, i }, !done)
+      links('dependency', exits, [push])
+      exits = [push]
+    }
     return exits
   }
 
-  /** Findings a round's fix answered: open blocking findings of the reviewers that asked for it, not fixed before it. */
   function addressedBy(p: Phase, r: number): Finding[] {
-    const out: Finding[] = []
-    for (const v of p.rounds[r]!.reviews) {
-      if (v.verdict === 'incomplete') continue
-      for (const round of p.rounds.slice(0, r + 1)) for (const x of round.reviews) {
-        if (x.persona !== v.persona) continue
-        for (const f of x.findings) {
-          const fixedBefore = f.status === 'fixed' && f.recheck !== undefined && f.recheck.round <= r
-          if (!fixedBefore && findingBlocks(o, v.persona, f) && !out.includes(f)) out.push(f)
-        }
-      }
-    }
-    return out
+    return findingsAddressed(o, p, r)
   }
 
   function recheckers(p: Phase, r: number) {
@@ -555,6 +635,12 @@ function walk(o: Orchestration): Walk {
         if (closing) link('history', id, outcome)
         continue
       }
+      if (a.kind === 'decision' && agentTurn(a)) {
+        // An optional adviser is a separate agent, never the person's answer.
+        const id = add('decision', a.phase ?? null, a.dispatch ?? null, savedAttempt(a), null, { t: 'retry', row: a })
+        w.rows.set(a.id, id)
+        continue
+      }
       if (a.kind === 'idle') {
         const id = (a.task && taskNodes.get(a.task)) || graphNodeId('phase', a.phase ?? null, null, null)
         if (w.facts.has(id)) w.rows.set(a.id, id)
@@ -579,7 +665,10 @@ function walk(o: Orchestration): Walk {
       const fact = w.facts.get(id)!
       let chain: string | undefined
       list.forEach((a, k) => {
-        const retried = k < list.length - 1
+        const t = fact.t === 'task' || fact.t === 'fixTask' ? fact.task : undefined
+        const reserved = t && a.status !== 'running' && (t.status === 'pending' ||
+          t.status === 'working' && (t.dispatch !== a.dispatch || !!t.handoff && t.persona !== a.persona))
+        const retried = k < list.length - 1 || reserved
         if (!retried || fact.t === 'retry') {
           w.rows.set(a.id, id)
           return
@@ -591,7 +680,8 @@ function walk(o: Orchestration): Walk {
           for (const e of raw.filter(e => e.to === id)) {
             const parent = w.facts.get(e.from)
             // A lead can delegate a batch before coming back to integrate it.
-            if (fact.t === 'fix' && parent?.t === 'fixTask') link('history', retry, e.from)
+            if (fact.t === 'fix' && parent?.t === 'integration' && parent.task.fix) link('history', retry, parent.source)
+            else if (fact.t === 'fix' && parent?.t === 'fixTask') link('history', retry, e.from)
             else link('history', e.from, retry)
           }
         }
@@ -599,6 +689,28 @@ function walk(o: Orchestration): Walk {
         w.rows.set(a.id, retry)
       })
       if (chain) link('history', chain, id)
+    }
+    // A worker asks, the adviser may try, then the answer gates the
+    // resumed dispatch. Do this after retry splitting so the question
+    // cannot become a prerequisite of its own author.
+    for (const d of o.decisions ?? []) {
+      if (!d.task || !d.phase) continue
+      const target = taskNodes.get(d.task)
+      const id = decisionNodeId(d)
+      const work = rows.filter(a => a.phase === d.phase && a.task === d.task && a.kind === 'work')
+      const asking = work.findLastIndex(a => a.endedAt !== undefined && a.endedAt <= d.at &&
+        (d.answeredAt === undefined || a.startedAt < d.answeredAt || a.startedAt === d.at && d.at === d.answeredAt))
+      const source = asking >= 0 ? w.rows.get(work[asking]!.id) : undefined
+      const next = work[asking + 1]
+      const resumed = next ? w.rows.get(next.id) : target
+      const advice = rows.find(a => a.kind === 'decision' && agentTurn(a) && a.dispatch === d.id)
+      const adviser = advice && w.rows.get(advice.id)
+      if (source && source !== target) {
+        link('dependency', source, id)
+        link('history', source, adviser)
+      }
+      if (adviser) link('history', adviser, id)
+      if (source !== resumed) link('dependency', id, resumed)
     }
     // Resolve repairs only after splitting attempts. Parallel reviewers can start
     // in the same millisecond, so timestamps alone cannot identify the parent.
@@ -613,6 +725,25 @@ function walk(o: Orchestration): Walk {
       w.rows.set(a.id, id)
     }
   }
+}
+
+/**
+ * Findings a round's fix answered: blocking findings of the reviewers that asked for it, raised in that round or
+ * before and not confirmed fixed before it. Findings first raised by a later recheck are never part of it.
+ */
+export function findingsAddressed(o: Orchestration, p: Phase, r: number): Finding[] {
+  const out: Finding[] = []
+  for (const v of p.rounds[r]?.reviews ?? []) {
+    if (v.verdict === 'incomplete') continue
+    for (const round of p.rounds.slice(0, r + 1)) for (const x of round.reviews) {
+      if (x.persona !== v.persona) continue
+      for (const f of x.findings) {
+        const fixedBefore = f.status === 'fixed' && f.recheck !== undefined && f.recheck.round <= r
+        if (!fixedBefore && findingBlocks(o, v.persona, f) && !out.includes(f)) out.push(f)
+      }
+    }
+  }
+  return out
 }
 
 function savedAttempt(a: RunAttempt, tryNumber: number | null = null): GraphAttempt {
@@ -652,17 +783,17 @@ function nodeOfAttempt(o: Orchestration, facts: Map<string, Fact>, a: RunAttempt
       return
     }
     case 'check': {
-      if (a.revision) return has(graphNodeId('completion', null, null, attemptKey(null, null, a.revision).id))
-      const checks = rows.filter(x => x.kind === 'check')
+      if (a.revision) return has(graphNodeId('completion', null, cycleKey(a.cycle), attemptKey(null, null, a.revision).id))
+      const checks = rows.filter(x => x.kind === 'check' && (x.cycle ?? 0) === (a.cycle ?? 0))
       let k = 1
       for (const x of checks) {
         if (x === a) break
         if (['finished', 'superseded', 'unverified'].includes(x.status)) k++
       }
-      return has(graphNodeId('completion', null, null, attemptKey(null, null, k).id))
+      return has(graphNodeId('completion', null, cycleKey(a.cycle), attemptKey(null, null, k).id))
     }
-    case 'wrap': return has(graphNodeId('summary', null, null, null))
-    case 'publication': return p ? has(graphNodeId('publication', p.id, null, null)) : has(graphNodeId('publication', null, null, null))
+    case 'wrap': return has(graphNodeId('summary', null, cycleKey(a.cycle), null))
+    case 'publication': return p ? has(graphNodeId('publication', p.id, null, null)) : has(graphNodeId('publication', null, cycleKey(a.cycle), null))
     case 'decision': {
       const decision = o.decisions?.find(d => d.id === a.dispatch)
       return decision && has(decisionNodeId(decision))
@@ -673,8 +804,16 @@ function nodeOfAttempt(o: Orchestration, facts: Map<string, Fact>, a: RunAttempt
   switch (a.kind) {
     case 'assign': return has(graphNodeId('assign', p.id, null, null))
     case 'earlyReview': return has(graphNodeId('earlyReview', p.id, null, null))
-    case 'integration': return has(graphNodeId('integration', p.id, null, null))
-    case 'verification': return has(graphNodeId('verification', p.id, null, null))
+    case 'integration': {
+      if (a.task) return has(graphNodeId('integration', p.id, a.task, null))
+      const candidates = [...facts].filter(([, f]) => f.t === 'integration' && f.p === p)
+      return candidates.length === 1 ? candidates[0]![0] : undefined
+    }
+    case 'verification': {
+      const key = attemptKey(null, a.round ?? 0, null).id
+      return has(graphNodeId('verification', p.id, a.before ?? 'review', key)) ??
+        has(graphNodeId('verification', p.id, 'close', key)) ?? has(graphNodeId('verification', p.id, null, null))
+    }
     case 'ci': return has(graphNodeId('ci', p.id, null, null))
     case 'work': {
       if (!a.task) return
@@ -713,15 +852,13 @@ function nodeOfAttempt(o: Orchestration, facts: Map<string, Fact>, a: RunAttempt
 // ---------------------------------------------------------------------------------------------------------
 // Structure reuse: the same topology keeps the same graph object, so layout can skip by identity.
 
-function sameStructure(a: RunGraph, { nodes, edges, rows }: Walk, runId: string) {
+function sameStructure(a: RunGraph, { nodes, edges }: Walk, runId: string) {
   if (a.runId !== runId || a.nodes.length !== nodes.length || a.edges.length !== edges.length) return false
-  if (a.attemptNodes?.size !== rows.size) return false
-  for (const [row, id] of rows) if (a.attemptNodes.get(row) !== id) return false
   for (let k = 0; k < nodes.length; k++) {
     const x = a.nodes[k]!, y = nodes[k]!
     if (x.id !== y.id || x.title !== y.title) return false
   }
-  for (let k = 0; k < edges.length; k++) if (a.edges[k]!.id !== edges[k]!.id) return false
+  for (let k = 0; k < edges.length; k++) if (a.edges[k]!.id !== edges[k]!.id || a.edges[k]!.kind !== edges[k]!.kind) return false
   return true
 }
 
@@ -729,7 +866,7 @@ function sameStructure(a: RunGraph, { nodes, edges, rows }: Walk, runId: string)
 export function runGraph(o: Orchestration, previous?: RunGraph | null): RunGraph {
   const w = walk(o)
   if (previous && sameStructure(previous, w, o.id)) return previous
-  return { runId: o.id, nodes: w.nodes, edges: w.edges, attemptNodes: w.rows }
+  return { runId: o.id, nodes: w.nodes, edges: w.edges }
 }
 
 /** Attempt row id -> node id, for timing computed elsewhere. */
@@ -744,9 +881,9 @@ export function attemptNodeIds(o: Orchestration): ReadonlyMap<string, string> {
 export function projectRun(o: Orchestration, live: RunLiveInput, previous?: RunProjection | null): RunProjection {
   const w = walk(o)
   const graph = previous && sameStructure(previous.graph, w, o.id)
-    ? previous.graph : { runId: o.id, nodes: w.nodes, edges: w.edges, attemptNodes: w.rows }
+    ? previous.graph : { runId: o.id, nodes: w.nodes, edges: w.edges }
   const now = live.freshness === 'remote-stale' ? live.observedAt : live.freshness === 'unknown' ? null : live.now
-  const timings = runTimings(o, now ?? NaN, graph)
+  const timings = runTimings(o, now ?? NaN, graph, w.rows)
   const state = liveState(o, w, { ...live, now }, timings)
   const estimate = o.phases.length ? criticalPath(graph, state) : null
   return { graph, live: { ...state, criticalPath: live.criticalPath ?? estimate }, timings }
@@ -788,6 +925,11 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
   if (o.status === 'running' || o.status === 'paused') {
     try { job = nextJob(o) } catch { job = null }
   }
+  // Work the driver may hand out beside the current phase (`parallelWork`, read only), by the same rules it uses.
+  let speculative: Extract<Job, { kind: 'work' }> | undefined
+  if (o.status === 'running' && !halt) {
+    try { speculative = parallelWork(o) } catch { speculative = undefined }
+  }
   const rowsOf = new Map<string, RunAttempt[]>()
   for (const a of o.attempts ?? []) {
     const id = w.rows.get(a.id)
@@ -813,6 +955,8 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
   const runningRow = (id: string) => rowsOf.get(id)?.some(a => a.endedAt === undefined && a.status === 'running') ?? false
   const isJob = (k: Job['kind']) => job?.kind === k
 
+  const prerequisites = new Map<string, string>()
+  for (const e of w.edges) if (w.facts.get(e.from)?.t === 'commitCheck') prerequisites.set(e.to, e.from)
   const outgoing = new Map<string, string[]>()
   for (const e of w.edges) outgoing.set(e.from, [...outgoing.get(e.from) ?? [], e.to])
   const nodes = new Map<string, GraphNodeState>()
@@ -833,6 +977,9 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
     } else if (last && ['failed', 'interrupted', 'timedOut', 'superseded'].includes(last.status) &&
       !['blocked', 'incomplete', 'accepted-exception'].includes(s.status)) {
       s = attemptState(last, last.persona ?? null)
+    } else if (last?.status === 'unverified' && s.status === 'finished') {
+      // The step is done in the record, but its latest observed attempt ended with checks stopped or unconfirmed.
+      s = { status: 'unverified', reason: { code: 'unverified' }, persona: s.persona ?? last.persona ?? null }
     }
     if (stale && ['ready', 'running', 'reviewing', 'integrating', 'verifying'].includes(s.status)) s.status = 'unknown'
     if (s.persona && permissions.has(s.persona) && ['running', 'reviewing'].includes(s.status)) {
@@ -853,6 +1000,8 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
 
   return {
     runId: o.id,
+    attemptNodes: w.rows,
+    plannedEdges: new Set(w.edges.filter(e => w.projected.has(e.from) || w.projected.has(e.to)).map(e => e.id)),
     freshness: input.freshness,
     observedAt: input.observedAt,
     history,
@@ -865,8 +1014,10 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
     switch (f.t) {
       case 'approval': return f.decision && f.decision.status !== 'cancelled' ? { startedAt: f.decision.at, endedAt: f.decision.answeredAt } : undefined
       case 'decision': return f.d.status === 'cancelled' ? undefined : { startedAt: f.d.at, endedAt: f.d.answeredAt }
-      case 'task': return f.retry ? undefined : { startedAt: f.task.startedAt, endedAt: f.task.status === 'pending' || f.task.status === 'working' ? undefined : f.task.endedAt }
-      case 'fixTask': return { startedAt: f.task.startedAt, endedAt: f.task.status === 'pending' || f.task.status === 'working' ? undefined : f.task.endedAt }
+      case 'task': case 'fixTask':
+        if (f.t === 'task' && f.retry || f.task.status === 'pending') return
+        if (f.task.status === 'working') return f.task.handoff ? undefined : { startedAt: f.task.startedAt }
+        return { startedAt: f.task.startedAt, endedAt: f.task.endedAt }
       case 'phase': return { startedAt: f.p.startedAt, endedAt: f.p.status === 'done' ? f.p.endedAt : undefined }
       case 'goal': return o.startedAt === undefined ? undefined : { startedAt: o.startedAt, endedAt: o.startedAt }
     }
@@ -884,8 +1035,10 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
         return isJob('plan') || runningRow(node.id) ? leadJob() : later()
       }
       case 'approval': {
+        if (f.decision?.status === 'answered') return { status: f.decision.action === 'approve' ? 'finished' : 'superseded' }
+        if (f.decision?.status === 'cancelled' || o.plan?.request && f.revision === o.plan.revision) return { status: 'superseded' }
         if (projected && !f.decision && f.revision !== o.plan?.revision) return { status: 'planned' }
-        if (f.revision !== o.plan?.revision) return { status: 'superseded', reason: f.decision?.status === 'answered' ? undefined : { code: 'unknown' } }
+        if (f.revision !== o.plan?.revision) return { status: 'superseded', reason: { code: 'unknown' } }
         if (o.plan?.approved === f.revision) return { status: 'finished' }
         if (!o.planned) return { status: 'planned' }
         if (halt && halt !== 'paused') return { status: halt === 'failed' ? 'interrupted' : halt }
@@ -904,15 +1057,14 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
       case 'task': return taskNodeState(f.p, f.i, f.task, f.retry)
       case 'fixTask': return taskNodeState(f.p, f.i, f.task)
       case 'integration': {
-        const tasks = (f.p.tasks ?? []).filter(t => t.isolated || t.workspace || t.integration)
-        const conflict = tasks.find(t => t.integration === 'conflict')
-        if (conflict) return { status: 'blocked', reason: { code: 'conflict' }, persona: lead }
-        if (tasks.some(t => t.integration === 'integrating')) return { status: inFlight(lead, true, 'integrating'), persona: lead }
-        if (tasks.length && tasks.every(t => t.integration === 'integrated')) return { status: 'finished', persona: lead }
-        if (tasks.some(t => t.status === 'done' && t.integration === 'pending')) {
-          return { status: halt ? inFlight(lead, false) : 'waiting', reason: { code: 'integration', nodeId: node.id }, persona: lead }
+        const t = f.task
+        if (t.integration === 'conflict') return { status: 'blocked', reason: { code: 'conflict' }, persona: lead }
+        if (t.integration === 'integrated') return { status: 'finished', persona: lead }
+        if (t.integration === 'integrating' || t.status === 'done' && t.integration === 'pending') {
+          return { status: halt ? inFlight(lead, false) : 'waiting', reason: blockerOf(f.i) ?? { code: 'integration', nodeId: f.source }, persona: lead }
         }
-        return { status: projected ? 'planned' : 'queued', reason: firstTaskWait(f.p), persona: lead }
+        if (t.status === 'failed') return { status: 'skipped', persona: lead }
+        return { status: projected ? 'planned' : 'queued', reason: { code: 'prerequisite', nodeId: f.source }, persona: lead }
       }
       case 'earlyReview': return { status: f.p.earlyReview?.notes !== undefined ? 'finished' :
         f.p.status === 'done' ? 'unknown' : inFlight(lead, true, 'reviewing'), persona: lead }
@@ -934,6 +1086,12 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
           return { status: 'finished', persona: f.persona }
         }
         if (p.status === 'done') return { status: 'skipped', reason: { code: 'limit' }, persona: f.persona }
+        const gate = prerequisites.get(node.id)
+        const observedGate = gate && rowsOf.get(gate)?.at(-1)
+        const cleared = observedGate ? observedGate.status === 'finished' :
+          p.delivery?.head && p.delivery.round === p.rounds.filter(r => r.fixed !== undefined).length
+        if (gate && !runningRow(node.id) && !cleared)
+          return { status: halt ? inFlight(f.persona, false) : 'queued', reason: { code: 'prerequisite', nodeId: gate }, persona: f.persona }
         const next = job?.kind === 'review' && job.phase === f.i && job.round === f.round && job.personas.includes(f.persona)
         if (next || runningRow(node.id)) {
           return { status: inFlight(f.persona, runningRow(node.id) || next && running.has(f.persona), 'reviewing'), persona: f.persona }
@@ -967,6 +1125,16 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
         if (next || runningRow(node.id) || f.p.delivery?.integrating === 'fix') return leadJob()
         return { status: projected ? 'planned' : 'queued', persona: lead }
       }
+      case 'commitCheck': {
+        const row = rowsOf.get(node.id)?.at(-1)
+        if (row) return attemptState(row, null)
+        const d = f.p.delivery
+        const fixed = f.p.rounds.slice(0, f.round).filter(r => r.fixed !== undefined).length
+        if (d?.head && d.head !== d.start && d.round === fixed && f.round >= f.p.rounds.findLastIndex(r => r.rewritten) + 1)
+          return { status: 'finished' }
+        if (f.p.rounds[f.round]?.reviews.length || f.p.status === 'done') return { status: 'unknown', reason: { code: 'missing-history' } }
+        return { status: projected ? 'planned' : 'queued' }
+      }
       case 'verification': return verificationState(f.p, f.i, node.id)
       case 'decision': {
         const d = f.d
@@ -976,6 +1144,12 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
       }
       case 'commit': {
         const d = f.p.delivery
+        if (f.round !== undefined) {
+          const check = graphNodeId('verification', f.p.id, entityOf(node.id), node.attempt!.id)
+          if (rowsOf.has(check)) return { status: 'finished', persona: lead }
+          if (f.p.rounds[f.round]?.reviews.length && !d?.head) return { status: 'unknown', reason: { code: 'missing-history' } }
+          if (d?.round !== f.p.rounds.slice(0, f.round).filter(r => r.fixed !== undefined).length) return { status: 'planned', persona: lead }
+        }
         if (!d) return { status: 'planned', persona: lead }
         if (d.head && d.head !== d.start) return { status: 'finished', persona: lead }
         return { status: f.p.status === 'done' ? 'skipped' : projected ? 'planned' : 'queued', persona: lead }
@@ -995,7 +1169,13 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
       }
       case 'publication': {
         const d = f.p.delivery
-        if (!d) return { status: 'planned', persona: lead }
+        if (!d) {
+          const push = rowsOf.get(node.id)?.at(-1)
+          if (push) return attemptState(push, null)
+          if (o.tracker?.pushPending && !o.summary && f.p === o.phases.findLast(p => p.status === 'done' && !p.skipped))
+            return { status: halt ? inFlight(null, false) : 'waiting' }
+          return f.p.status === 'done' ? { status: 'unknown', reason: { code: 'missing-history' } } : { status: 'planned' }
+        }
         const policy = managed(o) ? o.policy : undefined
         const published = !!d.head && (!policy?.pullRequests || !!d.pull && (!policy.merge || !!d.merged)) &&
           d.pushed === d.head && (!policy?.ci || d.ciPassedHead === d.head)
@@ -1006,16 +1186,18 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
       }
       case 'repair': return attemptState(f.row, f.row.persona ?? null)
       case 'retry': return attemptState(f.row, f.row.persona ?? null)
-      case 'completion': return completionState(f.n, node.id)
+      case 'completion': return completionState(f, node.id)
       case 'summary': {
+        if (f.historical) return { status: 'finished', persona: lead }
         if (o.summary?.trim()) return { status: 'finished', persona: lead }
         if (isJob('wrap') || runningRow(node.id)) return leadJob()
         return { status: projected ? 'planned' : 'queued', persona: lead }
       }
       case 'runPublication': {
+        if (f.historical) return { status: rowsOf.get(node.id)?.at(-1)?.status === 'finished' ? 'finished' : 'unknown' }
         if (o.status === 'done' && !o.tracker?.pushPending) return rowsOf.get(node.id)?.at(-1)?.status === 'finished'
           ? { status: 'finished' } : { status: 'unknown', reason: { code: 'missing-history' } }
-        if (o.tracker?.pushPending) return { status: halt ? inFlight(null, false) : 'waiting', reason: o.tracker.problem ? { code: 'permission' } : { code: 'unknown' } }
+        if (o.tracker?.pushPending && o.summary !== undefined) return { status: halt ? inFlight(null, false) : 'waiting', reason: o.tracker.problem ? { code: 'permission' } : { code: 'unknown' } }
         return { status: 'planned' }
       }
       case 'outcome': return outcomeState()
@@ -1037,7 +1219,7 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
   function firstTaskWait(p: Phase): GraphReason | undefined {
     const open = (p.tasks ?? []).find(t => !t.fix && !taskComplete(t) && t.status !== 'failed')
     if (!open) return
-    const id = graphNodeId('task', p.id, open.id, null)
+    const id = open.status === 'done' ? graphNodeId('integration', p.id, open.id, null) : graphNodeId('task', p.id, open.id, null)
     return w.facts.has(id) ? { code: 'prerequisite', nodeId: id } : undefined
   }
 
@@ -1047,8 +1229,7 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
     if (t.integration === 'conflict') return { status: 'blocked', reason: { code: 'conflict' }, persona }
     if (t.status === 'done') {
       if (taskComplete(t)) return { status: 'finished', persona }
-      return { status: t.integration === 'integrating' ? inFlight(lead, true, 'integrating') : 'waiting',
-        reason: { code: 'integration', nodeId: graphNodeId('integration', p.id, null, null) }, persona }
+      return { status: 'waiting', reason: { code: 'integration', nodeId: graphNodeId('integration', p.id, t.id, null) }, persona }
     }
     if (t.status === 'failed') return { status: 'failed', persona }
     if (t.status === 'working') return { status: inFlight(persona, true), persona }
@@ -1075,6 +1256,8 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
       x.status === 'done' && x.isolated && x.integration !== 'integrated' || reservations.has(x.id) ||
       o.decisions?.some(d => d.task === x.id && d.status === 'pending')))
     if (kind === 'waitDependency') {
+      if (parentOpen?.status === 'done' && parentOpen.isolated && parentOpen.integration !== 'integrated')
+        return { status: 'waiting', reason: { code: 'integration', nodeId: graphNodeId('integration', p.id, parentOpen.id, null) }, persona }
       if (parentOpen?.status === 'failed') return { status: 'blocked', reason: { code: 'prerequisite', nodeId: holder(parentOpen) }, persona }
       return { status: 'waiting', reason: { code: 'prerequisite', nodeId: parentOpen ? holder(parentOpen) ?? nodeOf(parentOpen) : null }, persona }
     }
@@ -1091,7 +1274,8 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
     if (reasons.has(t.id)) return { status: 'waiting', reason: { code: 'worker' }, persona }
     if (reservations.has(t.id)) {
       if (halt) return { status: inFlight(persona, false), persona }
-      const next = job?.kind === 'work' && job.phase === i && job.tasks.includes(t.id)
+      const next = job?.kind === 'work' && job.phase === i && job.tasks.includes(t.id) ||
+        speculative?.phase === i && speculative.tasks.includes(t.id)
       return { status: next ? 'ready' : 'queued', reason: next ? undefined : blockerOf(i), persona: reservations.get(t.id)!.persona }
     }
     return { status: 'queued', reason: blockerOf(i), persona }
@@ -1115,11 +1299,7 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
 
   function phaseState(p: Phase, i: number): { status: GraphStatus; reason?: GraphReason; persona?: string | null } {
     if (p.skipped) return { status: 'skipped' }
-    if (p.status === 'done') {
-      if (p.closure?.exception) return { status: 'accepted-exception' }
-      if (o.format !== 2 && p.summary === undefined) return { status: 'finished', reason: { code: 'missing-history' } }
-      return { status: 'finished' }
-    }
+    if (p.status === 'done') return closedPhaseState(p)
     // Aggregate the children: running beats waiting beats ready.
     // Findings and decisions describe the work; they are not work the phase waits to run.
     const children = w.nodes.filter(n => n.phaseId === p.id && !['phase', 'finding', 'decision'].includes(n.kind))
@@ -1136,6 +1316,42 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
     if (waiting && p.status !== 'pending') return { status: 'waiting', reason: waiting.reason ?? undefined }
     if (p.status === 'pending') return { status: 'queued', reason: blockerOf(i) }
     return { status: stale ? 'unknown' : 'waiting', reason: blockerOf(i) }
+  }
+
+  /**
+   * A closed phase shows its worst closure child, so a collapsed group never reads finished over a failed check, an
+   * incomplete review, a blocking finding or an unverified step: failed, then incomplete, then unverified, then an
+   * accepted exception. The reason names the child (`prerequisite` with its node id) that decided it.
+   * Earlier tries and repairs are history and never count; only the logical steps do.
+   */
+  function closedPhaseState(p: Phase): { status: GraphStatus; reason?: GraphReason } {
+    const exceptionNow = !!p.closure?.exception && p.closure.revision === (p.revision ?? 0)
+    let failed: string | undefined, incomplete: string | undefined, unverified: string | undefined
+    for (const n of w.nodes) {
+      if (n.phaseId !== p.id || n.kind === 'phase') continue
+      const f = w.facts.get(n.id)
+      if (!f || f.t === 'retry' || f.t === 'repair' || f.t === 'task' && f.retry) continue
+      const s = nodes.get(n.id)?.status
+      if (!s) continue
+      const closure = ['verification', 'ci', 'publication', 'review', 'recheck', 'finding'].includes(n.kind)
+      if (s === 'failed' && closure) failed ??= n.id
+      else if (n.kind === 'finding' && (s === 'blocked' || s === 'incomplete')) {
+        // An exception accepted at the phase's current revision covers its open findings, as the closure gate does;
+        // with blocking findings not held (`holdBlockers: false`) they leave the phase unverified, not incomplete.
+        if (!exceptionNow) {
+          if (o.settings.holdBlockers === false) unverified ??= n.id
+          else incomplete ??= n.id
+        }
+      } else if (s === 'incomplete' && closure) incomplete ??= n.id
+      else if (s === 'unverified') unverified ??= n.id
+    }
+    const because = (nodeId: string): GraphReason => ({ code: 'prerequisite', nodeId })
+    if (failed) return { status: 'failed', reason: because(failed) }
+    if (incomplete) return { status: 'incomplete', reason: because(incomplete) }
+    if (unverified) return { status: 'unverified', reason: because(unverified) }
+    if (exceptionNow) return { status: 'accepted-exception' }
+    if (o.format !== 2 && p.summary === undefined) return { status: 'finished', reason: { code: 'missing-history' } }
+    return { status: 'finished' }
   }
 
   function holdReason(text: string): GraphReason {
@@ -1173,9 +1389,14 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
     return { status: 'queued' }
   }
 
-  function completionState(k: number, id: string): { status: GraphStatus; reason?: GraphReason; persona?: string | null } {
+  function completionState(f: Extract<Fact, { t: 'completion' }>, id: string): { status: GraphStatus; reason?: GraphReason; persona?: string | null } {
+    const k = f.n
+    if (f.cycle !== (o.completionCycle ?? 0) || k < o.checks || k === o.checks && !o.lastCheck) {
+      if (f.result === 'stuck' || f.result === 'added') return { status: 'incomplete', persona: lead }
+      if (f.result === 'superseded' || f.result === 'complete') return { status: 'superseded', reason: { code: 'changed-input' }, persona: lead }
+      return { status: 'unverified', reason: { code: 'missing-history' }, persona: lead }
+    }
     if (k <= o.checks) {
-      if (k < o.checks) return { status: w.added.has(k) ? 'incomplete' : 'superseded', persona: lead }
       if (o.lastCheck === 'complete') return { status: checkSuperseded(o) ? 'superseded' : 'finished', reason: checkSuperseded(o) ? { code: 'changed-input' } : undefined, persona: lead }
       if (o.lastCheck === 'added') return { status: 'incomplete', reason: o.checks >= MAX_CHECKS ? { code: 'limit' } : undefined, persona: lead }
       if (o.lastCheck === 'stuck') return { status: 'incomplete', persona: lead }

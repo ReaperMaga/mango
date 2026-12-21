@@ -1439,22 +1439,25 @@ export const useOrchestrator = defineStore('orchestrator', {
       const fresh = !opts.fresh ? undefined : phase
         ? t('orchestrator.engine.fresh.phase', { n: (opts.part ?? 0) + 1, title: phase.title })
         : t('orchestrator.engine.fresh.after')
-      let began = false
+      let reserved = false
+      let dispatched = false
       try {
         const job = withGoalAttachments({ ...o, goalAttachments: opts.attachments }, input.prompt)
         const attachments = [...new Map([...(input.attachments ?? []), ...(job.attachments ?? [])].map(f => [f.id, f])).values()]
         const result = await threads.runJob(chat.id, job.prompt, { attachments, cancelled, onStart: () => {
-          began = true
+          reserved = true
           started.add(chat.id)
           offset = chat.messages.length - 1
+        }, onDispatch: () => {
+          dispatched = true
           observer?.started(chat.model ?? undefined)
         }, ...(fresh !== undefined ? { fresh } : {}) })
-        // Refused while waiting for the chat: the job never went in, so no agent ran.
-        if (!began && result.status === 'stopped') return { ...result, notStarted: true } as TurnResult
+        // Refused before the chat was reserved. The store marks later refusals itself.
+        if (!reserved && result.status === 'stopped') return { ...result, notStarted: true } as TurnResult
         const turn = chat.messages.slice(offset)
         const end = turn.findIndex(m => m.role === 'agent' && !!m.outcome)
         if (end >= 0) turn.length = end + 1
-        if (began) observer?.ended(result.status, turn[end]?.usage)
+        if (dispatched) observer?.ended(result.status, turn[end]?.usage)
         if (result.status === 'done' && o.format && !result.stoppedWork?.length) result.checks = observedChecks(opts.phase, turn)
         if (!isTauri() && managed(o) && o.settings.commit && result.status === 'done' && !result.text.includes('mango-fixes') && ['build', 'fix'].includes(mockJobOf(prompt) ?? '')) {
           previewRepo(o.projectPath).commit()

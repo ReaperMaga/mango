@@ -7,8 +7,6 @@ export interface RunGraph {
   readonly runId: string
   readonly nodes: readonly GraphNode[]
   readonly edges: readonly GraphEdge[]
-  /** Observed attempt ID to the logical step or historical try that owns it. */
-  readonly attemptNodes?: ReadonlyMap<string, string>
 }
 
 export type GraphNodeKind =
@@ -40,7 +38,7 @@ export interface GraphEdge {
   readonly from: string
   readonly to: string
   /** Only dependency edges express prerequisites. History records actual sequence. */
-  readonly kind: 'dependency' | 'history' | 'planned'
+  readonly kind: 'dependency' | 'history'
 }
 
 /** IDs are scoped to runId. Use saved entity IDs, never titles, positions or state.
@@ -50,7 +48,7 @@ export function graphNodeId(kind: GraphNodeKind, phaseId: string | null, entityI
 }
 
 export function graphEdge(kind: GraphEdge['kind'], from: string, to: string): GraphEdge {
-  return { id: JSON.stringify([kind, from, to]), kind, from, to }
+  return { id: JSON.stringify([from, to]), kind, from, to }
 }
 
 export type GraphStatus =
@@ -91,6 +89,9 @@ export interface GraphNodeState {
 }
 
 export interface GraphLiveState {
+  /** Observations and future styling can change without altering topology. */
+  readonly attemptNodes: ReadonlyMap<string, string>
+  readonly plannedEdges: ReadonlySet<string>
   readonly runId: string
   readonly freshness: 'local' | 'remote-current' | 'remote-stale' | 'unknown'
   readonly observedAt: number | null

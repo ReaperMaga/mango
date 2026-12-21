@@ -156,6 +156,21 @@ describe('applying agent events (desktop parity)', () => {
     expect(store().liveOf(id)).toBeUndefined()
   })
 
+  it('preserves explicit shell exits without upgrading background acknowledgements', async () => {
+    const { turn, thread } = start()
+    play(turn.emit, [
+      { type: 'tool-start', id: 'fg', tool: 'bash', target: 'pnpm test' },
+      { type: 'tool-end', id: 'fg', status: 'ok', exitCode: 0 },
+      { type: 'tool-start', id: 'bg', tool: 'bash', target: 'pnpm test' },
+      { type: 'tool-end', id: 'bg', status: 'ok', summary: 'in background' },
+      { type: 'turn-end', status: 'done' },
+    ])
+    await turn.finished
+    const parts = thread().messages[1]!.parts
+    expect(parts[0]).toMatchObject({ exitCode: 0 })
+    expect(parts[1]).not.toHaveProperty('exitCode')
+  })
+
   it('links a pull request the agent created', async () => {
     const { turn, thread } = start()
     play(turn.emit, [

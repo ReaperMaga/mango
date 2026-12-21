@@ -6,7 +6,7 @@ import { IntegrationDeferred } from './workerWorktrees.ts'
 
 type Usage = Message['usage']
 type End = Exclude<RunAttempt['status'], 'running'>
-type Scope = Pick<RunAttempt, 'kind' | 'phase' | 'revision' | 'task' | 'dispatch' | 'round' | 'operation'>
+type Scope = Pick<RunAttempt, 'kind' | 'phase' | 'revision' | 'task' | 'dispatch' | 'round' | 'operation' | 'cycle' | 'before'>
 
 /** Call only when taking ownership, never when projecting a remote snapshot.
  * The last heartbeat isn't an end time. */
@@ -28,7 +28,7 @@ export function observeAnswer(o: Orchestration, id: string) {
     status: 'finished' })) o.observationsPartial = true
 }
 
-/** The driver reports acceptance into the chat, then its actual end (before
+/** The driver reports adapter dispatch, then its actual end (before
  * worktree collection). Neither reserving a worker nor preparing a tree counts. */
 export interface TurnObserver {
   started(model?: string): void

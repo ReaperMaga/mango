@@ -67,7 +67,7 @@ test('Ask Mango distinguishes completion, exceptions, negative checks and stale 
 
 test('tool evidence requires a completed test command after the final file edit', () => {
   const phase = planned().phases[0]!
-  const tool = (target: string, status: 'ok' | 'error' | 'running' = 'ok'): Part => ({ type: 'tool', target, tool: 'bash', status })
+  const tool = (target: string, status: 'ok' | 'error' | 'running' = 'ok'): Part => ({ type: 'tool', target, tool: 'bash', status, exitCode: status === 'error' ? 1 : 0 })
   const turn: Message[] = [{ id: 'm', createdAt: 0, role: 'agent', parts: [
     tool('pnpm test'), { type: 'tool', tool: 'edit', target: 'checkout.ts', status: 'ok' },
     { type: 'text', text: 'pnpm test passed' }, tool('pnpm test', 'running'), tool('pnpm test && echo ok'),
@@ -78,10 +78,24 @@ test('tool evidence requires a completed test command after the final file edit'
   assert.equal(rows[0]!.exit, 1)
   assert.equal(rows[0]!.criterion, phase.criteria![0]!.id)
   turn[0]!.parts = [
-    { type: 'tool', target: 'pnpm test', tool: 'bash', status: 'error', summary: 'exit 0' },
-    { type: 'tool', target: 'pnpm test', tool: 'bash', status: 'ok', summary: 'exit 2' },
+    { type: 'tool', target: 'pnpm test', tool: 'bash', status: 'error', summary: 'exit 0', exitCode: 1 },
+    { type: 'tool', target: 'pnpm test', tool: 'bash', status: 'ok', summary: 'exit 2', exitCode: 2 },
   ]
   assert.deepEqual(observedChecks(phase, turn).map(r => r.exit), [1, 2])
+  const test = { type: 'tool', target: 'pnpm test', tool: 'bash', status: 'ok', exitCode: 0 } as const
+  for (const row of [
+    { ...test, exitCode: undefined }, { ...test, exitCode: undefined, summary: 'exit 0' },
+    { ...test, summary: 'in background' }, { ...test, summary: 'timed out' },
+    { ...test, status: 'error' }, { ...test, target: 'vitest run --passWithNoTests' },
+    { ...test, target: 'cargo test --no-run' }, { ...test, target: 'pytest --collect-only' },
+    { ...test, target: 'sed -i s/ok/broken/ src/app.ts' }, { ...test, target: 'git apply patch' },
+    { ...test, target: 'pnpm format' }, { ...test, target: 'delegate', tool: 'other' },
+  ] as const) {
+    turn[0]!.parts = [test, row]
+    assert.deepEqual(observedChecks(phase, turn), [], JSON.stringify(row))
+  }
+  turn[0]!.parts = [test, { ...test, tool: 'read', target: 'a.ts' }]
+  assert.equal(observedChecks(phase, turn)[0]?.exit, 0)
 })
 
 test('coordinator feedback validates the recipient and cannot inject a prior response or arbitrary paths', () => {

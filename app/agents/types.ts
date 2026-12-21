@@ -159,7 +159,7 @@ export type AgentEvent =
   /** Any subset of fields; e.g. the target once the tool input finished streaming, or live output. */
   /** `images` are added to the row's images (never replace them). */
   | ({ type: 'tool-update'; id: string; target?: string; description?: string; summary?: string; output?: string; diff?: DiffLine[]; images?: ToolImage[] } & Scoped)
-  | ({ type: 'tool-end'; id: string; status: 'ok' | 'error'; summary?: string; output?: string; diff?: DiffLine[]; images?: ToolImage[] } & Scoped)
+  | ({ type: 'tool-end'; id: string; status: 'ok' | 'error'; exitCode?: number; summary?: string; output?: string; diff?: DiffLine[]; images?: ToolImage[] } & Scoped)
   /**
    * A sub-agent started: the tool call `id` (already a tool row) handed `prompt` to another agent.
    * Its own work arrives as content events with `agent: id`. `parent` is the sub-agent that

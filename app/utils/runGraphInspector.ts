@@ -9,10 +9,10 @@
 import type { Criterion, Evidence, Orchestration, Phase, PhaseTask } from '../types/orchestration.ts'
 import type { GraphDestination, GraphDetail, GraphInspector, GraphNodeKind, RunGraph } from '../types/runGraph.ts'
 import { graphDetailLimits } from '../types/runGraph.ts'
-import { findingBlocks, findingsOf, leadOf, MAX_CHECKS } from './orchestration.ts'
+import { findingsOf, leadOf, MAX_CHECKS } from './orchestration.ts'
 import { closureHolds } from './runDecisions.ts'
-import { criterionState, currentEvidence, exitedRun, outdatedEvidence } from './criterionEvidence.ts'
-import { scrubText } from './runGraph.ts'
+import { criterionState, currentEvidence, exitedRun, matchesTest, outdatedEvidence } from './criterionEvidence.ts'
+import { cycleKey, findingsAddressed, scrubText } from './runGraph.ts'
 import { checkSuperseded } from './runFacts.ts'
 
 type Result = Extract<GraphDetail, { kind: 'evidence' }>['result']
@@ -46,7 +46,7 @@ function tryOf(attempt: string | null): number | null {
 
 /** A path as the team may see it: relative to the project, without anything that looks like a secret. */
 function relativePath(path: string | undefined): string {
-  if (!path || /^(?:[A-Za-z]:|[\\/~]|env:|file:)/.test(path) || /\.\.(?:[\\/]|$)/.test(path)) return ''
+  if (!path || /^(?:[A-Za-z]:|[\\/~%$]|env:|file:)/.test(path) || /\.\.(?:[\\/]|$)/.test(path)) return ''
   if (/(?:^|[\\/])\.(?:env|mango|ssh)(?:\.|[\\/]|$)|secret|password|credential|\bid_[a-z0-9]+\b/i.test(path)) return ''
   return scrubText(path, 300)
 }
@@ -168,7 +168,7 @@ export function inspectRunNode(o: Orchestration, graph: RunGraph, nodeId: string
     }
     case 'integration':
       if (p) {
-        for (const t of p.tasks ?? []) if (t.isolated || t.workspace || t.integration) {
+        for (const t of p.tasks ?? []) if (t.id === id.entity) {
           put('change', t.title + (t.integration ? ' · ' + t.integration : ''))
           for (const f of t.changes?.files ?? []) put('change', relativePath(f))
         }
@@ -227,6 +227,10 @@ export function inspectRunNode(o: Orchestration, graph: RunGraph, nodeId: string
       break
     case 'verification':
       if (p) {
+        if (id.entity) {
+          go({ view: 'changes', phase: p.id })
+          break
+        }
         criteria(p)
         for (const hold of closureHolds(o, p)) if (!p.evidence?.some(e => e.source === 'tool' && e.summary === hold)) put('scope', hold)
         if (p.closure?.exception) put('report', p.closure.exception)
@@ -249,7 +253,8 @@ export function inspectRunNode(o: Orchestration, graph: RunGraph, nodeId: string
     case 'commit':
       if (p?.delivery) {
         const d = p.delivery
-        if (d.head && d.head !== d.start) put('change', d.head.slice(0, 12))
+        if (d.head && d.head !== d.start && (!id.entity || roundOf(id.attempt) === d.round &&
+          !p.rounds.some(r => r.rewritten))) put('change', d.head.slice(0, 12))
         put('scope', d.branch)
         go({ view: 'changes', phase: p.id })
       }
@@ -275,7 +280,7 @@ export function inspectRunNode(o: Orchestration, graph: RunGraph, nodeId: string
       break
     case 'completion': {
       const n = tryOf(id.attempt)
-      if (n !== null && n === o.checks) {
+      if (id.entity === cycleKey(o.completionCycle) && n !== null && n === o.checks) {
         evidence(n + '/' + MAX_CHECKS, checkSuperseded(o) ? 'stale' : o.lastCheck === 'complete' ? 'reported' : 'unknown')
         put('report', o.checkDetail)
       }
@@ -284,7 +289,7 @@ export function inspectRunNode(o: Orchestration, graph: RunGraph, nodeId: string
       break
     }
     case 'summary':
-      put('report', o.summary)
+      if (id.entity === cycleKey(o.completionCycle)) put('report', o.summary)
       chat(lead)
       go({ view: 'results' })
       break
@@ -352,10 +357,8 @@ export function inspectRunNode(o: Orchestration, graph: RunGraph, nodeId: string
     const r = round === null ? undefined : p.rounds[round]
     if (r) {
       put('report', r.fixed)
-      // The blocking findings it answered: still open then, or confirmed fixed only after it.
-      for (const v of r.reviews) for (const f of findingsOf(p, v.persona)) {
-        if (findingBlocks(o, v.persona, f) && (f.status !== 'fixed' || (f.recheck?.round ?? Infinity) > round!)) put('finding', f.title)
-      }
+      // The blocking findings it answered: raised by then and not yet confirmed fixed, as the graph's edges say.
+      for (const f of findingsAddressed(o, p, round!)) put('finding', f.title)
     }
     go({ view: 'reviews', phase: p.id })
     chat(lead)
@@ -374,19 +377,23 @@ function criterionResult(p: Phase, c: Criterion): Result {
   return latest ? 'reported' : 'unknown'
 }
 
+/**
+ * One evidence row's own result. Only this exact row's observed exit can make it a pass: a row displaced by newer
+ * evidence for its criterion (or a rerun of its command) is stale, and a row whose command does not match its test
+ * criterion, or whose criterion is missing or not a test, never borrows the criterion's result.
+ */
 function evidenceResult(p: Phase, e: Evidence): Result {
   if (outdatedEvidence(p, e)) return 'stale'
-  if (e.source === 'tool') {
-    const latest = p.evidence?.findLast(x => x.source === 'tool' && !outdatedEvidence(p, x) &&
-      x.command === e.command && x.criterion === e.criterion)
-    if (latest !== e) return 'stale'
-    if (e.criterion) {
-      const criterion = p.criteria?.find(c => c.id === e.criterion)
-      return criterion ? criterionResult(p, criterion) : 'unknown'
-    }
-  }
   if (e.observation?.state === 'interrupted') return 'interrupted'
-  if (e.source === 'tool' && exitedRun(e)) return e.exit === 0 ? 'observed-pass' : 'observed-fail'
-  if (e.source === 'tool') return 'unknown'
-  return 'reported'
+  if (e.source !== 'tool') return 'reported'
+  if (e.criterion) {
+    if (currentEvidence(p, { id: e.criterion }) !== e) return 'stale'
+    const criterion = p.criteria?.find(c => c.id === e.criterion)
+    if (!criterion || criterion.method !== 'test' || !matchesTest(criterion, e)) return 'unknown'
+  } else {
+    const latest = p.evidence?.findLast(x => x.source === 'tool' && !x.criterion && !outdatedEvidence(p, x) && x.command === e.command)
+    if (latest !== e) return 'stale'
+  }
+  if (!e.command?.trim() || !exitedRun(e)) return 'unknown'
+  return e.exit === 0 ? 'observed-pass' : 'observed-fail'
 }

@@ -1159,9 +1159,29 @@ export function settle(o: Orchestration, now = Date.now()) {
   }
 }
 
+/** Keep the result and placement of a check even after steering clears the
+ * current verdict. No prompts, answers or inputs are copied into history. */
+function rememberCheck(o: Orchestration, after: number) {
+  if (!o.format || !o.checks || !o.lastCheck) return
+  const cycle = o.completionCycle ?? 0
+  const history = o.checkHistory ??= []
+  let check = history.find(h => h.cycle === cycle && h.n === o.checks)
+  if (!check) {
+    history.push({ cycle, n: o.checks, after, result: o.lastCheck })
+    if (history.length > 64) { history.shift(); o.observationsPartial = true }
+    check = history.at(-1)!
+  }
+  if (o.summary) check.summarized = true
+}
+
 /** A revised goal or new work requested by the person starts a new bounded cycle.
  * A plain Resume or a follow-up question never buys more checks. */
 function resetCompletion(o: Orchestration) {
+  if (o.format && (o.checks || o.summary || o.attempts?.some(a =>
+    (a.kind === 'check' || a.kind === 'wrap') && (a.cycle ?? 0) === (o.completionCycle ?? 0)))) {
+    rememberCheck(o, o.phases.filter(p => p.status === 'done').length)
+    o.completionCycle = (o.completionCycle ?? 0) + 1
+  }
   if (o.summary !== undefined && o.tracker) delete o.tracker.pushPending
   o.checks = 0
   delete o.lastCheck
@@ -1254,6 +1274,7 @@ export function canRecheck(o: Orchestration) {
 
 export function requestRecheck(o: Orchestration) {
   if (!canRecheck(o)) return false
+  rememberCheck(o, o.phases.length)
   delete o.outcome
   delete o.summary
   delete o.checkedRevision
@@ -1298,6 +1319,7 @@ export function applyCheck(o: Orchestration, parsed: ParsedCheck, now = Date.now
   delete o.recheckRequested
   delete o.recheckInFlight
   o.lastCheck = outcome
+  rememberCheck(o, o.phases.length - added)
   if (parsed.complete) o.checkedRevision = completionRevision(o)
   else if (explanation && (!added || o.checks >= MAX_CHECKS)) o.checkDetail = cleanExcerpt(explanation, 600)
   recordIncomplete(o, now)

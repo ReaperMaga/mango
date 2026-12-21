@@ -49,6 +49,43 @@ function time(t: number | undefined): t is number {
   return t !== undefined && Number.isSafeInteger(t) && t >= 0
 }
 
+// Format 2 predates attempt recording. A new sequence starting at zero on
+// resume says nothing about work already represented in the saved run.
+const eventTurns = new Map<string, RunAttempt['kind']>([
+  ['planned', 'plan'], ['task-done', 'work'], ['built', 'build'], ['reviewed', 'review'],
+  ['fixed', 'fix'], ['checked', 'check'], ['steered', 'steer'],
+])
+
+function missingTurns(o: Orchestration, attempts: RunAttempt[]) {
+  const starts = new Map<RunAttempt['kind'], number[]>()
+  const built = new Set<string>()
+  const worked = new Set<string>()
+  for (const a of attempts) {
+    if (!agentTurn(a)) continue
+    if (!starts.has(a.kind)) starts.set(a.kind, [])
+    starts.get(a.kind)!.push(a.startedAt)
+    if (a.kind === 'build' && a.phase) built.add(a.phase)
+    if (a.kind === 'work' && a.task) worked.add(a.task)
+  }
+  if (o.planned && !starts.has('plan') || o.checks > (starts.get('check')?.length ?? 0)) return true
+  for (const p of o.phases) {
+    if (!p.skipped && (p.summary !== undefined || p.status === 'done') && !built.has(p.id)) return true
+    if (p.tasks?.some(t => t.status === 'done' && !worked.has(t.id))) return true
+  }
+  // The event log is capped. Every retained result needs at least one
+  // distinct matching turn started by that time, even across a restart.
+  const counts = new Map<RunAttempt['kind'], number>()
+  for (const e of o.events) {
+    const kind = eventTurns.get(e.kind)
+    if (!kind) continue
+    const index = counts.get(kind) ?? 0
+    const start = starts.get(kind)?.[index]
+    if (start === undefined || start > e.at) return true
+    counts.set(kind, index + 1)
+  }
+  return false
+}
+
 // Half-open intervals. At a handoff, the closing job leaves before the next starts.
 function coverage(rows: TimingInterval[]) {
   const points = rows.flatMap(r => r.durationMs ? [
@@ -80,7 +117,7 @@ function durations<K extends string>(rows: TimingInterval[], key: (r: TimingInte
 
 /** Pure display data. Pass the last confirmed clock instead of ticking a stale mirror.
  * If available, use the projection's exact IDs (including grouped historical attempts). */
-export function runTimings(o: Orchestration, now: number, graph?: RunGraph): RunTimings {
+export function runTimings(o: Orchestration, now: number, graph?: RunGraph, attemptNodes?: ReadonlyMap<string, string>): RunTimings {
   const startedAt = time(o.startedAt) ? o.startedAt : null
   const endedAt = time(o.endedAt) ? o.endedAt : null
   const running = o.status === 'running'
@@ -94,12 +131,13 @@ export function runTimings(o: Orchestration, now: number, graph?: RunGraph): Run
   const activeMs = startedAt !== null && active !== null && (wallMs === null || active <= wallMs) &&
     (active > 0 || running || wallMs === 0) ? active : null
 
-  const ids = new Map(graph?.runId === o.id ? graph.attemptNodes : undefined)
+  const ids = new Map(graph?.runId === o.id ? attemptNodes : undefined)
   if (graph?.runId === o.id) for (const n of graph.nodes) if (n.attempt) ids.set(n.attempt.id, n.id)
   const stages = new Map(o.phases.map(p => [p.id, p.stage]))
   const intervals: TimingInterval[] = [], agents: TimingInterval[] = []
   const attempts = o.attempts ?? []
-  let partial = !!(o.attemptsTruncated || o.observationsPartial || (o.attemptSequence ?? attempts.length) !== attempts.length)
+  let partial = !!(o.attemptsTruncated || o.observationsPartial || (o.attemptSequence ?? attempts.length) !== attempts.length ||
+    attempts.length && missingTurns(o, attempts))
   let first: TimingInterval | undefined
   let turns = 0, tokens = 0, cost = 0, hasTokens = true, hasCost = true
   for (const a of attempts) {
@@ -139,7 +177,7 @@ export function runTimings(o: Orchestration, now: number, graph?: RunGraph): Run
       nodeId: decisionNodeId(d) })
   }
 
-  const busy = agents.length ? coverage(agents) : null
+  const busy = !partial && agents.length ? coverage(agents) : null
   return {
     startedAt, endedAt, wallMs, activeMs, intervals,
     history: partial ? 'partial' : attempts.length ? 'complete' : 'unknown',
@@ -148,8 +186,8 @@ export function runTimings(o: Orchestration, now: number, graph?: RunGraph): Run
     firstImplementationMs: first && startedAt !== null && !partial ? first.startedAt - startedAt : null,
     firstImplementationNodeId: partial ? null : first?.nodeId ?? null,
     byKind: durations(intervals, r => r.kind), waits: durations(intervals, r => r.wait),
-    turns: turns || null, tokens: turns && hasTokens && time(tokens) ? tokens : null,
-    costUsd: turns && hasCost && Number.isFinite(cost) ? cost : null,
+    turns: busy ? turns : null, tokens: busy && hasTokens && time(tokens) ? tokens : null,
+    costUsd: busy && hasCost && Number.isFinite(cost) ? cost : null,
     conflicts: null, duplicateChecksAvoided: null,
   }
 }

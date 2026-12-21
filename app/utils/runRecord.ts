@@ -1,6 +1,6 @@
 import type { Attachment } from '../types/chat.ts'
 import type { Evidence, Orchestration, Phase, RunAttempt, RunChanges, RunOutcome } from '../types/orchestration.ts'
-import { MAX_REVIEW_ROUNDS } from './orchestration.ts'
+import { MAX_CHECKS, MAX_PHASES, MAX_REVIEW_ROUNDS } from './orchestration.ts'
 import { validGroups, validRunId, validateWorkflow } from './runWorkflow.ts'
 import { validGraph } from './runTasks.ts'
 import { validFeedback } from './runDecisions.ts'
@@ -18,19 +18,20 @@ export const MAX_CI_WAIT_MS = 30 * 60_000
 
 const only = (row: object, keys: string[]) => Object.keys(row).every(k => keys.includes(k))
 export function validAttempt(a: RunAttempt) {
-  return validRunId(a.id) && only(a, ['id', 'kind', 'operation', 'phase', 'task', 'persona', 'dispatch', 'round', 'revision', 'model',
+  return validRunId(a.id) && only(a, ['id', 'cycle', 'before', 'kind', 'operation', 'phase', 'task', 'persona', 'dispatch', 'round', 'revision', 'model',
     'startedAt', 'endedAt', 'status', 'wait', 'tokensIn', 'tokensOut', 'costUsd']) &&
     ['plan', 'steer', 'assign', 'work', 'build', 'review', 'fix', 'check', 'wrap', 'earlyReview', 'integration',
       'verification', 'ci', 'publication', 'repair', 'decision', 'idle'].includes(a.kind) &&
     ['running', 'finished', 'failed', 'interrupted', 'superseded', 'unverified', 'timedOut'].includes(a.status) &&
     (a.operation === undefined || a.kind === 'publication' && ['create', 'comment', 'edit', 'close', 'publish', 'open', 'merge'].includes(a.operation)) &&
+    (a.before === undefined || a.kind === 'verification' && ['review', 'close', 'build', 'fix'].includes(a.before)) &&
     [a.phase, a.task, a.persona, a.dispatch].every(id => id === undefined || validRunId(id)) &&
     (!a.task || !!a.phase) && (a.round === undefined || !!a.phase && integer(a.round) && a.round < MAX_REVIEW_ROUNDS) &&
     (a.model === undefined || text(a.model, 256)) && integer(a.startedAt) &&
     (a.endedAt === undefined ? a.status === 'running' || a.status === 'interrupted' :
       a.status !== 'running' && integer(a.endedAt) && a.endedAt >= a.startedAt) &&
     (a.wait === undefined || ['dependency', 'reservation', 'resource', 'capacity', 'decision', 'integration', 'ci'].includes(a.wait)) &&
-    [a.revision, a.tokensIn, a.tokensOut].every(v => v === undefined || integer(v)) &&
+    [a.cycle, a.revision, a.tokensIn, a.tokensOut].every(v => v === undefined || integer(v)) &&
     (a.costUsd === undefined || Number.isFinite(a.costUsd) && a.costUsd >= 0)
 }
 
@@ -134,6 +135,19 @@ function changes(c: RunChanges) {
 export function restoreRun(o: Orchestration, raw: Orchestration, files: (value: unknown) => Attachment[]) {
   const s = raw.settings
   if (raw.observationsPartial === true) o.observationsPartial = true
+  if (raw.completionCycle !== undefined) {
+    if (integer(raw.completionCycle)) o.completionCycle = raw.completionCycle
+    else o.observationsPartial = true
+  }
+  if (raw.checkHistory !== undefined) {
+    if (Array.isArray(raw.checkHistory) && raw.checkHistory.length <= 64 && raw.checkHistory.every((h, i, all) =>
+      h && only(h, ['cycle', 'n', 'after', 'result', 'summarized']) && integer(h.cycle) && h.cycle <= (o.completionCycle ?? 0) &&
+      integer(h.n) && h.n > 0 && h.n <= MAX_CHECKS && integer(h.after) && h.after <= 2 * MAX_PHASES &&
+      (!i || h.cycle > all[i - 1]!.cycle || h.cycle === all[i - 1]!.cycle && h.n > all[i - 1]!.n) &&
+      ['complete', 'stuck', 'added', 'superseded'].includes(h.result) && (h.summarized === undefined || h.summarized === true))) {
+      o.checkHistory = copy(raw.checkHistory)
+    } else o.observationsPartial = true
+  }
   if (s.ciWaitMs !== undefined) {
     if (integer(s.ciWaitMs) && s.ciWaitMs <= MAX_CI_WAIT_MS) o.settings.ciWaitMs = s.ciWaitMs
     else o.observationsPartial = true

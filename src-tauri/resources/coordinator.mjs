@@ -1,4 +1,4 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. 7436623a11763e0955eeac723ad0cafa
+// Built from app/ by `pnpm coordinator:build`. Do not edit. 30ab6fea217f16af3b9fcaa78a7b98f2
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/chatSaves.ts app/utils/criterionEvidence.ts app/utils/envPath.ts app/utils/envShared.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/orchestratorView.ts app/utils/runDecisions.ts app/utils/runFacts.ts app/utils/runInbox.ts app/utils/runObservations.ts app/utils/runRecord.ts app/utils/runTasks.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { accessSync, chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, statfsSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -596,7 +596,8 @@ function describeTool(name, input, cwd) {
 			return {
 				tool: "bash",
 				target: String(i.command ?? ""),
-				...description ? { description } : {}
+				...description ? { description } : {},
+				...i.run_in_background === true ? { background: true } : {}
 			};
 		}
 		case "BashOutput": return {
@@ -1450,7 +1451,7 @@ function run$3(options) {
 			else if (t?.shape.tool === "search" || t?.shape.tool === "other" || t?.shape.tool === "web") output = text ? clip(text) : void 0;
 			const images = resultImages(b.content);
 			if (isError) summary = "failed";
-			else if (t?.shape.tool === "bash" && /running in background with ID/i.test(text)) summary = "in background";
+			else if (t?.shape.tool === "bash" && (t.shape.background || /running in background with ID/i.test(text))) summary = "in background";
 			else if (t?.shape.tool === "read" && images.length) summary = images.length === 1 ? "image" : `${images.length} images`;
 			else if (t?.shape.tool === "read") {
 				const n = typeof extra?.file?.numLines === "number" ? extra.file.numLines : text ? text.split("\n").length : 0;
@@ -1459,6 +1460,7 @@ function run$3(options) {
 			else if (diff && t?.shape.tool === "write") summary = `+${diff.filter((l) => l.kind === "add").length}`;
 			const sub = subagents.get(b.tool_use_id);
 			if (sub && !isError && (sub.background || extra?.status === "async_launched")) summary = "in background";
+			const exited = t?.shape.tool === "bash" && !t.shape.background && content.length === 1 && summary !== "in background" && !extra?.interrupted && !extra?.backgroundTaskId && !extra?.timedOut && Number.isSafeInteger(extra?.exitCode);
 			emit({
 				type: "tool-end",
 				id: b.tool_use_id,
@@ -1466,6 +1468,7 @@ function run$3(options) {
 				summary,
 				output,
 				diff,
+				...exited ? { exitCode: extra.exitCode } : {},
 				...images.length ? { images } : {},
 				...scoped(t?.scope)
 			});
@@ -3583,6 +3586,7 @@ function run$2(options) {
 				}
 				ctx.commandOutput.delete(item.id);
 				endTool(ctx, item.id, ok ? "ok" : "error", {
+					...tool === "bash" && Number.isSafeInteger(item.exitCode) && !term?.stopRequested ? { exitCode: item.exitCode } : {},
 					...summary ? { summary } : {},
 					...output ? { output } : {}
 				});
@@ -5450,6 +5454,7 @@ function run$1(options) {
 				type: "tool-end",
 				id,
 				status: failed ? "error" : "ok",
+				...tool.kind === "execute" && !background && Number.isSafeInteger(meta?.exit) ? { exitCode: meta.exit } : {},
 				...output ? { output } : {},
 				...summary ? { summary } : {},
 				...scoped(tool.scope)
@@ -7302,7 +7307,12 @@ function workflowFor(o, execute, tracker, save, interrupted, checkpoint) {
 // app/utils/criterionEvidence.ts
 /** A tool's run that really ended with an exit code (older records have no observation). */
 function exitedRun(e) {
-	return Number.isSafeInteger(e.exit) && (e.observation === void 0 || e.observation?.state === "exited");
+	return Number.isSafeInteger(e.exit) && (e.observation === void 0 || e.observation?.state === "exited") && !unfinishedCheck(e.command ?? "", e.summary);
+}
+/** Some older drivers inferred zero from a tool acknowledgement. Reject known
+* non-results at read time too, including checks configured to run no tests. */
+function unfinishedCheck(command, summary) {
+	return summary !== command && /(?:in background|timed? out|timeout|did not finish|interrupted|stopped|cancelled|no tests? (?:ran|found))/i.test(summary ?? "") || /(?:^|\s)(?:--(?:pass-?with-?no-?tests|dry-?run|no-?run|list(?:-?tests(?:-?only)?)?|collect-?only|help|version|watch(?:all)?|update(?:snapshot)?|fix)|-[hu])(?:[=\s]|$)/i.test(command);
 }
 /** The latest evidence linked to the criterion that is still current: this revision, not stale. */
 function currentEvidence(p, c) {
@@ -7639,6 +7649,8 @@ var only = (row, keys) => Object.keys(row).every((k) => keys.includes(k));
 function validAttempt(a) {
 	return validRunId(a.id) && only(a, [
 		"id",
+		"cycle",
+		"before",
 		"kind",
 		"operation",
 		"phase",
@@ -7689,7 +7701,12 @@ function validAttempt(a) {
 		"publish",
 		"open",
 		"merge"
-	].includes(a.operation)) && [
+	].includes(a.operation)) && (a.before === void 0 || a.kind === "verification" && [
+		"review",
+		"close",
+		"build",
+		"fix"
+	].includes(a.before)) && [
 		a.phase,
 		a.task,
 		a.persona,
@@ -7703,6 +7720,7 @@ function validAttempt(a) {
 		"integration",
 		"ci"
 	].includes(a.wait)) && [
+		a.cycle,
 		a.revision,
 		a.tokensIn,
 		a.tokensOut
@@ -7808,6 +7826,25 @@ function changes(c) {
 function restoreRun(o, raw, files) {
 	const s = raw.settings;
 	if (raw.observationsPartial === true) o.observationsPartial = true;
+	if (raw.completionCycle !== void 0) {
+		if (integer(raw.completionCycle)) o.completionCycle = raw.completionCycle;
+		else o.observationsPartial = true;
+	}
+	if (raw.checkHistory !== void 0) {
+		if (Array.isArray(raw.checkHistory) && raw.checkHistory.length <= 64 && raw.checkHistory.every((h, i, all) => h && only(h, [
+			"cycle",
+			"n",
+			"after",
+			"result",
+			"summarized"
+		]) && integer(h.cycle) && h.cycle <= (o.completionCycle ?? 0) && integer(h.n) && h.n > 0 && h.n <= 2 && integer(h.after) && h.after <= 24 && (!i || h.cycle > all[i - 1].cycle || h.cycle === all[i - 1].cycle && h.n > all[i - 1].n) && [
+			"complete",
+			"stuck",
+			"added",
+			"superseded"
+		].includes(h.result) && (h.summarized === void 0 || h.summarized === true))) o.checkHistory = copy(raw.checkHistory);
+		else o.observationsPartial = true;
+	}
 	if (s.ciWaitMs !== void 0) {
 		if (integer(s.ciWaitMs) && s.ciWaitMs <= 18e5) o.settings.ciWaitMs = s.ciWaitMs;
 		else o.observationsPartial = true;
@@ -9222,9 +9259,35 @@ function settle(o, now = Date.now()) {
 		closePhase(o, job.phase, now);
 	}
 }
+/** Keep the result and placement of a check even after steering clears the
+* current verdict. No prompts, answers or inputs are copied into history. */
+function rememberCheck(o, after) {
+	if (!o.format || !o.checks || !o.lastCheck) return;
+	const cycle = o.completionCycle ?? 0;
+	const history = o.checkHistory ??= [];
+	let check = history.find((h) => h.cycle === cycle && h.n === o.checks);
+	if (!check) {
+		history.push({
+			cycle,
+			n: o.checks,
+			after,
+			result: o.lastCheck
+		});
+		if (history.length > 64) {
+			history.shift();
+			o.observationsPartial = true;
+		}
+		check = history.at(-1);
+	}
+	if (o.summary) check.summarized = true;
+}
 /** A revised goal or new work requested by the person starts a new bounded cycle.
 * A plain Resume or a follow-up question never buys more checks. */
 function resetCompletion(o) {
+	if (o.format && (o.checks || o.summary || o.attempts?.some((a) => (a.kind === "check" || a.kind === "wrap") && (a.cycle ?? 0) === (o.completionCycle ?? 0)))) {
+		rememberCheck(o, o.phases.filter((p) => p.status === "done").length);
+		o.completionCycle = (o.completionCycle ?? 0) + 1;
+	}
 	if (o.summary !== void 0 && o.tracker) delete o.tracker.pushPending;
 	o.checks = 0;
 	delete o.lastCheck;
@@ -9328,6 +9391,7 @@ function applyCheck(o, parsed, now = Date.now(), explanation = "") {
 	delete o.recheckRequested;
 	delete o.recheckInFlight;
 	o.lastCheck = outcome;
+	rememberCheck(o, o.phases.length - added);
 	if (parsed.complete) o.checkedRevision = completionRevision(o);
 	else if (explanation && (!added || o.checks >= 2)) o.checkDetail = cleanExcerpt(explanation, 600);
 	recordIncomplete(o, now);
@@ -10886,7 +10950,7 @@ function workspaceSession(o, driver, checkpoint, cancelled = () => false) {
 			task.workspace = workspace;
 			await checkpoint();
 		}),
-		integrate: (phase, task) => {
+		integrate: (phase, task, observe = (execute) => execute()) => {
 			const current = integrationGuard(o, phase, task);
 			const expectedResult = task.workspace?.result;
 			const check = () => {
@@ -10902,12 +10966,14 @@ function workspaceSession(o, driver, checkpoint, cancelled = () => false) {
 					await snapshot(phase);
 					check();
 				}
-				if ((await driver({
-					op: "integrate",
-					...phaseOp(phase, task),
-					expectedResult,
-					acceptCurrent: task.resolvedTree
-				})).workspace?.result !== expectedResult) throw new Error("The worker change has moved.");
+				await observe(async () => {
+					if ((await driver({
+						op: "integrate",
+						...phaseOp(phase, task),
+						expectedResult,
+						acceptCurrent: task.resolvedTree
+					})).workspace?.result !== expectedResult) throw new Error("The worker change has moved.");
+				});
 				await snapshot(phase);
 				await checkpoint();
 			});
@@ -11289,6 +11355,7 @@ async function drive(o, deps) {
 			...attemptScope(phase, phase?.tasks?.find((t) => t.id === unit.task)),
 			...job.kind === "plan" && o.settings.planFirst ? { revision: (o.plan?.revision ?? 0) + 1 } : {},
 			...job.kind === "check" ? { revision: o.checks + 1 } : {},
+			...job.kind === "check" || job.kind === "wrap" ? { cycle: o.completionCycle } : {},
 			...job.kind === "steer" ? { dispatch: job.messages[0] } : {},
 			round: "round" in job ? job.round : void 0
 		});
@@ -11387,10 +11454,12 @@ async function drive(o, deps) {
 				const policy = o.policy;
 				if (job.kind !== "hold") {
 					observingPhase = "phase" in job ? o.phases[job.phase] : void 0;
+					observingJob = job;
 					try {
 						await gate.beforeJob(job);
 					} finally {
 						observingPhase = void 0;
+						observingJob = void 0;
 					}
 				}
 				if (problem || ctl.pausing || ctl.stopping || o.status !== "running" || !stillChecked()) return;
@@ -11494,6 +11563,7 @@ async function drive(o, deps) {
 		}
 	};
 	let observingPhase;
+	let observingJob;
 	const tracker = o.tracker && deps.tracker;
 	function observePublication(operation, execute, number) {
 		if (managed(o) && waitingMessages(o).length) throw new WorkflowInterrupted("Publication paused for feedback.");
@@ -11526,10 +11596,16 @@ async function drive(o, deps) {
 				return runs.every((x) => x.status === "completed" && x.conclusion === "success") ? "finished" : "unverified";
 			});
 		}
-		if (action.kind === "verify") return observeOperation(o, deps, {
-			kind: "verification",
-			...attemptScope(observingPhase)
-		}, execute);
+		if (action.kind === "verify") {
+			const before = observingJob?.kind;
+			const round = observingJob && "round" in observingJob ? observingJob.round : observingPhase?.rounds.filter((r) => r.fixed !== void 0).length;
+			return observeOperation(o, deps, {
+				kind: "verification",
+				...attemptScope(observingPhase),
+				round,
+				before: before === "review" || before === "close" || before === "build" || before === "fix" ? before : void 0
+			}, execute);
+		}
 		if (action.kind === "publish" || action.kind === "open" || action.kind === "merge") return observePublication(action.kind, execute);
 		return execute();
 	}), gh, deps.save, () => ctl.stopping || ctl.pausing || !!observingPhase && waitingMessages(o).length > 0 || o.status !== "running" || o.planned && !o.plan?.request && awaitingPlan(o) || !!o.decisions?.some((d) => d.status === "pending" && d.kind === "publication"), deps.checkpoint);
@@ -11883,10 +11959,10 @@ async function drive(o, deps) {
 						deps.save();
 						await deps.checkpoint?.();
 						if (ctl.stopping || ctl.pausing || !due()) throw new IntegrationDeferred("the run changed");
-						await observeOperation(o, deps, {
+						await deps.integrate(current, pending, (execute) => observeOperation(o, deps, {
 							kind: "integration",
 							...attemptScope(current, pending)
-						}, () => deps.integrate(current, pending));
+						}, execute));
 						pending.integration = "integrated";
 						deps.save();
 						await deps.checkpoint?.();
@@ -11912,9 +11988,12 @@ async function drive(o, deps) {
 						await deps.checkpoint?.();
 						if (!stillChecked() || !pushDue() || ctl.stopping || ctl.pausing) continue;
 						const repo = o.tracker.repo;
+						const phase = o.summary === void 0 ? o.phases.findLast((p) => p.status === "done" && !p.skipped) : void 0;
 						await observeOperation(o, deps, {
 							kind: "publication",
-							operation: "publish"
+							operation: "publish",
+							...attemptScope(phase),
+							cycle: phase ? void 0 : o.completionCycle
 						}, () => deps.push(repo));
 						delete o.tracker.pushPending;
 						deps.save();
@@ -12123,7 +12202,12 @@ async function runUnit(o, unit, deps, problemOf, current, turn) {
 	].filter(Boolean).join("\n\n");
 	const manual = job.kind === "check" && o.recheckRequested;
 	if (manual) o.recheckInFlight = true;
-	if ((o.format || manual) && deps.checkpoint) await deps.checkpoint();
+	try {
+		if ((o.format || manual) && deps.checkpoint) await deps.checkpoint();
+	} catch (error) {
+		if (manual) delete o.recheckInFlight;
+		throw error;
+	}
 	if (!canStart()) {
 		if (manual) delete o.recheckInFlight;
 		return interrupted({
@@ -12528,6 +12612,7 @@ function startTurn(t, hooks, now = Date.now) {
 				const part = find("tool", e.id);
 				if (!part) break;
 				part.status = e.status;
+				if (e.exitCode !== void 0) part.exitCode = e.exitCode;
 				if (e.summary !== void 0) part.summary = e.summary;
 				if (e.output !== void 0) part.output = e.output;
 				if (e.diff !== void 0) part.diff = e.diff;
@@ -12883,23 +12968,27 @@ function applyInboxAction(o, payload, message) {
 		default: return false;
 	}
 }
-/** Never execute commands from agent prose. Use only a finished tool row from this turn after its last edit. */
+/** A tool acknowledgement alone says nothing about the process exit. Only
+* retain the suffix after the last possible mutation (including delegation). */
 function observedChecks(phase, turn) {
 	const rows = turn.filter((m) => m.role === "agent").flatMap((m) => m.parts).filter((p) => p.type === "tool");
-	const lastWrite = rows.findLastIndex((r) => r.tool === "edit" || r.tool === "write");
-	return rows.slice(lastWrite + 1).flatMap((r) => {
+	const checks = [];
+	for (const r of rows) {
+		if (r.tool === "read" || r.tool === "search") continue;
 		const command = r.target.trim();
-		if (r.tool !== "bash" || r.status === "running" || !/^(?:(?:npm|pnpm|yarn|bun|cargo|go) (?:run )?test|node --test|pytest|python -m pytest|vitest run)(?: [\w./:=@-]+)*$/.test(command)) return [];
+		if (r.tool !== "bash" || r.status === "running" || unfinishedCheck(command, r.summary) || !/^(?:(?:npm|pnpm|yarn|bun|cargo|go) (?:run )?test|node --test|pytest|python -m pytest|vitest run)(?: [\w./:=@-]+)*$/.test(command) || !Number.isSafeInteger(r.exitCode) || r.status !== "ok" && r.exitCode === 0) {
+			checks.length = 0;
+			continue;
+		}
 		const criterion = phase?.criteria?.find((c) => c.method === "test" && c.description.trim() === command);
-		const code = Number(/^exit (\d+)$/.exec(r.summary ?? "")?.[1]);
-		const exit = Number.isSafeInteger(code) && code > 0 ? code : r.status === "ok" ? 0 : 1;
-		return [{
+		checks.push({
 			criterion: criterion?.id ?? "",
 			command,
-			exit,
+			exit: r.exitCode,
 			summary: cleanExcerpt(r.summary || command, 600)
-		}];
-	}).slice(-20);
+		});
+	}
+	return checks.slice(-20);
 }
 // app/utils/sharedRuns.ts
 /** Older desktops only check the discriminator. A version number by itself would let them rewrite new runs. */
@@ -13240,7 +13329,9 @@ async function run(opts, control, active, stopNow) {
 		const askedAt = t.messages.length - 1;
 		t.updatedAt = now();
 		saveChat(t);
-		if (lost || control.stopping) return NOT_STARTED;
+		const spawn = opts.spawnFor(cli, provider, worktree?.path);
+		readControl();
+		if (refused()) return NOT_STARTED;
 		const sys = systemPromptFor(o, p);
 		let agentRun = null;
 		let steerable = false;
@@ -13314,7 +13405,7 @@ async function run(opts, control, active, stopNow) {
 				needContext: !(t.context && t.context.max > 0),
 				...sys ? { appendSystemPrompt: cli === "claude" ? sys.replace(/\s*\n\s*/g, " ") : sys } : {},
 				...provider ? { provider: provider.name } : {},
-				spawn: opts.spawnFor(cli, provider, worktree?.path),
+				spawn,
 				onSteerReady: () => {
 					steerable = true;
 				},
