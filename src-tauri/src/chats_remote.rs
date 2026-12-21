@@ -50,6 +50,9 @@ pub struct RemoteChatEntry {
     pub id: String,
     /// The saved copy's revision (when it was saved, ms); `None`: the chat was deleted.
     pub rev: Option<i64>,
+    /// Only meaningful for a running envelope whose driver is the environment.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub coordinator_gone: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -124,6 +127,41 @@ for f in *.gone; do [ -f "$f" ] && printf '%s -\n' "${f%.gone}"; done
 exit 0
 "#;
 
+/// Sample liveness even when the revision hasn't moved. Like RUN_PUT, respect either
+/// live pid or a fresh heartbeat. A new handoff gets 90 s to start its coordinator.
+/// Use the server's clock and file times, since desktop revision clocks can differ.
+const RUN_LIST: &str = r#"
+d="$HOME/.local/share/mango/runs"
+c="$HOME/.local/share/mango/coordinator"
+[ -d "$d" ] || exit 0
+cd "$d" || exit 1
+now=$(date +%s) || exit 1
+gone() {
+  for file in "$f" "$c/$id.alive"; do
+    [ -f "$file" ] || continue
+    modified=$(stat -c %Y -- "$file" 2>/dev/null) || return 1
+    [ $((now - modified)) -ge 90 ] || return 1
+  done
+  for file in "$c/$id.owner" "$HOME/.cache/mango/runs/coord-$id/pid"; do
+    [ -f "$file" ] || continue
+    pid=$(head -n 1 -- "$file") || return 1
+    case "$pid" in ''|*[!0-9]*) continue ;; esac
+    if kill -0 "$pid" 2>/dev/null; then return 1; fi
+  done
+  return 0
+}
+for f in *.at; do
+  [ -f "$f" ] || continue
+  id=${f%.at}
+  rev=$(head -n 1 -- "$f") || continue
+  marker=
+  if gone; then marker=" gone"; fi
+  printf '%s %s%s\n' "$id" "$rev" "$marker"
+done
+for f in *.gone; do [ -f "$f" ] && printf '%s -\n' "${f%.gone}"; done
+exit 0
+"#;
+
 fn parse_list(text: &str) -> Vec<RemoteChatEntry> {
     let mut out: Vec<RemoteChatEntry> = Vec::new();
     for line in text.lines() {
@@ -131,7 +169,8 @@ fn parse_list(text: &str) -> Vec<RemoteChatEntry> {
         if valid_id(id).is_err() {
             continue;
         }
-        let rev = match at.trim() {
+        let gone = at.strip_suffix(" gone");
+        let rev = match gone.unwrap_or(at).trim() {
             "-" => None,
             n => match n.parse::<i64>() {
                 Ok(n) => Some(n),
@@ -142,10 +181,11 @@ fn parse_list(text: &str) -> Vec<RemoteChatEntry> {
         match out.iter_mut().find(|e| e.id == id) {
             Some(e) => {
                 if rev.is_none() {
-                    e.rev = None
+                    e.rev = None;
+                    e.coordinator_gone = false;
                 }
             }
-            None => out.push(RemoteChatEntry { id: id.to_string(), rev }),
+            None => out.push(RemoteChatEntry { id: id.to_string(), rev, coordinator_gone: rev.is_some() && gone.is_some() }),
         }
     }
     out
@@ -234,7 +274,8 @@ fn ids_checked(ids: &[String]) -> Result<(), String> {
 
 fn list_in(app: AppHandle, kind: Kind, host_id: String, instance: String) -> Result<Vec<RemoteChatEntry>, String> {
     let env = env_at(&app, &host_id, &instance)?;
-    let out = sh(&env, kind, LIST, &[], None, 16 * 1024 * 1024, LOCAL_TIMEOUT)?;
+    let script = if kind == Kind::Runs { RUN_LIST } else { LIST };
+    let out = sh(&env, kind, script, &[], None, 16 * 1024 * 1024, LOCAL_TIMEOUT)?;
     Ok(parse_list(&out.text()))
 }
 
@@ -372,13 +413,14 @@ mod tests {
 
     #[test]
     fn parses_listing_with_tombstones_first() {
-        let got = parse_list("a 12\nb 7\nbad id 3\nc x\nb -\nd -\n");
+        let got = parse_list("a 12\nb 7 gone\nx 13 gone\nbad id 3\nc x\nb -\nd -\n");
         assert_eq!(
             got,
             vec![
-                RemoteChatEntry { id: "a".into(), rev: Some(12) },
-                RemoteChatEntry { id: "b".into(), rev: None },
-                RemoteChatEntry { id: "d".into(), rev: None },
+                RemoteChatEntry { id: "a".into(), rev: Some(12), coordinator_gone: false },
+                RemoteChatEntry { id: "b".into(), rev: None, coordinator_gone: false },
+                RemoteChatEntry { id: "x".into(), rev: Some(13), coordinator_gone: true },
+                RemoteChatEntry { id: "d".into(), rev: None, coordinator_gone: false },
             ]
         );
     }
@@ -425,10 +467,10 @@ mod tests {
         assert_eq!(runs(PUT, &["o-1", "0", "7"], r#"{"mango":"orchestration","run":{"id":"o-1"}}"#).trim(), "ok");
         // Another computer that saw an older revision is refused, as with chats.
         assert_eq!(runs(PUT, &["o-1", "3", "8"], "{}").trim(), "stale");
-        assert_eq!(parse_list(&runs(LIST, &[], "")), vec![RemoteChatEntry { id: "o-1".into(), rev: Some(7) }]);
-        assert_eq!(parse_list(&chats(LIST, &[], "")), vec![RemoteChatEntry { id: "t-1".into(), rev: Some(5) }]);
+        assert_eq!(parse_list(&runs(RUN_LIST, &[], "")), vec![RemoteChatEntry { id: "o-1".into(), rev: Some(7), coordinator_gone: false }]);
+        assert_eq!(parse_list(&chats(LIST, &[], "")), vec![RemoteChatEntry { id: "t-1".into(), rev: Some(5), coordinator_gone: false }]);
         runs(REMOVE, &["o-1"], "");
-        assert_eq!(parse_list(&runs(LIST, &[], "")), vec![RemoteChatEntry { id: "o-1".into(), rev: None }]);
+        assert_eq!(parse_list(&runs(RUN_LIST, &[], "")), vec![RemoteChatEntry { id: "o-1".into(), rev: None, coordinator_gone: false }]);
         // The chat is untouched.
         assert_eq!(parse_fetch(chats(FETCH, &["t-1"], "").as_bytes()), vec![r#"{"id":"t-1"}"#]);
         assert!(home.join(".local/share/mango/runs/o-1.gone").exists() && home.join(".local/share/mango/chats/t-1.json").exists());
@@ -472,13 +514,13 @@ mod tests {
         assert_eq!(run(PUT, &["b", "0", "3"], r#"{"id":"b"}"#).trim(), "ok");
         let list = parse_list(&run(LIST, &[], ""));
         assert_eq!(list.len(), 2);
-        assert!(list.contains(&RemoteChatEntry { id: "a".into(), rev: Some(12) }));
+        assert!(list.contains(&RemoteChatEntry { id: "a".into(), rev: Some(12), coordinator_gone: false }));
         let fetched = parse_fetch(run(FETCH, &["a", "missing"], "").as_bytes());
         assert_eq!(fetched, vec![r#"{"id":"a","v":2}"#]);
         run(REMOVE, &["b"], "");
         assert_eq!(run(PUT, &["b", "3", "99"], "{}").trim(), "gone");
         let list = parse_list(&run(LIST, &[], ""));
-        assert!(list.contains(&RemoteChatEntry { id: "b".into(), rev: None }));
+        assert!(list.contains(&RemoteChatEntry { id: "b".into(), rev: None, coordinator_gone: false }));
         assert!(parse_fetch(run(FETCH, &["b"], "").as_bytes()).is_empty());
         let _ = std::fs::remove_dir_all(&home);
     }

@@ -9,7 +9,7 @@
 
 import { execFile, spawn } from 'node:child_process'
 import { utimesSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { AgentTransport, SpawnFn } from '../agents/types.ts'
 import claudeAdapter from '../agents/claude.ts'
@@ -17,7 +17,7 @@ import codexAdapter from '../agents/codex.ts'
 import opencodeAdapter from '../agents/opencode.ts'
 import { startCoordinator } from './coordinator.ts'
 import { parseHandoff, providerSpawn, type Handoff, type HandoffProvider } from './providers.ts'
-import { diskStore } from './shared.ts'
+import { diskStore, diskTemp } from './shared.ts'
 import { workspaceOperation } from './workspace.ts'
 import { environmentWorkflow } from './workflow.ts'
 import { pushRun, type GhExec } from './tracker.ts'
@@ -143,6 +143,9 @@ async function main() {
     process.exit(2)
   }
   let handoff: Handoff | null = parseHandoff(await firstLine())
+  // Only this detached coordinator and its children inherit the override.
+  const scratch = diskTemp(homedir(), tmpdir())
+  if (scratch) process.env.TMPDIR = scratch
   const path = searchPath()
   const stamp = () => new Date().toISOString().slice(11, 19)
   // The detached run script ends a run nobody attached to for 30 minutes unless its `alive` file is touched: a second

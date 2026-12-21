@@ -9,13 +9,27 @@
  * Plain Node (`node:fs`), no dependencies. Not in the app's typecheck (it has no Node types): `nuxt.config.ts` leaves it out.
  */
 
-import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { accessSync, chmodSync, constants, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statfsSync, statSync, writeFileSync } from 'node:fs'
 import { mkdir, open, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import { MAX_ATTACHMENT_BYTES } from '../utils/attachments/shared.ts'
 
 import type { CoordinatorStore, Kind, PutResult } from './store.ts'
+
+/** Large scratch builds on Linux tmpfs count against the same memory limit as the coordinator.
+ * Keep an existing disk-backed temp directory. If no writable alternative exists, leave it alone. */
+export function diskTemp(home: string, temp: string, fsType = (path: string) => statfsSync(path).type): string | undefined {
+  const inMemory = (path: string) => [0x01021994, 0x858458f6].includes(fsType(path) >>> 0) // tmpfs, ramfs
+  try {
+    if (!inMemory(temp)) return
+    const dir = join(home, '.cache', 'mango', 'tmp')
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    if (inMemory(dir)) return
+    accessSync(dir, constants.W_OK | constants.X_OK)
+    return dir
+  } catch { return }
+}
 
 /** The store in the environment: the shared folders and the coordinator's own (`~/.local/share/mango/coordinator`). */
 export function diskStore(home: string, runId: string): CoordinatorStore {

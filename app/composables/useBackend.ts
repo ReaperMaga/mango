@@ -467,7 +467,11 @@ const mock = (() => {
       // Runs (`runs_remote_*`) are kept like chats, under a key of their own.
       case 'chats_remote_list': case 'runs_remote_list': {
         const kept = mockEnvChats(args, undefined, cmd === 'runs_remote_list' ? MOCK_ENV_RUNS : MOCK_ENV_CHATS)
-        return Object.entries(kept).map(([id, c]) => ({ id, rev: 'gone' in c ? null : c.at }))
+        const preview = cmd === 'runs_remote_list' ? await import('~/coordinator/preview') : null
+        return Object.entries(kept).map(([id, c]) => ({
+          id, rev: 'gone' in c ? null : c.at,
+          ...(preview && 'at' in c && Date.now() - c.at >= 90_000 && !preview.previewCoordinatorAlive({ runId: id }) ? { coordinatorGone: true } : {}),
+        }))
       }
       case 'chats_remote_fetch': case 'runs_remote_fetch': {
         const chats = mockEnvChats(args, undefined, cmd === 'runs_remote_fetch' ? MOCK_ENV_RUNS : MOCK_ENV_CHATS)

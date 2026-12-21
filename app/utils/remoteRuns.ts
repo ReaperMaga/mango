@@ -4,8 +4,8 @@ import type { Orchestration } from '~/types/orchestration'
 import { envKey, envOf } from '~/utils/envShared'
 import { normalizeOrchestration } from '~/utils/orchestration'
 import {
-  ENVIRONMENT, RUN_BEAT_MS, asRunningElsewhere, drivenElsewhere, historyTip, lostTo, needsFetch, nextSeen, putDecision,
-  unwrapRun, wrapRun, type RunMeta, type Seen, type SharedRun,
+  ENVIRONMENT, RUN_BEAT_MS, drivenByEnvironment, drivenElsewhere, historyTip, lostTo, needsFetch, nextSeen, putDecision,
+  sharedRunView, unwrapRun, wrapRun, type RunMeta, type Seen,
 } from '~/utils/sharedRuns'
 
 /**
@@ -265,13 +265,6 @@ export function runsConnectionBack(hostId: string): Promise<void> {
   return flushRemoteRuns()
 }
 
-/** The copy as this computer keeps it: paused when it said running (`normalizeOrchestration`), or running elsewhere. */
-function copyOf(shared: SharedRun, elsewhere: boolean): Orchestration | null {
-  const o = normalizeOrchestration(shared.raw)
-  if (!o) return null
-  return elsewhere ? asRunningElsewhere(o, shared.raw) : o
-}
-
 /** Bring a remote project's runs up to date with the environment, for the project at `projectPath` (none for a local one). */
 export function syncRunsOf(projectPath: string): Promise<void> {
   const env = envOf(projectPath)
@@ -290,6 +283,8 @@ export function syncRunsEnv(env: EnvRemote): Promise<void> {
   const run = (async () => {
     const s = source
     if (!s) return
+    // A handoff can finish while the listing or fetch is in flight. Its earlier observation is obsolete.
+    const before = { ...state.known }
     let list
     try {
       list = await call('runs_remote_list', env)
@@ -300,20 +295,27 @@ export function syncRunsEnv(env: EnvRemote): Promise<void> {
     const me = computerId()
     const now = Date.now()
     const there = new Map(list.map(x => [x.id, x.rev]))
+    const gone = new Set(list.filter(x => x.coordinatorGone).map(x => x.id))
     const drop: string[] = []
     const fetch: string[] = []
     for (const { id, rev } of list) {
-      if (state.remove[id]) continue
+      if (state.remove[id] || before[id] !== state.known[id]) continue
       const local = s.byId(id)
       if (rev === null) {
         if (local && !s.drivenHere(id)) drop.push(id)
         delete state.known[id]; delete state.meta[id]; delete state.seen[id]; delete state.tip[id]
         continue
       }
+      if (s.handedToEnvironment?.(id) && rev === state.known[id]) continue
       state.where[id] = env
       state.seen[id] = nextSeen(state.seen[id], rev, now)
-      const elsewhere = drivenElsewhere(state.meta[id], state.seen[id], me, now)
+      const elsewhere = drivenElsewhere(state.meta[id], state.seen[id], me, now, gone.has(id))
       if (!local || needsFetch(local, rev, state.known[id], state.tip[id])) fetch.push(id)
+      // Read the coordinator's last checkpoint once, even if it died without advancing the revision.
+      else if (!elsewhere && drivenByEnvironment(state.meta[id]) && !s.drivenHere(id)) {
+        if (local.status === 'running' || local.waiting || local.noteCode?.code === 'closed') fetch.push(id)
+        else s.setElsewhere(id, false)
+      }
       // After a restart the copy here was loaded paused: read again what the driving computer has.
       else if (elsewhere && local.status !== 'running') fetch.push(id)
       else if (!elsewhere && local.status === 'running' && !s.drivenHere(id)) {
@@ -342,7 +344,7 @@ export function syncRunsEnv(env: EnvRemote): Promise<void> {
         const shared = unwrapRun(text, env)
         if (!shared) continue
         const id = shared.raw.id as string
-        if (state.remove[id]) continue
+        if (state.remove[id] || before[id] !== state.known[id]) continue
         state.meta[id] = { driver: shared.driver, running: shared.raw.status === 'running' }
         if (s.drivenHere(id)) {
           // Driven here: this copy wins and is sent again, unless another computer has taken the run over since.
@@ -355,8 +357,8 @@ export function syncRunsEnv(env: EnvRemote): Promise<void> {
           if (!state.put.includes(id)) state.put.push(id)
           continue
         }
-        const elsewhere = drivenElsewhere(state.meta[id], state.seen[id], me, now)
-        const o = copyOf(shared, elsewhere)
+        const elsewhere = drivenElsewhere(state.meta[id], state.seen[id], me, now, gone.has(id))
+        const o = sharedRunView(shared, elsewhere)
         if (o) incoming.push({ run: o, elsewhere, driver: shared.driver })
       }
       for (const o of s.adopt(incoming)) {
@@ -372,7 +374,7 @@ export function syncRunsEnv(env: EnvRemote): Promise<void> {
     // What the environment lacks: runs made here (or before this mirror existed).
     for (const o of s.runs()) {
       const at = envOf(o.projectPath)
-      if (!at || envKey(at) !== key || state.remove[o.id] || there.has(o.id)) continue
+      if (!at || envKey(at) !== key || state.remove[o.id] || there.has(o.id) || before[o.id] !== state.known[o.id]) continue
       state.where[o.id] = at
       delete state.known[o.id]
       delete state.tip[o.id]

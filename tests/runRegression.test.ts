@@ -16,15 +16,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AgentAdapter } from '../app/agents/types.ts'
 import type { Orchestration, OrchestrationEvent } from '../app/types/orchestration.ts'
-import { newOrchestration, newPersona, normalizeOrchestration, resume, startRun } from '../app/utils/orchestration.ts'
+import { AFTER_PHASES, addMessage, newOrchestration, newPersona, nextJob, normalizeOrchestration, resume, startRun } from '../app/utils/orchestration.ts'
 import { mockTeamReply } from '../app/utils/mockTeam.ts'
 import {
-  ENVIRONMENT, RUN_STALE_MS, drivenElsewhere, historyTip, holdsTip, needsFetch, putDecision, runEnvelope,
+  ENVIRONMENT, RUN_STALE_MS, drivenElsewhere, historyTip, holdsTip, needsFetch, putDecision, runEnvelope, sharedRunView,
 } from '../app/utils/sharedRuns.ts'
 import { startCoordinator, type CoordinatorOptions } from '../app/coordinator/coordinator.ts'
 import { CHECKPOINTS, SharedFolders, diskStore } from '../app/coordinator/shared.ts'
@@ -111,6 +111,30 @@ test('a run the coordinator drives is never taken over by the revision bound, on
   assert.equal(drivenElsewhere({ driver: ENVIRONMENT, running: true }, quiet, ME, now), true)
   assert.equal(drivenElsewhere({ driver: 'other-computer', running: true }, quiet, ME, now), false)
   assert.equal(drivenElsewhere({ driver: ENVIRONMENT, running: false }, quiet, ME, now), false)
+})
+
+test('a crash after the last phase pauses the run with the queued message intact, until a coordinator returns', () => {
+  const o = team()
+  delete o.format // legacy run
+  startRun(o, 1000)
+  o.planned = true
+  o.phases = [{ id: 'phase', title: 'Last phase', goal: 'Complete it', status: 'done', rounds: [], summary: 'Finished' }]
+  const message = addMessage(o, 'push everything', {}, 2000)!
+  const meta = { driver: ENVIRONMENT, running: true }
+  const shared = { raw: JSON.parse(JSON.stringify(o)), driver: ENVIRONMENT }
+  const view = (gone: boolean) => sharedRunView(shared, drivenElsewhere(meta, undefined, ME, 5000, gone))!
+  assert.equal(view(false).status, 'running')
+  const paused = view(true)
+  assert.equal(paused.status, 'paused')
+  assert.equal(paused.noteCode?.code, 'coordinatorGone')
+  assert.equal(historyTip(paused), historyTip(o))
+  assert.equal(putDecision(paused, { driving: false, handing: false, meta, tip: historyTip(o), me: ME }), 'foreign')
+  resume(paused, 6000)
+  assert.equal(paused.phases[0]!.status, 'done')
+  assert.deepEqual(nextJob(paused), { kind: 'steer', at: AFTER_PHASES, messages: [message.id] })
+  assert.equal(view(false).status, 'running')
+  shared.raw.status = 'done'
+  assert.equal(sharedRunView(shared, false)!.status, 'done')
 })
 
 test('history tips name a copy by its newest event, and an empty history holds anything', () => {
@@ -313,6 +337,32 @@ test('checkpoints: every ten minutes of revisions, always over the coordinator\'
 // ---- The environment's save script for runs, run by the local `sh` (Git's on Windows) against a scratch HOME.
 
 const SH = spawnSync('sh', ['-c', 'stat -c %Y . >/dev/null && echo yes'], { encoding: 'utf8' }).stdout?.trim() === 'yes'
+
+test('a run listing detects a dead coordinator on an unchanged revision and respects startup and live processes', { skip: !SH && 'no POSIX sh here' }, t => {
+  const h = home()
+  t.after(() => rmSync(h, { recursive: true, force: true }))
+  const rust = readFileSync(new URL('../src-tauri/src/chats_remote.rs', import.meta.url), 'utf8')
+  const script = /const RUN_LIST: &str = r#"([\s\S]*?)"#;/.exec(rust)![1]!.replaceAll('\r\n', '\n')
+  const list = (prefix = '') => {
+    const r = spawnSync('sh', ['-c', prefix + script], { encoding: 'utf8', env: { ...process.env, HOME: h } })
+    assert.equal(r.status, 0, r.stderr)
+    return r.stdout.trim()
+  }
+  const c = join(h, '.local/share/mango/coordinator')
+  mkdirSync(c, { recursive: true })
+  mkdirSync(runsDir(h), { recursive: true })
+  const at = join(runsDir(h), 'o-1.at'), alive = join(c, 'o-1.alive')
+  writeFileSync(at, '123\n')
+  assert.equal(list(), 'o-1 123')
+  utimesSync(at, 1000, 1000)
+  assert.equal(list(), 'o-1 123 gone')
+  writeFileSync(alive, '1\n')
+  assert.equal(list(), 'o-1 123')
+  utimesSync(alive, 1000, 1000)
+  writeFileSync(join(c, 'o-1.owner'), '99999999\n')
+  assert.equal(list(), 'o-1 123 gone')
+  assert.equal(list('echo $$ > "$HOME/.local/share/mango/coordinator/o-1.owner"\n'), 'o-1 123')
+})
 
 function runPutScript(): string {
   const rust = readFileSync(new URL('../src-tauri/src/chats_remote.rs', import.meta.url), 'utf8')

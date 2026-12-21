@@ -2271,7 +2271,7 @@ export interface Commands {
    * chats' rules: the list (revisions, null once deleted), the saved envelopes, a save refused when the copy there moved on
    * since `base`, and deletes that leave a mark. What goes in and who may drive a run: `utils/remoteRuns.ts`.
    */
-  runs_remote_list: [EnvRemote, RemoteChatEntry[]]
+  runs_remote_list: [EnvRemote, (RemoteChatEntry & { coordinatorGone?: boolean })[]]
   runs_remote_fetch: [EnvRemote & { ids: string[] }, string[]]
   runs_remote_put: [EnvRemote & { id: string; base: number; rev: number; data: string }, RemotePut]
   runs_remote_remove: [EnvRemote & { ids: string[] }, void]

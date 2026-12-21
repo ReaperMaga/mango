@@ -1,6 +1,7 @@
 import type { EnvRemote } from '~/types/ipc'
 import type { Orchestration } from '~/types/orchestration'
 import { fromShared, insideEnv, toShared } from './envShared.ts'
+import { normalizeOrchestration } from './orchestration.ts'
 
 /**
  * The rules for a remote project's Orchestrator runs kept in its environment (`utils/remoteRuns.ts` does the I/O,
@@ -28,7 +29,7 @@ import { fromShared, insideEnv, toShared } from './envShared.ts'
 /**
  * The driver a run's envelope names while a coordinator inside its environment drives it (`app/coordinator/`), a
  * value no computer has. For every computer that run is driven elsewhere (`drivenElsewhere`); whether the coordinator is
- * still there is told by its `.alive` file (`coordinator_alive`), and the bound below applies as well.
+ * still there is checked alongside its revision in `runs_remote_list`.
  */
 export const ENVIRONMENT = 'environment'
 
@@ -108,12 +109,25 @@ export interface RunMeta {
 /**
  * Another computer drives the run, and was heard from recently enough. A run the environment's coordinator drives
  * stays driven there however long its revision rests (a worker's task can take longer than the bound, and the
- * coordinator saves the run only between steps): whether that coordinator is still there is told by its `.alive`
- * (`coordinator_alive`), never by the bound.
+ * coordinator can be busy on a long turn). Only a confirmed loss of its heartbeat and processes releases it.
  */
-export function drivenElsewhere(meta: RunMeta | undefined, seen: Seen | undefined, me: string, now: number): boolean {
+export function drivenElsewhere(meta: RunMeta | undefined, seen: Seen | undefined, me: string, now: number, coordinatorGone = false): boolean {
   if (!meta || !meta.running || !meta.driver || meta.driver === me) return false
-  return meta.driver === ENVIRONMENT || !!seen && now - seen.at < RUN_STALE_MS
+  return meta.driver === ENVIRONMENT ? !coordinatorGone : !!seen && now - seen.at < RUN_STALE_MS
+}
+
+/** Normalize interrupted turns without adding a local event to the remote history. The driver
+ * stays in the sync metadata so that only an explicit Resume can replace the coordinator's copy. */
+export function sharedRunView(shared: SharedRun, elsewhere: boolean): Orchestration | null {
+  const o = normalizeOrchestration(shared.raw)
+  if (!o) return null
+  if (elsewhere) return asRunningElsewhere(o, shared.raw)
+  if (shared.driver === ENVIRONMENT && shared.raw.status === 'running') {
+    delete o.waiting
+    o.noteCode = { code: 'coordinatorGone' }
+    o.note = 'The coordinator in the environment is no longer running. Resume to start it again.'
+  }
+  return o
 }
 
 /*
