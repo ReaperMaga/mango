@@ -616,9 +616,8 @@ function endResize() {
 .sb__scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; display: flex; flex-direction: column; padding: 0 6px var(--space-2); }
 .sb__single { display: contents; }
 .sb__project { flex: none; padding-bottom: var(--space-3); }
-.sb__project .sb__group { padding-left: var(--space-4); }
-/* The Orchestrator's block (AppSidebarOrchestrator) sits in line with the sections under the project. */
-.sb__project .sbo { padding-left: var(--space-4); }
+/* A settled run is already indented by its section. */
+.sb__project > .sb__group, .sb__project > .sbo { padding-left: var(--space-4); }
 .sb__project .sb__group-head { padding-top: 0; height: 28px; }
 .sb__projects { flex: none; }
 .sb__open {
