@@ -413,7 +413,13 @@ pub async fn git_worktree_add(app: AppHandle, path: String, branch: String, from
 
 /// Remove the linked worktree (Unity VCS: the chat workspace) in the folder `worktree`; its branch is kept.
 #[tauri::command]
-pub async fn git_worktree_remove(app: AppHandle, path: String, worktree: String, force: bool) -> Result<(), String> {
+pub async fn git_worktree_remove(app: AppHandle, path: String, worktree: String, force: bool, cleanup_only: Option<bool>) -> Result<(), String> {
+    if cleanup_only.unwrap_or(false) {
+        return blocking(move || match detect(&app, &path)? {
+            Backend::Git(at @ At::Local(_)) => git::worktree_cleanup_only(&at, &worktree),
+            _ => Err("Cleanup is only available for local Git worktrees".into()),
+        }).await;
+    }
     dispatch!(app, path, git(at) => git::worktree_remove(&at, &worktree, force),
         plastic(root) => plastic::workspaces::remove(&root, &worktree, force),
         lore(_root) => lore::unsupported("A working copy of its own for a chat"))

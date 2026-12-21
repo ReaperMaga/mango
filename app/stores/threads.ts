@@ -742,13 +742,15 @@ export const useThreads = defineStore('threads', {
      * Refuses while a chat works there; every chat that worked there goes back to the project.
      * Rejects with the reason (uncommitted changes, unless `force`).
      */
-    async removeWorktreeAt(projectPath: string, folder: string, force = false) {
+    async removeWorktreeAt(projectPath: string, folder: string, force: boolean | 'cleanup' = false) {
       const users = this.threads.filter(x => x.worktree === folder)
       const { pathBranches } = vcsTerms(useWorkspace().openProjects.find(p => p.path === projectPath)?.vcs)
       if (users.some(x => this.isBusyChat(x.id))) throw new Error(t('chat.errors.worktreeBusy', { term: t(pathBranches ? 'chat.terms.workspace' : 'chat.terms.worktree') }))
       // A process in the folder would keep Windows from removing it.
       await releaseAgents(p => p.folder === folder)
-      await useFiles().aroundChange([folder], () => call('git_worktree_remove', { path: projectPath, worktree: folder, force }))
+      await useFiles().aroundChange([folder], () => call('git_worktree_remove', {
+        path: projectPath, worktree: folder, force: force === true, cleanupOnly: force === 'cleanup',
+      }))
       this.forgetWorktree(projectPath, folder)
     },
 

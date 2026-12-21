@@ -2056,7 +2056,7 @@ export interface Commands {
    * Remove the linked worktree at `worktree` (its folder; a locked one is unlocked first); the branch is
    * kept. Refuses the main one, and one with uncommitted or untracked changes unless `force`.
    */
-  git_worktree_remove: [{ path: string; worktree: string; force: boolean }, void]
+  git_worktree_remove: [{ path: string; worktree: string; force: boolean; cleanupOnly?: boolean }, void]
   /**
    * How each of `worktrees` stands, in the order asked, read in one call (one round trip for a remote
    * project). A folder that is not a worktree of the repository at `path` comes back unknown. Git only:

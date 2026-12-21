@@ -95,7 +95,7 @@ impl Receipt {
         }
         // Rust removes links themselves rather than traversing them. Never shell out to rm/rmdir.
         fs::remove_dir_all(&self.path).map_err(|e| format!(
-            "{PREFIX}Could not delete the remaining files: {e}. Close terminals, editors and running programs using this folder, then retry"
+        "{PREFIX}Could not delete the remaining files: {e}"
         ))
     }
 }
@@ -118,7 +118,7 @@ pub(super) fn retry(root: &str, folder: &str, force: bool) -> Option<Result<(), 
     let mut pending = pending().lock().unwrap_or_else(|e| e.into_inner());
     let receipt = pending.get(&key)?;
     if !force {
-        return Some(Err(format!("{PREFIX}Git left files in the worktree folder. Force delete permanently removes the remaining files")));
+        return Some(Err(format!("{PREFIX}Git left files in the worktree folder")));
     }
     let result = receipt.remove();
     if result.is_ok() {

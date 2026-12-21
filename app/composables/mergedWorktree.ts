@@ -2,7 +2,7 @@ import type { GitWorktree } from '~/types/ipc'
 import { useThreads } from '~/stores/threads'
 import { useWorkspace } from '~/stores/workspace'
 import { call } from '~/composables/useBackend'
-import { sameFolder } from '~/composables/useWorktrees'
+import { reportWorktreeRemovalError, sameFolder } from '~/composables/useWorktrees'
 import { toast } from '~/plugin-host/uiState'
 import { atMergedCommit, mergedWorktreeStep, type MergeSeen } from '~/utils/afterMerge'
 import { worktreeName } from '~/utils/worktrees'
@@ -87,7 +87,7 @@ async function decide(
     try {
       await threads.removeWorktreeAt(project, w!.path, false)
     } catch (e) {
-      toast({ title: t('worktrees.end.failed', { name }), body: e instanceof Error ? e.message : String(e), kind: 'error', timeout: 0 })
+      reportWorktreeRemovalError(project, w, e)
       return false
     }
     toast({ title: t('worktrees.merged.removed', { name }), body: t('worktrees.merged.removedBody', { base: into }), kind: 'success', timeout: 8000 })

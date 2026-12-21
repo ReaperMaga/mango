@@ -102,6 +102,8 @@ export const worktrees: Messages['worktrees'] = {
   },
   remove: {
     forceDelete: 'Удалить принудительно',
+    cleanupNotice: 'В папке worktree остались файлы.',
+    reviewCleanup: 'Проверить перед удалением…',
     cleanupWarning: 'Все оставшиеся файлы в этой папке будут удалены безвозвратно. Перед повторной попыткой закройте программы, использующие её.',
     title: 'Удалить {term}',
     ask: 'Удалить папку {term} {folder}?',

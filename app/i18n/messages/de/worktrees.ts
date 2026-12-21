@@ -102,6 +102,8 @@ export const worktrees: Messages['worktrees'] = {
   },
   remove: {
     forceDelete: 'Löschen erzwingen',
+    cleanupNotice: 'Im Worktree-Ordner sind Dateien zurückgeblieben.',
+    reviewCleanup: 'Bereinigung prüfen…',
     cleanupWarning: 'Alle verbleibenden Dateien in diesem Ordner werden endgültig gelöscht. Schließe Programme, die ihn verwenden, bevor du es erneut versuchst.',
     title: '{term} entfernen',
     ask: 'Den {term}-Ordner {folder} entfernen?',

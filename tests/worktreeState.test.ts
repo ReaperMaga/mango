@@ -6,7 +6,20 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { GitWorktree, GitWorktreeState } from '../app/types/ipc.ts'
-import { isFinished, markOf, normalizeWorktreeEnv, openChatsByWorktree, worktreeBasesOf, worktreesJustDone } from '../app/utils/worktreeState.ts'
+import { isFinished, markOf, normalizeWorktreeEnv, openChatsByWorktree, worktreeBasesOf, worktreeRemovalError, worktreesJustDone } from '../app/utils/worktreeState.ts'
+
+test('only a partial removal can offer cleanup, separate from discarding uncommitted changes', () => {
+  const reason = 'Git left files in the worktree folder'
+  assert.deepEqual(worktreeRemovalError(`WORKTREE_CLEANUP: ${reason}`), { error: reason, cleanup: true, force: false })
+  assert.deepEqual(worktreeRemovalError(new Error('WORKTREE_CLEANUP: File still open')), {
+    error: 'File still open', cleanup: true, force: false,
+  })
+  for (const error of ['branch has uncommitted changes', 'workspace has pending changes', 'contains modified or untracked files']) {
+    assert.deepEqual(worktreeRemovalError(error), { error, cleanup: false, force: true })
+  }
+  const error = 'Cannot remove WORKTREE_CLEANUP: unknown folder'
+  assert.deepEqual(worktreeRemovalError(error), { error, cleanup: false, force: false })
+})
 
 const tree = (over: Partial<GitWorktree> = {}): GitWorktree =>
   ({ path: '/p.worktrees/x', branch: 'x', head: 'abc1234', isMain: false, isCurrent: false, locked: false, prunable: false, ...over })
