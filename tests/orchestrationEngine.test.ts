@@ -136,7 +136,8 @@ test('a missing screenshot cannot block a run or erase its text results', async 
   assert.equal(o.phases[0]!.screenshot?.file, undefined)
   assert.match(o.phases[0]!.summary!, /Foundation/)
   assert.equal(o.phases[1]!.screenshot, undefined)
-  assert.equal(f.log.length, 7)
+  assert.deepEqual(f.log.map(l => l.job), ['plan', 'build', 'build', 'build', 'build', 'check'])
+  assert.match(o.summary!, /mock run/)
 })
 
 test('parallel tasks keep their own reports and screenshots across reload without passing paths to the lead', async () => {
@@ -203,7 +204,7 @@ test('independent fixes run within the worker limit, then the lead handles failu
     return null
   })
   assert.deepEqual(await drive(o, deps(f)), { kind: 'done' })
-  assert.deepEqual(f.log.map(l => l.job), ['fix', 'work', 'work', 'work', 'fix', 'review', 'check', 'wrap'])
+  assert.deepEqual(f.log.map(l => l.job), ['fix', 'work', 'work', 'work', 'fix', 'review', 'check'])
   assert.equal(f.maxWorkers, 2)
   assert.match(f.log[0]!.prompt, /w0: Worker 0.*Changed src\/0.ts/)
   const worker = f.log.find(l => l.persona === 'w0')!.prompt
@@ -291,7 +292,7 @@ test('parallel 1 runs one task at a time; a team of only the lead builds alone',
   const g = fakeTeam(solo)
   assert.deepEqual(await drive(solo, deps(g)), { kind: 'done' })
   assert.deepEqual([...new Set(g.log.map(l => l.persona))], ['lead'])
-  assert.deepEqual(g.log.map(l => l.job), ['plan', 'build', 'build', 'build', 'build', 'check', 'wrap'])
+  assert.deepEqual(g.log.map(l => l.job), ['plan', 'build', 'build', 'build', 'build', 'check'])
 })
 
 test('reviews of one round run at the same time', async () => {
@@ -974,7 +975,7 @@ test('a whole run asks for a fresh conversation at each phase and once more for 
   const f = fakeTeam(o)
   const d = deps({ runTurn: (p, s, opts?: { fresh?: boolean }) => { if (opts?.fresh) fresh.push(`${p}:${mockJobOf(s)}`); return f.runTurn(p, s) } } as never)
   assert.deepEqual(await drive(o, d), { kind: 'done' })
-  assert.deepEqual(fresh.filter(x => x.startsWith('lead')), ['lead:assign', 'lead:assign', 'lead:assign', 'lead:assign', 'lead:check'])
+  assert.deepEqual(fresh.filter(x => x.startsWith('lead')), ['lead:build', 'lead:assign', 'lead:assign', 'lead:assign', 'lead:check'])
   assert.equal(fresh.filter(x => x.startsWith('w0')).length, 3)
   assert.equal(fresh.filter(x => x.startsWith('r0')).length, 3)
   // A lead that starts fresh learns where the run stands; one that goes on does not get it again.
@@ -1430,10 +1431,11 @@ test('Discord Bot: a verified issue task refills the free slot before a slow sib
   const slow = new Promise<void>(resolve => { release = resolve })
   const timer = setTimeout(release, 3000)
   const result = await drive(o, { ...engine, async runTurn(id, prompt, opts) {
-    if (mockJobOf(prompt) === 'assign' && !order.length) {
+    if (mockJobOf(prompt) === 'plan') {
       const tasks = ['slow', 'fast', 'next'].map(key => ({ key, title: key, brief: key, writes: [key] }))
-      return { status: 'done', text: '```mango-tasks\n' + JSON.stringify({ tasks }) + '\n```' }
+      return { status: 'done', text: JSON.stringify({ phases: [{ title: 'Bot', goal: 'Implement commands', tasks }] }) }
     }
+    assert.notEqual(mockJobOf(prompt), 'assign')
     const key = opts?.task?.key
     if (key && ['slow', 'fast', 'next'].includes(key)) {
       order.push(key)

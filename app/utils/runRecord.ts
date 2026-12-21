@@ -3,6 +3,7 @@ import type { Evidence, Orchestration, Phase, RunAttempt, RunChanges, RunOutcome
 import { MAX_CHECKS, MAX_PHASES, MAX_REVIEW_ROUNDS } from './orchestration.ts'
 import { validGroups, validRunId, validateWorkflow } from './runWorkflow.ts'
 import { validGraph } from './runTasks.ts'
+import { validProvenance } from './runAssignments.ts'
 import { validFeedback } from './runDecisions.ts'
 import { normalizeSource } from './orchestrationSource.ts'
 
@@ -220,12 +221,17 @@ export function restoreRun(o: Orchestration, raw: Orchestration, files: (value: 
     if (p.status !== x.status || !integer(x.revision ?? 0) || x.rounds.length !== p.rounds.length ||
       x.tasks?.length !== p.tasks?.length || !validGraph(x.tasks ?? [], x.criteria?.map(c => c.id))) return false
     if (x.revision !== undefined) p.revision = x.revision
+    if (x.assignment !== undefined) {
+      if (!validProvenance(x.assignment)) return false
+      p.assignment = copy(x.assignment)
+    }
     if (x.criteria) {
       if (!unique(x.criteria, 8) || x.criteria.some(c => !text(c.description, 240) || typeof c.required !== 'boolean' ||
         !['pending', 'passed', 'failed', 'unverified'].includes(c.result) || !['manual', 'test', 'review'].includes(c.method))) return false
       p.criteria = copy(x.criteria)
     }
     if (x.changes && changes(x.changes)) p.changes = copy(x.changes)
+    if (x.incompleteDiff || x.changes && !p.changes) p.incompleteDiff = true
     if (x.independent === true) p.independent = true
     if (x.earlyReview) {
       if (!integer(x.earlyReview.at) || x.earlyReview.notes !== undefined && !text(x.earlyReview.notes)) return false

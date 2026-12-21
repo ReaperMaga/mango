@@ -13,7 +13,7 @@ import type {
 } from '../types/runGraph.ts'
 import { graphDetailLimits, graphEdge, graphNodeId } from '../types/runGraph.ts'
 import {
-  canOverlapPhases, clampRounds, dueReviewers, findingBlocks, leadOf, MAX_CHECKS, MAX_EVENTS, nextJob, parallelWork, reviewersOf,
+  assignmentDue, canOverlapPhases, clampRounds, dueReviewers, findingBlocks, leadOf, MAX_CHECKS, MAX_EVENTS, nextJob, parallelWork, reviewersOf,
   roundNeedsFix,
 } from './orchestration.ts'
 import type { Job } from './orchestration.ts'
@@ -62,6 +62,11 @@ export interface RunProjection {
 // the bounded end of input if the report cuts off in the middle of a credential.
 const QUOTED_OR_WORD = String.raw`(?:"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?$)|\x60[^\x60]*(?:\x60|$)|(?:\\[\s\S]|[^\s"'\x60\\])+\\?)`
 const SECRET_NAME = String.raw`[\w.-]{0,40}(?:passw(?:or)?d|passphrase|(?:\b|[_-])pass\b|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|client[_-]?secret|credentials?|cookie|session[_-]?(?:id|key)|authorization|auth)[\w.-]{0,40}`
+// Mask a whole disclosure rather than mistaking a verb or account name
+// for the value. Periods inside words and quoted line breaks are not ends.
+const SECRET_NOUN = /(?:password|passwd|passphrase|passcode|pwd|api[ _-]?key|(?:client[ _-]?)?secret|(?:access[ _-]?|auth[ _-]?|refresh[ _-]?)?token|passwort|kennwort|schlüssel|пароль|токен|ключ)/.source
+const DISCLOSURE = /(?:(?:is|to)\s+(?:now|set|changed|the)|was|were|for|has|had|of|now|changed|set|reset|equals|remains|ist|lautet|für|wurde|был|для|теперь|стал)/.source
+const CLAUSE = /(?:"[^"]*(?:"|$)|'[^']*(?:'|$)|\x60[^\x60]*(?:\x60|$)|[^\x60'".]|\.(?!\s|$))+/.source
 const CREDENTIALS: readonly [RegExp, string][] = [
   // Strip key blocks before a name or flag can remove the opening marker.
   [/-----BEGIN [\w -]{0,40}PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [\w -]{0,40}PRIVATE KEY(?: BLOCK)?-----|$)/gi, '[credential]'],
@@ -74,8 +79,9 @@ const CREDENTIALS: readonly [RegExp, string][] = [
   [new RegExp(String.raw`(\b(?:docker\s+login|sshpass|mysql)\b[^;|&\n]{0,400}?\s)-p(?:\s+|=)?${QUOTED_OR_WORD}`, 'g'), '$1[credential]'],
   [new RegExp(String.raw`(?:^|\s)--(?:access-|auth-|api-|client-|oauth2-)?(?:token|password|passwd|passphrase|pass|secret|api-key|key|bearer|cookie|credentials?)(?:\s+|=)${QUOTED_OR_WORD}`, 'gi'), ' [credential]'],
   [new RegExp(String.raw`(?:^|\s)-b(?:\s+|=)${QUOTED_OR_WORD}`, 'g'), ' [credential]'],
-  // Unambiguous names can precede ordinary words. For general prose like "the token was", require a token shape.
-  [new RegExp(String.raw`(\b(?:[\w.-]{1,40}[_-]pass|(?:[\w.-]{1,40}[_-])?(?:password|passwd|passphrase|api[ _-]?key|client[ _-]?secret)|aws_(?:secret_access_key|session_token)))\s+(?:(?:is|to)\s+)?(?![:=])${QUOTED_OR_WORD}`, 'gi'), '$1 [credential]'],
+  [new RegExp(String.raw`(?<![\p{L}\d])(?!(?:the\s+)?token was (?:refreshed|revoked|rotated|renewed|invalidated)[.!?]?\s*$)(?:the\s+)?${SECRET_NOUN}["'*\x60]{0,3}\s+(?=${DISCLOSURE}(?![\p{L}\d]))${CLAUSE}`, 'giu'), '[credential]'],
+  // Unambiguous names can precede ordinary words.
+  [new RegExp(String.raw`(\b(?:[\w.-]{1,40}[_-]pass|(?:[\w.-]{1,40}[_-])?(?:password|passwd|passphrase|passcode|pwd|api[ _-]?key|client[ _-]?secret|access[ _-]?token|refresh[ _-]?token)|aws_(?:secret_access_key|session_token)))\s+(?:(?:is|to)\s+)?(?![:=])${QUOTED_OR_WORD}`, 'gi'), '$1 [credential]'],
   [new RegExp(String.raw`(\b${SECRET_NAME})\s+(?:is|to)\s+${QUOTED_OR_WORD}`, 'gi'), '$1 [credential]'],
   // Header continuations and Markdown-wrapped names in agent reports.
   [new RegExp(String.raw`(\b${SECRET_NAME})["'\x60*]{0,3}\s*[:=]\s*${QUOTED_OR_WORD}`, 'gi'), '$1=[credential]'],
@@ -181,6 +187,7 @@ function walk(o: Orchestration): Walk {
   const maxRounds = clampRounds(o.settings.reviewRounds)
   const reviewing = maxRounds > 0 && reviewers.length > 0
   const active = o.status !== 'done' && o.status !== 'failed' && !o.archived
+  const firstUnfinished = o.phases.findIndex(p => p.status !== 'done')
 
   function add(kind: GraphNodeKind, phaseId: string | null, entity: string | null, attempt: GraphAttempt | null,
     title: string | null, fact: Fact, projected = false): string {
@@ -366,7 +373,7 @@ function walk(o: Orchestration): Walk {
 
     // The lead's assignment turn: only where tasks come from one (not a validated plan), or one is still due.
     const assigned = tasks.some(t => !t.key) || o.attempts?.some(a => a.phase === p.id && a.kind === 'assign')
-    const assignDue = live && p.tasks === undefined && !o.settings.planFirst && o.personas.some(x => x.role === 'worker')
+    const assignDue = live && (p.tasks === undefined || i === firstUnfinished) && assignmentDue(o, p)
     if (assigned || assignDue) {
       const id = add('assign', p.id, null, null, null, { t: 'assign', p, i }, assignDue)
       links('dependency', start, [id])
@@ -1070,8 +1077,8 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
       }
       case 'phase': return phaseState(f.p, f.i)
       case 'assign': {
-        if (f.p.tasks !== undefined) return { status: 'finished', persona: lead }
         const next = job?.kind === 'assign' && job.phase === f.i
+        if (!next && !projected && f.p.tasks !== undefined) return { status: 'finished', persona: lead }
         return next || runningRow(node.id) ? leadJob() : later()
       }
       case 'task': return taskNodeState(f.p, f.i, f.task, f.retry)
@@ -1257,6 +1264,9 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
     if (p.status === 'done' || p.skipped) return { status: 'skipped', persona }
     const question = o.decisions?.find(d => d.status === 'pending' && d.task === t.id)
     if (question) return { status: 'waiting', reason: { code: 'decision', nodeId: graphNodeId('decision', p.id, question.id, null) }, persona }
+    if (job?.kind === 'assign' && job.phase === i) {
+      return { status: 'waiting', reason: { code: 'prerequisite', nodeId: graphNodeId('assign', p.id, null, null) }, persona }
+    }
     if (!t.key && !t.fix) {
       // Legacy and lead-assigned tasks run in order of the list, one per persona.
       const next = job?.kind === 'work' && job.phase === i && job.tasks.includes(t.id)

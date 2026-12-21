@@ -46,6 +46,7 @@ import { verifyIssue, workflowFor, WorkflowInterrupted, type Workflow } from './
 import type { Orchestration, OrchestrationNote, Phase, PhaseTask, ReportScreenshot, RunAttempt } from '../types/orchestration.ts'
 import { ask, awaitingPlan, recordEvidence, taskQuestion } from './runDecisions.ts'
 import { recordId, validateWorkflow } from './runWorkflow.ts'
+import { assignmentProvenance } from './runAssignments.ts'
 import { checkSuperseded, completionRevision } from './runFacts.ts'
 import { attemptScope, interruptAttempts, observeOperation, observeTurns, type TurnObserver } from './runObservations.ts'
 import { IntegrationDeferred, integrationGuard } from './workerWorktrees.ts'
@@ -281,6 +282,9 @@ function turnGuard(o: Orchestration, id: string, job?: Job, taskId?: string) {
     o.goal, o.plan?.revision, o.plan?.approved, o.plan?.request, o.settings.planFirst, o.settings.reviewRounds, o.runningSince,
     owner?.role, owner?.agent, owner?.model, owner?.effort, owner?.strictness,
     phases.map(p => [p.id, p.revision, p.revisionRequested, p.status, p.goal, p.checks, p.summary]),
+    job?.kind === 'assign' || job?.kind === 'plan' ? [o.workerGroups, o.workflow] : undefined,
+    job?.kind === 'assign' && phase ? [phase.assignment, assignmentProvenance({ ...o, messages: [] }, phase),
+      phase.tasks?.map(t => [t.id, t.status, t.dispatch, t.issue, t.integration, t.workspace?.result])] : undefined,
     task?.dispatch, task?.assigned, task?.brief, task?.writes, prior?.fixed,
     job?.kind === 'fix' && phase?.rounds[job.round]?.fixed,
     job?.kind === 'check' || job?.kind === 'wrap'
@@ -395,6 +399,11 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
             (problem.code.blockedReviewers ??= []).push(unit.persona)
           }
           problem ??= out.problem
+          return
+        }
+        if (unit.job.kind === 'assign' && waitingMessages(o).length) {
+          turn.invalidate('superseded')
+          deps.save()
           return
         }
         if (unit.job.kind === 'check' && waitingMessages(o).length && !out.notStarted) {
@@ -845,7 +854,10 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
         const issue = await gh!.read(p.issue!.number)
         if (managed(o)) verifyIssue(o, p, issue)
         applyPhaseIssue(o, i, readPhaseIssue(p, issue), now())
-      } catch (e) { trouble(`Could not read issue #${p.issue!.number}`, e) }
+      } catch (e) {
+        trouble(`Could not read issue #${p.issue!.number}`, e)
+        if (p.assignment) throw new Error(o.tracker!.problem)
+      }
       deps.save()
     }
   }
@@ -1045,8 +1057,8 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
   const persona = personaOf(o, unit.persona)
   if (!persona) return { problem: problemOf({ code: 'noLead' }) }
   const { job } = unit
-  const canStart = () => !deps.control.stopping && !deps.control.pausing && current() &&
-    !(job.kind === 'check' && waitingMessages(o).length)
+  const displaced = () => (job.kind === 'check' || job.kind === 'assign') && waitingMessages(o).length > 0
+  const canStart = () => !deps.control.stopping && !deps.control.pausing && current() && !displaced()
   const now = () => deps.now?.() ?? Date.now()
   const interrupted = (r: TurnResult, repair = false): Outcome => {
     if (r.notStarted && r.status === 'stopped') {
@@ -1056,7 +1068,7 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
         else o.talks[unit.persona] = previousTalk
       }
       deps.save()
-      if (deps.control.pausing || job.kind === 'check' && waitingMessages(o).length) {
+      if (deps.control.pausing || displaced()) {
         return { notStarted: true, apply() { if (task) task.status = 'pending' } }
       }
     }
@@ -1092,7 +1104,7 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
     if (result.stoppedWork?.length) return { problem: problemOf({ code: 'turnError', persona: persona.id, detail: backgroundStoppedNote(result.stoppedWork) }) }
     return { apply() { if (phase.earlyReview) phase.earlyReview.notes = result.text.trim().slice(0, 4000) } }
   }
-  const readOnly = o.workflow?.readOnly || job.kind === 'plan' && !!o.settings.planFirst
+  const readOnly = o.workflow?.readOnly || (job.kind === 'plan' || job.kind === 'assign') && !!o.settings.planFirst
   const selected = o.messages?.filter(m => (m.recipient === unit.persona || m.recipient === 'team') &&
     !m.delivered?.includes(unit.persona)) ?? []
   const taskName = (id: string) => o.phases.flatMap(p => p.tasks ?? []).find(t => t.id === id)?.title
@@ -1144,7 +1156,7 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
     }
   }
   if (r.status !== 'done') return interrupted(r)
-  if (!current() || job.kind === 'check' && waitingMessages(o).length) return { apply() {} }
+  if (!current() || displaced()) return { apply() {} }
 
   // Background work stopped at the limit: the log says so, and a report carries the note for the lead.
   const stopped = [...(r.stoppedWork ?? [])]
@@ -1232,7 +1244,7 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
     r = await turn.run(unit.persona, [policyPrompt(o, phase), repairPrompt(tag, !!o.tracker, o)].filter(Boolean).join('\n\n') +
       (tag === 'mango-tasks' ? '\nUse unique keys, acyclic dependencies and safe relative paths.' : ''),
       readOnly ? { readOnly } : undefined, canRepair)
-    if (job.kind === 'check' && waitingMessages(o).length && (r.status === 'done' || r.notStarted)) return { apply() {} }
+    if (displaced() && (r.status === 'done' || r.notStarted)) return { apply() {} }
     if (r.status !== 'done') return interrupted(r, true)
     stopped.push(...(r.stoppedWork ?? []))
     if (stopped.length && requiresFinishedTurn) return { problem: problemOf({ code: 'workflow', detail: backgroundStoppedNote(stopped) }) }

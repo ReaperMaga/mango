@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { answerDecision } from '../app/utils/runDecisions.ts'
 import type { Message, Thread } from '../app/types/chat.ts'
 import type { Orchestration, Persona } from '../app/types/orchestration.ts'
 import {
   MAX_ADDED_PHASES, MAX_EVENTS, MAX_FINDINGS, MAX_GENERATED, MAX_PHASES, MAX_TASKS, PERSONA_TEMPLATES,
-  activeMsOf, applyBuild, applyCheck, applyFix, applyPlan, applyReview, applyTaskReport, applyTasks, applyWrap, beginJob,
+  activeMsOf, addMessage, applyBuild, applyCheck, applyFix, applyPlan, applyReview, applyTaskReport, applyTasks, applyWrap, beginJob,
   closePhase, demoDraft, demoOrchestration, domainExpert, fail, failTask, jobPersonas, newOrchestration, newPersona,
   nextJob, normalizeOrchestration, parseCheck, parsePlan, parseReview, parseTasks, parseTeam, pause, promptFor, proseOf,
   firstJobLead, jobInput, pushEvent, repairPrompt, replyTagOf, resume, settle, startRun, statsOf, systemPromptFor, taggedJson, teamPrompt,
@@ -772,4 +773,90 @@ test('a run driven in its environment: what stops it, and where it may be', () =
   assert.equal(normalizeOrchestration({ ...o })!.settings.where, 'environment')
   assert.equal(normalizeOrchestration({ ...o, projectPath: '/p' })!.settings.where, 'here')
   assert.equal(normalizeOrchestration({ ...o, settings: { ...o.settings, where: 'mars' } })!.settings.where, 'here')
+})
+
+test('plan splits retain independent scopes and reconnect replacements to saved keys after restart', () => {
+  const o = team(2, 0)
+  startRun(o)
+  const task = (key: string, dependsOn: string[] = []) => ({ key, title: key, brief: key, writes: [key], dependsOn })
+  applyPlan(o, parsePlan(block('mango-plan', { phases: [
+    { title: 'First', goal: 'Initial change', tasks: [] },
+    { title: 'Next', goal: 'Finish', tasks: [task('api'), task('web'), task('test', ['api'])] },
+  ] }), o)!)
+  assert.equal(nextJob(o).kind, 'build')
+  const p = o.phases[1]!
+  const web = p.tasks![1]!.id
+  o.phases[0]!.changes = { base: 'a', current: 'b', files: ['API'], patch: '' }
+  applyBuild(o, 0, 'Initial change')
+  assert.equal(nextJob(o).kind, 'assign')
+  const saved = normalizeOrchestration(JSON.parse(JSON.stringify(o)))!
+  assert.equal(nextJob(saved).kind, 'assign')
+  assert.equal(parseTasks(block('mango-tasks', { tasks: [task('web')] }), saved), null)
+  assert.equal(parseTasks(block('mango-tasks', { tasks: [task('test', ['api'])] }), saved), null)
+  applyTasks(saved, 1, parseTasks(block('mango-tasks', { tasks: [task('api', ['web']), task('test', ['api'])] }), saved)!)
+  assert.deepEqual(nextJob(saved), { kind: 'work', phase: 1, tasks: [web] })
+  assert.deepEqual(saved.phases[1]!.tasks![1]!.dependsOn, [web])
+  assert.deepEqual(nextJob(normalizeOrchestration(JSON.parse(JSON.stringify(saved)))!), nextJob(saved))
+})
+
+test('only an explicit positive check with delivery, usage, checks and limitations saves the wrap turn', () => {
+  const summary = 'Changed the keyboard shortcuts in the editor.\nTry opening the command palette.\nChecked the focus order and ran 12 tests successfully.\nLimitations include untested accessibility on Linux.'
+  const ready = () => {
+    const o = team(0, 0)
+    startRun(o)
+    applyPlan(o, { phases: [{ title: 'Editor', goal: 'Keyboard shortcuts' }] })
+    applyBuild(o, 0, 'Updated shortcuts')
+    assert.equal(nextJob(o).kind, 'check')
+    return o
+  }
+  const check = (finalSummary: string, complete = true) => parseCheck(block('mango-check', { complete, finalSummary }))!
+  assert.equal(check(summary, false).finalSummary, undefined)
+  assert.equal(check(summary.repeat(30)).finalSummary, undefined)
+  for (const bad of ['Done', summary.split('\n').slice(0, 3).join('\n')]) {
+    const o = ready()
+    applyCheck(o, check(bad))
+    assert.equal(nextJob(o).kind, 'wrap')
+  }
+  const steered = ready()
+  addMessage(steered, 'Check the palette in a narrow window too.')
+  applyCheck(steered, check(summary))
+  assert.equal(steered.summary, undefined)
+  assert.equal(nextJob(steered).kind, 'steer')
+  const o = ready()
+  o.tracker = { kind: 'github', repo: 'org/repo', push: true }
+  applyCheck(o, check(summary))
+  assert.equal(o.status, 'running')
+  assert.equal(o.tracker.pushPending, true)
+  const saved = normalizeOrchestration(JSON.parse(JSON.stringify(o)))!
+  assert.equal(saved.summary, summary)
+  assert.equal(saved.tracker?.pushPending, true)
+  assert.equal(nextJob(saved).kind, 'done')
+  const local = ready()
+  applyCheck(local, check(summary))
+  assert.equal(local.status, 'done')
+  assert.equal(local.summary, summary)
+})
+
+test('a change to an approved input requires approval of the replacement graph, even after restart', () => {
+  const o = team(1, 0, { planFirst: true })
+  startRun(o)
+  const task = { key: 'widget', title: 'Focus', brief: 'Focus widget', reads: ['types'], writes: ['widget'] }
+  applyPlan(o, parsePlan(block('mango-plan', { phases: [
+    { title: 'API', goal: 'Initial change', tasks: [] },
+    { title: 'UI', goal: 'Finish', tasks: [task] },
+  ] }), o)!)
+  const first = o.decisions![0]!
+  assert.ok(answerDecision(o, first.id, first.revision, '', 'approve'))
+  o.phases[0]!.changes = { base: 'a', current: 'b', files: ['types'], patch: '' }
+  applyBuild(o, 0, 'Changed interface')
+  assert.equal(nextJob(o).kind, 'assign')
+  beginJob(o, nextJob(o))
+  applyTasks(o, 1, parseTasks(block('mango-tasks', { tasks: [{ ...task, brief: 'Use new interface' }] }), o)!)
+  const saved = normalizeOrchestration(JSON.parse(JSON.stringify(o)))!
+  assert.equal(nextJob(saved).kind, 'hold')
+  const second = saved.decisions!.at(-1)!
+  assert.equal(answerDecision(saved, second.id, first.revision, '', 'approve'), false)
+  assert.ok(answerDecision(saved, second.id, second.revision, '', 'approve'))
+  resume(saved)
+  assert.equal(nextJob(saved).kind, 'work')
 })

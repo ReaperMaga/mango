@@ -259,7 +259,8 @@ export function applyPhaseIssue(o: Orchestration, i: number, change: PhaseIssueC
   const p = o.phases[i]
   if (!p || p.status !== 'pending') return
   const before = o.settings.planFirst ? JSON.parse(JSON.stringify(o.phases)) : undefined
-  const changed = change.title || change.goal || change.checks || change.notes !== (p.notes ?? null)
+  const changed = change.title || change.goal || change.checks || change.notes !== (p.notes ?? null) ||
+    change.issueTitle !== undefined && change.issueTitle !== p.issueTitle
   if (change.title) p.title = change.title
   if (change.issueTitle) p.issueTitle = change.issueTitle
   else if (change.issueTitle === '') delete p.issueTitle

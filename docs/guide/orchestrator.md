@@ -54,13 +54,19 @@ Use **Attach files**, paste a screenshot, drop files or choose available capture
 
 ### Plan first
 
-This switch is optional and requires a Codex lead for read-only planning. In **Needs you**, review the phases, checks, planned edits and dependencies. Approve the exact revision, request changes, or edit the proposal on desktop. Plan revisions can cost another planning turn. Implementation, worker worktrees and publishing wait for approval. Approving leaves the run’s permission mode untouched.
+With **Plan first** off, the lead can include worker tasks in its initial plan. Mango checks file scopes, worker groups, dependencies and acceptance criteria before using them. A phase with a valid split can start without another lead turn. An empty list means the lead chose to do the work alone. Missing or invalid assignments go back to the lead for that phase.
+
+Before dispatch, Mango checks the saved split against the current requirements, trusted issue edits and earlier changes. It keeps independent assignments where possible and asks the lead to replace affected tasks and their dependents. A missing or truncated workspace diff can require a new split. Tasks already started keep their reports and worktrees. A question that leaves the plan unchanged does not, by itself, trigger a new split.
+
+Turn **Plan first** on with a Codex lead for read-only planning. In **Needs you**, review the phases, checks, planned edits and dependencies. Approve the exact revision, request changes, or edit the proposal on desktop. Plan revisions can cost another planning turn. Implementation, worker worktrees and publishing wait for approval. Approving leaves the run’s permission mode untouched.
 
 A changed scope can require a new approval. Completed work remains in the record. A stale answer cannot approve a newer proposal. Closing the window and resuming cannot skip the decision.
 
 ### Workflows
 
 Choose **Build a feature**, **Fix a bug**, **Research**, **Code audit**, **UI development** or **Refactor**. Research and audit require Codex in every role and disable edits and publication. Preview the stages and required outputs, reorder stages, add instructions and checks, or request sign-off at particular stages. Changes need a verification stage before delivery.
+
+For small changes, the lead can plan one phase. Diagnostic stages such as reproducing a bug, identifying the cause or synthesizing research normally go straight to the lead unless the plan or stage calls for workers. Investigation reports cite sources and uncertainties. Implementation reports describe changes, verification reports give observed results, and review reports account for findings. Required stages, checks, reviewer rounds and sign-offs still apply.
 
 Save named workflows locally or preview JSON definitions under `.mango/workflows/`. A definition has `version` set to 1, an `id`, a `name`, a `readOnly` flag and an ordered `stages` array. Each stage has a known `type` and optional `instructions`, `checks` and `signOff`. Mango validates the definition and saves a copy with the run. Editing the definition later leaves that run intact.
 
@@ -116,7 +122,7 @@ Choose **Graph** beside **Overview** to follow the whole run. In a narrow window
 
 Read from left to right. Solid arrows connect prerequisites to the steps that need them. Dashed arrows show recorded sequence and dotted arrows show planned work. Expand a phase with its chevron to see parallel assignments, review rounds and retries. A ready step can still be waiting for dispatch. Mango marks work as running once it observes dispatch, including on a resumed legacy run in this window. A permission request changes that step to waiting. Remote snapshots can be stale and older runs may lack timing history.
 
-Select a step to see its owner, timing, evidence, file scope and links to related steps or the original task, results, review, decision or chat where available. **View decision** focuses the selected pending question in the inbox. For a conflicted integration, **View changes** opens the worker’s saved proposal when available. A reported check is a claim by the team. An observed success requires recorded evidence. The graph uses short filtered excerpts and leaves out private Ask Mango conversations. Keep secrets out of team messages and reports.
+Select a step to see its owner, timing, evidence, file scope and links to related steps or the original task, results, review, decision or chat where available. **View decision** focuses the selected pending question in the inbox. For a conflicted integration, **View changes** opens the worker’s saved proposal when available. A reported check is a claim by the team. An observed success requires recorded evidence. The graph filters credential labels and common secret formats before shortening excerpts for nodes, search and the inspector. It leaves out private Ask Mango conversations. Filtering can miss unusual phrasing. Keep secrets out of team messages and reports.
 
 - Drag empty space or scroll to pan. Hold **Ctrl** or **Cmd** while scrolling to zoom. **Fit graph** shows the whole run if the labels fit. On wider runs it shows a readable area around the selected or active step. Choose **Fit whole run** or press **0** again for an overview. **Reset view** returns to the start at actual size.
 - Search by title, step type, status or owner. Press **Enter** to reveal a match even inside a closed phase. **Outline** lists the visible steps and their inputs.
@@ -128,7 +134,9 @@ Graph is read-only. Viewing a run never starts a job, takes ownership or saves y
 
 ### Completion and recovery
 
-After the phases finish, the lead checks the goal. If it reports missing work without adding a phase, Mango pauses as **Incomplete**. If the last allowed check adds work, the team finishes that work and pauses because no check remains to verify it. The overview shows the reason and the lead’s explanation when available. Mango withholds the final summary, final push and run issue closure. For managed workflows, it also withholds publication, PR creation and merging for that last batch of work. Earlier phase publications can already exist.
+After the phases finish, the lead checks the goal. A positive check can supply the final summary in the same turn if it covers the result, how to try it, checks and limitations. Mango requests a separate summary if the report is insufficient, findings remain open or verified pull request links are missing. Reusing the summary leaves the final delivery audit, pending messages and authorized pushes in place. A report alone never proves a test passed.
+
+If the lead reports missing work without adding a phase, Mango pauses as **Incomplete**. If the last allowed check adds work, the team finishes that work and pauses because no check remains to verify it. The overview shows the reason and the lead’s explanation when available. Mango withholds the final summary, final push and run issue closure. For managed workflows, it also withholds publication, PR creation and merging for that last batch of work. Earlier phase publications can already exist.
 
 If you fixed the problem yourself, or a paused older run lacks a verdict, **Recheck goal** uses the one remaining check when available. It costs one lead turn. On the phone, confirm the recheck on the team screen. The check cannot add phases. A pass lets the team write its summary and finish any authorized publication. A negative or unreadable answer leaves the run incomplete.
 

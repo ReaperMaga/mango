@@ -182,6 +182,10 @@ export interface PhaseDelivery {
 }
 
 export interface Phase {
+  /** Inputs at assignment time. Absent for legacy splits. Never grants plan approval. */
+  assignment?: AssignmentProvenance
+  /** A missing workspace snapshot cannot establish disjoint inputs for later tasks. */
+  incompleteDiff?: boolean
   /** Approved to start isolated tasks alongside the preceding phase. */
   independent?: boolean
   /** One optional read-only lead turn, durably claimed before spending quota. */
@@ -472,6 +476,11 @@ export interface Orchestration {
 }
 
 export interface WorkerGroup extends OrchestrationDefaults { id: string; count: number }
+export interface AssignmentProvenance {
+  version: 1
+  requirements: string
+  scopes: { id: string; signature: string }[]
+}
 export interface RunChanges { base: string; current: string; patch: string; files: string[] }
 export interface Workflow {
   id: string

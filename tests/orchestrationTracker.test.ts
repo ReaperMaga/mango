@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Orchestration } from '../app/types/orchestration.ts'
-import { applyPlan, newOrchestration, normalizeOrchestration, parsePlan, promptFor, repairPrompt, teamProblems } from '../app/utils/orchestration.ts'
+import { applyPlan, newPersona, nextJob, newOrchestration, normalizeOrchestration, parsePlan, promptFor, repairPrompt, teamProblems } from '../app/utils/orchestration.ts'
 import {
   MARKER, applyPhaseIssue, bodyText, isMine, needsPublish, notesFrom, parseRepo, phaseDoneComment, phaseIssue, phaseToRead,
   phasesToClose, readPhaseIssue, repoName, runIssue, trustedComments, type IssueComment, type IssueThread,
@@ -204,4 +204,18 @@ test('defaults: new runs have them, older runs take the lead\'s', () => {
   assert.deepEqual(normalizeOrchestration(old)!.defaults, { agent: 'codex', model: 'gpt', effort: 'high' })
   assert.deepEqual(normalizeOrchestration({ ...o, defaults: { agent: 'nope', model: 'x' } })!.defaults, { agent: 'codex', model: 'gpt', effort: 'high' })
   assert.deepEqual(normalizeOrchestration({ ...o, defaults: { agent: 'claude', model: 'sonnet' } })!.defaults, { agent: 'claude', model: 'sonnet', effort: null })
+})
+
+test('an edited issue or new trusted note invalidates the plan split before worker dispatch', () => {
+  for (const change of [{ goal: 'Replace forms', notes: null }, { notes: 'Add validation.' }]) {
+    const o = run()
+    o.personas.push(newPersona('worker', { agent: 'claude', model: 'opus' }))
+    const phases = [{ title: 'Forms', goal: 'Add forms', tasks: [{ key: 'app', title: 'App', brief: 'Add forms', writes: ['app'] }] }]
+    applyPlan(o, parsePlan(JSON.stringify({ phases }), o)!)
+    assert.equal(nextJob(o).kind, 'work')
+    applyPhaseIssue(o, 0, change)
+    assert.equal(nextJob(o).kind, 'assign')
+    const saved = normalizeOrchestration(JSON.parse(JSON.stringify(o)))!
+    assert.equal(nextJob(saved).kind, 'assign')
+  }
 })

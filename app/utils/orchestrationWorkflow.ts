@@ -105,10 +105,12 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
     const separate = policy.branches || automaticPush(o)
     let current = await inspect()
     if (!p.delivery) {
-      // Plan first saves the whole task graph before approval, without dispatching it.
-      const untouchedPlan = o.settings.planFirst && o.plan && o.plan.approved === o.plan.revision &&
-        p.tasks?.every(t => t.status === 'pending' && !t.startedAt && !t.dispatch && !t.workspace && !t.report)
-      requireThat(p.status === 'pending' && !p.startedAt && !p.summary && (!p.tasks || untouchedPlan), 'This phase already started without verified workflow evidence. Start a new run for this work.')
+      // A validated proposal is not evidence that implementation has begun.
+      // Keep every checkout and delivery check before the first dispatch.
+      const planned = o.settings.planFirst ? o.plan && o.plan.approved === o.plan.revision : o.format === 2 && p.assignment
+      const untouchedPlan = planned && p.tasks?.every(t => t.status === 'pending' && t.startedAt === undefined &&
+        t.endedAt === undefined && !t.dispatch && !t.workspace && !t.report && !t.changes && !t.integration && !t.handoff && !t.fix)
+      requireThat(p.status === 'pending' && p.startedAt === undefined && p.summary === undefined && (!p.tasks || untouchedPlan), 'This phase already started without verified workflow evidence. Start a new run for this work.')
       const previous = o.phases[i - 1]?.delivery
       const stack = previous && !previous.merged && previous.pushed
       const remote = separate && !!runRepository(o)
@@ -259,7 +261,7 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
     if (o.tracker) {
       requireThat(tracker && p.issue && !p.issueClosed, 'An open phase issue is required.')
       verifyIssue(o, p, await tracker.read(p.issue.number))
-      if (policy.taskIssues) {
+      if (policy.taskIssues && job.kind !== 'assign') {
         for (const task of p.tasks ?? []) {
           if (!task.issue) {
             requireThat(task.status === 'pending' && !interrupted(), 'Missing issue before task ' + task.title)

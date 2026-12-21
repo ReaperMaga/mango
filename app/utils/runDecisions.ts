@@ -4,6 +4,7 @@ import { findingBlocks, reviewersOf } from './orchestration.ts'
 import { managed } from './executionPolicy.ts'
 import { managedReviewComplete } from './orchestrationWorkflow.ts'
 import { recordId, validRunId } from './runWorkflow.ts'
+import { assignmentProvenance } from './runAssignments.ts'
 import { safeScope, validGraph } from './runTasks.ts'
 import { criterionPasses, exitedRun, matchesTest } from './criterionEvidence.ts'
 
@@ -125,7 +126,16 @@ export function propose(o: Orchestration, now: number, previous?: Phase[]) {
   if (!o.settings.planFirst) return
   const history = o.plan?.history ?? []
   if (previous && o.plan) history.push({ revision: o.plan.revision, phases: JSON.parse(JSON.stringify(previous)) })
-  for (const p of o.phases) if (p.status === 'pending') p.tasks ??= []
+  // Bind revised phase instructions to the proposal when it is made. Approval
+  // must never bless inputs that moved while the person was reviewing it.
+  for (const p of o.phases) {
+    if (p.status === 'pending') p.tasks ??= []
+    if (!p.assignment || p.status === 'done') continue
+    const old = previous?.find(x => x.id === p.id)
+    if (old && (old.revision !== p.revision || old.title !== p.title || old.goal !== p.goal || old.notes !== p.notes)) {
+      p.assignment = assignmentProvenance(o, p)
+    }
+  }
   o.plan = { revision: (o.plan?.revision ?? 0) + 1, history: history.slice(-6) }
   ask(o, { kind: 'plan', revision: o.plan.revision, question: 'Review and approve the proposed plan.' }, now)
 }
@@ -176,6 +186,7 @@ export function editPlan(o: Orchestration, revision: number, phases: Phase[]): b
   if (o.tracker) o.tracker.stale = true
   propose(o, Date.now(), o.phases)
   o.phases = next
+  for (const p of next.slice(locked.length)) p.assignment = assignmentProvenance(o, p)
   return true
 }
 

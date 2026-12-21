@@ -301,7 +301,7 @@ test('ordinary GitHub pushes belong to each phase, then the run after wrap', asy
   o.settings.commit = true
   const deps = driver(async (_, prompt, opts, current, observer) => {
     observer!.started()
-    return { status: 'done', text: mockTeamReply(prompt)! }
+    return { status: 'done', text: mockJobOf(prompt) === 'check' ? '{"complete":true}' : mockTeamReply(prompt)! }
   })
   deps.tracker = github()
   deps.push = async () => {}

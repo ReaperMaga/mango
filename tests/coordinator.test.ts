@@ -290,7 +290,7 @@ test('a follow-up arriving during wrap-up reaches the lead before the next inbox
   t.after(() => rmSync(h, { recursive: true, force: true }))
   const o = team(0, 0)
   handOver(h, o)
-  const adapter = fake({ hold(prompt) {
+  const adapter = fake({ reply: prompt => mockJobOf(prompt) === 'check' ? '{"complete":true}' : undefined, hold(prompt) {
     if (/^The work is finished/m.test(prompt)) {
       const inbox = coordFile(h, `${o.id}.inbox`)
       mkdirSync(inbox, { recursive: true })

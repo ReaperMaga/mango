@@ -8,7 +8,7 @@
  *
  * 1. Not `planned`: `plan`. The lead writes the phases (`applyPlan`).
  * 2. The first phase that is not `done` is the current one:
- *    a. The team has workers and the phase has no task list yet: `assign`. The lead splits it (`applyTasks`).
+ *    a. Reuse validated plan tasks. For missing or stale scopes `assign` asks the lead for a split (`applyTasks`).
  *    b. Tasks pending or working: `work`, with the pending ones that may start now: at most `settings.parallel`
  *       working at once, and one at a time per persona (each has one chat). The list may be empty: wait for the
  *       working ones. Each ends with `applyTaskReport` (or `failTask`: a failed task never blocks the phase).
@@ -23,7 +23,7 @@
  * 3. Every phase done: `check` while no check ran yet, or the last one added phases and fewer than `MAX_CHECKS`
  *    ran. The lead says whether the goal is met or which phases to add (`applyCheck`, at most `MAX_ADDED_PHASES`
  *    added in a run). Without positive confirmation, hold for a revised-work follow-up.
- * 4. `wrap`: the lead writes the final summary. For explicit execution policies, drive verifies the
+ * 4. `wrap`: the lead writes the final summary unless the positive check supplied it. For explicit execution policies, drive verifies the
  *    delivery before closing a phase or marking the run done. settle and applyWrap leave that to drive.
  *
  * Persona chats run one job at a time; the record keeps no in-flight state but task statuses, which `resume`
@@ -37,7 +37,8 @@ import type {
   OrchestrationNoteCode, OrchestrationSettings, Persona, PersonaRole, Phase, PhaseTask, ReportScreenshot, Review, ReviewRound, TeamMessage,
 } from '../types/orchestration.ts'
 import type { FeedbackItem } from '../types/orchestration.ts'
-import { MAX_WORKERS, stagedWorkflow, validGroups, validRunId, setWorkerGroups } from './runWorkflow.ts'
+import { assignmentProvenance, assignmentValidity } from './runAssignments.ts'
+import { emptyAssignmentReason, leadOnlyPhase, stageGuide, stageLines, workflowOutline, MAX_WORKERS, stagedWorkflow, validGroups, validRunId, setWorkerGroups } from './runWorkflow.ts'
 import { conflicts, parseGraph, placements, taskComplete, validGraph } from './runTasks.ts'
 import { awaitingPlan, closureHolds, invalidate, propose, recordEvidence, revisePhase, syncCriteria, validFeedback } from './runDecisions.ts'
 import { checkSuperseded, completionRevision, runOutcome } from './runFacts.ts'
@@ -447,10 +448,45 @@ export function parallelWork(o: Orchestration): Extract<Job, { kind: 'work' }> |
       !next.tasks?.length || !p.tasks?.some(t => t.status === 'working') ||
       [...p.tasks, ...next.tasks].some(t => !t.key || !t.writes?.length || t.fix || t.handoff ||
         t.isolated === false || t.status === 'failed' || t.integration === 'conflict')) return
+  if (refreshSplit(o, next) || refreshSplit(o, p)) return
   if (p.tasks.some(a => next.tasks!.some(b => conflicts(a, b) ||
       a.resources?.some(r => b.resources?.includes(r))))) return
   const { reservations } = placements(o, next, next.tasks)
   if (reservations.size) return { kind: 'work', phase: i + 1, tasks: [...reservations.keys()] }
+}
+
+/** Never orphan a dispatch, worktree, question or published issue. */
+function reserved(t: PhaseTask) {
+  return t.status !== 'pending' || t.startedAt !== undefined || !!(t.dispatch || t.workspace || t.issue || t.fix)
+}
+
+/** Without provenance, keep legacy assignments. An empty array means replace every scope. */
+function refreshSplit(o: Orchestration, p: Phase) {
+  if (!o.format || !p.assignment || !workersOf(o).length || p.summary !== undefined) return
+  // An exact approval also covers the planned sequence in projects with no
+  // workspace history. An observed change (including a truncated diff), delivery
+  // or integration must still revalidate against its real inputs.
+  const approved = o.settings.planFirst && o.plan && o.plan.approved === o.plan.revision
+  let state = assignmentValidity(o, p)
+  if (approved && state.status === 'stale') {
+    const phases = o.phases.filter(x => x.status !== 'done' || x.changes || x.incompleteDiff || x.delivery ||
+      x.tasks?.some(t => t.changes || t.workspace))
+    if (phases.length < o.phases.length) state = assignmentValidity({ ...o, phases }, p)
+  }
+  if (state.status === 'valid') return
+  const tasks = p.tasks ?? []
+  const keep = tasks.filter(t => state.valid.includes(t.id) || reserved(t))
+  if (tasks.length && keep.length === tasks.length && !state.missing.length) return
+  return keep
+}
+
+/** Shared with the read-only graph. Never spend a split turn when the lead
+ * has already chosen to work alone or the existing graph is current. */
+export function assignmentDue(o: Orchestration, p: Phase) {
+  if (p.summary !== undefined || p.revisionRequested || p.status === 'done') return false
+  return p.tasks === undefined
+    ? !o.settings.planFirst && workersOf(o).length > 0 && !leadOnlyPhase(o, p)
+    : !!refreshSplit(o, p)
 }
 
 function phaseJob(o: Orchestration, i: number): Job {
@@ -464,13 +500,16 @@ function phaseJob(o: Orchestration, i: number): Job {
     if (!reservations.size && !tasks.some(t => t.status === 'working')) {
       return { kind: 'hold', phase: i, reason: [...reasons.values()].join('\n') || 'Waiting for integration.' }
     }
-    return { kind: 'work', phase: i, tasks: [...reservations.keys()] }
+    const capacity = o.workerGroups?.length ? reservations.size :
+      Math.max(0, clampParallel(o.settings.parallel) - tasks.filter(t => t.status === 'working').length)
+    return { kind: 'work', phase: i, tasks: [...reservations.keys()].slice(0, capacity) }
   }
   const userFixes = p.tasks?.filter(t => t.fix?.batch) ?? []
   if (userFixes.some(unfinished)) return work(userFixes)
   if (p.revisionRequested) return { kind: 'build', phase: i }
   if (p.summary === undefined) {
-    if (p.tasks === undefined && !o.settings.planFirst && workersOf(o).length) return { kind: 'assign', phase: i }
+    if (o.tracker && p.assignment && p.issueStale) return { kind: 'hold', phase: -1, reason: 'Sync the revised issue before assigning work.' }
+    if (assignmentDue(o, p)) return { kind: 'assign', phase: i }
     const tasks = p.tasks ?? []
     if (tasks.some(unfinished)) return work(tasks)
     return { kind: 'build', phase: i }
@@ -657,10 +696,13 @@ export function beginJob(o: Orchestration, job: Job, now = Date.now()) {
   if (!('phase' in job)) return
   const p = o.phases[job.phase]
   if (!p) return
+  // Replacing an unstarted proposal stays editable until approved.
+  if (job.kind === 'assign' && o.settings.planFirst && p.status === 'pending') return
   if (p.status === 'pending' && job.kind !== 'close') {
     p.startedAt ??= now
     log(o, 'phase-started', now, { phase: job.phase, text: p.title })
   }
+  if (job.kind === 'build' && leadOnlyPhase(o, p)) p.tasks = []
   if (p.delivery && (job.kind === 'build' || job.kind === 'fix')) p.delivery.integrating = job.kind
   if (job.kind === 'work' && p.summary !== undefined) p.status = 'fixing'
   else if (job.kind === 'assign' || job.kind === 'work' || job.kind === 'build') p.status = 'working'
@@ -701,7 +743,7 @@ export function applyPlan(o: Orchestration, plan: ParsedPlan, now = Date.now(), 
     const suggestion = plan.phases[i]
     const title = s.type.replaceAll('-', ' ')
     return { title, goal: [title, s.instructions, suggestion?.goal].filter(Boolean).join('\n').slice(0, LEN.goal),
-      checks: s.checks?.length ? s.checks : suggestion?.checks, tasks: suggestion?.tasks, stage: s.type, signOff: s.signOff }
+      checks: s.checks?.length ? s.checks : suggestion?.checks, tasks: suggestion?.tasks, criteria: suggestion?.criteria, stage: s.type, signOff: s.signOff }
   }) : plan.phases
   o.phases = [...keep, ...proposed.slice(0, MAX_PHASES).map(x => newPhase(plannedPhase(o, x)))]
   const remaining = before.filter(p => p.status === 'pending')
@@ -721,6 +763,11 @@ export function applyPlan(o: Orchestration, plan: ParsedPlan, now = Date.now(), 
     syncCriteria(o, p)
     if (o.settings.planFirst) p.tasks ??= []
     if (p.stage) for (const c of p.criteria ?? []) if (workflow?.stages.find(s => s.type === p.stage)?.checks?.includes(c.description)) c.required = true
+    if (o.format && p.tasks !== undefined && workersOf(o).length) {
+      // Pending messages go through steering before any assignment can run.
+      p.assignment = assignmentProvenance({ ...o, messages: o.messages?.filter(m =>
+        m.goal || m.batch || m.answered !== undefined) }, p)
+    }
   }
   if (o.tracker) for (const p of remaining) if (p.issue) (o.tracker.dropped ??= []).push(p.issue)
   propose(o, now, before)
@@ -941,8 +988,17 @@ export function applySteer(o: Orchestration, job: Extract<Job, { kind: 'steer' }
 
 export function applyTasks(o: Orchestration, phase: number, tasks: ParsedTask[], now = Date.now()) {
   const p = o.phases[phase]
-  if (!p || o.settings.planFirst) return
-  p.tasks = tasks.slice(0, MAX_TASKS).map(t => ({ ...t, id: t.id ?? uid('k'), status: 'pending' }))
+  if (!p || awaitingPlan(o) || p.summary !== undefined || waitingMessages(o).length) return
+  const keep = refreshSplit(o, p)
+  if (!keep && (o.settings.planFirst || p.tasks?.some(reserved))) return
+  const next: PhaseTask[] = [...(keep ?? []), ...tasks.slice(0, MAX_TASKS).map(t => ({
+    ...t, id: t.id ?? uid('k'), status: 'pending' as const,
+  }))]
+  if (next.length > MAX_TASKS || !validGraph(next, p.criteria?.map(c => c.id), o.workerGroups?.map(g => g.id))) return
+  const before = o.settings.planFirst ? JSON.parse(JSON.stringify(o.phases)) : undefined
+  p.tasks = next
+  if (o.format && (keep || !next.length || next.some(t => t.key))) p.assignment = assignmentProvenance(o, p)
+  if (before) propose(o, now, before)
   log(o, 'assigned', now, { phase, persona: leadOf(o)?.id, text: counted(p.tasks.length, 'task') })
 }
 
@@ -1325,6 +1381,27 @@ export function applyCheck(o: Orchestration, parsed: ParsedCheck, now = Date.now
   recordIncomplete(o, now)
   const text = outcome === 'complete' ? 'goal met' : outcome === 'added' ? `${counted(added, 'phase')} added` : 'not complete, no phase added'
   log(o, 'checked', now, { persona: leadOf(o)?.id, text })
+  if (parsed.complete && parsed.finalSummary && reusableSummary(o, parsed.finalSummary)) {
+    applyWrap(o, parsed.finalSummary, now)
+  }
+}
+
+/** Reuse is only a writing shortcut. The check, delivery audit and final push
+ * still run. Require a dedicated wrap for exceptions and incomplete reviews. */
+function reusableSummary(o: Orchestration, summary: string) {
+  if (typeof summary !== 'string' || !canFinalize(o) || summary.length > LEN.summary || summary.trim().length < 80 ||
+    summary.trim().split(/\s+/).length > 250 || proseOf(summary) !== summary.trim() ||
+    runOutcome({ ...o, status: 'done' }) !== 'complete') return false
+  const lead = leadOf(o)?.id
+  if (lead && o.messages?.some(m => !m.sender && (m.recipient === lead || m.recipient === 'team') &&
+    m.answered === undefined && !m.delivered?.includes(lead))) return false
+  const links = new Set(summary.match(/https?:\/\/[^\s<>()\[\]]+/gi)?.map(url => url.replace(/[.,;:!?]+$/, '')))
+  if (o.phases.some(p => findingsOf(p).some(f => f.status !== 'fixed') ||
+    p.delivery?.pull && !links.has(p.delivery.pull.url))) return false
+  return /\b(?:changed|built|implemented|delivered|added|fixed|updated|saved|created|investigated|documented|compared|found)\b.{12,}/i.test(summary) &&
+    /\b(?:try|run|use|open|start|usage)\b.{5,}/i.test(summary) &&
+    /\b(?:checked|verified|tests?|tested|validation)\b.{8,}/i.test(summary) &&
+    /\b(?:limitations?|remaining|risks?|unverified|left|known issues)\b.{4,}/i.test(summary)
 }
 
 /** Save the summary before publishing any final commits. Resume never needs another wrap-up turn. */
@@ -1492,7 +1569,7 @@ export function systemPromptFor(o: Orchestration, persona: Persona): string {
   const hasReviewers = reviewersOf(o).length > 0
   const flow = [
     'The lead plans the work in phases.',
-    hasWorkers ? 'In each phase the lead splits the work into tasks for the workers, then integrates and finishes it.' : 'The lead builds each phase.',
+    hasWorkers ? 'The lead plans useful parallel tasks, integrates worker results and finishes each phase.' : 'The lead builds each phase.',
     hasReviewers ? (hasWorkers ? 'The lead may delegate independent review fixes to workers, then verifies and integrates all fixes.' : 'Then the reviewers inspect the phase and the lead fixes what they find.') : '',
   ].filter(Boolean).join(' ')
   const rules: string[] = []
@@ -1500,8 +1577,8 @@ export function systemPromptFor(o: Orchestration, persona: Persona): string {
   if (o.workflow?.readOnly) rules.push('- Read-only investigation. Do not edit files, commit, run builds or publish. Return evidence, sources, disagreements and conclusions in chat.')
   if (persona.role === 'lead') {
     rules.push('- You own the plan, the integration and the result. A phase is done when it works, not when the code is written.')
-    if (o.settings.commit && !managed(o)) rules.push('- In an empty Git repository, use main for the first commit. If the repository already has commits, keep the current branch.')
-    rules.push(o.settings.commit
+    if (o.settings.commit && !o.workflow?.readOnly && !managed(o)) rules.push('- In an empty Git repository, use main for the first commit. If the repository already has commits, keep the current branch.')
+    rules.push(o.settings.commit && !o.workflow?.readOnly
       ? '- At the end of each phase, and after each round of fixes, commit the work with a Conventional Commit message (feat: ..., fix: ...). You are the only one who commits.'
       : '- Do not commit: the person commits. Nobody else on the team commits either.')
   } else if (persona.role === 'worker') {
@@ -1513,7 +1590,7 @@ export function systemPromptFor(o: Orchestration, persona: Persona): string {
   }
   if (managed(o)) rules.push('- Mango manages the GitHub workflow. Never push, merge, switch branches, or close issues. Follow the run requirements in every job.')
   else if (o.tracker?.push) rules.push('- Mango pushes the current branch after each phase and at the end. Do not push yourself.')
-  rules.push('- Work in the real project: read the code before you judge or change it, and run the checks it has (build, tests, linter).')
+  if (!o.workflow?.readOnly) rules.push('- Work in the real project: read the code before you judge or change it, and run the checks it has (build, tests, linter).')
   if (o.settings.where === 'environment') rules.push('- For scratch builds use mktemp -d so it respects TMPDIR. Hard-coded /tmp paths can exhaust RAM. Check free space first and clean up only your own temporary build files.')
   rules.push(o.format ? '- Use a structured task question when a product decision blocks work. A product answer never grants tool permission.' :
     '- Nobody watches this chat and nobody answers questions. When something is unclear, choose the sensible option and say what you chose.')
@@ -1664,10 +1741,10 @@ function fixOptions(o: Orchestration, p: Phase, round: number): string {
   ].join('\n\n')
 }
 
-/**
- * The message for a job, written for `persona`. For a work job, `task` names the task (default: the job's first
- * task for this persona).
- */
+function planTasks(o: Orchestration) {
+  return o.settings.planFirst || o.format === 2 && workersOf(o).length > 0
+}
+
 function graphInstructions(o: Orchestration) {
   return 'You have ' + workersOf(o).length + ' worker slots. Aim for one useful independent starting task per available worker where possible. ' +
     'Separate implementation, tests, UI and documentation by file ownership. Specify a shared interface in the briefs so work can begin together. ' +
@@ -1690,11 +1767,16 @@ export function earlyReviewPrompt(o: Orchestration, i: number) {
     'Return concise advisory notes only. Do not edit, delegate, commit, publish, or approve anything.'].filter(Boolean).join('\n\n')
 }
 
+/** A task prompt targets the named worker assignment even when the persona has several jobs. */
 export function promptFor(o: Orchestration, job: Job, persona: Persona, opts: { task?: string; fresh?: boolean } = {}): string {
   const validation = o.policy?.validation && (job.kind === 'build' || job.kind === 'fix')
     ? 'After integration, include a fenced mango-validation JSON block with "passed" (boolean) and "evidence" (the commands and observed results). Do not report unverified checks as passed.'
     : ''
-  return [policyPrompt(o, 'phase' in job ? o.phases[job.phase] : undefined), jobPrompt(o, job, persona, opts), validation].filter(Boolean).join('\n\n')
+  const phase = 'phase' in job ? o.phases[job.phase] : undefined
+  const workerScope = job.kind === 'work' && persona.role === 'worker'
+    ? 'Keep your assigned branch and HEAD unchanged. Never merge, pull, rebase, reset, switch, checkout, commit or stash. Edit only assigned files and leave changes unstaged.'
+    : ''
+  return [policyPrompt(o, phase), phase ? stageLines(o, phase) : '', jobPrompt(o, job, persona, opts), workerScope, validation].filter(Boolean).join('\n\n')
 }
 
 function jobPrompt(o: Orchestration, job: Job, persona: Persona, opts: { task?: string; fresh?: boolean }): string {
@@ -1722,11 +1804,15 @@ function jobPrompt(o: Orchestration, job: Job, persona: Persona, opts: { task?: 
         'First look at the project as it is: its files, stack, conventions and what already exists. Do not change any files in this turn.',
         canOverlapPhases(o)
           ? 'Split the goal into ordered, testable phases. Only set "independent": true on a phase that can start before its immediate predecessor finishes, with no dependency, shared resources or overlapping file scopes. Integration and reviews remain ordered.'
-          : 'Then split the goal into phases, usually 2 to 8. Each phase delivers a working, testable increment that builds on the last one; the first lays the foundation. Phases are done one after another, each one reviewed before the next starts, so order them by dependency and keep each one a meaningful step, neither a single small edit nor half the project.',
-        o.workflow ? 'Follow this workflow in order. Include all stage outputs and checks. ' + JSON.stringify(o.workflow) : '',
+          : 'Size the plan to the work. One testable phase is enough for a small change. For larger goals order meaningful increments by dependency. Each is reviewed before the next starts.',
+        o.workflow && stagedWorkflow(o) ? 'Follow every required stage in order. Explicit instructions take precedence.\n' + workflowOutline(o.workflow) : '',
         stagedWorkflow(o) ? 'Return one phase per stage in the same order.' : '',
         o.format ? 'Include checks as up to four observable acceptance criteria strings per phase.' : '',
-        o.settings.planFirst ? 'Include tasks for each phase in its tasks array. For task criteria, use the exact corresponding check strings. ' + graphInstructions(o) : '',
+        planTasks(o) ? [
+          o.settings.planFirst ? 'Include tasks for each phase for approval.' : 'Provide a tasks array in each phase when you know the file scopes.',
+          'Use [] for a small or diagnostic phase you can do alone unless workers are required. For task criteria, use exact check strings.',
+          graphInstructions(o),
+        ].join(' ') : '',
         o.plan?.request ? 'Revise the following pending proposal only, retaining the user edits where possible. ' +
           JSON.stringify(o.phases.filter(p => p.status === 'pending')).slice(0, 32000) + '\n' +
           o.decisions?.find(d => d.id === o.plan?.request)?.answer : '',
@@ -1735,16 +1821,24 @@ function jobPrompt(o: Orchestration, job: Job, persona: Persona, opts: { task?: 
         `Reply with a few lines on your approach, then this block:\n\n${replyFormat('mango-plan', !!o.tracker)}`,
       ].filter(Boolean).join('\n\n')
     case 'assign': {
+      const phase = o.phases[job.phase]!
+      const keep = refreshSplit(o, phase)
       return [
+        keep ? 'Replace only missing or stale scopes. Keep these tasks unchanged and omit them from your answer. You may depend on their keys. ' +
+          JSON.stringify(keep.map(t => ({ key: t.key, title: t.title, writes: t.writes, reads: t.reads, status: t.status }))) +
+          '\nRecheck all dependencies and criteria against the current files.' : '',
+        phase.checks?.length ? 'Acceptance criteria: ' + JSON.stringify(phase.checks) : '',
         phaseHeader(o, job.phase),
         orient(job.phase) || earlierPhases(o, job.phase),
         issueNotes(o.phases[job.phase]!),
         o.phases[job.phase - 1]?.earlyReview?.notes ? 'Preliminary ideas from your earlier review. Recheck against the current goal and project: ' + o.phases[job.phase - 1]!.earlyReview!.notes : '',
         `Split this phase into tasks for the workers:\n${workers.map(w => `- ${w.name}${w.focus ? `: ${w.focus}` : ''}`).join('\n')}`,
-        o.workerGroups?.length ? graphInstructions(o) : `Up to ${clampParallel(o.settings.parallel)} tasks run at the same time in this same folder, so give tasks that touch different files where you can, and say in each brief which files or areas it owns. Each brief must stand on its own: the worker sees only it and the project. Say what to build, where, which conventions to follow and how to tell it is done.`,
+        keep || o.workerGroups?.length ? graphInstructions(o) : `Up to ${clampParallel(o.settings.parallel)} tasks run at the same time in this same folder, so give tasks that touch different files where you can, and say in each brief which files or areas it owns. Each brief must stand on its own: the worker sees only it and the project. Say what to build, where, which conventions to follow and how to tell it is done.`,
         'For a visible change, name the screen and state to demonstrate in the brief. Mango asks each worker for a text report and a screenshot when possible.',
-        `Use at most ${MAX_TASKS} tasks. You integrate and finish the phase yourself afterwards, so leave the glue to yourself. If the phase is better done by you alone, reply with an empty task list. Do not change files in this turn.`,
-        `Reply with the block:\n\n${o.workerGroups?.length ? graphFormat : REPLY_FORMATS['mango-tasks']}`,
+        `Use at most ${MAX_TASKS - (keep?.length ?? 0)} new tasks. You integrate and finish the phase yourself afterwards. Do not change files in this turn.`,
+        stageGuide(o, phase)?.explicitWorkers ? 'The stage instructions request worker assignments.' :
+          'If the phase is better done by you alone, reply with an empty task list.',
+        `Reply with the block:\n\n${keep || o.workerGroups?.length ? graphFormat : REPLY_FORMATS['mango-tasks']}`,
       ].filter(Boolean).join('\n\n')
     }
     case 'work': {
@@ -1796,8 +1890,10 @@ function jobPrompt(o: Orchestration, job: Job, persona: Persona, opts: { task?: 
           o.decisions?.find(d => d.id === o.phases[job.phase]?.revisionRequested)?.answer : '',
         reports.length
           ? `The workers finished their tasks. Their reports:\n\n${reports.join('\n\n')}\n\nCheck their work in the code (do not trust the reports alone), integrate it, do what failed or is missing, and finish the phase.`
-          : 'Build this phase yourself.',
-        'Finish the whole phase: no stubs or placeholders. Run the build and the tests, start the app if it has one and try what the phase delivers, and fix what fails.',
+          : ['Build this phase yourself.', emptyAssignmentReason(o, o.phases[job.phase]!)].filter(Boolean).join(' '),
+        stageGuide(o, o.phases[job.phase]!)?.delegate === 'lead' && !managed(o)
+          ? 'Finish the whole phase with the stated stage output and direct evidence. Preserve required checks and leave later stages for their own phases.'
+          : 'Finish the whole phase: no stubs or placeholders. Run the build and the tests, start the app if it has one and try what the phase delivers, and fix what fails.',
         commitLine(o, o.phases[job.phase], 'When it works, commit the phase'),
         'Write the phase results for the user and reviewers (under 150 words). Say what changed, where, how to try it, and what remains missing or unverified. Include concrete evidence appropriate to the project, such as a command and its actual output, an API response, a test result or observed UI behavior. Omit sensitive data.',
         SCREENSHOT_PROMPT,
@@ -1855,10 +1951,13 @@ function jobPrompt(o: Orchestration, job: Job, persona: Persona, opts: { task?: 
         opts.fresh ? orientation(o, o.phases.length) : `The phases:\n${o.phases.map((p, n) => `- ${n + 1}. ${p.title}${p.skipped ? ' (skipped: the person closed its issue)' : p.summary ? `: ${firstLine(p.summary)}` : ''}`).join('\n')}`,
         deferred.length ? `Review findings left open:\n${deferred.slice(0, 30).map(f => findingLine(f)).join('\n')}` : '',
         opts.fresh ? '' : messageLines(o),
-        'Look at the real project, not the summaries: build it, run the tests, start it and try the main things the goal asks for. Do not change files in this turn.',
+        o.workflow?.readOnly ? 'Check the conclusions against primary sources. Cite evidence and limitations. Do not edit files or run builds.' :
+          'Look at the real project, not the summaries: build it, run the tests, start it and try the main things the goal asks for. Do not change files in this turn.',
         room
           ? `If the goal is met, reply "complete": true. If something important is missing or broken, reply "complete": false with up to ${room} phases that finish it (only what the goal needs, not nice-to-haves).`
           : 'If the goal is met, reply "complete": true; otherwise "complete": false with no phases, and say in a line what is missing.',
+        'Only if complete and no required commit remains, include "finalSummary" in the block. Under 250 words. Use four lines starting with Changed, Try, Checked and Limitations. Explain what you delivered, how to try it, actual checks and results, and remaining weaknesses. Omit sensitive data.',
+        managed(o) ? 'Include every verified pull request URL: ' + o.phases.map(p => p.delivery?.pull?.url).filter(Boolean).join(' ') : '',
         room && o.tracker ? GITHUB_STYLE : '',
         `Reply with a few lines, then the block:\n\n${replyFormat('mango-check', !!o.tracker)}`,
       ].filter(Boolean).join('\n\n')
@@ -1870,7 +1969,7 @@ function jobPrompt(o: Orchestration, job: Job, persona: Persona, opts: { task?: 
         incompleteNotice(o),
         opts.fresh ? orientation(o, o.phases.length).replace(/\n\nReview findings left open so far:[\s\S]*$/, '') : '',
         deferred.length ? `Findings that were left open:\n${deferred.slice(0, 30).map(f => findingLine(f)).join('\n')}` : '',
-        managed(o) ? 'Read only. Do not commit or make changes. Include each verified PR in the summary.\n' + o.phases.map(p => p.delivery?.pull?.url).filter(Boolean).join('\n') : o.settings.commit ? 'Commit anything still uncommitted first.' : '',
+        o.workflow?.readOnly ? 'Read only. Cite sources and unresolved questions.' : managed(o) ? 'Read only. Do not commit or make changes. Include each verified PR in the summary.\n' + o.phases.map(p => p.delivery?.pull?.url).filter(Boolean).join('\n') : o.settings.commit ? 'Commit anything still uncommitted first.' : '',
         'Cover what was built, how to run and try it, what was checked, and what is left or known to be weak. Under 250 words, plain prose or short lists. Do not change files otherwise. No block.',
       ].filter(Boolean).join('\n\n')
     }
@@ -2136,20 +2235,25 @@ export function phaseChecks(value: unknown): Pick<Phase, 'checks'> {
 export type ParsedTask = Pick<PhaseTask, 'persona' | 'title' | 'brief'> & Partial<PhaseTask>
 export interface ParsedFinding { severity: FindingSeverity; title: string; detail: string; where?: string; /** An earlier finding this one repeats. */ ref?: string }
 export interface ParsedReview { verdict: 'approve' | 'changes'; summary: string; findings: ParsedFinding[]; fixed: string[] }
-export interface ParsedCheck { complete: boolean; phases: ParsedPhase[] }
+export interface ParsedCheck { complete: boolean; phases: ParsedPhase[]; finalSummary?: string }
 /** The lead's answer to the person's messages: `change` false keeps the plan; true replaces what is not done with `phases`. */
 export interface ParsedSteer { change: boolean; phases: ParsedPhase[] }
 
-function phasesFrom(v: unknown, max: number): ParsedPhase[] {
+function phasesFrom(v: unknown, max: number, rows?: Record<string, unknown>[]): ParsedPhase[] {
   if (!Array.isArray(v)) return []
   const out: ParsedPhase[] = []
   for (const x of v) {
     if (out.length >= max) break
-    if (typeof x === 'string' && x.trim()) { out.push({ title: clean(x, LEN.title), goal: clean(x, LEN.goal) }); continue }
+    if (typeof x === 'string' && x.trim()) {
+      out.push({ title: clean(x, LEN.title), goal: clean(x, LEN.goal) })
+      rows?.push({})
+      continue
+    }
     if (!isObject(x)) continue
     const title = clean(str(x.title ?? x.name), LEN.title)
     const goal = clean(str(x.goal ?? x.description ?? x.summary), LEN.goal, true)
     if (!title && !goal) continue
+    rows?.push(x)
     out.push({ title: title || clean(goal, LEN.title), goal: goal || title, ...issueFields(x) })
   }
   return out
@@ -2160,20 +2264,23 @@ export function parsePlan(text: string, o?: Orchestration): ParsedPlan | null {
   const v = taggedJson(text, 'mango-plan')
   if (o?.settings.planFirst && (!Array.isArray(v?.phases) || v.phases.length > MAX_PHASES ||
     v.phases.some(p => !p || typeof p.title !== 'string' || typeof p.goal !== 'string' || !p.title.trim() || !p.goal.trim()))) return null
-  const phases = phasesFrom(v?.phases, MAX_PHASES)
-  if (o?.settings.planFirst && Array.isArray(v?.phases)) {
+  const rows: Record<string, unknown>[] = []
+  const phases = phasesFrom(v?.phases, MAX_PHASES, rows)
+  if (o && planTasks(o) && Array.isArray(v?.phases)) {
+    const stages = stagedWorkflow(o)?.stages.slice(o.phases.filter(x => x.status !== 'pending').length)
     for (const [i, p] of phases.entries()) {
-      const raw = v.phases[i]
+      const raw = rows[i]!
+      if (!o.settings.planFirst && raw.tasks === undefined) continue
       if (i > 0 && raw.independent === true && canOverlapPhases(o)) p.independent = true
-      const candidate = newPhase(p)
+      const checks = stages?.[i]?.checks
+      const candidate = newPhase(checks?.length ? { ...p, checks } : p)
       syncCriteria(o, candidate)
       p.criteria = candidate.criteria
-      const entries = Array.isArray(raw?.tasks) ? raw.tasks.map((t: Record<string, unknown>) => {
-        if (!Array.isArray(t?.criteria)) return t
-        return { ...t, criteria: t.criteria.map(c => candidate.criteria?.find(x => x.description === c)?.id ?? c) }
-      }) : raw?.tasks ?? []
-      const tasks = parseGraph(entries, o, candidate)
-      if (!tasks) return null
+      const tasks = parseGraph(raw.tasks === undefined ? [] : raw.tasks, o, candidate)
+      if (!tasks) {
+        if (o.settings.planFirst) return null
+        continue
+      }
       p.tasks = tasks
     }
   }
@@ -2189,8 +2296,19 @@ export function parseTasks(text: string, o: Orchestration): ParsedTask[] | null 
   const v = taggedJson(text, 'mango-tasks')
   const list = v ? v.tasks : undefined
   if (!Array.isArray(list)) return null
+  const phase = o.phases.find(p => p.status !== 'done')
+  const keep = phase && refreshSplit(o, phase)
+  if (keep) {
+    // Resolve keys over the combined graph, then bind references back to the
+    // retained IDs. Duplicate keys and missing parents fail the whole reply.
+    const parents = keep.map(t => ({ ...t, dependsOn: t.dependsOn?.map(id => keep.find(x => x.id === id)?.key) }))
+    const graph = parseGraph([...parents, ...list], o, phase)
+    if (!graph) return null
+    const ids = new Map(keep.map((t, i) => [graph[i]!.id, t.id]))
+    return graph.slice(keep.length).map(t => ({ ...t, dependsOn: t.dependsOn?.map(id => ids.get(id) ?? id) }))
+  }
   if (o.format && (o.workerGroups?.length || list.some(x => x?.key || x?.dependsOn || x?.writes || x?.reads))) {
-    return parseGraph(list, o, o.phases.find(p => p.status !== 'done'))
+    return parseGraph(list, o, phase)
   }
   const lead = leadOf(o)
   const eligible = o.personas.filter(p => p.role === 'worker' || p.role === 'lead')
@@ -2323,7 +2441,10 @@ export function parseCheck(text: string): ParsedCheck | null {
   if (!v || typeof v.complete !== 'boolean') return null
   // A positive claim cannot contradict outstanding work, even in a continued legacy run.
   if (v.complete && v.phases !== undefined && (!Array.isArray(v.phases) || v.phases.length)) return null
-  return { complete: v.complete, phases: phasesFrom(v.phases, MAX_ADDED_PHASES) }
+  const summary = v.finalSummary ?? v.summary
+  const finalSummary = v.complete && typeof summary === 'string' && summary.length <= LEN.summary &&
+    !summary.includes('```') && clean(summary, LEN.summary, true)
+  return { complete: v.complete, phases: phasesFrom(v.phases, MAX_ADDED_PHASES), ...(finalSummary ? { finalSummary } : {}) }
 }
 
 /**

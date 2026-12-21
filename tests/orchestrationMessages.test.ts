@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Orchestration } from '../app/types/orchestration.ts'
 import {
-  AFTER_PHASES, MAX_MESSAGES, MAX_PHASES, addMessage, applyPlan, applySteer, beginJob, canMessage, closePhase, liveMessagePrompt,
+  AFTER_PHASES, MAX_CHECKS, MAX_MESSAGES, MAX_PHASES, addMessage, applyCheck, applyPlan, applySteer, beginJob, canMessage, closePhase, liveMessagePrompt,
   messageLines, newOrchestration, newPersona, nextJob, normalizeOrchestration, parseSteer, promptFor, replyTagOf, startRun,
   resume, talkKey, waitingMessages,
 } from '../app/utils/orchestration.ts'
@@ -229,7 +229,7 @@ test('answering a follow-up cannot turn a negative check into success, adding wo
   addMessage(o, 'Add a phase for CSV export')
   resume(o)
   assert.equal((await run()).kind, 'done')
-  assert.deepEqual(jobs, ['steer', 'build', 'check', 'wrap'])
+  assert.deepEqual(jobs, ['steer', 'build', 'check'])
   assert.equal(runOutcome(o), 'complete')
 })
 
@@ -319,7 +319,7 @@ test('follow-ups during wrap-up and after completion only repeat work when the l
   addMessage(o, 'Add a phase for CSV export')
   resume(o)
   assert.equal((await run()).kind, 'done')
-  assert.deepEqual(jobs, ['steer', 'build', 'check', 'wrap'])
+  assert.deepEqual(jobs, ['steer', 'build', 'check'])
   assert.deepEqual(o.phases.slice(0, built.length), built)
   assert.equal(o.phases.length, built.length + 1)
   assert.notEqual(o.summary, 'Original summary')
@@ -398,4 +398,64 @@ test('the engine: after a revised plan, changed issues are rewritten, dropped on
   assert.equal(o.tracker!.dropped, undefined)
   assert.equal(o.tracker!.stale, undefined)
   assert.ok(o.phases.every(p => !p.issueStale))
+})
+
+// ---------------------------------------------------------------------------------------------------------
+// A positive check may carry the final summary and save the wrap turn (`tests/runTurnReuse.test.ts`). The person's
+// messages still come first: a summary never lets a run finish past a message the lead has not answered.
+
+const FIRST_SUMMARY = 'Invoices are saved and edited with validation; pnpm test covers both phases and nothing is left open.'
+const SECOND_SUMMARY = 'Invoices are saved and edited with validation, and the CSV export the person asked about is described in the guide. Try it via Export. Tests covered CSV and storage. No known issues remain.'
+
+test('a message during a summarized check discards that check and its summary; the lead answers it before the run ends', async () => {
+  const o = team()
+  startRun(o, 1)
+  const jobs: Array<string | null> = []
+  let checks = 0
+  const runTurn = async (_persona: string, prompt: string): Promise<TurnResult> => {
+    const job = mockJobOf(prompt)
+    jobs.push(job)
+    if (job === 'check') {
+      checks++
+      if (checks === 1) addMessage(o, 'Please also mention the CSV export.')
+      return { status: 'done', text: block('mango-check', { complete: true, phases: [], summary: checks === 1 ? FIRST_SUMMARY : SECOND_SUMMARY }) }
+    }
+    return { status: 'done', text: mockTeamReply(prompt) ?? 'ok' }
+  }
+  assert.deepEqual(await drive(o, { runTurn, save() {}, control: createControl() }), { kind: 'done' })
+  // The check the message overtook is set aside, the lead answers, the next check stands and its summary is final.
+  assert.deepEqual(jobs.slice(jobs.indexOf('check')), ['check', 'steer', 'check'])
+  assert.ok(o.checks <= MAX_CHECKS)
+  assert.match(o.summary!, /CSV export the person asked about/)
+  assert.doesNotMatch(o.summary!, /nothing is left open/)
+  assert.ok(o.messages![0]!.answered)
+  assert.equal(runOutcome(o), 'complete')
+})
+
+test('a waiting message keeps a summarized check from being taken, so it can neither summarize nor finish the run', async () => {
+  const o = team()
+  startRun(o, 1)
+  const control = createControl()
+  const jobs: Array<string | null> = []
+  const runTurn = async (_persona: string, prompt: string): Promise<TurnResult> => {
+    const job = mockJobOf(prompt)
+    if (job === 'check') {
+      control.pause()
+      return { status: 'stopped', text: '', notStarted: true }
+    }
+    jobs.push(job)
+    return { status: 'done', text: mockTeamReply(prompt) ?? 'ok' }
+  }
+  await drive(o, { runTurn, save() {}, control })
+  const saved = normalizeOrchestration(JSON.parse(JSON.stringify(o)))!
+  resume(saved, 5000)
+  assert.equal(nextJob(saved).kind, 'check')
+  const m = addMessage(saved, 'Wait, keep the old export format.', {}, 5100)!
+  assert.deepEqual(nextJob(saved), { kind: 'steer', at: AFTER_PHASES, messages: [m.id] })
+  applyCheck(saved, { complete: true, phases: [], summary: FIRST_SUMMARY } as Parameters<typeof applyCheck>[1], 5200)
+  assert.equal(saved.checks, 0)
+  assert.equal(saved.summary, undefined)
+  assert.equal(saved.status, 'running')
+  assert.equal(saved.lastCheck, undefined)
+  assert.ok(!jobs.includes('wrap'))
 })

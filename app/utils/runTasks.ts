@@ -7,8 +7,12 @@ export function safeScope(path: unknown): path is string {
     !/[\x00-\x1f:*?"<>|]/.test(path) && path.split(/[\\/]/).every(part =>
       !!part && !/[. ]$/.test(part) && !/^(\.git|con|aux|nul|prn|com\d|lpt\d)(\.|$)/i.test(part))
 }
-function overlap(a: string, b: string) {
-  const norm = (x: string) => x.replaceAll('\\', '/').normalize().toLowerCase()
+const norm = (x: string) => x.replaceAll('\\', '/').normalize().toLowerCase()
+export function scopeContains(scope: string, file: string) {
+  const root = norm(scope), path = norm(file)
+  return path === root || path.startsWith(root + '/')
+}
+export function overlap(a: string, b: string) {
   const x = norm(a), y = norm(b)
   return x === y || x.startsWith(y + '/') || y.startsWith(x + '/')
 }
@@ -18,22 +22,33 @@ export function conflicts(a: PhaseTask, b: PhaseTask) {
     a.writes!.some(x => [...b.writes!, ...(b.reads ?? [])].some(y => overlap(x, y)))
   return affects(a, b) || affects(b, a)
 }
-export function validGraph(tasks: PhaseTask[], criteria: string[] = []) {
-  if (!Array.isArray(tasks) || tasks.some(t => !t || typeof t !== 'object')) return false
+export function validScope(t: PhaseTask, criteria: string[], groups?: string[]) {
+  for (const list of [t.reads, t.writes, t.resources, t.criteria]) {
+    if (list !== undefined && (!Array.isArray(list) || list.length > 20 || new Set(list).size !== list.length)) return false
+  }
+  return (t.groupId === undefined || validRunId(t.groupId) && (!groups || groups.includes(t.groupId))) &&
+    [...(t.reads ?? []), ...(t.writes ?? [])].every(safeScope) &&
+    !t.resources?.some(r => typeof r !== 'string' || !/^[\w.:-]{1,100}$/.test(r)) &&
+    !t.criteria?.some(c => !validRunId(c) || !criteria.includes(c))
+}
+
+export function validGraph(tasks: PhaseTask[], criteria: string[] = [], groups?: string[]) {
+  return validDag(tasks) && tasks.every(t => validScope(t, criteria, groups))
+}
+
+/** Separate structural corruption from an invalid individual assignment. */
+export function validDag(tasks: PhaseTask[]) {
+  if (!Array.isArray(tasks) || tasks.length > 48 || tasks.some(t => !t || typeof t !== 'object')) return false
   const ids = new Map(tasks.map(t => [t.id, t]))
   const keys = tasks.flatMap(t => t.key ? [t.key] : [])
-  if (tasks.length > 48 || ids.size !== tasks.length || new Set(keys).size !== keys.length) return false
+  if (ids.size !== tasks.length || new Set(keys).size !== keys.length) return false
   const done = new Set<string>(), active = new Set<string>()
   function visit(t: PhaseTask): boolean {
     if (done.has(t.id)) return true
     if (active.has(t.id) || !validRunId(t.id) || (t.key !== undefined && !validRunId(t.key))) return false
     active.add(t.id)
-    for (const list of [t.reads, t.writes, t.resources, t.criteria, t.dependsOn]) {
-      if (list !== undefined && (!Array.isArray(list) || list.length > 20 || new Set(list).size !== list.length)) return false
-    }
-    if (![...(t.reads ?? []), ...(t.writes ?? [])].every(safeScope) ||
-      t.resources?.some(r => typeof r !== 'string' || !/^[\w.:-]{1,100}$/.test(r)) ||
-      t.criteria?.some(c => !criteria.includes(c))) return false
+    if (t.dependsOn !== undefined && (!Array.isArray(t.dependsOn) || t.dependsOn.length > 20 ||
+      new Set(t.dependsOn).size !== t.dependsOn.length)) return false
     for (const id of t.dependsOn ?? []) {
       const parent = ids.get(id)
       if (!parent || !visit(parent)) return false
@@ -51,16 +66,23 @@ export function parseGraph(input: unknown, o: Orchestration, p?: Phase): PhaseTa
   for (const x of input) {
     if (!x || typeof x.title !== 'string' || !x.title.trim() || typeof x.brief !== 'string' || !x.brief.trim() ||
       (x.groupId !== undefined && !o.workerGroups?.some(g => g.id === x.groupId))) return null
-    const key = x.key ?? 'task-' + (tasks.length + 1)
-    if (!validRunId(key) || (x.dependsOn !== undefined && !Array.isArray(x.dependsOn))) return null
+    if (x.title.trim().length > 120 || x.brief.trim().length > 3000) return null
+    const key = x.key === undefined ? 'task-' + (tasks.length + 1) : x.key
+    if (!validRunId(key) || (x.dependsOn !== undefined && (!Array.isArray(x.dependsOn) || x.dependsOn.length > 20))) return null
+    if (x.criteria !== undefined && (!Array.isArray(x.criteria) || x.criteria.length > 20)) return null
+    const criteria = x.criteria?.map((value: unknown) => {
+      if (p?.criteria?.some(c => c.id === value)) return value
+      const matches = p?.criteria?.filter(c => c.description === value)
+      return matches?.length === 1 ? matches[0]!.id : ''
+    })
     tasks.push({
-      key, id: recordId('k'), title: x.title.trim().slice(0, 120), brief: x.brief.trim().slice(0, 3000),
+      key, id: recordId('k'), title: x.title.trim().replace(/\s*\n\s*/g, ' '), brief: x.brief.trim().replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n'),
       status: 'pending', persona: '', dependsOn: x.dependsOn ?? [], reads: x.reads, writes: x.writes,
-      groupId: x.groupId, criteria: x.criteria, resources: x.resources,
+      groupId: x.groupId, criteria, resources: x.resources,
     })
   }
   for (const t of tasks) t.dependsOn = t.dependsOn!.map(key => tasks.find(x => x.key === key)?.id ?? '')
-  return validGraph(tasks, p?.criteria?.map(c => c.id)) ? tasks : null
+  return validGraph(tasks, p?.criteria?.map(c => c.id), o.workerGroups?.map(g => g.id) ?? []) ? tasks : null
 }
 
 type Reservation = { persona: string; isolated: boolean }

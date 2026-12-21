@@ -5,6 +5,30 @@ import { graphNodeId } from '../app/types/runGraph.ts'
 import { projectRun, scrubText } from '../app/utils/runGraph.ts'
 import { inspectRunNode } from '../app/utils/runGraphInspector.ts'
 import { mockRunGraph } from '../app/utils/mockRunGraph.ts'
+import { searchGraph } from '../app/utils/runGraphTraversal.ts'
+
+test('ordinary sentences cannot expose a credential through the inspector, title or search index', () => {
+  for (const sample of [
+    'The password was MANGOCANARY', 'The password for db is MANGOCANARY',
+    'The password has been set to MANGOCANARY', 'The API key is now "two words MANGOCANARY"',
+    'The client secret for the staging server was MANGOCANARY',
+    'The access token was changed to MANGOCANARY', 'Password for Alice: MANGOCANARY',
+    'The password was reset to "two words\nMANGOCANARY"', 'Access token MANGOCANARY',
+    'Das Passwort lautet MANGOCANARY', 'Пароль для входа был MANGOCANARY',
+  ]) {
+    const run = mockRunGraph('review-loop')
+    const phase = run.phases[0]!
+    const task = phase.tasks![0]!
+    task.title = task.report = 'Checked login. ' + sample + '. Verified.'
+    const { graph } = projectRun(run, { now: run.updatedAt, observedAt: null, freshness: 'local' })
+    const id = graphNodeId('task', phase.id, task.id, null)
+    const detail = inspectRunNode(run, graph, id)!
+    assert.doesNotMatch(JSON.stringify([graph, detail]), /MANGOCANARY|two words/, sample)
+    assert.match(detail.entries.find(e => e.kind === 'report')!.text, /^Checked login\..*Verified\.$/)
+    assert.deepEqual(searchGraph(graph, 'MANGOCANARY'), [])
+    assert.ok(task.report.includes('MANGOCANARY'))
+  }
+})
 
 test('graph task labels and inspector reports hide alphabetic credentials while retaining context', () => {
   for (const sample of [

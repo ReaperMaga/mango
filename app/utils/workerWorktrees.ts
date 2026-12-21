@@ -60,6 +60,12 @@ export function workspaceSession(o: Orchestration, driver: WorkspaceDriver, chec
     if (!o.format || !allowed()) return
     const result = await driver({ op: 'snapshot', ...phaseOp(p) }).catch(() => null)
     if (result?.changes) p.changes = result.changes
+    else {
+      // A later snapshot may establish a new baseline, but cannot recover
+      // changes omitted before that baseline was taken.
+      delete p.changes
+      p.incompleteDiff = true
+    }
   }
   return {
     before: (phase?: Phase, task?: PhaseTask) => serial(async () => {
@@ -115,7 +121,9 @@ export function workspaceSession(o: Orchestration, driver: WorkspaceDriver, chec
 /** The preview exercises the binding without touching a real folder. */
 export function previewWorkspace(path: string, r: WorkspaceRequest): WorkspaceResult {
   const key = [r.run, r.phase, r.task].join('-')
-  const changes = { base: 'a'.repeat(40), current: 'b'.repeat(40), patch: '', files: [] }
+  // The preview has no actual checkout mutations. An empty diff must agree
+  // with its tree ids so it can establish disjointness for planned tasks.
+  const changes = { base: 'a'.repeat(40), current: 'a'.repeat(40), patch: '', files: [] }
   if (!r.task) return { changes }
   return { changes, workspace: { key, path: `${path}-${key}`, branch: `feat/${key}`, head: 'preview', base: 'preview', result: 'preview' } }
 }

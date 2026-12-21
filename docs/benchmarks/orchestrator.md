@@ -56,6 +56,19 @@ deferred. A negative completion check adds no work. Two successive checks add ph
 phase gets no final check. All three incorrectly finish as `done` on the release. They are excluded
 from performance totals. No time savings or real model performance have been measured in this phase.
 
+### Phase 5 turn comparison
+
+The same six verified simulations took **90 turns and 12,169 simulated wall seconds** with
+planning reuse enabled. That saves five assignment turns and 304 seconds (2.4%) against
+`4fd8f04`. The lead-only workload was unchanged. Each of the other five saved one assignment.
+Managed delivery also needed fewer service reads. All six kept the same reviewer coverage,
+simulated test counts, completion checks and acceptance results.
+
+The frozen replies still exercise the fallback wrap turn. Run `node --test tests/runTurnReuse.test.ts`
+for a paired two-phase scenario that also supplies a sufficient final summary. It took **24 turns
+instead of 27**, with eight review turns and one completion check in both cases. These scripted
+results do not measure real agent latency. The 25–40% target remains unproven.
+
 ## Git operations on disposable repositories
 
 ```sh
