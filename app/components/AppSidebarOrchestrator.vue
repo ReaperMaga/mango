@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronRight, CircleCheck, Network } from 'lucide-vue-next'
+import { ChevronRight, CircleCheck, Network, X } from 'lucide-vue-next'
 import { AGENTS, hasUnreadResult, type Thread } from '~/types/chat'
 import { isOrchestratorTab, orchestratorTabId } from '~/utils/orchestratorTabs'
 import { personaRipeness, runHeader, runState, runTone } from '~/utils/orchestratorView'
@@ -98,8 +98,18 @@ function openChat(chat: Thread) {
         </span>
       </span>
       <UiIconButton
-        v-if="orch.canSettleTeam(run.id)"
-        class="sbo__settle"
+        v-if="run.status === 'draft'"
+        class="sbo__action"
+        size="sm"
+        :label="t('shell.tabs.closeTab', { title: title || t('orchestrator.name') })"
+        @click.stop="threads.closeTab(tabId)"
+        @keydown.enter.stop
+      >
+        <X />
+      </UiIconButton>
+      <UiIconButton
+        v-else-if="orch.canSettleTeam(run.id)"
+        class="sbo__action"
         size="sm"
         :label="t(settled ? 'shell.chat.markWorking' : 'shell.chat.markSettled')"
         :active="settled"
@@ -145,14 +155,14 @@ function openChat(chat: Thread) {
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease-out);
 }
-.sbo__settle {
+.sbo__action {
   grid-column: 3;
   grid-row: 1 / span 2;
   opacity: 0;
   transition: opacity var(--dur-fast) var(--ease-out);
 }
-.sbo__run:hover .sbo__settle, .sbo__run:focus-within .sbo__settle { opacity: 1; }
-.sbo__settle.is-active { color: var(--ripe-done-fg); background: none; }
+.sbo__run:hover .sbo__action, .sbo__run:focus-within .sbo__action { opacity: 1; }
+.sbo__action.is-active { color: var(--ripe-done-fg); background: none; }
 .sbo__run:hover, .sbo__run.is-visible { background: var(--bg-hover); }
 .sbo__run.is-current { background: var(--bg-active); }
 .sbo__run:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }

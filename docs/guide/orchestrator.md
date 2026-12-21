@@ -24,7 +24,9 @@ Required workflows pause on unresolved findings, even when the option to continu
 
 ## Set up a run
 
-Open the Orchestrator from **New chat ▾ > Orchestrator** in the sidebar, the project's menu, the command palette (**Open the Orchestrator**) or <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>O</kbd>. It opens as a tab beside the chats, one per project, with a new draft that has only the lead.
+Open the Orchestrator from **New chat ▾ > Orchestrator** in the sidebar, the project's menu, the command palette (**Open the Orchestrator**) or <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>O</kbd>. It opens as a tab beside the chats, one per project. A new draft starts with only the lead.
+
+During setup, close the tab or use the **×** on the sidebar row to hide the draft. Reopen the Orchestrator in that project to pick up where you left off. Once the run starts, closing the tab leaves the team in the sidebar.
 
 1. Give the run an optional name. In **Goal**, describe the outcome and how to check it. Attach examples or screenshots.
 2. Choose a workflow, a lead, workers and reviewers. Select the workspace and check the branch. Decide whether to commit after each phase.

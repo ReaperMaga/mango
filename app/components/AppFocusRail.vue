@@ -5,6 +5,7 @@ import { useThreads } from '~/stores/threads'
 import { displayStatus, hasUnreadResult, type Thread } from '~/types/chat'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { orchestratorTabId } from '~/utils/orchestratorTabs'
+import { sidebarRun } from '~/utils/sidebar'
 import { runRipeness, runState } from '~/utils/orchestratorView'
 import { openOrchestrator, useOrchestratorWords } from '~/composables/orchestratorWords'
 
@@ -29,7 +30,7 @@ const chats = computed(() => {
 
 const orch = useOrchestrator()
 const { stateText, personaName } = useOrchestratorWords()
-const run = computed(() => (ws.activeProjectPath ? orch.current(ws.activeProjectPath) : null))
+const run = computed(() => ws.activeProjectPath ? sidebarRun(orch.current(ws.activeProjectPath), threads.tabs) : null)
 const runMark = computed(() => (run.value ? runState(run.value, orch.statsOf(run.value.id), !!orch.pausing[run.value.id]) : null))
 const orchCurrent = computed(() => !!ws.activeProjectPath && current.value === orchestratorTabId(ws.activeProjectPath))
 /** The team chat on screen, if any. */

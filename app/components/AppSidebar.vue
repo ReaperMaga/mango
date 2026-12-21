@@ -8,7 +8,7 @@ import { runMatches } from '~/utils/orchestratorView'
 import { openOrchestrator, useOrchestratorWords } from '~/composables/orchestratorWords'
 import { hasUnreadResult, type Thread } from '~/types/chat'
 import { projectLabel } from '~/utils/paths'
-import { sidebarActivity, sidebarSections, sidebarTeam, type SidebarFolds } from '~/utils/sidebar'
+import { sidebarActivity, sidebarRun, sidebarSections, sidebarTeam, type SidebarFolds } from '~/utils/sidebar'
 import { chatTitle } from '~/utils/chatTexts'
 import { useNow } from '~/utils/time'
 import type { MenuItem } from '~/types/ui'
@@ -120,7 +120,7 @@ const groups = computed(() => {
     const searching = !!query.value && !byName
     const expanded = !workspace.value || (temporary?.open ?? (!!query.value || !!folds?.open))
     const live = threads.forProject(path)
-    const run = orch.current(path)
+    const run = sidebarRun(orch.current(path), threads.tabs)
     const chats = run ? orch.chatsOf(run.id) : []
     const team = sidebarTeam(chats, run?.status)
     // A match in a settled or archived chat must not bring the active block back.
@@ -616,9 +616,8 @@ function endResize() {
 .sb__scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; display: flex; flex-direction: column; padding: 0 6px var(--space-2); }
 .sb__single { display: contents; }
 .sb__project { flex: none; padding-bottom: var(--space-3); }
-.sb__project .sb__group { padding-left: var(--space-4); }
-/* The Orchestrator's block (AppSidebarOrchestrator) sits in line with the sections under the project. */
-.sb__project .sbo { padding-left: var(--space-4); }
+/* A settled run is already indented by its section. */
+.sb__project > .sb__group, .sb__project > .sbo { padding-left: var(--space-4); }
 .sb__project .sb__group-head { padding-top: 0; height: 28px; }
 .sb__projects { flex: none; }
 .sb__open {
