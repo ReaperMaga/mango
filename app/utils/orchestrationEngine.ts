@@ -8,8 +8,8 @@
  * - A loop asks `nextJob`, marks it begun (`beginJob`) and starts its turns, then waits for any turn to end,
  *   applies that one's result, saves, and asks again. `work` tasks and `review`s of one job run at the same time,
  *   each in its persona's chat; a `work` job with no task ids waits for the ones still going. One persona never
- *   has two turns at once (the in-flight turns are keyed by persona), and the lead's own jobs start only when
- *   nothing else is in flight.
+ *   has two turns at once (the in-flight turns are keyed by persona), and the lead waits for workers except for an
+ *   optional read-only pass over completed reports.
  * - A reply that needs a tagged block (`replyTagOf`) and has none that reads is asked for once more in the same
  *   chat (`repairPrompt`); a second miss pauses the run with a note naming the persona and the block.
  * - A Codex Daybreak refusal pauses even a worker. For reviews only the user can opt into recording an
@@ -49,7 +49,7 @@ import { recordId, validateWorkflow } from './runWorkflow.ts'
 import { isDaybreakError } from '../agents/codexErrors.ts'
 import {
   applyBuild, applyCheck, applyFix, applyPlan, applyReview, applySteer, applyTaskReport, applyTasks, applyWrap, beginJob,
-  canDelegateFeedback, normalizeIssueRef, addMessage, explicitBlock, validReview, closePhase, fail, failTask, finishRun, incompleteReview, isFixHandoff, leadOf, nextJob, noteStoppedWork, noteTalk, parseCheck, parsePlan, parseReview, parseSteer, parseTasks,
+  canDelegateFeedback, earlyReviewPrompt, parallelWork, waitingMessages, normalizeIssueRef, addMessage, explicitBlock, validReview, closePhase, fail, failTask, finishRun, incompleteReview, isFixHandoff, leadOf, nextJob, noteStoppedWork, noteTalk, parseCheck, parsePlan, parseReview, parseSteer, parseTasks,
   pause, personaOf, phaseScreenshot, promptFor, proseOf, repairPrompt, replyTagOf, startsFresh, startsTalk, talkKey, taggedJson, type Job, type ReplyTag,
 } from './orchestration.ts'
 import {
@@ -260,7 +260,7 @@ export type DriveEnd =
 interface Problem { note: string; code: OrchestrationNote; fail?: boolean }
 
 /** One persona's part of a job: its turn(s). */
-interface Unit { persona: string; job: Job; task?: string }
+interface Unit { persona: string; job: Job; task?: string; earlyReview?: boolean }
 
 type Outcome = { apply: () => void } | { problem: Problem }
 
@@ -302,12 +302,16 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
   const publishable = () => !awaitingPlan(o) && !o.workflow?.readOnly
   const pushDue = () => publishable() && o.tracker?.pushPending
 
+  let landed = 0
   const launch = (unit: Unit) => {
     const phase = 'phase' in unit.job ? o.phases[unit.job.phase] : undefined
     const task = phase?.tasks?.find(t => t.id === unit.task)
     const dispatch = task?.dispatch
+    if (inflight.has(unit.persona)) throw new Error('A team member already has a turn in progress.')
     const done = runUnit(o, unit, deps, problemOf).then(
       (out) => {
+        inflight.delete(unit.persona)
+        landed++
         // Stopped: whatever came back is dropped.
         if (ctl.stopping || o.status !== 'running' || phase && !o.phases.includes(phase) ||
           task && (!phase?.tasks?.includes(task) || task.dispatch !== dispatch || task.status !== 'working')) return
@@ -327,23 +331,55 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
         staleTried = false
         deps.save()
       },
-      (e) => { if (!ctl.stopping) problem ??= problemOf({ code: 'turnError', persona: unit.persona, detail: errorText(e) }) },
-    ).finally(() => { inflight.delete(unit.persona) })
+      (e) => {
+        inflight.delete(unit.persona)
+        if (!ctl.stopping) problem ??= problemOf({ code: 'turnError', persona: unit.persona, detail: errorText(e) })
+      },
+    )
     inflight.set(unit.persona, done)
   }
 
-  /** Starts what the next job allows now (nothing while the lead's own job, or anything it waits for, runs). */
+  function dispatch(job: Extract<Job, { kind: 'work' }>) {
+    const tasks = o.phases[job.phase]!.tasks!
+    beginJob(o, job, now())
+    deps.save()
+    for (const id of job.tasks) {
+      const t = tasks.find(t => t.id === id)!
+      if (t.status === 'working') launch({ persona: t.persona, job, task: id })
+    }
+  }
+
+  function spareCapacity() {
+    if (!inflight.size || problem || ctl.pausing || ctl.stopping || o.status !== 'running' ||
+        awaitingPlan(o) || waitingMessages(o).length || o.plan?.request) return
+    const i = o.phases.findIndex(p => p.status !== 'done')
+    const p = o.phases[i]
+    if (!p?.tasks?.some(t => t.status === 'working') || p.summary !== undefined || p.revisionRequested) return
+    const extra = parallelWork(o)
+    if (extra) dispatch(extra)
+    const lead = leadOf(o)
+    if (!o.format || !o.settings.earlyReview || p.earlyReview || lead?.agent !== 'codex' ||
+        inflight.has(lead.id) || !p.tasks.some(t => t.status === 'done' && t.report) ||
+        p.tasks.some(t => t.handoff || t.fix) || o.decisions?.some(d => d.status === 'pending')) return
+    p.earlyReview = { at: now() }
+    deps.save()
+    launch({ persona: lead.id, job: { kind: 'work', phase: i, tasks: [] }, earlyReview: true })
+  }
+
+  /** Verify every refill. Only an already prepared phase may dispatch beside other turns. */
   const startJobs = async () => {
     for (let guard = 0; guard < 64; guard++) {
       // GitHub goes first (the plan's issues, a finished phase's, the next phase's to read): the loop syncs, then comes back.
       if (pushDue() || trackerDue()) return
       const job = nextJob(o)
       if (managed(o)) {
-        if (inflight.size) return
+        if (inflight.size && (job.kind !== 'work' || !job.tasks.length || !o.phases[job.phase]?.delivery)) return
         const policy = o.policy
         if (job.kind !== 'hold') await gate.beforeJob(job)
-        if (ctl.pausing || ctl.stopping) return
-        if (policy !== o.policy || job.kind !== nextJob(o).kind) continue
+        if (problem || ctl.pausing || ctl.stopping || o.status !== 'running') return
+        const current = nextJob(o)
+        if (policy !== o.policy || job.kind !== current.kind || job.kind === 'work' &&
+          (current.kind !== 'work' || current.phase !== job.phase || current.tasks.join() !== job.tasks.join())) continue
       }
       switch (job.kind) {
         case 'hold': {
@@ -373,12 +409,9 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
         case 'work': {
           const tasks = o.phases[job.phase]?.tasks ?? []
           if (tasks.some(t => t.key) && job.tasks.length) {
-            beginJob(o, job, now())
-            deps.save()
-            for (const id of job.tasks) {
-              const t = tasks.find(t => t.id === id)!
-              if (t.status === 'working' && !inflight.has(t.persona)) launch({ persona: t.persona, job, task: id })
-            }
+            // A failed prerequisite can need the lead while it is reading reports.
+            if (inflight.has(leadOf(o)?.id ?? '') && tasks.some(t => t.handoff && job.tasks.includes(t.id))) return
+            dispatch(job)
             return
           }
           // A task for someone no longer in the team goes to the lead as a failed one.
@@ -728,7 +761,10 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
           continue
         }
         const pending = current?.tasks?.find(t => t.status === 'done' && t.isolated && t.integration !== 'integrated')
-        if (current && pending && !inflight.size && !awaitingPlan(o)) {
+        // The serialized workspace driver can integrate while every other turn is in its own tree.
+        const isolatedOnly = inflight.size > 0 && [...inflight.keys()].every(id =>
+          o.phases.some(p => p.tasks?.some(t => t.status === 'working' && t.persona === id && t.isolated)))
+        if (current && pending && (!inflight.size || isolatedOnly) && !awaitingPlan(o)) {
           try {
             if (!deps.integrate) throw new Error('This driver cannot integrate isolated work.')
             pending.integration = 'integrating'
@@ -762,7 +798,11 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
           await sync()
           continue
         }
+        const before = landed
         await startJobs()
+        // A worker can finish while the workflow awaits GitHub. Recompute before sleeping.
+        if (before !== landed) continue
+        spareCapacity()
       } catch (e) {
         problem = problemOf({ code: 'workflow', detail: said(e) })
       }
@@ -860,6 +900,15 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
   deps.save()
   const phase = 'phase' in job ? o.phases[job.phase] : undefined
   const task = phase?.tasks?.find(t => t.id === unit.task)
+  if (unit.earlyReview && phase && job.kind === 'work') {
+    const prompt = earlyReviewPrompt(o, job.phase)
+    await deps.checkpoint?.()
+    if (deps.control.stopping || deps.control.pausing || awaitingPlan(o) || waitingMessages(o).length) return { apply() {} }
+    const result = await deps.runTurn(persona.id, prompt, { readOnly: true, ...(fresh ? { fresh, part: job.phase } : {}) })
+    if (result.status !== 'done') return interrupted(result)
+    if (result.stoppedWork?.length) return { problem: problemOf({ code: 'turnError', persona: persona.id, detail: backgroundStoppedNote(result.stoppedWork) }) }
+    return { apply() { if (phase.earlyReview) phase.earlyReview.notes = result.text.trim().slice(0, 4000) } }
+  }
   const readOnly = o.workflow?.readOnly || job.kind === 'plan' && !!o.settings.planFirst
   const selected = o.messages?.filter(m => (m.recipient === unit.persona || m.recipient === 'team') &&
     !m.delivered?.includes(unit.persona)) ?? []
@@ -978,7 +1027,7 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
   let parsed = validated()
   if (parsed === null) {
     if (deps.control.stopping) return interrupted({ status: 'stopped', text: '' })
-    r = await deps.runTurn(unit.persona, [policyPrompt(o, phase), repairPrompt(tag, !!o.tracker)].filter(Boolean).join('\n\n') +
+    r = await deps.runTurn(unit.persona, [policyPrompt(o, phase), repairPrompt(tag, !!o.tracker, o)].filter(Boolean).join('\n\n') +
       (tag === 'mango-tasks' ? '\nUse unique keys, acyclic dependencies and safe relative paths.' : ''),
       readOnly ? { readOnly } : undefined)
     if (r.status !== 'done') return interrupted(r)

@@ -39,7 +39,7 @@ import type {
 } from '../types/orchestration.ts'
 import type { FeedbackItem } from '../types/orchestration.ts'
 import { MAX_WORKERS, stagedWorkflow, validGroups, validRunId, setWorkerGroups } from './runWorkflow.ts'
-import { parseGraph, placements, taskComplete, validGraph } from './runTasks.ts'
+import { conflicts, parseGraph, placements, taskComplete, validGraph } from './runTasks.ts'
 import { awaitingPlan, closureHolds, invalidate, propose, recordEvidence, syncCriteria, validFeedback } from './runDecisions.ts'
 import { restoreRun } from './runRecord.ts'
 import { managed, policyPrompt, preparePolicy, restoreDelivery, restorePolicy } from './executionPolicy.ts'
@@ -398,10 +398,44 @@ export function nextJob(o: Orchestration): Job {
     if (!waiting.length) return { kind: 'hold', phase: i, reason: holds.join('\n').slice(0, 2000) }
   }
   if (waiting.length) return { kind: 'steer', at: i >= 0 ? i : AFTER_PHASES, messages: waiting }
+  // A stopped turn or question in a prestarted worktree must finish on its original
+  // checkout before the foreground lead advances HEAD. Never start new work here.
+  const next = o.phases[i + 1]
+  if (job?.kind === 'build' && next?.independent && next.status === 'working' && !managed(o) && !o.tracker) {
+    const interrupted = next.tasks?.filter(t => t.key && t.isolated && t.startedAt !== undefined && t.status === 'pending')
+    if (interrupted?.length) {
+      const { reservations, reasons } = placements(o, next, interrupted)
+      return reservations.size ? { kind: 'work', phase: i + 1, tasks: [...reservations.keys()] } :
+        { kind: 'hold', phase: i + 1, reason: [...reasons.values()].join('\n') }
+    }
+  }
   if (job) return job
   if (o.checks === 0 || (o.lastCheck === 'added' && o.checks < MAX_CHECKS)) return { kind: 'check' }
   if (o.summary === undefined) return { kind: 'wrap' }
   return { kind: 'done' }
+}
+
+/** Only approved, disjoint worktree tasks can use spare slots in the next phase.
+ * Delivery, integration, ordered workflows and sign-offs always stay in sequence. */
+export function canOverlapPhases(o: Orchestration) {
+  return o.format === 2 && o.settings.planFirst && o.settings.workspace === 'isolated' &&
+    o.settings.mode !== 'plan' && !o.settings.signOff && !o.tracker && !managed(o) && !o.workflow &&
+    workersOf(o).length > 1
+}
+
+export function parallelWork(o: Orchestration): Extract<Job, { kind: 'work' }> | undefined {
+  if (!canOverlapPhases(o) || awaitingPlan(o) || o.plan?.request || waitingMessages(o).length ||
+      o.decisions?.some(d => d.status === 'pending')) return
+  const i = o.phases.findIndex(p => p.status !== 'done')
+  const p = o.phases[i], next = o.phases[i + 1]
+  if (!p || p.signOff || p.summary !== undefined || p.revisionRequested || !next?.independent ||
+      !next.tasks?.length || !p.tasks?.some(t => t.status === 'working') ||
+      [...p.tasks, ...next.tasks].some(t => !t.key || !t.writes?.length || t.fix || t.handoff ||
+        t.isolated === false || t.status === 'failed' || t.integration === 'conflict')) return
+  if (p.tasks.some(a => next.tasks!.some(b => conflicts(a, b) ||
+      a.resources?.some(r => b.resources?.includes(r))))) return
+  const { reservations } = placements(o, next, next.tasks)
+  if (reservations.size) return { kind: 'work', phase: i + 1, tasks: [...reservations.keys()] }
 }
 
 function phaseJob(o: Orchestration, i: number): Job {
@@ -799,11 +833,10 @@ export function applySteer(o: Orchestration, job: Extract<Job, { kind: 'steer' }
   answerMessages(o, job.messages, answer, now)
   const first = o.phases.findIndex(p => p.status !== 'done')
   const from = first < 0 ? o.phases.length : first
-  const current = o.phases[from]
-  const started = !!current && (current.status !== 'pending' || current.startedAt !== undefined)
-  const rest = started ? from + 1 : from
+  let rest = from
+  while (o.phases[rest] && (o.phases[rest]!.status !== 'pending' || o.phases[rest]!.startedAt !== undefined)) rest++
   const pending = o.phases.slice(rest)
-  // Defensive: everything after the phase under way has not started (only the current phase is ever begun or skipped).
+  // An independent phase may already have worker results. Keep every started phase in place.
   if (parsed.change && pending.every(p => p.status === 'pending' && p.startedAt === undefined)) {
     const wanted = parsed.phases.map(x => plannedPhase(o, x))
     // A phase listed by its title alone keeps its goal.
@@ -825,9 +858,9 @@ export function applySteer(o: Orchestration, job: Extract<Job, { kind: 'steer' }
       out.changed++
       if (p.issue && !p.issueClosed) p.issueStale = true
     }
-    if (started) {
+    for (const phase of o.phases.slice(from, rest)) {
       const x = wanted.shift()
-      if (x) edit(current!, x)
+      if (x) edit(phase, x)
     }
     const next = wanted.slice(0, Math.max(0, MAX_PHASES * 2 - rest))
     const key = (t: string) => t.trim().toLowerCase()
@@ -844,7 +877,7 @@ export function applySteer(o: Orchestration, job: Extract<Job, { kind: 'steer' }
     }
     const kept = next.map((x, k) => {
       const p = picked[k]
-      if (p) { edit(p, x); return p }
+      if (p) { edit(p, x); delete p.independent; return p }
       out.added++
       return newPhase({ ...x, goal: x.goal || x.title })
     })
@@ -1420,8 +1453,25 @@ function fixOptions(o: Orchestration, p: Phase, round: number): string {
  * task for this persona).
  */
 function graphInstructions(o: Orchestration) {
-  return 'Give up to 8 self-contained tasks with key, title, brief (objective, constraints, inputs and required checks), dependsOn (array of prerequisite keys), reads and writes (arrays of relative file paths, no globs), resources (shared resource names). Mango assigns available workers. Optional groupId from ' +
+  return 'You have ' + workersOf(o).length + ' worker slots. Aim for one useful independent starting task per available worker where possible. ' +
+    'Separate implementation, tests, UI and documentation by file ownership. Specify a shared interface in the briefs so work can begin together. ' +
+    'Use dependsOn only when a task actually consumes an unfinished output. Never invent work, omit real dependencies or understate file scopes. ' +
+    'Give up to 8 self-contained tasks with key, title, brief (objective, constraints, inputs and required checks), dependsOn (array of prerequisite keys), reads and writes (arrays of relative file paths, no globs), resources (shared resource names). Mango assigns available workers. Optional groupId from ' +
     (o.workerGroups?.map(g => g.id).join(', ') || 'none') + '. Workspace mode is ' + o.settings.workspace + '.'
+}
+
+const graphFormat = '```mango-tasks\n{"tasks":[{"key":"api","title":"Short title","brief":"Scope and checks","dependsOn":[],"reads":["src/types.ts"],"writes":["src/api.ts"],"resources":[]}]}\n```'
+
+export function earlyReviewPrompt(o: Orchestration, i: number) {
+  const phase = o.phases[i]!
+  const next = o.phases[i + 1]
+  const reports = phase.tasks?.map(t => ({ title: t.title, status: t.status, writes: t.writes,
+    report: t.report?.slice(0, 1500), files: t.changes?.files.slice(0, 30) }))
+  return [policyPrompt(o, phase), phaseHeader(o, i), messageLines(o),
+    'Review the completed worker reports while other workers finish. Inspect only. Treat worker reports as unverified. Identify specific gaps, integration risks and checks for your build turn.',
+    JSON.stringify(reports),
+    next ? 'Prepare independent task briefs and file boundaries for the next phase, subject to its final instructions: ' + next.title + ' — ' + next.goal : '',
+    'Return concise advisory notes only. Do not edit, delegate, commit, publish, or approve anything.'].filter(Boolean).join('\n\n')
 }
 
 export function promptFor(o: Orchestration, job: Job, persona: Persona, opts: { task?: string; fresh?: boolean } = {}): string {
@@ -1454,7 +1504,9 @@ function jobPrompt(o: Orchestration, job: Job, persona: Persona, opts: { task?: 
         o.tracker && o.title.trim() ? `The person named the run “${clean(o.title, LEN.title)}”. Use that context for the plan issueTitle.` : '',
         job.messages?.length ? planMessages(o, job.messages) : '',
         'First look at the project as it is: its files, stack, conventions and what already exists. Do not change any files in this turn.',
-        'Then split the goal into phases, usually 2 to 8. Each phase delivers a working, testable increment that builds on the last one; the first lays the foundation. Phases are done one after another, each one reviewed before the next starts, so order them by dependency and keep each one a meaningful step, neither a single small edit nor half the project.',
+        canOverlapPhases(o)
+          ? 'Split the goal into ordered, testable phases. Only set "independent": true on a phase that can start before its immediate predecessor finishes, with no dependency, shared resources or overlapping file scopes. Integration and reviews remain ordered.'
+          : 'Then split the goal into phases, usually 2 to 8. Each phase delivers a working, testable increment that builds on the last one; the first lays the foundation. Phases are done one after another, each one reviewed before the next starts, so order them by dependency and keep each one a meaningful step, neither a single small edit nor half the project.',
         o.workflow ? 'Follow this workflow in order. Include all stage outputs and checks. ' + JSON.stringify(o.workflow) : '',
         stagedWorkflow(o) ? 'Return one phase per stage in the same order.' : '',
         o.format ? 'Include checks as up to four observable acceptance criteria strings per phase.' : '',
@@ -1471,11 +1523,12 @@ function jobPrompt(o: Orchestration, job: Job, persona: Persona, opts: { task?: 
         phaseHeader(o, job.phase),
         orient(job.phase) || earlierPhases(o, job.phase),
         issueNotes(o.phases[job.phase]!),
+        o.phases[job.phase - 1]?.earlyReview?.notes ? 'Preliminary ideas from your earlier review. Recheck against the current goal and project: ' + o.phases[job.phase - 1]!.earlyReview!.notes : '',
         `Split this phase into tasks for the workers:\n${workers.map(w => `- ${w.name}${w.focus ? `: ${w.focus}` : ''}`).join('\n')}`,
         o.workerGroups?.length ? graphInstructions(o) : `Up to ${clampParallel(o.settings.parallel)} tasks run at the same time in this same folder, so give tasks that touch different files where you can, and say in each brief which files or areas it owns. Each brief must stand on its own: the worker sees only it and the project. Say what to build, where, which conventions to follow and how to tell it is done.`,
         'For a visible change, name the screen and state to demonstrate in the brief. Mango asks each worker for a text report and a screenshot when possible.',
         `Use at most ${MAX_TASKS} tasks. You integrate and finish the phase yourself afterwards, so leave the glue to yourself. If the phase is better done by you alone, reply with an empty task list. Do not change files in this turn.`,
-        `Reply with the block:\n\n${REPLY_FORMATS['mango-tasks']}`,
+        `Reply with the block:\n\n${o.workerGroups?.length ? graphFormat : REPLY_FORMATS['mango-tasks']}`,
       ].filter(Boolean).join('\n\n')
     }
     case 'work': {
@@ -1517,6 +1570,7 @@ function jobPrompt(o: Orchestration, job: Job, persona: Persona, opts: { task?: 
         phaseHeader(o, job.phase),
         orient(job.phase) || earlierPhases(o, job.phase),
         issueNotes(o.phases[job.phase]!),
+        o.phases[job.phase]!.earlyReview?.notes ? 'Your preliminary notes. Verify them against the final changes: ' + o.phases[job.phase]!.earlyReview!.notes : '',
         canDelegateFeedback(o, o.phases[job.phase]!) ? 'The user feedback ids below are finding IDs for the optional fix handoff. ' + fixOptions(o, o.phases[job.phase]!, -1) :
           feedbackFor(o, o.phases[job.phase]!).length ? 'Integrate and verify the submitted feedback now. Do not delegate again.' : '',
         ...feedbackFor(o, o.phases[job.phase]!).flatMap(b => b.items.filter(item => item.status === 'open' &&
@@ -1625,6 +1679,7 @@ function jobPrompt(o: Orchestration, job: Job, persona: Persona, opts: { task?: 
           : started
             ? `If the plan should change, reply "change": true with the rest of the plan as it should be now, in order: first phase ${at + 1} (in progress: keep it first; you may reword its title and goal, which holds for the rest of the phase), then the phases not started yet. Keep, reword, reorder, drop or add them (at most ${room} after phase ${at + 1}). Otherwise reply "change": false.`
             : `If the plan should change, reply "change": true with every phase not started yet, as it should be now, in order: keep, reword, reorder, drop or add them (at most ${room}). Otherwise reply "change": false.`,
+        o.phases[at + 1]?.startedAt ? 'The next phase also has work in progress. Keep both started phases first, in their current order.' : '',
         'A phase\'s goal says concretely what it delivers and how to tell it works. Leave out phases that are done.',
         o.tracker ? `${GITHUB_STYLE} For unchanged phases repeat only the exact title.` : '',
         `Reply with a few lines for the person: what you understood and what changes. Then the block:\n\n${replyFormat('mango-steer', !!o.tracker)}`,
@@ -1643,10 +1698,11 @@ function planMessages(o: Orchestration, ids: readonly string[]): string {
 }
 
 /** Asks again for only the block, when a reply had none that could be read. The engine asks once. */
-export function repairPrompt(tag: ReplyTag, github = false): string {
+export function repairPrompt(tag: ReplyTag, github = false, o?: Orchestration): string {
   return [
     `Your last reply had no \`${tag}\` block Mango could read. Do not redo the work and do not change files.`,
-    `Reply with only that block, valid JSON, exactly in this format:\n\n${replyFormat(tag, github)}`,
+    tag === 'mango-tasks' && o?.workerGroups?.length ? graphInstructions(o) + '\n' + graphFormat :
+      `Reply with only that block, valid JSON, exactly in this format:\n\n${replyFormat(tag, github)}`,
   ].join('\n\n')
 }
 
@@ -1844,7 +1900,7 @@ export function proseOf(text: string): string {
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trim()
 }
 
-export type ParsedPhase = Pick<Phase, 'title' | 'goal' | 'issueTitle' | 'checks' | 'tasks' | 'criteria'>
+export type ParsedPhase = Pick<Phase, 'title' | 'goal' | 'issueTitle' | 'checks' | 'tasks' | 'criteria' | 'independent'>
 export interface ParsedPlan { issueTitle?: string; phases: ParsedPhase[] }
 
 function issueFields(x: Record<string, unknown>): Pick<Phase, 'issueTitle' | 'checks'> {
@@ -1892,6 +1948,7 @@ export function parsePlan(text: string, o?: Orchestration): ParsedPlan | null {
   if (o?.settings.planFirst && Array.isArray(v?.phases)) {
     for (const [i, p] of phases.entries()) {
       const raw = v.phases[i]
+      if (i > 0 && raw.independent === true && canOverlapPhases(o)) p.independent = true
       const candidate = newPhase(p)
       syncCriteria(o, candidate)
       p.criteria = candidate.criteria

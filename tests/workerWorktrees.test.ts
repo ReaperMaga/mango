@@ -93,3 +93,38 @@ test('the bundled desktop workspace entrypoint reads a request on a disposable G
   assert.equal(changes.base, changes.current)
   assert.deepEqual(changes.files, [])
 })
+
+test('early task worktrees keep their own HEAD and require an unchanged preceding checkout and inputs', t => {
+  const { dir, git, call } = scratch(t)
+  const task = (id: string, reads: string[]) => {
+    const base = { run: 'run', phase: 'second', task: id, writes: [id] }
+    const w = workspaceOperation(dir, { ...base, op: 'open', alongside: 'phase', reads }).workspace!
+    writeFileSync(join(w.path, id), 'independent\n')
+    const result = workspaceOperation(dir, { ...base, op: 'collect' }).workspace!.result
+    return () => workspaceOperation(dir, { ...base, op: 'integrate', expectedResult: result })
+  }
+  call('snapshot')
+  // Capture an older successful integration, which must not authorize reverting
+  // the lead's final edits after the previous phase closes.
+  const original = call('open', 'original').workspace!
+  writeFileSync(join(original.path, 'a'), 'before lead\n')
+  call('collect', 'original')
+  call('integrate', 'original')
+  const good = task('good', ['another'])
+  const stale = task('stale', ['a'])
+  writeFileSync(join(dir, 'a'), 'first phase\n')
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qam', 'feat: complete the first phase')
+  assert.throws(good, /checkout changed/)
+  call('snapshot')
+  assert.throws(stale, /changed an independent task input/)
+  writeFileSync(join(dir, 'a'), 'before lead\n')
+  assert.throws(good, /outside this run/)
+  writeFileSync(join(dir, 'a'), 'first phase\n')
+  writeFileSync(join(dir, 'unrelated'), 'local')
+  assert.throws(good, /outside this run/)
+  rmSync(join(dir, 'unrelated'))
+  good()
+  good()
+  assert.equal(readFileSync(join(dir, 'good'), 'utf8'), 'independent\n')
+  assert.equal(git('diff', '--cached'), '')
+})

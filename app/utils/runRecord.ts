@@ -25,7 +25,7 @@ export function restoreRun(o: Orchestration, raw: Orchestration, files: (value: 
     raw.personas.some((p, i) => p.agent !== o.personas[i]?.agent || p.role !== o.personas[i]?.role || !text(p.model, 256)) ||
     !validGroups(raw.workerGroups ?? []) || !integer(raw.revision ?? 0) ||
     !['shared', 'isolated', 'hybrid'].includes(s.workspace ?? 'shared') ||
-    [s.planFirst, s.requireTests, s.signOff, s.holdBlockers].some(x => x !== undefined && typeof x !== 'boolean') ||
+    [s.earlyReview, s.planFirst, s.requireTests, s.signOff, s.holdBlockers].some(x => x !== undefined && typeof x !== 'boolean') ||
     !integer(s.extraTurns ?? 0) || (s.extraTurns ?? 0) > 4 || o.settings.mode !== s.mode) return false
   o.format = 2
   o.revision = raw.revision ?? 0
@@ -53,7 +53,7 @@ export function restoreRun(o: Orchestration, raw: Orchestration, files: (value: 
     if (!w || w.readOnly && (o.settings.commit || o.tracker)) return false
     o.workflow = w
   }
-  for (const k of ['planFirst', 'requireTests', 'signOff', 'holdBlockers'] as const) if (s[k] !== undefined) o.settings[k] = s[k]
+  for (const k of ['earlyReview', 'planFirst', 'requireTests', 'signOff', 'holdBlockers'] as const) if (s[k] !== undefined) o.settings[k] = s[k]
   o.settings.workspace = s.workspace ?? 'shared'
   if (s.extraTurns !== undefined) o.settings.extraTurns = s.extraTurns
   const member = (id: string) => o.personas.some(p => p.id === id)
@@ -85,6 +85,11 @@ export function restoreRun(o: Orchestration, raw: Orchestration, files: (value: 
       p.criteria = copy(x.criteria)
     }
     if (x.changes && changes(x.changes)) p.changes = copy(x.changes)
+    if (x.independent === true) p.independent = true
+    if (x.earlyReview) {
+      if (!integer(x.earlyReview.at) || x.earlyReview.notes !== undefined && !text(x.earlyReview.notes)) return false
+      p.earlyReview = copy(x.earlyReview)
+    }
     if (x.signOff === true) p.signOff = true
     if (x.stage && o.workflow?.stages.some(s => s.type === x.stage)) p.stage = x.stage
     if (validRunId(x.revisionRequested)) p.revisionRequested = x.revisionRequested

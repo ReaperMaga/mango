@@ -7,6 +7,9 @@ export interface WorkspaceRequest {
   phase: string
   task?: string
   writes?: string[]
+  reads?: string[]
+  /** Phase still under way when this independent task starts. */
+  alongside?: string
   expectedResult?: string
   /** The tree the person inspected after resolving a conflict in the project folder. */
   acceptCurrent?: string
@@ -33,11 +36,14 @@ export function workspaceSession(o: Orchestration, driver: WorkspaceDriver, chec
   return {
     before: (phase?: Phase, task?: PhaseTask) => serial(async () => {
       if (!phase) return
-      if (!phase.changes) await snapshot(phase)
+      const prior = o.phases[o.phases.indexOf(phase) - 1]
+      const alongside = phase.independent && prior && prior.status !== 'done' ? prior.id : undefined
+      // An early task is based on the current checkout. Its phase diff starts only at integration.
+      if (!alongside && !phase.changes) await snapshot(phase)
       if (!task?.isolated) return
       if (!allowed()) throw new Error('Workspace changes require edit permission and approval of the current plan.')
       await checkpoint()
-      const { workspace } = await driver({ op: 'open', ...phaseOp(phase, task) })
+      const { workspace } = await driver({ op: 'open', ...phaseOp(phase, task), alongside, reads: task.reads })
       if (!workspace) throw new Error('The task workspace could not be opened.')
       task.workspace = workspace
       await checkpoint()
@@ -55,6 +61,7 @@ export function workspaceSession(o: Orchestration, driver: WorkspaceDriver, chec
       if (!task.isolated || !task.workspace?.result) throw new Error('The worker change is unavailable.')
       await checkpoint()
       if (!allowed()) throw new Error('Workspace changes require edit permission and approval of the current plan.')
+      if (!phase.changes) await snapshot(phase)
       const result = await driver({ op: 'integrate', ...phaseOp(phase, task), expectedResult: task.workspace.result,
         acceptCurrent: task.resolvedTree })
       if (result.workspace?.result !== task.workspace.result) throw new Error('The worker change has moved.')

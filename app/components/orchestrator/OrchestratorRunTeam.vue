@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Activity, CircleCheck, CircleX, MessageSquare, Pencil, Play } from 'lucide-vue-next'
+import { placements } from '~/utils/runTasks'
 import { liveTool } from '~/utils/runWorkspace'
 import { AGENTS } from '~/types/chat'
 import type { Orchestration, OrchestrationEventKind } from '~/types/orchestration'
@@ -36,6 +37,27 @@ const people = computed(() => (props.stats?.personas ?? []).map(s => {
   }
 }))
 
+const load = computed(() => {
+  if (props.logOnly || props.run.status !== 'running') return
+  const workers = people.value.filter(s => persona(s.id)?.role === 'worker')
+  if (!workers.length) return
+  const active = workers.filter(s => s.dot === 'running').length
+  const label = t('runUI.workerLoad', { active, total: workers.length })
+  if (active === workers.length) return { label }
+  const p = props.run.phases.find(p => p.status !== 'done')
+  const job = props.stats?.job.kind
+  if (job === 'plan' || job === 'assign') return { label, wait: t('runUI.waitLead') }
+  if (job === 'review') return { label, wait: t('runUI.waitReview') }
+  if (job === 'build' || job === 'fix') return { label, wait: t('runUI.waitBuild') }
+  if (!p || (job !== 'work' && job !== 'hold')) return { label }
+  const { waits } = placements(props.run, p, p.tasks ?? [])
+  const reasons = [...new Set(waits.values())].map(key => t('runUI.' + key))
+  if (p.tasks?.some(t => t.isolated && t.status === 'done' && t.integration !== 'integrated')) {
+    reasons.unshift(t('runUI.awaiting-integration'))
+  }
+  return { label, wait: reasons.join(' · ') || t('runUI.waitTasks') }
+})
+
 const LOG = 12
 const allEvents = ref(false)
 const search = ref('')
@@ -69,6 +91,10 @@ function eventIcon(kind: OrchestrationEventKind) {
   <div class="team">
     <template v-if="!logOnly">
     <h3>{{ t('orchestrator.overview.team') }}</h3>
+    <div v-if="load" class="team__load" role="status">
+      <span class="tabular">{{ load.label }}</span>
+      <span v-if="load.wait" class="run-muted">{{ load.wait }}</span>
+    </div>
     <ul class="people" role="list">
       <li v-for="s in people" :key="s.id" class="person">
         <button
@@ -127,6 +153,7 @@ function eventIcon(kind: OrchestrationEventKind) {
 </template>
 
 <style scoped>
+.team__load { display: grid; gap: var(--space-1); margin-bottom: var(--space-3); overflow-wrap: anywhere; }
 .team { color: var(--fg-subtle); font-size: var(--text-sm); }
 .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: var(--space-2); }
 h3 { margin: 0 0 var(--space-3); font-size: var(--text-lg); color: var(--fg); font-weight: 620; }

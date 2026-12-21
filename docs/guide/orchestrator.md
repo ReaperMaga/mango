@@ -60,9 +60,17 @@ Save named workflows locally or preview JSON definitions under `.mango/workflows
 
 ### Worker workspaces
 
+**Team** shows active workers and why a slot might be free. Expand a task in **Tasks** for its specific prerequisite, file reservation or shared resource. Mango prioritizes longer dependency chains and fills free slots as work finishes, including during a GitHub phase. GitHub runs recheck issues and the active branch before dispatching more work.
+
+With a Codex lead, turn on **Review reports during work** to let the lead check completed reports while other workers finish. It can prepare checks and suggest how to divide the next phase. This costs up to one additional read-only turn per phase. Mango saves the notes for integration and planning. All required checks and reviewer rounds still apply.
+
 **Shared** uses the project folder. Mango schedules independent tasks together and serializes overlapping or unknown file scopes. Use Shared with existing edits, non-Git projects, Unity Version Control or Lore.
 
 **Isolated** uses a linked Git worktree per worker task. **Hybrid** shares independent work and isolates risky scopes where possible. Both need Node.js 20 or newer and a clean Git repository root with a commit. Ignored files such as a local `.env` stay in the original folder. Prepare any required dependencies separately.
+
+For independent phases, choose **Isolated**, **Plan first** and at least two workers. In the proposed plan, review which phases may start alongside their predecessor. Use **Edit** to change that choice before approving. Spare workers can start the next phase in separate worktrees when both phases declare disjoint file scopes and resources. A sign-off between phases, an ordered workflow, GitHub tracking or an enforced delivery policy keeps phases sequential.
+
+Mango integrates and reviews phases in order. An early task stays on its original commit. Before applying it, Mango checks the preceding phase’s saved checkout and rejects changes to the task’s declared inputs or outputs.
 
 Mango records the base and proposed changes, then applies compatible changes one at a time without staging them. Dependent tasks receive integrated inputs even with automatic commits off. A changed base, external edits or a conflict can pause the run. Worktrees are retained for inspection. Use the existing Git worktree controls to remove a tree when you no longer need its edits.
 

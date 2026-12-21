@@ -127,6 +127,7 @@ export function editPlan(o: Orchestration, revision: number, phases: Phase[]): b
     if ((input.tasks?.length ?? 0) > 8 || input.checks !== undefined && (!Array.isArray(input.checks) || input.checks.length > 4 ||
       input.checks.some(c => typeof c !== 'string' || !c.trim() || c.length > 240))) return false
     const p: Phase = { ...old, id: input.id, title: input.title, goal: input.goal, status: 'pending', rounds: [],
+      independent: input.independent === true && next.length > 0,
       checks: input.checks?.slice(), signOff: !!input.signOff, tasks: input.tasks?.map(t => ({
         id: t.id, key: t.key, title: t.title, brief: t.brief, reads: t.reads?.slice(), writes: t.writes?.slice(),
         resources: t.resources?.slice(), dependsOn: t.dependsOn?.slice(), groupId: t.groupId, criteria: t.criteria?.slice(),

@@ -9,7 +9,7 @@
 import { MAX_GENERATED } from './orchestration.ts'
 
 /** The kind of job a prompt is, read from its wording. */
-export type MockJob = 'plan' | 'assign' | 'work' | 'build' | 'review' | 'fix' | 'check' | 'wrap' | 'steer' | 'team' | 'repair' | null
+export type MockJob = 'plan' | 'assign' | 'work' | 'build' | 'review' | 'fix' | 'check' | 'wrap' | 'steer' | 'team' | 'repair' | 'earlyReview' | null
 
 export function mockJobOf(prompt: string): MockJob {
   if (/^Your last reply had no `mango-[\w-]+` block/m.test(prompt)) return 'repair'
@@ -18,6 +18,7 @@ export function mockJobOf(prompt: string): MockJob {
   if (/^Plan the work for the team's goal/m.test(prompt)) return 'plan'
   if (/^Split this phase into tasks for the workers/m.test(prompt)) return 'assign'
   if (/^Your task: /m.test(prompt)) return 'work'
+  if (/^Review the completed worker reports/m.test(prompt)) return 'earlyReview'
   if (/^Review phase /m.test(prompt)) return 'review'
   if (/^The reviewers asked for changes/m.test(prompt)) return 'fix'
   if (/^The person who set the goal sent the team/m.test(prompt)) return 'steer'
@@ -115,6 +116,7 @@ export function mockTeamReply(prompt: string): string | null {
     }
     case 'team':
       return `A team for that, with a reviewer for each risk the description raises.\n\n${blockFor('mango-team', prompt)}`
+    case 'earlyReview': return 'Check the reported data contract during integration. Prepare separate UI and storage checks for the next phase.'
     case 'plan':
       return `I looked at the project: a fresh folder with the usual tooling. Four phases, each leaving it working.\n\n${mock}\n\n${blockFor('mango-plan', prompt)}`
     case 'assign':

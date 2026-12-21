@@ -519,6 +519,7 @@ export const useOrchestrator = defineStore('orchestrator', {
           if (s.signOff !== undefined) o.settings.signOff = s.signOff
           if (s.requireTests !== undefined) o.settings.requireTests = s.requireTests
           if (s.holdBlockers !== undefined) o.settings.holdBlockers = s.holdBlockers
+          if (s.earlyReview !== undefined) o.settings.earlyReview = s.earlyReview
           if (s.extraTurns !== undefined) o.settings.extraTurns = s.extraTurns
         } else if (s.parallel !== undefined) o.settings.parallel = clampParallel(s.parallel)
         if (s.commit !== undefined) o.settings.commit = !o.workflow?.readOnly && s.commit
