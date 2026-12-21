@@ -15,10 +15,17 @@ node scripts/benchmark-orchestrator.ts --source worktree --compare docs/benchmar
 
 The first command should print `results identical`. To inspect one scenario, append
 `--only review-fix --stdout`. The JSON goes to stdout and comparison messages go to stderr.
+The script writes files only with an explicit `--out`.
 The benchmark runs the selected engine's `drive` with scripted replies, simulated services and
 a seeded clock. No CLI agent, test command, GitHub service or real publication is involved.
 The same task lists are supplied in the plan and in any requested split. A build or fix includes
 a scripted test exit of zero within its duration. Prose alone never satisfies the simulated test gate.
+
+Durations are fixed by job kind. The model covers scheduling and turn counts. It assigns no
+additional cost to prompt length, a fresh versus resumed conversation, independent reproduction
+by reviewers, saves or checkpoints. Integration costs a fixed 10 seconds. Test commands have no
+individual runtime. Claims about context size, evidence reuse, duplicate checks avoided, actual
+Git costs or provider latency require separate measurements.
 
 | Workload | Turns | Review turns | Simulated test results | Wall seconds | Active seconds | Agent seconds |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -36,7 +43,10 @@ establish why a particular worker was unavailable. The test column includes hist
 Only current evidence counts toward verification.
 
 Use `verifiedCompletionMs` for comparisons. It stays null for a failed gate, an unknown turn or a
-diagnostic. Compare the same set of successful workloads with the same reviewers, rechecks, tasks,
+diagnostic. When available, the selected source's `runOutcome` must also return `complete`.
+The result is in `end.classified`. Release 4fd8f04 predates that classifier, so its replay uses
+the release gates and reports `unavailable`. Comparisons against the original JSON show the
+new field separately. Compare the same set of successful workloads with the same reviewers, rechecks, tasks,
 checks and acceptance criteria. Inspect the detailed timelines and coverage before interpreting
 a change. The script refuses mismatched simulation settings or a changed fixture hash. Keep
 `mockJobOf` in sync with prompt changes. A change to the workloads needs a new version and baseline.
@@ -49,35 +59,36 @@ from performance totals. No time savings or real model performance have been mea
 ## Git operations on disposable repositories
 
 ```sh
-node scripts/benchmark-worktrees.ts --source 4fd8f04 --repeats 7 --files 200 --out git-reference.json
 pnpm coordinator:build
-node scripts/benchmark-worktrees.ts --source worktree --repeats 7 --files 200 --out git-candidate.json
+node scripts/benchmark-worktrees.ts --compare 4fd8f04 --candidate worktree --repeats 7 --files 200 --out git-paired.json
 ```
 
-Use the same machine, Git and Node versions, workload size and repeat count. For a quick smoke test,
-use `--scenarios preflight,shared-lead --repeats 1`. Each scenario runs once to warm up, then in
+Only use **paired results from one session** for timing comparisons. Run on an idle machine.
+Standalone reports (`--source <ref>`) are useful for counts. For a quick smoke test, add
+`--scenarios preflight,shared-lead --repeats 1 --checkpoint-sizes none`. Each side warms up once, then runs in
 fresh repositories containing 200 synthetic source files and a README. Setup, assertions and cleanup
 are outside the timer. The harness checks the resulting files and staged paths, including after a
-refused conflict and a restart. The JSON includes medians and dispersion.
+refused conflict and a restart. Validation failures prevent timing comparisons and set a failing exit code.
 
-Release measurements on Windows with Git 2.53 and Node 26.13 are in
-`orchestrator-git-before.json`. The table shows median wall time in milliseconds. Concurrent build
-and test activity makes short timings particularly noisy. For example, the shared lead ranged from
-1,039 to 4,754 ms in process. Run the reference again on an idle machine alongside any candidate
-before drawing speed conclusions. The subprocess counts were stable across repeats.
+Each round runs the reference and candidate twice, alternating ABBA and BAAB. The ratio divides
+the candidate's geometric mean wall time by the reference's. The noise floor is the 90th percentile
+of within-round variation between runs of the same code, with a minimum of 5%. A floor above 25%
+or fewer than three usable rounds gives an inconclusive result. A speed change requires the entire
+interquartile range beyond the floor and a two-sided sign test with p ≤ 0.05 (at least six rounds).
+The JSON reports counts, their stability, validation, ratio spread and the reason for the verdict.
 
-| Scenario | In process | Desktop | Git calls | Repeated trees / total | Checkpoints | Desktop refreshes |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Preflight | 134 | 131 | 4 | 0 / 0 | 0 | 0 |
-| Shared lead | 1,164 | 1,109 | 36 | 0 / 3 | 0 | 0 |
-| Three disjoint workers | 8,245 | 9,547 | 295 | 15 / 31 | 15 | 6 |
-| Dependent input | 5,576 | 6,030 | 201 | 9 / 21 | 10 | 4 |
-| Conflict and resolution | 5,851 | 6,450 | 213 | 12 / 21 | 11 | 4 |
-| Restart | 7,090 | 8,004 | 270 | 15 / 26 | 18 | 7 |
+**The historical timings in `orchestrator-git-before.json` are unsuitable for comparison.**
+Concurrent builds affected the original Windows run (Git 2.53, Node 26.13). Repeating the release
+gave medians 13–45% lower for several scenarios without a code change. The following counts were stable.
 
-For three disjoint workers the in-process checkpoints took 7.4 ms in total at the median.
-The desktop refresh proxy took 290.7 ms. Starting Node with the bundle and returning an invalid
-identity error before Git ran took 41.9 ms per process at the median.
+| Scenario | Git calls | Repeated trees / total | Checkpoints | Desktop refreshes |
+| --- | ---: | ---: | ---: | ---: |
+| Preflight | 4 | 0 / 0 | 0 | 0 |
+| Shared lead | 36 | 0 / 3 | 0 | 0 |
+| Three disjoint workers | 295 | 15 / 31 | 15 | 6 |
+| Dependent input | 201 | 9 / 21 | 10 | 4 |
+| Conflict and resolution | 213 | 12 / 21 | 11 | 4 |
+| Restart | 270 | 15 / 26 | 18 | 7 |
 
 The in-process driver calls the workspace protocol directly and counts its synchronous Git subprocesses.
 If the Git transport changes, update the counter before comparing. The desktop driver launches the
@@ -85,26 +96,54 @@ embedded coordinator with Node per operation. Its child Git processes are includ
 are counted only on the in-process path. A repeated tree means equal successive `write-tree` results
 in the same directory. It does not establish that a snapshot can safely be skipped.
 
-Both paths include a proxy checkpoint cost for an atomic local file replacement. Desktop refreshes
-use two timed Git reads after successful opens and integrations. These proxies exclude the real
-database, remote synchronization, UI repaint and coordinator lock/history costs. Wall time also
-includes scripted edits and staging. Rust IPC, SSH, engine checkpoints outside the workspace session
-and overlapping future phases were not measured.
+The historical JSON used a file replacement as a checkpoint proxy. The current harness times
+serialization and the coordinator's `SharedFolders.put` with locking, history copy and pruning
+in a scratch home. It seeds the history to capacity before timing. The default synthetic run
+is about 200 kB. Separate checkpoint trials cover 2 kB to 2 MB. Desktop checkpoints are counted
+only. Desktop refreshes use two timed Git reads after successful opens and integrations.
+Wall time also includes scripted edits and staging. SQLite, remote synchronization, UI repaint,
+Rust IPC, SSH, tip and chat saves, engine checkpoints outside the workspace session and
+overlapping future phases were not measured.
+
+### Phase 1 calibration
+
+The following command compared the release and the phase 1 working tree before any Git optimizations.
+
+```sh
+node scripts/benchmark-worktrees.ts --compare 4fd8f04 --candidate worktree --repeats 6 --scenarios preflight,shared-lead --modes in-process --checkpoint-sizes 200000 --checkpoint-puts 10 --out calibration.json
+```
+
+| Workload | Paired median ratio | Ratio p25–p75 | Noise floor | Verdict |
+| --- | ---: | ---: | ---: | --- |
+| Preflight | 1.009 | 0.995–1.018 | 5.0% | Unchanged |
+| Shared lead | 0.987 | 0.972–0.994 | 5.0% | Unchanged |
+| Coordinator checkpoint | 0.992 | 0.973–1.014 | 5.6% | Unchanged |
+
+Both versions retained 40 history entries and had a median checkpoint time of 1.9 ms.
+This calibration tests the comparison method. Future candidates need their own paired reference.
 
 ## Contracts and regression checks
 
 ```sh
 pnpm exec tsc --noEmit -p scripts/tsconfig.benchmarks.json
-node --test tests/runFacts.test.ts tests/runGraphContract.test.ts tests/orchestratorBenchmark.test.ts
+node --test tests/runFacts.test.ts tests/runGraphContract.test.ts tests/orchestratorBenchmark.test.ts tests/worktreeBenchmark.test.ts
+node --test tests/coordinator.test.ts tests/orchestrationEngine.test.ts
 ```
 
 Format 2 can carry an outcome, bounded attempt history, tool observation provenance and a CI wait
-limit. Missing measurements are unknown. Attempt IDs are unique within a run. At 512 entries the
-writer evicts the oldest closed interval first and marks the history partial. Invalid attempt history
-is discarded as a unit. The reader rejects invalid gate data. CI waiting defaults to zero and is
-capped at 30 minutes. This phase only defines the setting.
+limit. Missing measurements are unknown. A saved sequence reserves attempt IDs across eviction
+and restart. A truncated record without a trustworthy sequence can still run, with new attempt
+logging disabled. The writer limits history to 512 entries and 128 KiB, prioritizing live rows
+and removing older intervals from the most represented phases first. Missing history is flagged.
+The reader keeps runs with unfamiliar optional metadata, flags partial observations and discards
+unusable proof. Invalid completion data in format 2 leaves a check due on continuation. Legacy
+records with only a count keep their original scheduling and have no verified verdict.
+CI waiting defaults to zero and is capped at 30 minutes. This phase only defines the setting.
 
 Scheduling still reads the run through `nextJob`. The display classifier in `runFacts.ts` does not
-change its status or ownership. Graph IDs use tuples of saved identities. Topology, live facts,
+change its status or ownership. A skipped phase counts as an exception in an ordinary run with
+other completed work. An entirely skipped run stays unverified. Managed reviews require final
+approval. Required publication and CI need evidence for the submitted commit. A saved CI success
+never substitutes for the live audit. Graph IDs use tuples of saved identities. Topology, live facts,
 layout and local viewport state are separate in `app/types/runGraph.ts`. Graph projections are
 disposable and never persisted. The run-level view and execution changes belong to later phases.

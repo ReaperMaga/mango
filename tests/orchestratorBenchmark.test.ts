@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
 import { WORKLOADS, WORKLOAD_VERSION } from './fixtures/orchestratorWorkloads.ts'
 
 const release = '4fd8f0408abe74db2b4726474d64307ffdae89cc'
 const baseline = 'docs/benchmarks/orchestrator-simulated-before.json'
+const script = 'scripts/benchmark-orchestrator.ts'
+const run = (...args: string[]) => spawnSync(process.execPath, [script, ...args], {
+  windowsHide: true, encoding: 'utf8', timeout: 60000, stdio: 'pipe', maxBuffer: 64 << 20,
+})
+/** Shallow CI checkouts lack the release commit: tests that need it skip instead of failing. */
+const hasRelease = spawnSync('git', ['cat-file', '-e', `${release}^{commit}`], { windowsHide: true, stdio: 'ignore' }).status === 0
 
 test('release benchmark separates verified simulated runs from the three known incorrect completions', () => {
   const before = JSON.parse(readFileSync(baseline, 'utf8'))
@@ -46,6 +52,74 @@ test('the worktree replay is deterministic with the frozen inputs, including ove
   assert.deepEqual(replay().workloads, first.workloads)
   assert.equal(first.summary.performance.length, WORKLOADS.filter(w => !w.diagnostic).length)
   for (const item of first.summary.performance) assert.ok(item.verifiedCompletionMs > 0, item.id)
+})
+
+test('the worktree is judged by its own runOutcome, and the three diagnostics never count as verified', () => {
+  const r = run('--source', 'worktree', '--stdout')
+  assert.equal(r.status, 0, r.stderr)
+  const report = JSON.parse(r.stdout)
+  assert.equal(report.source.classifier, 'runOutcome')
+  const diagnostics = WORKLOADS.filter(w => w.diagnostic).map(w => w.id)
+  assert.deepEqual(diagnostics, ['diag-strict-major-approve', 'diag-check-incomplete', 'diag-check-limit'])
+  for (const w of report.workloads) {
+    assert.notEqual(w.result.end.classified, 'unavailable', w.id)
+    // Verified completion needs the classifier's own "complete": nothing else lets a run count.
+    if (w.result.verified) assert.equal(w.result.end.classified, 'complete', w.id)
+    if (w.result.end.classified !== 'complete') assert.equal(w.result.timing.verifiedCompletionMs, null, w.id)
+  }
+  const classified = Object.fromEntries(report.workloads.map((w: { id: string; result: { end: { classified: string } } }) => [w.id, w.result.end.classified]))
+  // Each diagnostic ends with status done, which the release gates alone would not catch.
+  assert.equal(classified['diag-strict-major-approve'], 'unverified')
+  assert.equal(classified['diag-check-incomplete'], 'incomplete')
+  assert.equal(classified['diag-check-limit'], 'incomplete')
+  for (const id of diagnostics) {
+    const w = report.workloads.find((x: { id: string }) => x.id === id)
+    assert.equal(w.result.end.status, 'done', id)
+    assert.equal(w.result.verified, false, id)
+    assert.equal(w.result.timing.verifiedCompletionMs, null, id)
+    assert.ok(!report.summary.performance.some((p: { id: string }) => p.id === id), id)
+  }
+  for (const p of report.summary.performance) assert.equal(classified[p.id], 'complete', p.id)
+})
+
+test('a comparison with a report from before the classifier ignores only the new field', () => {
+  const r = run('--source', 'worktree', '--compare', baseline)
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stderr, /classifier absent \(release gates\) -> runOutcome/)
+  for (const w of WORKLOADS) assert.match(r.stderr, new RegExp(`^${w.id} .* classified absent -> [a-z]+  \\(identical\\)$`, 'm'))
+})
+
+test('the untouched release, without runFacts, is classified unavailable and keeps the release gates', { skip: !hasRelease && 'release object missing (shallow clone)' }, () => {
+  const r = run('--source', release, '--only', 'lead-only,diag-check-incomplete', '--stdout')
+  assert.equal(r.status, 0, r.stderr)
+  const report = JSON.parse(r.stdout)
+  assert.equal(report.source.commit, release)
+  assert.equal(report.source.classifier, 'unavailable')
+  const [lead, diag] = report.workloads
+  assert.equal(lead.result.end.classified, 'unavailable')
+  assert.equal(lead.result.verified, true)
+  assert.equal(lead.result.timing.verifiedCompletionMs, lead.result.timing.wallMs)
+  assert.equal(diag.result.end.classified, 'unavailable')
+  assert.equal(diag.result.verified, false)
+  // Apart from the new field, the release replays exactly as its committed baseline.
+  const before = JSON.parse(readFileSync(baseline, 'utf8'))
+  for (const w of report.workloads) {
+    const { classified: _, ...end } = w.result.end
+    assert.deepEqual({ ...w.result, end }, before.workloads.find((b: { id: string }) => b.id === w.id).result, w.id)
+  }
+})
+
+test('without --out nothing is written, the release baseline included', () => {
+  const files = () => Object.fromEntries(readdirSync('docs/benchmarks').map(f => [f, readFileSync(`docs/benchmarks/${f}`, 'utf8')]))
+  const before = files()
+  const r = run()
+  assert.deepEqual(files(), before)
+  assert.equal(r.stdout, '')
+  // Without the release object (shallow clone) the run fails to read it, and still writes nothing.
+  if (hasRelease) {
+    assert.equal(r.status, 0, r.stderr)
+    assert.match(r.stderr, /nothing written: pass --out/)
+  } else assert.notEqual(r.status, 0)
 })
 
 test('Git baseline counts both paths, real snapshots and desktop refreshes only on success', () => {

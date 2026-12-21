@@ -2,7 +2,8 @@
  * Simulated Orchestrator benchmark: drives the frozen workloads of `tests/fixtures/orchestratorWorkloads.ts` through the
  * real `drive` of a chosen source, with scripted turns and a virtual clock, and writes machine-readable results.
  *
- *   node scripts/benchmark-orchestrator.ts                       # the 4fd8f04 baseline -> docs/benchmarks/orchestrator-simulated-before.json
+ *   node scripts/benchmark-orchestrator.ts                       # replays the 4fd8f04 baseline, prints a summary, writes nothing
+ *   node scripts/benchmark-orchestrator.ts --out docs/benchmarks/orchestrator-simulated-before.json   # rewrites the release baseline
  *   node scripts/benchmark-orchestrator.ts --source worktree --out /tmp/after.json
  *   node scripts/benchmark-orchestrator.ts --source <git-ref> --compare docs/benchmarks/orchestrator-simulated-before.json
  *   options: --only <workload-id>[,<id>...]  --stdout
@@ -18,6 +19,11 @@
  * What is measured is simulated: turn counts per job, wall time, active (any turn running) time, summed agent time
  * (simulated parallel time), idle intervals and why workers waited, reviewer coverage, findings and verification.
  * The `environment` section (host, Node, real milliseconds) is the only part that differs between runs.
+ *
+ * Nothing is written without an explicit `--out`. A verified completion needs the source's own classifier when it has one
+ * (`runOutcome` in `app/utils/runFacts.ts` must say `complete`; its answer is `end.classified`). A source without it, such
+ * as the 4fd8f04 release, is classified `unavailable` and judged by the release gates alone (`source.classifier`). A
+ * classifier that exists but fails to load or throws stops the benchmark: it never falls back to the release gates.
  */
 
 import { execFileSync } from 'node:child_process'
@@ -37,7 +43,6 @@ import {
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const BASELINE_REF = '4fd8f04'
-const DEFAULT_OUT = 'docs/benchmarks/orchestrator-simulated-before.json'
 const SNAPSHOT_DIRS = ['app/utils', 'app/types', 'app/agents']
 const T0 = Date.UTC(2026, 0, 1)
 const SEED = 0x5eed
@@ -55,7 +60,7 @@ const source = opt('source') ?? BASELINE_REF
 const only = opt('only')?.split(',').filter(Boolean)
 const toStdout = argv.includes('--stdout')
 const compareTo = opt('compare')
-const out = opt('out') ?? (source === BASELINE_REF && !toStdout && !only && !compareTo ? DEFAULT_OUT : undefined)
+const out = opt('out')
 if (out && compareTo && resolve(ROOT, out) === resolve(ROOT, compareTo)) throw new Error('Use a separate output for comparisons.')
 if (argv.includes('--help')) {
   console.log('node scripts/benchmark-orchestrator.ts [--source <git-ref>|worktree] [--out <file>] [--compare <file>] [--only <ids>] [--stdout]')
@@ -118,6 +123,11 @@ type EngineModule = typeof import('../app/utils/orchestrationEngine.ts')
 type MockTeamModule = typeof import('../app/utils/mockTeam.ts')
 type MockWorkflowModule = typeof import('../app/utils/mockWorkflow.ts')
 type RunWorkflowModule = typeof import('../app/utils/runWorkflow.ts')
+/** What `runOutcome` answers, or `unavailable` for a source without `runFacts.ts`. */
+type Classified = string
+type Classify = (o: Orchestration) => Classified
+const UNAVAILABLE = 'unavailable'
+const RUN_FACTS = 'app/utils/runFacts.ts'
 
 interface Loaded {
   orchestration: OrchestrationModule
@@ -125,6 +135,8 @@ interface Loaded {
   mockTeam: MockTeamModule
   mockWorkflow: MockWorkflowModule
   runWorkflow: RunWorkflowModule
+  /** The source's own outcome classifier, absent only when the source has no `runFacts.ts`. */
+  classify?: Classify
 }
 
 async function load(root: string): Promise<Loaded> {
@@ -135,6 +147,24 @@ async function load(root: string): Promise<Loaded> {
     mockTeam: await import(url('app/utils/mockTeam.ts')),
     mockWorkflow: await import(url('app/utils/mockWorkflow.ts')),
     runWorkflow: await import(url('app/utils/runWorkflow.ts')),
+    classify: await loadClassifier(root),
+  }
+}
+
+/** Absent file: the release gates apply. Present but broken: an error, never a silent fallback. */
+async function loadClassifier(root: string): Promise<Classify | undefined> {
+  const file = join(root, RUN_FACTS)
+  if (!existsSync(file)) return undefined
+  let runFacts: { runOutcome?: unknown }
+  try { runFacts = await import(pathToFileURL(file).href) } catch (e) {
+    throw new Error(`${RUN_FACTS} exists in the source but failed to load: ${e instanceof Error ? e.message : String(e)}`)
+  }
+  const runOutcome = runFacts.runOutcome
+  if (typeof runOutcome !== 'function') throw new Error(`${RUN_FACTS} exists in the source but has no runOutcome function.`)
+  return o => {
+    const result: unknown = runOutcome(o)
+    if (typeof result !== 'string' || !result || result === UNAVAILABLE) throw new Error(`runOutcome returned ${JSON.stringify(result)}, not an outcome.`)
+    return result
   }
 }
 
@@ -303,7 +333,13 @@ async function runWorkload(w: Workload, src: Loaded) {
     if (!crashed) await driving
     const end = ended ?? { kind: 'crashed' as const }
     const observed: Observed = { end: { kind: end.kind, ...('by' in end ? { by: end.by } : {}) }, turns, workflowActions }
-    const result = analyse(w, o, turns, services, observed, clock.now, { saves, checkpoints, crashed, gh: gh?.issues })
+    let classified: Classified = UNAVAILABLE
+    if (src.classify) {
+      try { classified = src.classify(o) } catch (e) {
+        throw new Error(`${w.id}: runOutcome failed: ${e instanceof Error ? e.message : String(e)}`)
+      }
+    }
+    const result = analyse(w, o, turns, services, observed, clock.now, { saves, checkpoints, crashed, gh: gh?.issues, classified })
     return { result, hostMs: Math.round(performance.now() - hostStart) }
   } finally {
     Date.now = realNow
@@ -329,7 +365,7 @@ function union(intervals: Array<[number, number]>): Array<[number, number]> {
 const length = (xs: Array<[number, number]>) => xs.reduce((n, [a, b]) => n + b - a, 0)
 
 function analyse(w: Workload, o: Orchestration, turns: TurnRecord[], services: ServiceRecord[], seen: Observed, endAt: number,
-  extra: { saves: number; checkpoints: number; crashed?: string; gh?: Map<number, { state: string }> }) {
+  extra: { saves: number; checkpoints: number; crashed?: string; gh?: Map<number, { state: string }>; classified: Classified }) {
   const wallMs = endAt - T0
   const agentMs = turns.reduce((n, t) => n + t.end - t.start, 0)
   const busy = union(turns.map(t => [t.start, t.end]))
@@ -422,15 +458,17 @@ function analyse(w: Workload, o: Orchestration, turns: TurnRecord[], services: S
     try { return { id: a.id, description: a.description, ...a.check(o, seen) } } catch (e) { return { id: a.id, description: a.description, pass: false, detail: `check threw: ${String(e)}` } }
   })
   const done = seen.end.kind === 'done' && o.status === 'done'
-  const verified = !w.diagnostic && done && (!o.outcome || o.outcome.kind === 'complete') && !turns.some(t => t.job === 'other') &&
+  // With a classifier only its `complete` counts. Without one (the release), the release gates below are all there is.
+  const classifiedComplete = extra.classified === UNAVAILABLE ? !o.outcome || o.outcome.kind === 'complete' : extra.classified === 'complete'
+  const verified = !w.diagnostic && done && classifiedComplete && !turns.some(t => t.job === 'other') &&
     acceptance.every(a => a.pass) && verifications.frozen.every(v => v.pass)
 
   return {
     end: { drive: seen.end.kind, ...(seen.end.by ? { by: seen.end.by } : {}), status: o.status, outcome: o.outcome?.kind ?? null,
-      note: o.note ?? null, noteCode: o.noteCode?.code ?? null, ...(extra.crashed ? { crashed: extra.crashed } : {}) },
+      note: o.note ?? null, noteCode: o.noteCode?.code ?? null, classified: extra.classified, ...(extra.crashed ? { crashed: extra.crashed } : {}) },
     timing: {
       wallMs,
-      /** Wall time to the end, counted only when the run ended done and passed every acceptance check. */
+      /** Wall time to the end, counted only when the run ended done, classified complete (where the source can) and passed every check. */
       verifiedCompletionMs: verified ? wallMs : null,
       activeMs,
       agentMs,
@@ -489,7 +527,11 @@ const report = {
   schema: 'mango.orchestrator-benchmark/1',
   kind: 'simulated',
   workloadVersion: WORKLOAD_VERSION,
-  source: { label: src.label, kind: src.kind, commit: src.commit, fingerprint: src.fingerprint, files: src.files, ...(src.dirty !== undefined ? { dirtyFiles: src.dirty } : {}) },
+  source: {
+    label: src.label, kind: src.kind, commit: src.commit, fingerprint: src.fingerprint, files: src.files, ...(src.dirty !== undefined ? { dirtyFiles: src.dirty } : {}),
+    /** Which gate decided `verified`: the source's runOutcome, or the release gates for a source without runFacts.ts. */
+    classifier: modules.classify ? 'runOutcome' : UNAVAILABLE,
+  },
   harness: {
     script: 'scripts/benchmark-orchestrator.ts',
     workloads: 'tests/fixtures/orchestratorWorkloads.ts',
@@ -523,12 +565,12 @@ if (out) {
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, json)
   console.error(`wrote ${out}`)
-}
+} else if (!toStdout) console.error('nothing written: pass --out <file> to save the report')
 
 if (!toStdout) {
   for (const w of workloads) {
     const t = w.result.timing
-    console.error(`${w.id.padEnd(26)} ${w.result.end.status.padEnd(8)} wall ${(t.wallMs / 60000).toFixed(1).padStart(6)} min  turns ${String(w.result.turns.total).padStart(3)}  parallelism ${t.parallelism.toFixed(2)}  accepted ${w.result.acceptance.filter(a => a.pass).length}/${w.result.acceptance.length}  ${w.diagnostic ? 'diagnostic' : w.result.verified ? 'verified' : 'UNVERIFIED'}`)
+    console.error(`${w.id.padEnd(26)} ${w.result.end.status.padEnd(8)} ${w.result.end.classified.padEnd(11)} wall ${(t.wallMs / 60000).toFixed(1).padStart(6)} min  turns ${String(w.result.turns.total).padStart(3)}  parallelism ${t.parallelism.toFixed(2)}  accepted ${w.result.acceptance.filter(a => a.pass).length}/${w.result.acceptance.length}  ${w.diagnostic ? 'diagnostic' : w.result.verified ? 'verified' : 'UNVERIFIED'}`)
   }
 }
 
@@ -536,18 +578,27 @@ if (compareTo) {
   const before = JSON.parse(readFileSync(resolve(ROOT, compareTo), 'utf8')) as typeof report
   if (before.workloadVersion !== report.workloadVersion) throw new Error(`Workload version ${before.workloadVersion} vs ${report.workloadVersion}: not comparable.`)
   if (before.schema !== report.schema || !isDeepStrictEqual(before.harness, report.harness)) throw new Error('Different workloads or simulation settings.')
-  console.error(`\ncompared with ${compareTo} (${before.source.label})`)
+  // Reports from before the classifier existed have no `classified`: compare everything else, and show the classifier apart.
+  const beforeClassifier = (before.source as { classifier?: string }).classifier ?? 'absent (release gates)'
+  console.error(`\ncompared with ${compareTo} (${before.source.label}); classifier ${beforeClassifier} -> ${report.source.classifier}`)
   let identical = true
   for (const w of workloads) {
     const b = before.workloads.find(x => x.id === w.id)
     if (!b || !isDeepStrictEqual(b.frozen, w.frozen)) throw new Error(`${w.id}: missing or different baseline workload`)
-    const same = JSON.stringify(b.result) === JSON.stringify(w.result)
+    const bEnd = b.result.end as Partial<typeof w.result.end>
+    const comparable = 'classified' in bEnd ? w.result : { ...w.result, end: withoutClassified(w.result.end) }
+    const same = JSON.stringify(b.result) === JSON.stringify(comparable)
     identical &&= same
     const pct = (a: number, z: number) => a ? `${(((z - a) / a) * 100).toFixed(1)}%` : 'n/a'
     const from = b.result.timing.verifiedCompletionMs, to = w.result.timing.verifiedCompletionMs
     const delta = !w.diagnostic && from !== null && to !== null ? pct(from, to) : 'n/a'
-    console.error(`${w.id.padEnd(26)} verified time ${delta.padStart(7)}  turns ${b.result.turns.total} -> ${w.result.turns.total}  accepted ${b.result.acceptance.filter(a => a.pass).length} -> ${w.result.acceptance.filter(a => a.pass).length}${same ? '  (identical)' : ''}`)
+    console.error(`${w.id.padEnd(26)} verified time ${delta.padStart(7)}  turns ${b.result.turns.total} -> ${w.result.turns.total}  accepted ${b.result.acceptance.filter(a => a.pass).length} -> ${w.result.acceptance.filter(a => a.pass).length}  classified ${bEnd.classified ?? 'absent'} -> ${w.result.end.classified}${same ? '  (identical)' : ''}`)
   }
   console.error(identical ? 'results identical' : 'results differ')
+}
+
+function withoutClassified<T extends { classified: Classified }>(end: T): Omit<T, 'classified'> {
+  const { classified: _, ...rest } = end
+  return rest
 }
 if (perf.some(w => !w.result.verified) || workloads.some(w => w.result.end.crashed)) process.exitCode = 1
