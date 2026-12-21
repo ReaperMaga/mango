@@ -2,6 +2,25 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.58.0
+
+### New
+
+- See which machine or instance hosts each remote project in the Workspace sidebar. The server icon turns red when Mango can't reach it.
+- Filter files by name or path in Changes and stage or unstage just the matches.
+- Use the redesigned text fields and dropdowns across the desktop app.
+
+### Fixes
+
+- Resume interrupted Orchestrator runs in remote environments with saved progress and queued messages intact.
+- Hide closed Orchestrator drafts from the sidebar and keep them for when you reopen the project’s Orchestrator.
+- Remove worktrees with long paths on Windows. If Git leaves files behind, review the folder before confirming cleanup.
+
+### Performance
+
+- Switch chats faster from the sidebar, especially with long conversations.
+- Reduce memory use during remote builds by using disk space for temporary files when available.
+
 ## 0.57.0
 
 ### New
