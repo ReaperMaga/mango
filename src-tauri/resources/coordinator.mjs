@@ -1,4 +1,4 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. d3208927afefcfda996ef232dc0e22df
+// Built from app/ by `pnpm coordinator:build`. Do not edit. d6d21add06237846bb5a60915ac25dbe
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/runDecisions.ts app/utils/runInbox.ts app/utils/runRecord.ts app/utils/runTasks.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { accessSync, chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, statfsSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -6773,12 +6773,118 @@ var integer = (n) => Number.isSafeInteger(n) && Number(n) >= 0;
 var text = (s, n = 4e3) => typeof s === "string" && s.length <= n;
 var unique = (rows, limit) => Array.isArray(rows) && rows.length <= limit && rows.every((x) => validRunId(x.id)) && new Set(rows.map((x) => x.id)).size === rows.length;
 var copy = (v) => JSON.parse(JSON.stringify(v));
+var only = (row, keys) => Object.keys(row).every((k) => keys.includes(k));
+function validAttempt(a) {
+	return validRunId(a.id) && only(a, [
+		"id",
+		"kind",
+		"phase",
+		"task",
+		"persona",
+		"dispatch",
+		"round",
+		"revision",
+		"model",
+		"startedAt",
+		"endedAt",
+		"status",
+		"wait",
+		"tokensIn",
+		"tokensOut",
+		"costUsd"
+	]) && [
+		"plan",
+		"steer",
+		"assign",
+		"work",
+		"build",
+		"review",
+		"fix",
+		"check",
+		"wrap",
+		"earlyReview",
+		"integration",
+		"verification",
+		"ci",
+		"publication",
+		"repair",
+		"decision",
+		"idle"
+	].includes(a.kind) && [
+		"running",
+		"finished",
+		"failed",
+		"interrupted",
+		"superseded",
+		"unverified",
+		"timedOut"
+	].includes(a.status) && [
+		a.phase,
+		a.task,
+		a.persona,
+		a.dispatch
+	].every((id) => id === void 0 || validRunId(id)) && (!a.task || !!a.phase) && (a.round === void 0 || !!a.phase && integer(a.round) && a.round < 5) && (a.model === void 0 || text(a.model, 256)) && integer(a.startedAt) && (a.endedAt === void 0 ? a.status === "running" || a.status === "interrupted" : a.status !== "running" && integer(a.endedAt) && a.endedAt >= a.startedAt) && (a.wait === void 0 || [
+		"dependency",
+		"reservation",
+		"resource",
+		"capacity",
+		"decision",
+		"integration",
+		"ci"
+	].includes(a.wait)) && [
+		a.revision,
+		a.tokensIn,
+		a.tokensOut
+	].every((v) => v === void 0 || integer(v)) && (a.costUsd === void 0 || Number.isFinite(a.costUsd) && a.costUsd >= 0);
+}
+function validOutcome(v) {
+	return v && only(v, [
+		"kind",
+		"at",
+		"reason",
+		"detail"
+	]) && integer(v.at) && [
+		"complete",
+		"exceptions",
+		"unverified",
+		"incomplete"
+	].includes(v.kind) && (v.reason === void 0 || [
+		"noProgress",
+		"checkLimit",
+		"phaseLimit",
+		"verification",
+		"exception"
+	].includes(v.reason)) && (v.detail === void 0 || text(v.detail, 2e3));
+}
+function validObservation(e) {
+	const v = e.observation;
+	if (v === void 0) return true;
+	if (e.stale !== void 0 && typeof e.stale !== "boolean" || e.exit !== void 0 && !Number.isSafeInteger(e.exit)) return false;
+	return v && only(v, [
+		"attempt",
+		"durationMs",
+		"state",
+		"fingerprint",
+		"reusedFrom"
+	]) && e.source === "tool" && validRunId(v.attempt) && !!e.command && text(e.command, 2e3) && (v.durationMs === void 0 || integer(v.durationMs)) && (v.state === "exited" ? e.exit !== void 0 : ["interrupted", "unknown"].includes(v.state) && e.exit === void 0) && (v.fingerprint === void 0 || typeof v.fingerprint === "string" && /^[a-f0-9]{64}$/.test(v.fingerprint)) && (v.reusedFrom === void 0 || validRunId(v.reusedFrom) && v.reusedFrom !== e.id && !!v.fingerprint && e.exit === 0);
+}
 function changes(c) {
 	return text(c.base, 128) && text(c.current, 128) && text(c.patch, 2e6) && Array.isArray(c.files) && c.files.length <= 5e3 && c.files.every((x) => text(x, 1e3));
 }
 /** Extend the original reader only for explicit v2 records. Reject damaged gates rather than silently dropping them. */
 function restoreRun(o, raw, files) {
 	const s = raw.settings;
+	if (raw.checks !== void 0 && raw.checks !== o.checks || raw.lastCheck !== o.lastCheck || s.reviewRounds !== void 0 && s.reviewRounds !== o.settings.reviewRounds || s.ciWaitMs !== void 0 && (!integer(s.ciWaitMs) || s.ciWaitMs > 18e5)) return false;
+	if (s.ciWaitMs !== void 0) o.settings.ciWaitMs = s.ciWaitMs;
+	if (raw.outcome !== void 0) {
+		if (!validOutcome(raw.outcome) || raw.outcome.kind === "complete" && (!o.checks || o.lastCheck !== "complete")) return false;
+		o.outcome = copy(raw.outcome);
+	}
+	if (raw.attempts !== void 0) {
+		if (Array.isArray(raw.attempts) && raw.attempts.length <= 512 && raw.attempts.every((a) => a && validAttempt(a)) && unique(raw.attempts, 512)) o.attempts = copy(raw.attempts);
+		else o.attemptsTruncated = true;
+	}
+	if (raw.attemptsTruncated === true) o.attemptsTruncated = true;
 	if (!validRunId(raw.id) || !unique(raw.personas, 20) || !unique(raw.phases, 24) || ![
 		"draft",
 		"running",
@@ -6933,7 +7039,7 @@ function restoreRun(o, raw, files) {
 			}
 		}
 		if (x.evidence) {
-			if (!unique(x.evidence, 200) || x.evidence.some((e) => !integer(e.at) || !integer(e.revision) || !text(e.summary, 2e3) || ![
+			if (!unique(x.evidence, 200) || x.evidence.some((e) => !validObservation(e) || !integer(e.at) || !integer(e.revision) || !text(e.summary, 2e3) || ![
 				"agent",
 				"manual",
 				"tool",

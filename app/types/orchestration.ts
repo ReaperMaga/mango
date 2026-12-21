@@ -37,6 +37,8 @@ export interface Persona {
 export type OrchestrationStatus = 'draft' | 'running' | 'paused' | 'done' | 'failed'
 
 export interface OrchestrationSettings {
+  /** Maximum wait for pending CI per submitted revision. Absent or zero disables polling. */
+  ciWaitMs?: number
   planFirst?: boolean
   earlyReview?: boolean
   requireTests?: boolean
@@ -335,6 +337,37 @@ export interface OrchestrationNote {
 /** How the last completion check ended: the goal is met, it added phases, or it wanted more and no room was left. */
 export type CheckOutcome = 'complete' | 'added' | 'stuck'
 
+/** Details supplement the transport status. A summary alone is never a completion check. */
+export interface RunOutcome {
+  kind: 'complete' | 'exceptions' | 'unverified' | 'incomplete'
+  at: number
+  reason?: 'noProgress' | 'checkLimit' | 'phaseLimit' | 'verification' | 'exception'
+  detail?: string
+}
+
+/** One observed interval, identified by (run.id, id). Retries get new ids even within a dispatch.
+ * Phase, task and persona are historical ids. Round is zero-based like Job.round.
+ * Missing measurements are unknown. Never store prompts, tool output or private messages here. */
+export interface RunAttempt {
+  id: string
+  kind: 'plan' | 'steer' | 'assign' | 'work' | 'build' | 'review' | 'fix' | 'check' | 'wrap'
+    | 'earlyReview' | 'integration' | 'verification' | 'ci' | 'publication' | 'repair' | 'decision' | 'idle'
+  phase?: string
+  task?: string
+  round?: number
+  persona?: string
+  dispatch?: string
+  revision?: number
+  model?: string
+  startedAt: number
+  endedAt?: number
+  status: 'running' | 'finished' | 'failed' | 'interrupted' | 'superseded' | 'unverified' | 'timedOut'
+  wait?: 'dependency' | 'reservation' | 'resource' | 'capacity' | 'decision' | 'integration' | 'ci'
+  tokensIn?: number
+  tokensOut?: number
+  costUsd?: number
+}
+
 export interface TaskWorkspace {
   key: string
   branch: string
@@ -345,6 +378,9 @@ export interface TaskWorkspace {
 }
 
 export interface Orchestration {
+  outcome?: RunOutcome
+  attempts?: RunAttempt[]
+  attemptsTruncated?: true
   source?: import('./orchestrationSource.ts').RunSource
   /** Absent in the original, persona-assigned format. */
   format?: 2
@@ -423,6 +459,16 @@ export interface Criterion {
   result: 'pending' | 'passed' | 'failed' | 'unverified'
 }
 export interface Evidence {
+  /** Tool observation only. The optional fingerprint covers the exact command, workspace contents,
+   * dependencies, configuration, working directory and environment. Never persist raw environment values. */
+  observation?: {
+    attempt: string
+    durationMs?: number
+    state: 'exited' | 'interrupted' | 'unknown'
+    fingerprint?: string
+    /** Original evidence id if this observation was reused. */
+    reusedFrom?: string
+  }
   id: string
   criterion?: string
   task?: string

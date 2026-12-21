@@ -1,5 +1,5 @@
 import type { Attachment } from '../types/chat.ts'
-import type { Orchestration, Phase, RunChanges } from '../types/orchestration.ts'
+import type { Evidence, Orchestration, Phase, RunAttempt, RunChanges, RunOutcome } from '../types/orchestration.ts'
 import { validGroups, validRunId, validateWorkflow } from './runWorkflow.ts'
 import { validGraph } from './runTasks.ts'
 import { validFeedback } from './runDecisions.ts'
@@ -11,6 +11,45 @@ const unique = (rows: { id: string }[], limit: number) => Array.isArray(rows) &&
   rows.every(x => validRunId(x.id)) && new Set(rows.map(x => x.id)).size === rows.length
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 
+export const MAX_ATTEMPTS = 512
+export const MAX_CI_WAIT_MS = 30 * 60_000
+
+const only = (row: object, keys: string[]) => Object.keys(row).every(k => keys.includes(k))
+export function validAttempt(a: RunAttempt) {
+  return validRunId(a.id) && only(a, ['id', 'kind', 'phase', 'task', 'persona', 'dispatch', 'round', 'revision', 'model',
+    'startedAt', 'endedAt', 'status', 'wait', 'tokensIn', 'tokensOut', 'costUsd']) &&
+    ['plan', 'steer', 'assign', 'work', 'build', 'review', 'fix', 'check', 'wrap', 'earlyReview', 'integration',
+      'verification', 'ci', 'publication', 'repair', 'decision', 'idle'].includes(a.kind) &&
+    ['running', 'finished', 'failed', 'interrupted', 'superseded', 'unverified', 'timedOut'].includes(a.status) &&
+    [a.phase, a.task, a.persona, a.dispatch].every(id => id === undefined || validRunId(id)) &&
+    (!a.task || !!a.phase) && (a.round === undefined || !!a.phase && integer(a.round) && a.round < 5) &&
+    (a.model === undefined || text(a.model, 256)) && integer(a.startedAt) &&
+    (a.endedAt === undefined ? a.status === 'running' || a.status === 'interrupted' :
+      a.status !== 'running' && integer(a.endedAt) && a.endedAt >= a.startedAt) &&
+    (a.wait === undefined || ['dependency', 'reservation', 'resource', 'capacity', 'decision', 'integration', 'ci'].includes(a.wait)) &&
+    [a.revision, a.tokensIn, a.tokensOut].every(v => v === undefined || integer(v)) &&
+    (a.costUsd === undefined || Number.isFinite(a.costUsd) && a.costUsd >= 0)
+}
+
+function validOutcome(v: RunOutcome) {
+  return v && only(v, ['kind', 'at', 'reason', 'detail']) && integer(v.at) &&
+    ['complete', 'exceptions', 'unverified', 'incomplete'].includes(v.kind) &&
+    (v.reason === undefined || ['noProgress', 'checkLimit', 'phaseLimit', 'verification', 'exception'].includes(v.reason)) &&
+    (v.detail === undefined || text(v.detail, 2000))
+}
+
+function validObservation(e: Evidence) {
+  const v = e.observation
+  if (v === undefined) return true
+  if (e.stale !== undefined && typeof e.stale !== 'boolean' || e.exit !== undefined && !Number.isSafeInteger(e.exit)) return false
+  return v && only(v, ['attempt', 'durationMs', 'state', 'fingerprint', 'reusedFrom']) &&
+    e.source === 'tool' && validRunId(v.attempt) && !!e.command && text(e.command, 2000) &&
+    (v.durationMs === undefined || integer(v.durationMs)) &&
+    (v.state === 'exited' ? e.exit !== undefined : ['interrupted', 'unknown'].includes(v.state) && e.exit === undefined) &&
+    (v.fingerprint === undefined || typeof v.fingerprint === 'string' && /^[a-f0-9]{64}$/.test(v.fingerprint)) &&
+    (v.reusedFrom === undefined || validRunId(v.reusedFrom) && v.reusedFrom !== e.id && !!v.fingerprint && e.exit === 0)
+}
+
 function changes(c: RunChanges) {
   return text(c.base, 128) && text(c.current, 128) && text(c.patch, 2_000_000) &&
     Array.isArray(c.files) && c.files.length <= 5000 && c.files.every(x => text(x, 1000))
@@ -19,6 +58,21 @@ function changes(c: RunChanges) {
 /** Extend the original reader only for explicit v2 records. Reject damaged gates rather than silently dropping them. */
 export function restoreRun(o: Orchestration, raw: Orchestration, files: (value: unknown) => Attachment[]) {
   const s = raw.settings
+  if (raw.checks !== undefined && raw.checks !== o.checks || raw.lastCheck !== o.lastCheck ||
+    s.reviewRounds !== undefined && s.reviewRounds !== o.settings.reviewRounds ||
+    s.ciWaitMs !== undefined && (!integer(s.ciWaitMs) || s.ciWaitMs > MAX_CI_WAIT_MS)) return false
+  if (s.ciWaitMs !== undefined) o.settings.ciWaitMs = s.ciWaitMs
+  if (raw.outcome !== undefined) {
+    if (!validOutcome(raw.outcome) || raw.outcome.kind === 'complete' && (!o.checks || o.lastCheck !== 'complete')) return false
+    o.outcome = copy(raw.outcome)
+  }
+  // Observations never gate recovery. Drop a damaged history rather than inventing times or ids.
+  if (raw.attempts !== undefined) {
+    if (Array.isArray(raw.attempts) && raw.attempts.length <= MAX_ATTEMPTS && raw.attempts.every(a => a && validAttempt(a)) &&
+      unique(raw.attempts, MAX_ATTEMPTS)) o.attempts = copy(raw.attempts)
+    else o.attemptsTruncated = true
+  }
+  if (raw.attemptsTruncated === true) o.attemptsTruncated = true
   if (!validRunId(raw.id) || !unique(raw.personas, 20) || !unique(raw.phases, 24) ||
     !['draft', 'running', 'paused', 'done', 'failed'].includes(raw.status) ||
     raw.personas.length !== o.personas.length || raw.phases.length !== o.phases.length ||
@@ -142,7 +196,7 @@ export function restoreRun(o: Orchestration, raw: Orchestration, files: (value: 
       }
     }
     if (x.evidence) {
-      if (!unique(x.evidence, 200) || x.evidence.some(e => !integer(e.at) || !integer(e.revision) || !text(e.summary, 2000) ||
+      if (!unique(x.evidence, 200) || x.evidence.some(e => !validObservation(e) || !integer(e.at) || !integer(e.revision) || !text(e.summary, 2000) ||
         !['agent', 'manual', 'tool', 'reviewer'].includes(e.source) || !validRunId(e.actor) ||
         e.task && !p.tasks?.some(t => t.id === e.task) || e.command && !text(e.command, 2000))) return false
       p.evidence = x.evidence.map(e => {
