@@ -160,7 +160,15 @@ export const useThreads = defineStore('threads', {
   }),
 
   getters: {
-    byId: s => (id: string | null | undefined) => s.threads.find(t => t.id === id) ?? null,
+    /** Every chat by its id (the first, should two share one), so looking one up is not a walk through them all. */
+    index: (s) => {
+      const out = new Map<string, Thread>()
+      for (const t of s.threads) if (!out.has(t.id)) out.set(t.id, t)
+      return out
+    },
+    byId(): (id: string | null | undefined) => Thread | null {
+      return id => (id ? this.index.get(id) ?? null : null)
+    },
     /**
      * A chat as shown: a team chat whose run is driven elsewhere, with the status and last turn its driver saved
      * (`driven`), so a turn under way there reads as one here. Any other chat as it is. Only for showing: never mutate it.
@@ -362,14 +370,17 @@ export const useThreads = defineStore('threads', {
     /** A chat (or its top-level chat's run) is working here: it cannot move to another window now. */
     isBusyChat(id: string): boolean {
       const t = this.byId(id)
-      const root = this.rootOf(id)
+      return !!t && this._busyChat(t)
+    },
+    _busyChat(t: Thread): boolean {
+      const root = t.parentId ? this.rootOf(t.id) : t
       // A team's chat while this window drives its run: the run cannot follow it to another window either.
-      return !!t && (isBusy(t) || isRunning(t.id) || (!!root && (isBusy(root) || isRunning(root.id))) || (!!t.team && drivenRuns.has(t.team.run)))
+      return isBusy(t) || isRunning(t.id) || (!!root && (isBusy(root) || isRunning(root.id))) || (!!t.team && drivenRuns.has(t.team.run))
     },
 
     /** A chat of this project working in this window, if any. */
     busyIn(projectPath: string): Thread | null {
-      return this.threads.find(t => t.projectPath === projectPath && this.isBusyChat(t.id)) ?? null
+      return this.threads.find(t => t.projectPath === projectPath && this._busyChat(t)) ?? null
     },
 
     /**
@@ -786,8 +797,11 @@ export const useThreads = defineStore('threads', {
           ws.persist()
         }
       }
-      if (t && (t.status === 'working' || t.status === 'done')) t.seen = true
-      this.persist(id)
+      // Saving a chat serialises all of it: only when showing it changed it (seen now), otherwise the tabs alone.
+      if (t && !t.seen && (t.status === 'working' || t.status === 'done')) {
+        t.seen = true
+        this.persist(id)
+      } else this.persistLayout()
     },
 
     /** Put a tab in a pane's strip (the left one: no entry, see `groups`). */

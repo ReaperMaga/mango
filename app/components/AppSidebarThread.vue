@@ -18,33 +18,31 @@ import { baseName } from '~/utils/paths'
 import { vcsTerms } from '~/utils/vcs'
 import { useWindows } from '~/stores/windows'
 import RipenessDot from '~/components/ui/RipenessDot.vue'
+import { useSidebarRows } from '~/composables/sidebarRows'
 
 /**
  * One chat's row in the sidebar. Its own component so that a change to one chat (a streamed reply moves its
- * time, its status) re-renders that row only, not the whole list. Dragging is the list's: the row reports
- * the press that may start one, and its opening is the list's to allow (the click that ends a drag is not a click).
+ * time, its status) re-renders that row only, not the whole list. What changes on a click (the chat in view,
+ * a drag) the row reads for itself, for the same reason (`composables/sidebarRows.ts`). Dragging is the
+ * sidebar's: the row reports the press that may start one, and its opening is the sidebar's to allow (the
+ * click that ends a drag is not a click).
  */
 const props = defineProps<{
   chat: Thread
   /** The section the row is in: a drag reorders within it. */
   group: string
-  current: boolean
-  visible: boolean
-  dragging: boolean
-  drop: 'before' | 'after' | null
-  /** The list's clock, so every row's time moves together. */
-  now: number
-}>()
-const emit = defineEmits<{
-  open: []
-  press: [e: PointerEvent, el: HTMLElement]
-  removeWorktree: []
 }>()
 
 const { t } = useI18n()
 const ws = useWorkspace()
 const threads = useThreads()
 const win = useWindows()
+const rows = useSidebarRows()
+
+const current = computed(() => props.chat.id === threads.activePane.threadId)
+const visible = computed(() => rows.visible.value.has(props.chat.id))
+const dragging = computed(() => rows.drag.id === props.chat.id)
+const drop = computed(() => (rows.drag.overId === props.chat.id ? rows.drag.where : null))
 
 const shown = computed(() => displayStatus(props.chat))
 const busy = computed(() => isBusy(props.chat))
@@ -142,7 +140,7 @@ function commitRename() {
 
 function onPointerDown(e: PointerEvent) {
   if (renaming.value) return
-  emit('press', e, e.currentTarget as HTMLElement)
+  rows.press(props.chat, e, e.currentTarget as HTMLElement)
 }
 
 /* ---------- the row's menu: built when it opens, not on every render ---------- */
@@ -190,7 +188,7 @@ function threadMenu(): MenuItem[] {
     { group: t('shell.chat.statusGroup'), label: t('shell.status.working'), check: 'radio', icon: statusMark.working, checked: shownNow === 'working' || shownNow === 'waiting', disabled: busyNow, onSelect: () => threads.setStatus(chat.id, 'working') },
     { label: t('shell.status.done'), check: 'radio', icon: statusMark.done, checked: shownNow === 'done', disabled: busyNow, onSelect: () => threads.setStatus(chat.id, 'done') },
     { label: t('shell.status.archived'), check: 'radio', icon: statusMark.archived, checked: shownNow === 'archived', disabled: busyNow, onSelect: () => { if (!chat.archived) ws.confirmThen('archive', { title: t('shell.chat.archiveTitle'), body: t('shell.chat.archiveBody', { title: chatTitle(chat.title) }), label: t('shell.chat.archiveLabel'), subject: chat.id }, () => threads.archive(chat.id)) } },
-    ...(chat.worktree ? [{ label: t('shell.remove.menu', { term: term.value }), icon: FolderMinus, divider: true, disabled: busyNow, onSelect: () => emit('removeWorktree') }] : []),
+    ...(chat.worktree ? [{ label: t('shell.remove.menu', { term: term.value }), icon: FolderMinus, divider: true, disabled: busyNow, onSelect: () => rows.removeWorktree(chat) }] : []),
     { label: t('shell.chat.delete'), icon: Trash2, danger: true, divider: !chat.worktree, onSelect: () => ws.confirmThen('delete', { title: t('shell.chat.deleteTitle'), body: t('shell.chat.deleteBody', { title: chatTitle(chat.title) }), label: t('shell.chat.delete'), danger: true, subject: chat.id }, () => threads.remove(chat.id)) },
     ...pluginMenuItems('thread', { threadId: chat.id }),
   ]
@@ -217,8 +215,8 @@ function threadMenu(): MenuItem[] {
     @pointerdown="onPointerDown"
     @keydown.alt.up.prevent="threads.move(chat.id, -1)"
     @keydown.alt.down.prevent="threads.move(chat.id, 1)"
-    @click="emit('open')"
-    @keydown.enter.prevent="emit('open')"
+    @click="rows.open(chat)"
+    @keydown.enter.prevent="rows.open(chat)"
     @dblclick="startRename()"
     @contextmenu.prevent="openContextMenu"
   >
@@ -244,7 +242,7 @@ function threadMenu(): MenuItem[] {
       />
       <span class="sb__title">{{ chatTitle(chat.title) }}</span>
     </span>
-    <span class="sb__time tabular">{{ shortAgo(chat.updatedAt, now) }}</span>
+    <span class="sb__time tabular">{{ shortAgo(chat.updatedAt, rows.now.value) }}</span>
     <span class="sb__subline">
       <UiAgentIcon :agent="chat.agent" class="sb__agent" />
       <span class="sb__sub" :class="`is-${meta.tone}`" :title="meta.tone === 'quiet' ? undefined : meta.text">{{ meta.text }}<span v-if="!meta.named" class="sr-only">, {{ agentName }}</span></span>

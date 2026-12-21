@@ -15,6 +15,7 @@ import type { MenuItem } from '~/types/ui'
 import { holdOverlay } from '~/composables/useOverlay'
 import { askRemoveWorktree, useWorktrees } from '~/composables/useWorktrees'
 import { cancelSidebarChat, sidebarChatAt, sidebarChatDrop } from '~/composables/useTabDrag'
+import { SIDEBAR_ROWS, steadyLists } from '~/composables/sidebarRows'
 
 const { t } = useI18n()
 const ws = useWorkspace()
@@ -109,6 +110,7 @@ function setFold(path: string, key: keyof SidebarFolds, value: boolean) {
   if (!query.value) ws.persist()
 }
 
+const steady = steadyLists()
 const groups = computed(() => {
   const projects = workspace.value ? ws.openProjects : ws.activeProject ? [ws.activeProject] : []
   return projects.map(project => {
@@ -143,6 +145,7 @@ const groups = computed(() => {
     ].filter(sec => sec.run || sec.threads.length || (sec.id === 'active' && !searching && !(workspace.value && rows.needs.length)))
       .map(sec => ({
         ...sec,
+        threads: steady(`${path}|${sec.id}`, sec.threads),
         foldable: isFoldable(sec.id),
         open: !isFoldable(sec.id) || (workspace.value
           ? temporary?.[sec.id] ?? (searching || !!folds?.[sec.id])
@@ -229,9 +232,16 @@ let dragStart: { id: string; group: string; x: number; y: number; el: HTMLElemen
 let justDragged = false
 const rail = ref<HTMLElement | null>(null)
 
-// Palette jumps and keyboard shortcuts can land in a group far outside the viewport.
+// Palette jumps and keyboard shortcuts can land in a group far outside the viewport. A row or project
+// picked here is on screen already: scrolling to it would only force a layout in the middle of the click.
+let pickedHere = false
+function onPick(e: Event) {
+  if (!(e.target as HTMLElement).closest('.sb__thread, .project__name, .sbo__run, .sbo__member')) return
+  pickedHere = true
+  setTimeout(() => { pickedHere = false })
+}
 watch([() => ws.activeProjectPath, () => threads.activePane.threadId], () => {
-  if (!workspace.value || query.value) return
+  if (pickedHere || !workspace.value || query.value) return
   const project = rail.value?.querySelector('.sb__project [aria-current="true"]')?.closest('.sb__project')
   const target = project?.querySelector('.sb__thread.is-current') ?? project?.firstElementChild
   target?.scrollIntoView({ block: 'nearest' })
@@ -330,32 +340,16 @@ const hasChildren = computed(() => {
   return out
 })
 
-/* ---------- sub-agent chats, folded under the chat that started them ---------- */
-function descendants(id: string): Thread[] {
-  const out: Thread[] = []
-  for (const c of threads.childrenOf(id)) out.push(c, ...descendants(c.id))
-  return out
-}
-/** The user's own choice per chat; otherwise open while a sub-agent works or one of them is on screen. */
-const subsChoice = reactive(new Map<string, boolean>())
-function subsOpen(t: Thread) {
-  const chosen = subsChoice.get(t.id)
-  if (chosen !== undefined) return chosen
-  return descendants(t.id).some(c => c.status === 'running' || c.status === 'queued' || visibleIds.value.has(c.id))
-}
-function subsLabel(chat: Thread) {
-  const all = descendants(chat.id)
-  const working = all.filter(c => c.status === 'running' || c.status === 'queued').length
-  const forks = all.filter(c => c.forkOf).length
-  const called = all.filter(c => c.callOf).length
-  const agents = all.length - forks - called
-  const count = [
-    forks ? t('shell.sidebar.forks', forks) : '',
-    called ? t('shell.sidebar.calls', called) : '',
-    agents ? t('shell.sidebar.subAgents', agents) : '',
-  ].filter(Boolean).join(' · ')
-  return { count, working }
-}
+provide(SIDEBAR_ROWS, {
+  drag,
+  now,
+  visible: visibleIds,
+  hasChildren,
+  subsChoice: reactive(new Map<string, boolean>()),
+  press: onRowPointerDown,
+  open,
+  removeWorktree: chat => { if (chat.worktree) askRemoveWorktree(chat.projectPath, chat.worktree, chat.branch ?? null) },
+})
 
 /* resize */
 let dragging = false
@@ -381,7 +375,7 @@ function endResize() {
 </script>
 
 <template>
-  <aside ref="rail" class="sb" :style="{ width: `${width}px`, '--rail-w': `${width}px` }" :aria-label="t('shell.sidebar.label')" @contextmenu="onSidebarContext">
+  <aside ref="rail" class="sb" :style="{ width: `${width}px`, '--rail-w': `${width}px` }" :aria-label="t('shell.sidebar.label')" @contextmenu="onSidebarContext" @click.capture="onPick" @keydown.enter.capture="onPick">
     <div class="sb__island island">
       <div class="sb__top">
         <button type="button" class="sb__new" @click="newChat()">
@@ -462,41 +456,14 @@ function endResize() {
               </div>
 
               <AppSidebarOrchestrator v-if="sec.open && sec.run" v-bind="group.orchestrator" />
-              <TransitionGroup
+              <AppSidebarList
                 v-if="sec.open"
-                tag="ul"
-                :name="drag.id || folding ? 'sb-still' : 'sb-row'"
-                class="sb__list"
-                role="list"
-              >
-                <li v-for="chat in sec.threads" :key="chat.id">
-                  <AppSidebarThread
-                    :chat="chat"
-                    :group="group.project.path + '|' + sec.id"
-                    :current="chat.id === threads.activePane.threadId"
-                    :visible="visibleIds.has(chat.id)"
-                    :dragging="drag.id === chat.id"
-                    :drop="drag.overId === chat.id ? drag.where : null"
-                    :now="now"
-                    @press="(e, el) => onRowPointerDown(chat, e, el)"
-                    @open="open(chat)"
-                    @remove-worktree="chat.worktree && askRemoveWorktree(chat.projectPath, chat.worktree, chat.branch ?? null)"
-                  />
-                  <template v-if="hasChildren.has(chat.id)">
-                    <button type="button" class="sb__subs" :aria-expanded="subsOpen(chat)" @click="subsChoice.set(chat.id, !subsOpen(chat))">
-                      <ChevronRight class="sb__caret" :class="{ 'is-open': subsOpen(chat) }" aria-hidden="true" />
-                      <span>{{ subsLabel(chat).count }}</span>
-                      <span v-if="subsLabel(chat).working" class="sb__subs-live">{{ t('shell.sidebar.subsWorking', { n: subsLabel(chat).working }) }}</span>
-                    </button>
-                    <AppSidebarSubagents v-if="subsOpen(chat)" :parent-id="chat.id" />
-                  </template>
-                </li>
-                <li v-if="sec.id === 'active' && !sec.threads.length" key="sb-empty">
-                  <button type="button" class="sb__empty" @click="newChat(group.project.path)">
-                    <Plus /> {{ group.empty ? t('shell.sidebar.startFirst') : t('shell.sidebar.startNew') }}
-                  </button>
-                </li>
-              </TransitionGroup>
+                :chats="sec.threads"
+                :group="group.project.path + '|' + sec.id"
+                :still="!!drag.id || folding"
+                :empty="sec.id === 'active' ? t(group.empty ? 'shell.sidebar.startFirst' : 'shell.sidebar.startNew') : null"
+                @create="newChat(group.project.path)"
+              />
             </section>
           </template>
         </div>
@@ -691,46 +658,6 @@ function endResize() {
 /* The seam between the halves shows only while the control is lit. */
 .sb__split-more { border-left: 1px solid transparent; }
 .sb__split:hover .sb__split-more, .sb__split.is-open .sb__split-more { border-left-color: var(--line-soft); }
-
-/* Block flow, not grid: a leaving row is taken out of flow (absolute) and must stay where it was. */
-.sb__list { position: relative; list-style: none; margin: 2px 0 0; padding: 0; }
-.sb__list > li + li { margin-top: 1px; }
-/* Chats arriving, leaving (archived, deleted, settled) and the rest closing up behind them. */
-.sb-row-move { transition: transform var(--dur-med) var(--ease-out); }
-.sb-row-enter-active { transition: opacity var(--dur-med) var(--ease-out), transform var(--dur-med) var(--ease-out); }
-.sb-row-leave-active { position: absolute; left: 0; right: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease-out); }
-.sb-row-enter-from { opacity: 0; transform: translateY(-4px); }
-.sb-row-leave-to { opacity: 0; }
-/* The fold line over a chat's sub-agents, lined up with the chat's title. */
-.sb__subs {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  width: 100%;
-  height: 24px;
-  padding: 0 8px 0 26px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-xs);
-  color: var(--fg-faint);
-  text-align: left;
-}
-.sb__subs:hover { color: var(--fg-muted); background: var(--bg-hover); }
-.sb__subs:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.sb__subs .sb__caret { width: 12px; height: 12px; }
-.sb__subs-live { color: var(--ripe-running-fg); }
-.sb__empty {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  height: 30px;
-  padding: 0 8px;
-  font-size: var(--text-xs);
-  color: var(--fg-faint);
-  border-radius: var(--radius-sm);
-}
-.sb__empty:hover { color: var(--fg-muted); background: var(--bg-hover); }
-.sb__empty svg { width: 13px; height: 13px; }
 
 
 /* In the gap to the right of the islands, centred on it. */

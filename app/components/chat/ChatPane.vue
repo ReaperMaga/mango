@@ -772,6 +772,10 @@ onBeforeUnmount(unpaint)
 .pane__stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .pane__scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; }
 .pane__col :deep(.msg--user) { scroll-margin-top: var(--space-3); }
+/* Long chats: a message out of view skips style, layout and paint until it comes near, so opening a large chat
+   does not lay all of it out. Each keeps its size once drawn (`auto`), so scrolling back holds still; paint
+   reaches a little past the message, where focus rings sit. */
+.pane__col > .msg { content-visibility: auto; contain-intrinsic-block-size: auto 120px; overflow-clip-margin: var(--space-2); }
 
 /* Find: a floating bar at the top right of the conversation while it is open (its button sits in the tab strip). */
 .find {
