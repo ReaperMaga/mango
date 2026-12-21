@@ -21,7 +21,8 @@ const branch = computed(() => git.status(props.run.projectPath)?.branch)
 const generating = ref(false)
 const starting = ref(false)
 const busy = ref(false)
-const touched = ref(false)
+const attempted = ref(false)
+const goalInput = ref<{ focus: () => void }>()
 const team = ref<HTMLElement | null>(null)
 const settings = ref<HTMLElement | null>(null)
 const goal = computed({ get: () => props.run.goal, set: value => orch.update(props.run.id, { goal: value }) })
@@ -41,7 +42,7 @@ const unavailable = computed(() => {
   const offered = agents.callable(props.run.projectPath)
   return [...new Set(props.run.personas.map(p => p.agent))].filter(id => !offered.some(a => a.id === id))
 })
-const blocked = computed(() => !!problems.value.length || !!codex.value || !!unavailable.value.length || !props.run.format ||
+const blocked = computed(() => !!listed.value.length || !!codex.value || !!unavailable.value.length || !props.run.format ||
   starting.value || generating.value || busy.value || !!orch.generating[props.run.id])
 function reveal(persona?: string) {
   const el = persona
@@ -52,6 +53,11 @@ function reveal(persona?: string) {
 }
 async function start() {
   if (blocked.value || document.querySelector('[role="dialog"]')) return
+  if (!goal.value.trim()) {
+    attempted.value = true
+    goalInput.value?.focus()
+    return
+  }
   starting.value = true
   try { await orch.start(props.run.id) } finally { starting.value = false }
 }
@@ -83,7 +89,7 @@ watch(() => ws.settings, open => { if (!open) void agents.refresh(true) })
     </header>
     <div class="island setup__main" :inert="starting">
       <div class="line">
-        <UiField :for="id + '-name'" :label="t('setupUI.name') + ' · ' + t('setupUI.optional')">
+        <UiField :for="id + '-name'" :label="t('setupUI.name')" :note="t('setupUI.optional')">
           <input :id="id + '-name'" class="input" maxlength="200" autocomplete="off" :value="run.title" :placeholder="t('orchestrator.untitled')"
             @input="orch.update(run.id, { title: ($event.target as HTMLInputElement).value })">
         </UiField>
@@ -91,11 +97,10 @@ watch(() => ws.settings, open => { if (!open) void agents.refresh(true) })
       </div>
       <OrchestratorSource v-if="run.source" :key="run.source.id" :source="run.source" removable @remove="orch.update(run.id, { source: null })" />
       <p v-if="run.source?.branch && run.source.branch !== branch" class="hint">{{ t('setupUI.mismatch', { from: run.source.branch, to: branch || '—' }) }}</p>
-      <UiField :for="id + '-goal'" :label="t('orchestrator.setup.goal')" :error="touched && !goal.trim() ? t('orchestrator.problems.no-goal') : null">
-        <OrchestratorComposer :id="id + '-goal'" v-model="goal" v-model:attachments="attachments" v-model:busy="busy" :run="run"
-          :rows="4" :maxlength="20000" :placeholder="t('orchestrator.setup.goalPlaceholder')" @blur="touched = true" @submit="start" />
-        <p v-if="!touched && !goal.trim()" class="hint">{{ t('orchestrator.problems.no-goal') }}</p>
-      </UiField>
+      <OrchestratorComposer ref="goalInput" :id="id + '-goal'" v-model="goal" v-model:attachments="attachments"
+        v-model:busy="busy" :run="run" :heading="t('orchestrator.setup.goal')" :rows="4" :maxlength="20000"
+        :validation="attempted && !goal.trim() ? t('orchestrator.problems.no-goal') : undefined"
+        :placeholder="t('orchestrator.setup.goalPlaceholder')" @submit="start" />
       <div class="plan">
         <SettingsSwitch :model-value="!!run.settings.planFirst" :labelledby="id + '-plan'" @update:model-value="planFirst => orch.update(run.id, { settings: { planFirst } })" />
         <strong :id="id + '-plan'">{{ t('setupUI.plan') }}</strong>
@@ -132,9 +137,14 @@ h2 { margin: 0; font-size: var(--text-xl); font-weight: 620; }
 .destination > span > :last-child { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .destination svg { flex: none; }
 .setup__main, .setup__side { display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); overflow: auto; padding: var(--orc-pad); }
-.setup__main { padding-inline: clamp(var(--space-3), 3cqw, 40px); }
+.setup__main { grid-auto-rows: max-content; padding-inline: clamp(var(--space-3), 3cqw, 40px); }
 .setup :deep(.field) { grid-template-columns: minmax(0, 1fr); }
 .setup :deep(.field + .field) { margin-top: 0; }
+.line :deep(.field__control) {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+}
+.line :deep(.field__control .input) { font-size: var(--text-lg); }
 .line { align-items: end; gap: var(--space-4); }
 .line > :first-child { flex: 2 1 200px; min-width: 0; }
 .line > :last-child { flex: 1 1 180px; min-width: 0; }

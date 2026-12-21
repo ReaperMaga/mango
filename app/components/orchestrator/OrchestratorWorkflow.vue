@@ -168,6 +168,7 @@ function checks(e: Event, stage: Workflow['stages'][number]) {
 .select, .row, li { display: flex; align-items: center; gap: var(--space-2); }
 .stage { flex: 1; }
 .select svg { flex: none; color: var(--fg-subtle); }
+.select svg:first-child { color: var(--accent-ink); }
 .select span { flex: 1; text-align: left; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
 .editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
 ol, p { margin: 0; padding: 0; }

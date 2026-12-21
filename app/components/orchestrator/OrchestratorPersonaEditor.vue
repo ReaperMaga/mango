@@ -48,7 +48,7 @@ onMounted(() => nextTick(() => nameField.value?.focus()))
         <input
           :id="`${id}-name`"
           ref="nameField"
-          class="pe__input"
+          class="input"
           type="text"
           maxlength="40"
           :value="persona.name || persona.template ? personaName(persona) : ''"
@@ -64,7 +64,7 @@ onMounted(() => nextTick(() => nameField.value?.focus()))
     <UiField :label="t('orchestrator.setup.focus')" :hint="t('orchestrator.setup.focusHint')" :for="`${id}-focus`">
       <input
         :id="`${id}-focus`"
-        class="pe__input"
+        class="input"
         type="text"
         maxlength="160"
         :value="personaFocus(persona)"
@@ -75,7 +75,7 @@ onMounted(() => nextTick(() => nameField.value?.focus()))
     <UiField :label="t('orchestrator.setup.brief')" :hint="t('orchestrator.setup.briefHint')" :for="`${id}-brief`">
       <textarea
         :id="`${id}-brief`"
-        class="pe__input pe__brief"
+        class="input pe__brief"
         rows="6"
         maxlength="4000"
         :value="persona.brief"
@@ -119,20 +119,7 @@ onMounted(() => nextTick(() => nameField.value?.focus()))
 .pe { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); padding: var(--space-3) var(--space-3) var(--space-3) var(--space-8); }
 .pe :deep(.field + .field) { margin-top: 0; }
 .pe__row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-4); align-items: start; }
-.pe__input {
-  width: 100%;
-  height: 32px;
-  padding: 0 var(--space-3);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--bg-inset);
-  color: var(--fg);
-  font: inherit;
-  font-size: var(--text-sm);
-  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
-}
-.pe__input:focus { outline: none; border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
-.pe__brief { height: auto; min-height: 120px; padding: var(--space-2) var(--space-3); line-height: var(--leading-normal); resize: vertical; }
+.pe__brief { min-height: 120px; line-height: var(--leading-normal); resize: vertical; }
 .pe__foot { display: flex; justify-content: flex-end; }
 /* Strictness: the field label, the slider with the level's name beside it, one line of what that means under it. */
 .pe__strict { display: grid; gap: 6px; }

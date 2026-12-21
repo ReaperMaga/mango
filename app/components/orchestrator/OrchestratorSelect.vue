@@ -46,7 +46,7 @@ async function open(toggle: () => void) {
   <UiMenu class="orc-select" :class="size && 'orc-select--' + size" :label="label" :items="items"
     :width="width" :max-width="size === 'count' ? width : Math.max(width, 420)" :max-height="360" :search="searchable">
     <template #default="{ toggle, open: expanded }">
-      <button :id="id" ref="trigger" class="choice" type="button" aria-haspopup="menu" :aria-expanded="expanded"
+      <button :id="id" ref="trigger" class="choice" :class="{ input: size === 'field' }" type="button" aria-haspopup="menu" :aria-expanded="expanded"
         :disabled="disabled || !options.length" :aria-label="label" :aria-describedby="valueId"
         :title="label === caption ? label : label + ' · ' + caption"
         @click="open(toggle)" @keydown.down.prevent="open(toggle)" @keydown.up.prevent="open(toggle)">
@@ -78,7 +78,7 @@ async function open(toggle: () => void) {
   box-shadow: inset 0 0 0 1px var(--line);
   transition: background var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
-.orc-select--field .choice { height: 34px; border-radius: var(--radius-md); }
+.orc-select--field .choice.input { height: var(--space-6); box-shadow: none; background: transparent; outline: none; }
 .orc-select--chip .choice { height: 28px; gap: var(--space-1); padding-inline: var(--space-2); background: transparent; color: var(--fg-muted); font-weight: 540; }
 .orc-select--count { flex: 0 0 80px; font-variant-numeric: tabular-nums; }
 .caption { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

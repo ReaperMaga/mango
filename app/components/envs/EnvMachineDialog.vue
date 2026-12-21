@@ -348,9 +348,9 @@ watch(() => envs.dialog, (d) => {
         <span id="md-auth-label" class="md__label">{{ t('lore.machine.auth') }}</span>
         <SettingsSegmented v-model="auth" :options="authOptions" labelledby="md-auth-label" describedby="md-auth-hint" />
         <UiField v-if="auth === 'keyFile'" :label="t('envs.host.keyFile')" for="md-key" :error="touched ? keyError : null">
-          <div class="md__picker">
+          <div class="field-row">
             <input id="md-key" v-model="identityFile" class="input md__mono" type="text" placeholder="~/.ssh/id_ed25519" autocomplete="off" spellcheck="false">
-            <UiButton v-if="canBrowse" @click="browseKey">{{ t('envs.host.browse') }}</UiButton>
+            <UiButton v-if="canBrowse" size="sm" variant="ghost" @click="browseKey">{{ t('envs.host.browse') }}</UiButton>
           </div>
         </UiField>
         <p id="md-auth-hint" class="md__hint">
@@ -500,7 +500,6 @@ watch(() => envs.dialog, (d) => {
 .md__group { display: grid; gap: 6px; margin-top: var(--space-4); justify-items: start; }
 .md__group :deep(.field) { width: 100%; margin-top: var(--space-1); }
 .md__use { margin-bottom: var(--space-3); }
-.md__picker { display: flex; gap: var(--space-2); }
 
 .md__look { display: grid; gap: var(--space-2); margin-top: var(--space-4); }
 .md__look-head { display: flex; align-items: center; gap: var(--space-3); min-height: 28px; min-width: 0; }

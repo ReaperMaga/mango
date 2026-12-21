@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown, CircleAlert, CircleCheck, FolderPlus, Server, TriangleAlert } from 'lucide-vue-next'
+import { ChevronDown, CircleAlert, CircleCheck, FolderOpen, FolderPlus, Server, TriangleAlert } from 'lucide-vue-next'
 import type { EnvRemote, LoreNew } from '~/types/ipc'
 import type { MenuItem } from '~/types/ui'
 import { ENV_WORK_DIR, useEnvironments } from '~/stores/environments'
@@ -292,7 +292,7 @@ async function submit() {
       </UiField>
 
       <UiField :label="where ? t('project.new.locationEnv') : t('project.new.location')" for="np-location" :error="touched ? locationError : null">
-        <div class="np__picker">
+        <div class="field-row">
           <input
             id="np-location"
             v-model="location"
@@ -302,7 +302,10 @@ async function submit() {
             spellcheck="false"
             :disabled="busy"
           >
-          <UiButton :disabled="busy" :aria-expanded="where ? browsing : undefined" @click="browse">{{ where && browsing ? t('common.actions.done') : t('project.browse') }}</UiButton>
+          <UiIconButton size="sm" :disabled="busy" :aria-expanded="where ? browsing : undefined"
+            :label="where && browsing ? t('common.actions.done') : t('project.browse')" @click="browse">
+            <CircleCheck v-if="where && browsing" /><FolderOpen v-else />
+          </UiIconButton>
         </div>
       </UiField>
       <ProjectEnvFolders
@@ -429,9 +432,7 @@ async function submit() {
 
 <style scoped>
 .np { display: grid; }
-.np__picker { display: flex; gap: var(--space-2); }
-.np__picker .input { flex: 1; min-width: 0; }
-.np .np__picker .input.np__mono { font-family: var(--font-mono); font-size: var(--text-xs); }
+.np .input.np__mono { font-family: var(--font-mono); font-size: var(--text-sm); }
 .np .input:disabled { color: var(--fg-muted); cursor: default; }
 .np__browse { margin-top: var(--space-2); }
 

@@ -97,7 +97,7 @@ const label = computed(() => (props.kind === 'variable' ? t('settings.mcpPairs.v
         <div class="pairs__row" role="group" :aria-label="row.name.trim() || t(`settings.mcpPairs.new.${kind}`)">
           <input
             v-model="row.name"
-            class="pairs__in pairs__name"
+            class="input-compact pairs__in pairs__name"
             :class="{ 'is-error': problems[row.id] && row.name.trim() }"
             :data-row="row.id"
             data-part="name"
@@ -115,7 +115,7 @@ const label = computed(() => (props.kind === 'variable' ? t('settings.mcpPairs.v
           >
           <input
             v-model="row.value"
-            class="pairs__in pairs__value"
+            class="input-compact pairs__in pairs__value"
             :class="{ 'is-masked': !row.shown }"
             :data-row="row.id"
             data-part="value"
@@ -150,26 +150,12 @@ const label = computed(() => (props.kind === 'variable' ? t('settings.mcpPairs.v
 .pairs__item + .pairs__item, .pairs__foot { box-shadow: 0 -1px 0 var(--line-soft); }
 .pairs__row { display: flex; align-items: center; gap: var(--space-2); }
 .pairs__in {
-  height: 28px;
-  min-width: 0;
-  padding: 0 10px;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
-  color: var(--fg);
-  background: var(--bg-inset);
-  border: 0;
-  border-radius: var(--radius-sm);
-  box-shadow: inset 0 0 0 1px var(--line);
-  transition: box-shadow var(--dur-fast) var(--ease-out);
 }
 .pairs__name { flex: 0 1 200px; }
 .pairs__value { flex: 1 1 0; }
-.pairs__in::placeholder { color: var(--fg-faint); }
-.pairs__in:hover:not(:focus) { box-shadow: inset 0 0 0 1px var(--line-strong); }
-.pairs__in:focus-visible { outline: none; }
-.pairs__in:focus { box-shadow: inset 0 0 0 1px var(--accent-line), 0 0 0 3px var(--accent-soft); }
 .pairs__in.is-masked { -webkit-text-security: disc; }
-.pairs__in.is-error { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ripe-error) 60%, transparent); }
 .pairs__msg { margin: var(--space-1) 0 0; font-size: var(--text-xs); line-height: var(--leading-tight); color: var(--ripe-error-fg); text-wrap: pretty; }
 .pairs__foot { display: flex; align-items: center; min-height: 42px; padding: var(--space-1) var(--space-3) var(--space-1) var(--space-2); }
 .pairs :deep(.btn svg) { width: 14px; height: 14px; }

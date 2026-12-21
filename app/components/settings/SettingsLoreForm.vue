@@ -51,7 +51,7 @@ defineExpose({ reset, focus: () => urlInput.value?.focus() })
     <div class="lf__line">
       <input
         v-model="name"
-        class="lf__input lf__input--name"
+        class="input-compact lf__input--name"
         type="text"
         spellcheck="false"
         autocomplete="off"
@@ -63,7 +63,7 @@ defineExpose({ reset, focus: () => urlInput.value?.focus() })
       <input
         ref="urlInput"
         v-model="url"
-        class="lf__input lf__input--url"
+        class="input-compact lf__input--url"
         :class="{ 'has-error': !!shown }"
         type="text"
         spellcheck="false"
@@ -89,25 +89,9 @@ defineExpose({ reset, focus: () => urlInput.value?.focus() })
 <style scoped>
 .lf { display: grid; gap: 6px; }
 .lf__line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.lf__input {
-  height: 30px;
-  min-width: 0;
-  padding: 0 10px;
-  color: var(--fg);
-  background: var(--bg-inset);
-  border: 0;
-  border-radius: var(--radius-sm);
-  box-shadow: inset 0 0 0 1px var(--line-soft);
-  font-size: var(--text-sm);
-  transition: box-shadow var(--dur-fast) var(--ease-out);
-}
+
 .lf__input--name { flex: 0 1 150px; min-width: 110px; }
 .lf__input--url { flex: 0 1 260px; min-width: 180px; font-family: var(--font-mono); font-size: var(--text-xs); }
-.lf__input::placeholder { color: var(--fg-faint); }
-.lf__input:hover:not(:focus) { box-shadow: inset 0 0 0 1px var(--line); }
-.lf__input:focus-visible { outline: none; }
-.lf__input:focus { box-shadow: inset 0 0 0 1px var(--accent-line), 0 0 0 3px var(--accent-soft); }
-.lf__input.has-error { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ripe-error) 60%, transparent); }
 .lf__actions { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: var(--space-1); }
 .lf__hint { margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); line-height: var(--leading-tight); text-wrap: pretty; }
 .lf__hint--error { color: var(--ripe-error-fg); }

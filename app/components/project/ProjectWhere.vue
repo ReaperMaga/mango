@@ -53,7 +53,7 @@ onMounted(() => { if (!envs.loaded) envs.load().catch(() => {}) })
         :id="id"
         type="button"
         class="pw"
-        :class="[`pw--${variant}`, { 'is-open': isOpen }]"
+        :class="[`pw--${variant}`, { 'is-open': isOpen, input: variant === 'field' }]"
         aria-haspopup="menu"
         :aria-expanded="isOpen"
         :disabled="disabled"
@@ -84,16 +84,6 @@ onMounted(() => { if (!envs.loaded) envs.load().catch(() => {}) })
   transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 .pw:disabled { opacity: 0.55; }
-.pw--field {
-  width: 100%;
-  height: 32px;
-  padding: 0 var(--space-2) 0 10px;
-  background: var(--bg-inset);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-}
-.pw--field:hover:not(:disabled), .pw--field.is-open { border-color: var(--line-strong); }
-.pw--field:focus-visible { outline: none; border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
 .pw--quiet {
   height: 26px;
   padding: 0 4px 0 6px;

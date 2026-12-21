@@ -438,11 +438,11 @@ watch(error, async (e) => {
 
       <div class="cl__row">
         <UiField :label="where ? t('project.clone.destinationEnv') : t('project.clone.destination')" for="cl-parent" :error="touched ? parentError : null">
-          <div class="cl__picker" :class="{ 'is-disabled': cloning }">
+          <div class="field-row">
             <input
               id="cl-parent"
               v-model="parentDir"
-              class="cl__picker-input cl__mono"
+              class="input cl__mono"
               type="text"
               autocomplete="off"
               spellcheck="false"
@@ -538,38 +538,11 @@ watch(error, async (e) => {
 
 <style scoped>
 .cl { display: grid; }
-.cl .input.cl__mono, .cl__picker-input.cl__mono { font-family: var(--font-mono); font-size: var(--text-xs); }
-.cl .input:disabled, .cl__picker-input:disabled { color: var(--fg-muted); cursor: default; }
+.cl .input.cl__mono { font-family: var(--font-mono); font-size: var(--text-xs); }
+.cl .input:disabled { color: var(--fg-muted); cursor: default; }
 .cl__row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3); align-items: start; margin-top: var(--space-4); }
 .cl__row > .field { margin-top: 0; }
 
-/* Destination: the path and its Browse button in one well, styled as the dialog's inputs. */
-.cl__picker {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
-  height: 34px;
-  padding: 0 var(--space-1) 0 10px;
-  background: var(--bg-inset);
-  border-radius: var(--radius-md);
-  box-shadow: inset 0 0 0 1px var(--line-soft);
-  transition: box-shadow var(--dur-fast) var(--ease-out);
-}
-.cl__picker:hover:not(.is-disabled):not(:focus-within) { box-shadow: inset 0 0 0 1px var(--line); }
-.cl__picker:focus-within { box-shadow: inset 0 0 0 1px var(--accent-line), 0 0 0 3px var(--accent-soft); }
-.field.has-error .cl__picker { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ripe-error) 60%, transparent); }
-.cl__picker-input {
-  flex: 1;
-  width: 0;
-  min-width: 0;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--fg);
-  outline: none;
-}
 .cl__browse { margin-top: var(--space-2); }
 
 /* Where: a segmented control when it is a choice of a few. */

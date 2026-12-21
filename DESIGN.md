@@ -17,6 +17,8 @@ colors:
   line-soft: "oklch(0.26 0.011 160)"
   line: "oklch(0.30 0.012 160)"
   line-strong: "oklch(0.38 0.014 160)"
+  field-bg: "oklch(0.2038 0.01068 160)"
+  field-line: "oklch(0.3304 0.01276 160)"
   fg: "oklch(0.94 0.008 150)"
   fg-muted: "oklch(0.80 0.012 150)"
   fg-subtle: "oklch(0.69 0.012 150)"
@@ -214,11 +216,17 @@ components:
     backgroundColor: "{colors.bg-active}"
     textColor: "{colors.fg}"
   input:
+    backgroundColor: "{colors.field-bg}"
+    textColor: "{colors.fg}"
+    typography: "{typography.body}"
+    rounded: "{rounded.md}"
+    padding: "8px 12px"
+  input-compact:
     backgroundColor: "{colors.bg-inset}"
     textColor: "{colors.fg}"
     typography: "{typography.body-sm}"
-    rounded: "{rounded.sm}"
-    padding: "0 12px"
+    rounded: "{rounded.md}"
+    padding: "0 8px"
     height: "32px"
   menu:
     backgroundColor: "{colors.bg-raised}"
@@ -325,7 +333,7 @@ A near-neutral green-black ground, one warm accent family, and a ripening scale 
 - **Ripe Mango Bright** (`accent-strong`): hover state of an accent fill. Lighter in dark, deeper in light.
 - **Mango Stone Ink** (`accent-fg`): the dark ink that sits on an accent fill (button label, send arrow). The same value in both themes.
 - **Mango Ink** (`accent-ink`): the accent as text or icon colour on a ground: links, the check mark of a selected menu item, matched characters in the command palette, the New chat icon, the active terminal tab's icon. Deepened sharply in the light theme.
-- **Mango Wash** (`accent-soft`) and **Mango Line** (`accent-line`): translucent accent. The wash is the 3px focus halo around inputs and the composer and the tile behind the primary welcome action; the line is the focused input border and the colour a resize handle takes on hover.
+- **Mango Wash** (`accent-soft`) surrounds focused fields, marks the composer during a file drag and backs the primary welcome action. **Mango Line** (`accent-line`) outlines the focused chat composer and marks a resize handle on hover.
 
 ### Secondary
 The ripening scale. Each status has a mark grade (the fruit, small dots, tinted borders and washes) and, except idle, a text grade for words.
@@ -346,7 +354,8 @@ The ripening scale. Each status has a mark grade (the fruit, small dots, tinted 
 - **Work Canvas** (`bg-canvas`): the work area: one step above the app ground, the colour islands take.
 - **Panel Lift** (`bg-panel`): surfaces that sit on the canvas: composer, user message bubble, secondary button, approval card.
 - **Raised Layer** (`bg-raised`): floating layers: menus, dialogs, command palette.
-- **Inset Well** (`bg-inset`): darker than every ground but the window's. Code blocks, command previews, text inputs, the commit message, and the terminal in the Classic layout.
+- **Inset Well** (`bg-inset`): darker than every ground but the window's. Code blocks, command previews, compact inputs and the terminal in the Classic layout.
+- **Fields** use `field-bg`, a blend of Panel Lift and Inset Well, under the label and value. The `field-line` edge sits between `line` and `line-strong`.
 - **Hover Wash** and **Active Wash** (`bg-hover`, `bg-active`): translucent, so they work on any ground. Hover and "shown" use the first; pressed, current and selected use the second.
 - **Lines** (`line-soft`, `line`, `line-strong`): hairlines. Soft for dividers between regions, regular for the outline of a panel or control, strong for hover outlines and scrollbar thumbs.
 - **Ink** (`fg`, `fg-muted`, `fg-subtle`, `fg-faint`): four steps. Primary text; secondary text and resting row titles; meta, hints and resting icons; timestamps and placeholders. The faintest step still clears 4.5:1 on every ground in both themes.
@@ -385,11 +394,11 @@ Every scheme keeps `accent-fg` on `accent` at 4.5:1 or better and `accent-ink` a
 - **Display** (650, 26px, 1.25, -0.025em): the product name on the welcome hub. One per screen at most.
 - **Headline** (620, 19px, -0.015em): the question in an empty chat pane.
 - **Title** (620, 15px, -0.01em): dialog titles; headings inside agent prose (640); the command palette input (regular weight at this size).
-- **Body** (400, 13.5px, 1.5): the base size. Welcome action titles, palette results, pane titles (600).
+- **Body** (400, 13.5px, 1.5): the base size. Field values, welcome action titles, palette results, pane titles (600).
 - **Body, chat** (400, 13.5px, 1.62): agent prose and user messages. Thinking text is capped at 68ch; the chat column at 1020px.
-- **Body, small** (400, 12.5px): the workhorse of the chrome: menu items, inputs, thread titles, tabs, tool lines.
-- **Label** (560, 12.5px): button labels and emphasised control text; 600 for names (project switcher, group headers at 11.5px).
-- **Caption** (400, 11.5px): meta lines, hints, field labels (560), status words (560).
+- **Body, small** (400, 12.5px): the workhorse of the chrome: menu items, compact inputs, thread titles, tabs, tool lines.
+- **Label** (560, 12.5px): field and button labels and emphasised control text; 600 for names (project switcher, group headers at 11.5px).
+- **Caption** (400, 11.5px): meta lines, hints, optional field notes, status words (560).
 - **Micro** (400, 10.5px): timestamps, keycaps (500), footers.
 - **Mono** (JetBrains Mono, 11.5px): paths, branch names, tool targets, diff lines, command previews; 10.5px inside chips and logs.
 - **Code** (JetBrains Mono, 12.5px, 1.55): code blocks in agent prose. The terminal runs at 12.5px, line height 1.25, with a blinking bar cursor.
@@ -444,7 +453,7 @@ Stacking is fixed: resize handles 5, titlebar 20, menus 50, dialogs 60, command 
 ### Shadow Vocabulary
 - **Pop** (`--shadow-pop`; dark: `0 12px 32px -8px oklch(0.05 0.01 160 / 0.6), 0 2px 6px oklch(0.05 0.01 160 / 0.35)`): menus, dialogs, the command palette, the editor's floating widgets. Always paired with a `line` border and the raised ground.
 - **Soft** (`--shadow-soft`; dark: `0 4px 14px -6px oklch(0.05 0.01 160 / 0.5)`): the "jump to latest" pill that floats over the transcript once the view stops following the output.
-- **Focus halo** (`0 0 0 3px` in `accent-soft`): around a focused text input and the commit message, and around the composer while a file is dragged over it. Not elevation; it is the field-level focus treatment.
+- **Focus halo** uses a 2px `accent-soft` outline around a focused field. The chat composer keeps its 3px wash during a file drag.
 
 Both shadows are tinted with the ground hue and are much lighter in the light theme (see the sidecar for those values).
 
@@ -455,7 +464,7 @@ Both shadows are tinted with the ground hue and are much lighter in the light th
 
 ## Shapes
 
-Corners are softly rounded and the radius follows the size of the thing: 4px for the smallest pieces (keycaps, chips, small icon buttons, inline code, the focus ring), 6px for controls and rows (buttons, inputs, menu items, thread rows), 8px for panels inside content and for tabs (menus, code blocks, tool output, approval cards, welcome rows, chat and terminal tabs, the commit message), 10px for islands, 12px for the largest surfaces inside them and above them (dialogs, the palette, the composer, the user message bubble). Every step, the island's included, follows the Corners setting (`--radius-scale`: Sharp 0.4, Round 1.5); Classic sets the island radius to 0. Full pills are used only for small counters and tags, the switch and the progress track.
+Corners are softly rounded and the radius follows the size of the thing: 4px for the smallest pieces (keycaps, chips, small icon buttons, inline code, the focus ring), 6px for controls and rows (buttons, menu items, thread rows), 8px for panels inside content and for tabs (menus, code blocks, tool output, approval cards, welcome rows, chat and terminal tabs, standard and compact fields), 10px for islands, 12px for the largest surfaces inside them and above them (dialogs, the palette, the composer, the user message bubble, the commit message and the new run fields). Every step, the island's included, follows the Corners setting (`--radius-scale`: Sharp 0.4, Round 1.5); Classic sets the island radius to 0. Full pills are used only for small counters and tags, the switch and the progress track.
 
 Borders are 1px hairlines in the line tokens, never heavier. Tinted borders are made by mixing a status colour toward transparent (35 to 60%). The user's message bubble has one squared corner (4px, bottom right) so it reads as spoken from the right; that is the only deliberately asymmetric radius. An island that lets a resize handle out past its edge (the tool window, the bottom panel) does not clip, so its body keeps the island's lower corners itself.
 
@@ -509,14 +518,16 @@ Colour changes over 220ms and the fill level over 420ms, so a status change is s
 - **Embedded terminal (job panel):** an installer or a CLI sign-in running in place. An outlined group with a `line` border and 8px corners: a 38px header with a status ring (or a warning icon once failed), a title, and ghost actions (Stop, Cancel, Copy link); then the terminal, inset on `--term-bg` under a rule; then one line of subtle hint. Focus inside it turns the border to Mango Line; a failed run turns it to the error colour mixed 45% toward transparent and keeps the output. Its ground follows the Lightness Ladder Rule: on the canvas (Settings > Agents) it sits on Panel Lift, inside a raised dialog it stays transparent, because a panel ground there would be a darker surface above a lighter one.
 - **Pull request panel (tool window):** the pull requests and issues linked to the chat in the active pane. Several show as a list of two-line rows (state icon, title in muted ink at 520; state word, number and repository in caption size), one opens straight away. The open item reads top down with no card around it: the title at 15px, 620, then a byline (a 16px avatar, who opened it and when, the comment count, and the repository when it is another one). A pull request then gets a full-width verdict band between soft rules, toned by the ripening scale: the state and merge verdict (Ready to merge into the base, Can’t merge yet, Merged, Closed), the checks and review summary, the branch and diff facts on a soft rule, and the merge control with its method when there is one. The band is the one place a pull request is merged; a merged or closed one keeps the outcome and its time there instead. Outlined label pills follow (a 7px dot in the label's own colour, data, not chrome); then the description as GitHub renders it, in the chat's prose styles a step smaller, pictures at full column width on the Inset Well with an 8px radius, and task-list boxes drawn as 13px Inset Well squares that fill with Ripe Mango and a Mango Stone Ink tick when checked. A checks section under the description has a folding header (the provider's word, the one-line summary, failed first) and one row per check: its icon in the status's mark grade, the name, Required, and the workflow in faint ink; each row opens its log. A footer pinned under the scrolling item, set off by a soft rule, holds Open on GitHub (secondary), Refresh and Unlink (ghost), so a long description never hides them. Linking by hand is an inline standard field (label, 32px control, hint) under the header, never a dialog.
 - **Releases panel (tool window):** the project's GitHub releases. The list has two folding groups with 28px headers, In progress then Releases, of two-line rows like the pull request list: a 15px mark (a turning dashed ring in Ripening Mango while building, a cross in Bruise Red for a failed draft, a tag in faint ink, the Latest release's tag in Ripe Lime), the name in muted ink at 520 with qualifier pills (Latest outlined in Ripe Lime, Pre-release in Unripe Leaf Green, Draft dashed in strong line), and a caption line of status word, the tag in 10.5px mono and counts; a tabular time at the right. A building row adds its jobs as a line of 14 by 3px pill segments (Ripe Lime done, Ripening Mango breathing while running, Bruise Red failed, line colour waiting). An open release reads like an open pull request: caption line with state and pills, the name at 15px, 620, a byline, then a facts block between soft rules (Tag and Commit chips, the Workflow summary toggle) with the jobs listed under it, failed and running first; a failed build adds an error banner that says what it means for the release. Files follow under 12.5px, 600 subheads, grouped by platform, each a 26px row of mono name, a faint check for a folded signature, and a tabular size, with a download icon on hover; the notes take the pull request description's prose styles. The footer holds the one way forward: Re-run failed jobs (secondary) when the build failed, otherwise Open on GitHub, and Cancel run (ghost, at the right) while it builds, which turns into a danger "Cancel the run?" for four seconds before it acts. A job opens its log in place, with the header turned into a back button.
-- **Changes window (tool window):** a quiet 38px header (title with a tabular count, the version-control system, sync and tool buttons), the file list scrolling in the middle, and the commit box closing the island at the bottom under a soft rule: the message (at least 74px, Inset Well, 8px corners, an inset `line-soft` hairline; focus turns it to Mango Line with the focus halo), one line of hint in faint ink (error, waiting text grades for a warning or someone else's lock), then a row of Commit (primary, filling the row), Commit and push (secondary on no fill) and a More icon button holding amend and shelve.
+- **Changes window (tool window)** has a quiet 38px header with the file count, version control system, sync and tool buttons. A compact path filter sits above the scrolling file list. A soft rule separates the commit box at the bottom. Its 12px corners and 12px padding enclose a persistent label and a two-line message that grows as you type. A hint below it uses the appropriate text grade for warnings and locks. Commit fills the action row alongside Commit and push and a More button for amend and shelve.
 - **Command palette:** the same floating treatment at 600px wide: a 50px search row at 15px, grouped results in 34px rows, the selected row in Active Wash, matched characters in Mango Ink at 600.
 
 ### Inputs / Fields
-- **Style:** 32px tall, Inset Well fill, `line` border, 6px corners, 12.5px text, faint placeholder. A field is label (11.5px, 560, muted) over control over one line of hint, 6px apart; fields stack 16px apart.
-- **Focus:** the border turns to Mango Line and a 3px Mango Wash halo appears. The global ring is suppressed on fields. The caret is Ripe Mango.
-- **Everything else:** `:focus-visible` draws a 2px `focus-ring` outline at 1px offset.
-- **Error:** a 60% error border and the hint replaced by an error message with `role="alert"`.
+- **Labelled fields** keep the label and value inside one border with 8px corners, 8px vertical padding and 12px horizontal padding. Place the muted label (12.5px, 560) 4px above the value (13.5px). Optional notes sit beside the label in subtle ink (11.5px). Place hints below the outline and leave 12px between fields. A path and its browse button share the field. A group of separate controls keeps a shared label above individual focus targets.
+- **Compact inputs** use the Inset Well for searches, filters and settings rows. A standard single-line input is 32px tall with 8px corners and 12.5px text. Environment variables have column labels, 36px rows and a reveal button inside each masked value.
+- **Orchestrator** uses 12px corners and 15px values for the run name, workflow and goal. The goal expands from its label row. Goal and message editors, including Ask Mango, group attachment and dictation controls below a fine rule. A tabular character count sits at the right when there is room.
+- **Focus** strengthens the 1px edge from `field-line` at rest to `line-strong` on hover and `focus-ring` when a control inside has focus. The focused field takes Panel Lift, the 2px Mango Wash outline and an accent-ink label. Placeholders use subtle ink. The caret is Ripe Mango.
+- **Error** uses `ripe-error` for the edge and `ripe-error-fg` for the label and explanatory text. A form field replaces its hint with an alert.
+- **Everything else** uses a 2px `focus-ring` outline at 1px offset for keyboard focus.
 - **Switch:** a 30 by 18px pill; off is Active Wash with a strong inset line and a muted thumb, on is Ripe Mango with a Mango Stone Ink thumb.
 - **Scheme picker** (Settings > Appearance, "Color scheme", a stacked row): one radio group split into titled groups (Tinted, Gradient, Bold, then plugins' schemes), each title in `text-xs` subtle ink. Each choice is a 46px-tall miniature workspace painted in its own scheme through `data-scheme` and the `--paint-*` tokens (the window ground, an app-ground rail, an island with two faint text lines and an accent button), with the scheme name in `text-xs` subtle ink below. The grid holds a group's nine in one line, else rows of five or three (a container query), so no tile is left alone on a line. Hover strengthens the preview's border; the selected one is ringed with a 2px `accent` outline at 2px offset and its name goes to primary ink at 560; keyboard focus rings it in `focus-ring`.
 - **Layout picker** (Settings > Appearance, "Layout"): a radio group of two cards side by side (Panel Lift, 8px corners, an inset `line-soft` ring, `line-strong` on hover), each a 2:1 drawing of the window (Islands: rounded island boxes on the window ground, the chat box with the focus hairline; Classic: the same parts edge to edge with line seams) over a caption of a radio, the name (12.5px, 600) and a hint in subtle ink. The selected card is ringed inside with 1.5px of `accent` and its radio fills; keyboard focus rings the card in `focus-ring` at 2px offset.
@@ -540,7 +551,7 @@ Colour changes over 220ms and the fill level over 420ms, so a status change is s
 - **Do** use `accent` with `accent-fg` for fills and `accent-ink` for accent-coloured text and icons (The Fill-or-Ink Rule).
 - **Do** use `ripe-*` for marks, borders and washes and `ripe-*-fg` for status words (The Two-Grade Rule).
 - **Do** show thread status with the ripeness dot wherever a thread is named, and back it with a status word where there is room.
-- **Do** lift surfaces by lightness: ground, island, panel, raised (app, canvas, panel, raised in Classic), with the inset well for code and inputs.
+- **Do** lift surfaces by lightness: ground, island, panel, raised (app, canvas, panel, raised in Classic), with the inset well for code and compact inputs.
 - **Do** make a new part of the window an `.island` placed by the frame, and space it with `--island-gap` and `--island-pad` only (The Island Rule, The Frame Spaces Rule).
 - **Do** put resize handles and splitters in the gap between islands, centred on it.
 - **Do** inset a native webview from its island's rounded corners (The Native Inset Rule), and check every frame change in both Islands and Classic.

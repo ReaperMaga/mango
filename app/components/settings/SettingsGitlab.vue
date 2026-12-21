@@ -100,7 +100,7 @@ onMounted(() => { if (!hostingState.hosts) void loadGitlabHosts() })
         <input
           ref="input"
           v-model="draft"
-          class="add__input"
+          class="input-compact add__input"
           :class="{ 'has-error': !!draftError }"
           type="text"
           spellcheck="false"
@@ -133,22 +133,9 @@ onMounted(() => { if (!hostingState.hosts) void loadGitlabHosts() })
 .add__input {
   flex: 0 1 280px;
   min-width: 160px;
-  height: 30px;
-  padding: 0 10px;
-  color: var(--fg);
-  background: var(--bg-inset);
-  border: 0;
-  border-radius: var(--radius-sm);
-  box-shadow: inset 0 0 0 1px var(--line-soft);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
-  transition: box-shadow var(--dur-fast) var(--ease-out);
 }
-.add__input::placeholder { color: var(--fg-faint); }
-.add__input:hover:not(:focus) { box-shadow: inset 0 0 0 1px var(--line); }
-.add__input:focus-visible { outline: none; }
-.add__input:focus { box-shadow: inset 0 0 0 1px var(--accent-line), 0 0 0 3px var(--accent-soft); }
-.add__input.has-error { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ripe-error) 60%, transparent); }
 .add__go { margin-left: auto; }
 .add__hint { margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); line-height: var(--leading-tight); text-wrap: pretty; }
 .add__hint--error { color: var(--ripe-error-fg); }

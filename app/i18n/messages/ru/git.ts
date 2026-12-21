@@ -64,6 +64,9 @@ export const git: Messages['git'] = {
   },
   renamedFrom: 'Прежнее имя: {path}',
   panel: {
+    filterFiles: 'Фильтр файлов…',
+    unstageMatching: 'Убрать из индекса отфильтрованные файлы',
+    clearBeforeCommit: 'Сбросьте фильтр, чтобы проверить все файлы для коммита.',
     couldNotRefresh: 'Не удалось обновить.',
     detached: '{head} (отсоединён)',
     noBranch: 'Нет ветки',

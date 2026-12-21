@@ -47,7 +47,7 @@ const controls = computed(() => [
     <h3>{{ t('setupUI.execution') }}</h3>
     <OrchestratorWhere v-if="isEnvPath(run.projectPath)" :run="run" @auto="auto = true" />
     <UiField v-else :label="t('orchestrator.where.label')">
-      <div class="location"><Laptop :size="15" /> {{ t('setupUI.local') }}</div>
+      <div class="location input"><Laptop :size="15" /> {{ t('setupUI.local') }}</div>
     </UiField>
     <template v-if="!readOnly">
       <UiField :for="id + '-mode'" :label="t('orchestrator.setup.mode')" :hint="t(`general.modes.${settings.mode}.hint`)">
@@ -149,10 +149,9 @@ const controls = computed(() => [
 .set :deep(.seg__face) { width: 100%; justify-content: center; padding-inline: var(--space-1); }
 h3 { margin: 0; font-size: var(--text-lg); font-weight: 620; }
 h3:not(:first-child) { margin-top: var(--space-2); padding-top: var(--space-4); border-top: 1px solid var(--line); }
-.location, .step { display: flex; align-items: center; gap: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-sm); }
-.location { padding: var(--space-2); background: var(--bg-inset); }
+.location, .step { display: flex; align-items: center; gap: var(--space-2); }
+.step { flex: none; border: 1px solid var(--line); border-radius: var(--radius-sm); }
 .line { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); min-height: 24px; }
-.step { flex: none; }
 .tabular { min-width: 2ch; text-align: center; }
 p, summary { margin: 0; color: var(--fg-subtle); font-size: var(--text-xs); }
 summary { cursor: pointer; }

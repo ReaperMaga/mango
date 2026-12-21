@@ -2,6 +2,8 @@
 
 Give Mango a goal. One lead plans the work in phases, assigns tasks, integrates changes and owns the result. Add workers for parallel tasks and reviewers for independent checks. You can ask about progress, steer the lead, or require your approval before the team edits files.
 
+Use **Expand goal** in the top right of the goal field for more writing space. **Collapse goal** restores the original height. You can also drag the bottom-right corner. If you try to start with an empty goal, Mango focuses the field and explains what to enter.
+
 ## The team
 
 The starting draft has just the **lead**. With zero workers the lead does the work. **Enable workers** proposes two. Choose 0–8 in total. The count is also the maximum number of concurrent worker assignments. Idle workers use no turns.

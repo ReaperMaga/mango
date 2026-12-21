@@ -333,7 +333,7 @@ function onSearchKey(e: KeyboardEvent) {
   <!-- data-own-find: Ctrl/Cmd+F is the log's search here, not the chat's find (useShortcuts). -->
   <div ref="root" class="gl" data-own-find @keydown="onFind">
     <div class="gl__bar">
-      <label class="gl__search">
+      <label class="gl__search input-compact">
         <Search aria-hidden="true" />
         <input
           ref="searchInput"
@@ -530,13 +530,7 @@ function onSearchKey(e: KeyboardEvent) {
   gap: 6px;
   height: 28px;
   padding: 0 var(--space-1) 0 var(--space-2);
-  background: var(--bg-inset);
-  border: 0;
-  border-radius: var(--radius-md);
-  box-shadow: inset 0 0 0 1px var(--line-soft);
-  transition: box-shadow var(--dur-fast) var(--ease-out);
 }
-.gl__search:focus-within { box-shadow: inset 0 0 0 1px var(--accent-line), 0 0 0 3px var(--accent-soft); }
 .gl__search > svg { flex: none; width: 14px; height: 14px; stroke-width: 1.75; color: var(--fg-subtle); }
 .gl__search input {
   flex: 1;
@@ -548,7 +542,7 @@ function onSearchKey(e: KeyboardEvent) {
   color: var(--fg);
   font-size: var(--text-sm);
 }
-.gl__search input::placeholder { color: var(--fg-faint); }
+.gl__search input::placeholder { color: var(--fg-subtle); }
 .gl__search input:focus-visible { outline: none; }
 .gl__clear { display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--radius-xs); color: var(--fg-subtle); }
 .gl__clear svg { width: 13px; height: 13px; stroke-width: 1.75; }

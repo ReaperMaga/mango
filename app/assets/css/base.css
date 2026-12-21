@@ -79,6 +79,42 @@ button:disabled {
   border-radius: var(--radius-xs);
 }
 
+/* Single-control fields share their outline with the label. Compound fields
+   (e.g. a list of ports) keep a separate label and individual input outlines. */
+.input-surface, .input-compact {
+  min-width: 0;
+  background: var(--field-bg);
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius-md);
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+
+  &:hover { border-color: var(--line-strong); }
+  &:focus-within {
+    border-color: var(--focus-ring);
+    outline: 2px solid var(--accent-soft);
+    outline-offset: 0;
+    background: var(--bg-panel);
+  }
+  &.is-error, &.has-error, &[aria-invalid='true'] {
+    border-color: var(--ripe-error);
+    outline-color: color-mix(in oklab, var(--ripe-error) 14%, transparent);
+  }
+}
+.input-compact {
+  background: var(--bg-inset);
+  color: var(--fg);
+  font-size: var(--text-sm);
+}
+input.input-compact, textarea.input-compact {
+  height: var(--space-8);
+  padding: 0 var(--space-2);
+}
+.input-compact::placeholder { color: var(--fg-subtle); }
+.input-surface { border-radius: var(--radius-lg); }
+.input-caption { font-size: var(--text-sm); font-weight: 560; color: var(--fg-muted); }
+.input-surface:focus-within > .input-caption { color: var(--accent-ink); }
+.input-surface.is-error > .input-caption { color: var(--ripe-error-fg); }
+
 a {
   color: var(--accent-ink);
   text-underline-offset: 3px;

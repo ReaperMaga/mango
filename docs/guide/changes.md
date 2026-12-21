@@ -12,6 +12,10 @@ If the project folder is not a git repository, the view says so and offers **Ini
 
 ## Files
 
+Type part of a name or path in **Filter files**. Matching ignores case and accepts either slash direction. Press **Esc** in the field to clear it. A group checkbox stages or unstages the matching rows. The actions for staging or discarding everything return when you clear the filter.
+
+Filtering leaves the index intact. If the filter hides files the next commit would include, Mango asks you to clear it before committing. This also applies to **Commit all** when nothing is staged.
+
 Changed files are listed in two groups:
 
 - **Staged**: what the next commit takes. **Unstage all** (the minus at the group's head) or the minus on a row moves files back.

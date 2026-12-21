@@ -229,7 +229,7 @@ onBeforeUnmount(() => {
           <h1 :id="titleId" class="settings__title">{{ t('settings.title') }}</h1>
           <UiIconButton :label="t('settings.close')" shortcut="Esc" @click="close"><X /></UiIconButton>
         </header>
-        <label class="settings__search">
+        <label class="settings__search input-compact">
           <Search aria-hidden="true" />
           <input
             ref="searchBox"
@@ -415,16 +415,12 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  height: 30px;
+  height: var(--space-8);
   margin: 0 var(--space-2) var(--space-2);
   padding: 0 var(--space-2) 0 9px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-inset);
-  color: var(--fg-faint);
+  color: var(--fg-subtle);
   cursor: text;
 }
-:root[data-theme='light'] .settings__search { box-shadow: inset 0 0 0 1px var(--line); }
-.settings__search:focus-within { box-shadow: inset 0 0 0 1px var(--line-strong); }
 .settings__search svg { flex: none; width: 14px; height: 14px; }
 .settings__search-input {
   flex: 1;
@@ -437,7 +433,7 @@ onBeforeUnmount(() => {
   font-size: var(--text-sm);
   color: var(--fg);
 }
-.settings__search-input::placeholder { color: var(--fg-faint); }
+.settings__search-input::placeholder { color: var(--fg-subtle); }
 .settings__search-input::-webkit-search-cancel-button { display: none; }
 .settings__search-key {
   flex: none;
