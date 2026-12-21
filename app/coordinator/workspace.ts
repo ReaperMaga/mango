@@ -8,7 +8,15 @@ import { basename, dirname, join, resolve } from 'node:path'
 import type { RunChanges, TaskWorkspace } from '../types/orchestration.ts'
 import type { WorkspaceRequest, WorkspaceResult } from '../utils/workerWorktrees.ts'
 
-interface Record extends TaskWorkspace { applying?: string; applied?: string; before?: string }
+interface Record extends TaskWorkspace {
+  applying?: string
+  applied?: string
+  before?: string
+  snapshot?: string
+  checkout?: string
+  alongside?: string
+  inputs?: string[]
+}
 const oid = (s: string) => {
   if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(s)) throw new Error('Invalid Git object.')
   return s
@@ -22,8 +30,8 @@ const digest = (...parts: string[]) => createHash('sha256').update(JSON.stringif
 export function workspaceOperation(folder: string, request: WorkspaceRequest): WorkspaceResult {
   if (+process.versions.node.split('.')[0]! < 20) throw new Error('Install Node 20 or newer to use worker worktrees.')
   const dir = realpathSync.native(folder)
-  const { run, phase, task, op, writes } = request
-  if (![run, phase, ...(task ? [task] : [])].every(v => typeof v === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(v))) throw new Error('Invalid task identity.')
+  const { run, phase, task, op, writes, alongside } = request
+  if (![run, phase, ...(task ? [task] : []), ...(alongside !== undefined ? [alongside] : [])].every(v => typeof v === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(v))) throw new Error('Invalid task identity.')
   const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_LITERAL_PATHSPECS: '1', GIT_OPTIONAL_LOCKS: '0' }
   for (const k of Object.keys(env)) if (/^GIT_(?:DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES)$/i.test(k)) Reflect.deleteProperty(env, k)
   function git(at: string, args: string[], input?: string, index?: string): string {
@@ -82,18 +90,37 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest): W
     const patch = git(dir, ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', base, now, '--'])
     return { base, current: now, patch: patch.length > 200000 ? '' : patch, files: files.slice(0, 500) }
   }
+  const checkout = () => git(dir, ['branch', '--show-current']).trim()
   const saved = read()
   if (op === 'snapshot') {
+    if (task !== undefined) throw new Error('A phase snapshot cannot replace a worker record.')
     const now = tree(dir)
     const base = saved?.base ?? now
-    if (!saved) store({ base, head, branch, key, path })
+    store({ base, head, branch, key, path, snapshot: now, checkout: checkout() })
     return { changes: changes(base, now) }
   }
   if (!task) throw new Error('Missing worker task.')
-  const rec = saved ?? { head, key, branch, path, base: tree(dir) }
-  if (rec.key !== key || rec.head !== head || rec.path !== path || rec.branch !== branch) throw new Error('The task base changed. Inspect the worktree before continuing.')
+  const rec: Record = saved ?? { head, key, branch, path, base: tree(dir) }
+  // An early task keeps its original HEAD. Only the exact recorded end of the preceding
+  // phase on the same local branch (or our own subsequent integrations) may advance the root.
+  let previous: Record | undefined
+  if (rec.alongside && op === 'integrate') {
+    const priorKey = digest(dir, run, rec.alongside, '')
+    const prior: Record = JSON.parse(readFileSync(join(data, priorKey + '.json'), 'utf8'))
+    if (prior.key !== priorKey || !prior.snapshot || prior.head !== head || !rec.checkout ||
+        rec.checkout !== prior.checkout || checkout() !== rec.checkout) throw new Error('The previous phase checkout changed.')
+    if (head !== rec.head) git(dir, ['merge-base', '--is-ancestor', oid(rec.head), head])
+    previous = prior
+  }
+  if (rec.key !== key || !previous && rec.head !== head || rec.path !== path || rec.branch !== branch) throw new Error('The task base changed. Inspect the worktree before continuing.')
   if (op === 'open' && !saved) {
     if (!clean() && (!existsSync(current) || readFileSync(current, 'utf8') !== rec.base)) throw new Error('The project has unrelated changes. Integrate or set them aside before starting this task.')
+    if (alongside) {
+      rec.alongside = alongside
+      rec.checkout = checkout()
+      rec.inputs = [...(request.reads ?? []), ...(writes ?? [])]
+      if (!rec.checkout || !writes?.length || !rec.inputs.every(safe)) throw new Error('Independent work needs a branch and explicit file scopes.')
+    }
     store(rec)
   } else if (!saved) throw new Error('Missing worktree record.')
   if (op === 'open' && !existsSync(path)) {
@@ -101,7 +128,7 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest): W
     git(dir, ['worktree', 'add', '-b', branch, '--', path, head])
   }
   if (realpathSync.native(path) !== path || !same(common, resolve(path, git(path, ['rev-parse', '--git-common-dir']).trim())) ||
-      git(path, ['symbolic-ref', '--short', 'HEAD']).trim() !== branch || git(path, ['rev-parse', 'HEAD']).trim() !== head) {
+      git(path, ['symbolic-ref', '--short', 'HEAD']).trim() !== branch || git(path, ['rev-parse', 'HEAD']).trim() !== rec.head) {
     throw new Error('The worker branch or revision changed. Inspect it before integrating.')
   }
   if (op === 'open') {
@@ -131,23 +158,39 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest): W
   const paths = Array.isArray(writes) ? writes.filter(v => typeof v === 'string' && safe(v)) : []
   if (delta.files.length >= 500 || (paths.length && delta.files.some(f => !paths.some(p => f === p || f.startsWith(p + '/'))))) throw new Error('The worker edited files outside the task. Review its diff and integrate manually.')
   const now = tree(dir)
+  // The run's global marker may predate the previous lead's final edits. Only a
+  // result integrated into this phase may supersede its recorded starting tree.
+  const marker = previous ? join(data, 'integrated-' + digest(phase, head, previous.snapshot!)) : current
+  const baseline = previous?.snapshot ?? rec.base
+  const last = () => existsSync(marker) ? oid(readFileSync(marker, 'utf8')) : baseline
+  function integrated(tree: string) {
+    if (marker !== current) save(marker, tree)
+    save(current, tree)
+    store(rec)
+  }
   if (request.acceptCurrent !== undefined && !rec.applied) {
     // A person resolved overlapping changes in the lead folder. Only acknowledge the exact tree
     // they inspected, without applying the worker patch again or absorbing unrelated dirty files.
     if (now !== oid(request.acceptCurrent)) throw new Error('The resolution changed. Inspect the combined files again.')
-    const previous = existsSync(current) ? oid(readFileSync(current, 'utf8')) : rec.base
-    const extra = changes(previous, now)
+    const extra = changes(last(), now)
     if (extra.files.length >= 500 || extra.files.some(f => !delta.files.includes(f))) throw new Error('Set aside unrelated changes before accepting this resolution.')
     rec.applying = now
   }
   if (rec.applied || rec.applying === now) {
     if (rec.applied && rec.applied !== now) throw new Error('The integrated files changed. Check them before continuing.')
     rec.applied = now
-    save(current, now)
-    store(rec)
+    integrated(now)
     return { workspace: rec, changes: delta }
   }
-  if (now !== rec.base && (!existsSync(current) || readFileSync(current, 'utf8') !== now)) throw new Error('The project changed outside this run. Inspect both changes before integrating.')
+  if (previous) {
+    const changed = changes(rec.base, previous.snapshot!)
+    const norm = (p: string) => p.normalize().toLowerCase().replaceAll('\\', '/')
+    if (changed.files.length >= 500 || !rec.inputs || changed.files.some(file => rec.inputs!.some(path => {
+      const a = norm(file), b = norm(path)
+      return a === b || a.startsWith(b + '/') || b.startsWith(a + '/')
+    }))) throw new Error('The previous phase changed an independent task input. Inspect both diffs before integrating.')
+  }
+  if (now !== baseline && last() !== now) throw new Error('The project changed outside this run. Inspect both changes before integrating.')
   const other = changes(rec.base, now)
   if (other.files.length >= 500 || delta.files.some(f => other.files.includes(f))) throw new Error('Worker changes overlap. Inspect both diffs and resolve the conflict.')
   const patch = diff(rec.base, result)
@@ -164,7 +207,6 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest): W
     if (rec.applying !== tree(dir)) throw new Error('Integration needs inspection. Your files have been preserved.')
   }
   rec.applied = rec.applying ?? now
-  store(rec)
-  save(current, rec.applied)
+  integrated(rec.applied)
   return { workspace: rec, changes: delta }
 }

@@ -38,6 +38,7 @@ export type OrchestrationStatus = 'draft' | 'running' | 'paused' | 'done' | 'fai
 
 export interface OrchestrationSettings {
   planFirst?: boolean
+  earlyReview?: boolean
   requireTests?: boolean
   holdBlockers?: boolean
   signOff?: boolean
@@ -173,6 +174,10 @@ export interface PhaseDelivery {
 }
 
 export interface Phase {
+  /** Approved to start isolated tasks alongside the preceding phase. */
+  independent?: boolean
+  /** One optional read-only lead turn, durably claimed before spending quota. */
+  earlyReview?: { at: number; notes?: string }
   changes?: RunChanges
   criteria?: Criterion[]
   evidence?: Evidence[]

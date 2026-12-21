@@ -1235,3 +1235,33 @@ test('an existing source issue is left to its owner after verified phase PRs', a
   assert.ok(o.phases.every(p => p.delivery?.pull && p.issueClosed))
   assert.ok(!gh.calls.includes('close #98'))
 })
+
+test('Discord Bot: a verified issue task refills the free slot before a slow sibling finishes', async () => {
+  const { o, engine, calls } = workflowTeam()
+  o.personas.push({ ...newPersona('worker', D), id: 'w1', name: 'Worker 1' })
+  const order: string[] = []
+  let release!: () => void
+  const slow = new Promise<void>(resolve => { release = resolve })
+  const timer = setTimeout(release, 3000)
+  const result = await drive(o, { ...engine, async runTurn(id, prompt, opts) {
+    if (mockJobOf(prompt) === 'assign' && !order.length) {
+      const tasks = ['slow', 'fast', 'next'].map(key => ({ key, title: key, brief: key, writes: [key] }))
+      return { status: 'done', text: '```mango-tasks\n' + JSON.stringify({ tasks }) + '\n```' }
+    }
+    const key = opts?.task?.key
+    if (key && ['slow', 'fast', 'next'].includes(key)) {
+      order.push(key)
+      if (key === 'slow') { await slow; order.push('slow done') }
+      if (key === 'next') {
+        assert.ok(opts?.task?.issue)
+        assert.match(prompt, /Stay on feat\/mango-1/)
+        assert.equal(calls.filter(a => a.kind === 'checkout').length, 1)
+        release()
+      }
+    }
+    return engine.runTurn(id, prompt)
+  } })
+  clearTimeout(timer)
+  assert.equal(result.kind, 'done', o.note)
+  assert.deepEqual(order, ['slow', 'fast', 'next', 'slow done'])
+})

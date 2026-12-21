@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import type { Orchestration } from '../app/types/orchestration.ts'
 import {
   addMessage, applyBuild, applyPlan, applyReview, applyTasks, beginJob,
-  newOrchestration, newPersona, nextJob, normalizeOrchestration, parseReviewers, parseTasks,
+  newOrchestration, newPersona, nextJob, normalizeOrchestration, parallelWork, parsePlan, parseReviewers, parseTasks,
   resume, startRun, submitReview, validReview, workersOf,
 } from '../app/utils/orchestration.ts'
 import { drive, createControl, type EngineDeps } from '../app/utils/orchestrationEngine.ts'
@@ -385,4 +385,178 @@ test('a user batch can take one delegated fix queue and still needs verification
   await drive(saved, deps)
   assert.equal(saved.status, 'done')
   assert.equal(builds, 2)
+})
+
+test('the critical chain gets the first slot and a free worker takes its successor beside a slow task', async () => {
+  for (const workspace of ['shared', 'isolated'] as const) {
+    const o = planned([task('slow'), task('fast'), task('next', ['fast'])])
+    o.settings.workspace = workspace
+    o.settings.earlyReview = true
+    const order: string[] = []
+    let release!: () => void
+    const slow = new Promise<void>(resolve => { release = resolve })
+    const timer = setTimeout(release, 2000)
+    const active = new Set<string>()
+    let overlap = false
+    const end = await drive(o, driver({
+      async integrate(_, task) { order.push('integrate ' + task.key) },
+      async runTurn(id, prompt, opts) {
+        assert.ok(!active.has(id))
+        active.add(id)
+        try {
+          if (opts?.task) {
+            order.push(opts.task.key!)
+            if (opts.task.key === 'slow') { await slow; order.push('slow done') }
+            if (opts.task.key === 'next') await new Promise(resolve => setTimeout(resolve, 5))
+          }
+          if (prompt.includes('Review the completed worker reports')) {
+            assert.equal(opts?.readOnly, true)
+            assert.match(prompt, /fast/)
+            overlap = active.size >= 2
+            release()
+            return { status: 'done', text: 'Verify the API boundary' }
+          }
+          if (prompt.includes('Finish the whole phase')) assert.match(prompt, /Verify the API boundary/)
+          return { status: 'done', text: mockTeamReply(prompt)! }
+        } finally { active.delete(id) }
+      },
+    }))
+    clearTimeout(timer)
+    assert.equal(end.kind, 'done', o.note)
+    assert.ok(overlap)
+    assert.ok(order.indexOf('next') < order.indexOf('slow done'))
+    if (workspace === 'isolated') assert.ok(order.indexOf('integrate fast') < order.indexOf('next'))
+    assert.equal(restored(o).phases[0]!.earlyReview?.notes, 'Verify the API boundary')
+    assert.equal(restored(o).settings.earlyReview, true)
+  }
+  const one = planned([task('later'), task('root'), task('child', ['root'])], 1)
+  assert.deepEqual(nextJob(one), { kind: 'work', phase: 0, tasks: [one.phases[0]!.tasks![1]!.id] })
+})
+
+function parallelPlan() {
+  const o = run(2)
+  o.settings.planFirst = true
+  o.settings.workspace = 'isolated'
+  startRun(o)
+  applyPlan(o, parsePlan(block('plan', { phases: [
+    { title: 'A', goal: 'first', tasks: [task('a')] },
+    { title: 'B', goal: 'second', independent: true, tasks: [task('b'), task('c', ['b'])] },
+  ] }), o)!)
+  return o
+}
+
+test('independent approved phases overlap only in disjoint worktrees, with ordered integration and no double booking', async () => {
+  const o = parallelPlan()
+  assert.equal(parallelWork(o), undefined)
+  const d = o.decisions![0]!
+  assert.ok(answerDecision(o, d.id, d.revision, '', 'approve'))
+  const saved = restored(o)
+  resume(saved)
+  const order: string[] = []
+  const active = new Set<string>()
+  const end = await drive(saved, driver({
+    async runTurn(id, prompt, opts) {
+      if (opts?.task) {
+        assert.equal(opts.task.isolated, true)
+        assert.ok(!active.has(id))
+        active.add(id)
+        order.push('start ' + opts.task.key)
+        if (opts.task.key === 'a') await new Promise(resolve => setTimeout(resolve, 10))
+        order.push('end ' + opts.task.key)
+        active.delete(id)
+      }
+      if (prompt.includes('Finish the whole phase')) order.push('build ' + opts?.phase?.title)
+      return { status: 'done', text: mockTeamReply(prompt)! }
+    },
+    async integrate(_, task) { order.push('integrate ' + task.key) },
+  }))
+  assert.equal(end.kind, 'done', saved.note)
+  assert.deepEqual(order, ['start a', 'start b', 'end b', 'end a', 'integrate a', 'build A',
+    'integrate b', 'start c', 'end c', 'integrate c', 'build B'])
+})
+
+test('cross-phase execution respects file reads, resources, sign-off, tracking, approvals and steering', () => {
+  const o = parallelPlan()
+  const d = o.decisions![0]!
+  assert.ok(answerDecision(o, d.id, d.revision, '', 'approve'))
+  beginJob(o, nextJob(o))
+  assert.equal(parallelWork(o)?.phase, 1)
+  for (const block of [
+    (x: Orchestration) => { x.phases[1]!.tasks![0]!.reads = ['A/child'] },
+    (x: Orchestration) => { for (const p of x.phases) p.tasks![0]!.resources = ['db'] },
+    (x: Orchestration) => { x.phases[1]!.independent = false },
+    (x: Orchestration) => { x.phases[0]!.signOff = true },
+    (x: Orchestration) => { x.settings.workspace = 'shared' },
+    (x: Orchestration) => { x.tracker = { kind: 'github', repo: 'org/repo' } },
+    (x: Orchestration) => { delete x.plan!.approved },
+    (x: Orchestration) => { addMessage(x, 'Wait') },
+  ]) {
+    const x = structuredClone(o)
+    block(x)
+    assert.equal(parallelWork(x), undefined)
+  }
+})
+
+test('a broad shared writer waits when two narrower scopes can use the available slots together', () => {
+  const o = planned([task('all', [], ['src']), task('one', [], ['src/a']), task('two', [], ['src/b'])])
+  const jobs = nextJob(o)
+  assert.equal(jobs.kind, 'work')
+  assert.deepEqual(jobs.tasks, o.phases[0]!.tasks!.slice(1).map(t => t.id))
+  beginJob(o, jobs)
+  assert.equal(new Set(o.phases[0]!.tasks!.slice(1).map(t => t.persona)).size, 2)
+})
+
+test('an early worker question survives restart and resumes before the preceding phase can commit', async () => {
+  const o = parallelPlan()
+  const d = o.decisions![0]!
+  assert.ok(answerDecision(o, d.id, d.revision, '', 'approve'))
+  const order: string[] = []
+  const deps = driver({
+    async runTurn(_, prompt, opts) {
+      const key = opts?.task?.key
+      if (key) order.push(key)
+      if (key === 'b' && !prompt.includes('Approved value')) return { status: 'done', text: block('question', { question: 'Choose a value' }) }
+      if (prompt.includes('Finish the whole phase')) order.push('build ' + opts?.phase?.title)
+      return { status: 'done', text: mockTeamReply(prompt)! }
+    },
+    async integrate() {},
+  })
+  assert.equal((await drive(o, deps)).kind, 'paused')
+  assert.deepEqual(order, ['a', 'b'])
+  const saved = restored(o)
+  const question = saved.decisions!.find(d => d.kind === 'question')!
+  assert.ok(answerDecision(saved, question.id, question.revision, 'Approved value', 'answer'))
+  resume(saved)
+  assert.equal((await drive(saved, deps)).kind, 'done', saved.note)
+  assert.deepEqual(order, ['a', 'b', 'b', 'build A', 'c', 'build B'])
+})
+
+test('all eight worker slots can run together and the lead can inspect the first report beside the other seven', async () => {
+  const o = planned(Array.from({ length: 8 }, (_, i) => task('part-' + i)), 8)
+  o.settings.earlyReview = true
+  const active = new Set<string>()
+  let peak = 0, withLead = 0
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const timer = setTimeout(release, 2000)
+  const end = await drive(o, driver({
+    async runTurn(id, prompt, opts) {
+      if (opts?.task) {
+        active.add(id)
+        peak = Math.max(peak, active.size)
+        if (opts.task.key === 'part-0') await Promise.resolve()
+        else await gate
+        active.delete(id)
+      }
+      if (opts?.readOnly) {
+        withLead = active.size
+        release()
+      }
+      return { status: 'done', text: mockTeamReply(prompt)! }
+    },
+  }))
+  clearTimeout(timer)
+  assert.equal(end.kind, 'done', o.note)
+  assert.equal(peak, 8)
+  assert.equal(withLead, 7)
 })

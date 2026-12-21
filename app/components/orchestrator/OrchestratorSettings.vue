@@ -83,6 +83,13 @@ const controls = computed(() => [
         <SettingsSwitch :model-value="settings.holdBlockers !== false" :labelledby="id + '-hold'" @update:model-value="holdBlockers => set({ holdBlockers })" />
       </div>
     </template>
+    <template v-if="run.format && run.personas.some(p => p.role === 'lead' && p.agent === 'codex') && run.personas.some(p => p.role === 'worker')">
+      <div class="line">
+        <span :id="id + '-early'">{{ t('runUI.earlyReview') }}</span>
+        <SettingsSwitch :model-value="!!settings.earlyReview" :labelledby="id + '-early'" @update:model-value="earlyReview => set({ earlyReview })" />
+      </div>
+      <p>{{ t('runUI.earlyHint') }}</p>
+    </template>
     <details :open="!!extra || settings.signOff || settings.continueBlockedReviews">
       <summary>{{ t('setupUI.advanced') }}</summary>
       <template v-if="run.format">

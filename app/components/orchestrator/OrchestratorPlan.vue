@@ -4,6 +4,7 @@ import type { DecisionAction, Orchestration, Phase, PhaseTask } from '~/types/or
 import type { Attachment } from '~/types/chat'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { recordId } from '~/utils/runWorkflow'
+import { canOverlapPhases } from '~/utils/orchestration'
 import { taskState } from '~/utils/runTasks'
 import { graphError } from '~/utils/runWorkspace'
 import { validProposal } from '~/utils/runDecisions'
@@ -111,6 +112,9 @@ async function submit(action: DecisionAction | 'save') {
         <OrchestratorComposer v-model="p.goal" v-model:attachments="files" :run="run" :rows="2" :maxlength="1500" :label="t('orchestrator.overview.goal')" :placeholder="t('orchestrator.overview.goal')" :disabled="sending || busy && !preparing.has(p.id)" @update:busy="preparingField(p.id, $event)" />
         <label>{{ t('runUI.checks') }} · {{ t('runUI.checksHint') }}</label>
         <OrchestratorComposer :model-value="p.checks?.join('\n') ?? ''" v-model:attachments="files" :run="run" :rows="3" :label="t('runUI.checks')" :disabled="sending || busy && !preparing.has(p.id + '-checks')" @update:model-value="updateChecks(p, $event)" @update:busy="preparingField(p.id + '-checks', $event)" />
+        <label v-if="index && canOverlapPhases(run) && !phases[index - 1]?.signOff">
+          <input v-model="p.independent" type="checkbox">{{ t('runUI.independent') }}
+        </label>
         <label><input v-model="p.signOff" type="checkbox">{{ t('runUI.signOff') }}</label>
         <div v-for="(task, i) in p.tasks" :key="task.id" class="run-stack run-section">
           <div class="run-row">
@@ -139,6 +143,7 @@ async function submit(action: DecisionAction | 'save') {
       <template v-else>
         <button type="button" class="run-link" @click="ui.go({ view: 'tasks', phase: p.id })">{{ index + 1 }} · {{ p.title }}</button>
         <p class="run-note selectable">{{ p.goal }}</p>
+        <span v-if="p.independent && index && canOverlapPhases(run) && !phases[index - 1]?.signOff" class="run-muted">{{ t('runUI.independent') }}</span>
         <span v-if="p.signOff || run.settings.signOff" class="run-warning">{{ t('runUI.signOff') }}</span>
         <div v-for="check in p.checks" :key="check">{{ check }}</div>
         <div v-for="task in p.tasks" :key="task.id">

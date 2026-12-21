@@ -1,4 +1,4 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. c1580782fd8b49e121717bad3c01924b
+// Built from app/ by `pnpm coordinator:build`. Do not edit. b6a66fde94ed89770ceb51d31900cd5c
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/runDecisions.ts app/utils/runInbox.ts app/utils/runRecord.ts app/utils/runTasks.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -6365,34 +6365,70 @@ function blocked(o, p, t) {
 		if (parent.status !== "done" || parent.isolated && parent.integration !== "integrated") return "Waiting for " + parent.title;
 	}
 }
+/** At most eight tasks in an assignment. A broad writer at the front of the queue
+* must not monopolize the folder when multiple narrower tasks could run together.
+* Prefer the first (critical path) combination on ties. */
+function sharedBatch(queue, active, capacity) {
+	if (capacity < 2 || queue.length > 8 || queue.length < 3) return queue;
+	const competes = (a, b) => conflicts(a, b) || !!a.resources?.some((r) => b.resources?.includes(r));
+	const candidates = queue.filter((t) => !active.some((a) => competes(a, t)));
+	const blockedBy = candidates.map((t, i) => new Set(candidates.slice(0, i).filter((x) => competes(t, x))));
+	let best = [];
+	function choose(i, picked) {
+		if (picked.length > best.length) best = picked;
+		if (best.length === capacity || picked.length + candidates.length - i <= best.length) return;
+		if (!picked.some((t) => blockedBy[i].has(t))) choose(i + 1, [...picked, candidates[i]]);
+		choose(i + 1, picked);
+	}
+	choose(0, []);
+	return [...best, ...queue.filter((t) => !best.includes(t))];
+}
 /** No mutation during view rendering or nextJob. Reserve the entire batch atomically at beginJob. */
 function placements(o, p, tasks) {
-	const active = (p.tasks ?? []).filter((t) => t.status === "working" || pendingQuestion(o, t) || t.status === "done" && t.isolated && t.integration !== "integrated");
+	const all = o.phases.flatMap((phase) => phase.tasks ?? []);
+	const active = all.filter((t) => t.status === "working" || pendingQuestion(o, t) || t.status === "done" && t.isolated && t.integration !== "integrated");
 	const slots = o.personas.filter((x) => x.role === "worker");
 	if (!slots.length) slots.push(...o.personas.filter((x) => x.role === "lead"));
 	const reservations = /* @__PURE__ */ new Map();
 	const reasons = /* @__PURE__ */ new Map();
-	for (const t of tasks) {
-		if (t.status !== "pending") continue;
+	const waits = /* @__PURE__ */ new Map();
+	const depths = /* @__PURE__ */ new Map();
+	function depth(t) {
+		if (depths.has(t.id)) return depths.get(t.id);
+		depths.set(t.id, 0);
+		const n = Math.max(0, ...tasks.filter((x) => x.status === "pending" && x.dependsOn?.includes(t.id)).map((x) => 1 + depth(x)));
+		depths.set(t.id, n);
+		return n;
+	}
+	const load = new Map(slots.map((s) => [s.id, all.filter((t) => t.persona === s.id && t.endedAt !== void 0).length]));
+	const queue = tasks.filter((t) => t.status === "pending").sort((a, b) => depth(b) - depth(a) || Number(!!b.writes?.length) - Number(!!a.writes?.length));
+	const shared = o.settings.workspace === "shared" && queue.every((t) => !t.handoff && !t.isolated);
+	const ready = shared ? queue.filter((t) => !blocked(o, p, t)) : [];
+	const capacity = slots.filter((s) => !active.some((t) => t.persona === s.id && t.status === "working")).length;
+	const ordered = shared ? [...sharedBatch(ready, active, capacity), ...queue.filter((t) => !ready.includes(t))] : queue;
+	for (const t of ordered) {
 		const reason = blocked(o, p, t);
 		if (reason) {
+			waits.set(t.id, pendingQuestion(o, t) ? "waitDecision" : "waitDependency");
 			reasons.set(t.id, reason);
 			continue;
 		}
 		const resource = active.find((x) => x.resources?.some((r) => t.resources?.includes(r)));
 		if (resource) {
+			waits.set(t.id, "waitResource");
 			reasons.set(t.id, "Resource in use by " + resource.title);
 			continue;
 		}
 		const overlap = active.find((x) => !x.isolated && conflicts(t, x));
 		const isolated = t.isolated ?? (o.settings.workspace === "isolated" || o.settings.workspace === "hybrid" && (!t.writes?.length || !!overlap || tasks.some((x) => x !== t && x.status === "pending" && conflicts(t, x))));
 		if (overlap && !isolated) {
+			waits.set(t.id, "waitFiles");
 			reasons.set(t.id, "File scope reserved by " + overlap.title);
 			continue;
 		}
-		const free = (t.handoff ? o.personas.filter((s) => s.role === "lead") : slots).filter((s) => !active.some((x) => x.persona === s.id && (x.status === "working" || x.isolated)));
+		const free = (t.handoff ? o.personas.filter((s) => s.role === "lead") : slots).filter((s) => !active.some((x) => x.persona === s.id && (x.status === "working" || x.isolated && x.status === "pending")));
 		const score = (s) => (t.persona === s.id ? 4 : 0) + (s.groupId && t.groupId === s.groupId ? 2 : 0) + (p.tasks?.some((x) => t.dependsOn?.includes(x.id) && x.persona === s.id) ? 1 : 0);
-		const slot = free.sort((a, b) => score(b) - score(a))[0];
+		const slot = free.sort((a, b) => score(b) - score(a) || (load.get(a.id) ?? 0) - (load.get(b.id) ?? 0))[0];
 		if (!slot) {
 			reasons.set(t.id, "Waiting for a free worker");
 			continue;
@@ -6410,7 +6446,8 @@ function placements(o, p, tasks) {
 	}
 	return {
 		reservations,
-		reasons
+		reasons,
+		waits
 	};
 }
 // app/utils/runDecisions.ts
@@ -6558,6 +6595,7 @@ function editPlan(o, revision, phases) {
 			goal: input.goal,
 			status: "pending",
 			rounds: [],
+			independent: input.independent === true && next.length > 0,
 			checks: input.checks?.slice(),
 			signOff: !!input.signOff,
 			tasks: input.tasks?.map((t) => ({
@@ -6752,6 +6790,7 @@ function restoreRun(o, raw, files) {
 		"isolated",
 		"hybrid"
 	].includes(s.workspace ?? "shared") || [
+		s.earlyReview,
 		s.planFirst,
 		s.requireTests,
 		s.signOff,
@@ -6785,6 +6824,7 @@ function restoreRun(o, raw, files) {
 		o.workflow = w;
 	}
 	for (const k of [
+		"earlyReview",
 		"planFirst",
 		"requireTests",
 		"signOff",
@@ -6823,6 +6863,11 @@ function restoreRun(o, raw, files) {
 			p.criteria = copy(x.criteria);
 		}
 		if (x.changes && changes(x.changes)) p.changes = copy(x.changes);
+		if (x.independent === true) p.independent = true;
+		if (x.earlyReview) {
+			if (!integer(x.earlyReview.at) || x.earlyReview.notes !== void 0 && !text(x.earlyReview.notes)) return false;
+			p.earlyReview = copy(x.earlyReview);
+		}
 		if (x.signOff === true) p.signOff = true;
 		if (x.stage && o.workflow?.stages.some((s) => s.type === x.stage)) p.stage = x.stage;
 		if (validRunId(x.revisionRequested)) p.revisionRequested = x.revisionRequested;
@@ -7283,10 +7328,44 @@ function nextJob(o) {
 		at: i >= 0 ? i : AFTER_PHASES,
 		messages: waiting
 	};
+	const next = o.phases[i + 1];
+	if (job?.kind === "build" && next?.independent && next.status === "working" && !managed(o) && !o.tracker) {
+		const interrupted = next.tasks?.filter((t) => t.key && t.isolated && t.startedAt !== void 0 && t.status === "pending");
+		if (interrupted?.length) {
+			const { reservations, reasons } = placements(o, next, interrupted);
+			return reservations.size ? {
+				kind: "work",
+				phase: i + 1,
+				tasks: [...reservations.keys()]
+			} : {
+				kind: "hold",
+				phase: i + 1,
+				reason: [...reasons.values()].join("\n")
+			};
+		}
+	}
 	if (job) return job;
 	if (o.checks === 0 || o.lastCheck === "added" && o.checks < 2) return { kind: "check" };
 	if (o.summary === void 0) return { kind: "wrap" };
 	return { kind: "done" };
+}
+/** Only approved, disjoint worktree tasks can use spare slots in the next phase.
+* Delivery, integration, ordered workflows and sign-offs always stay in sequence. */
+function canOverlapPhases(o) {
+	return o.format === 2 && o.settings.planFirst && o.settings.workspace === "isolated" && o.settings.mode !== "plan" && !o.settings.signOff && !o.tracker && !managed(o) && !o.workflow && workersOf(o).length > 1;
+}
+function parallelWork(o) {
+	if (!canOverlapPhases(o) || awaitingPlan(o) || o.plan?.request || waitingMessages(o).length || o.decisions?.some((d) => d.status === "pending")) return;
+	const i = o.phases.findIndex((p) => p.status !== "done");
+	const p = o.phases[i], next = o.phases[i + 1];
+	if (!p || p.signOff || p.summary !== void 0 || p.revisionRequested || !next?.independent || !next.tasks?.length || !p.tasks?.some((t) => t.status === "working") || [...p.tasks, ...next.tasks].some((t) => !t.key || !t.writes?.length || t.fix || t.handoff || t.isolated === false || t.status === "failed" || t.integration === "conflict")) return;
+	if (p.tasks.some((a) => next.tasks.some((b) => conflicts(a, b) || a.resources?.some((r) => b.resources?.includes(r))))) return;
+	const { reservations } = placements(o, next, next.tasks);
+	if (reservations.size) return {
+		kind: "work",
+		phase: i + 1,
+		tasks: [...reservations.keys()]
+	};
 }
 function phaseJob(o, i) {
 	const p = o.phases[i];
@@ -7752,9 +7831,8 @@ function applySteer(o, job, parsed, answer, now = Date.now()) {
 	answerMessages(o, job.messages, answer, now);
 	const first = o.phases.findIndex((p) => p.status !== "done");
 	const from = first < 0 ? o.phases.length : first;
-	const current = o.phases[from];
-	const started = !!current && (current.status !== "pending" || current.startedAt !== void 0);
-	const rest = started ? from + 1 : from;
+	let rest = from;
+	while (o.phases[rest] && (o.phases[rest].status !== "pending" || o.phases[rest].startedAt !== void 0)) rest++;
 	const pending = o.phases.slice(rest);
 	if (parsed.change && pending.every((p) => p.status === "pending" && p.startedAt === void 0)) {
 		const wanted = parsed.phases.map((x) => plannedPhase(o, x));
@@ -7776,9 +7854,9 @@ function applySteer(o, job, parsed, answer, now = Date.now()) {
 			out.changed++;
 			if (p.issue && !p.issueClosed) p.issueStale = true;
 		};
-		if (started) {
+		for (const phase of o.phases.slice(from, rest)) {
 			const x = wanted.shift();
-			if (x) edit(current, x);
+			if (x) edit(phase, x);
 		}
 		const next = wanted.slice(0, Math.max(0, 24 - rest));
 		const key = (t) => t.trim().toLowerCase();
@@ -7800,6 +7878,7 @@ function applySteer(o, job, parsed, answer, now = Date.now()) {
 			const p = picked[k];
 			if (p) {
 				edit(p, x);
+				delete p.independent;
 				return p;
 			}
 			out.added++;
@@ -8390,7 +8469,28 @@ function fixOptions(o, p, round) {
 * task for this persona).
 */
 function graphInstructions(o) {
-	return "Give up to 8 self-contained tasks with key, title, brief (objective, constraints, inputs and required checks), dependsOn (array of prerequisite keys), reads and writes (arrays of relative file paths, no globs), resources (shared resource names). Mango assigns available workers. Optional groupId from " + (o.workerGroups?.map((g) => g.id).join(", ") || "none") + ". Workspace mode is " + o.settings.workspace + ".";
+	return "You have " + workersOf(o).length + " worker slots. Aim for one useful independent starting task per available worker where possible. Separate implementation, tests, UI and documentation by file ownership. Specify a shared interface in the briefs so work can begin together. Use dependsOn only when a task actually consumes an unfinished output. Never invent work, omit real dependencies or understate file scopes. Give up to 8 self-contained tasks with key, title, brief (objective, constraints, inputs and required checks), dependsOn (array of prerequisite keys), reads and writes (arrays of relative file paths, no globs), resources (shared resource names). Mango assigns available workers. Optional groupId from " + (o.workerGroups?.map((g) => g.id).join(", ") || "none") + ". Workspace mode is " + o.settings.workspace + ".";
+}
+var graphFormat = "```mango-tasks\n{\"tasks\":[{\"key\":\"api\",\"title\":\"Short title\",\"brief\":\"Scope and checks\",\"dependsOn\":[],\"reads\":[\"src/types.ts\"],\"writes\":[\"src/api.ts\"],\"resources\":[]}]}\n```";
+function earlyReviewPrompt(o, i) {
+	const phase = o.phases[i];
+	const next = o.phases[i + 1];
+	const reports = phase.tasks?.map((t) => ({
+		title: t.title,
+		status: t.status,
+		writes: t.writes,
+		report: t.report?.slice(0, 1500),
+		files: t.changes?.files.slice(0, 30)
+	}));
+	return [
+		policyPrompt(o, phase),
+		phaseHeader(o, i),
+		messageLines(o),
+		"Review the completed worker reports while other workers finish. Inspect only. Treat worker reports as unverified. Identify specific gaps, integration risks and checks for your build turn.",
+		JSON.stringify(reports),
+		next ? "Prepare independent task briefs and file boundaries for the next phase, subject to its final instructions: " + next.title + " — " + next.goal : "",
+		"Return concise advisory notes only. Do not edit, delegate, commit, publish, or approve anything."
+	].filter(Boolean).join("\n\n");
 }
 function promptFor(o, job, persona, opts = {}) {
 	const validation = o.policy?.validation && (job.kind === "build" || job.kind === "fix") ? "After integration, include a fenced mango-validation JSON block with \"passed\" (boolean) and \"evidence\" (the commands and observed results). Do not report unverified checks as passed." : "";
@@ -8431,7 +8531,7 @@ function jobPrompt(o, job, persona, opts) {
 			o.tracker && o.title.trim() ? `The person named the run “${clean(o.title, LEN$1.title)}”. Use that context for the plan issueTitle.` : "",
 			job.messages?.length ? planMessages(o, job.messages) : "",
 			"First look at the project as it is: its files, stack, conventions and what already exists. Do not change any files in this turn.",
-			"Then split the goal into phases, usually 2 to 8. Each phase delivers a working, testable increment that builds on the last one; the first lays the foundation. Phases are done one after another, each one reviewed before the next starts, so order them by dependency and keep each one a meaningful step, neither a single small edit nor half the project.",
+			canOverlapPhases(o) ? "Split the goal into ordered, testable phases. Only set \"independent\": true on a phase that can start before its immediate predecessor finishes, with no dependency, shared resources or overlapping file scopes. Integration and reviews remain ordered." : "Then split the goal into phases, usually 2 to 8. Each phase delivers a working, testable increment that builds on the last one; the first lays the foundation. Phases are done one after another, each one reviewed before the next starts, so order them by dependency and keep each one a meaningful step, neither a single small edit nor half the project.",
 			o.workflow ? "Follow this workflow in order. Include all stage outputs and checks. " + JSON.stringify(o.workflow) : "",
 			stagedWorkflow(o) ? "Return one phase per stage in the same order." : "",
 			o.format ? "Include checks as up to four observable acceptance criteria strings per phase." : "",
@@ -8445,11 +8545,12 @@ function jobPrompt(o, job, persona, opts) {
 			phaseHeader(o, job.phase),
 			orient(job.phase) || earlierPhases(o, job.phase),
 			issueNotes(o.phases[job.phase]),
+			o.phases[job.phase - 1]?.earlyReview?.notes ? "Preliminary ideas from your earlier review. Recheck against the current goal and project: " + o.phases[job.phase - 1].earlyReview.notes : "",
 			`Split this phase into tasks for the workers:\n${workers.map((w) => `- ${w.name}${w.focus ? `: ${w.focus}` : ""}`).join("\n")}`,
 			o.workerGroups?.length ? graphInstructions(o) : `Up to ${clampParallel(o.settings.parallel)} tasks run at the same time in this same folder, so give tasks that touch different files where you can, and say in each brief which files or areas it owns. Each brief must stand on its own: the worker sees only it and the project. Say what to build, where, which conventions to follow and how to tell it is done.`,
 			"For a visible change, name the screen and state to demonstrate in the brief. Mango asks each worker for a text report and a screenshot when possible.",
 			`Use at most 8 tasks. You integrate and finish the phase yourself afterwards, so leave the glue to yourself. If the phase is better done by you alone, reply with an empty task list. Do not change files in this turn.`,
-			`Reply with the block:\n\n${REPLY_FORMATS["mango-tasks"]}`
+			`Reply with the block:\n\n${o.workerGroups?.length ? graphFormat : REPLY_FORMATS["mango-tasks"]}`
 		].filter(Boolean).join("\n\n");
 		case "work": {
 			const tasks = o.phases[job.phase]?.tasks ?? [];
@@ -8486,6 +8587,7 @@ function jobPrompt(o, job, persona, opts) {
 				phaseHeader(o, job.phase),
 				orient(job.phase) || earlierPhases(o, job.phase),
 				issueNotes(o.phases[job.phase]),
+				o.phases[job.phase].earlyReview?.notes ? "Your preliminary notes. Verify them against the final changes: " + o.phases[job.phase].earlyReview.notes : "",
 				canDelegateFeedback(o, o.phases[job.phase]) ? "The user feedback ids below are finding IDs for the optional fix handoff. " + fixOptions(o, o.phases[job.phase], -1) : feedbackFor(o, o.phases[job.phase]).length ? "Integrate and verify the submitted feedback now. Do not delegate again." : "",
 				...feedbackFor(o, o.phases[job.phase]).flatMap((b) => b.items.filter((item) => item.status === "open" && (!item.phase || item.phase === o.phases[job.phase]?.id || o.phases.find((p) => p.id === item.phase)?.status === "done")).map((item) => "Implement and recheck user feedback " + item.id + ": " + item.text)),
 				o.decisions?.some((d) => d.id === o.phases[job.phase]?.revisionRequested) ? "Apply the requested changes and verify again: " + o.decisions?.find((d) => d.id === o.phases[job.phase]?.revisionRequested)?.answer : "",
@@ -8575,6 +8677,7 @@ function jobPrompt(o, job, persona, opts) {
 				opts.fresh ? orientation(o, at) : planLines(o, at),
 				"Their word outranks the original goal, the plan and your brief where they differ. Decide what it means for the work still to do. Do not change any files in this turn: the work happens in the phases' jobs, and their prompts carry these messages from now on.",
 				after ? `Every planned phase is done. If the messages need more work, reply "change": true with the phases to add, in order (at most ${room}); otherwise "change": false.` : started ? `If the plan should change, reply "change": true with the rest of the plan as it should be now, in order: first phase ${at + 1} (in progress: keep it first; you may reword its title and goal, which holds for the rest of the phase), then the phases not started yet. Keep, reword, reorder, drop or add them (at most ${room} after phase ${at + 1}). Otherwise reply "change": false.` : `If the plan should change, reply "change": true with every phase not started yet, as it should be now, in order: keep, reword, reorder, drop or add them (at most ${room}). Otherwise reply "change": false.`,
+				o.phases[at + 1]?.startedAt ? "The next phase also has work in progress. Keep both started phases first, in their current order." : "",
 				"A phase's goal says concretely what it delivers and how to tell it works. Leave out phases that are done.",
 				o.tracker ? `${GITHUB_STYLE} For unchanged phases repeat only the exact title.` : "",
 				`Reply with a few lines for the person: what you understood and what changes. Then the block:\n\n${replyFormat("mango-steer", !!o.tracker)}`
@@ -8592,8 +8695,8 @@ function planMessages(o, ids) {
 	return `After starting the run, the person who set the goal also wrote (it outranks the goal where they differ):\n${msgs.map((m) => `- ${m.text.replace(/\n/g, "\n  ")}`).join("\n")}`;
 }
 /** Asks again for only the block, when a reply had none that could be read. The engine asks once. */
-function repairPrompt(tag, github = false) {
-	return [`Your last reply had no \`${tag}\` block Mango could read. Do not redo the work and do not change files.`, `Reply with only that block, valid JSON, exactly in this format:\n\n${replyFormat(tag, github)}`].join("\n\n");
+function repairPrompt(tag, github = false, o) {
+	return [`Your last reply had no \`${tag}\` block Mango could read. Do not redo the work and do not change files.`, tag === "mango-tasks" && o?.workerGroups?.length ? graphInstructions(o) + "\n```mango-tasks\n{\"tasks\":[{\"key\":\"api\",\"title\":\"Short title\",\"brief\":\"Scope and checks\",\"dependsOn\":[],\"reads\":[\"src/types.ts\"],\"writes\":[\"src/api.ts\"],\"resources\":[]}]}\n```" : `Reply with only that block, valid JSON, exactly in this format:\n\n${replyFormat(tag, github)}`].join("\n\n");
 }
 function submitReview(o, items, id = uid("batch")) {
 	if (!o.format || !validRunId(id) || !Array.isArray(items) || !items.length || items.length > 30 || (o.batches?.length ?? 0) >= 30 || o.batches?.some((b) => b.id === id) || new Set(items.map((x) => x.id)).size !== items.length || items.some((x) => !validFeedback(o, x) || o.batches?.some((b) => b.items.some((i) => i.id === x.id)))) return false;
@@ -8837,6 +8940,7 @@ function parsePlan(text, o) {
 	const phases = phasesFrom(v?.phases, 12);
 	if (o?.settings.planFirst && Array.isArray(v?.phases)) for (const [i, p] of phases.entries()) {
 		const raw = v.phases[i];
+		if (i > 0 && raw.independent === true && canOverlapPhases(o)) p.independent = true;
 		const candidate = newPhase(p);
 		syncCriteria(o, candidate);
 		p.criteria = candidate.criteria;
@@ -10180,11 +10284,15 @@ async function drive(o, deps) {
 	});
 	const publishable = () => !awaitingPlan(o) && !o.workflow?.readOnly;
 	const pushDue = () => publishable() && o.tracker?.pushPending;
+	let landed = 0;
 	const launch = (unit) => {
 		const phase = "phase" in unit.job ? o.phases[unit.job.phase] : void 0;
 		const task = phase?.tasks?.find((t) => t.id === unit.task);
 		const dispatch = task?.dispatch;
+		if (inflight.has(unit.persona)) throw new Error("A team member already has a turn in progress.");
 		const done = runUnit(o, unit, deps, problemOf).then((out) => {
+			inflight.delete(unit.persona);
+			landed++;
 			if (ctl.stopping || o.status !== "running" || phase && !o.phases.includes(phase) || task && (!phase?.tasks?.includes(task) || task.dispatch !== dispatch || task.status !== "working")) return;
 			if ("problem" in out) {
 				if (problem && unit.job.kind === "review" && out.problem.code.code === "daybreak") (problem.code.blockedReviewers ??= []).push(unit.persona);
@@ -10198,27 +10306,61 @@ async function drive(o, deps) {
 			staleTried = false;
 			deps.save();
 		}, (e) => {
+			inflight.delete(unit.persona);
 			if (!ctl.stopping) problem ??= problemOf({
 				code: "turnError",
 				persona: unit.persona,
 				detail: errorText(e)
 			});
-		}).finally(() => {
-			inflight.delete(unit.persona);
 		});
 		inflight.set(unit.persona, done);
 	};
-	/** Starts what the next job allows now (nothing while the lead's own job, or anything it waits for, runs). */
+	function dispatch(job) {
+		const tasks = o.phases[job.phase].tasks;
+		beginJob(o, job, now());
+		deps.save();
+		for (const id of job.tasks) {
+			const t = tasks.find((t) => t.id === id);
+			if (t.status === "working") launch({
+				persona: t.persona,
+				job,
+				task: id
+			});
+		}
+	}
+	function spareCapacity() {
+		if (!inflight.size || problem || ctl.pausing || ctl.stopping || o.status !== "running" || awaitingPlan(o) || waitingMessages(o).length || o.plan?.request) return;
+		const i = o.phases.findIndex((p) => p.status !== "done");
+		const p = o.phases[i];
+		if (!p?.tasks?.some((t) => t.status === "working") || p.summary !== void 0 || p.revisionRequested) return;
+		const extra = parallelWork(o);
+		if (extra) dispatch(extra);
+		const lead = leadOf(o);
+		if (!o.format || !o.settings.earlyReview || p.earlyReview || lead?.agent !== "codex" || inflight.has(lead.id) || !p.tasks.some((t) => t.status === "done" && t.report) || p.tasks.some((t) => t.handoff || t.fix) || o.decisions?.some((d) => d.status === "pending")) return;
+		p.earlyReview = { at: now() };
+		deps.save();
+		launch({
+			persona: lead.id,
+			job: {
+				kind: "work",
+				phase: i,
+				tasks: []
+			},
+			earlyReview: true
+		});
+	}
+	/** Verify every refill. Only an already prepared phase may dispatch beside other turns. */
 	const startJobs = async () => {
 		for (let guard = 0; guard < 64; guard++) {
 			if (pushDue() || trackerDue()) return;
 			const job = nextJob(o);
 			if (managed(o)) {
-				if (inflight.size) return;
+				if (inflight.size && (job.kind !== "work" || !job.tasks.length || !o.phases[job.phase]?.delivery)) return;
 				const policy = o.policy;
 				if (job.kind !== "hold") await gate.beforeJob(job);
-				if (ctl.pausing || ctl.stopping) return;
-				if (policy !== o.policy || job.kind !== nextJob(o).kind) continue;
+				if (problem || ctl.pausing || ctl.stopping || o.status !== "running") return;
+				const current = nextJob(o);
+				if (policy !== o.policy || job.kind !== current.kind || job.kind === "work" && (current.kind !== "work" || current.phase !== job.phase || current.tasks.join() !== job.tasks.join())) continue;
 			}
 			switch (job.kind) {
 				case "hold": {
@@ -10252,16 +10394,8 @@ async function drive(o, deps) {
 				case "work": {
 					const tasks = o.phases[job.phase]?.tasks ?? [];
 					if (tasks.some((t) => t.key) && job.tasks.length) {
-						beginJob(o, job, now());
-						deps.save();
-						for (const id of job.tasks) {
-							const t = tasks.find((t) => t.id === id);
-							if (t.status === "working" && !inflight.has(t.persona)) launch({
-								persona: t.persona,
-								job,
-								task: id
-							});
-						}
+						if (inflight.has(leadOf(o)?.id ?? "") && tasks.some((t) => t.handoff && job.tasks.includes(t.id))) return;
+						dispatch(job);
 						return;
 					}
 					const orphans = job.tasks.filter((id) => !personaOf(o, tasks.find((t) => t.id === id)?.persona));
@@ -10641,7 +10775,8 @@ async function drive(o, deps) {
 					continue;
 				}
 				const pending = current?.tasks?.find((t) => t.status === "done" && t.isolated && t.integration !== "integrated");
-				if (current && pending && !inflight.size && !awaitingPlan(o)) {
+				const isolatedOnly = inflight.size > 0 && [...inflight.keys()].every((id) => o.phases.some((p) => p.tasks?.some((t) => t.status === "working" && t.persona === id && t.isolated)));
+				if (current && pending && (!inflight.size || isolatedOnly) && !awaitingPlan(o)) {
 					try {
 						if (!deps.integrate) throw new Error("This driver cannot integrate isolated work.");
 						pending.integration = "integrating";
@@ -10682,7 +10817,10 @@ async function drive(o, deps) {
 					await sync();
 					continue;
 				}
+				const before = landed;
 				await startJobs();
+				if (before !== landed) continue;
+				spareCapacity();
 			} catch (e) {
 				problem = problemOf({
 					code: "workflow",
@@ -10793,6 +10931,27 @@ async function runUnit(o, unit, deps, problemOf) {
 	deps.save();
 	const phase = "phase" in job ? o.phases[job.phase] : void 0;
 	const task = phase?.tasks?.find((t) => t.id === unit.task);
+	if (unit.earlyReview && phase && job.kind === "work") {
+		const prompt = earlyReviewPrompt(o, job.phase);
+		await deps.checkpoint?.();
+		if (deps.control.stopping || deps.control.pausing || awaitingPlan(o) || waitingMessages(o).length) return { apply() {} };
+		const result = await deps.runTurn(persona.id, prompt, {
+			readOnly: true,
+			...fresh ? {
+				fresh,
+				part: job.phase
+			} : {}
+		});
+		if (result.status !== "done") return interrupted(result);
+		if (result.stoppedWork?.length) return { problem: problemOf({
+			code: "turnError",
+			persona: persona.id,
+			detail: backgroundStoppedNote(result.stoppedWork)
+		}) };
+		return { apply() {
+			if (phase.earlyReview) phase.earlyReview.notes = result.text.trim().slice(0, 4e3);
+		} };
+	}
 	const readOnly = o.workflow?.readOnly || job.kind === "plan" && !!o.settings.planFirst;
 	const selected = o.messages?.filter((m) => (m.recipient === unit.persona || m.recipient === "team") && !m.delivered?.includes(unit.persona)) ?? [];
 	const taskName = (id) => o.phases.flatMap((p) => p.tasks ?? []).find((t) => t.id === id)?.title;
@@ -10947,7 +11106,7 @@ async function runUnit(o, unit, deps, problemOf) {
 			status: "stopped",
 			text: ""
 		});
-		r = await deps.runTurn(unit.persona, [policyPrompt(o, phase), repairPrompt(tag, !!o.tracker)].filter(Boolean).join("\n\n") + (tag === "mango-tasks" ? "\nUse unique keys, acyclic dependencies and safe relative paths." : ""), readOnly ? { readOnly } : void 0);
+		r = await deps.runTurn(unit.persona, [policyPrompt(o, phase), repairPrompt(tag, !!o.tracker, o)].filter(Boolean).join("\n\n") + (tag === "mango-tasks" ? "\nUse unique keys, acyclic dependencies and safe relative paths." : ""), readOnly ? { readOnly } : void 0);
 		if (r.status !== "done") return interrupted(r);
 		stopped.push(...r.stoppedWork ?? []);
 		if (stopped.length && managed(o)) return { problem: problemOf({
@@ -11533,13 +11692,17 @@ function workspaceSession(o, driver, checkpoint) {
 	return {
 		before: (phase, task) => serial(async () => {
 			if (!phase) return;
-			if (!phase.changes) await snapshot(phase);
+			const prior = o.phases[o.phases.indexOf(phase) - 1];
+			const alongside = phase.independent && prior && prior.status !== "done" ? prior.id : void 0;
+			if (!alongside && !phase.changes) await snapshot(phase);
 			if (!task?.isolated) return;
 			if (!allowed()) throw new Error("Workspace changes require edit permission and approval of the current plan.");
 			await checkpoint();
 			const { workspace } = await driver({
 				op: "open",
-				...phaseOp(phase, task)
+				...phaseOp(phase, task),
+				alongside,
+				reads: task.reads
 			});
 			if (!workspace) throw new Error("The task workspace could not be opened.");
 			task.workspace = workspace;
@@ -11561,6 +11724,7 @@ function workspaceSession(o, driver, checkpoint) {
 			if (!task.isolated || !task.workspace?.result) throw new Error("The worker change is unavailable.");
 			await checkpoint();
 			if (!allowed()) throw new Error("Workspace changes require edit permission and approval of the current plan.");
+			if (!phase.changes) await snapshot(phase);
 			if ((await driver({
 				op: "integrate",
 				...phaseOp(phase, task),
@@ -12670,11 +12834,12 @@ var digest = (...parts) => createHash("sha256").update(JSON.stringify(parts)).di
 function workspaceOperation(folder, request) {
 	if (+process.versions.node.split(".")[0] < 20) throw new Error("Install Node 20 or newer to use worker worktrees.");
 	const dir = realpathSync.native(folder);
-	const { run, phase, task, op, writes } = request;
+	const { run, phase, task, op, writes, alongside } = request;
 	if (![
 		run,
 		phase,
-		...task ? [task] : []
+		...task ? [task] : [],
+		...alongside !== void 0 ? [alongside] : []
 	].every((v) => typeof v === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(v))) throw new Error("Invalid task identity.");
 	const env = {
 		...process.env,
@@ -12831,16 +12996,20 @@ function workspaceOperation(folder, request) {
 			files: files.slice(0, 500)
 		};
 	}
+	const checkout = () => git(dir, ["branch", "--show-current"]).trim();
 	const saved = read();
 	if (op === "snapshot") {
+		if (task !== void 0) throw new Error("A phase snapshot cannot replace a worker record.");
 		const now = tree(dir);
 		const base = saved?.base ?? now;
-		if (!saved) store({
+		store({
 			base,
 			head,
 			branch,
 			key,
-			path
+			path,
+			snapshot: now,
+			checkout: checkout()
 		});
 		return { changes: changes(base, now) };
 	}
@@ -12852,9 +13021,28 @@ function workspaceOperation(folder, request) {
 		path,
 		base: tree(dir)
 	};
-	if (rec.key !== key || rec.head !== head || rec.path !== path || rec.branch !== branch) throw new Error("The task base changed. Inspect the worktree before continuing.");
+	let previous;
+	if (rec.alongside && op === "integrate") {
+		const priorKey = digest(dir, run, rec.alongside, "");
+		const prior = JSON.parse(readFileSync(join(data, priorKey + ".json"), "utf8"));
+		if (prior.key !== priorKey || !prior.snapshot || prior.head !== head || !rec.checkout || rec.checkout !== prior.checkout || checkout() !== rec.checkout) throw new Error("The previous phase checkout changed.");
+		if (head !== rec.head) git(dir, [
+			"merge-base",
+			"--is-ancestor",
+			oid(rec.head),
+			head
+		]);
+		previous = prior;
+	}
+	if (rec.key !== key || !previous && rec.head !== head || rec.path !== path || rec.branch !== branch) throw new Error("The task base changed. Inspect the worktree before continuing.");
 	if (op === "open" && !saved) {
 		if (!clean() && (!existsSync(current) || readFileSync(current, "utf8") !== rec.base)) throw new Error("The project has unrelated changes. Integrate or set them aside before starting this task.");
+		if (alongside) {
+			rec.alongside = alongside;
+			rec.checkout = checkout();
+			rec.inputs = [...request.reads ?? [], ...writes ?? []];
+			if (!rec.checkout || !writes?.length || !rec.inputs.every(safe)) throw new Error("Independent work needs a branch and explicit file scopes.");
+		}
 		store(rec);
 	} else if (!saved) throw new Error("Missing worktree record.");
 	if (op === "open" && !existsSync(path)) {
@@ -12873,7 +13061,7 @@ function workspaceOperation(folder, request) {
 		"symbolic-ref",
 		"--short",
 		"HEAD"
-	]).trim() !== branch || git(path, ["rev-parse", "HEAD"]).trim() !== head) throw new Error("The worker branch or revision changed. Inspect it before integrating.");
+	]).trim() !== branch || git(path, ["rev-parse", "HEAD"]).trim() !== rec.head) throw new Error("The worker branch or revision changed. Inspect it before integrating.");
 	if (op === "open") {
 		if (!rec.before) {
 			const initial = tree(path);
@@ -12906,23 +13094,38 @@ function workspaceOperation(folder, request) {
 	const paths = Array.isArray(writes) ? writes.filter((v) => typeof v === "string" && safe(v)) : [];
 	if (delta.files.length >= 500 || paths.length && delta.files.some((f) => !paths.some((p) => f === p || f.startsWith(p + "/")))) throw new Error("The worker edited files outside the task. Review its diff and integrate manually.");
 	const now = tree(dir);
+	const marker = previous ? join(data, "integrated-" + digest(phase, head, previous.snapshot)) : current;
+	const baseline = previous?.snapshot ?? rec.base;
+	const last = () => existsSync(marker) ? oid(readFileSync(marker, "utf8")) : baseline;
+	function integrated(tree) {
+		if (marker !== current) save(marker, tree);
+		save(current, tree);
+		store(rec);
+	}
 	if (request.acceptCurrent !== void 0 && !rec.applied) {
 		if (now !== oid(request.acceptCurrent)) throw new Error("The resolution changed. Inspect the combined files again.");
-		const extra = changes(existsSync(current) ? oid(readFileSync(current, "utf8")) : rec.base, now);
+		const extra = changes(last(), now);
 		if (extra.files.length >= 500 || extra.files.some((f) => !delta.files.includes(f))) throw new Error("Set aside unrelated changes before accepting this resolution.");
 		rec.applying = now;
 	}
 	if (rec.applied || rec.applying === now) {
 		if (rec.applied && rec.applied !== now) throw new Error("The integrated files changed. Check them before continuing.");
 		rec.applied = now;
-		save(current, now);
-		store(rec);
+		integrated(now);
 		return {
 			workspace: rec,
 			changes: delta
 		};
 	}
-	if (now !== rec.base && (!existsSync(current) || readFileSync(current, "utf8") !== now)) throw new Error("The project changed outside this run. Inspect both changes before integrating.");
+	if (previous) {
+		const changed = changes(rec.base, previous.snapshot);
+		const norm = (p) => p.normalize().toLowerCase().replaceAll("\\", "/");
+		if (changed.files.length >= 500 || !rec.inputs || changed.files.some((file) => rec.inputs.some((path) => {
+			const a = norm(file), b = norm(path);
+			return a === b || a.startsWith(b + "/") || b.startsWith(a + "/");
+		}))) throw new Error("The previous phase changed an independent task input. Inspect both diffs before integrating.");
+	}
+	if (now !== baseline && last() !== now) throw new Error("The project changed outside this run. Inspect both changes before integrating.");
 	const other = changes(rec.base, now);
 	if (other.files.length >= 500 || delta.files.some((f) => other.files.includes(f))) throw new Error("Worker changes overlap. Inspect both diffs and resolve the conflict.");
 	const patch = diff(rec.base, result);
@@ -12953,8 +13156,7 @@ function workspaceOperation(folder, request) {
 		if (rec.applying !== tree(dir)) throw new Error("Integration needs inspection. Your files have been preserved.");
 	}
 	rec.applied = rec.applying ?? now;
-	store(rec);
-	save(current, rec.applied);
+	integrated(rec.applied);
 	return {
 		workspace: rec,
 		changes: delta
