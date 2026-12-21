@@ -85,6 +85,8 @@ export interface GraphNodeState {
   readonly personaId: string | null
   readonly model: string | null
   readonly measurements: GraphMeasurements | null
+  /** Earlier try of a step that already has a replacement. Still inspectable in history. */
+  readonly replaced?: true
   readonly operation?: import('./orchestration.ts').RunAttempt['operation']
 }
 

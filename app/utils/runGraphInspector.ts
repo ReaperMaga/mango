@@ -161,11 +161,17 @@ export function inspectRunNode(o: Orchestration, graph: RunGraph, nodeId: string
     }
     case 'integration':
       if (p) {
-        for (const t of p.tasks ?? []) if (t.id === id.entity) {
+        const t = p.tasks?.find(x => x.id === id.entity)
+        if (t) {
           put('change', t.title)
           for (const f of t.changes?.files ?? []) put('change', relativePath(f))
-        }
-        go({ view: 'changes', phase: p.id })
+          // The files listed are the worker's saved proposal: open that, not the phase's integrated snapshot.
+          // Without a saved proposal, an integrated task's work is in the phase snapshot; a pending or
+          // conflicted one's is not, so only its task (and the lead's chat) can say more.
+          if (t.changes) go({ view: 'changes', phase: p.id, task: t.id })
+          else if (t.integration === 'integrated' && p.changes) go({ view: 'changes', phase: p.id })
+          go({ view: 'tasks', phase: p.id, task: t.id })
+        } else if (p.changes) go({ view: 'changes', phase: p.id })
         chat(lead)
       }
       break

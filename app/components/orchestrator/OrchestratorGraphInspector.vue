@@ -6,12 +6,13 @@ import {
 } from 'lucide-vue-next'
 import type { Orchestration } from '~/types/orchestration'
 import type {
-  GraphDestination, GraphDetail, GraphLiveState, GraphNode, GraphNodeKind, GraphReason, GraphStatus, RunGraph,
+  GraphDestination, GraphDetail, GraphLiveState, GraphNode, GraphNodeKind, GraphStatus, RunGraph,
 } from '~/types/runGraph'
 import type { RunTimings } from '~/utils/runTimings'
 import { scrubText } from '~/utils/runGraph'
-import { edgeStyle } from '~/utils/runGraphViewport'
+import { attemptLabels, reasonWords } from '~/utils/runGraphCanvas'
 import { inspectRunNode } from '~/utils/runGraphInspector'
+import { distinctLabels, nodeLabeler, nodeLinks, type GraphLink, type LinkStyle } from '~/utils/runGraphLinks'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
 import { formatLocale } from '~/i18n'
 
@@ -39,17 +40,35 @@ const details = computed(() => node.value ? inspectRunNode(props.run, props.grap
 
 const kindText = (k: GraphNodeKind) => t('graphUI.kind.' + k)
 function attemptText(n: GraphNode): string {
+  const retry = attemptLabels(props.graph).get(n.id)
+  if (retry?.retry) {
+    const attempt = t('graphUI.retryAttempt', { n: retry.attempt })
+    return retry.round ? t('graphUI.round', { n: retry.round }) + ' · ' + attempt : attempt
+  }
   const a = n.attempt
   if (!a) return ''
   if (a.round !== null) return t('graphUI.round', { n: a.round + 1 }) + (a.tryNumber !== null && a.tryNumber > 1 ? ' · ' + t('graphUI.attempt', { n: a.tryNumber }) : '')
   if (a.tryNumber !== null) return t('graphUI.attempt', { n: a.tryNumber })
   return a.revision !== null ? t('graphUI.revision', { n: a.revision }) : ''
 }
-/** A node's name wherever the inspector links to one: its sanitized title, else its kind, and which attempt. */
+/** A persona's name as the graph may show it: scrubbed, or none when the run has no such persona. */
+function personaText(id: string): string | null {
+  const p = props.run.personas.find(x => x.id === id)
+  return p ? scrubText(personaName(p), 120) || null : null
+}
+/**
+ * A node's name wherever the inspector links to one: its sanitized title (else its kind), the reviewer of a
+ * review, which attempt, and its phase when that is not this node's (`nodeLabeler`).
+ */
+const labeler = computed(() => nodeLabeler(props.graph, props.live, {
+  kind: kindText,
+  round: n => t('graphUI.round', { n }),
+  attempt: n => t('graphUI.attempt', { n }),
+  revision: n => t('graphUI.revision', { n }),
+  persona: personaText,
+}, props.nodeId))
 function nodeLabel(id: string): string {
-  const n = nodesById.value.get(id)
-  if (!n) return t('graphUI.inspect.missing')
-  return [n.title || kindText(n.kind), attemptText(n)].filter(Boolean).join(' · ')
+  return nodesById.value.has(id) ? labeler.value(id) : t('graphUI.inspect.missing')
 }
 
 const status = computed<GraphStatus>(() => state.value?.status ?? 'unknown')
@@ -70,33 +89,9 @@ const tone = computed(() => {
 
 /** The reason as text around at most one link to the node it names. */
 const reason = computed<{ before: string; nodeId: string | null; after: string } | null>(() => {
-  const r: GraphReason | null = state.value?.reason ?? null
-  if (!r) return null
-  const pending = ['planned', 'queued', 'ready', 'waiting', 'blocked', 'paused'].includes(status.value)
-  let key: string
-  let at: string | null = null
-  let label = ''
-  switch (r.code) {
-    case 'prerequisite':
-      at = r.nodeId && nodesById.value.has(r.nodeId) ? r.nodeId : null
-      key = at ? (pending ? 'waitFor' : 'because') : 'reason.prerequisite'
-      break
-    case 'decision':
-    case 'approval':
-    case 'integration':
-      at = r.nodeId && nodesById.value.has(r.nodeId) ? r.nodeId : null
-      key = at && !pending ? 'because' : `reason.${r.code}`
-      if (pending) at = null
-      break
-    case 'file':
-    case 'resource':
-      label = r.label ?? ''
-      at = r.heldByNodeId && nodesById.value.has(r.heldByNodeId) ? r.heldByNodeId : null
-      key = !label ? `reason.${r.code}` : at ? `${r.code}By` : `inspect.r_${r.code}`
-      break
-    default:
-      key = `reason.${r.code}`
-  }
+  const words = reasonWords(state.value?.reason, status.value, id => nodesById.value.has(id))
+  if (!words) return null
+  const { key, label, nodeId: at } = words
   const text = t('graphUI.' + key, { label, node: '\u0000' })
   const [before, after = ''] = text.split('\u0000')
   return { before: before ?? '', nodeId: text.includes('\u0000') ? at : null, after }
@@ -118,19 +113,20 @@ const owner = computed(() => {
   return { persona: p, name: scrubText(personaName(p), 120), model: model ? scrubText(modelText(p.agent, model, props.run.projectPath), 120) : null }
 })
 
-/** Inputs and dependents come from the graph's edges: prerequisites first, then history, then planned steps. */
-type Link = { id: string; edge: string; kind: ReturnType<typeof edgeStyle> }
-const edgeRank = (k: ReturnType<typeof edgeStyle>) => (k === 'dependency' ? 0 : k === 'history' ? 1 : 2)
+/**
+ * Inputs and dependents come from the graph's edges (`nodeLinks`): prerequisites first, then history, then planned
+ * steps. A phase's are its members' links to and from outside it. Names read apart on each side.
+ */
+type Link = GraphLink & { name: string }
 const links = computed(() => {
-  const into: Link[] = []
-  const out: Link[] = []
-  for (const e of props.graph.edges) {
-    if (e.to === props.nodeId && nodesById.value.has(e.from)) into.push({ id: e.from, edge: e.id, kind: edgeStyle(e, props.live) })
-    else if (e.from === props.nodeId && nodesById.value.has(e.to)) out.push({ id: e.to, edge: e.id, kind: edgeStyle(e, props.live) })
+  const { into, out } = nodeLinks(props.graph, props.nodeId, props.live)
+  const named = (list: readonly GraphLink[]): Link[] => {
+    const names = distinctLabels(list.map(l => l.id), nodeLabel)
+    return list.map(l => ({ ...l, name: names.get(l.id) ?? nodeLabel(l.id) }))
   }
-  const order = (a: Link, b: Link) => edgeRank(a.kind) - edgeRank(b.kind)
-  return { into: into.sort(order), out: out.sort(order) }
+  return { into: named(into), out: named(out) }
 })
+const linkKindText = (side: 'into' | 'out', kind: LinkStyle) => t(`graphUI.inspect.${side === 'into' ? 'in' : 'out'}_${kind}`)
 
 const groupOrder: GraphDetail['kind'][] = ['report', 'brief', 'evidence', 'finding', 'fix', 'change', 'scope', 'artifact']
 const groups = computed(() => {
@@ -227,10 +223,10 @@ defineExpose({ focus })
         <div v-for="side in (['into', 'out'] as const)" v-show="links[side].length" :key="side" class="gi__side">
           <h4 class="run-muted">{{ t(side === 'into' ? 'graphUI.inputs' : 'graphUI.dependents') }}</h4>
           <ul>
-            <li v-for="l in links[side]" :key="l.edge">
+            <li v-for="l in links[side]" :key="l.id">
               <component :is="side === 'into' ? ArrowUpLeft : ArrowDownRight" class="gi__arrow" aria-hidden="true" />
-              <button type="button" class="run-link gi__node" @click="emit('select', l.id)">{{ nodeLabel(l.id) }}</button>
-              <span class="run-muted">{{ t(`graphUI.inspect.${side === 'into' ? 'in' : 'out'}_${l.kind}`) }}</span>
+              <button type="button" class="run-link gi__node" :title="l.name" @click="emit('select', l.id)">{{ l.name }}</button>
+              <span class="run-muted">{{ linkKindText(side, l.kind) }}</span>
             </li>
           </ul>
         </div>

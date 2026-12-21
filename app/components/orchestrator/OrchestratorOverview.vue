@@ -2,6 +2,7 @@
 import { Activity, ArrowLeft, CircleMinus, Columns2, Images, ListTodo, ListTree, MessageSquarePlus, PanelsTopLeft, ChartNoAxesColumn, Check, ChevronDown, ChevronRight, TriangleAlert, Users, Workflow } from 'lucide-vue-next'
 import type { Orchestration } from '~/types/orchestration'
 import type { OrchestrationStats } from '~/utils/orchestration'
+import { shouldShowPendingPlan } from '~/utils/runGraphNavigation'
 import { findingCounts, groupFindings } from '~/utils/reviewFindings'
 import type { OutcomeItem, RunState } from '~/utils/orchestratorView'
 import { formatCost, phaseState, recoveryAdvice, runOutcomeView, selectedPhaseIndex } from '~/utils/orchestratorView'
@@ -176,7 +177,7 @@ function select(index: number) {
   ui.go({ view: 'tasks', phase: phases.value[index]?.phase.id })
 }
 watch(() => props.run.decisions?.find(d => d.kind === 'plan' && d.status === 'pending')?.id, id => {
-  if (id && view.value !== 'plan' && view.value !== 'graph' && !ui.current.phase) ui.current = { view: 'plan' }
+  if (shouldShowPendingPlan(id, ui.current)) ui.current = { view: 'plan' }
 }, { immediate: true })
 watch(() => selected.value?.phase.id, revealSelection, { flush: 'post' })
 const asideWidth = ref(360)

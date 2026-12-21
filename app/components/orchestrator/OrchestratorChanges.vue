@@ -2,7 +2,7 @@
 import { FileCode2, FileMinus2, FilePlus2, GitCommitHorizontal, GitCompare, MessageSquare, MessageSquarePlus } from 'lucide-vue-next'
 import { baseName } from '~/utils/paths'
 import type { Orchestration, Phase, PhaseTask, RunChanges } from '~/types/orchestration'
-import { splitPatch } from '~/utils/runWorkspace'
+import { changeSnapshot, splitPatch } from '~/utils/runWorkspace'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { useGitLog } from '~/stores/gitLog'
@@ -43,9 +43,8 @@ function snapshot(p: Phase, c: RunChanges, task?: PhaseTask) {
 const entries = computed(() => {
   if (scope.value === 'entire') return props.run.phases.flatMap(p => p.changes ? [snapshot(p, p.changes)] : [])
   const p = props.phase
-  const task = p.tasks?.find(task => task.id === scope.value)
-  if (task?.changes) return [snapshot(p, task.changes, task)]
-  return p.changes ? [snapshot(p, p.changes)] : []
+  const selected = changeSnapshot(p, scope.value)
+  return selected ? [snapshot(p, selected.changes, selected.task)] : []
 })
 const summary = computed(() => {
   const paths = new Set(entries.value.flatMap(e => e.changes.files))

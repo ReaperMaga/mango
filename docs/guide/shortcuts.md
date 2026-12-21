@@ -120,11 +120,11 @@ With a graph step focused, use these keys to move around the [run graph](./orche
 
 | Keys | Action |
 | --- | --- |
-| Arrow keys | Move to a nearby step |
+| Arrow keys | Move to a nearby step. From the top row, **Up** reaches the phase header. **Down** returns to the last focused member. |
 | <kbd>Home</kbd> / <kbd>End</kbd> | First / last visible step in run order |
 | <kbd>Enter</kbd> or <kbd>Space</kbd> | Inspect the focused step |
 | <kbd>+</kbd> / <kbd>−</kbd> | Expand / collapse a focused phase, or zoom in / out on other steps |
-| <kbd>0</kbd> | Fit the whole graph |
+| <kbd>0</kbd> | Fit the graph at a readable scale. Press again to fit the whole run. |
 | <kbd>/</kbd> | Focus search |
 | <kbd>Enter</kbd> / <kbd>Shift</kbd> <kbd>Enter</kbd> in search | Next / previous match |
 | <kbd>Esc</kbd> | Close the inspector, clear search text or clear highlighting, depending on focus |

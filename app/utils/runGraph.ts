@@ -61,7 +61,7 @@ export interface RunProjection {
 // Include line breaks inside quotes and escaped spaces inside a shell word. Stop at
 // the bounded end of input if the report cuts off in the middle of a credential.
 const QUOTED_OR_WORD = String.raw`(?:"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?$)|\x60[^\x60]*(?:\x60|$)|(?:\\[\s\S]|[^\s"'\x60\\])+\\?)`
-const SECRET_NAME = String.raw`[\w.-]{0,40}(?:passw(?:or)?d|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|client[_-]?secret|credentials?|cookie|session[_-]?(?:id|key)|authorization|auth)[\w.-]{0,40}`
+const SECRET_NAME = String.raw`[\w.-]{0,40}(?:passw(?:or)?d|passphrase|(?:\b|[_-])pass\b|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|client[_-]?secret|credentials?|cookie|session[_-]?(?:id|key)|authorization|auth)[\w.-]{0,40}`
 const CREDENTIALS: readonly [RegExp, string][] = [
   // Strip key blocks before a name or flag can remove the opening marker.
   [/-----BEGIN [\w -]{0,40}PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [\w -]{0,40}PRIVATE KEY(?: BLOCK)?-----|$)/gi, '[credential]'],
@@ -70,11 +70,13 @@ const CREDENTIALS: readonly [RegExp, string][] = [
   // `curl -u name:secret`, `--user`, `--proxy-user`, `-U`: basic credentials, quoted or not.
   [new RegExp(String.raw`(?:^|\s)(?:-[uU](?:\s+|=)?|--(?:user|proxy-user|basic-auth)(?:\s+|=))(?:[^\s:"']*:${QUOTED_OR_WORD}|(?=["'])${QUOTED_OR_WORD})`, 'g'), ' [credential]'],
   // Flags that carry a secret as their argument.
-  [new RegExp(String.raw`(?:^|\s)--(?:access-|auth-|api-|client-|oauth2-)?(?:token|password|passwd|pass|secret|api-key|key|bearer|cookie|credentials?)(?:\s+|=)${QUOTED_OR_WORD}`, 'gi'), ' [credential]'],
+  // Docker login and sshpass take a separate argument, mysql also accepts -pVALUE.
+  [new RegExp(String.raw`(\b(?:docker\s+login|sshpass|mysql)\b[^;|&\n]{0,400}?\s)-p(?:\s+|=)?${QUOTED_OR_WORD}`, 'g'), '$1[credential]'],
+  [new RegExp(String.raw`(?:^|\s)--(?:access-|auth-|api-|client-|oauth2-)?(?:token|password|passwd|passphrase|pass|secret|api-key|key|bearer|cookie|credentials?)(?:\s+|=)${QUOTED_OR_WORD}`, 'gi'), ' [credential]'],
   [new RegExp(String.raw`(?:^|\s)-b(?:\s+|=)${QUOTED_OR_WORD}`, 'g'), ' [credential]'],
   // Unambiguous names can precede ordinary words. For general prose like "the token was", require a token shape.
-  [new RegExp(String.raw`(\b(?:password|passwd|aws_(?:secret_access_key|session_token)|api[ _-]?key|client[ _-]?secret))\s+(?:is\s+)?(?![:=])${QUOTED_OR_WORD}`, 'gi'), '$1 [credential]'],
-  [new RegExp(String.raw`(\b${SECRET_NAME})\s+is\s+${QUOTED_OR_WORD}`, 'gi'), '$1 [credential]'],
+  [new RegExp(String.raw`(\b(?:[\w.-]{1,40}[_-]pass|(?:[\w.-]{1,40}[_-])?(?:password|passwd|passphrase|api[ _-]?key|client[ _-]?secret)|aws_(?:secret_access_key|session_token)))\s+(?:(?:is|to)\s+)?(?![:=])${QUOTED_OR_WORD}`, 'gi'), '$1 [credential]'],
+  [new RegExp(String.raw`(\b${SECRET_NAME})\s+(?:is|to)\s+${QUOTED_OR_WORD}`, 'gi'), '$1 [credential]'],
   // Header continuations and Markdown-wrapped names in agent reports.
   [new RegExp(String.raw`(\b${SECRET_NAME})["'\x60*]{0,3}\s*[:=]\s*${QUOTED_OR_WORD}`, 'gi'), '$1=[credential]'],
   [/=\[credential\][^\n]*(?:\n[ \t]+[^\n]*)+/g, '=[credential]'],
@@ -145,7 +147,7 @@ type Fact =
   | { t: 'decision'; d: Decision }
   | { t: 'commit' | 'ci' | 'publication'; p: Phase; i: number; round?: number }
   | { t: 'repair'; row: RunAttempt }
-  | { t: 'retry'; row: RunAttempt }
+  | { t: 'retry'; row: RunAttempt; replaced?: boolean }
   | { t: 'completion'; n: number; cycle: number; result?: Orchestration['lastCheck'] }
   | { t: 'summary'; historical?: boolean }
   | { t: 'runPublication'; historical?: boolean }
@@ -691,7 +693,7 @@ function walk(o: Orchestration): Walk {
           return
         }
         const retry = add(node.kind, node.phaseId, entityOf(node.id), savedAttempt(a, k + 1),
-          node.title, { t: 'retry', row: a })
+          node.title, { t: 'retry', row: a, replaced: true })
         if (chain) link('history', chain, retry)
         else {
           for (const e of raw.filter(e => e.to === id)) {
@@ -1008,6 +1010,7 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
     const model = scrubText(own.findLast(a => a.model)?.model ??
       (fact.t === 'task' || fact.t === 'fixTask' ? fact.task.assigned?.model : undefined), 256) || null
     const state = { status: s.status, reason: s.reason ?? null, personaId: s.persona ?? null, model, measurements,
+      ...(fact.t === 'retry' && fact.replaced || fact.t === 'task' && fact.retry ? { replaced: true as const } : {}),
       ...(last?.operation ? { operation: last.operation } : {}) }
     states.set(node.id, state)
     nodes.set(node.id, state)
@@ -1044,7 +1047,7 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
     const leadJob = (busy: GraphStatus = 'running') => ({ status: inFlight(lead, true, busy), persona: lead })
     const later = () => ({ status: (projected ? 'planned' : 'queued') as GraphStatus, persona: lead })
     switch (f.t) {
-      case 'goal': return { status: o.status === 'draft' ? 'planned' : 'finished' }
+      case 'goal': return { status: o.status === 'draft' ? 'planned' : 'unknown' }
       case 'plan': {
         if (!f.latest) return { status: 'superseded', persona: lead }
         if (o.planned && !o.plan?.request) return { status: 'finished', persona: lead }

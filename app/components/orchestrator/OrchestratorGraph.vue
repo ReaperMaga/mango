@@ -2,7 +2,11 @@
 import { ArrowLeft, Timer } from 'lucide-vue-next'
 import type { Orchestration } from '~/types/orchestration'
 import type { GraphDestination, GraphViewport } from '~/types/runGraph'
-import { projectRun, type RunProjection } from '~/utils/runGraph'
+import { graphRoute } from '~/utils/runGraphNavigation'
+import { scrubText } from '~/utils/runGraph'
+import { nodeLabeler } from '~/utils/runGraphLinks'
+import { useRunGraphProjection } from '~/composables/runGraphProjection'
+import { runningLegacyJobs } from '~/composables/runSignals'
 import { focusNodes, reconcileViewport } from '~/utils/runGraphTraversal'
 import { createLayoutCache, phasesToReveal } from '~/utils/runGraphLayout'
 import { initialViewport } from '~/utils/runGraphViewport'
@@ -16,24 +20,23 @@ const { t } = useI18n()
 const ui = useRunWorkspace()
 const threads = useThreads()
 const clock = useNow(5000)
+const { personaName } = useOrchestratorWords()
 const permissions = computed(() => props.run.status === 'running'
-  ? teamPrompts(props.run).filter(p => threads.byId(p.id)?.team?.persona === p.person.id).map(p => p.person.id) : [])
+  ? teamPrompts(props.run).filter(p => {
+    const chat = threads.byId(p.id)
+    return chat?.team?.persona === p.person.id && chat.projectPath === props.run.projectPath
+  }).map(p => p.person.id) : [])
 const timing = ref(false)
 const chatUnavailable = ref(false)
 const canvas = ref<{ reveal(id: string): void; focusSelected(): void }>()
 const inspector = ref<{ focus(): void }>()
 const details = ref<HTMLElement>()
-// projectRun keeps structural identity across ticks. An archive has no running clock.
-const projection = computed<RunProjection>(previous => {
+const projection = useRunGraphProjection(() => props.run, clock, () => {
   const run = props.run
-  if (isEnvPath(run.projectPath) || !run.archived && (run.status === 'running' || run.waiting)) void clock.value
-  const now = Date.now()
-  return projectRun(run, {
-    ...runFreshness(run, now),
-    now: run.archived ? null : now,
-    permissions: permissions.value,
-  }, previous)
-})
+  if (isEnvPath(run.projectPath)) void clock.value
+  return runFreshness(run, Date.now())
+}, () => ({ permissions: permissions.value, running: runningLegacyJobs(props.run, threads.byId) }))
+
 function startView() {
   const { graph, live } = projection.value
   return initialViewport(phasesToReveal(graph, [], focusNodes(graph, live, 'active')))
@@ -52,10 +55,16 @@ watch(() => projection.value.graph, graph => {
   if (next !== viewport.value) update(next)
 }, { immediate: true })
 
-function nodeLabel(id: string) {
-  const node = projection.value.graph.nodes.find(n => n.id === id)
-  return node?.title || (node ? t('graphUI.kind.' + node.kind) : t('runUI.unavailable'))
-}
+const nodeLabel = computed(() => nodeLabeler(structure.value, projection.value.live, {
+  kind: kind => t('graphUI.kind.' + kind),
+  round: n => t('graphUI.round', { n }),
+  attempt: n => t('graphUI.attempt', { n }),
+  revision: n => t('graphUI.revision', { n }),
+  persona: id => {
+    const p = props.run.personas.find(person => person.id === id)
+    return p ? scrubText(personaName(p), 120) : null
+  },
+}))
 function select(id: string) {
   canvas.value?.reveal(id)
   timing.value = false
@@ -74,32 +83,20 @@ watch(() => viewport.value.selectedNodeId, () => {
 }, { flush: 'post' })
 
 function open(target: GraphDestination) {
-  const run = props.run
-  if (target.view === 'chat') {
-    const id = run.chats[target.personaId]
-    const chat = id && threads.byId(id)
-    if (chat && chat.team?.run === run.id && chat.team.persona === target.personaId && chat.projectPath === run.projectPath) {
-      threads.show(chat.id)
-    } else chatUnavailable.value = true
-    return
-  }
-  if (target.view === 'decision') {
-    const decision = run.decisions?.find(d => d.id === target.decisionId)
-    if (!decision) return
-    if (decision.status === 'pending' && !run.archived) return showDecisionInbox(run.id)
-    if (decision.status === 'answered') {
-      ui.go({ view: 'overview' })
-      nextTick(() => {
-        const detail = ui.scroll?.querySelector<HTMLDetailsElement>(`[data-decision="${CSS.escape(decision.id)}"]`)
-        if (!detail) return
-        detail.open = true
-        detail.querySelector('summary')?.focus()
-      })
-    } else ui.go({ view: decision.kind === 'plan' ? 'plan' : 'results', phase: decision.phase })
-    return
-  }
-  if (target.phase && !run.phases.some(p => p.id === target.phase && (!target.task || p.tasks?.some(t => t.id === target.task)))) return
-  ui.go(target.view === 'results' && !target.phase ? { view: 'overview' } : target)
+  const route = graphRoute(props.run, target, threads.byId)
+  if (!route) return
+  chatUnavailable.value = route.kind === 'unavailable'
+  if (route.kind === 'unavailable') return
+  if (route.kind === 'chat') return threads.show(route.id)
+  if (route.kind === 'inbox') return showDecisionInbox(props.run.id, route.decisionId)
+  ui.go(route.location)
+  const { decisionId } = route
+  if (decisionId) nextTick(() => {
+    const detail = ui.scroll?.querySelector<HTMLDetailsElement>('[data-decision="' + CSS.escape(decisionId) + '"]')
+    if (!detail) return
+    detail.open = true
+    detail.querySelector('summary')?.focus()
+  })
 }
 </script>
 

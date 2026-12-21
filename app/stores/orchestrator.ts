@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { observeLegacyDispatch, signalRunSave } from '~/composables/runSignals'
 import type { Attachment } from '~/types/chat'
 import type { WorkerGroup, Phase, PhaseTask, Workflow, FeedbackItem, DecisionAction } from '~/types/orchestration'
 import type { RunSource } from '~/types/orchestrationSource'
@@ -908,8 +909,14 @@ export const useOrchestrator = defineStore('orchestrator', {
 
     /** Saves one run (`id`) or all of them (none given: also how removals reach the disk). */
     persist(id?: string) {
-      if (id) dirty.add(id)
-      else sweep = true
+      if (id) {
+        dirty.add(id)
+        const run = this.byId(id)
+        if (run) signalRunSave(run)
+      } else {
+        sweep = true
+        for (const run of this.runs) signalRunSave(run)
+      }
       this._schedule()
     },
 
@@ -1441,6 +1448,7 @@ export const useOrchestrator = defineStore('orchestrator', {
         : t('orchestrator.engine.fresh.after')
       let reserved = false
       let dispatched = false
+      let releaseDispatch: (() => void) | undefined
       try {
         const job = withGoalAttachments({ ...o, goalAttachments: opts.attachments }, input.prompt)
         const attachments = [...new Map([...(input.attachments ?? []), ...(job.attachments ?? [])].map(f => [f.id, f])).values()]
@@ -1450,6 +1458,7 @@ export const useOrchestrator = defineStore('orchestrator', {
           offset = chat.messages.length - 1
         }, onDispatch: () => {
           dispatched = true
+          if (!o.format) releaseDispatch = observeLegacyDispatch(o, personaId, chat)
           observer?.started(chat.model ?? undefined)
         }, ...(fresh !== undefined ? { fresh } : {}) })
         // Refused before the chat was reserved. The store marks later refusals itself.
@@ -1464,6 +1473,7 @@ export const useOrchestrator = defineStore('orchestrator', {
         }
         return result
       } finally {
+        releaseDispatch?.()
         started.delete(chat.id)
       }
     },

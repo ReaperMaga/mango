@@ -4,6 +4,31 @@ import { DEFAULT_SETTINGS, demoOrchestration } from '../app/utils/orchestration.
 import { graphNodeId } from '../app/types/runGraph.ts'
 import { projectRun, scrubText } from '../app/utils/runGraph.ts'
 import { inspectRunNode } from '../app/utils/runGraphInspector.ts'
+import { mockRunGraph } from '../app/utils/mockRunGraph.ts'
+
+test('graph task labels and inspector reports hide alphabetic credentials while retaining context', () => {
+  for (const sample of [
+    'Set password to PRIVATEVALUE', 'passphrase: PRIVATEVALUE', 'docker login -p PRIVATEVALUE',
+    'DB_PASS=PRIVATEVALUE', 'set the DB_PASS to PRIVATEVALUE', 'the passphrase is PRIVATEVALUE',
+    'mysql -u root -pPRIVATEVALUE db', 'sshpass -p PRIVATEVALUE ssh host', 'AZURE_CLIENT_SECRET PRIVATEVALUE',
+    'PASS=PRIVATEVALUE', '--passphrase PRIVATEVALUE', 'sshpass -pPRIVATEVALUE ssh host',
+    'mysql -P 3306 -pPRIVATEVALUE db',
+    'sshpass -p "two words PRIVATEVALUE" ssh host', 'Set password to "two words PRIVATEVALUE"',
+  ]) {
+    const run = mockRunGraph('review-loop')
+    const phase = run.phases[0]!
+    const task = phase.tasks![0]!
+    task.title = 'Login check. ' + sample
+    task.report = 'Tests pass after migration. ' + sample + ' Verified.'
+    const { graph } = projectRun(run, { now: run.updatedAt, observedAt: null, freshness: 'local' })
+    const id = graphNodeId('task', phase.id, task.id, null)
+    const label = graph.nodes.find(node => node.id === id)!.title!
+    const report = inspectRunNode(run, graph, id)!.entries.find(e => e.kind === 'report')!.text
+    assert.match(label, /^Login check\./)
+    assert.match(report, /^Tests pass after migration\..*Verified\.$/)
+    assert.doesNotMatch(label + report, /PRIVATEVALUE|two words/)
+  }
+})
 
 test('graph redacts complete multiline, formatted and shell credentials before excerpting', () => {
   for (const sample of [

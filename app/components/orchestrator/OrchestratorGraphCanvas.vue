@@ -7,15 +7,19 @@ import {
 } from 'lucide-vue-next'
 import type { Persona } from '~/types/orchestration'
 import type {
-  GraphLayout, GraphLiveState, GraphNode, GraphNodeKind, GraphNodeState, GraphReason, GraphStatus, GraphViewport, RunGraph,
+  GraphLayout, GraphLiveState, GraphNode, GraphNodeKind, GraphNodeState, GraphRect, GraphStatus, GraphViewport, RunGraph,
 } from '~/types/runGraph'
-import { focusNodes, graphIndex, neighborIn, searchGraph } from '~/utils/runGraphTraversal'
+import { focusNodes, graphIndex, searchGraph } from '~/utils/runGraphTraversal'
 import {
-  READABLE_ZOOM, canZoomIn, canZoomOut, clockText, cycle, drawSet, edgePath, edgeStyle, elapsedMs, ensureVisible, fitViewport, followStep,
+  READABLE_ZOOM, canZoomIn, canZoomOut, clockText, cycle, drawSet, edgePath, edgeStyle, elapsedMs, ensureVisible, followStep,
   highlightOf, isActiveStatus, isPlaced, placeViewport, neighbours, panViewport, readingOrder, resetViewport, revealNode, setAllPhases, shownAs,
   statusTone, togglePhase, worldWindow, zoomPercent, zoomViewport,
 } from '~/utils/runGraphViewport'
-import { GRAPH_NODE, GRAPH_PHASE, GRAPH_FRAME } from '~/utils/runGraphLayout'
+import type { DrawSet } from '~/utils/runGraphViewport'
+import {
+  REGION_ZOOM, attemptLabels, fitOrRegion, followFocus, frameOf, keyboardNeighbor, keyboardRect, reasonWords, stableDraw, stableWindow,
+} from '~/utils/runGraphCanvas'
+import { GRAPH_PHASE } from '~/utils/runGraphLayout'
 import { ZOOM } from '~/utils/runGraphTraversal'
 import { scrubText } from '~/utils/runGraph'
 import { formatLocale } from '~/i18n'
@@ -42,7 +46,7 @@ const emit = defineEmits<{
   inspect: []
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { personaName } = useOrchestratorWords()
 const uid = useId()
 
@@ -54,29 +58,34 @@ const statusText = (status: GraphStatus) => t('graphUI.status.' + status)
 
 const index = computed(() => graphIndex(props.graph))
 const titleOf = (node: GraphNode | undefined) => (node ? node.title?.trim() || kindText(node.kind) : t('graphUI.unknownStep'))
-const nodeTitle = (id: string | null) => titleOf(id ? index.value.nodes.get(id) : undefined)
-
-function reasonText(reason: GraphReason | null | undefined): string {
-  if (!reason) return ''
-  if ('label' in reason && reason.label && reason.heldByNodeId) {
-    return t(`graphUI.${reason.code}By`, { node: nodeTitle(reason.heldByNodeId), label: reason.label })
-  }
-  return t('graphUI.reason.' + reason.code)
+/** A node named in a reason or an input: its title, with its attempt when it has one, so tries never read the same. */
+function nodeTitle(id: string | null) {
+  const node = id ? index.value.nodes.get(id) : undefined
+  const attempt = node ? attemptText(node) : ''
+  return attempt ? t('graphUI.withAttempt', { node: titleOf(node), attempt }) : titleOf(node)
 }
 
-const personaMap = computed(() => new Map((props.personas ?? []).map(p => [p.id, p])))
+/** The reason as the inspector says it: a pending step waits for a node, a closed one names the node that decided it. */
+function reasonText(state: GraphNodeState | undefined): string {
+  const words = reasonWords(state?.reason, state?.status, id => index.value.nodes.has(id))
+  if (!words) return ''
+  return t('graphUI.' + words.key, { node: words.nodeId ? nodeTitle(words.nodeId) : '', label: words.label })
+}
+
+const personaMap = computed(() => new Map((props.personas ?? []).map(p => [p.id, scrubText(personaName(p), 120)])))
 const ownerText = (state: GraphNodeState | undefined) => {
   if (!state?.personaId) return ''
-  const p = personaMap.value.get(state.personaId)
-  return p ? scrubText(personaName(p), 120) : ''
+  return personaMap.value.get(state.personaId) ?? ''
 }
 
+const attempts = computed(() => attemptLabels(props.graph))
+/** Round and attempt: each saved try is "Attempt n", the logical step after them "Retry · attempt n". */
 function attemptText(node: GraphNode): string {
-  const a = node.attempt
+  const a = attempts.value.get(node.id)
   if (!a) return ''
   const parts: string[] = []
-  if (a.round !== null && a.round >= 0) parts.push(t('graphUI.round', { n: a.round + 1 }))
-  if (a.tryNumber !== null && a.tryNumber > 1) parts.push(t('graphUI.attempt', { n: a.tryNumber }))
+  if (a.round !== null) parts.push(t('graphUI.round', { n: a.round }))
+  if (a.attempt !== null) parts.push(t(a.retry ? 'graphUI.retryAttempt' : 'graphUI.attempt', { n: a.attempt }))
   return parts.join(' · ')
 }
 
@@ -171,6 +180,7 @@ function reveal(id: string) {
   const next = revealNode(props.graph, base, id)
   const shown = shownAs(props.graph, next.expandedPhaseIds, id)
   focusId.value = shown ?? id
+  region.value = null
   manual(next)
   pendingReveal.value = id
   if (outline.value) nextTick(() => outlineList.value?.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' }))
@@ -184,6 +194,7 @@ const dragging = ref(false)
 let pending = { dx: 0, dy: 0 }
 let panFrame = 0
 function flushPan() {
+  region.value = null
   panFrame = 0
   const { dx, dy } = pending
   pending = { dx: 0, dy: 0 }
@@ -232,13 +243,21 @@ function onWheel(e: WheelEvent) {
 // ---------------------------------------------------------------------------------------------------------
 // What to draw
 
-const viewWindow = computed(() => worldWindow(props.viewport, view))
+// Both keep their previous value while equal: a pan inside a tile, or across tiles that draw the same nodes,
+// changes only the world transform; routes and nodes are not rebuilt.
+const viewWindow = computed<GraphRect>(prev => stableWindow(prev, worldWindow(props.viewport, view)))
 const focusId = ref<string | null>(null)
-const draw = computed(() => drawSet(props.graph, props.layout, viewWindow.value, zoom.value,
-  [props.viewport.selectedNodeId, focusId.value].filter((id): id is string => !!id)))
-const highlight = computed(() => highlightOf(props.graph, props.layout, props.viewport, props.live))
+const selected = computed(() => props.viewport.selectedNodeId)
+const expanded = computed(() => props.viewport.expandedPhaseIds)
+const query = computed(() => props.viewport.query)
+const mode = computed(() => props.viewport.highlight)
+const draw = computed<DrawSet>(prev => stableDraw(prev, drawSet(props.graph, props.layout, viewWindow.value, zoom.value,
+  [selected.value, focusId.value].filter((id): id is string => !!id))))
+const highlight = computed(() => highlightOf(props.graph, props.layout, {
+  expandedPhaseIds: expanded.value, selectedNodeId: selected.value, highlight: mode.value,
+}, mode.value === 'critical-path' ? props.live : null))
 const dimming = computed(() => highlight.value.nodes.size > 0)
-const selectedShown = computed(() => props.viewport.selectedNodeId ? shownAs(props.graph, props.viewport.expandedPhaseIds, props.viewport.selectedNodeId) : null)
+const selectedShown = computed(() => selected.value ? shownAs(props.graph, expanded.value, selected.value) : null)
 
 const stateOf = (id: string) => props.live?.nodes.get(id)
 const members = computed(() => {
@@ -246,17 +265,17 @@ const members = computed(() => {
   for (const n of props.graph.nodes) if (n.kind !== 'phase' && n.phaseId) count.set(n.phaseId, (count.get(n.phaseId) ?? 0) + 1)
   return count
 })
-const isOpen = (node: GraphNode) => node.kind === 'phase' && !!node.phaseId && props.viewport.expandedPhaseIds.includes(node.phaseId)
+const isOpen = (node: GraphNode) => node.kind === 'phase' && !!node.phaseId && expanded.value.includes(node.phaseId)
 
 // Search: localized kind and status, owner and title all match.
-const hits = computed(() => searchGraph(props.graph, props.viewport.query, node => {
+const hits = computed(() => searchGraph(props.graph, query.value, node => {
   const s = stateOf(node.id)
   return [node.title, kindText(node.kind), attemptText(node), s ? statusText(s.status) : '',
     s?.operation && t('graphUI.operation.' + s.operation), ownerText(s)].filter(Boolean).join(' ')
 }))
 const hitSet = computed(() => {
   const shown = new Set<string>()
-  for (const id of hits.value) { const s = shownAs(props.graph, props.viewport.expandedPhaseIds, id); if (s) shown.add(s) }
+  for (const id of hits.value) { const s = shownAs(props.graph, expanded.value, id); if (s) shown.add(s) }
   return shown
 })
 const hitIndex = computed(() => (props.viewport.selectedNodeId ? hits.value.indexOf(props.viewport.selectedNodeId) : -1))
@@ -274,12 +293,12 @@ watch(ticking, (on) => {
 interface Shown {
   id: string
   node: GraphNode
-  rect: { x: number; y: number; width: number; height: number }
+  rect: GraphRect
   state: GraphNodeState | undefined
   open: boolean
 }
 // Keep the phase title and collapse control reachable even in a long horizontal group.
-function phaseHead(rect: Shown['rect']) {
+function phaseHead(rect: GraphRect) {
   const available = view.width / zoom.value
   const start = -props.viewport.offset.x / zoom.value - rect.x
   const left = Math.max(0, Math.min(rect.width - GRAPH_PHASE.width, start))
@@ -293,6 +312,9 @@ const shown = computed<Shown[]>(() => draw.value.nodes.map(id => ({
   state: stateOf(id),
   open: isOpen(index.value.nodes.get(id)!),
 })).filter(s => s.node && s.rect))
+/** Open phases draw as frames (their header follows the pan), everything else as memoized cards. */
+const frames = computed(() => shown.value.filter(s => s.open))
+const cards = computed(() => shown.value.filter(s => !s.open))
 
 const edgeLookup = computed(() => new Map(props.graph.edges.map(e => [e.id, e])))
 const drawnRoutes = computed(() => draw.value.edges.map((id) => {
@@ -300,22 +322,69 @@ const drawnRoutes = computed(() => draw.value.edges.map((id) => {
   return { id, d: edgePath(props.layout.edges.get(id) ?? []), style: edge ? edgeStyle(edge, props.live) : 'dependency' as const }
 }).filter(r => r.d))
 
-function label(s: Shown): string {
+/** A drawn node's words, built once per node and reused until its node, state, owner, match or language changes. */
+interface Words {
+  title: string
+  attempt: string
+  status: string
+  owner: string
+  steps: string
+  /** Measured time of finished work; active work's clock comes from `clocks`. */
+  time: string
+  label: string
+  /** What made these words: reused while all of it is the same. */
+  key: readonly unknown[]
+}
+const wordCache = new Map<string, Words>()
+const sameKey = (a: readonly unknown[], b: readonly unknown[]) => a.length === b.length && a.every((x, i) => x === b[i])
+
+function wordsOf(s: Shown, hit: boolean, lang: string): Words {
+  const steps = s.node.kind === 'phase' ? members.value.get(s.node.phaseId ?? '') ?? 0 : -1
+  const key = [s.node, s.state, hit, lang, personaMap.value, attempts.value, index.value, steps] as const
+  const had = wordCache.get(s.id)
+  if (had && sameKey(had.key, key)) return had
+  const title = s.state?.operation ? t('graphUI.operation.' + s.state.operation) : titleOf(s.node)
+  const attempt = attemptText(s.node)
+  const status = s.state ? statusText(s.state.status) : t('graphUI.unavailable')
+  const owner = ownerText(s.state)
+  const stepsText = steps >= 0 ? t('graphUI.steps', { n: steps }, steps) : ''
+  const time = isActiveStatus(s.state?.status) ? '' : clockText(elapsedMs(s.state, 0))
   const parts = [s.node.title ? kindText(s.node.kind) + ' · ' + s.node.title : kindText(s.node.kind)]
   if (s.state?.operation) parts.push(t('graphUI.operation.' + s.state.operation))
-  const attempt = attemptText(s.node)
   if (attempt) parts.push(attempt)
-  parts.push(s.state ? statusText(s.state.status) : t('graphUI.unavailable'))
-  const reason = reasonText(s.state?.reason)
+  parts.push(status)
+  const reason = reasonText(s.state)
   if (reason) parts.push(reason)
-  const owner = ownerText(s.state)
   if (owner) parts.push(owner)
-  const time = clockText(elapsedMs(s.state, now.value))
   if (time) parts.push(t('graphUI.elapsed', { time }))
-  if (s.node.kind === 'phase') parts.push(t('graphUI.steps', { n: members.value.get(s.node.phaseId ?? '') ?? 0 }, members.value.get(s.node.phaseId ?? '') ?? 0))
-  if (hitSet.value.has(s.id)) parts.push(t('graphUI.match'))
-  return parts.join('. ')
+  if (stepsText) parts.push(stepsText)
+  if (hit) parts.push(t('graphUI.match'))
+  const words = { title, attempt, status, owner, steps: stepsText, time, label: parts.join('. '), key }
+  wordCache.set(s.id, words)
+  return words
 }
+
+/** Words of every drawn node: a pan or a clock tick does not rebuild them. */
+const words = computed(() => {
+  const lang = locale.value
+  const out = new Map<string, Words>()
+  for (const s of shown.value) out.set(s.id, wordsOf(s, hitSet.value.has(s.id), lang))
+  if (wordCache.size > out.size * 4 + 256) for (const id of wordCache.keys()) if (!out.has(id)) wordCache.delete(id)
+  return out
+})
+
+/** The clock of drawn active work: the only thing a tick changes. */
+const clocks = computed(() => {
+  const out = new Map<string, { time: string; label: string }>()
+  for (const s of shown.value) {
+    if (!isActiveStatus(s.state?.status)) continue
+    const time = clockText(elapsedMs(s.state, now.value))
+    const w = words.value.get(s.id)
+    if (time && w) out.set(s.id, { time, label: w.label + '. ' + t('graphUI.elapsed', { time }) })
+  }
+  return out
+})
+const labelOf = (id: string) => clocks.value.get(id)?.label ?? words.value.get(id)?.label ?? ''
 
 // ---------------------------------------------------------------------------------------------------------
 // Actions from the toolbar and the keyboard: all only change what is seen
@@ -328,6 +397,8 @@ function select(id: string | null) {
 function toggle(node: GraphNode, open?: boolean) {
   if (node.kind !== 'phase' || !node.phaseId) return
   focusId.value = node.id
+  // Collapsing moves focus to the group; expanding it again keeps focus on its header, and Down returns to the
+  // member last focused inside.
   const keyboard = document.activeElement?.hasAttribute('data-node')
   commit(togglePhase(props.graph, props.viewport, node.phaseId, open))
   pendingReveal.value = node.id
@@ -340,8 +411,26 @@ function expandAll(open: boolean) {
   pendingReveal.value = anchor ?? null
 }
 const zoomBy = (factor: number) => manual(zoomViewport(props.viewport, factor, view))
-const fit = () => manual(glide(fitViewport(props.viewport, props.layout, view)))
-const reset = () => manual(glide(resetViewport(props.viewport, props.layout)))
+/**
+ * Fit. A run too large to read whole shows a readable region around the selection, active or blocked work or the
+ * keyboard focus, and says so with a way to fit it whole and the outline; Fit again while that shows (or "Fit whole
+ * run") fits all.
+ */
+const region = ref<{ nodeId: string | null } | null>(null)
+function fit(whole = !!region.value) {
+  const first = (ids: readonly string[]) => ids.map(id => shownAs(props.graph, props.viewport.expandedPhaseIds, id)).find(id => id && props.layout.nodes.has(id))
+  const anchor = selectedShown.value ?? first(active.value) ?? first(blocked.value) ?? (focusId.value && props.layout.nodes.has(focusId.value) ? focusId.value : null)
+  const next = fitOrRegion(props.viewport, props.layout, view, anchor ? targetRect(anchor) : null, whole)
+  region.value = next.region ? { nodeId: anchor ?? null } : null
+  manual(glide(next.viewport))
+}
+const reset = () => { region.value = null; manual(glide(resetViewport(props.viewport, props.layout))) }
+// The region notice stays while the region's zoom does: zooming or another fit ends it.
+watch(() => props.viewport.zoom, (z) => { if (region.value && Math.abs(z - REGION_ZOOM) > 1e-6) region.value = null })
+const regionText = computed(() => {
+  if (!region.value) return ''
+  return region.value.nodeId ? t('graphUI.region', { node: nodeTitle(region.value.nodeId) }) : t('graphUI.regionStart')
+})
 function goHit(step: 1 | -1) {
   const id = cycle(hits.value, props.viewport.selectedNodeId, step)
   if (id) reveal(id)
@@ -362,18 +451,32 @@ const allExpanded = computed(() => {
 const phaseCount = computed(() => props.graph.nodes.filter(n => n.kind === 'phase' && n.phaseId).length)
 
 // Follow: after a live or structural update, keep the followed work in view; it moves only when it left the view.
+// Keyboard focus never stays on a step the move left out of view: it goes to the followed step instead.
 let followed: string | null = null
 watch([() => props.live, () => props.layout, () => props.viewport.follow, () => view.width], () => {
   if (!props.viewport.follow || !props.live || !placed.value || !view.width) return
-  const step = followStep(props.graph, props.live, props.layout, props.viewport, view, followed)
+  const before = props.viewport
+  const step = followStep(props.graph, props.live, props.layout, before, view, followed)
   followed = step.target
-  if (step.viewport !== props.viewport) commit(glide(step.viewport))
+  if (step.viewport === before) return
+  const el = document.activeElement as HTMLElement | null
+  const inside = !!el && !!frame.value?.contains(el) ? el.getAttribute('data-node') : null
+  const current = inside ?? focusId.value
+  const target = step.target ? shownAs(props.graph, step.viewport.expandedPhaseIds, step.target) : null
+  const to = current ? followFocus(targetRect(current), before, step.viewport, view, target && props.layout.nodes.has(target) ? target : null) : null
+  commit(glide(step.viewport))
+  if (!to) return
+  focusId.value = to
+  if (inside) nextTick(() => frame.value?.querySelector<HTMLElement>(`[data-node="${CSS.escape(to)}"]`)?.focus({ preventScroll: true }))
 })
 
 // Keyboard: arrows move between steps by position, Home and End go to the first and last.
 const order = computed(() => readingOrder(props.graph, props.layout))
 watch(order, (ids) => {
   if (focusId.value && props.layout.nodes.has(focusId.value)) return
+  // A collapsed member hands focus to its group, so focus is not lost to the start.
+  const group = focusId.value ? shownAs(props.graph, props.viewport.expandedPhaseIds, focusId.value) : null
+  if (group && props.layout.nodes.has(group)) { focusId.value = group; return }
   const first = active.value[0]
   focusId.value = selectedShown.value ?? (first && shownAs(props.graph, props.viewport.expandedPhaseIds, first)) ?? ids[0] ?? null
 }, { immediate: true })
@@ -383,13 +486,13 @@ defineExpose({ reveal, focusSelected: () => moveFocus(selectedShown.value ?? foc
 const toolbar = ref<{ focusSearch: () => void }>()
 
 // An open phase can span many screens. Its keyboard target is the header.
-function targetRect(id: string) {
-  const box = props.layout.nodes.get(id)
-  return box && index.value.nodes.get(id)?.kind === 'phase' && box.height > GRAPH_PHASE.height
-    ? { ...box, width: GRAPH_NODE.width, height: GRAPH_FRAME.header } : box
-}
+const targetRect = (id: string) => keyboardRect(props.graph, props.layout, props.viewport.expandedPhaseIds, id)
+/** The member last focused in each open phase, so Down from its header goes back there. */
+const lastMember = new Map<string, string>()
 function onFocus(event: FocusEvent, id: string) {
   focusId.value = id
+  const frameId = frameOf(props.graph, props.layout, props.viewport.expandedPhaseIds, id)
+  if (frameId) lastMember.set(frameId, id)
   if ((event.target as HTMLElement).matches(':focus-visible')) pendingReveal.value = id
 }
 function moveFocus(id: string | null) {
@@ -399,6 +502,7 @@ function moveFocus(id: string | null) {
     return
   }
   focusId.value = id
+  region.value = null
   manual(ensureVisible(props.viewport, targetRect(id), view))
   nextTick(() => frame.value?.querySelector<HTMLElement>(`[data-node="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }))
 }
@@ -409,7 +513,11 @@ function onNodeKey(e: KeyboardEvent, s: Shown) {
   if (e.altKey || e.ctrlKey || e.metaKey) return
   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); select(s.id); return }
   const dir = ARROWS[e.key]
-  if (dir) { e.preventDefault(); e.stopPropagation(); moveFocus(neighborIn(props.layout, s.id, dir)); return }
+  if (dir) {
+    e.preventDefault(); e.stopPropagation()
+    moveFocus(keyboardNeighbor(props.graph, props.layout, props.viewport.expandedPhaseIds, s.id, dir, lastMember.get(s.id)))
+    return
+  }
   if (e.key === 'Home' || e.key === 'End') {
     e.preventDefault(); e.stopPropagation()
     moveFocus(e.key === 'Home' ? order.value[0] ?? null : order.value[order.value.length - 1] ?? null)
@@ -443,7 +551,7 @@ const outlineRows = computed(() => order.value.map((id) => {
   return {
     id, node, state,
     depth: node.kind !== 'phase' && node.phaseId && props.layout.nodes.has(id) && props.viewport.expandedPhaseIds.includes(node.phaseId) ? 1 : 0,
-    inputs: from.slice(0, 4).map(nodeTitle).join(', ') + (from.length > 4 ? ` +${from.length - 4}` : ''),
+    inputs: from.slice(0, 4).map(i => nodeTitle(i)).join(', ') + (from.length > 4 ? ` +${from.length - 4}` : ''),
   }
 }))
 
@@ -502,7 +610,7 @@ const worldStyle = computed(() => ({
       :outline="outline"
       @zoom-in="zoomBy(ZOOM.step)"
       @zoom-out="zoomBy(1 / ZOOM.step)"
-      @fit="fit"
+      @fit="fit()"
       @reset="reset"
       @query="commit({ ...viewport, query: $event })"
       @hit="goHit"
@@ -516,6 +624,11 @@ const worldStyle = computed(() => ({
     <div v-if="notices.length || critical" class="graph__notices" role="status">
       <span v-for="n in notices" :key="n">{{ n }}</span>
       <span v-if="critical" class="graph__critical">{{ critical }}</span>
+    </div>
+    <div v-if="regionText && !outline" class="graph__region">
+      <span role="status">{{ regionText }}</span>
+      <UiButton size="sm" variant="ghost" @click="fit(true)">{{ t('graphUI.fitWhole') }}</UiButton>
+      <UiButton size="sm" variant="ghost" @click="outline = true">{{ t('graphUI.openOutline') }}</UiButton>
     </div>
 
     <ol v-if="outline" ref="outlineList" class="graph__outline" :aria-label="t('graphUI.list')">
@@ -533,7 +646,7 @@ const worldStyle = computed(() => ({
             <UiRipenessDot :status="statusTone(row.state?.status)" :size="10" />
             {{ row.state ? statusText(row.state.status) : t('graphUI.unavailable') }}
           </span>
-          <span v-if="reasonText(row.state?.reason)" class="graph__row-meta">{{ reasonText(row.state?.reason) }}</span>
+          <span v-if="reasonText(row.state)" class="graph__row-meta">{{ reasonText(row.state) }}</span>
           <span v-if="ownerText(row.state)" class="graph__row-meta">{{ ownerText(row.state) }}</span>
           <span v-if="clockText(elapsedMs(row.state, now))" class="graph__row-meta graph__time">{{ clockText(elapsedMs(row.state, now)) }}</span>
           <span v-if="row.inputs" class="graph__row-meta">{{ t('graphUI.after', { list: row.inputs }) }}</span>
@@ -578,6 +691,7 @@ const worldStyle = computed(() => ({
           <path
             v-for="r in drawnRoutes"
             :key="r.id"
+            v-memo="[r.d, r.style, highlight.edges.has(r.id)]"
             :d="r.d"
             class="edge"
             :class="[`edge--${r.style}`, { 'is-lit': highlight.edges.has(r.id) }]"
@@ -585,91 +699,93 @@ const worldStyle = computed(() => ({
           />
         </svg>
 
-        <template v-for="s in shown" :key="s.id">
-          <div
-            v-if="s.open"
-            class="graph__phase-frame"
-            :class="{ 'is-lit': highlight.nodes.has(s.id), 'is-hit': hitSet.has(s.id) }"
-            :style="{ left: `${s.rect.x}px`, top: `${s.rect.y}px`, width: `${s.rect.width}px`, height: `${s.rect.height}px` }"
-          >
-            <div class="graph__phase-head" :style="phaseHead(s.rect)">
-              <UiIconButton size="sm" tabindex="-1" :label="t('graphUI.collapse')" :aria-expanded="true" @click="toggle(s.node, false)"><ChevronDown /></UiIconButton>
-              <button
-                type="button"
-                class="graph__phase-title"
-                :data-node="s.id"
-                :tabindex="focusId === s.id ? 0 : -1"
-                :aria-label="label(s)"
-                :aria-current="s.id === selectedShown || undefined"
-                :aria-expanded="true"
-                :class="{ 'is-selected': s.id === selectedShown }"
-                @click="select(s.id)"
-                @focus="onFocus($event, s.id)"
-                @keydown="onNodeKey($event, s)"
-              >
-                <Layers class="graph__icon" aria-hidden="true" />
-                <span class="graph__title">{{ titleOf(s.node) }}</span>
-                <span class="graph__status" :class="`tone-${statusTone(s.state?.status)}`" aria-hidden="true">
-                  <UiRipenessDot :status="statusTone(s.state?.status)" :size="10" />{{ s.state ? statusText(s.state.status) : '' }}
-                </span>
-              </button>
-            </div>
-          </div>
-          <div
-            v-else
-            class="graph__node"
-            :class="[
-              `kind-${s.node.kind}`,
-              `tone-${statusTone(s.state?.status)}`,
-              {
-                'is-selected': s.id === selectedShown,
-                'is-lit': highlight.nodes.has(s.id),
-                'is-hit': hitSet.has(s.id),
-                'is-planned': s.state?.status === 'planned',
-                'is-phase': s.node.kind === 'phase',
-              },
-            ]"
-            :style="{ left: `${s.rect.x}px`, top: `${s.rect.y}px`, width: `${s.rect.width}px`, height: `${s.rect.height}px` }"
-          >
+        <div
+          v-for="s in frames"
+          :key="s.id"
+          class="graph__phase-frame"
+          :class="{ 'is-lit': highlight.nodes.has(s.id), 'is-hit': hitSet.has(s.id) }"
+          :style="{ left: `${s.rect.x}px`, top: `${s.rect.y}px`, width: `${s.rect.width}px`, height: `${s.rect.height}px` }"
+        >
+          <div class="graph__phase-head" :style="phaseHead(s.rect)">
+            <UiIconButton size="sm" tabindex="-1" :label="t('graphUI.collapse')" :aria-expanded="true" @click="toggle(s.node, false)"><ChevronDown /></UiIconButton>
             <button
               type="button"
-              class="graph__button"
+              class="graph__phase-title"
               :data-node="s.id"
               :tabindex="focusId === s.id ? 0 : -1"
-              :aria-label="label(s)"
+              :aria-label="labelOf(s.id)"
               :aria-current="s.id === selectedShown || undefined"
-              :aria-expanded="s.node.kind === 'phase' ? false : undefined"
-              :title="label(s)"
+              :aria-expanded="true"
+              :class="{ 'is-selected': s.id === selectedShown }"
               @click="select(s.id)"
               @focus="onFocus($event, s.id)"
               @keydown="onNodeKey($event, s)"
             >
-              <span class="graph__line">
-                <UiRipenessDot v-if="draw.compact" :status="statusTone(s.state?.status)" :size="14" />
-                <component :is="ICONS[s.node.kind]" class="graph__icon" aria-hidden="true" />
-                <span class="graph__title">{{ s.state?.operation ? t('graphUI.operation.' + s.state.operation) : titleOf(s.node) }}</span>
-                <span v-if="attemptText(s.node)" class="graph__attempt">{{ attemptText(s.node) }}</span>
-              </span>
-              <span class="graph__line graph__meta" aria-hidden="true">
-                <span class="graph__status"><UiRipenessDot :status="statusTone(s.state?.status)" :size="10" />{{ s.state ? statusText(s.state.status) : t('graphUI.unavailable') }}</span>
-                <span v-if="s.node.kind === 'phase'">{{ t('graphUI.steps', { n: members.get(s.node.phaseId ?? '') ?? 0 }, members.get(s.node.phaseId ?? '') ?? 0) }}</span>
-                <span v-else-if="ownerText(s.state)" class="graph__owner">{{ ownerText(s.state) }}</span>
-                <span v-if="clockText(elapsedMs(s.state, now))" class="graph__time">{{ clockText(elapsedMs(s.state, now)) }}</span>
+              <Layers class="graph__icon" aria-hidden="true" />
+              <span class="graph__title">{{ titleOf(s.node) }}</span>
+              <span class="graph__status" :class="`tone-${statusTone(s.state?.status)}`" aria-hidden="true">
+                <UiRipenessDot :status="statusTone(s.state?.status)" :size="10" />{{ s.state ? statusText(s.state.status) : '' }}
               </span>
             </button>
-            <UiIconButton
-              v-if="s.node.kind === 'phase' && s.node.phaseId"
-              size="sm"
-              tabindex="-1"
-              class="graph__toggle"
-              :label="t('graphUI.expand')"
-              :aria-expanded="false"
-              @click="toggle(s.node, true)"
-            >
-              <ChevronRight />
-            </UiIconButton>
           </div>
-        </template>
+        </div>
+        <!-- A card re-renders only when its own words, state, clock, selection, highlight, match, focus or density change. -->
+        <div
+          v-for="s in cards"
+          :key="s.id"
+          v-memo="[words.get(s.id), clocks.get(s.id), s.rect, s.state, s.id === selectedShown, highlight.nodes.has(s.id), hitSet.has(s.id), focusId === s.id, draw.compact]"
+          class="graph__node"
+          :class="[
+            `kind-${s.node.kind}`,
+            `tone-${statusTone(s.state?.status)}`,
+            {
+              'is-selected': s.id === selectedShown,
+              'is-lit': highlight.nodes.has(s.id),
+              'is-hit': hitSet.has(s.id),
+              'is-planned': s.state?.status === 'planned',
+              'is-phase': s.node.kind === 'phase',
+            },
+          ]"
+          :style="{ left: `${s.rect.x}px`, top: `${s.rect.y}px`, width: `${s.rect.width}px`, height: `${s.rect.height}px` }"
+        >
+          <button
+            type="button"
+            class="graph__button"
+            :data-node="s.id"
+            :tabindex="focusId === s.id ? 0 : -1"
+            :aria-label="labelOf(s.id)"
+            :aria-current="s.id === selectedShown || undefined"
+            :aria-expanded="s.node.kind === 'phase' ? false : undefined"
+            :title="labelOf(s.id)"
+            @click="select(s.id)"
+            @focus="onFocus($event, s.id)"
+            @keydown="onNodeKey($event, s)"
+          >
+            <span class="graph__line">
+              <UiRipenessDot v-if="draw.compact" :status="statusTone(s.state?.status)" :size="14" />
+              <component :is="ICONS[s.node.kind]" class="graph__icon" aria-hidden="true" />
+              <span class="graph__title">{{ words.get(s.id)?.title }}</span>
+              <span v-if="words.get(s.id)?.attempt" class="graph__attempt">{{ words.get(s.id)?.attempt }}</span>
+            </span>
+            <span class="graph__line graph__meta" aria-hidden="true">
+              <span class="graph__status"><UiRipenessDot :status="statusTone(s.state?.status)" :size="10" />{{ words.get(s.id)?.status }}</span>
+              <span v-if="s.node.kind === 'phase'">{{ words.get(s.id)?.steps }}</span>
+              <span v-else-if="words.get(s.id)?.owner" class="graph__owner">{{ words.get(s.id)?.owner }}</span>
+              <span v-if="clocks.get(s.id)?.time || words.get(s.id)?.time" class="graph__time">{{ clocks.get(s.id)?.time || words.get(s.id)?.time }}</span>
+            </span>
+          </button>
+          <UiIconButton
+            v-if="s.node.kind === 'phase' && s.node.phaseId"
+            size="sm"
+            tabindex="-1"
+            class="graph__toggle"
+            :label="t('graphUI.expand')"
+            :aria-expanded="false"
+            @click="toggle(s.node, true)"
+          >
+            <ChevronRight />
+          </UiIconButton>
+        </div>
       </div>
 
     </div>
@@ -691,6 +807,14 @@ const worldStyle = computed(() => ({
   border-bottom: 1px solid var(--line-soft);
 }
 .graph__critical { color: var(--accent-ink); }
+.graph__region {
+  display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--text-xs); color: var(--fg-muted);
+  border-bottom: 1px solid var(--line-soft);
+}
+.graph__region > span { flex: 1 1 220px; min-width: 0; }
+.graph__region > :deep(.btn) { flex: none; }
 
 .graph__frame {
   position: relative; flex: 1; min-height: 118px; overflow: clip;

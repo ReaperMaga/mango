@@ -5,6 +5,7 @@ import type { GraphViewport } from '~/types/runGraph'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { useThreads } from '~/stores/threads'
 import { awaitsUser, waitingFor } from '~/types/chat'
+import { createGraphCameras } from '~/utils/runGraphNavigation'
 import { capturesOf, type Capture } from '~/utils/runWorkspace'
 
 export const decisionInbox = ref<string | null>(null)
@@ -19,7 +20,11 @@ export function teamPrompts(run: Orchestration) {
     return [{ person, id: chat.id, kind: waitingFor(chat) }]
   })
 }
-export function showDecisionInbox(run: string | null) { decisionInbox.value = run }
+export const inboxQuestion = ref<string | null>(null)
+export function showDecisionInbox(run: string | null, question: string | null = null) {
+  inboxQuestion.value = question
+  decisionInbox.value = run
+}
 export const decisionTarget = ref<{ run: string; phase?: string; view: 'results' | 'plan' } | null>(null)
 export type RunView = 'tasks' | 'results' | 'reviews' | 'changes' | 'plan' | 'overview' | 'artifacts' | 'activity' | 'graph'
 export interface Destination { view: RunView; phase?: string; task?: string; path?: string }
@@ -56,20 +61,12 @@ export function runScratch(run: Orchestration) {
   if (scratch.size > 12) scratch.delete(scratch.keys().next().value!)
   return state
 }
-// Keep only the camera and local controls across remounts. Never retain a projection or a run.
-const cameras = new Map<string, GraphViewport>()
+const cameras = createGraphCameras()
 export function provideRunWorkspace(run: () => Orchestration | null, paneId: () => string) {
   const orch = useOrchestrator()
   const ui = reactive({
     graphViewport(o: Orchestration, next?: GraphViewport) {
-      const key = JSON.stringify([paneId(), o.projectPath, o.id])
-      const viewport = next ?? cameras.get(key)
-      if (viewport) {
-        cameras.delete(key)
-        cameras.set(key, viewport)
-        if (cameras.size > 12) cameras.delete(cameras.keys().next().value!)
-      }
-      return viewport
+      return cameras(paneId(), o, next)
     },
     canFeedback: computed(() => run()?.format === 2 && orch.canMessage(run()!.id)),
     ask: false, dialog: '' as '' | 'messages' | 'goal' | 'review',

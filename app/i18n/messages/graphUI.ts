@@ -25,7 +25,7 @@ type GraphLabels = {
 }
 
 const labels = {
-  hint: ['Arrow keys move between steps, Home and End go to the first and last. Enter selects. Plus and minus expand or collapse a phase, or zoom. 0 fits the graph, / searches, Escape clears.', 'Pfeiltasten wechseln zwischen Schritten, Pos1 und Ende springen zum ersten und letzten. Eingabe wählt aus. Plus und Minus klappen eine Phase auf oder zu oder zoomen. 0 zeigt alles, / sucht, Esc hebt auf.', 'Стрелки переходят между шагами, Home и End — к первому и последнему. Enter выбирает. Плюс и минус раскрывают или сворачивают этап либо меняют масштаб. 0 показывает весь граф, / — поиск, Escape — сброс.'],
+  hint: ['Arrow keys move between steps, Home and End go to the first and last. Arrow up from an expanded phase’s top row reaches its header. Enter selects. Plus and minus expand or collapse a phase, or zoom. 0 fits the graph, / searches, Escape clears.', 'Pfeiltasten wechseln zwischen Schritten, Pos1 und Ende springen zum ersten und letzten. Pfeil nach oben aus der obersten Reihe einer aufgeklappten Phase erreicht ihre Kopfzeile. Eingabe wählt aus. Plus und Minus klappen eine Phase auf oder zu oder zoomen. 0 zeigt alles, / sucht, Esc hebt auf.', 'Стрелки переходят между шагами, Home и End — к первому и последнему. Стрелка вверх из верхнего ряда раскрытого этапа ведёт к его заголовку. Enter выбирает. Плюс и минус раскрывают или сворачивают этап либо меняют масштаб. 0 показывает весь граф, / — поиск, Escape — сброс.'],
   match: ['Matches the search', 'Passt zur Suche', 'Совпадает с поиском'],
   after: ['After {list}', 'Nach {list}', 'После: {list}'],
   steps: ['{n} step | {n} steps', '{n} Schritt | {n} Schritte', '{n} шаг | {n} шага | {n} шагов'],
@@ -100,6 +100,12 @@ const labels = {
   model: ['Model', 'Modell', 'Модель'],
   round: ['Round {n}', 'Runde {n}', 'Раунд {n}'],
   attempt: ['Attempt {n}', 'Versuch {n}', 'Попытка {n}'],
+  retryAttempt: ['Retry · attempt {n}', 'Wiederholung · Versuch {n}', 'Повтор · попытка {n}'],
+  withAttempt: ['{node} ({attempt})', '{node} ({attempt})', '{node} ({attempt})'],
+  region: ['Showing steps near {node}.', 'Schritte in der Nähe von {node}.', 'Шаги рядом с «{node}».'],
+  regionStart: ['Showing the start of the run.', 'Anfang des Laufs.', 'Начало запуска.'],
+  fitWhole: ['Fit whole run', 'Ganzen Lauf einpassen', 'Вписать весь запуск'],
+  openOutline: ['Open outline', 'Gliederung öffnen', 'Открыть структуру'],
   revision: ['Revision {n}', 'Revision {n}', 'Редакция {n}'],
   inputs: ['Inputs', 'Eingaben', 'Входные данные'],
   dependents: ['Dependents', 'Abhängige Knoten', 'Зависимые узлы'],

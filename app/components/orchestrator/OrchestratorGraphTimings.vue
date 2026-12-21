@@ -4,6 +4,7 @@ import type { GraphLiveState, GraphMeasurements } from '~/types/runGraph'
 import type { RunTimings, TimingInterval } from '~/utils/runTimings'
 import { formatDuration } from '~/utils/time'
 import { formatLocale } from '~/i18n'
+import { distinctLabels } from '~/utils/runGraphLinks'
 
 /**
  * Timing and bottlenecks for the run graph: the whole run, or one node when `nodeId` is given. Display only: it reads
@@ -15,7 +16,10 @@ const props = defineProps<{
   live?: GraphLiveState | null
   /** One node's timing instead of the run's. */
   nodeId?: string | null
-  /** A node's short name, for links to it. */
+  /**
+   * A node's name, for links to it. Give one that tells parallel work apart (`nodeLabeler` in `runGraphLinks.ts`:
+   * reviewer, round, phase); links that would still read alike are numbered here.
+   */
   nodeLabel: (id: string) => string
 }>()
 const emit = defineEmits<{ select: [nodeId: string] }>()
@@ -100,6 +104,8 @@ const longest = computed(() => props.nodeId ? [] : [...props.timings.intervals]
   .sort((a, b) => b.durationMs - a.durationMs)
   .filter((r, i, all) => all.findIndex(x => x.nodeId === r.nodeId) === i)
   .slice(0, 5))
+/** Accessible names for the longest steps' links, told apart when two different nodes would read alike. */
+const longestNames = computed(() => distinctLabels(longest.value.map(r => r.nodeId), props.nodeLabel))
 const attempts = computed(() => props.nodeId ? rows.value.filter(r => !r.wait).length : 0)
 
 const critical = computed(() => props.nodeId ? null : props.live?.criticalPath ?? null)
@@ -163,7 +169,7 @@ const notes = computed(() => {
       <h5 class="run-muted">{{ t('graphUI.longest') }}</h5>
       <ol class="gt__list">
         <li v-for="r in longest" :key="r.nodeId">
-          <button type="button" class="run-link gt__label" @click="emit('select', r.nodeId)">{{ nodeLabel(r.nodeId) }}</button>
+          <button type="button" class="run-link gt__label" :title="longestNames.get(r.nodeId)" @click="emit('select', r.nodeId)">{{ longestNames.get(r.nodeId) }}</button>
           <span class="tabular">{{ duration(r.durationMs) }}</span>
         </li>
       </ol>

@@ -18,13 +18,13 @@ function member(id: string, role: Persona['role'], name: string): Persona {
 const jobs = ['Encode rows', 'Parse columns', 'Round-trip tests', 'Export settings',
   'Keyboard shortcuts', 'Screen reader labels', 'Table preview', 'Export guide']
 
-export function mockRunGraph(scenario: GraphScenario, start = 1_700_000_000_000): Orchestration {
+export function mockRunGraph(scenario: GraphScenario, start = 1_700_000_000_000, largePhases: 12 | 36 = 12): Orchestration {
   const at = (seconds: number) => start + seconds * 1000
   const reviewers = ['quality', 'accessibility']
   const historical = scenario === 'historical' || scenario === 'large'
   const completed = historical || scenario === 'incomplete'
   const reviewed = completed || scenario === 'review-loop'
-  const count = scenario === 'large' ? 12 : 1
+  const count = scenario === 'large' ? largePhases : 1
   const now = at((count - 1) * 90 + (completed ? 94 : reviewed ? 82 : scenario === 'conflict' ? 48 : 19))
   const run: Orchestration = {
     format: 2, id: 'simulation-' + scenario, projectPath: '/simulation', title: 'Simulation · ' + scenario,
@@ -66,10 +66,12 @@ export function mockRunGraph(scenario: GraphScenario, start = 1_700_000_000_000)
     for (const [j, title] of jobs.slice(0, count === 1 ? 3 : 8).entries()) {
       const taskId = id + '-task-' + j
       const persona = j % 2 ? 'reader' : 'writer'
-      const from = offset + 8 + Math.floor(j / 2) * 9
+      const batch = Math.floor(j / 2)
+      const from = offset + 8 + batch * 9
       const task: PhaseTask = {
-        id: taskId, title, persona: '', status: 'pending', brief: title + '. Include empty fields and embedded quotes.',
-        writes: ['tables/' + i + '/' + j + '.ts'], dependsOn: j < 2 ? [] : [tasks[j - 2]!.id, tasks[j - 1]!.id],
+        id: taskId, key: 'task-' + j, title, persona: '', status: 'pending', brief: title + '. Include empty fields and embedded quotes.',
+        writes: ['tables/' + i + '/' + j + '.ts'],
+        dependsOn: tasks.slice(Math.max(0, batch - 1) * 2, batch * 2).map(t => t.id),
       }
       tasks.push(task)
       if (!allDone && j > 1) continue

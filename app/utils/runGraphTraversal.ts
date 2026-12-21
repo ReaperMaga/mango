@@ -106,7 +106,10 @@ export const BLOCKED_STATUSES: readonly GraphStatus[] = ['blocked', 'waiting', '
 export function focusNodes(graph: RunGraph, live: GraphLiveState, which: 'active' | 'blocked') {
   const statuses = which === 'active' ? ACTIVE_STATUSES : BLOCKED_STATUSES
   return [...graphIndex(graph).nodes.values()]
-    .filter(n => n.kind !== 'phase' && statuses.includes(live.nodes.get(n.id)?.status ?? 'unknown'))
+    .filter(n => {
+      const state = live.nodes.get(n.id)
+      return n.kind !== 'phase' && state && !state.replaced && statuses.includes(state.status)
+    })
     .map(n => n.id)
 }
 
@@ -193,16 +196,18 @@ export function rectOf(layout: GraphLayout, ids: Iterable<string>): GraphRect | 
 
 /**
  * Arrow-key navigation: the nearest laid-out node in a direction from the current one, preferring nodes in
- * line with it. Null when there is none that way.
+ * line with it. Null when there is none that way. `from` measures from another rect than the node's own (an
+ * expanded phase's header), `skip` leaves nodes out (its own members, or everything else).
  */
-export function neighborIn(layout: GraphLayout, id: string, direction: 'left' | 'right' | 'up' | 'down') {
-  const from = layout.nodes.get(id)
+export function neighborIn(layout: GraphLayout, id: string, direction: 'left' | 'right' | 'up' | 'down',
+  options: { from?: GraphRect | null; skip?: (id: string) => boolean } = {}) {
+  const from = options.from ?? layout.nodes.get(id)
   if (!from) return null
   const cx = from.x + from.width / 2, cy = from.y + from.height / 2
   let best: string | null = null
   let score = Infinity
   for (const [other, r] of layout.nodes) {
-    if (other === id) continue
+    if (other === id || options.skip?.(other)) continue
     // A frame containing the node is not a neighbour of it.
     if (r.x <= from.x && r.y <= from.y && r.x + r.width >= from.x + from.width && r.y + r.height >= from.y + from.height) continue
     const dx = r.x + r.width / 2 - cx, dy = r.y + r.height / 2 - cy

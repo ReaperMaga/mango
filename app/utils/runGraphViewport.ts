@@ -3,8 +3,9 @@ import type {
 } from '../types/runGraph.ts'
 import { expandedPhases, phaseGroups, phasesToReveal } from './runGraphLayout.ts'
 import {
-  ACTIVE_STATUSES, ancestors, centerOn, descendants, fitRect, followTarget, graphIndex, inView, ZOOM, zoomAt,
+  ACTIVE_STATUSES, centerOn, fitRect, followTarget, graphIndex, inView, ZOOM, zoomAt,
 } from './runGraphTraversal.ts'
+import { linkedNeighbours, linkStyle, scopeAncestors, scopeDescendants, scopeOf } from './runGraphLinks.ts'
 
 /*
  * The run graph's view state as the canvas uses it: placing, panning and zooming, what to draw (culling for
@@ -125,7 +126,7 @@ export const isActiveStatus = (status: GraphStatus | undefined | null) => !!stat
  * happened (dotted).
  */
 export function edgeStyle(edge: GraphEdge, live: GraphLiveState | null | undefined): 'dependency' | 'history' | 'planned' {
-  return live?.plannedEdges.has(edge.id) ? 'planned' : edge.kind
+  return linkStyle(edge, live)
 }
 
 /** An SVG path through a route's points. */
@@ -288,10 +289,11 @@ const NONE: Highlight = { nodes: new Set(), edges: new Set() }
 
 /**
  * What the highlight mode lights up, mapped onto what is visible: the selection's ancestors or descendants
- * (with the selection), or the critical path when the live state has one. The critical path is always an
+ * (with the selection; a phase group's are its members', `scopeAncestors`), or the critical path when the live state has one. The critical path is always an
  * estimate; the caller labels it with its basis.
  */
-export function highlightOf(graph: RunGraph, layout: GraphLayout, v: GraphViewport, live: GraphLiveState | null | undefined): Highlight {
+export function highlightOf(graph: RunGraph, layout: GraphLayout,
+  v: Pick<GraphViewport, 'expandedPhaseIds' | 'selectedNodeId' | 'highlight'>, live: GraphLiveState | null | undefined): Highlight {
   const rep = visibleMapper(graph, v.expandedPhaseIds)
   const edges = edgeById(graph)
   const lit = new Set<string>()
@@ -299,8 +301,9 @@ export function highlightOf(graph: RunGraph, layout: GraphLayout, v: GraphViewpo
   if (v.highlight === 'ancestors' || v.highlight === 'descendants') {
     const sel = v.selectedNodeId
     if (!sel || !graphIndex(graph).order.has(sel)) return NONE
-    const found = v.highlight === 'ancestors' ? ancestors(graph, sel) : descendants(graph, sel)
-    const all = new Set([...found, sel])
+    // A phase group stands for its members: their ancestors or descendants are the phase's.
+    const found = v.highlight === 'ancestors' ? scopeAncestors(graph, sel) : scopeDescendants(graph, sel)
+    const all = new Set([...found, ...scopeOf(graph, sel)])
     for (const id of all) { const r = rep(id); if (r) lit.add(r) }
     for (const e of graph.edges) {
       if (!all.has(e.from) || !all.has(e.to)) continue
@@ -388,11 +391,10 @@ export function shownAs(graph: RunGraph, expanded: readonly string[], id: string
   return visibleMapper(graph, expanded)(id)
 }
 
-/** Inputs and dependents of a node (graph IDs), for labels and the outline. */
+/**
+ * Inputs and dependents of a node (graph IDs, one per node), for labels and the outline. A phase group's are its
+ * members' links to and from outside the phase (`nodeLinks` in `runGraphLinks.ts`), never its internal ones.
+ */
 export function neighbours(graph: RunGraph, id: string) {
-  const index = graphIndex(graph)
-  return {
-    inputs: (index.in.get(id) ?? []).map(e => e.from),
-    dependents: (index.out.get(id) ?? []).map(e => e.to),
-  }
+  return linkedNeighbours(graph, id)
 }

@@ -11,6 +11,7 @@ import { createLayoutCache } from '../app/utils/runGraphLayout.ts'
 import { focusNodes, searchGraph } from '../app/utils/runGraphTraversal.ts'
 import { fitViewport, highlightOf, initialViewport, revealNode, setAllPhases } from '../app/utils/runGraphViewport.ts'
 import { runEnvelope } from '../app/utils/sharedRuns.ts'
+import { validGraph } from '../app/utils/runTasks.ts'
 
 function freeze(value: unknown) {
   if (!value || typeof value !== 'object' || Object.isFrozen(value)) return
@@ -23,9 +24,21 @@ for (const scenario of graphScenarios) {
     const run = mockRunGraph(scenario)
     const remote = scenario === 'interrupted' || scenario === 'parallel'
     if (remote) run.projectPath = 'env://@/project'
-    const serialize = () => runEnvelope(JSON.stringify(run), remote ? 'another-computer' : null)
+    const serialize = () => runEnvelope(JSON.stringify(run), remote ? 'another-computer' : null, run.format)
     const before = serialize()
     const next = structuredClone(nextJob(run))
+    for (const phase of run.phases) {
+      assert.ok(phase.tasks?.every(task => task.key))
+      assert.ok(validGraph(phase.tasks!))
+    }
+    if (scenario === 'interrupted') {
+      assert.deepEqual(next, { kind: 'work', phase: 0, tasks: [run.phases[0]!.tasks![0]!.id] })
+    }
+    if (scenario === 'decision' || scenario === 'failed') {
+      assert.equal(next.kind, 'hold')
+      assert.equal(next.phase, 0)
+      assert.match(next.reason, scenario === 'decision' ? /Which separator/ : /Failed prerequisite: Encode rows/)
+    }
     freeze(run)
     const input = {
       now: run.archived ? null : run.updatedAt,
