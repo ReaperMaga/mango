@@ -1,5 +1,16 @@
 import type { GitWorktree, GitWorktreeState } from '~/types/ipc'
 
+/** Git may have unregistered the folder already. Only its explicit cleanup marker
+ * allows a retry against the backend's saved folder identity. */
+export function worktreeRemovalError(e: unknown) {
+  const reason = (e instanceof Error ? e.message : String(e)).trim()
+  const prefix = 'WORKTREE_CLEANUP: '
+  const cleanup = reason.startsWith(prefix)
+  const error = cleanup ? reason.slice(prefix.length) : reason
+  const force = !cleanup && /has (?:uncommitted|pending) changes|contains modified or untracked files/i.test(reason)
+  return { error, cleanup, force }
+}
+
 /**
  * The Worktrees popup's judgements about a working tree, from what git says about it
  * (`git_worktrees`, `git_worktree_states`): plain functions, testable in Node.

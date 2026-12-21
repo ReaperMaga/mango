@@ -2897,7 +2897,10 @@ pub(crate) fn branch_delete(at: &At, branch: &str, force: bool, with_worktree: b
         let _ = git(&place).args(["checkout", "--quiet"]).arg(branch).arg("--").run();
         return Err(e);
     }
-    worktree_remove(&root, &folder, false).map_err(|e| format!("Deleted {branch}, but its worktree {folder} stays: {e}"))?;
+    worktree_remove(&root, &folder, false).map_err(|e| {
+        let detail = e.strip_prefix(worktree_cleanup::PREFIX).unwrap_or(&e);
+        format!("Deleted {branch}, but its worktree {folder} stays: {detail}")
+    })?;
     Ok(Some(folder))
 }
 
@@ -3285,6 +3288,15 @@ fn parse_env_copy(stdout: &[u8]) -> EnvCopy {
 /// its branch is kept. Refuses the main one, and one with uncommitted or untracked
 /// changes unless `force`. A worktree whose folder is already gone is only pruned.
 pub(crate) fn worktree_remove(at: &At, worktree: &str, force: bool) -> Result<(), String> {
+    worktree_remove_inner(at, worktree, force, false)
+}
+
+/// A separate confirmation for the leftovers of a previously verified local worktree.
+pub(crate) fn worktree_cleanup_only(at: &At, worktree: &str) -> Result<(), String> {
+    worktree_remove_inner(at, worktree, false, true)
+}
+
+fn worktree_remove_inner(at: &At, worktree: &str, force: bool, cleanup_only: bool) -> Result<(), String> {
     let root = require_root(at)?;
     let dir = match (&root, envs::parse_env_path(worktree)) {
         (At::Local(_), None) => worktree.trim().to_string(),
@@ -3300,7 +3312,7 @@ pub(crate) fn worktree_remove(at: &At, worktree: &str, force: bool) -> Result<()
     let main_entry = list.first().ok_or("Git returned no worktrees")?;
     let root_key = folder_key(&root, &main_entry.path);
     if let At::Local(_) = &root {
-        if let Some(result) = worktree_cleanup::retry(&root_key, &key, force) {
+        if let Some(result) = worktree_cleanup::retry(&root_key, &key, force || cleanup_only) {
             result?;
             let main = root.moved(list[0].path.clone());
             if list.iter().skip(1).any(|w| w.locked && folder_key(&root, &w.path) == key) {
@@ -3308,6 +3320,10 @@ pub(crate) fn worktree_remove(at: &At, worktree: &str, force: bool) -> Result<()
             }
             return git(&main).args(["worktree", "prune"]).run_ok("git worktree prune").map(|_| ());
         }
+    }
+    // An old notification must never force-remove a new worktree at the same path.
+    if cleanup_only {
+        return Err("No pending cleanup for this worktree. Check the folder before removing it".into());
     }
     let (index, entry) = list
         .iter()
@@ -3338,7 +3354,13 @@ pub(crate) fn worktree_remove(at: &At, worktree: &str, force: bool) -> Result<()
     if entry.locked {
         git(&main).args(["worktree", "unlock", "--"]).arg(&entry.path).run_ok("git worktree unlock")?;
     }
-    let mut cmd = git(&main).args(["worktree", "remove"]);
+    // Git for Windows can unregister a tree halfway through deleting a deeply nested
+    // ignored directory (e.g. node_modules). Enable long paths for this command only.
+    let mut cmd = git(&main);
+    if cfg!(windows) && matches!(main, At::Local(_)) {
+        cmd = cmd.args(["-c", "core.longpaths=true"]);
+    }
+    cmd = cmd.args(["worktree", "remove"]);
     if force {
         cmd = cmd.arg("--force");
     }
@@ -4631,6 +4653,7 @@ worktree /r/app.worktrees/d y\0HEAD abcdef1abcdef1abcdef1abcdef1abcdef1abcde\0de
         s.git(&["commit", "-m", "initial"]);
         let folder = s.0.join("linked");
         s.git(&["worktree", "add", "-b", "cleanup-test", folder.to_str().unwrap()]);
+        assert!(worktree_cleanup_only(&s.at(), folder.to_str().unwrap()).unwrap_err().contains("No pending cleanup"));
         let receipt = worktree_cleanup::Receipt::capture(&s.0, &folder).unwrap();
         let key = folder_key(&s.at(), folder.to_str().unwrap());
         let root_key = folder_key(&s.at(), s.path());
@@ -4646,6 +4669,24 @@ worktree /r/app.worktrees/d y\0HEAD abcdef1abcdef1abcdef1abcdef1abcdef1abcde\0de
         assert!(worktree_remove(&s.at(), folder.to_str().unwrap(), true).unwrap_err().contains("changed"));
         assert!(folder.join("keep.txt").exists());
         assert!(worktree_cleanup::Receipt::capture(&s.0, &s.0).is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn worktree_remove_handles_long_ignored_paths_on_windows() {
+        let s = Scratch::repo();
+        s.git(&["config", "core.longpaths", "false"]);
+        s.write(".gitignore", "node_modules/\n");
+        s.git(&["add", "."]);
+        s.git(&["commit", "-m", "initial"]);
+        let folder = s.0.join("linked");
+        s.git(&["worktree", "add", "-b", "long-paths", folder.to_str().unwrap()]);
+        s.write(&format!("linked/node_modules/{}index.js", "dependency/".repeat(25)), "ignored");
+
+        worktree_remove(&s.at(), folder.to_str().unwrap(), false).unwrap();
+        assert!(!folder.exists());
+        assert_eq!(worktrees(&s.at()).unwrap().len(), 1);
+        assert_eq!(s.git(&["config", "core.longpaths"]).line(), "false");
     }
 
     #[cfg(windows)]
@@ -4671,7 +4712,7 @@ worktree /r/app.worktrees/d y\0HEAD abcdef1abcdef1abcdef1abcdef1abcdef1abcde\0de
         fs::set_permissions(&held_path, permissions).unwrap();
         // Still requires confirmation after the lock is released.
         assert!(worktree_remove(&s.at(), folder.to_str().unwrap(), false).is_err());
-        worktree_remove(&s.at(), folder.to_str().unwrap(), true).unwrap();
+        worktree_cleanup_only(&s.at(), folder.to_str().unwrap()).unwrap();
         assert!(!folder.exists());
         assert!(branches(&s.at()).unwrap().local.contains(&"cleanup-test".to_string()));
         assert_eq!(worktrees(&s.at()).unwrap().len(), 1);

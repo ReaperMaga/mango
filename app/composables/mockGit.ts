@@ -1704,7 +1704,10 @@ export async function mockGit(cmd: string, args: any): Promise<any> {
     if (r.vcs === 'plastic') return { ...(await workspaceAdd(path, String(args.branch ?? ''), args.from ?? null, args.create !== false)), envCopied: [], envNotCopied: [], envUnread: false }
     return { ...(await worktreeAdd(path, String(args.branch ?? ''), args.from ?? null, args.create !== false)), envCopied: [...MOCK_ENV_COPIED], envNotCopied: [], envUnread: false }
   }
-  if (cmd === 'git_worktree_remove') return worktreeRemove(path, String(args.worktree ?? ''), !!args.force)
+  if (cmd === 'git_worktree_remove') {
+    if (args.cleanupOnly) throw new Error('No pending cleanup for this worktree')
+    return worktreeRemove(path, String(args.worktree ?? ''), !!args.force)
+  }
   if (cmd === 'git_worktree_states') return r.isRepo && r.vcs === 'git' ? worktreeStates(path, args.worktrees ?? []) : []
   if (cmd === 'git_status') return statusOf(r, path)
   if (cmd.startsWith('vcs_')) {

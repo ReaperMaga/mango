@@ -8,6 +8,7 @@ import { worktreeName } from '~/utils/worktrees'
 import { vcsTerms } from '~/utils/vcs'
 import { t } from '~/i18n'
 import { afterWorktreeMerged } from '~/composables/mergedWorktree'
+import { reportWorktreeRemovalError } from '~/composables/useWorktrees'
 
 /**
  * The end of a worktree: when the last open chat working in one is settled, archived or deleted, and the
@@ -87,7 +88,7 @@ export function useWorktreeEnd() {
             await threads.removeWorktreeAt(project, folder, false)
             toast({ title: t('worktrees.end.removed', { name }), kind: 'success', timeout: 3000 })
           } catch (e) {
-            toast({ title: t('worktrees.end.failed', { name }), body: e instanceof Error ? e.message : String(e), kind: 'error', timeout: 0 })
+            reportWorktreeRemovalError(project, w, e)
           }
         },
       },

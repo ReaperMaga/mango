@@ -101,6 +101,8 @@ export const worktrees = {
   },
   remove: {
     forceDelete: 'Force delete',
+    cleanupNotice: 'Git left files in the worktree folder.',
+    reviewCleanup: 'Review cleanup…',
     cleanupWarning: 'This permanently deletes every remaining file in this folder. Close programs using it before retrying.',
     title: 'Remove {term}',
     ask: 'Remove the {term} folder {folder}?',

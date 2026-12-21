@@ -9,7 +9,8 @@ import { call } from '~/composables/useBackend'
 import { linkFromItem } from '~/utils/githubLinks'
 import { siteName } from '~/utils/forge'
 import { worktreeName } from '~/utils/worktrees'
-import { isFinished, markOf } from '~/utils/worktreeState'
+import { isFinished, markOf, worktreeRemovalError } from '~/utils/worktreeState'
+import { toast } from '~/plugin-host/uiState'
 import { vcsTerms } from '~/utils/vcs'
 import { copyText } from '~/utils/clipboard'
 import { isEnvPath } from '~/utils/envPath'
@@ -34,10 +35,6 @@ export function worktreesOffered(): boolean {
 export const sameFolder = (a: string | null | undefined, b: string | null | undefined) =>
   !!a && !!b && a.replace(/\\/g, '/').replace(/\/+$/, '') === b.replace(/\\/g, '/').replace(/\/+$/, '')
 
-const reason = (e: unknown) => (typeof e === 'string' ? e : e instanceof Error ? e.message : String(e)).trim().replace(/\.$/, '')
-/** What git (or Unity VCS) says when a folder holds work that removing it would throw away. */
-const HAS_CHANGES = /has (?:uncommitted|pending) changes|contains modified or untracked files/i
-
 /**
  * The titlebar's Worktrees popup (WorktreesPopup, beside the branch): opened from its widget,
  * `Mod+Shift+W`, the command palette and the sidebar's new-chat menu.
@@ -58,12 +55,39 @@ export const removal = reactive({
   error: '',
   /** It has uncommitted changes: the next press removes it anyway. */
   force: false,
+  /** Retry only a verified partial removal, even if the same path has since been reused. */
   cleanup: false,
 })
 
 /** Ask before removing the worktree folder `folder` of `project` (its branch stays). */
 export function askRemoveWorktree(project: string, folder: string, branch: string | null) {
   Object.assign(removal, { project, folder, branch, busy: false, error: '', force: false, cleanup: false })
+}
+
+/** Keep a way back to the folder even if Git no longer lists it. Clicking the
+ * notification only opens the question. Force delete still needs confirmation. */
+export function reportWorktreeRemovalError(project: string, w: GitWorktree, e: unknown, source: 'notification' | 'batch' = 'notification') {
+  const { cleanup, error } = worktreeRemovalError(e)
+  // The batch already lists failures inline. Only cleanup needs an extra action.
+  if (source === 'batch' && !cleanup) return error
+  const { path, branch } = w
+  const body = cleanup ? t('worktrees.remove.cleanupNotice') : error
+  const review = () => {
+    // Toast actions dismiss the toast. Keep this one available if another dialog owns the slot.
+    if (removal.folder) {
+      if (removal.folder !== path) reportWorktreeRemovalError(project, w, e)
+      return
+    }
+    askRemoveWorktree(project, path, branch)
+    removal.cleanup = true
+    removal.error = t('worktrees.remove.cleanupNotice')
+  }
+  toast({
+    title: t('worktrees.end.failed', { name: branch ?? worktreeName(path) }),
+    body, kind: 'error', timeout: 0,
+    action: cleanup ? { label: t('worktrees.remove.reviewCleanup'), run: review } : undefined,
+  })
+  return body
 }
 
 /** The answer: remove it (and once more, anyway, after git said it holds uncommitted work). */
@@ -73,14 +97,15 @@ export async function confirmRemoveWorktree() {
   removal.busy = true
   removal.error = ''
   try {
-    await useThreads().removeWorktreeAt(project, folder, removal.force || removal.cleanup)
+    await useThreads().removeWorktreeAt(project, folder, removal.cleanup ? 'cleanup' : removal.force)
     removal.project = removal.folder = null
   } catch (e) {
-    const why = reason(e)
-    removal.cleanup = why.startsWith('WORKTREE_CLEANUP: ')
-    removal.error = `${why.replace(/^WORKTREE_CLEANUP: /, '')}.`
-    // Uncommitted work: offer the destructive version, as a second, explicit step.
-    removal.force = !removal.cleanup && HAS_CHANGES.test(why)
+    const { cleanup, error, force } = worktreeRemovalError(e)
+    removal.error = cleanup && !removal.cleanup && !removal.force
+      ? t('worktrees.remove.cleanupNotice')
+      : `${error.replace(/\.$/, '')}.`
+    removal.cleanup ||= cleanup
+    removal.force = !removal.cleanup && force
   } finally {
     removal.busy = false
   }

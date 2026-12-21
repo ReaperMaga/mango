@@ -9,7 +9,7 @@ import { displayStatus } from '~/types/chat'
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 import { useGit } from '~/stores/git'
-import { sameFolder, useWorktrees, worktreesPopup } from '~/composables/useWorktrees'
+import { reportWorktreeRemovalError, sameFolder, useWorktrees, worktreesPopup } from '~/composables/useWorktrees'
 import { useOverlay } from '~/composables/useOverlay'
 import { fileManager } from '~/composables/useFileActions'
 import { worktreeName } from '~/utils/worktrees'
@@ -391,7 +391,8 @@ async function clean() {
       await threads.removeWorktreeAt(project, w.path, false)
       removed++
     } catch (e) {
-      failed.push(`${worktreeName(w.path)}: ${e instanceof Error ? e.message : String(e)}`)
+      const message = reportWorktreeRemovalError(project, w, e, 'batch')
+      failed.push(`${worktreeName(w.path)}: ${message}`)
     }
   }
   cleanBusy.value = false
