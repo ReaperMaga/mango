@@ -179,6 +179,7 @@ export function restoreDelivery(value: unknown): PhaseDelivery | undefined {
   if (d.integrating === 'build' || d.integrating === 'fix') out.integrating = d.integrating
   if (sha(d.head)) out.head = d.head
   if (sha(d.pushed)) out.pushed = d.pushed
+  if (sha(d.ciPassedHead) && d.ciPassedHead === out.head) out.ciPassedHead = d.ciPassedHead
   if (d.pull && Number.isSafeInteger(d.pull.number) && d.pull.number > 0 && typeof d.pull.url === 'string' && /^https:\/\/[^\s]+\/pull\/\d+$/.test(d.pull.url)) {
     out.pull = { number: d.pull.number, url: d.pull.url.slice(0, 500) }
   }

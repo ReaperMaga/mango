@@ -42,15 +42,22 @@ export function verifyIssue(o: Orchestration, p: Pick<Phase, 'issue' | 'issueSta
   'Expected an open, current phase issue at ' + url + '.')
 }
 
-function reviewGate(o: Orchestration, p: Phase) {
-  requireThat(!o.policy!.validation || p.delivery?.validation, 'Missing successful validation evidence for ' + p.title + '.')
+/** The same saved review evidence is required by the live workflow and its historical view. */
+export function managedReviewComplete(o: Orchestration, p: Phase) {
   const reviews = p.rounds.flatMap(r => r.reviews)
   const reviewers = reviewersOf(o)
-  const required = o.policy!.review || (reviewers.length > 0 && o.settings.reviewRounds > 0)
-  requireThat(!findingsOf(p).some(f => f.status !== 'fixed') &&
+  const required = o.policy?.review || (reviewers.length > 0 && o.settings.reviewRounds > 0)
+  const last = p.rounds.at(-1)
+  return !findingsOf(p).some(f => f.status !== 'fixed') &&
     !reviews.some(r => r.verdict === 'incomplete') &&
-    (!required || (reviewers.length && reviewers.every(w => reviews.filter(v => v.persona === w.id).at(-1)?.verdict === 'approve'))) &&
-    !p.rounds.at(-1)?.fixed && !p.rounds.at(-1)?.reviews.some(v => v.verdict !== 'approve'),
+    (!required || (reviewers.length > 0 && o.settings.reviewRounds > 0 && !!last?.reviews.length &&
+      reviewers.every(w => reviews.filter(v => v.persona === w.id).at(-1)?.verdict === 'approve'))) &&
+    last?.fixed === undefined && !last?.reviews.some(v => v.verdict !== 'approve')
+}
+
+function reviewGate(o: Orchestration, p: Phase) {
+  requireThat(!o.policy!.validation || p.delivery?.validation, 'Missing successful validation evidence for ' + p.title + '.')
+  requireThat(managedReviewComplete(o, p),
   'Review is incomplete or changes remain on “' + p.title + '”. Increase review rounds or resolve the review before continuing.')
 }
 
@@ -162,7 +169,7 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
       }
       await verifyPull(d)
     }
-    if (policy.ci) await checks(head)
+    if (policy.ci) await checks(d)
     if (policy.merge && !d.merged) {
       await call({ kind: 'merge', number: d.pull!.number, head })
       await verifyPull(d)
@@ -171,12 +178,17 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
     save()
   }
 
-  async function checks(head: string) {
+  async function checks(d: PhaseDelivery) {
+    const head = d.head
+    requireThat(head, 'Missing commit for GitHub checks.')
+    delete d.ciPassedHead
     const v = object(await call({ kind: 'checks', head }))
     const runs = v.check_runs
     requireThat(Array.isArray(runs) && runs.length && runs.length === v.total_count &&
       runs.every(x => x.head_sha === head && x.status === 'completed' && x.conclusion === 'success'),
     'Required GitHub checks are missing, pending or failed. Resume after they pass.')
+    requireThat(d.head === head, 'The submitted commit changed during GitHub checks.')
+    d.ciPassedHead = head
   }
 
   async function verifyCompleted(p: Phase) {
@@ -190,7 +202,7 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
       await verifyPull(d)
       if (policy.merge) requireThat(d.merged, 'A required merge is missing.')
     } else if (automaticPush(o)) requireThat(d.head === await remoteHead(d.branch), 'Published branch changed.')
-    if (policy.ci) await checks(d.head!)
+    if (policy.ci) await checks(d)
   }
 
   async function audit() {
@@ -239,6 +251,7 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
           requireThat(current.head !== start, 'No new implementation commit on ' + d.branch + '.')
           await call({ kind: 'verify', branch: d.branch, start, head: current.head })
           d.head = current.head
+          delete d.ciPassedHead
           d.round = round
           save()
         }

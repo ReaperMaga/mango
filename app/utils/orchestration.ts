@@ -893,6 +893,7 @@ export function applySteer(o: Orchestration, job: Extract<Job, { kind: 'steer' }
     if (out.added && first < 0) {
       o.checks = 0
       delete o.lastCheck
+      delete o.outcome
       delete o.summary
     }
   }
@@ -1111,6 +1112,7 @@ export function settle(o: Orchestration, now = Date.now()) {
 }
 
 export function applyCheck(o: Orchestration, parsed: ParsedCheck, now = Date.now()) {
+  delete o.outcome
   o.checks++
   let outcome: CheckOutcome = 'complete'
   let added = 0
@@ -2425,7 +2427,7 @@ export function normalizeOrchestration(value: unknown): Orchestration | null {
         where: s.where === 'environment' && remote ? 'environment' : 'here',
       },
       phases: (Array.isArray(value.phases) ? value.phases : []).map(p => normalizePhase(p, ids, lead, workers, remote)).filter((p): p is Phase => !!p).slice(0, MAX_PHASES * 2),
-      checks: clampInt(value.checks, 0, MAX_CHECKS, 0),
+      checks: 0,
       chats: {},
       events: (Array.isArray(value.events) ? value.events : []).filter(isObject).map((e): OrchestrationEvent | null => {
         const kind = e.kind as OrchestrationEventKind
@@ -2449,8 +2451,16 @@ export function normalizeOrchestration(value: unknown): Orchestration | null {
     }
     if (value.planned === true || o.phases.length) o.planned = true
     if (o.planned && !o.phases.length && o.status === 'draft') delete o.planned
-    const check = oneOf(value.lastCheck, ['complete', 'added', 'stuck'] as const, 'complete')
-    if (value.lastCheck !== undefined) o.lastCheck = check
+    // Older runs can have just a count. Keep their scheduling without
+    // inventing a verdict. A malformed check pair leaves a check due.
+    const { checks, lastCheck } = value
+    if (value.format === undefined && lastCheck === undefined) {
+      o.checks = clampInt(checks, 0, MAX_CHECKS, 0)
+    } else if ((checks === undefined || typeof checks === 'number' && Number.isInteger(checks) && checks >= 0 && checks <= MAX_CHECKS) &&
+      (lastCheck === undefined || lastCheck === 'complete' || lastCheck === 'added' || lastCheck === 'stuck')) {
+      o.checks = checks ?? 0
+      if (lastCheck !== undefined) o.lastCheck = lastCheck
+    } else if (value.format === 2) o.observationsPartial = true
     if (typeof value.summary === 'string') o.summary = clean(value.summary, LEN.summary, true)
     if (isObject(value.talks)) {
       const talks: Record<string, number> = {}

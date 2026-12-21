@@ -1,5 +1,6 @@
 import type { Attachment } from '../types/chat.ts'
 import type { Evidence, Orchestration, Phase, RunAttempt, RunChanges, RunOutcome } from '../types/orchestration.ts'
+import { MAX_REVIEW_ROUNDS } from './orchestration.ts'
 import { validGroups, validRunId, validateWorkflow } from './runWorkflow.ts'
 import { validGraph } from './runTasks.ts'
 import { validFeedback } from './runDecisions.ts'
@@ -12,6 +13,7 @@ const unique = (rows: { id: string }[], limit: number) => Array.isArray(rows) &&
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 
 export const MAX_ATTEMPTS = 512
+export const MAX_ATTEMPT_BYTES = 128 * 1024
 export const MAX_CI_WAIT_MS = 30 * 60_000
 
 const only = (row: object, keys: string[]) => Object.keys(row).every(k => keys.includes(k))
@@ -22,7 +24,7 @@ export function validAttempt(a: RunAttempt) {
       'verification', 'ci', 'publication', 'repair', 'decision', 'idle'].includes(a.kind) &&
     ['running', 'finished', 'failed', 'interrupted', 'superseded', 'unverified', 'timedOut'].includes(a.status) &&
     [a.phase, a.task, a.persona, a.dispatch].every(id => id === undefined || validRunId(id)) &&
-    (!a.task || !!a.phase) && (a.round === undefined || !!a.phase && integer(a.round) && a.round < 5) &&
+    (!a.task || !!a.phase) && (a.round === undefined || !!a.phase && integer(a.round) && a.round < MAX_REVIEW_ROUNDS) &&
     (a.model === undefined || text(a.model, 256)) && integer(a.startedAt) &&
     (a.endedAt === undefined ? a.status === 'running' || a.status === 'interrupted' :
       a.status !== 'running' && integer(a.endedAt) && a.endedAt >= a.startedAt) &&
@@ -31,8 +33,80 @@ export function validAttempt(a: RunAttempt) {
     (a.costUsd === undefined || Number.isFinite(a.costUsd) && a.costUsd >= 0)
 }
 
+const encoder = new TextEncoder()
+
+/** Keep live rows first. Evict old intervals from the best represented phase,
+ * including the run-wide group, so even long runs retain early history. */
+export function trimAttempts(o: Orchestration) {
+  const rows = o.attempts!
+  const counts = new Map<string | undefined, number>()
+  let bytes = encoder.encode(JSON.stringify(rows)).length
+  for (const a of rows) {
+    // Reserve room for end time, status and usage at close.
+    if (a.status === 'running') bytes += 150
+    else counts.set(a.phase, (counts.get(a.phase) ?? 0) + 1)
+  }
+  while (rows.length > MAX_ATTEMPTS || bytes > MAX_ATTEMPT_BYTES) {
+    o.attemptsTruncated = true
+    let index = -1
+    let score = 0
+    for (const [i, a] of rows.entries()) {
+      if (a.status === 'running') continue
+      const weight = counts.get(a.phase)! * 2 + Number(a.kind === 'idle')
+      if (weight > score) {
+        index = i
+        score = weight
+      }
+    }
+    // A corrupt or over-capacity set of open intervals cannot grow unbounded.
+    const removed = rows.splice(index, 1)[0]!
+    if (removed.status === 'running') bytes -= 150
+    else counts.set(removed.phase, counts.get(removed.phase)! - 1)
+    bytes -= encoder.encode(JSON.stringify(removed)).length + 1
+  }
+}
+
+function restoreAttempts(o: Orchestration, raw: Orchestration) {
+  if (raw.attemptsTruncated === true) o.attemptsTruncated = true
+  const rows = raw.attempts
+  if (rows !== undefined) {
+    if (Array.isArray(rows) && rows.length <= MAX_ATTEMPTS * 2) {
+      const ids = new Set<string>()
+      const duplicates = new Set<string>()
+      for (const a of rows) if (a && validRunId(a.id)) {
+        if (ids.has(a.id)) duplicates.add(a.id)
+        ids.add(a.id)
+      }
+      const kept = rows.filter(a => a && validAttempt(a) && !duplicates.has(a.id))
+      if (kept.length !== rows.length) o.attemptsTruncated = true
+      if (kept.length || !rows.length) {
+        o.attempts = copy(kept)
+        trimAttempts(o)
+      }
+    } else o.attemptsTruncated = true
+  }
+  // Old records had caller-chosen ids. Reserve all surviving references, even
+  // stale evidence. Without a trustworthy cursor after data loss, fail closed
+  // for new telemetry only. Never rewind into an evicted interval.
+  let floor = 0
+  function reserve(id: string | undefined) {
+    if (id && /^a[0-9]+$/.test(id)) floor = Math.max(floor, Number(id.slice(1)) + 1)
+  }
+  for (const a of o.attempts ?? []) reserve(a.id)
+  for (const p of o.phases) for (const e of p.evidence ?? []) reserve(e.observation?.attempt)
+  const n = raw.attemptSequence
+  if (n !== undefined && integer(n) && n >= floor) o.attemptSequence = n
+  else if (o.attemptsTruncated || !integer(floor)) {
+    o.attemptSequence = Number.MAX_SAFE_INTEGER
+    o.observationsPartial = true
+  } else if (floor || n !== undefined) {
+    o.attemptSequence = floor
+    if (n !== undefined) o.observationsPartial = true
+  }
+}
+
 function validOutcome(v: RunOutcome) {
-  return v && only(v, ['kind', 'at', 'reason', 'detail']) && integer(v.at) &&
+  return v && only(v, ['kind', 'at', 'reason', 'detail']) && (integer(v.at) || v.kind === 'unverified' && v.at === undefined) &&
     ['complete', 'exceptions', 'unverified', 'incomplete'].includes(v.kind) &&
     (v.reason === undefined || ['noProgress', 'checkLimit', 'phaseLimit', 'verification', 'exception'].includes(v.reason)) &&
     (v.detail === undefined || text(v.detail, 2000))
@@ -40,8 +114,8 @@ function validOutcome(v: RunOutcome) {
 
 function validObservation(e: Evidence) {
   const v = e.observation
-  if (v === undefined) return true
   if (e.stale !== undefined && typeof e.stale !== 'boolean' || e.exit !== undefined && !Number.isSafeInteger(e.exit)) return false
+  if (v === undefined) return true
   return v && only(v, ['attempt', 'durationMs', 'state', 'fingerprint', 'reusedFrom']) &&
     e.source === 'tool' && validRunId(v.attempt) && !!e.command && text(e.command, 2000) &&
     (v.durationMs === undefined || integer(v.durationMs)) &&
@@ -58,21 +132,19 @@ function changes(c: RunChanges) {
 /** Extend the original reader only for explicit v2 records. Reject damaged gates rather than silently dropping them. */
 export function restoreRun(o: Orchestration, raw: Orchestration, files: (value: unknown) => Attachment[]) {
   const s = raw.settings
-  if (raw.checks !== undefined && raw.checks !== o.checks || raw.lastCheck !== o.lastCheck ||
-    s.reviewRounds !== undefined && s.reviewRounds !== o.settings.reviewRounds ||
-    s.ciWaitMs !== undefined && (!integer(s.ciWaitMs) || s.ciWaitMs > MAX_CI_WAIT_MS)) return false
-  if (s.ciWaitMs !== undefined) o.settings.ciWaitMs = s.ciWaitMs
+  if (raw.observationsPartial === true) o.observationsPartial = true
+  if (s.ciWaitMs !== undefined) {
+    if (integer(s.ciWaitMs) && s.ciWaitMs <= MAX_CI_WAIT_MS) o.settings.ciWaitMs = s.ciWaitMs
+    else o.observationsPartial = true
+  }
   if (raw.outcome !== undefined) {
-    if (!validOutcome(raw.outcome) || raw.outcome.kind === 'complete' && (!o.checks || o.lastCheck !== 'complete')) return false
-    o.outcome = copy(raw.outcome)
+    if (validOutcome(raw.outcome) && (raw.outcome.kind !== 'complete' || o.checks && o.lastCheck === 'complete')) {
+      o.outcome = copy(raw.outcome)
+    } else {
+      o.outcome = { kind: 'unverified' }
+      o.observationsPartial = true
+    }
   }
-  // Observations never gate recovery. Drop a damaged history rather than inventing times or ids.
-  if (raw.attempts !== undefined) {
-    if (Array.isArray(raw.attempts) && raw.attempts.length <= MAX_ATTEMPTS && raw.attempts.every(a => a && validAttempt(a)) &&
-      unique(raw.attempts, MAX_ATTEMPTS)) o.attempts = copy(raw.attempts)
-    else o.attemptsTruncated = true
-  }
-  if (raw.attemptsTruncated === true) o.attemptsTruncated = true
   if (!validRunId(raw.id) || !unique(raw.personas, 20) || !unique(raw.phases, 24) ||
     !['draft', 'running', 'paused', 'done', 'failed'].includes(raw.status) ||
     raw.personas.length !== o.personas.length || raw.phases.length !== o.phases.length ||
@@ -196,17 +268,29 @@ export function restoreRun(o: Orchestration, raw: Orchestration, files: (value: 
       }
     }
     if (x.evidence) {
-      if (!unique(x.evidence, 200) || x.evidence.some(e => !validObservation(e) || !integer(e.at) || !integer(e.revision) || !text(e.summary, 2000) ||
+      if (!unique(x.evidence, 200) || x.evidence.some(e => !integer(e.at) || !integer(e.revision) || !text(e.summary, 2000) ||
         !['agent', 'manual', 'tool', 'reviewer'].includes(e.source) || !validRunId(e.actor) ||
         e.task && !p.tasks?.some(t => t.id === e.task) || e.command && !text(e.command, 2000))) return false
       p.evidence = x.evidence.map(e => {
-        const result = copy(e)
+        const { observation, ...base } = e
+        const result: Evidence = copy(base)
+        if (!validObservation(e)) {
+          // A stripped tool observation must not become a legacy exit-zero pass.
+          delete result.exit
+          if (e.source !== 'tool' || e.stale !== undefined && typeof e.stale !== 'boolean') result.stale = true
+          const criterion = p.criteria?.find(c => c.id === e.criterion)
+          if (criterion?.result === 'passed' && e.stale !== true && e.revision === (p.revision ?? 0)) {
+            criterion.result = 'unverified'
+          }
+          o.observationsPartial = true
+        } else if (observation) result.observation = copy(observation)
         if (e.file) result.file = files([e.file])[0]
         if (e.revision !== (p.revision ?? 0) || e.file && !result.file) result.stale = true
         return result
       })
     }
   }
+  restoreAttempts(o, raw)
   if (raw.messages) {
     if (!unique(o.messages ?? [], 50)) return false
     for (const x of o.messages ?? []) {

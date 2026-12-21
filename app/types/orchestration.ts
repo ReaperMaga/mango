@@ -171,6 +171,8 @@ export interface PhaseDelivery {
   integrating?: 'build' | 'fix'
   validation?: string
   pushed?: string
+  /** Last revision observed passing every required GitHub check. Never authorizes publication or skips a live audit. */
+  ciPassedHead?: string
   pull?: IssueRef
   merged?: true
 }
@@ -340,7 +342,8 @@ export type CheckOutcome = 'complete' | 'added' | 'stuck'
 /** Details supplement the transport status. A summary alone is never a completion check. */
 export interface RunOutcome {
   kind: 'complete' | 'exceptions' | 'unverified' | 'incomplete'
-  at: number
+  /** Unknown when recovering an unreadable outcome. */
+  at?: number
   reason?: 'noProgress' | 'checkLimit' | 'phaseLimit' | 'verification' | 'exception'
   detail?: string
 }
@@ -380,7 +383,11 @@ export interface TaskWorkspace {
 export interface Orchestration {
   outcome?: RunOutcome
   attempts?: RunAttempt[]
+  /** High water mark for run-wide a0, a1, ... allocation. Never reset on eviction. */
+  attemptSequence?: number
   attemptsTruncated?: true
+  /** Some optional metadata was unreadable on restore. */
+  observationsPartial?: true
   source?: import('./orchestrationSource.ts').RunSource
   /** Absent in the original, persona-assigned format. */
   format?: 2

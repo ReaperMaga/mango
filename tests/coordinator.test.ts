@@ -10,7 +10,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AgentAdapter, AgentRunOptions } from '../app/agents/types.ts'
 import type { Orchestration } from '../app/types/orchestration.ts'
-import { newOrchestration, newPersona, normalizeOrchestration, startRun } from '../app/utils/orchestration.ts'
+import { addMessage, newOrchestration, newPersona, nextJob, normalizeOrchestration, resume, startRun } from '../app/utils/orchestration.ts'
+import { createControl, drive } from '../app/utils/orchestrationEngine.ts'
+import { runEnvelope, sharedRunView } from '../app/utils/sharedRuns.ts'
 import { mockTeamReply } from '../app/utils/mockTeam.ts'
 import { ENVIRONMENT, startCoordinator, type CoordinatorOptions } from '../app/coordinator/coordinator.ts'
 import { SharedFolders, diskStore, diskTemp } from '../app/coordinator/shared.ts'
@@ -115,6 +117,53 @@ function options(h: string, o: Orchestration, adapter: AgentAdapter, more: Parti
 
 const readRun = (h: string, id: string) => JSON.parse(readFileSync(join(h, '.local/share/mango/runs', `${id}.json`), 'utf8'))
 const coordFile = (h: string, name: string) => join(h, '.local/share/mango/coordinator', name)
+
+test('every checkpoint of a follow-up that adds work recovers locally and in the coordinator', async t => {
+  const o = team(0, 0)
+  o.settings.where = 'environment'
+  startRun(o)
+  const runTurn = async (_: string, prompt: string) => ({ status: 'done' as const, text: mockTeamReply(prompt)! })
+  assert.equal((await drive(o, { runTurn, control: createControl(), save() {} })).kind, 'done')
+  assert.equal(o.format, 2)
+  o.outcome = { kind: 'complete', at: o.endedAt! }
+  const count = o.phases.length
+  const control = createControl()
+  const snapshots = new Set<string>()
+  function save() {
+    snapshots.add(JSON.stringify(o))
+    if (o.phases.length > count) control.pause()
+  }
+  assert.ok(addMessage(o, 'Add a phase for CSV export'))
+  save()
+  resume(o)
+  save()
+  assert.equal((await drive(o, { runTurn, control, save, async checkpoint() { save() } })).kind, 'paused')
+  save()
+  assert.equal(o.phases.length, count + 1)
+  assert.equal(o.outcome, undefined)
+  for (const json of snapshots) {
+    const raw = JSON.parse(json)
+    if (raw.phases.length > count) {
+      assert.equal(raw.outcome, undefined)
+      assert.equal(raw.lastCheck, undefined)
+      assert.equal(raw.checks, 0)
+      assert.equal(raw.summary, undefined)
+    }
+    for (const view of [normalizeOrchestration(raw), sharedRunView({ raw, driver: ENVIRONMENT }, true)]) {
+      assert.ok(view)
+      assert.deepEqual(nextJob(view), nextJob(raw))
+    }
+    const h = home()
+    t.after(() => rmSync(h, { recursive: true, force: true }))
+    new SharedFolders(h).put('runs', o.id, 0, 1000, runEnvelope(json, ENVIRONMENT, o.format))
+    const result = await startCoordinator(options(h, o, fake())).done
+    assert.equal(result.end, 'done')
+    const finished = readRun(h, o.id).run
+    assert.equal(finished.phases.length, count + 1)
+    assert.equal(finished.checks, 1)
+    assert.equal(finished.lastCheck, 'complete')
+  }
+})
 
 test('a live coordinator waits read-only for a decision, rejects a stale answer and resumes once', { timeout: 12000 }, async t => {
   const h = home()

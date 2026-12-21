@@ -9,6 +9,7 @@ import { addMessage, systemPromptFor, applyPlan, applyReview, newOrchestration, 
 import { phaseDoneComment } from '../app/utils/orchestrationTracker.ts'
 import { backgroundReminder, createControl, drive, watchBackground, type Control, type TurnResult } from '../app/utils/orchestrationEngine.ts'
 import { mockJobOf, mockTeamReply } from '../app/utils/mockTeam.ts'
+import { runOutcome } from '../app/utils/runFacts.ts'
 
 const D = { agent: 'claude' as const, model: 'opus', effort: 'high' }
 
@@ -842,6 +843,33 @@ test('edits and the people\'s notes reach the lead; a stranger\'s comment does n
   assert.ok(!f.log.some(l => l.prompt.includes('Phase 3 of 4')))
   // A skipped phase's issue is the person's: Mango does not comment on it.
   assert.equal(gh.issues.get(3)!.comments.length, 0)
+})
+
+test('closing planned issues before dispatch leaves skipped tasks inert and visible as omissions', async () => {
+  for (const all of [false, true]) {
+    const o = planned(team(1, 0, { planFirst: true }))
+    const gh = fakeGithub()
+    const f = fakeTeam(o)
+    const read = gh.deps.read
+    gh.deps.read = async n => {
+      if (all || n === 1) gh.issues.get(n)!.state = 'closed'
+      return read(n)
+    }
+    const run = () => drive(o, { ...deps(f), tracker: gh.deps })
+    assert.equal((await run()).kind, 'paused')
+    const decision = o.decisions![0]!
+    assert.ok(answerDecision(o, decision.id, decision.revision, '', 'approve'))
+    resume(o)
+    assert.equal((await run()).kind, 'done', o.note)
+    const saved = normalizeOrchestration(JSON.parse(JSON.stringify(o)))!
+    assert.equal(nextJob(saved).kind, 'done')
+    assert.equal(saved.lastCheck, 'complete')
+    assert.ok(saved.phases[0]!.skipped)
+    assert.ok(saved.phases[0]!.tasks?.some(t => t.status === 'pending'))
+    assert.equal(runOutcome(saved), all ? 'unverified' : 'exceptions')
+    saved.policy!.branches = true
+    assert.equal(runOutcome(saved), 'unverified')
+  }
 })
 
 test('a failed comment or read does not stop the work; the close is tried again later', async () => {

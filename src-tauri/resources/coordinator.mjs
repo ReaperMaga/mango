@@ -1,4 +1,4 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. d6d21add06237846bb5a60915ac25dbe
+// Built from app/ by `pnpm coordinator:build`. Do not edit. 3766f5a06aee0dea9e9259263fc863e6
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/runDecisions.ts app/utils/runInbox.ts app/utils/runRecord.ts app/utils/runTasks.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { accessSync, chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, statfsSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -6837,13 +6837,75 @@ function validAttempt(a) {
 		a.tokensOut
 	].every((v) => v === void 0 || integer(v)) && (a.costUsd === void 0 || Number.isFinite(a.costUsd) && a.costUsd >= 0);
 }
+var encoder = new TextEncoder();
+/** Keep live rows first. Evict old intervals from the best represented phase,
+* including the run-wide group, so even long runs retain early history. */
+function trimAttempts(o) {
+	const rows = o.attempts;
+	const counts = /* @__PURE__ */ new Map();
+	let bytes = encoder.encode(JSON.stringify(rows)).length;
+	for (const a of rows) if (a.status === "running") bytes += 150;
+	else counts.set(a.phase, (counts.get(a.phase) ?? 0) + 1);
+	while (rows.length > 512 || bytes > 131072) {
+		o.attemptsTruncated = true;
+		let index = -1;
+		let score = 0;
+		for (const [i, a] of rows.entries()) {
+			if (a.status === "running") continue;
+			const weight = counts.get(a.phase) * 2 + Number(a.kind === "idle");
+			if (weight > score) {
+				index = i;
+				score = weight;
+			}
+		}
+		const removed = rows.splice(index, 1)[0];
+		if (removed.status === "running") bytes -= 150;
+		else counts.set(removed.phase, counts.get(removed.phase) - 1);
+		bytes -= encoder.encode(JSON.stringify(removed)).length + 1;
+	}
+}
+function restoreAttempts(o, raw) {
+	if (raw.attemptsTruncated === true) o.attemptsTruncated = true;
+	const rows = raw.attempts;
+	if (rows !== void 0) {
+		if (Array.isArray(rows) && rows.length <= 1024) {
+			const ids = /* @__PURE__ */ new Set();
+			const duplicates = /* @__PURE__ */ new Set();
+			for (const a of rows) if (a && validRunId(a.id)) {
+				if (ids.has(a.id)) duplicates.add(a.id);
+				ids.add(a.id);
+			}
+			const kept = rows.filter((a) => a && validAttempt(a) && !duplicates.has(a.id));
+			if (kept.length !== rows.length) o.attemptsTruncated = true;
+			if (kept.length || !rows.length) {
+				o.attempts = copy(kept);
+				trimAttempts(o);
+			}
+		} else o.attemptsTruncated = true;
+	}
+	let floor = 0;
+	function reserve(id) {
+		if (id && /^a[0-9]+$/.test(id)) floor = Math.max(floor, Number(id.slice(1)) + 1);
+	}
+	for (const a of o.attempts ?? []) reserve(a.id);
+	for (const p of o.phases) for (const e of p.evidence ?? []) reserve(e.observation?.attempt);
+	const n = raw.attemptSequence;
+	if (n !== void 0 && integer(n) && n >= floor) o.attemptSequence = n;
+	else if (o.attemptsTruncated || !integer(floor)) {
+		o.attemptSequence = Number.MAX_SAFE_INTEGER;
+		o.observationsPartial = true;
+	} else if (floor || n !== void 0) {
+		o.attemptSequence = floor;
+		if (n !== void 0) o.observationsPartial = true;
+	}
+}
 function validOutcome(v) {
 	return v && only(v, [
 		"kind",
 		"at",
 		"reason",
 		"detail"
-	]) && integer(v.at) && [
+	]) && (integer(v.at) || v.kind === "unverified" && v.at === void 0) && [
 		"complete",
 		"exceptions",
 		"unverified",
@@ -6858,8 +6920,8 @@ function validOutcome(v) {
 }
 function validObservation(e) {
 	const v = e.observation;
-	if (v === void 0) return true;
 	if (e.stale !== void 0 && typeof e.stale !== "boolean" || e.exit !== void 0 && !Number.isSafeInteger(e.exit)) return false;
+	if (v === void 0) return true;
 	return v && only(v, [
 		"attempt",
 		"durationMs",
@@ -6874,17 +6936,18 @@ function changes(c) {
 /** Extend the original reader only for explicit v2 records. Reject damaged gates rather than silently dropping them. */
 function restoreRun(o, raw, files) {
 	const s = raw.settings;
-	if (raw.checks !== void 0 && raw.checks !== o.checks || raw.lastCheck !== o.lastCheck || s.reviewRounds !== void 0 && s.reviewRounds !== o.settings.reviewRounds || s.ciWaitMs !== void 0 && (!integer(s.ciWaitMs) || s.ciWaitMs > 18e5)) return false;
-	if (s.ciWaitMs !== void 0) o.settings.ciWaitMs = s.ciWaitMs;
+	if (raw.observationsPartial === true) o.observationsPartial = true;
+	if (s.ciWaitMs !== void 0) {
+		if (integer(s.ciWaitMs) && s.ciWaitMs <= 18e5) o.settings.ciWaitMs = s.ciWaitMs;
+		else o.observationsPartial = true;
+	}
 	if (raw.outcome !== void 0) {
-		if (!validOutcome(raw.outcome) || raw.outcome.kind === "complete" && (!o.checks || o.lastCheck !== "complete")) return false;
-		o.outcome = copy(raw.outcome);
+		if (validOutcome(raw.outcome) && (raw.outcome.kind !== "complete" || o.checks && o.lastCheck === "complete")) o.outcome = copy(raw.outcome);
+		else {
+			o.outcome = { kind: "unverified" };
+			o.observationsPartial = true;
+		}
 	}
-	if (raw.attempts !== void 0) {
-		if (Array.isArray(raw.attempts) && raw.attempts.length <= 512 && raw.attempts.every((a) => a && validAttempt(a)) && unique(raw.attempts, 512)) o.attempts = copy(raw.attempts);
-		else o.attemptsTruncated = true;
-	}
-	if (raw.attemptsTruncated === true) o.attemptsTruncated = true;
 	if (!validRunId(raw.id) || !unique(raw.personas, 20) || !unique(raw.phases, 24) || ![
 		"draft",
 		"running",
@@ -7039,20 +7102,29 @@ function restoreRun(o, raw, files) {
 			}
 		}
 		if (x.evidence) {
-			if (!unique(x.evidence, 200) || x.evidence.some((e) => !validObservation(e) || !integer(e.at) || !integer(e.revision) || !text(e.summary, 2e3) || ![
+			if (!unique(x.evidence, 200) || x.evidence.some((e) => !integer(e.at) || !integer(e.revision) || !text(e.summary, 2e3) || ![
 				"agent",
 				"manual",
 				"tool",
 				"reviewer"
 			].includes(e.source) || !validRunId(e.actor) || e.task && !p.tasks?.some((t) => t.id === e.task) || e.command && !text(e.command, 2e3))) return false;
 			p.evidence = x.evidence.map((e) => {
-				const result = copy(e);
+				const { observation, ...base } = e;
+				const result = copy(base);
+				if (!validObservation(e)) {
+					delete result.exit;
+					if (e.source !== "tool" || e.stale !== void 0 && typeof e.stale !== "boolean") result.stale = true;
+					const criterion = p.criteria?.find((c) => c.id === e.criterion);
+					if (criterion?.result === "passed" && e.stale !== true && e.revision === (p.revision ?? 0)) criterion.result = "unverified";
+					o.observationsPartial = true;
+				} else if (observation) result.observation = copy(observation);
 				if (e.file) result.file = files([e.file])[0];
 				if (e.revision !== (p.revision ?? 0) || e.file && !result.file) result.stale = true;
 				return result;
 			});
 		}
 	}
+	restoreAttempts(o, raw);
 	if (raw.messages) {
 		if (!unique(o.messages ?? [], 50)) return false;
 		for (const x of o.messages ?? []) {
@@ -7325,6 +7397,7 @@ function restoreDelivery(value) {
 	if (d.integrating === "build" || d.integrating === "fix") out.integrating = d.integrating;
 	if (sha(d.head)) out.head = d.head;
 	if (sha(d.pushed)) out.pushed = d.pushed;
+	if (sha(d.ciPassedHead) && d.ciPassedHead === out.head) out.ciPassedHead = d.ciPassedHead;
 	if (d.pull && Number.isSafeInteger(d.pull.number) && d.pull.number > 0 && typeof d.pull.url === "string" && /^https:\/\/[^\s]+\/pull\/\d+$/.test(d.pull.url)) out.pull = {
 		number: d.pull.number,
 		url: d.pull.url.slice(0, 500)
@@ -8004,6 +8077,7 @@ function applySteer(o, job, parsed, answer, now = Date.now()) {
 		if (out.added && first < 0) {
 			o.checks = 0;
 			delete o.lastCheck;
+			delete o.outcome;
 			delete o.summary;
 		}
 	}
@@ -8273,6 +8347,7 @@ function settle(o, now = Date.now()) {
 	}
 }
 function applyCheck(o, parsed, now = Date.now()) {
+	delete o.outcome;
 	o.checks++;
 	let outcome = "complete";
 	let added = 0;
@@ -9591,7 +9666,7 @@ function normalizeOrchestration(value) {
 				where: s.where === "environment" && remote ? "environment" : "here"
 			},
 			phases: (Array.isArray(value.phases) ? value.phases : []).map((p) => normalizePhase(p, ids, lead, workers, remote)).filter((p) => !!p).slice(0, 24),
-			checks: clampInt(value.checks, 0, 2, 0),
+			checks: 0,
 			chats: {},
 			events: (Array.isArray(value.events) ? value.events : []).filter(isObject).map((e) => {
 				const kind = e.kind;
@@ -9618,12 +9693,12 @@ function normalizeOrchestration(value) {
 		}
 		if (value.planned === true || o.phases.length) o.planned = true;
 		if (o.planned && !o.phases.length && o.status === "draft") delete o.planned;
-		const check = oneOf(value.lastCheck, [
-			"complete",
-			"added",
-			"stuck"
-		], "complete");
-		if (value.lastCheck !== void 0) o.lastCheck = check;
+		const { checks, lastCheck } = value;
+		if (value.format === void 0 && lastCheck === void 0) o.checks = clampInt(checks, 0, 2, 0);
+		else if ((checks === void 0 || typeof checks === "number" && Number.isInteger(checks) && checks >= 0 && checks <= 2) && (lastCheck === void 0 || lastCheck === "complete" || lastCheck === "added" || lastCheck === "stuck")) {
+			o.checks = checks ?? 0;
+			if (lastCheck !== void 0) o.lastCheck = lastCheck;
+		} else if (value.format === 2) o.observationsPartial = true;
 		if (typeof value.summary === "string") o.summary = clean(value.summary, LEN$1.summary, true);
 		if (isObject(value.talks)) {
 			const talks = {};
@@ -9973,12 +10048,17 @@ function verifyIssue(o, p, issue) {
 	const url = repository(o).url + "/issues/" + p.issue?.number;
 	requireThat(p.issue && !p.issueStale && issue.state === "open" && issue.number === p.issue.number && issue.url.toLowerCase() === url.toLowerCase() && p.issue.url.toLowerCase() === url.toLowerCase(), "Expected an open, current phase issue at " + url + ".");
 }
-function reviewGate(o, p) {
-	requireThat(!o.policy.validation || p.delivery?.validation, "Missing successful validation evidence for " + p.title + ".");
+/** The same saved review evidence is required by the live workflow and its historical view. */
+function managedReviewComplete(o, p) {
 	const reviews = p.rounds.flatMap((r) => r.reviews);
 	const reviewers = reviewersOf(o);
-	const required = o.policy.review || reviewers.length > 0 && o.settings.reviewRounds > 0;
-	requireThat(!findingsOf(p).some((f) => f.status !== "fixed") && !reviews.some((r) => r.verdict === "incomplete") && (!required || reviewers.length && reviewers.every((w) => reviews.filter((v) => v.persona === w.id).at(-1)?.verdict === "approve")) && !p.rounds.at(-1)?.fixed && !p.rounds.at(-1)?.reviews.some((v) => v.verdict !== "approve"), "Review is incomplete or changes remain on “" + p.title + "”. Increase review rounds or resolve the review before continuing.");
+	const required = o.policy?.review || reviewers.length > 0 && o.settings.reviewRounds > 0;
+	const last = p.rounds.at(-1);
+	return !findingsOf(p).some((f) => f.status !== "fixed") && !reviews.some((r) => r.verdict === "incomplete") && (!required || reviewers.length > 0 && o.settings.reviewRounds > 0 && !!last?.reviews.length && reviewers.every((w) => reviews.filter((v) => v.persona === w.id).at(-1)?.verdict === "approve")) && last?.fixed === void 0 && !last?.reviews.some((v) => v.verdict !== "approve");
+}
+function reviewGate(o, p) {
+	requireThat(!o.policy.validation || p.delivery?.validation, "Missing successful validation evidence for " + p.title + ".");
+	requireThat(managedReviewComplete(o, p), "Review is incomplete or changes remain on “" + p.title + "”. Increase review rounds or resolve the review before continuing.");
 }
 function phaseBranch(p) {
 	const branch = "feat/mango-" + (p.issue ? p.issue.number : p.id);
@@ -10120,7 +10200,7 @@ function workflowFor(o, execute, tracker, save, interrupted) {
 			}
 			await verifyPull(d);
 		}
-		if (policy.ci) await checks(head);
+		if (policy.ci) await checks(d);
 		if (policy.merge && !d.merged) {
 			await call({
 				kind: "merge",
@@ -10132,13 +10212,18 @@ function workflowFor(o, execute, tracker, save, interrupted) {
 		}
 		save();
 	}
-	async function checks(head) {
+	async function checks(d) {
+		const head = d.head;
+		requireThat(head, "Missing commit for GitHub checks.");
+		delete d.ciPassedHead;
 		const v = object(await call({
 			kind: "checks",
 			head
 		}));
 		const runs = v.check_runs;
 		requireThat(Array.isArray(runs) && runs.length && runs.length === v.total_count && runs.every((x) => x.head_sha === head && x.status === "completed" && x.conclusion === "success"), "Required GitHub checks are missing, pending or failed. Resume after they pass.");
+		requireThat(d.head === head, "The submitted commit changed during GitHub checks.");
+		d.ciPassedHead = head;
 	}
 	async function verifyCompleted(p) {
 		const policy = o.policy;
@@ -10151,7 +10236,7 @@ function workflowFor(o, execute, tracker, save, interrupted) {
 			await verifyPull(d);
 			if (policy.merge) requireThat(d.merged, "A required merge is missing.");
 		} else if (automaticPush(o)) requireThat(d.head === await remoteHead(d.branch), "Published branch changed.");
-		if (policy.ci) await checks(d.head);
+		if (policy.ci) await checks(d);
 	}
 	async function audit() {
 		const policy = o.policy;
@@ -10205,6 +10290,7 @@ function workflowFor(o, execute, tracker, save, interrupted) {
 						head: current.head
 					});
 					d.head = current.head;
+					delete d.ciPassedHead;
 					d.round = round;
 					save();
 				}
