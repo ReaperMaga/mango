@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { Check, ChevronRight, FolderCog, FolderGit2, MoreHorizontal, Network, Plus, X } from 'lucide-vue-next'
+import { Check, ChevronRight, FolderCog, FolderGit2, MoreHorizontal, Network, Plus, Server, X } from 'lucide-vue-next'
+import { envState, remotePlace } from '~/composables/envProjects'
 import { openOrchestrator } from '~/composables/orchestratorWords'
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
@@ -19,6 +20,13 @@ const ws = useWorkspace()
 const threads = useThreads()
 const { t } = useI18n()
 const current = computed(() => ws.activeProjectPath === props.project.path)
+/** Where a remote project runs: the instance or machine beside the name, the whole place and its state in the tooltip. */
+const remote = computed(() => {
+  const place = remotePlace(props.project.path)
+  if (!place) return null
+  const state = envState(place.hostId, place.instance)
+  return { ...place, state, title: [t('shell.titlebar.remoteFolder', { where: place.where, dir: place.dir }), state.label] }
+})
 const menuLabel = computed(() => t('shell.sidebar.projectActions', { name: props.identity }))
 const summary = computed(() => {
   const { waiting, failed, running } = props.activity
@@ -56,10 +64,14 @@ const items = computed<MenuItem[]>(() => {
     </button>
     <button
       type="button" class="project__name" :aria-current="current || undefined"
-      :title="[project.path, ...summary].join('\n')" @click="ws.setActiveProject(project.path)"
+      :title="[...(remote?.title ?? [project.path]), ...summary].join('\n')" @click="ws.setActiveProject(project.path)"
     >
       <UiProjectBadge size="sm" :name="project.name" :path="project.path" :hue="ws.projectPrefs[project.path]?.color" />
       <span class="project__label">{{ identity }}</span>
+      <span v-if="remote" class="project__remote" :class="`is-${remote.state.tone}`">
+        <Server aria-hidden="true" /><span class="project__remote-where" aria-hidden="true">{{ remote.label }}</span>
+        <span class="sr-only">{{ t('shell.titlebar.remote', { where: remote.where }) }}</span>
+      </span>
       <Check v-if="current" class="project__check" />
       <span v-if="!expanded && summary.length" class="project__activity" :class="{ waiting: activity.waiting, failed: !activity.waiting && activity.failed }">
         <span aria-hidden="true">{{ summary[0] }}</span><span class="sr-only">{{ summary.join(', ') }}</span>
@@ -96,6 +108,21 @@ const items = computed<MenuItem[]>(() => {
 .project__name[aria-current] { color: var(--fg); }
 .project__check { color: var(--accent-ink); }
 .project__label, .project__activity { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* A remote project: the server mark and the instance (or machine) it runs in, quieter than the name.
+   The name gives way first: the place stays readable unless it is very long itself. */
+.project__remote {
+  flex: none;
+  max-width: 40%;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--fg-faint);
+}
+.project .project__remote svg { width: 13px; height: 13px; stroke-width: 1.85; }
+.project__remote.is-bad svg { color: var(--ripe-error-fg); }
+.project__remote-where { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .project__activity { margin-left: auto; font-size: var(--text-xs); font-weight: 500; color: var(--ripe-running-fg); }
 .project__activity.waiting { color: var(--ripe-waiting-fg); }
 .project__activity.failed { color: var(--ripe-error-fg); }
