@@ -12,6 +12,8 @@ import { applyBuild, applyFix, applyPlan, applyReview, dueReviewers, newOrchestr
 import { changedSince, MAX_SCOPE_FILES, reviewScope } from '../app/utils/runReviewImpact.ts'
 import { closureHolds } from '../app/utils/runDecisions.ts'
 import { recoveryAdvice, resumable } from '../app/utils/orchestratorView.ts'
+import { createControl, drive } from '../app/utils/orchestrationEngine.ts'
+import { mockJobOf, mockTeamReply } from '../app/utils/mockTeam.ts'
 
 const model = { agent: 'claude' as const, model: 'default' }
 const section = (path: string, body: string) => `diff --git a/${path} b/${path}\nindex 1..2 100644\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old\n+${body}\n`
@@ -103,4 +105,45 @@ test('a recheck owed with no round left holds with working advice; raising the l
   assert.equal(resumable(o, job), false)
   o.settings.reviewRounds = 2
   assert.deepEqual(nextJob(o), { kind: 'review', phase: 0, round: 1, personas: ['r-a', 'r-b'] })
+})
+
+test('drive: exact review turns per fix, and the approver is told which approved files changed', async () => {
+  for (const [name, fixDiff, reviews] of [
+    ['fix in an approved file', { 'src/a.ts': 'two', 'src/b.ts': 'one' }, 4],
+    ['fix adds a file only', { 'src/a.ts': 'one', 'src/b.ts': 'one', 'src/c.ts': 'new' }, 3],
+    ['no diff known', null, 4],
+  ] as const) {
+    const o = newOrchestration('/app', model)
+    o.goal = 'Goal'
+    o.settings.reviewRounds = 2
+    o.personas.push({ ...newPersona('reviewer', model), id: 'r-a', name: 'A' }, { ...newPersona('reviewer', model), id: 'r-b', name: 'B' })
+    startRun(o)
+    const turns: { persona: string; prompt: string }[] = []
+    const end = await drive(o, { control: createControl(), save() {},
+      async runTurn(persona, prompt, opts) {
+        turns.push({ persona, prompt })
+        const job = mockJobOf(prompt)
+        const p = opts?.phase
+        if (job === 'plan') return { status: 'done', text: '```mango-plan\n' + JSON.stringify({ phases: [{ title: 'One', goal: 'g' }] }) + '\n```' }
+        // The snapshots a workspace driver takes after the lead's turns.
+        if (p && job === 'build' && fixDiff) p.changes = diff({ 'src/a.ts': 'one', 'src/b.ts': 'one' })
+        if (p && job === 'fix' && fixDiff) p.changes = diff(fixDiff)
+        if (job === 'review' && persona === 'r-a' && !p?.rounds.length) {
+          return { status: 'done', text: '```mango-review\n' + JSON.stringify({ verdict: 'changes', summary: 's', findings: [{ severity: 'major', title: 'Bug', detail: 'd', where: 'src/a.ts:1' }] }) + '\n```' }
+        }
+        if (job === 'review' && persona === 'r-a') {
+          const id = p!.rounds[0]!.reviews.find(v => v.persona === 'r-a')!.findings[0]!.id
+          return { status: 'done', text: '```mango-review\n' + JSON.stringify({ verdict: 'approve', summary: 'Fixed and verified', fixed: [id], findings: [] }) + '\n```' }
+        }
+        if (job === 'review') return { status: 'done', text: '```mango-review\n' + JSON.stringify({ verdict: 'approve', summary: 'Fine', fixed: [], findings: [] }) + '\n```' }
+        return { status: 'done', text: mockTeamReply(prompt)! }
+      },
+    })
+    assert.equal(end.kind, 'done', name + ': ' + o.note)
+    const reviewTurns = turns.filter(t => mockJobOf(t.prompt) === 'review')
+    assert.equal(reviewTurns.length, reviews, name)
+    const recheck = reviewTurns.find((t, i) => i >= 2 && t.persona === 'r-b')
+    if (name === 'fix in an approved file') assert.match(recheck!.prompt, /The fixes changed files you approved: src\/a\.ts\. Recheck/)
+    if (name === 'no diff known') assert.match(recheck!.prompt, /cannot tell which files the fixes changed/)
+  }
 })
