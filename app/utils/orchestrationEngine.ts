@@ -545,6 +545,15 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
     launch({ persona: lead.id, job: { kind: 'work', phase: i, tasks: [] }, earlyReview: true })
   }
 
+  /**
+   * A build or fix of the current phase may start while every other turn is a worker of a later phase in its own
+   * worktree (approved overlap, `parallelWork`): those never touch this checkout and integrate only once their phase
+   * is current. Any other lead turn waits for all of them.
+   */
+  const besideFutureWork = (job: Job) => (job.kind === 'build' || job.kind === 'fix') && !inflight.has(leadOf(o)?.id ?? '') &&
+    [...inflight.keys()].every(id => !advisory.has(id) && o.phases.slice(job.phase + 1).some(p =>
+      p.tasks?.some(t => t.persona === id && t.isolated && t.status === 'working')))
+
   /** Verify every refill. Only an already prepared phase may dispatch beside other turns. */
   const startJobs = async () => {
     for (let guard = 0; guard < 64; guard++) {
@@ -629,7 +638,7 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
           return
         }
         default: {
-          if (inflight.size) return
+          if (inflight.size && !besideFutureWork(job)) return
           const lead = leadOf(o)
           if (!lead) { problem ??= problemOf({ code: 'noLead' }, true); return }
           beginJob(o, job, now())
