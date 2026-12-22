@@ -45,6 +45,8 @@ import {
 import { conflicts, parseGraph, placements, taskComplete, validGraph } from './runTasks.ts'
 import { askPlan, awaitingPlan, closureHolds, invalidate, propose, reconcileScopes, recordEvidence, revisePhase, rewriteBlocked, REWRITE_LIMIT, syncCriteria, validFeedback } from './runDecisions.ts'
 import { checkSuperseded, completionRevision, runOutcome } from './runFacts.ts'
+import { affectedApprovers, reviewScope } from './runReviewImpact.ts'
+import { knowledgeLines, runKnowledge } from './runKnowledge.ts'
 import { cleanExcerpt } from './orchestrationSource.ts'
 import { managedReviewComplete } from './orchestrationWorkflow.ts'
 import { restoreRun, validOutcome } from './runRecord.ts'
@@ -573,7 +575,9 @@ export function dueReviewers(o: Orchestration, p: Phase, r: number): string[] {
   const before = p.rounds[r - 1]
   if (!before) return []
   if (before.rewritten) return reviewers
-  return reviewers.filter(id => before.reviews.some(v => v.persona === id && needsRecheck(o, p, v)))
+  // Finding owners, and once the fix landed, approvers whose approved files it changed (or nobody can tell).
+  const affected = o.format && before.fixed !== undefined ? affectedApprovers(o, p, r).map(x => x.persona) : []
+  return reviewers.filter(id => before.reviews.some(v => v.persona === id && needsRecheck(o, p, v)) || affected.includes(id))
 }
 
 function owedReviews(o: Orchestration, p: Phase, r: number): string[] {
@@ -1226,6 +1230,10 @@ export function applyReview(o: Orchestration, phase: number, round: number, pers
     round > 0 && ((!p.rounds[round - 1]?.rewritten && p.rounds[round - 1]?.fixed === undefined) || !dueReviewers(o, p, round).includes(persona)) ||
     !validReview(p, round, persona, parsed)) return
   while (p.rounds.length <= round) p.rounds.push({ reviews: [] })
+  if (o.format && !p.rounds[round]!.reviews.length) {
+    const scope = reviewScope(p)
+    if (scope) p.rounds[round]!.scope = scope
+  }
   const earlier = p.rounds.slice(0, round).flatMap(r => r.reviews.filter(v => v.persona === persona).flatMap(v => v.findings))
     .filter(f => f.status === 'open')
   const still = new Set<string>()
@@ -1782,30 +1790,16 @@ function earlierPhases(o: Orchestration, i: number): string {
   return `Done so far:\n${done.map(({ p, n }) => `- ${n + 1}. ${p.title}${p.skipped ? ' (skipped: the person closed its issue)' : p.summary ? `: ${firstLine(p.summary)}` : ''}`).join('\n')}`
 }
 
-/** What a finished phase built, as much as a new conversation needs to find its way (each and all capped). */
-const ORIENT = { summary: 400, all: 2400, findings: 10 }
-
 /**
  * Where the run stands, for a persona whose conversation starts now and remembers nothing (`settings.freshPhases`):
- * the plan with each phase's state, what the finished phases built (capped), and the findings deferred so far. `at`:
- * the phase now (`o.phases.length` after the last).
+ * the plan with each phase's state, then what the record holds (`runKnowledge`: observed facts, the lead's summaries
+ * and the open points, each source-linked and bounded). `at`: the phase now (`o.phases.length` after the last).
  */
 function orientation(o: Orchestration, at: number): string {
-  const plan = planLines(o, at)
-  let room = ORIENT.all
-  const built: string[] = []
-  for (const [n, p] of o.phases.entries()) {
-    if (p.status !== 'done' || p.skipped || !p.summary || room <= 0) continue
-    const line = `- ${n + 1}. ${clean(maskCredentials(p.summary, ORIENT.summary), Math.min(ORIENT.summary, room))}`
-    built.push(line)
-    room -= line.length
-  }
-  const deferred = o.phases.slice(0, at).flatMap(p => findingsOf(p).filter(f => f.status === 'deferred'))
   return [
     'You start this in a new conversation and remember nothing of the run so far: read the code rather than assume what is there.',
-    plan,
-    built.length ? `What the finished phases built:\n${built.join('\n')}` : '',
-    deferred.length ? `Review findings left open so far:\n${deferred.slice(0, ORIENT.findings).map(f => `- ${f.severity}: ${f.title}${f.where ? ` (${f.where})` : ''}`).join('\n')}${deferred.length > ORIENT.findings ? `\n- and ${deferred.length - ORIENT.findings} more` : ''}` : '',
+    planLines(o, at),
+    knowledgeLines(runKnowledge(o, at)),
     messageLines(o),
   ].filter(Boolean).join('\n\n')
 }
@@ -2042,15 +2036,21 @@ function jobPrompt(o: Orchestration, job: Job, persona: Persona, opts: { task?: 
       const p = o.phases[job.phase]!
       const mine = reviewTargets(p, job.round, persona.id)
       const answer = job.round > 0 ? p.rounds[job.round - 1]?.fixed : undefined
+      // An approver back for a recheck: what of its approval the fixes touched.
+      const impact = job.round > 0 && !mine.length ? affectedApprovers(o, p, job.round).find(x => x.persona === persona.id) : undefined
+      const files = impact?.files?.slice(0, 20).map(f => maskCredentials(f, 300))
       return [
         `Review ${phaseHeader(o, job.phase).replace(/^Phase/, 'phase')}`,
         `The lead's summary:\n${p.summary ?? '(none)'}`,
+        knowledgeLines(runKnowledge(o, job.phase, 'phase')),
         messageLines(o),
         job.round > 0
           ? [
               p.rounds[job.round - 1]?.rewritten ? 'Review the full rewritten phase and recheck all your open findings.' :
                 `This is round ${job.round + 1}. The lead answered your earlier findings:\n${answer ?? '(no answer)'}`,
               mine.length ? `Your findings still open:\n${mine.map(f => findingLine(f)).join('\n')}` : '',
+              impact ? (files ? `You approved this phase before. The fixes changed files you approved: ${files.join(', ')}${impact.files!.length > files.length ? ' and more' : ''}. Recheck those changes within your focus.`
+                : 'You approved this phase before. Mango cannot tell which files the fixes changed: recheck the phase within your focus.') : '',
               'Check each of them in the code. Put the ids of those now fixed in "fixed". List one that still stands again in "findings" with its "id" set to the same id. Add new findings only for real problems the fixes caused or you missed.',
             ].filter(Boolean).join('\n\n')
           : 'Look at what this phase changed (git diff and git log help) and at the code around it, within your focus. Run the tests and the app where that helps.',

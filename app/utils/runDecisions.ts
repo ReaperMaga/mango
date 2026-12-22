@@ -1,6 +1,7 @@
 import type { Attachment } from '../types/chat.ts'
 import type { Decision, DecisionAction, Evidence, FeedbackItem, Orchestration, Phase, PhaseTask } from '../types/orchestration.ts'
-import { assignmentDue, findingBlocks, MAX_REVIEW_ROUNDS, reviewersOf, supersedeTask } from './orchestration.ts'
+import { assignmentDue, dueReviewers, findingBlocks, MAX_REVIEW_ROUNDS, reviewersOf, supersedeTask } from './orchestration.ts'
+import { owedRechecks } from './runReviewImpact.ts'
 import { managed } from './executionPolicy.ts'
 import { managedReviewComplete } from './orchestrationWorkflow.ts'
 import { recordId, requiredStages, stageGuide, validRunId, workflowProblems } from './runWorkflow.ts'
@@ -91,6 +92,7 @@ export function closureHolds(o: Orchestration, p: Phase, signingOff = false): st
   if (first && reviewersOf(o).some(w => !p.rounds[first]?.reviews.some(v => v.persona === w.id))) {
     return ['Review required after rewrite. Increase review rounds to continue.']
   }
+  if (owedRechecks(o, p, r => dueReviewers(o, p, r)).length) return ['Recheck required after the fix. Increase review rounds to continue.']
   if (p.closure?.revision === (p.revision ?? 0) && p.closure.exception) return []
   const holds: string[] = []
   for (const c of p.criteria ?? []) {

@@ -4,6 +4,7 @@ import { MAX_CHECKS, MAX_PHASES, MAX_REVIEW_ROUNDS } from './orchestration.ts'
 import { validGroups, validRunId, validateWorkflow } from './runWorkflow.ts'
 import { validGraph } from './runTasks.ts'
 import { validProvenance } from './runAssignments.ts'
+import { validReviewScope } from './runReviewImpact.ts'
 import { criterionState, validProcessResult } from './criterionEvidence.ts'
 import { validFeedback } from './runDecisions.ts'
 import { normalizeSource } from './orchestrationSource.ts'
@@ -269,6 +270,7 @@ export function restoreRun(o: Orchestration, raw: Orchestration, files: (value: 
     for (const [j, r] of p.rounds.entries()) {
       const rr = x.rounds[j]!
       if (rr.rewritten === true) r.rewritten = true
+      if (validReviewScope(rr.scope)) r.scope = copy(rr.scope)
       if (rr.reviews.length !== r.reviews.length || r.reviews.length > 11) return false
       for (const [k, v] of r.reviews.entries()) {
         const rv = rr.reviews[k]!

@@ -96,9 +96,13 @@ export interface Review {
   at: number
 }
 
+/** The phase diff a review round saw: one hash per file (at most 200). Absent: unknown, so a later fix rechecks broadly. */
+export interface ReviewScope { files: { path: string; hash: string }[] }
 export interface ReviewRound {
   /** The lead rebuilt the phase after this round. All reviewers must review the rewrite. */
   rewritten?: true
+  /** What this round's reviewers looked at (`utils/runReviewImpact.ts`). */
+  scope?: ReviewScope
   reviews: Review[]
   /** The lead has used this round's one handoff. Even an empty handoff goes back to it for integration. */
   delegated?: true

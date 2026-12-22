@@ -51,6 +51,7 @@ import { checkSuperseded, completionRevision } from './runFacts.ts'
 import { attemptScope, interruptAttempts, observeOperation, observeTurns, type TurnObserver } from './runObservations.ts'
 import { IntegrationDeferred, integrationGuard, WorkspaceDeferred } from './workerWorktrees.ts'
 import { isDaybreakError } from '../agents/codexErrors.ts'
+import { enforcesReadOnly } from './runCapabilities.ts'
 import {
   recordIncomplete, restoreCompletion, settleInterruptedRecheck, applyBuild, applyCheck, applyFix, applyPlan, applyReview, applySteer, applyTaskReport, applyTasks, applyWrap, beginJob, canFinalize,
   canDelegateFeedback, earlyReviewPrompt, parallelWork, waitingMessages, normalizeIssueRef, addMessage, explicitBlock, reviewForRound, closePhase, fail, failTask, finishRun, incompleteReview, isFixHandoff, leadOf, nextJob, noteStoppedWork, noteTalk, parseCheck, parsePlan, parseReview, parseSteer, parseTasks,
@@ -452,7 +453,7 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
       round: 'round' in job ? job.round : undefined,
     })
     if (inflight.has(unit.persona)) throw new Error('A team member already has a turn in progress.')
-    if (unit.earlyReview) advisory.add(unit.persona)
+    if (unit.earlyReview && enforcesReadOnly(personaOf(o, unit.persona))) advisory.add(unit.persona)
     const done = runUnit(o, unit, deps, problemOf, current, turn).then(
       (out) => {
         inflight.delete(unit.persona)
@@ -536,13 +537,22 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
     const extra = parallelWork(o)
     if (extra) dispatch(extra)
     const lead = leadOf(o)
-    if (!o.format || !o.settings.earlyReview || p.earlyReview || lead?.agent !== 'codex' ||
+    if (!o.format || !o.settings.earlyReview || p.earlyReview || !lead || !enforcesReadOnly(lead) ||
         inflight.has(lead.id) || !p.tasks.some(t => t.status === 'done' && t.report) ||
         p.tasks.some(t => t.handoff || t.fix) || o.decisions?.some(d => d.status === 'pending')) return
     p.earlyReview = { at: now() }
     deps.save()
     launch({ persona: lead.id, job: { kind: 'work', phase: i, tasks: [] }, earlyReview: true })
   }
+
+  /**
+   * A build or fix of the current phase may start while every other turn is a worker of a later phase in its own
+   * worktree (approved overlap, `parallelWork`): those never touch this checkout and integrate only once their phase
+   * is current. Any other lead turn waits for all of them.
+   */
+  const besideFutureWork = (job: Job) => (job.kind === 'build' || job.kind === 'fix') && !inflight.has(leadOf(o)?.id ?? '') &&
+    [...inflight.keys()].every(id => !advisory.has(id) && o.phases.slice(job.phase + 1).some(p =>
+      p.tasks?.some(t => t.persona === id && t.isolated && t.status === 'working')))
 
   /** Verify every refill. Only an already prepared phase may dispatch beside other turns. */
   const startJobs = async () => {
@@ -628,7 +638,7 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
           return
         }
         default: {
-          if (inflight.size) return
+          if (inflight.size && !besideFutureWork(job)) return
           const lead = leadOf(o)
           if (!lead) { problem ??= problemOf({ code: 'noLead' }, true); return }
           beginJob(o, job, now())
