@@ -537,7 +537,7 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
     const extra = parallelWork(o)
     if (extra) dispatch(extra)
     const lead = leadOf(o)
-    if (!o.format || !o.settings.earlyReview || p.earlyReview || !enforcesReadOnly(lead) ||
+    if (!o.format || !o.settings.earlyReview || p.earlyReview || !lead || !enforcesReadOnly(lead) ||
         inflight.has(lead.id) || !p.tasks.some(t => t.status === 'done' && t.report) ||
         p.tasks.some(t => t.handoff || t.fix) || o.decisions?.some(d => d.status === 'pending')) return
     p.earlyReview = { at: now() }
