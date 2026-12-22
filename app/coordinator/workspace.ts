@@ -7,6 +7,8 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSy
 import { basename, dirname, join, resolve } from 'node:path'
 import type { RunChanges, TaskWorkspace } from '../types/orchestration.ts'
 import type { WorkspaceRequest, WorkspaceResult } from '../utils/workerWorktrees.ts'
+import { observedTestCommand } from '../utils/criterionEvidence.ts'
+import { verificationIdentity } from './verificationContext.ts'
 
 interface Record extends TaskWorkspace {
   applying?: string
@@ -104,13 +106,29 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest, au
     return { base, current: now, patch: patch.length > 200000 ? '' : patch, files: files.slice(0, 500) }
   }
   const checkout = () => git(dir, ['branch', '--show-current']).trim()
+  /** `verify`: what each check would run against in `at`, whose content is `content` (read-only, no identity when unproven). */
+  function identities(at: string, content: string): Pick<WorkspaceResult, 'identities'> {
+    const asked = Array.isArray(request.verify) ? [...new Set(request.verify)] : []
+    if (!asked.length) return {}
+    if (asked.length > 10 || !asked.every(c => typeof c === 'string' && observedTestCommand(c))) throw new Error('Invalid verification request.')
+    const out: { [command: string]: string } = {}
+    for (const command of asked) {
+      const id = verificationIdentity({
+        dir: at, tree: content, command, env,
+        git: args => git(at, args),
+        version: (bin, args) => execFileSync(bin, args, { cwd: at, env, windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 20000, maxBuffer: 64 * 1024 }),
+      })
+      if (id) out[command] = id
+    }
+    return { identities: out }
+  }
   const saved = read()
   if (op === 'snapshot') {
     if (task !== undefined) throw new Error('A phase snapshot cannot replace a worker record.')
     const now = tree(dir)
     const base = saved?.base ?? now
     store({ base, head, branch, key, path, snapshot: now, checkout: checkout() })
-    return { changes: changes(base, now) }
+    return { changes: changes(base, now), ...identities(dir, now) }
   }
   if (!task) throw new Error('Missing worker task.')
   const rec: Record = saved ?? { head, key, branch, path, base: tree(dir) }
@@ -166,7 +184,7 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest, au
   if (op === 'collect') {
     rec.result = result
     store(rec)
-    return { workspace: rec, changes: delta }
+    return { workspace: rec, changes: delta, ...identities(path, result) }
   }
   if (op !== 'integrate' || !rec.before || rec.result !== result || request.expectedResult !== result) {
     throw new Error('The worker change moved. Inspect it before integrating.')

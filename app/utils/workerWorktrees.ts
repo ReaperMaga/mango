@@ -15,8 +15,18 @@ export interface WorkspaceRequest {
   expectedResult?: string
   /** The tree the person inspected after resolving a conflict in the project folder. */
   acceptCurrent?: string
+  /**
+   * `snapshot` and `collect`: check commands (the fixed grammar of `observedTestCommand`, never run) whose verification
+   * identity (`coordinator/verificationContext.ts`) to compute for the folder's content now. Read-only.
+   */
+  verify?: string[]
 }
-export interface WorkspaceResult { workspace?: TaskWorkspace; changes?: RunChanges }
+export interface WorkspaceResult {
+  workspace?: TaskWorkspace
+  changes?: RunChanges
+  /** For `verify`: each command's identity, only those that could be proven. */
+  identities?: Record<string, string>
+}
 /**
  * `authorize`, given with `open` and `integrate`, is process-local and synchronous: it throws when the mutation is no longer
  * allowed. A driver that waits (a queue, a lock, a save) calls it again right before it changes a folder; it never crosses a
