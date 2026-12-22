@@ -2,12 +2,12 @@
 import type { RunData } from '~/composables/runWorkspace'
 import { useRunAsk } from '~/composables/runAsk'
 import { redactCredentials } from '~/utils/runRedaction'
-import { graphTitle } from '~/utils/runGraph'
+import { useOrchestratorWords } from '~/composables/orchestratorWords'
 import { useOrchestrator } from '~/stores/orchestrator'
 
 /** What Mango answered about the run: only the person sees it, until they pass it on to the lead themselves. */
 const props = defineProps<{ data: RunData }>()
-const { t } = useI18n()
+const { t, phaseName } = useOrchestratorWords()
 const orch = useOrchestrator()
 const run = computed(() => props.data.run)
 const ui = runView(run.value)
@@ -40,7 +40,7 @@ function goal() {
       <p class="m-note an__a selectable">{{ redactCredentials(r.text) }}</p>
       <div v-if="r.ids.length" class="an__pics"><OrchestratorThumb v-for="s in shots(r.ids)" :key="s.id" :run="run" :shot="s" @open="ui.shot = s.id" /></div>
       <p class="m-note m-small m-quiet">{{ [answeredBy(r), r.updatedAt !== run.updatedAt ? t('runUI.outdated') : ''].filter(Boolean).join(' · ') }}</p>
-      <button v-if="phase(r.phase)" type="button" class="m-row m-row--flat m-row--end0" @click="r.task ? selectTask(run, data.steps, r.task) : selectPhase(run, r.phase!)"><span class="m-cut">{{ graphTitle(phase(r.phase)!.title) }}</span></button>
+      <button v-if="phase(r.phase)" type="button" class="m-row m-row--flat m-row--end0" @click="r.task ? selectTask(run, data.steps, r.task) : selectPhase(run, r.phase!)"><span class="m-cut">{{ phaseName(phase(r.phase)) }}</span></button>
     </article>
     <p v-if="ui.asking" class="m-note is-run" role="status">{{ t('teamUI.side.asking') }}</p>
   </div>

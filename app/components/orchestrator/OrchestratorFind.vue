@@ -17,7 +17,7 @@ import { useWorkspace } from '~/stores/workspace'
 const props = defineProps<{ data: RunData; paneId: string; active: boolean }>()
 const ws = useWorkspace()
 const ui = runView(props.data.run)
-const { t, title, fullTitle, who, doer, says, phaseSays } = useStepWords(() => props.data)
+const { t, title, fullTitle, who, doer, says, phaseName, phaseSays } = useStepWords(() => props.data)
 const shown = ref(false)
 const query = ref('')
 const now = ref<string | null>(null)
@@ -29,7 +29,7 @@ function textOf(n: GraphNode): string {
   const words = [n.title, t('graphUI.kind.' + n.kind)]
   if (n.kind === 'phase') {
     const p = steps.phases.find(x => x.id === n.phaseId)
-    if (p) words.push(p.title, phaseSays(p).text)
+    if (p) words.push(phaseName(p), phaseSays(p).text)
   } else if (n.kind === 'decision') {
     const d = run.decisions?.find(x => x.id === id?.entity)
     if (d) words.push(redactCredentials(d.question), redactCredentials(d.answer ?? ''), who(d.persona ?? null))

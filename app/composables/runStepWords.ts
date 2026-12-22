@@ -20,7 +20,7 @@ const TONES: Partial<Record<StepState, Said['tone']>> = { run: 'is-run', wait: '
 /** How the steps of a run read: their names, and what each says about itself in a few words. */
 export function useStepWords(source: () => { run: Orchestration; steps: RunSteps; taken: Map<string, Capture[]> }) {
   const words = useOrchestratorWords()
-  const { t, personaName } = words
+  const { t, personaName, phaseName } = words
   const threads = useThreads()
 
   const person = (id: string | null) => (id ? source().run.personas.find(p => p.id === id) : undefined)
@@ -74,7 +74,7 @@ export function useStepWords(source: () => { run: Orchestration; steps: RunSteps
     if (!w) return ''
     const held = w.nodeId ? steps.all.get(steps.of.get(w.nodeId) ?? '') : undefined
     const phase = w.nodeId && !held ? steps.phases.find(p => 'phase:' + p.id === steps.of.get(w.nodeId!)) : undefined
-    return t('graphUI.' + w.key, { label: w.label, node: held ? fullTitle(held) : phase?.title ?? '' })
+    return t('graphUI.' + w.key, { label: w.label, node: held ? fullTitle(held) : phaseName(phase) })
   }
 
   /** What the agent on it does right now, in a few words. */

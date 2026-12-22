@@ -21,7 +21,7 @@ import { useModels } from '~/stores/models'
  * this computer; with one, a call of its own without tools (`orch.askMango`).
  */
 export function useRunAsk(source: () => RunData) {
-  const { t, personaName, modelText, stateText } = useOrchestratorWords()
+  const { t, personaName, phaseName, modelText, stateText } = useOrchestratorWords()
   const orch = useOrchestrator()
   const catalog = useModels()
   const ui = runView(source().run)
@@ -84,7 +84,7 @@ export function useRunAsk(source: () => RunData) {
           (run.outcome?.kind === 'incomplete' ? '' : run.note || t('runUI.emptyInbox'))
       } else {
         const answer = p ? [
-          p.title + ' · ' + t('orchestrator.overview.phaseState.' + p.status),
+          phaseName(p) + ' · ' + t('orchestrator.overview.phaseState.' + p.status),
           task ? task.brief : p.summary || p.goal,
           ...(task ? [task] : p.tasks ?? []).map(row => {
             const owner = run.personas.find(a => a.id === row.persona)

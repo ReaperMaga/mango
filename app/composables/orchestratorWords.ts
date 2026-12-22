@@ -1,8 +1,10 @@
 import type { Component } from 'vue'
 import { Accessibility, Braces, Compass, FlaskConical, Gauge, GraduationCap, Hammer, PanelsTopLeft, ShieldCheck, UserRound } from 'lucide-vue-next'
-import type { Orchestration, OrchestrationEvent, Persona, PersonaRole } from '~/types/orchestration'
+import type { Orchestration, OrchestrationEvent, Persona, PersonaRole, Phase } from '~/types/orchestration'
 import { STRICTNESS_LEVELS, strictnessOf, templateById, type Job } from '~/utils/orchestration'
 import type { RunState } from '~/utils/orchestratorView'
+import { graphTitle } from '~/utils/runGraph'
+import { namedAfterStage, stageKey } from '~/utils/runStageNames'
 import { useThreads } from '~/stores/threads'
 import { useWorkspace } from '~/stores/workspace'
 import { useOrchestrator } from '~/stores/orchestrator'
@@ -35,6 +37,15 @@ export function useOrchestratorWords() {
     return tpl ? t(`orchestrator.templates.${tpl}.focus`) : p.focus
   }
 
+  const stageName = (type: string) => t(stageKey(type))
+
+  /** A phase as every Orchestrator view names it: sanitized, and one named only after its workflow stage in the stage's own words. */
+  function phaseName(p: Pick<Phase, 'title' | 'stage'> | undefined): string {
+    if (!p) return ''
+    const stage = namedAfterStage(p)
+    return stage ? stageName(stage) : graphTitle(p.title)
+  }
+
   const roleText = (r: PersonaRole) => t(`orchestrator.roles.${r}`)
 
   /** The role beside a name, or '' where it would only repeat it ("Lead" the lead). */
@@ -59,7 +70,7 @@ export function useOrchestratorWords() {
   /** "Security reviewing PDF export, round 2": what a job does (null for none). */
   function jobText(o: Orchestration, job: Job): string | null {
     const lead = personaName(o.personas.find(p => p.role === 'lead'))
-    const phaseTitle = 'phase' in job ? o.phases[job.phase]?.title ?? '' : ''
+    const phaseTitle = 'phase' in job ? phaseName(o.phases[job.phase]) : ''
     const names = (ids: string[]) => [...new Set(ids)].map(id => personaName(o.personas.find(p => p.id === id))).join(', ')
     switch (job.kind) {
       case 'hold': return job.reason
@@ -83,7 +94,7 @@ export function useOrchestratorWords() {
 
   const eventText = (e: OrchestrationEvent) => t(`orchestrator.events.${e.kind}`)
 
-  return { t, stateText, personaName, personaFocus, roleText, roleShown, strictnessText, modelText, jobText, eventText }
+  return { t, stateText, stageName, phaseName, personaName, personaFocus, roleText, roleShown, strictnessText, modelText, jobText, eventText }
 }
 
 /** Each ready-made persona's icon, by template id (`PERSONA_TEMPLATES`, and `domain-expert`). */

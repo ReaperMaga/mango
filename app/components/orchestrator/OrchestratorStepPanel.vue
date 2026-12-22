@@ -19,7 +19,7 @@ const props = defineProps<{ data: RunData; step: Step }>()
 const orch = useOrchestrator()
 const threads = useThreads()
 const now = useNow(5000)
-const { t, personaName, modelText, strictnessText, doer, fullTitle, doing, reason } = useStepWords(() => props.data)
+const { t, personaName, phaseName, modelText, strictnessText, doer, fullTitle, doing, reason } = useStepWords(() => props.data)
 const run = computed(() => props.data.run)
 const ui = runView(run.value)
 const steps = computed(() => props.data.steps)
@@ -40,7 +40,7 @@ const model = computed(() => {
   return on ? modelText(on.agent, on.model, run.value.projectPath) : modelText(o.agent, o.model, run.value.projectPath)
 })
 const chat = computed(() => { const id = owner.value && run.value.chats[owner.value.id]; return id && threads.byId(id) ? id : null })
-const under = computed(() => [graphTitle(phase.value?.title), props.step.round > 1 ? t('teamUI.side.round', { n: props.step.round }) : ''].filter(Boolean).join(' · '))
+const under = computed(() => [phaseName(phase.value), props.step.round > 1 ? t('teamUI.side.round', { n: props.step.round }) : ''].filter(Boolean).join(' · '))
 
 /* ---------- now ---------- */
 const wait = computed(() => {

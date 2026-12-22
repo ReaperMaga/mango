@@ -8,6 +8,7 @@ import { formatLocale } from '~/i18n'
 import { useWorkspace } from '~/stores/workspace'
 import { useVoice } from '~/stores/voice'
 import { useDictation } from '~/composables/useDictation'
+import { useOrchestratorWords } from '~/composables/orchestratorWords'
 import { isMod, modLabel } from '~/composables/useShortcuts'
 import { useAttachmentInput } from '~/composables/useAttachmentInput'
 import { call } from '~/composables/useBackend'
@@ -37,7 +38,7 @@ const props = defineProps<{
 const text = defineModel<string>({ required: true })
 const files = defineModel<Attachment[]>('attachments', { required: true })
 const emit = defineEmits<{ submit: []; 'update:busy': [busy: boolean] }>()
-const { t } = useI18n()
+const { t, phaseName } = useOrchestratorWords()
 const voice = useVoice()
 const ws = useWorkspace()
 const field = ref<HTMLTextAreaElement | null>(null)
@@ -70,12 +71,12 @@ function add(file: Attachment) {
 }
 /** Files of the run that can go along again: what its steps attached as evidence, and its pictures. */
 const artifacts = computed(() => props.run.phases.flatMap(p => (p.evidence ?? []).flatMap(e =>
-  e.file && !e.stale && e.file.kind !== 'image' ? [{ file: e.file, phase: p.title }] : [])))
+  e.file && !e.stale && e.file.kind !== 'image' ? [{ file: e.file, phase: phaseName(p) }] : [])))
 const pictures = computed(() => (props.shots ?? []).filter(s => s.file).slice(0, 8))
 const attachItems = computed<MenuItem[]>(() => [
   { label: t('teamUI.attachFile'), onSelect: pick },
   ...pictures.value.map((s, i): MenuItem => ({
-    label: s.title, aside: props.run.phases.find(p => p.id === s.phase)?.title, disabled: full.value || attachments.value.some(a => a.id === s.file!.id),
+    label: s.title, aside: phaseName(props.run.phases.find(p => p.id === s.phase)), disabled: full.value || attachments.value.some(a => a.id === s.file!.id),
     ...(i ? {} : { group: t('teamUI.attachPictures') }), onSelect: () => add(s.file!),
   })),
   ...artifacts.value.map(({ file, phase }, i): MenuItem => ({
