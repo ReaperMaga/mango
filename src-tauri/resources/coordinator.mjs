@@ -1,4 +1,4 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. e36d46a819bca6f52bc281af261a16b4
+// Built from app/ by `pnpm coordinator:build`. Do not edit. f6839dfdb9c1111b77783beec95c2f43
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/coordinator/workspaceRunner.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/chatSaves.ts app/utils/criterionEvidence.ts app/utils/envPath.ts app/utils/envShared.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/orchestratorView.ts app/utils/runAssignments.ts app/utils/runCapabilities.ts app/utils/runDecisions.ts app/utils/runFacts.ts app/utils/runInbox.ts app/utils/runKnowledge.ts app/utils/runObservations.ts app/utils/runRecord.ts app/utils/runRedaction.ts app/utils/runReviewImpact.ts app/utils/runTasks.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { accessSync, chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, statfsSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -7202,9 +7202,9 @@ function scopeAt(p, round) {
 }
 /**
 * Reviewers whose last verdict before `round` was an approval with nothing of theirs left blocking, and whose approved
-* files the fixes since changed (or nobody can tell). They review again in `round`, within the configured rounds.
+* files the fixes since changed (or nobody can tell), whether or not the run rechecks them.
 */
-function affectedApprovers(o, p, round) {
+function approverImpact(o, p, round) {
 	const out = [];
 	for (const w of reviewersOf(o)) {
 		const last = p.rounds.slice(0, round).findLastIndex((r) => r.reviews.some((v) => v.persona === w.id));
@@ -7219,8 +7219,13 @@ function affectedApprovers(o, p, round) {
 	}
 	return out;
 }
+/** The approvers who review again in `round`, within the configured rounds: none unless the run opts in. */
+function affectedApprovers(o, p, round) {
+	return o.settings.recheckApprovers ? approverImpact(o, p, round) : [];
+}
 /** Rechecks a fixed last round still owes with no round left to give them (the limit was lowered): a hold, never a pass. */
 function owedRechecks(o, p, due) {
+	if (!o.settings.recheckApprovers) return [];
 	const r = p.rounds.length - 1;
 	const last = p.rounds[r];
 	if (!last || last.fixed === void 0 || last.rewritten) return [];
@@ -9211,6 +9216,16 @@ function phaseKnowledge(o, p, n, out) {
 		text: "Skipped: the person closed its issue.",
 		source: at
 	});
+	if (!o.settings.recheckApprovers && p.rounds.length) {
+		const changed = [...new Set(approverImpact(o, p, p.rounds.length).flatMap((x) => x.files ?? []))];
+		if (changed.length) {
+			const shown = changed.slice(0, KNOWLEDGE.files).map((f) => text(f)).join(", ");
+			out.limits.push({
+				text: `Fixes changed approved files without a recheck: ${shown}${changed.length > KNOWLEDGE.files ? ", …" : ""}`,
+				source: `${at}, review`
+			});
+		}
+	}
 	for (const d of o.decisions ?? []) {
 		if (d.phase !== p.id || d.status !== "answered" || !d.answer?.trim() || d.kind === "plan" || d.kind === "publication") continue;
 		if (d.adviser) out.interpreted.push({
@@ -11976,6 +11991,7 @@ function normalizeOrchestration(value) {
 				mode: oneOf(s.mode, MODES, DEFAULT_SETTINGS.mode),
 				reviewRounds: clampRounds(s.reviewRounds),
 				...s.continueBlockedReviews === true ? { continueBlockedReviews: true } : {},
+				...s.recheckApprovers === true ? { recheckApprovers: true } : {},
 				parallel: clampParallel(s.parallel),
 				commit: typeof s.commit === "boolean" ? s.commit : DEFAULT_SETTINGS.commit,
 				freshPhases: typeof s.freshPhases === "boolean" ? s.freshPhases : oneOf(value.status, STATUSES, "draft") === "draft",
