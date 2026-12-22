@@ -45,6 +45,7 @@ import {
 import { conflicts, parseGraph, placements, taskComplete, validGraph } from './runTasks.ts'
 import { askPlan, awaitingPlan, closureHolds, invalidate, propose, reconcileScopes, recordEvidence, revisePhase, rewriteBlocked, REWRITE_LIMIT, syncCriteria, validFeedback } from './runDecisions.ts'
 import { checkSuperseded, completionRevision, runOutcome } from './runFacts.ts'
+import { affectedApprovers, reviewScope } from './runReviewImpact.ts'
 import { cleanExcerpt } from './orchestrationSource.ts'
 import { managedReviewComplete } from './orchestrationWorkflow.ts'
 import { restoreRun, validOutcome } from './runRecord.ts'
@@ -573,7 +574,9 @@ export function dueReviewers(o: Orchestration, p: Phase, r: number): string[] {
   const before = p.rounds[r - 1]
   if (!before) return []
   if (before.rewritten) return reviewers
-  return reviewers.filter(id => before.reviews.some(v => v.persona === id && needsRecheck(o, p, v)))
+  // Finding owners, and once the fix landed, approvers whose approved files it changed (or nobody can tell).
+  const affected = o.format && before.fixed !== undefined ? affectedApprovers(o, p, r).map(x => x.persona) : []
+  return reviewers.filter(id => before.reviews.some(v => v.persona === id && needsRecheck(o, p, v)) || affected.includes(id))
 }
 
 function owedReviews(o: Orchestration, p: Phase, r: number): string[] {
@@ -1198,6 +1201,10 @@ export function applyReview(o: Orchestration, phase: number, round: number, pers
     round > 0 && ((!p.rounds[round - 1]?.rewritten && p.rounds[round - 1]?.fixed === undefined) || !dueReviewers(o, p, round).includes(persona)) ||
     !validReview(p, round, persona, parsed)) return
   while (p.rounds.length <= round) p.rounds.push({ reviews: [] })
+  if (o.format && !p.rounds[round]!.reviews.length) {
+    const scope = reviewScope(p)
+    if (scope) p.rounds[round]!.scope = scope
+  }
   const earlier = p.rounds.slice(0, round).flatMap(r => r.reviews.filter(v => v.persona === persona).flatMap(v => v.findings))
     .filter(f => f.status === 'open')
   const still = new Set<string>()
@@ -2005,6 +2012,9 @@ function jobPrompt(o: Orchestration, job: Job, persona: Persona, opts: { task?: 
       const p = o.phases[job.phase]!
       const mine = job.round > 0 ? findingsOf(p, persona.id).filter(f => f.status === 'open') : []
       const answer = job.round > 0 ? p.rounds[job.round - 1]?.fixed : undefined
+      // An approver back for a recheck: what of its approval the fixes touched.
+      const impact = job.round > 0 && !mine.length ? affectedApprovers(o, p, job.round).find(x => x.persona === persona.id) : undefined
+      const files = impact?.files?.slice(0, 20).map(f => maskCredentials(f, 300))
       return [
         `Review ${phaseHeader(o, job.phase).replace(/^Phase/, 'phase')}`,
         `The lead's summary:\n${p.summary ?? '(none)'}`,
@@ -2014,6 +2024,8 @@ function jobPrompt(o: Orchestration, job: Job, persona: Persona, opts: { task?: 
               p.rounds[job.round - 1]?.rewritten ? 'Review the full rewritten phase and recheck all your open findings.' :
                 `This is round ${job.round + 1}. The lead answered your earlier findings:\n${answer ?? '(no answer)'}`,
               mine.length ? `Your findings still open:\n${mine.map(f => findingLine(f)).join('\n')}` : '',
+              impact ? (files ? `You approved this phase before. The fixes changed files you approved: ${files.join(', ')}${impact.files!.length > files.length ? ' and more' : ''}. Recheck those changes within your focus.`
+                : 'You approved this phase before. Mango cannot tell which files the fixes changed: recheck the phase within your focus.') : '',
               'Check each of them in the code. Put the ids of those now fixed in "fixed". List one that still stands again in "findings" with its "id" set to the same id. Add new findings only for real problems the fixes caused or you missed.',
             ].filter(Boolean).join('\n\n')
           : 'Look at what this phase changed (git diff and git log help) and at the code around it, within your focus. Run the tests and the app where that helps.',

@@ -298,7 +298,8 @@ test('workers, parallel limits, a failed task, reviews with a fix round and defe
     }
   })
   assert.deepEqual(kinds(jobs), [
-    'plan', 'assign0', 'work0', 'work0', 'build0', 'review0:r0,r1', 'fix0', 'review1:r0',
+    // No diff is recorded here, so the approving r1 rechecks the fix too (runReviewImpact: unknown is broad).
+    'plan', 'assign0', 'work0', 'work0', 'build0', 'review0:r0,r1', 'fix0', 'review1:r0,r1',
     'assign1', 'build1', 'review0:r0,r1', 'check', 'wrap', 'done',
   ])
   // Two at once, never two for one persona: a and c first, then b.
@@ -324,6 +325,8 @@ test('a Strict major overrides approval until its owner explicitly verifies the 
   const o = team(0, 2, { reviewRounds: 4 })
   startRun(o)
   applyPlan(o, { phases: [{ title: 'A', goal: 'a' }] })
+  // A diff the fixes leave unchanged: only the finding's owner rechecks (runReviewImpact).
+  o.phases[0]!.changes = { base: 'a'.repeat(40), current: 'b'.repeat(40), files: ['rows.ts'], patch: 'diff --git a/rows.ts b/rows.ts\n+rows\n' }
   applyBuild(o, 0, 'built')
   const p = o.phases[0]!
   const approval: ParsedReview = { verdict: 'approve', summary: 'Checked again', findings: [], fixed: [] }
@@ -479,8 +482,9 @@ test('pausing at any point and resuming from the saved record gives the same run
   const baseline = team(2, 2)
   const whole = drive(baseline, script(baseline))
   assert.deepEqual(kinds(whole), [
-    'plan', 'assign0', 'work0', 'build0', 'review0:r0,r1', 'fix0', 'review1:r0',
-    'assign1', 'work1', 'build1', 'review0:r0,r1', 'fix1', 'review1:r0', 'check', 'wrap', 'done',
+    // No diff is recorded here, so the approving r1 rechecks each fix too (runReviewImpact: unknown is broad).
+    'plan', 'assign0', 'work0', 'build0', 'review0:r0,r1', 'fix0', 'review1:r0,r1',
+    'assign1', 'work1', 'build1', 'review0:r0,r1', 'fix1', 'review1:r0,r1', 'check', 'wrap', 'done',
   ])
   // Stop after k jobs, save, load (as paused), resume, finish: the same jobs as the uninterrupted run.
   for (let k = 1; k < whole.length - 1; k++) {
@@ -585,7 +589,7 @@ test('the demo round-trips through normalize and is mid-review', () => {
   assert.deepEqual(copy.phases, demo.phases)
   assert.deepEqual(copy.personas, demo.personas)
   assert.equal(copy.status, 'paused')
-  assert.deepEqual(nextJob(demo), { kind: 'review', phase: 2, round: 1, personas: ['p-acc'] })
+  assert.deepEqual(nextJob(demo), { kind: 'review', phase: 2, round: 1, personas: ['p-ux', 'p-acc'] })
   const statuses = new Set(demo.phases.flatMap(p => p.rounds.flatMap(r => r.reviews.flatMap(v => v.findings.map(f => f.status)))))
   assert.deepEqual([...statuses].sort(), ['deferred', 'fixed', 'open'])
   assert.ok(demo.events.length >= 20)
@@ -699,7 +703,7 @@ test('statsOf sums the team chats and reads persona states', () => {
   assert.equal(s.phasesDone, 2)
   assert.equal(s.phasesTotal, 5)
   assert.ok(s.progress > 0.4 && s.progress < 0.6, String(s.progress))
-  assert.deepEqual(s.job, { kind: 'review', phase: 2, round: 1, personas: ['p-acc'] })
+  assert.deepEqual(s.job, { kind: 'review', phase: 2, round: 1, personas: ['p-ux', 'p-acc'] })
   assert.equal(s.phase, 2)
   assert.equal(s.turns, 4)
   assert.equal(s.tokensIn, 160)
