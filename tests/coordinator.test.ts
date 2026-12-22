@@ -451,6 +451,38 @@ test('a failing turn pauses the run with its note; the run never stays running',
   rmSync(h, { recursive: true })
 })
 
+test('a turn that hangs is stopped and sent again when the run decides for itself; otherwise it is left alone', async () => {
+  for (const unattended of [true, undefined]) {
+    const h = home()
+    const o = team(1, 0)
+    o.settings.unattended = unattended
+    handOver(h, o)
+    let hung = 0
+    const adapter: AgentAdapter = {
+      id: 'claude',
+      run(r) {
+        let over = false
+        const hang = mockTeamReply(r.prompt) !== null && /^Finish the whole phase/m.test(r.prompt) && !hung
+        if (hang) hung++
+        else setTimeout(() => { r.emit({ type: 'text', id: 'x', text: mockTeamReply(r.prompt) ?? 'ok' }); r.emit({ type: 'turn-end', status: 'done' }) }, 1)
+        return { respondApproval() {}, interrupt() { if (!over) { over = true; r.emit({ type: 'turn-end', status: 'stopped' }) } } }
+      },
+    }
+    const c = startCoordinator(options(h, o, adapter, { silence: { everyMs: 5, silentMs: 60, busyMs: 60 } }))
+    const end = await Promise.race([c.done, tick(unattended ? 5000 : 400)])
+    assert.equal(hung, 1)
+    if (unattended) {
+      assert.deepEqual(end, { code: 0, end: 'done' })
+      assert.equal(normalizeOrchestration(readRun(h, o.id).run)!.unattended!.total, 1)
+    } else {
+      assert.equal(end, undefined, 'still waiting')
+      writeFileSync(coordFile(h, `${o.id}.control`), 'stop')
+      await c.done
+    }
+    rmSync(h, { recursive: true })
+  }
+})
+
 /** A CLI that answers every job and leaves `command` running in the background; `onSteer`: what it does when reminded. */
 function leavesRunning(command: string, seen: { wrapped: number; steered: string[] }, onSteer?: (r: AgentRunOptions) => void): AgentAdapter {
   return {

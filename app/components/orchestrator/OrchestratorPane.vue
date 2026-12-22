@@ -155,6 +155,7 @@ function setUp() {
               <UiRipenessDot :status="needs.length ? 'waiting' : runRipeness(state)" :size="12" />
               <span class="orc__state-text" :class="[needs.length ? 'is-waiting' : runTone(state) && `is-${runTone(state)}`, { 'is-whole': outcomeReason }]">{{ needs.some(d => d.kind === 'plan') ? t('runUI.awaiting') : stateText(state) }}</span>
               <span v-if="outcomeReason" class="orc__spent orc__reason" :title="outcomeReason">{{ outcomeReason }}</span>
+              <span v-if="run.status === 'running' && run.unattended?.retryAt" class="orc__spent tabular">{{ t('runUI.retryAt', { time: new Date(run.unattended.retryAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }) }}</span>
               <span v-if="elsewhere" class="orc__spent orc__elsewhere">{{ inEnvironment ? t('orchestrator.overview.inEnvironment') : t('orchestrator.overview.elsewhere') }}</span>
               <span v-if="stats && stats.activeMs >= 1000" class="orc__spent tabular">{{ t('orchestrator.overview.spent', { time: formatDuration(stats.activeMs) }) }}</span>
               <!-- Planning on GitHub, chosen at setup: read-only here, with the run's own issue. -->

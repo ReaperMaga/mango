@@ -427,6 +427,7 @@ export const orchestrator = {
     'task-done': 'Задача готова',
     'task-failed': 'Сбой задачи',
     'work-stopped': 'Фоновая работа остановлена, не проверено',
+    'repaired': 'Продолжено без вас',
     'built': 'Построено',
     'reviewed': 'Проверено',
     'fixed': 'Исправлено',

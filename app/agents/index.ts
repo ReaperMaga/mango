@@ -529,6 +529,7 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
     emitAgentEvent(threadId, e)
     const t = store.byId(threadId)
     if (!t) return
+    const unattended = store._jobAlive(threadId)
     switch (e.type) {
       case 'session':
         t.sessionId = e.sessionId
@@ -680,6 +681,11 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
         const folder = ruleFolder
         void inspectApproval(store, threadId, event.ask, folder).then(({ ask, decision: decided }) => {
           if (over || withdrawn.delete(event.id)) return
+          // In Full auto what still asks is refused when nobody is there; the other modes were chosen to ask.
+          if (unattended && !decided && t.mode === 'auto') {
+            showApproval({ ...event, ask }, { action: 'deny', rules: [] })
+            return runs.get(threadId)?.run.respondApproval(event.id, false)
+          }
           if (folder !== ruleFolder) return showApproval({ ...event, ask: { kind: 'other' } })
           showApproval({ ...event, ask }, decided)
           if (decided) runs.get(threadId)?.run.respondApproval(event.id, decided.action === 'allow')
@@ -687,9 +693,11 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
         break
       }
       case 'question': {
-        const part: Part = { type: 'question', id: e.id, questions: e.questions, ...(e.title ? { title: e.title } : {}), ...(e.message ? { message: e.message } : {}), state: 'pending' }
+        const part: Part = { type: 'question', id: e.id, questions: e.questions, ...(e.title ? { title: e.title } : {}), ...(e.message ? { message: e.message } : {}), state: unattended ? 'dismissed' : 'pending' }
         push(main, part)
-        store._setStatus(threadId, 'waiting')
+        // Nobody is there to answer ("Decide for me"): the agent decides, as in an environment.
+        if (unattended) { store.persist(threadId); runs.get(threadId)?.run.answerQuestion?.(e.id, null) }
+        else store._setStatus(threadId, 'waiting')
         break
       }
       case 'approval-cancelled': {

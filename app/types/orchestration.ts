@@ -45,6 +45,11 @@ export interface OrchestrationSettings {
   holdBlockers?: boolean
   signOff?: boolean
   extraTurns?: number
+  /**
+   * "Decide for me": the run never waits for the person. Plans and questions are settled, failures repaired and, when
+   * that runs out, a phase goes on with an exception that says what is not proven (`utils/runUnattended.ts`).
+   */
+  unattended?: boolean
   workspace?: 'shared' | 'isolated' | 'hybrid'
   /** The team's chats run in this mode. */
   mode: PermissionMode
@@ -330,7 +335,7 @@ export interface OrchestrationDefaults {
 }
 
 export type OrchestrationEventKind =
-  | 'started' | 'planned' | 'phase-started' | 'assigned' | 'task-started' | 'task-done' | 'task-failed' | 'work-stopped'
+  | 'started' | 'planned' | 'phase-started' | 'assigned' | 'task-started' | 'task-done' | 'task-failed' | 'work-stopped' | 'repaired'
   | 'built' | 'reviewed' | 'fixed' | 'deferred' | 'phase-done' | 'checked'
   | 'paused' | 'resumed' | 'stopped' | 'done' | 'failed' | 'message' | 'steered'
 
@@ -483,6 +488,8 @@ export interface Orchestration {
    * `AFTER_PHASES` the check and wrap-up. Recorded when a job starts, so a resume in the same phase goes on talking.
    */
   talks?: Record<string, number>
+  /** What "Decide for me" already tried, so it stays bounded over restarts (`utils/runUnattended.ts`). */
+  unattended?: UnattendedState
   /** Newest last, capped (`MAX_EVENTS`). */
   events: OrchestrationEvent[]
   archived?: true
@@ -549,7 +556,18 @@ export interface Evidence {
   exit?: number
 }
 export type DecisionAction = 'approve' | 'answer' | 'changes' | 'accept' | 'draft' | 'clarify'
+export interface UnattendedState {
+  /** Tries per cause and phase, and in the whole run. */
+  tries: Record<string, number>
+  total: number
+  /** The run waits until then before it sends a job again (a usage limit). */
+  retryAt?: number
+  /** The run's own number of review rounds, raised for this one phase. */
+  rounds?: { phase: string; was: number }
+}
 export interface Decision {
+  /** Settled by "Decide for me", not by the person. */
+  auto?: true
   deliveredAt?: number
   /** An optional single advisory turn. An unanswered attempt escalates to the person. */
   adviser?: string

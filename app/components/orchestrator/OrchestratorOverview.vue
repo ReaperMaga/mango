@@ -332,7 +332,7 @@ function move(e: KeyboardEvent, index: number) {
           </div>
           <ChatMarkdown v-if="run.summary" class="selectable" :text="run.summary" />
           <details v-for="d in run.decisions?.filter(d => d.status === 'answered')" :key="d.id" :data-decision="d.id">
-            <summary>{{ d.question }} · {{ new Date(d.answeredAt ?? d.at).toLocaleString() }}</summary>
+            <summary>{{ d.question }} · <template v-if="d.auto">{{ t('runUI.decidedByMango') }} · </template>{{ new Date(d.answeredAt ?? d.at).toLocaleString() }}</summary>
             <p class="run-note selectable">{{ d.answer || t('runUI.sign') }}</p>
             <ChatAttachmentList v-if="d.attachments?.length" :attachments="d.attachments" />
           </details>

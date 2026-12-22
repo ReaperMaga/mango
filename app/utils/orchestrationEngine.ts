@@ -50,10 +50,12 @@ import { assignmentProvenance } from './runAssignments.ts'
 import { checkSuperseded, completionRevision } from './runFacts.ts'
 import { attemptScope, interruptAttempts, observeOperation, observeTurns, type TurnObserver } from './runObservations.ts'
 import { IntegrationDeferred, integrationGuard, WorkspaceDeferred } from './workerWorktrees.ts'
+import { cancellableSleep } from './runCi.ts'
+import { isLimitError, settleNow, unblock } from './runUnattended.ts'
 import { isDaybreakError } from '../agents/codexErrors.ts'
 import { enforcesReadOnly } from './runCapabilities.ts'
 import {
-  recordIncomplete, restoreCompletion, settleInterruptedRecheck, applyBuild, applyCheck, applyFix, applyPlan, applyReview, applySteer, applyTaskReport, applyTasks, applyWrap, beginJob, canFinalize,
+  recordIncomplete, restoreCompletion, resume, settleInterruptedRecheck, applyBuild, applyCheck, applyFix, applyPlan, applyReview, applySteer, applyTaskReport, applyTasks, applyWrap, beginJob, canFinalize,
   canDelegateFeedback, earlyReviewPrompt, parallelWork, waitingMessages, normalizeIssueRef, addMessage, explicitBlock, reviewForRound, closePhase, fail, failTask, finishRun, incompleteReview, isFixHandoff, leadOf, nextJob, noteStoppedWork, noteTalk, parseCheck, parsePlan, parseReview, parseSteer, parseTasks,
   pause, personaOf, reviewersOf, phaseScreenshot, promptFor, proseOf, repairPrompt, replyTagOf, startsFresh, startsTalk, talkKey, taggedJson, type Job, type ReplyTag,
 } from './orchestration.ts'
@@ -190,6 +192,37 @@ export function watchBackground(hooks: BackgroundWatchHooks, times: { graceMs?: 
   }
 }
 
+/** A turn of an unattended run with no sign of life for this long is stopped; longer while a command or background work runs. */
+export const SILENT_MS = 20 * 60_000
+export const SILENT_BUSY_MS = 60 * 60_000
+export const SILENT_ERROR = 'The agent gave no sign of life and was stopped'
+
+/**
+ * Stops a turn that hangs, so the run can repair it. `state`: when the agent last did anything, whether it runs a command
+ * or waits for background work (`busy`), or waits for the person (`paused`: not counted). Time is counted in checks,
+ * so a computer that slept does not make every turn look dead when it wakes.
+ */
+export function watchSilence(hooks: { state(): { at: number; busy?: boolean; paused?: boolean }; stop(): void },
+  times: { everyMs?: number; silentMs?: number; busyMs?: number } = {}): { end(): void } {
+  const everyMs = times.everyMs ?? 30_000
+  let last = -1
+  let quiet = 0
+  const timer = setInterval(() => {
+    const s = hooks.state()
+    if (s.at !== last || s.paused) {
+      last = s.at
+      quiet = 0
+      return
+    }
+    quiet += everyMs
+    if (quiet < (s.busy ? times.busyMs ?? SILENT_BUSY_MS : times.silentMs ?? SILENT_MS)) return
+    clearInterval(timer)
+    hooks.stop()
+  }, everyMs)
+  ;(timer as { unref?: () => void }).unref?.()
+  return { end: () => clearInterval(timer) }
+}
+
 /** How one turn in a persona's chat went. */
 export interface TurnResult {
   /** The driver refused launch before the agent received the prompt. */
@@ -249,6 +282,8 @@ export interface EngineDeps {
   save(): void
   control: Control
   now?(): number
+  /** The wait before a job is sent again (`runUnattended.ts`); tests give a fake one. */
+  sleep?(ms: number): Promise<void>
   /** GitHub's issues, for a run that plans there (`o.tracker`); without it the run ignores its tracker. */
   tracker?: TrackerDeps
   /**
@@ -272,6 +307,9 @@ export type DriveEnd =
   | { kind: 'paused'; by: 'person' | 'engine' }
   | { kind: 'stopped' }
   | { kind: 'failed' }
+
+/** "Decide for me" settled what stopped the run (`runUnattended.ts`): it goes on after `wait` ms. */
+interface Unblocked { kind: 'unblocked'; wait: number }
 
 interface Problem { note: string; code: OrchestrationNote; fail?: boolean }
 
@@ -409,6 +447,25 @@ export function noteText(code: OrchestrationNote, name: (persona: string | undef
  * The record is changed in place and `save` is called after every change.
  */
 export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEnd> {
+  delete o.unattended?.retryAt
+  for (;;) {
+    const end = await driveOnce(o, deps)
+    if (end.kind !== 'unblocked') return end
+    if (!end.wait) continue
+    // Pause, Stop, a message or another driver ends the wait at once; the loop then does what that asks for.
+    const ctl = deps.control
+    const had = waitingMessages(o).length
+    const over = () => ctl.pausing || ctl.stopping || waitingMessages(o).length > had || !!deps.owns && !deps.owns()
+    o.unattended!.retryAt = (deps.now?.() ?? Date.now()) + end.wait
+    deps.save()
+    await (deps.sleep ?? cancellableSleep(over))(end.wait)
+    delete o.unattended?.retryAt
+    deps.save()
+  }
+}
+
+/** One stretch of `drive`, up to where it ends or "Decide for me" has to settle something. */
+async function driveOnce(o: Orchestration, deps: EngineDeps): Promise<DriveEnd | Unblocked> {
   const now = () => deps.now?.() ?? Date.now()
   interruptAttempts(o)
   if (o.recheckInFlight) settleInterruptedRecheck(o, now())
@@ -496,6 +553,7 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
           return
         }
         out.apply()
+        settleNow(o, now(), !ctl.pausing)
         // A job landed: closes and rewrites that failed are worth another try.
         closeTried.clear()
         rewriteTried.clear()
@@ -1109,8 +1167,23 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
     await sayPaused()
     return { kind: 'failed' }
   }
+  // Synchronous from the pause to the resume: nobody sees a run that settles it itself as paused or waiting.
+  const settled = (): Unblocked | null => {
+    const wait = ctl.pausing || ctl.stopping ? null : unblock(o, now())
+    if (wait === null) return null
+    resume(o, now())
+    // The activity says once that Mango went on and why, not that the run paused and resumed.
+    const resumed = o.events.findLastIndex(e => e.kind === 'resumed')
+    if (resumed >= 0) o.events.splice(resumed, 1)
+    const paused = o.events.findLast(e => e.kind === 'paused')
+    if (paused) paused.kind = 'repaired'
+    deps.save()
+    return { kind: 'unblocked', wait }
+  }
   if (p) {
     pause(o, p.note, now(), false, p.code)
+    const on = settled()
+    if (on) return on
     deps.save()
     await sayPaused()
     return { kind: 'paused', by: 'engine' }
@@ -1142,6 +1215,8 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
   if (hold && !ctl.pausing && o.outcome?.kind !== 'incomplete' && o.decisions?.some(d => d.status === 'pending')) o.waiting = true
   else delete o.waiting
   pause(o, hold || undefined, now())
+  const on = settled()
+  if (on) return on
   deps.save()
   return { kind: 'paused', by: !ctl.pausing && o.outcome?.kind === 'incomplete' ? 'engine' : 'person' }
 }
@@ -1172,12 +1247,13 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
     }
     if (r.status === 'stopped') return { problem: problemOf({ code: 'turnStopped', persona: unit.persona }) }
     if (persona.agent === 'codex' && isDaybreakError(r.error)) {
-      if (job.kind === 'review' && o.settings.continueBlockedReviews && !managed(o)) {
+      if (job.kind === 'review' && (o.settings.continueBlockedReviews || o.settings.unattended) && !managed(o)) {
         return { apply: () => incompleteReview(o, job.phase, job.round, unit.persona, now()) }
       }
       return { problem: problemOf({ code: 'daybreak', persona: unit.persona }) }
     }
-    if (job.kind === 'work' && unit.task) {
+    // A usage limit is nobody's failure: the worker's task waits for it with the run instead of going to the lead.
+    if (job.kind === 'work' && unit.task && !(o.settings.unattended && isLimitError(r.error))) {
       const why = r.error?.trim() || 'the agent stopped unexpectedly'
       return { apply: () => failTask(o, job.phase, unit.task!, `The worker's turn failed: ${why}`, now()) }
     }

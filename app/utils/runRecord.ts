@@ -189,6 +189,17 @@ export function restoreRun(o: Orchestration, raw: Orchestration, files: (value: 
   for (const k of ['earlyReview', 'planFirst', 'requireTests', 'signOff', 'holdBlockers'] as const) if (s[k] !== undefined) o.settings[k] = s[k]
   o.settings.workspace = s.workspace ?? 'shared'
   if (s.extraTurns !== undefined) o.settings.extraTurns = s.extraTurns
+  if (s.unattended === true) o.settings.unattended = true
+  const u = raw.unattended
+  if (u && typeof u === 'object' && integer(u.total) && u.tries && typeof u.tries === 'object') {
+    // An entry that does not read counts as used up: a damaged record never gets more tries.
+    const tries = Object.entries(u.tries).slice(0, 500).map(([k, n]) => [k.slice(0, 300), integer(n) ? n : 1000] as const)
+    o.unattended = { total: u.total, tries: Object.fromEntries(tries) }
+    // Shown while a run driven elsewhere waits; whoever drives it next drops it.
+    if (integer(u.retryAt)) o.unattended.retryAt = u.retryAt
+    const r = u.rounds
+    if (r && integer(r.was) && r.was <= 5 && o.phases.some(p => p.id === r.phase)) o.unattended.rounds = { phase: r.phase, was: r.was }
+  }
   const member = (id: string) => o.personas.some(p => p.id === id)
   for (const [i, p] of raw.personas.entries()) {
     if (p.groupId !== undefined) {

@@ -10,6 +10,7 @@ import { setWorkerGroups, convertDraft, validateWorkflow } from '~/utils/runWork
 import { enforcesReadOnly } from '~/utils/runCapabilities'
 import { editPlan, invalidate } from '~/utils/runDecisions'
 import { MAX_CI_WAIT_MS } from '~/utils/runRecord'
+import { reopens } from '~/utils/runUnattended'
 import { applyInboxAction, runContext, observedChecks, type InboxPayload } from '~/utils/runInbox'
 import { matchingEvidence, observedResults, reusableEvidence, reusedResults, reuseNote, verifyCommands } from '~/utils/runEvidence'
 import { workspaceSession, type WorkspaceRequest } from '~/utils/workerWorktrees'
@@ -44,7 +45,7 @@ import { seedMockIssues } from '~/composables/mockGithub'
 import { seedDemoScreens } from '~/utils/demoScreens'
 import { notifyRun } from '~/composables/notify'
 import { t } from '~/i18n'
-import { attachRemoteRuns, flushDriver, noteRunsSaved, syncRunsOf } from '~/utils/remoteRuns'
+import { attachRemoteRuns, flushDriver, noteRunsSaved, runsReadable, syncRunsOf } from '~/utils/remoteRuns'
 import { ENVIRONMENT } from '~/utils/sharedRuns'
 import { envOf } from '~/utils/envShared'
 import { envPath, parseEnvPath } from '~/utils/envPath'
@@ -152,6 +153,8 @@ let queue: Promise<void> = Promise.resolve()
 let reported = false
 let listening = false
 let remoteAttached = false
+/** Before an interrupted run goes on by itself: the chats, the agents' CLIs and a reconnecting environment get ready. */
+const REOPEN_DELAY_MS = 5000
 
 /**
  * This window may drive and save the run: it owns the run's project (`utils/windows.ts`), and no other computer drives
@@ -481,6 +484,7 @@ export const useOrchestrator = defineStore('orchestrator', {
       const ws = useWorkspace()
       const mode = ws.projectPrefs[projectPath]?.mode ?? ws.defaultMode
       const o = newOrchestration(projectPath, { agent: defaults.agent, model: defaults.model, effort: defaults.effort, mode })
+      o.settings.unattended = true
       this.runs.push(o)
       this.persist(o.id)
       return this.byId(o.id) ?? o
@@ -520,6 +524,7 @@ export const useOrchestrator = defineStore('orchestrator', {
             if (s.planFirst !== undefined) o.settings.planFirst = s.planFirst
           }
           if (s.signOff !== undefined) o.settings.signOff = s.signOff
+          if (s.unattended !== undefined) o.settings.unattended = s.unattended || undefined
           if (s.recheckApprovers !== undefined) o.settings.recheckApprovers = s.recheckApprovers
           if (Number.isSafeInteger(s.ciWaitMs) && s.ciWaitMs! >= 0 && s.ciWaitMs! <= MAX_CI_WAIT_MS) o.settings.ciWaitMs = s.ciWaitMs || undefined
           if (s.requireTests !== undefined) o.settings.requireTests = s.requireTests
@@ -889,6 +894,7 @@ export const useOrchestrator = defineStore('orchestrator', {
         importedCopies.set(run.id, JSON.stringify(run))
         dirty.add(run.id)
         out.push(this.byId(run.id)!)
+        if (!elsewhere && run.noteCode?.code === 'coordinatorGone') setTimeout(() => void this._reopen(run.id), REOPEN_DELAY_MS)
       }
       if (out.length) this._schedule()
       return out
@@ -1170,6 +1176,28 @@ export const useOrchestrator = defineStore('orchestrator', {
       await this._syncRemote(id)
       if (recheck && (!offered || this.byId(id) !== offered || offered.updatedAt !== at)) return
       return this._resume(id, recheck)
+    },
+
+    /** "Decide for me" runs that Mango's closing interrupted go on by themselves, once the projects are open. */
+    reopen() {
+      const open = new Set(useWorkspace().openProjects.map(p => p.path))
+      for (const o of this.runs) {
+        // One its environment's coordinator drives is judged by the copy there (`_adoptRemote`), never by this one.
+        if (o.noteCode?.code !== 'closed' || o.settings.where === 'environment' || !open.has(o.projectPath)) continue
+        setTimeout(() => void this._reopen(o.id), REOPEN_DELAY_MS)
+      }
+    },
+
+    async _reopen(id: string) {
+      const before = this.byId(id)
+      if (!before?.settings.unattended || drivenRuns.has(id)) return
+      // Another computer may drive it by now: without the copy there, nobody goes on by themselves.
+      await this._syncRemote(id)
+      if (!runsReadable(before.projectPath)) return
+      const o = this.byId(id)
+      if (!o || drivenRuns.has(id) || this.inEnvironment[id] || !mayWrite(o) || !reopens(o, Date.now())) return
+      this.persist(id)
+      return this._resume(id)
     },
 
     async _resume(id: string, recheck = false) {
@@ -1495,7 +1523,7 @@ export const useOrchestrator = defineStore('orchestrator', {
           dispatched = true
           if (!o.format) releaseDispatch = observeLegacyDispatch(o, personaId, chat, observer?.scope)
           observer?.started(chat.model ?? undefined)
-        }, ...(fresh !== undefined ? { fresh } : {}) })
+        }, unattended: !!o.settings.unattended, ...(fresh !== undefined ? { fresh } : {}) })
         // Refused before the chat was reserved. The store marks later refusals itself.
         if (!reserved && result.status === 'stopped') return { ...result, notStarted: true } as TurnResult
         // Failed before the adapter was entered (`onDispatch`: the chat was gone, its worktree, provider or CLI could not be

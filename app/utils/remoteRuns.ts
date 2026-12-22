@@ -298,6 +298,12 @@ export function syncRunsOf(projectPath: string): Promise<void> {
   return env ? syncRunsEnv(env) : Promise.resolve()
 }
 
+/** Whether the last look at the project's environment worked (a local project has none to look at). */
+export function runsReadable(projectPath: string): boolean {
+  const env = envOf(projectPath)
+  return !env || lastPoll.get(envKey(env)) != null
+}
+
 /**
  * Read the runs an environment keeps: newer copies are fetched, deleted ones dropped, which runs are driven elsewhere
  * is worked out again (the bound may have passed), and what the environment lacks is sent. Calls for the same

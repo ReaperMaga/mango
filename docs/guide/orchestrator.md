@@ -120,6 +120,19 @@ Lowering a reviewer’s strictness leaves existing blockers in place. If a Stric
 
 Before opening a worker folder, integrating changes or publishing, Mango checks the assignment or delivery revision again after waiting for saves. A pause, stop, lost ownership, pending feedback or revoked approval can prevent dispatch. Commands already sent can still finish. On restart, Mango checks recorded revisions before continuing. A sign-off rewrite may keep the verified commit if the implementation is unchanged.
 
+### Decide for me
+
+New runs have **Settings → Decide for me** on. The run then does not wait for you. Turn it off to be asked, or turn it on for a paused run and choose **Resume**.
+
+- **Plans and sign-offs** are approved. A worker's question goes back to the worker, who picks an option and says why. The overview marks these decisions **Decided by Mango**.
+- **A failed turn** is sent again up to three times, from the second time on in a new conversation. A worker's failed task goes to the lead instead. After a usage limit Mango waits, first 5 minutes and later an hour at a time for about ten hours in all. The header shows when it tries again.
+- **A turn that hangs** is stopped and treated as failed after 20 minutes without any sign of life, or an hour while a command runs.
+- **A change that cannot be integrated** is tried once more, then handed to the lead.
+- **Unmet checks and open findings** go back to the team, with up to five review rounds in a phase. If a check still has no proof, an ordinary run closes the phase with an exception that names it and ends as **Done with exceptions**. A run with a required GitHub workflow never does that: it pauses.
+- **Closing Mango** no longer ends the work for good. If you reopen the project within a day, the run goes on by itself. The same goes for a coordinator that stopped in an environment.
+
+Repairs use extra turns, at most 60 in a run. **Pause** and **Stop** always work. A run still pauses when nothing is left to try, when an agent is not signed in, or when Mango cannot tell whether GitHub created an issue. In **Ask first** and the other asking modes, agents still ask you for permission. Choose **Full auto** to avoid that.
+
 ### Run graph
 
 Choose **Graph** beside **Overview** to follow the whole run. In a narrow window, open the view menu next to the phase picker. To inspect an archived run, choose **History**, **View**, then **Graph**. The graph inside **Tasks** still shows just the selected phase.
@@ -172,7 +185,7 @@ If you fixed the problem yourself, or a paused older run lacks a verdict, **Rech
 
 A message during a check takes priority. The team handles it before checking again if a check remains. A check that already started counts toward the limit. Mango saves which revision passed, so changed work cannot use the old verdict after a restart. A pending push survives a temporary hold such as a new sign-off requirement.
 
-For more work, edit the goal or use **Messages** to request a specific change, for example “Add a phase to test saved quantities after reload.” Then choose **Resume**. On the phone, send the follow-up to the paused environment run and confirm Resume. A changed goal or an added follow-up phase starts a fresh cycle of up to two checks. A question alone cannot reset the limit. Each new turn uses quota. Reopening the run leaves it paused. With **Plan first**, a follow-up phase approved without worker assignments stays with the lead.
+For more work, edit the goal or use **Messages** to request a specific change, for example “Add a phase to test saved quantities after reload.” Then choose **Resume**. On the phone, send the follow-up to the paused environment run and confirm Resume. A changed goal or an added follow-up phase starts a fresh cycle of up to two checks. A question alone cannot reset the limit. Each new turn uses quota. Reopening the run leaves it paused, unless **Decide for me** is on. With **Plan first**, a follow-up phase approved without worker assignments stays with the lead.
 
 Mango reserves the manual recheck before sending it. If preparation fails before dispatch, the authorization remains available. If the turn may have started, a stop or a lost driver consumes that authorization. Resume cannot replay it. Unreadable saved verdicts cannot restore spent checks. If the last check was consumed, start a new run or send revised requirements.
 
@@ -304,7 +317,7 @@ In focus mode the rail has an Orchestrator button with the run's state in its co
 
 ## Good to know
 
-- A run uses each persona's own account, for every turn. Nothing retries by itself: a turn that fails or is stopped pauses the run with the reason, and **Resume** sends that job again. A worker's failed task is the exception: the lead finishes it when it integrates the phase or its fixes.
+- A run uses each persona's own account, for every turn. With **Decide for me** off, nothing retries by itself: a turn that fails or is stopped pauses the run with the reason, and **Resume** sends that job again. A worker's failed task is the exception: the lead finishes it when it integrates the phase or its fixes.
 - You set the review rounds per phase. The lead can add up to three phases across all completion checks in a run. Each [completion cycle](#completion-and-recovery) allows at most two checks.
 - Mango stops a dev server or watcher a few seconds after a reply. For other background work, such as a long build, the agent gets one reminder after 5 minutes. Mango stops work still running 30 minutes after the reply and marks its result unverified.
 - Shared workspaces use the current project branch. Isolated task branches remain local. See [Worker workspaces](#worker-workspaces).

@@ -80,6 +80,8 @@ Choose a built-in or saved workflow. Optional **Plan first** with a Codex lead h
 
 A finding at a reviewer’s severity threshold overrides approval until that reviewer explicitly rechecks the fix. After a fix, reviewers who asked for changes review again; **Recheck approvals after fixes** (off by default) calls back the ones who approved too. If the team cannot verify the goal within the check limit, the overview shows **Incomplete** and explains [how to resume with a revised goal or follow-up phase](./orchestrator#completion-and-recovery).
 
+**Decide for me**, on in new runs, keeps a run going without you: Mango approves plans, answers the team's questions and has failed or stuck work repaired. [What it does and when it still stops](./orchestrator#decide-for-me).
+
 **Team** shows how many workers are active and why others are waiting. Mango fills free slots as soon as independent tasks are ready. A Codex lead can optionally review early reports in one extra read-only turn per phase. With **Plan first** and **Isolated**, you can approve [parallel work in adjacent phases](./orchestrator#worker-workspaces).
 
 Use **Needs you** for decisions, **Messages** to give instructions and **Edit goal** for a change in scope. **Ask Mango** answers from the saved run or an explicitly chosen Claude Code or OpenCode model (OpenCode's models as this computer's OpenCode lists them; it runs with every tool denied). It uses no worker slot.

@@ -36,6 +36,7 @@ onMounted(async () => {
   // Claim the open projects (a new window takes its project over from the window that had it).
   win.follow()
   ready.value = true
+  useOrchestrator().reopen()
   // Updates are the main window's business: one prompt, not one per window.
   if (win.isMain) updater.start()
   // Drops the webviews a reloaded UI left behind, then listens for pages and agents.

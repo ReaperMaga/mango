@@ -67,6 +67,12 @@ const controls = computed(() => [
       </UiField>
     </template>
     <p v-else>{{ t('setupUI.readOnly') }}</p>
+    <div class="line">
+      <span :id="id + '-unattended'">{{ t('runUI.unattended') }}</span>
+      <SettingsSwitch :model-value="!!settings.unattended" :labelledby="id + '-unattended'" @update:model-value="unattended => set({ unattended })" />
+    </div>
+    <p>{{ t('runUI.unattendedHint') }}</p>
+    <p v-if="settings.unattended && !readOnly && settings.mode !== 'auto'">{{ t('runUI.unattendedAsks') }}</p>
     <OrchestratorWorkers v-if="run.format && run.status === 'paused' && run.workerGroups?.length" :run="run" :defaults="run.personas[0]!" />
 
     <h3>{{ t('setupUI.review') }}</h3>

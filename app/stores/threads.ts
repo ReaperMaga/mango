@@ -49,7 +49,7 @@ import { addCarry, calledHistory, callLabel, carryEntry, carryLead, failureOf, f
 import { useAgentCalls } from '~/stores/agentCalls'
 import { resolveChatDefaults } from '~/utils/chatDefaults'
 import { allEndless } from '~/utils/backgroundWork'
-import { backgroundReminder, backgroundStoppedNotice, drivenRuns, watchBackground, type BackgroundWatch, type TurnResult } from '~/utils/orchestrationEngine'
+import { backgroundReminder, backgroundStoppedNotice, drivenRuns, SILENT_ERROR, watchBackground, watchSilence, type BackgroundWatch, type TurnResult } from '~/utils/orchestrationEngine'
 import { cleanAsk, cleanRuleRefs, draftProblem, ruleText, type RuleDraft, type RuleRef, type RuleScope } from '~/utils/approvalRules'
 import { isPanelEditorTab, isPluginTab, normalizePluginTabs, parsePanelEditorTab, savedPluginTabs } from '~/plugin-host/ids'
 import { emitThreadCreated, emitTurnEnd, hooks as pluginHooks, pluginBeforeSend, pluginTabs, reg as pluginReg, restorePluginTabs, runPluginSlash } from '~/plugin-host/registry'
@@ -71,6 +71,10 @@ interface ChatJob {
   cancelled: () => boolean
   onDispatch?: () => void
   dispatch?: 'uncertain' | 'started'
+  /** An unattended run's turn: nobody answers it, and a hanging one is stopped (`silent`). */
+  unattended?: boolean
+  alive: number
+  silent?: boolean
 }
 const jobs = new Map<string, ChatJob>()
 
@@ -2029,7 +2033,7 @@ export const useThreads = defineStore('threads', {
      * unless `cancelled` says to give up. `onStart` reserves the job's message boundary and enables Stop.
      * `onDispatch` reports entry into the adapter after preparation. Queued messages go after the job.
      */
-    async runJob(id: string, prompt: string, opts: { attachments?: Attachment[]; cancelled?: () => boolean; onStart?: () => void; onDispatch?: () => void; fresh?: string } = {}): Promise<TurnResult> {
+    async runJob(id: string, prompt: string, opts: { attachments?: Attachment[]; cancelled?: () => boolean; onStart?: () => void; onDispatch?: () => void; fresh?: string; unattended?: boolean } = {}): Promise<TurnResult> {
       const cancelled = opts.cancelled ?? (() => false)
       for (let t = this.byId(id); t && isBusy(t); t = this.byId(id)) {
         if (cancelled()) return { status: 'stopped', text: '' }
@@ -2047,12 +2051,21 @@ export const useThreads = defineStore('threads', {
       this.persist(id)
       opts.onStart?.()
       const watch = watchBackground({ endless: () => this._jobWorkEndless(id), remind: leftMs => this._remindJob(id, leftMs), wrapUp: why => this._wrapUpJob(id, why) })
-      const jobState: ChatJob = { watch, cancelled, onDispatch: opts.onDispatch }
+      const jobState: ChatJob = { watch, cancelled, onDispatch: opts.onDispatch, alive: 0, unattended: opts.unattended }
       jobs.set(id, jobState)
+      const silence = opts.unattended ? watchSilence({
+        state: () => {
+          const now = this.byId(id)
+          return { at: jobState.alive, paused: now?.status === 'waiting' || now?.status === 'queued',
+            busy: !!this.live[id]?.tasks.some(x => x.status === 'running') || !!now?.messages.at(-1)?.parts.some(p => p.type === 'tool' && p.status === 'running') }
+        },
+        stop: () => { jobState.silent = true; this.stop(id) },
+      }) : undefined
       try {
         await this._runTurn(id, prompt, opts.attachments ?? [], false, jobState)
       } finally {
         watch.end()
+        silence?.end()
         if (jobs.get(id) === jobState) jobs.delete(id)
       }
       // A stopped reservation must never inherit an unrelated turn's reply.
@@ -2069,11 +2082,18 @@ export const useThreads = defineStore('threads', {
       void this._sendFollowUps(id)
       const outcome = end >= 0 ? after.messages[end]!.outcome : undefined
       if (outcome === 'error') return { status: 'error', text: '', error: failureOf(turn, at) ?? 'The agent stopped unexpectedly' }
-      if (outcome !== 'done') return { status: 'stopped', text: '' }
+      if (outcome !== 'done') return jobState.silent ? { status: 'error', text: '', error: SILENT_ERROR } : { status: 'stopped', text: '' }
       const text = finalReply(turn, at)
       const full = turn.slice(at + 1).filter(m => m.role === 'agent').flatMap(m => m.parts)
         .flatMap(p => (p.type === 'text' && p.text.trim() ? [p.text.trim()] : [])).join('\n\n')
       return { status: 'done', text, ...(full && full !== text ? { full } : {}), ...(stoppedWork ? { stoppedWork } : {}) }
+    },
+
+    /** The chat's agent did something; whether its job is one nobody answers for (its questions go back to it at once). */
+    _jobAlive(id: string): boolean {
+      const job = jobs.get(id)
+      if (job) job.alive++
+      return !!job?.unattended
     },
 
     /** Immediately before the real or simulated adapter call, after preparation.

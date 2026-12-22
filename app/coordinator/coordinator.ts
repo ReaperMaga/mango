@@ -36,7 +36,7 @@ import {
   addMessage, AFTER_PHASES, jobInput, leadOf, liveMessagePrompt, normalizeOrchestration, pause as pauseRun, personaOf,
   resume as resumeRun, startRun, systemPromptFor, titleOf, waitingMessages,
 } from '../utils/orchestration.ts'
-import { JOB_BACKGROUND_LIMIT_MS, backgroundReminder, backgroundStoppedNotice, createControl, drive, noteText, watchBackground, type DriveEnd, type TurnResult } from '../utils/orchestrationEngine.ts'
+import { JOB_BACKGROUND_LIMIT_MS, backgroundReminder, backgroundStoppedNotice, createControl, drive, noteText, SILENT_ERROR, watchBackground, watchSilence, type DriveEnd, type TurnResult } from '../utils/orchestrationEngine.ts'
 import { finalReply, failureOf } from '../utils/callAgent.ts'
 import type { TrackerDeps } from '../utils/orchestrationTracker.ts'
 import type { Handoff, HandoffProvider } from './providers.ts'
@@ -80,6 +80,8 @@ export interface CoordinatorOptions {
   aliveMs?: number
   beatMs?: number
   chatSaveMs?: number
+  /** When a turn with no sign of life is stopped (`watchSilence`). */
+  silence?: { everyMs?: number; silentMs?: number; busyMs?: number }
   /** When a turn left waiting on background work stops a server, reminds its agent, and stops the rest (`watchBackground`). */
   backgroundGraceMs?: number
   backgroundRemindMs?: number
@@ -402,6 +404,10 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     const commands = new Map<string, string>()
     const titles = () => [...running.values()].map(x => x.title)
     let stoppedWork: string[] | undefined
+    // A hanging turn of an unattended run is stopped, and the run repairs it.
+    let alive = 0
+    let silent = false
+    const tools = new Set<string>()
     const limitMs = opts.backgroundLimitMs ?? JOB_BACKGROUND_LIMIT_MS
     const watch = watchBackground({
       endless: () => allEndless([...running.values()].map(x => [x.command, x.title])),
@@ -426,6 +432,9 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     }, { graceMs: opts.backgroundGraceMs, remindMs: opts.backgroundRemindMs, limitMs })
     const emit: typeof turn.emit = (e) => {
       const mine = !('agent' in e && e.agent)
+      alive++
+      if (e.type === 'tool-start') tools.add(e.id)
+      else if (e.type === 'tool-end') tools.delete(e.id)
       if (mine && e.type === 'tool-start' && e.target) commands.set(e.id, e.target)
       else if (mine && e.type === 'tool-update' && e.target) commands.set(e.id, e.target)
       else if (mine && e.type === 'task-start') running.set(e.id, { title: e.title, ...(e.toolId && commands.has(e.toolId) ? { command: commands.get(e.toolId) } : {}) })
@@ -460,7 +469,13 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     } catch (e) {
       emit({ type: 'turn-end', status: 'error', error: e instanceof Error ? e.message : String(e) })
     }
-    const how = await turn.finished
+    const silence = o.settings.unattended ? watchSilence({
+      state: () => ({ at: alive, busy: tools.size + running.size > 0 }),
+      stop() { if (!turn.ended) { silent = true; agentRun?.interrupt() } },
+    }, opts.silence) : undefined
+    const ended = await turn.finished
+    silence?.end()
+    const how = silent && ended.status !== 'done' ? { ...ended, status: 'error' as const, error: SILENT_ERROR } : ended
     observer?.ended(how.status, turn.messages.at(-1)?.usage)
     watch.end()
     live.delete(personaId)

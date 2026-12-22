@@ -1,5 +1,5 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. ed258d7f7730d7a6ee55e83901d9e840
-// Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/verificationContext.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/coordinator/workspaceRunner.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/chatSaves.ts app/utils/criterionEvidence.ts app/utils/envPath.ts app/utils/envShared.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/orchestratorView.ts app/utils/runAssignments.ts app/utils/runCapabilities.ts app/utils/runCi.ts app/utils/runDecisions.ts app/utils/runEvidence.ts app/utils/runFacts.ts app/utils/runInbox.ts app/utils/runKnowledge.ts app/utils/runObservations.ts app/utils/runRecord.ts app/utils/runRedaction.ts app/utils/runReviewImpact.ts app/utils/runTasks.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
+// Built from app/ by `pnpm coordinator:build`. Do not edit. a53cd702d8078f82d670384930c54798
+// Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/verificationContext.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/coordinator/workspaceRunner.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/chatSaves.ts app/utils/criterionEvidence.ts app/utils/envPath.ts app/utils/envShared.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/orchestratorView.ts app/utils/runAssignments.ts app/utils/runCapabilities.ts app/utils/runCi.ts app/utils/runDecisions.ts app/utils/runEvidence.ts app/utils/runFacts.ts app/utils/runInbox.ts app/utils/runKnowledge.ts app/utils/runObservations.ts app/utils/runRecord.ts app/utils/runRedaction.ts app/utils/runReviewImpact.ts app/utils/runTasks.ts app/utils/runUnattended.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { accessSync, chmodSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, statfsSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -7588,6 +7588,21 @@ function restoreRun(o, raw, files) {
 	]) if (s[k] !== void 0) o.settings[k] = s[k];
 	o.settings.workspace = s.workspace ?? "shared";
 	if (s.extraTurns !== void 0) o.settings.extraTurns = s.extraTurns;
+	if (s.unattended === true) o.settings.unattended = true;
+	const u = raw.unattended;
+	if (u && typeof u === "object" && integer(u.total) && u.tries && typeof u.tries === "object") {
+		const tries = Object.entries(u.tries).slice(0, 500).map(([k, n]) => [k.slice(0, 300), integer(n) ? n : 1e3]);
+		o.unattended = {
+			total: u.total,
+			tries: Object.fromEntries(tries)
+		};
+		if (integer(u.retryAt)) o.unattended.retryAt = u.retryAt;
+		const r = u.rounds;
+		if (r && integer(r.was) && r.was <= 5 && o.phases.some((p) => p.id === r.phase)) o.unattended.rounds = {
+			phase: r.phase,
+			was: r.was
+		};
+	}
 	const member = (id) => o.personas.some((p) => p.id === id);
 	for (const [i, p] of raw.personas.entries()) if (p.groupId !== void 0) {
 		if (p.role !== "worker" || !o.workerGroups.some((g) => g.id === p.groupId)) return false;
@@ -10641,7 +10656,7 @@ function pendingDecision(o, p) {
 	return o.decisions?.some((d) => d.status === "pending" && d.phase === p.id && d.kind !== "closure");
 }
 /** Closes a phase: whatever is still open is deferred. */
-function closePhase(o, phase, now = Date.now()) {
+function closePhase$1(o, phase, now = Date.now()) {
 	const p = o.phases[phase];
 	if (!p || p.status === "done" || awaitingPlan(o) || pendingDecision(o, p) || closureHolds(o, p).length || managed(o) && !managedReviewComplete(o, p) || !p.skipped && phaseJob(o, phase).kind !== "close" || o.format && (p.tasks?.some((t) => unfinished(t) || t.isolated && t.status === "done" && t.integration !== "integrated") || p.revisionRequested || p.summary === void 0)) return;
 	const open = findingsOf(p).filter((f) => f.status === "open");
@@ -10656,6 +10671,10 @@ function closePhase(o, phase, now = Date.now()) {
 	p.status = "done";
 	p.startedAt ??= now;
 	p.endedAt = now;
+	if (o.unattended?.rounds?.phase === p.id) {
+		o.settings.reviewRounds = o.unattended.rounds.was;
+		delete o.unattended.rounds;
+	}
 	recordIncomplete(o, now);
 	if (!managed(o) && o.tracker?.push && o.settings.commit && !p.skipped && o.outcome?.kind !== "incomplete") o.tracker.pushPending = true;
 	log(o, "phase-done", now, {
@@ -10668,7 +10687,7 @@ function settle(o, now = Date.now()) {
 	for (let guard = 0; guard <= o.phases.length; guard++) {
 		const job = nextJob(o);
 		if (job.kind !== "close" || managed(o)) return;
-		closePhase(o, job.phase, now);
+		closePhase$1(o, job.phase, now);
 	}
 }
 /** Keep the result and placement of a check even after steering clears the
@@ -11948,6 +11967,7 @@ var EVENT_KINDS = [
 	"task-done",
 	"task-failed",
 	"work-stopped",
+	"repaired",
 	"built",
 	"reviewed",
 	"fixed",
@@ -12730,6 +12750,226 @@ async function observeOperation(o, deps, scope, execute, result) {
 		throw error;
 	}
 }
+// app/utils/runUnattended.ts
+var MINUTE = 6e4;
+/** Pauses before a job blocked by a usage or rate limit is sent again: about ten hours in all, then the run pauses. */
+var LIMIT_WAITS = [
+	5,
+	15,
+	30,
+	60,
+	60,
+	60,
+	60,
+	60,
+	60,
+	60,
+	60,
+	60
+].map((m) => m * MINUTE);
+/** Pauses before a failed job is sent again. */
+var RETRY_WAITS = [
+	0,
+	3e4,
+	2 * MINUTE
+];
+/** Times a phase goes back to the team for the same unmet requirement. */
+var MAX_REWORK = 2;
+var LIMIT = /usage limit|rate.?limit|hit your limit|limit reached|quota|too many requests|\b429\b|\b529\b|overloaded|at capacity/i;
+/** Nothing here can sign in or install: one more try, then the person. */
+var SIGN_IN = /not (?:logged|signed) in|log ?in again|sign ?in|authenticat|unauthori[sz]ed|invalid api key|no key for|\b401\b|enoent|not installed|not found on path/i;
+var isLimitError = (text) => !!text && LIMIT.test(text);
+/** Counts one try for `key`, unless it or the run has none left. */
+function take(s, key, max) {
+	if (s.total >= 60 || (s.tries[key] ?? 0) >= max) return false;
+	s.tries[key] = (s.tries[key] ?? 0) + 1;
+	s.total++;
+	return true;
+}
+/**
+* Changes a paused run so that it can go on, and says how long to wait first (ms). The caller resumes it.
+*/
+function unblock(o, now) {
+	if (!o.settings.unattended || o.status !== "paused" || o.archived) return null;
+	if (o.decisions?.some((d) => d.status === "pending" && d.kind === "publication")) return null;
+	const s = o.unattended ??= {
+		tries: {},
+		total: 0
+	};
+	const i = o.phases.findIndex((p) => p.status !== "done");
+	const p = o.phases[i];
+	const scope = p?.id ?? "end";
+	const code = o.noteCode;
+	const conflict = p?.tasks?.find((t) => t.integration === "conflict");
+	if (p && conflict) {
+		if (take(s, "merge:" + conflict.id, 1)) return 0;
+		if (!take(s, "handover:" + conflict.id, 1)) return null;
+		const where = conflict.workspace?.path ? ` Its version is in ${conflict.workspace.path}.` : "";
+		delete conflict.integration;
+		failTask(o, i, conflict.id, `The change could not be brought into the project${code?.detail ? `: ${code.detail}` : ""}.${where} Bring what is good of it into the project by hand and check it.\n${conflict.report ?? ""}`, now);
+		return 0;
+	}
+	if (code) return retry(o, s, scope, i, now);
+	const pending = o.decisions?.filter((d) => d.status === "pending") ?? [];
+	if (pending.length) {
+		let moved = false;
+		for (const d of pending) {
+			if (d.status !== "pending") continue;
+			if (!settleDecision(o, s, d, now)) return null;
+			moved = true;
+		}
+		return moved ? 0 : null;
+	}
+	if (o.plan && awaitingPlan(o)) return approvePlan(o, s, now) ? 0 : null;
+	if (p) return p.status !== "pending" && moreRounds(o, s, p) ? 0 : null;
+	if (o.outcome?.kind === "incomplete" && o.outcome.reason === "noProgress" && o.checks < 2 && take(s, "goal", 2)) return addMessage(o, `Mango: the completion check said the goal is not met, but no work was added. Add the phase that closes the gap, or keep the plan if the goal is met after all.${o.checkDetail ? ` What it said: ${o.checkDetail}` : ""}`, {}, now) ? 0 : null;
+	return null;
+}
+/**
+* What need not wait for the run to come to rest: a worker's question (while the others work on; an adviser goes first)
+* and, unless the person is pausing to look at it (`plan`), the plan.
+*/
+function settleNow(o, now, plan) {
+	if (!o.settings.unattended) return;
+	const s = o.unattended ??= {
+		tries: {},
+		total: 0
+	};
+	for (const d of o.decisions ?? []) if (d.status === "pending" && (d.kind === "question" && !d.adviser || d.kind === "plan" && plan)) settleDecision(o, s, d, now);
+}
+function decide(o, d, answer, action) {
+	if (!answerDecision(o, d.id, d.revision, answer, action)) return false;
+	d.auto = true;
+	return true;
+}
+function settleDecision(o, s, d, now) {
+	switch (d.kind) {
+		case "plan": return approvePlan(o, s, now, d);
+		case "question": return take(s, "question:" + (d.task ?? d.phase), 5) && decide(o, d, "Nobody is there to ask. Decide yourself: take the option that serves the goal best and is easy to change later, go on, and name your choice and why in your report.", "answer");
+		case "dependency": {
+			if (!take(s, "dependency:" + d.phase, 3)) return false;
+			if (decide(o, d, "The lead takes the failed task over.", "answer")) return true;
+			const i = o.phases.findIndex((p) => p.id === d.phase);
+			const stuck = o.phases[i]?.tasks?.filter((t) => t.status === "pending") ?? [];
+			if (!stuck.length) return false;
+			d.status = "cancelled";
+			for (const t of stuck) {
+				failTask(o, i, t.id, `This task could not start: ${d.question}`.slice(0, 1e3), now);
+				delete t.handoff;
+				t.status = "failed";
+				t.endedAt = now;
+			}
+			return true;
+		}
+		case "closure": return closePhase(o, s, d, now);
+		case "publication": return false;
+	}
+}
+function approvePlan(o, s, now, asked) {
+	if (!o.plan || o.plan.refresh?.length) return false;
+	const d = asked ?? ask(o, {
+		kind: "plan",
+		revision: o.plan.revision,
+		question: "Review and approve the proposed plan."
+	}, now);
+	if (!d) return false;
+	if (validProposal(o, o.phases)) return decide(o, d, "", "approve");
+	return take(s, "plan", 2) && decide(o, d, "This plan cannot be used as it is. Give every phase a goal and checks, name only team members, and leave no circular dependencies between tasks.", "changes");
+}
+/** A phase that may not close yet: verified or repaired by the team first, then closed with what is not proven. */
+function closePhase(o, s, d, now) {
+	const p = o.phases.find((x) => x.id === d.phase);
+	if (!p) return false;
+	for (const b of o.batches ?? []) for (const item of b.items) if (item.status === "addressed" && (!item.phase || item.phase === p.id)) item.status = "verified";
+	const holds = closureHolds(o, p, true);
+	if (!holds.length) return decide(o, d, "", "approve");
+	if (repairable(o, p)) {
+		if (moreRounds(o, s, p)) return true;
+		if (canRequestRewrite(o, p) && take(s, "rework:" + p.id, MAX_REWORK)) {
+			if (reviewersOf(o).length && o.settings.reviewRounds) roundsFor(o, s, p, p.rounds.length + 1);
+			return decide(o, d, `Mango cannot close this phase yet. Still missing:\n${holds.map((h) => "- " + h).join("\n")}`.slice(0, 4e3), "changes");
+		}
+	}
+	if (managed(o) || !take(s, "accept:" + p.id, 1)) return false;
+	return decide(o, d, `Mango went on by itself. Not proven: ${holds.join("; ")}`.slice(0, 4e3), "accept");
+}
+/** Whether the team can do anything about what holds the phase; a check only a person can confirm is not such a thing. */
+function repairable(o, p) {
+	return (p.criteria ?? []).filter((c) => c.required || o.settings.requireTests && c.method === "test").some((c) => c.method !== "manual" && !criterionPasses(p, c)) || !!o.settings.requireTests && !p.criteria?.some((c) => c.method === "test") || o.settings.holdBlockers !== false && p.rounds.some((r) => r.reviews.some((v) => v.findings.some((f) => f.status === "open" && findingBlocks(o, v.persona, f)))) || !!o.batches?.some((b) => b.items.some((item) => item.status === "open" && (!item.phase || item.phase === p.id)));
+}
+function roundsFor(o, s, p, rounds) {
+	const to = Math.min(5, rounds);
+	if (clampRounds(o.settings.reviewRounds) >= to) return;
+	if (s.rounds?.phase !== p.id) s.rounds = {
+		phase: p.id,
+		was: s.rounds?.was ?? o.settings.reviewRounds
+	};
+	o.settings.reviewRounds = to;
+}
+/** One more review round for this phase only, when that is what it needs: the open findings get fixed and rechecked. */
+function moreRounds(o, s, p) {
+	if (!o.settings.reviewRounds || !reviewersOf(o).length || p.rounds.length >= 5) return false;
+	const settings = {
+		...o.settings,
+		reviewRounds: p.rounds.length + 1
+	};
+	const next = nextJob({
+		...o,
+		settings,
+		decisions: o.decisions?.filter((d) => !(d.kind === "closure" && d.phase === p.id && d.status === "pending"))
+	});
+	if (next.kind !== "fix" && next.kind !== "review" || o.phases[next.phase] !== p || !take(s, "rounds:" + p.id, 3)) return false;
+	roundsFor(o, s, p, p.rounds.length + 1);
+	for (const d of o.decisions ?? []) if (d.kind === "closure" && d.phase === p.id && d.status === "pending") d.status = "cancelled";
+	return true;
+}
+/** A failed job: again after a pause, then in a new conversation, then around it where the run can do without. */
+function retry(o, s, scope, i, now) {
+	const code = o.noteCode;
+	const who = personaOf(o, code.persona);
+	switch (code.code) {
+		case "daybreak": return withoutReviewer(o, s, i, [code.persona, ...code.blockedReviewers ?? []], now) ? 0 : null;
+		case "turnError":
+		case "unreadable":
+		case "workflow":
+		case "trackerFailed":
+		case "pushFailed": break;
+		default: return null;
+	}
+	const key = `${code.code}:${code.persona ?? ""}:${scope}`;
+	if (isLimitError(code.detail)) {
+		const n = s.tries["limit:" + scope] ?? 0;
+		return take(s, "limit:" + scope, LIMIT_WAITS.length) ? LIMIT_WAITS[n] : null;
+	}
+	const n = s.tries[key] ?? 0;
+	if (take(s, key, SIGN_IN.test(code.detail ?? "") ? 1 : RETRY_WAITS.length)) {
+		if (n > 0 && who && o.talks?.[who.id] !== void 0) o.talks[who.id] = o.talks[who.id] === -1 ? AFTER_PHASES : -1;
+		return SIGN_IN.test(code.detail ?? "") ? 3e4 : RETRY_WAITS[n];
+	}
+	if (who?.role === "reviewer") return withoutReviewer(o, s, i, [who.id], now) ? 0 : null;
+	const p = o.phases[i];
+	if (code.code === "workflow" && p?.summary !== void 0 && canRequestRewrite(o, p) && take(s, "rework:" + p.id, MAX_REWORK)) {
+		const d = ask(o, {
+			kind: "closure",
+			revision: p.revision ?? 0,
+			phase: p.id,
+			question: (code.detail ?? "The delivery check failed.").slice(0, 2e3)
+		}, now);
+		if (!d) return null;
+		if (reviewersOf(o).length && o.settings.reviewRounds) roundsFor(o, s, p, p.rounds.length + 1);
+		return decide(o, d, `Mango's check before delivery failed: ${code.detail ?? "no detail"}\nFind the cause, fix it and verify it.`.slice(0, 4e3), "changes") ? 0 : null;
+	}
+	return null;
+}
+/** A reviewer that cannot answer: its review counts as incomplete, never as an approval. A managed run needs every review. */
+function withoutReviewer(o, s, i, ids, now) {
+	const job = nextJob(o);
+	if (managed(o) || job.kind !== "review" || job.phase !== i) return false;
+	const gone = job.personas.filter((id) => ids.includes(id));
+	if (!gone.length || !take(s, `skip:${gone.join()}:${o.phases[i].id}`, 5)) return false;
+	for (const id of gone) incompleteReview(o, i, job.round, id, now);
+	return true;
+}
 var JOB_BACKGROUND_LIMIT_MS = 18e5;
 var minutes = (ms) => {
 	const n = Math.max(1, Math.round(ms / 6e4));
@@ -12823,6 +13063,31 @@ function watchBackground(hooks, times = {}) {
 			clear();
 		}
 	};
+}
+var SILENT_ERROR = "The agent gave no sign of life and was stopped";
+/**
+* Stops a turn that hangs, so the run can repair it. `state`: when the agent last did anything, whether it runs a command
+* or waits for background work (`busy`), or waits for the person (`paused`: not counted). Time is counted in checks,
+* so a computer that slept does not make every turn look dead when it wakes.
+*/
+function watchSilence(hooks, times = {}) {
+	const everyMs = times.everyMs ?? 3e4;
+	let last = -1;
+	let quiet = 0;
+	const timer = setInterval(() => {
+		const s = hooks.state();
+		if (s.at !== last || s.paused) {
+			last = s.at;
+			quiet = 0;
+			return;
+		}
+		quiet += everyMs;
+		if (quiet < (s.busy ? times.busyMs ?? 36e5 : times.silentMs ?? 12e5)) return;
+		clearInterval(timer);
+		hooks.stop();
+	}, everyMs);
+	timer.unref?.();
+	return { end: () => clearInterval(timer) };
 }
 function createControl() {
 	let pausing = false;
@@ -13009,6 +13274,23 @@ function noteText(code, name) {
 * The record is changed in place and `save` is called after every change.
 */
 async function drive(o, deps) {
+	delete o.unattended?.retryAt;
+	for (;;) {
+		const end = await driveOnce(o, deps);
+		if (end.kind !== "unblocked") return end;
+		if (!end.wait) continue;
+		const ctl = deps.control;
+		const had = waitingMessages(o).length;
+		const over = () => ctl.pausing || ctl.stopping || waitingMessages(o).length > had || !!deps.owns && !deps.owns();
+		o.unattended.retryAt = (deps.now?.() ?? Date.now()) + end.wait;
+		deps.save();
+		await (deps.sleep ?? cancellableSleep(over))(end.wait);
+		delete o.unattended?.retryAt;
+		deps.save();
+	}
+}
+/** One stretch of `drive`, up to where it ends or "Decide for me" has to settle something. */
+async function driveOnce(o, deps) {
 	const now = () => deps.now?.() ?? Date.now();
 	interruptAttempts(o);
 	if (o.recheckInFlight) settleInterruptedRecheck(o, now());
@@ -13090,6 +13372,7 @@ async function drive(o, deps) {
 				return;
 			}
 			out.apply();
+			settleNow(o, now(), !ctl.pausing);
 			closeTried.clear();
 			rewriteTried.clear();
 			droppedTried = false;
@@ -13202,7 +13485,7 @@ async function drive(o, deps) {
 					deps.save();
 					return;
 				case "close":
-					closePhase(o, job.phase, now());
+					closePhase$1(o, job.phase, now());
 					deps.save();
 					continue;
 				case "work": {
@@ -13762,8 +14045,24 @@ async function drive(o, deps) {
 		await sayPaused();
 		return { kind: "failed" };
 	}
+	const settled = () => {
+		const wait = ctl.pausing || ctl.stopping ? null : unblock(o, now());
+		if (wait === null) return null;
+		resume(o, now());
+		const resumed = o.events.findLastIndex((e) => e.kind === "resumed");
+		if (resumed >= 0) o.events.splice(resumed, 1);
+		const paused = o.events.findLast((e) => e.kind === "paused");
+		if (paused) paused.kind = "repaired";
+		deps.save();
+		return {
+			kind: "unblocked",
+			wait
+		};
+	};
 	if (p) {
 		pause(o, p.note, now(), false, p.code);
+		const on = settled();
+		if (on) return on;
 		deps.save();
 		await sayPaused();
 		return {
@@ -13797,6 +14096,8 @@ async function drive(o, deps) {
 	if (hold && !ctl.pausing && o.outcome?.kind !== "incomplete" && o.decisions?.some((d) => d.status === "pending")) o.waiting = true;
 	else delete o.waiting;
 	pause(o, hold || void 0, now());
+	const on = settled();
+	if (on) return on;
 	deps.save();
 	return {
 		kind: "paused",
@@ -13837,13 +14138,13 @@ async function runUnit(o, unit, deps, problemOf, current, turn) {
 			persona: unit.persona
 		}) };
 		if (persona.agent === "codex" && isDaybreakError(r.error)) {
-			if (job.kind === "review" && o.settings.continueBlockedReviews && !managed(o)) return { apply: () => incompleteReview(o, job.phase, job.round, unit.persona, now()) };
+			if (job.kind === "review" && (o.settings.continueBlockedReviews || o.settings.unattended) && !managed(o)) return { apply: () => incompleteReview(o, job.phase, job.round, unit.persona, now()) };
 			return { problem: problemOf({
 				code: "daybreak",
 				persona: unit.persona
 			}) };
 		}
-		if (job.kind === "work" && unit.task) {
+		if (job.kind === "work" && unit.task && !(o.settings.unattended && isLimitError(r.error))) {
 			const why = r.error?.trim() || "the agent stopped unexpectedly";
 			return { apply: () => failTask(o, job.phase, unit.task, `The worker's turn failed: ${why}`, now()) };
 		}
@@ -15282,6 +15583,9 @@ async function run(opts, control, active, stopNow) {
 		const commands = /* @__PURE__ */ new Map();
 		const titles = () => [...running.values()].map((x) => x.title);
 		let stoppedWork;
+		let alive = 0;
+		let silent = false;
+		const tools = /* @__PURE__ */ new Set();
 		const limitMs = opts.backgroundLimitMs ?? 18e5;
 		const watch = watchBackground({
 			endless: () => allEndless([...running.values()].map((x) => [x.command, x.title])),
@@ -15317,6 +15621,9 @@ async function run(opts, control, active, stopNow) {
 		});
 		const emit = (e) => {
 			const mine = !("agent" in e && e.agent);
+			alive++;
+			if (e.type === "tool-start") tools.add(e.id);
+			else if (e.type === "tool-end") tools.delete(e.id);
 			if (mine && e.type === "tool-start" && e.target) commands.set(e.id, e.target);
 			else if (mine && e.type === "tool-update" && e.target) commands.set(e.id, e.target);
 			else if (mine && e.type === "task-start") running.set(e.id, {
@@ -15371,7 +15678,25 @@ async function run(opts, control, active, stopNow) {
 				error: e instanceof Error ? e.message : String(e)
 			});
 		}
-		const how = await turn.finished;
+		const silence = o.settings.unattended ? watchSilence({
+			state: () => ({
+				at: alive,
+				busy: tools.size + running.size > 0
+			}),
+			stop() {
+				if (!turn.ended) {
+					silent = true;
+					agentRun?.interrupt();
+				}
+			}
+		}, opts.silence) : void 0;
+		const ended = await turn.finished;
+		silence?.end();
+		const how = silent && ended.status !== "done" ? {
+			...ended,
+			status: "error",
+			error: SILENT_ERROR
+		} : ended;
 		observer?.ended(how.status, turn.messages.at(-1)?.usage);
 		watch.end();
 		live.delete(personaId);

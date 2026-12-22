@@ -1326,6 +1326,11 @@ export function closePhase(o: Orchestration, phase: number, now = Date.now()) {
   p.status = 'done'
   p.startedAt ??= now
   p.endedAt = now
+  // "Decide for me" raised the review rounds for this phase only (`runUnattended.ts`).
+  if (o.unattended?.rounds?.phase === p.id) {
+    o.settings.reviewRounds = o.unattended.rounds.was
+    delete o.unattended.rounds
+  }
   recordIncomplete(o, now)
   if (!managed(o) && o.tracker?.push && o.settings.commit && !p.skipped && o.outcome?.kind !== 'incomplete') o.tracker.pushPending = true
   log(o, 'phase-done', now, { phase, text: p.title })
@@ -2698,7 +2703,7 @@ const STATUSES = ['draft', 'running', 'paused', 'done', 'failed'] as const
 const PHASE_STATUSES = ['pending', 'working', 'reviewing', 'fixing', 'done'] as const
 const TASK_STATUSES = ['pending', 'working', 'done', 'failed'] as const
 const FINDING_STATUSES = ['open', 'fixed', 'deferred'] as const
-const EVENT_KINDS: OrchestrationEventKind[] = ['started', 'planned', 'phase-started', 'assigned', 'task-started', 'task-done', 'task-failed', 'work-stopped',
+const EVENT_KINDS: OrchestrationEventKind[] = ['started', 'planned', 'phase-started', 'assigned', 'task-started', 'task-done', 'task-failed', 'work-stopped', 'repaired',
   'built', 'reviewed', 'fixed', 'deferred', 'phase-done', 'checked', 'paused', 'resumed', 'stopped', 'done', 'failed', 'message', 'steered']
 const AGENT_IDS = ['claude', 'codex', 'opencode', ...PROVIDERS]
 
