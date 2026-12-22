@@ -13,6 +13,9 @@ node scripts/benchmark-orchestrator.ts --source 4fd8f04 --compare docs/benchmark
 node scripts/benchmark-orchestrator.ts --source worktree --compare docs/benchmarks/orchestrator-simulated-before.json --out after.json
 ```
 
+Results of the finished upgrade are in the [comparison](./orchestrator-comparison.md). Add `--set extra` for three
+more workloads (overlapping files, early review, uneven tasks); compare that set only with itself.
+
 The first command should print `results identical`. To inspect one scenario, append
 `--only review-fix --stdout`. The JSON goes to stdout and comparison messages go to stderr.
 The script writes files only with an explicit `--out`.
@@ -54,7 +57,7 @@ a change. The script refuses mismatched simulation settings or a changed fixture
 The three diagnostics reproduce release bugs. A Strict reviewer approves a major finding and it is
 deferred. A negative completion check adds no work. Two successive checks add phases and the last
 phase gets no final check. All three incorrectly finish as `done` on the release. They are excluded
-from performance totals. No time savings or real model performance have been measured in this phase.
+from performance totals. They show no time savings and nothing about real models.
 
 ### Phase 5 turn comparison
 
@@ -177,7 +180,7 @@ and removing older intervals from the most represented phases first. Missing his
 The reader keeps runs with unfamiliar optional metadata, flags partial observations and discards
 unusable proof. Invalid completion data in format 2 leaves a check due on continuation. Legacy
 records with only a count keep their original scheduling and have no verified verdict.
-CI waiting defaults to zero and is capped at 30 minutes. This phase only defines the setting.
+CI waiting defaults to zero and is capped at 30 minutes. See the [guide](../guide/orchestrator.md) for its behavior.
 
 Scheduling still reads the run through `nextJob`. The display classifier in `runFacts.ts` does not
 change its status or ownership. A skipped phase counts as an exception in an ordinary run with
@@ -185,4 +188,4 @@ other completed work. An entirely skipped run stays unverified. Managed reviews 
 approval. Required publication and CI need evidence for the submitted commit. A saved CI success
 never substitutes for the live audit. Graph IDs use tuples of saved identities. Topology, live facts,
 layout and local viewport state are separate in `app/types/runGraph.ts`. Graph projections are
-disposable and never persisted. The run-level view and execution changes belong to later phases.
+disposable and never persisted.

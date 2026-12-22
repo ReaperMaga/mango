@@ -1,0 +1,4356 @@
+{
+  "schema": "mango.orchestrator-benchmark/1",
+  "kind": "simulated",
+  "workloadVersion": 1,
+  "source": {
+    "label": "worktree",
+    "kind": "worktree",
+    "commit": "a67f712b1462d188f95dea13a445349402a4d090",
+    "fingerprint": "ae0b0f114b3fa1f5469ba6c7de7a1e3c7cd57aaa73aff1e7be4edb8ac34fd3b5",
+    "files": 166,
+    "dirtyFiles": 0,
+    "classifier": "runOutcome"
+  },
+  "harness": {
+    "script": "scripts/benchmark-orchestrator.ts",
+    "workloads": "tests/fixtures/orchestratorWorkloads.ts",
+    "workloadHash": "4a2216474b3d13e3688d49a9e910cd455e486f8255a6622e19c7ce8da6bdef8b",
+    "clock": "virtual: turns and service calls are timed events; Date.now and Math.random replaced while a workload runs",
+    "seed": 24301,
+    "durationsMs": {
+      "plan": 120000,
+      "assign": 60000,
+      "work": 300000,
+      "build": 180000,
+      "review": 150000,
+      "fix": 200000,
+      "check": 90000,
+      "wrap": 45000,
+      "steer": 60000,
+      "team": 60000,
+      "repair": 30000,
+      "earlyReview": 60000,
+      "other": 30000
+    },
+    "serviceMs": {
+      "integrate": 10000,
+      "workflow": 1500,
+      "tracker": 1000
+    },
+    "slowReviewer": "r-tests reviews take 240000 ms",
+    "note": "Simulated timing and checks. Each build and fix returns a scripted pnpm test exit 0 within its turn duration. Git only reads the source. No model or network calls."
+  },
+  "environment": {
+    "node": "v26.13.0",
+    "platform": "win32",
+    "release": "10.0.26200",
+    "arch": "x64",
+    "cpu": "AMD Ryzen 7 9800X3D 8-Core Processor",
+    "cpus": 16,
+    "hostMs": {
+      "lead-only": 39,
+      "four-workers": 11,
+      "dependency-heavy": 6,
+      "review-fix": 3,
+      "early-review": 5,
+      "managed-delivery": 17,
+      "diag-strict-major-approve": 2,
+      "diag-check-incomplete": 1,
+      "diag-check-limit": 2
+    }
+  },
+  "summary": {
+    "workloads": 9,
+    "performance": [
+      {
+        "id": "lead-only",
+        "wallMs": 1795000,
+        "verifiedCompletionMs": 1795000,
+        "turns": 13,
+        "agentMs": 2095000,
+        "parallelism": 1.167,
+        "accepted": "5/5"
+      },
+      {
+        "id": "four-workers",
+        "wallMs": 2635000,
+        "verifiedCompletionMs": 2635000,
+        "turns": 24,
+        "agentMs": 5035000,
+        "parallelism": 1.911,
+        "accepted": "5/5"
+      },
+      {
+        "id": "dependency-heavy",
+        "wallMs": 1905000,
+        "verifiedCompletionMs": 1905000,
+        "turns": 13,
+        "agentMs": 2745000,
+        "parallelism": 1.441,
+        "accepted": "5/5"
+      },
+      {
+        "id": "review-fix",
+        "wallMs": 1585000,
+        "verifiedCompletionMs": 1585000,
+        "turns": 15,
+        "agentMs": 2485000,
+        "parallelism": 1.568,
+        "accepted": "5/5"
+      },
+      {
+        "id": "early-review",
+        "wallMs": 1845000,
+        "verifiedCompletionMs": 1845000,
+        "turns": 11,
+        "agentMs": 2195000,
+        "parallelism": 1.19,
+        "accepted": "5/5"
+      },
+      {
+        "id": "managed-delivery",
+        "wallMs": 2407000,
+        "verifiedCompletionMs": 2407000,
+        "turns": 14,
+        "agentMs": 2275000,
+        "parallelism": 0.945,
+        "accepted": "6/6"
+      }
+    ],
+    "totalWallMs": 12172000,
+    "totalTurns": 90,
+    "diagnostics": [
+      {
+        "id": "diag-strict-major-approve",
+        "end": "done",
+        "reproduced": []
+      },
+      {
+        "id": "diag-check-incomplete",
+        "end": "paused",
+        "reproduced": []
+      },
+      {
+        "id": "diag-check-limit",
+        "end": "paused",
+        "reproduced": []
+      }
+    ]
+  },
+  "workloads": [
+    {
+      "id": "lead-only",
+      "description": "The lead builds two phases alone; two reviewers, one major finding fixed per phase.",
+      "diagnostic": false,
+      "frozen": {
+        "lead": "claude",
+        "workers": 0,
+        "reviewers": [
+          {
+            "id": "r-correct",
+            "name": "Correctness",
+            "focus": "Logic, data and error handling",
+            "strictness": 3
+          },
+          {
+            "id": "r-tests",
+            "name": "Tests",
+            "focus": "Test coverage and the checks that were run",
+            "strictness": 3
+          }
+        ],
+        "settings": {
+          "reviewRounds": 2
+        },
+        "github": false,
+        "phases": [
+          {
+            "title": "Invoice storage",
+            "tasks": []
+          },
+          {
+            "title": "Invoice editor",
+            "tasks": []
+          }
+        ],
+        "acceptance": [
+          "ends-done",
+          "phases-done",
+          "review-coverage",
+          "no-unfixed-blocking",
+          "check-complete"
+        ],
+        "verifications": {
+          "reviewTurns": {
+            "r-correct": 4,
+            "r-tests": 2
+          },
+          "reviewedPhases": 2,
+          "completionChecks": 1
+        }
+      },
+      "result": {
+        "end": {
+          "drive": "done",
+          "status": "done",
+          "outcome": "complete",
+          "note": null,
+          "noteCode": null,
+          "classified": "complete"
+        },
+        "timing": {
+          "wallMs": 1795000,
+          "verifiedCompletionMs": 1795000,
+          "activeMs": 1795000,
+          "agentMs": 2095000,
+          "serviceMs": 0,
+          "parallelism": 1.167,
+          "peakConcurrency": 2,
+          "planDoneMs": 120000,
+          "firstImplementationMs": 120000,
+          "firstReviewMs": 300000,
+          "idleIntervals": [],
+          "workerIdleMs": {}
+        },
+        "turns": {
+          "total": 13,
+          "byJob": {
+            "plan": 1,
+            "build": 2,
+            "review": 6,
+            "fix": 2,
+            "check": 1,
+            "wrap": 1
+          },
+          "byRole": {
+            "lead": 7,
+            "worker": 0,
+            "reviewer": 6
+          },
+          "repairs": 0,
+          "personas": {
+            "lead": {
+              "role": "lead",
+              "turns": 7,
+              "busyMs": 1015000,
+              "idleMs": 780000
+            },
+            "r-correct": {
+              "role": "reviewer",
+              "turns": 4,
+              "busyMs": 600000,
+              "idleMs": 1195000
+            },
+            "r-tests": {
+              "role": "reviewer",
+              "turns": 2,
+              "busyMs": 480000,
+              "idleMs": 1315000
+            }
+          }
+        },
+        "timeline": [
+          {
+            "persona": "lead",
+            "job": "plan",
+            "phase": -1,
+            "start": 0,
+            "end": 120000
+          },
+          {
+            "persona": "lead",
+            "job": "build",
+            "phase": 0,
+            "start": 120000,
+            "end": 300000
+          },
+          {
+            "persona": "r-correct",
+            "job": "review",
+            "phase": 0,
+            "start": 300000,
+            "end": 450000
+          },
+          {
+            "persona": "r-tests",
+            "job": "review",
+            "phase": 0,
+            "start": 300000,
+            "end": 540000
+          },
+          {
+            "persona": "lead",
+            "job": "fix",
+            "phase": 0,
+            "start": 540000,
+            "end": 740000
+          },
+          {
+            "persona": "r-correct",
+            "job": "review",
+            "phase": 0,
+            "start": 740000,
+            "end": 890000
+          },
+          {
+            "persona": "lead",
+            "job": "build",
+            "phase": 1,
+            "start": 890000,
+            "end": 1070000
+          },
+          {
+            "persona": "r-correct",
+            "job": "review",
+            "phase": 1,
+            "start": 1070000,
+            "end": 1220000
+          },
+          {
+            "persona": "r-tests",
+            "job": "review",
+            "phase": 1,
+            "start": 1070000,
+            "end": 1310000
+          },
+          {
+            "persona": "lead",
+            "job": "fix",
+            "phase": 1,
+            "start": 1310000,
+            "end": 1510000
+          },
+          {
+            "persona": "r-correct",
+            "job": "review",
+            "phase": 1,
+            "start": 1510000,
+            "end": 1660000
+          },
+          {
+            "persona": "lead",
+            "job": "check",
+            "phase": -1,
+            "start": 1660000,
+            "end": 1750000
+          },
+          {
+            "persona": "lead",
+            "job": "wrap",
+            "phase": -1,
+            "start": 1750000,
+            "end": 1795000
+          }
+        ],
+        "services": [],
+        "phases": [
+          {
+            "title": "Invoice storage",
+            "status": "done",
+            "added": false,
+            "tasks": 0,
+            "startedAt": 120000,
+            "endedAt": 890000,
+            "rounds": 2
+          },
+          {
+            "title": "Invoice editor",
+            "status": "done",
+            "added": false,
+            "tasks": 0,
+            "startedAt": 890000,
+            "endedAt": 1660000,
+            "rounds": 2
+          }
+        ],
+        "reviewerCoverage": {
+          "reviewers": {
+            "r-correct": {
+              "name": "Correctness",
+              "strictness": 3,
+              "reviewTurns": 4,
+              "phasesReviewed": 2
+            },
+            "r-tests": {
+              "name": "Tests",
+              "strictness": 3,
+              "reviewTurns": 2,
+              "phasesReviewed": 2
+            }
+          },
+          "phases": [
+            {
+              "title": "Invoice storage",
+              "rounds": [
+                {
+                  "reviews": [
+                    {
+                      "persona": "r-correct",
+                      "verdict": "changes",
+                      "findings": 1
+                    },
+                    {
+                      "persona": "r-tests",
+                      "verdict": "approve",
+                      "findings": 0
+                    }
+                  ],
+                  "fixed": true,
+                  "delegated": false
+                },
+                {
+                  "reviews": [
+                    {
+                      "persona": "r-correct",
+                      "verdict": "approve",
+                      "findings": 0
+                    }
+                  ],
+                  "fixed": false,
+                  "delegated": false
+                }
+              ]
+            },
+            {
+              "title": "Invoice editor",
+              "rounds": [
+                {
+                  "reviews": [
+                    {
+                      "persona": "r-correct",
+                      "verdict": "changes",
+                      "findings": 1
+                    },
+                    {
+                      "persona": "r-tests",
+                      "verdict": "approve",
+                      "findings": 0
+                    }
+                  ],
+                  "fixed": true,
+                  "delegated": false
+                },
+                {
+                  "reviews": [
+                    {
+                      "persona": "r-correct",
+                      "verdict": "approve",
+                      "findings": 0
+                    }
+                  ],
+                  "fixed": false,
+                  "delegated": false
+                }
+              ]
+            }
+          ]
+        },
+        "findings": {
+          "major": {
+            "fixed": 2
+          }
+        },
+        "verifications": {
+          "completionChecks": 1,
+          "lastCheck": "complete",
+          "evidence": {
+            "agent": 4,
+            "tool": 4,
+            "stale": 4
+          },
+          "workflowActions": {},
+          "issues": null,
+          "frozen": [
+            {
+              "id": "review-turns:r-correct",
+              "expected": 4,
+              "observed": 4,
+              "pass": true
+            },
+            {
+              "id": "review-turns:r-tests",
+              "expected": 2,
+              "observed": 2,
+              "pass": true
+            },
+            {
+              "id": "phases-with-current-simulated-tests",
+              "expected": 2,
+              "observed": 2,
+              "pass": true
+            },
+            {
+              "id": "scheduled-tasks-finished",
+              "expected": 0,
+              "observed": 0,
+              "pass": true
+            },
+            {
+              "id": "phases-reviewed-by-all",
+              "expected": 2,
+              "observed": 2,
+              "pass": true
+            },
+            {
+              "id": "completion-checks",
+              "expected": 1,
+              "observed": 1,
+              "pass": true
+            }
+          ]
+        },
+        "record": {
+          "events": 18,
+          "bytes": 7442,
+          "saves": 37,
+          "checkpoints": 13
+        },
+        "acceptance": [
+          {
+            "id": "ends-done",
+            "description": "The run ends done",
+            "pass": true,
+            "detail": "drive ended done, status done"
+          },
+          {
+            "id": "phases-done",
+            "description": "Every phase is done",
+            "pass": true,
+            "detail": "Invoice storage: done; Invoice editor: done"
+          },
+          {
+            "id": "review-coverage",
+            "description": "Every reviewer reviewed every phase, and the last round of every phase approves",
+            "pass": true,
+            "detail": "complete"
+          },
+          {
+            "id": "no-unfixed-blocking",
+            "description": "No blocker or major finding is left open or deferred without a fix",
+            "pass": true,
+            "detail": "none"
+          },
+          {
+            "id": "check-complete",
+            "description": "The last completion check found the goal met",
+            "pass": true,
+            "detail": "lastCheck complete, 1 check(s)"
+          }
+        ],
+        "verified": true
+      }
+    },
+    {
+      "id": "four-workers",
+      "description": "Four workers take four disjoint tasks in each of two phases; two reviewers, one major fixed per phase.",
+      "diagnostic": false,
+      "frozen": {
+        "lead": "claude",
+        "workers": 4,
+        "reviewers": [
+          {
+            "id": "r-correct",
+            "name": "Correctness",
+            "focus": "Logic, data and error handling",
+            "strictness": 3
+          },
+          {
+            "id": "r-tests",
+            "name": "Tests",
+            "focus": "Test coverage and the checks that were run",
+            "strictness": 3
+          }
+        ],
+        "settings": {
+          "reviewRounds": 2
+        },
+        "github": false,
+        "phases": [
+          {
+            "title": "Invoice storage",
+            "tasks": [
+              {
+                "key": "model-0",
+                "dependsOn": [],
+                "writes": [
+                  "src/model0.ts"
+                ],
+                "ms": 300000
+              },
+              {
+                "key": "api-0",
+                "dependsOn": [],
+                "writes": [
+                  "src/api0.ts"
+                ],
+                "ms": 300000
+              },
+              {
+                "key": "view-0",
+                "dependsOn": [],
+                "writes": [
+                  "src/view0.ts"
+                ],
+                "ms": 300000
+              },
+              {
+                "key": "tests-0",
+                "dependsOn": [],
+                "writes": [
+                  "src/tests0.ts"
+                ],
+                "ms": 300000
+              }
+            ]
+          },
+          {
+            "title": "Invoice editor",
+            "tasks": [
+              {
+                "key": "model-1",
+                "dependsOn": [],
+                "writes": [
+                  "src/model1.ts"
+                ],
+                "ms": 300000
+              },
+              {
+                "key": "api-1",
+                "dependsOn": [],
+                "writes": [
+                  "src/api1.ts"
+                ],
+                "ms": 300000
+              },
+              {
+                "key": "view-1",
+                "dependsOn": [],
+                "writes": [
+                  "src/view1.ts"
+                ],
+                "ms": 300000
+              },
+              {
+                "key": "tests-1",
+                "dependsOn": [],
+                "writes": [
+                  "src/tests1.ts"
+                ],
+                "ms": 300000
+              }
+            ]
+          }
+        ],
+        "acceptance": [
+          "ends-done",
+          "phases-done",
+          "review-coverage",
+          "no-unfixed-blocking",
+          "check-complete"
+        ],
+        "verifications": {
+          "reviewTurns": {
+            "r-correct": 4,
+            "r-tests": 4
+          },
+          "reviewedPhases": 2,
+          "completionChecks": 1
+        }
+      },
+      "result": {
+        "end": {
+          "drive": "done",
+          "status": "done",
+          "outcome": "complete",
+          "note": null,
+          "noteCode": null,
+          "classified": "complete"
+        },
+        "timing": {
+          "wallMs": 2635000,
+          "verifiedCompletionMs": 2635000,
+          "activeMs": 2635000,
+          "agentMs": 5035000,
+          "serviceMs": 0,
+          "parallelism": 1.911,
+          "peakConcurrency": 4,
+          "planDoneMs": 120000,
+          "firstImplementationMs": 120000,
+          "firstReviewMs": 600000,
+          "idleIntervals": [],
+          "workerIdleMs": {
+            "w1": {
+              "leadTurn": 1075000,
+              "reviewTurn": 960000,
+              "otherWorkers": 0,
+              "service": 0,
+              "nothing": 0
+            },
+            "w2": {
+              "leadTurn": 1075000,
+              "reviewTurn": 960000,
+              "otherWorkers": 0,
+              "service": 0,
+              "nothing": 0
+            },
+            "w3": {
+              "leadTurn": 1075000,
+              "reviewTurn": 960000,
+              "otherWorkers": 0,
+              "service": 0,
+              "nothing": 0
+            },
+            "w4": {
+              "leadTurn": 1075000,
+              "reviewTurn": 960000,
+              "otherWorkers": 0,
+              "service": 0,
+              "nothing": 0
+            }
+          }
+        },
+        "turns": {
+          "total": 24,
+          "byJob": {
+            "plan": 1,
+            "assign": 1,
+            "work": 8,
+            "build": 2,
+            "review": 8,
+            "fix": 2,
+            "check": 1,
+            "wrap": 1
+          },
+          "byRole": {
+            "lead": 8,
+            "worker": 8,
+            "reviewer": 8
+          },
+          "repairs": 0,
+          "personas": {
+            "lead": {
+              "role": "lead",
+              "turns": 8,
+              "busyMs": 1075000,
+              "idleMs": 1560000
+            },
+            "w1": {
+              "role": "worker",
+              "turns": 2,
+              "busyMs": 600000,
+              "idleMs": 2035000
+            },
+            "w2": {
+              "role": "worker",
+              "turns": 2,
+              "busyMs": 600000,
+              "idleMs": 2035000
+            },
+            "w3": {
+              "role": "worker",
+              "turns": 2,
+              "busyMs": 600000,
+              "idleMs": 2035000
+            },
+            "w4": {
+              "role": "worker",
+              "turns": 2,
+              "busyMs": 600000,
+              "idleMs": 2035000
+            },
+            "r-correct": {
+              "role": "reviewer",
+              "turns": 4,
+              "busyMs": 600000,
+              "idleMs": 2035000
+            },
+            "r-tests": {
+              "role": "reviewer",
+              "turns": 4,
+              "busyMs": 960000,
+              "idleMs": 1675000
+            }
+          }
+        },
+        "timeline": [
+          {
+            "persona": "lead",
+            "job": "plan",
+            "phase": -1,
+            "start": 0,
+            "end": 120000
+          },
+          {
+            "persona": "w1",
+            "job": "work",
+            "phase": 0,
+            "task": "model-0",
+            "start": 120000,
+            "end": 420000
+          },
+          {
+            "persona": "w2",
+            "job": "work",
+            "phase": 0,
+            "task": "api-0",
+            "start": 120000,
+            "end": 420000
+          },
+          {
+            "persona": "w3",
+            "job": "work",
+            "phase": 0,
+            "task": "view-0",
+            "start": 120000,
+            "end": 420000
+          },
+          {
+            "persona": "w4",
+            "job": "work",
+            "phase": 0,
+            "task": "tests-0",
+            "start": 120000,
+            "end": 420000
+          },
+          {
+            "persona": "lead",
+            "job": "build",
+            "phase": 0,
+            "start": 420000,
+            "end": 600000
+          },
+          {
+            "persona": "r-correct",
+            "job": "review",
+            "phase": 0,
+            "start": 600000,
+            "end": 750000
+          },
+          {
+            "persona": "r-tests",
+            "job": "review",
+            "phase": 0,
+            "start": 600000,
+            "end": 840000
+          },
+          {
+            "persona": "lead",
+            "job": "fix",
+            "phase": 0,
+            "start": 840000,
+            "end": 1040000
+          },
+          {
+            "persona": "r-correct",
+            "job": "review",
+            "phase": 0,
+            "start": 1040000,
+            "end": 1190000
+          },
+          {
+            "persona": "r-tests",
+            "job": "review",
+            "phase": 0,
+            "start": 1040000,
+            "end": 1280000
+          },
+          {
+            "persona": "lead",
+            "job": "assign",
+            "phase": 1,
+            "start": 1280000,
+            "end": 1340000
+          },
+          {
+            "persona": "w1",
+            "job": "work",
+            "phase": 1,
+            "task": "model-1",
+            "start": 1340000,
+            "end": 1640000
+          },
+          {
+            "persona": "w2",
+            "job": "work",
+            "phase": 1,
+            "task": "api-1",
+            "start": 1340000,
+            "end": 1640000
+          },
+          {
+            "persona": "w3",
+            "job": "work",
+            "phase": 1,
+            "task": "view-1",
+            "start": 1340000,
+            "end": 1640000
+          },
+          {
+            "persona": "w4",
+            "job": "work",
+            "phase": 1,
+            "task": "tests-1",
+            "start": 1340000,
+            "end": 1640000
+          },
+          {
+            "persona": "lead",
+            "job": "build",
+            "phase": 1,
+            "start": 1640000,
+            "end": 1820000
+          },
+          {
+            "persona": "r-correct",
+            "job": "review",
+            "phase": 1,
+            "start": 1820000,
+            "end": 1970000
+          },
+          {
+            "persona": "r-tests",
+            "job": "review",
+            "phase": 1,
+            "start": 1820000,
+            "end": 2060000
+          },
+          {
+            "persona": "lead",
+            "job": "fix",
+            "phase": 1,
+            "start": 2060000,
+            "end": 2260000
+          },
+          {
+            "persona": "r-correct",
+            "job": "review",
+            "phase": 1,
+            "start": 2260000,
+            "end": 2410000
+          },
+          {
+            "persona": "r-tests",
+            "job": "review",
+            "phase": 1,
+            "start": 2260000,
+            "end": 2500000
+          },
+          {
+            "persona": "lead",
+            "job": "check",
+            "phase": -1,
+            "start": 2500000,
+            "end": 2590000
+          },
+          {
+            "persona": "lead",
+            "job": "wrap",
+            "phase": -1,
+            "start": 2590000,
+            "end": 2635000
+          }
+        ],
+        "services": [],
+        "phases": [
+          {
+            "title": "Invoice storage",
+            "status": "done",
+            "added": false,
+            "tasks": 4,
+            "startedAt": 120000,
+            "endedAt": 1280000,
+            "rounds": 2
+          },
+          {
+            "title": "Invoice editor",
+            "status": "done",
+            "added": false,
+            "tasks": 4,
+            "startedAt": 1280000,
+            "endedAt": 2500000,
+            "rounds": 2
+          }
+        ],
+        "reviewerCoverage": {
+          "reviewers": {
+            "r-correct": {
+              "name": "Correctness",
+              "strictness": 3,
+              "reviewTurns": 4,
+              "phasesReviewed": 2
+            },
+            "r-tests": {
+              "name": "Tests",
+              "strictness": 3,
+              "reviewTurns": 4,
+              "phasesReviewed": 2
+            }
+          },
+          "phases": [
+            {
+              "title": "Invoice storage",
+              "rounds": [
+                {
+                  "reviews": [
+                    {
+                      "persona": "r-correct",
+                      "verdict": "changes",
+                      "findings": 1
+                    },
+                    {
+                      "persona": "r-tests",
+                      "verdict": "changes",
+                      "findings": 1
+                    }
+                  ],
+                  "fixed": true,
+                  "delegated": false
+                },
+                {
+                  "reviews": [
+                    {
+                      "persona": "r-correct",
+                      "verdict": "approve",
+                      "findings": 0
+                    },
+                    {
+                      "persona": "r-tests",
+                      "verdict": "approve",
+                      "findings": 0
+                    }
+                  ],
+                  "fixed": false,
+                  "delegated": false
+                }
+              ]
+            },
+            {
+              "title": "Invoice editor",
+              "rounds": [
+                {
+                  "reviews": [
+                    {
+                      "persona": "r-correct",
+                      "verdict": "changes",
+                      "findings": 1
+                    },
+                    {
+                      "persona": "r-tests",
+                      "verdict": "changes",
+                      "findings": 1
+                    }
+                  ],
+                  "fixed": true,
+                  "delegated": false
+                },
+                {
+                  "reviews": [
+                    {
+                      "persona": "r-correct",
+                      "verdict": "approve",
+                      "findings": 0
+                    },
+                    {
+                      "persona": "r-tests",
+                      "verdict": "approve",
+                      "findings": 0
+                    }
+                  ],
+                  "fixed": false,
+                  "delegated": false
+                }
+              ]
+            }
+          ]
+        },
+        "findings": {
+          "major": {
+            "fixed": 2
+          },
+          "minor": {
+            "fixed": 2
+          }
+        },
+        "verifications": {
+          "completionChecks": 1,
+          "lastCheck": "complete",
+          "evidence": {
+            "agent": 12,
+            "tool": 4,
+            "stale": 12
+          },
+          "workflowActions": {},
+          "issues": null,
+          "frozen": [
+            {
+              "id": "review-turns:r-correct",
+              "expected": 4,
+              "observed": 4,
+              "pass": true
+            },
+            {
+              "id": "review-turns:r-tests",
+              "expected": 4,
+              "observed": 4,
+              "pass": true
+            },
+            {
+              "id": "phases-with-current-simulated-tests",
+              "expected": 2,
+              "observed": 2,
+              "pass": true
+            },
+            {
+              "id": "scheduled-tasks-finished",
+              "expected": 8,
+              "observed": 8,
+              "pass": true
+            },
+            {
+              "id": "phases-reviewed-by-all",
+              "expected": 2,
+              "observed": 2,
+              "pass": true
+            },
+            {
+              "id": "completion-checks",
+              "expected": 1,
+              "observed": 1,
+              "pass": true
+            }
+          ]
+        },
+        "record": {
+          "events": 37,
+          "bytes": 17712,
+          "saves": 62,
+          "checkpoints": 24
+        },
+        "acceptance": [
+          {
+            "id": "ends-done",
+            "description": "The run ends done",
+            "pass": true,
+            "detail": "drive ended done, status done"
+          },
+          {
+            "id": "phases-done",
+            "description": "Every phase is done",
+            "pass": true,
+            "detail": "Invoice storage: done; Invoice editor: done"
+          },
+          {
+            "id": "review-coverage",
+            "description": "Every reviewer reviewed every phase, and the last round of every phase approves",
+            "pass": true,
+            "detail": "complete"
+          },
+          {
+            "id": "no-unfixed-blocking",
+            "description": "No blocker or major finding is left open or deferred without a fix",
+            "pass": true,
+            "detail": "none"
+          },
+          {
+            "id": "check-complete",
+            "description": "The last completion check found the goal met",
+            "pass": true,
+            "detail": "lastCheck complete, 1 check(s)"
+          }
+        ],
+        "verified": true
+      }
+    },
+    {
+      "id": "dependency-heavy",
+      "description": "One phase of eight tasks in a dependency graph with one overlapping write, four workers, uneven durations.",
+      "diagnostic": false,
+      "frozen": {
+        "lead": "claude",
+        "workers": 4,
+        "reviewers": [
+          {
+            "id": "r-correct",
+            "name": "Correctness",
+            "focus": "Logic, data and error handling",
+            "strictness": 3
+          }
+        ],
+        "settings": {
+          "reviewRounds": 2
+        },
+        "github": false,
+        "phases": [
+          {
+            "title": "Import pipeline",
+            "tasks": [
+              {
+                "key": "schema",
+                "dependsOn": [],
+                "writes": [
+                  "src/schema.ts"
+                ],
+                "ms": 240000
+              },
+              {
+                "key": "parser",
+                "dependsOn": [],
+                "writes": [
+                  "src/parser.ts"
+                ],
+                "ms": 420000
+              },
+              {
+                "key": "validate",
+                "dependsOn": [
+                  "schema"
+                ],
+                "writes": [
+                  "src/validate.ts"
+                ],
+                "ms": 300000
+              },
+              {
+                "key": "store",
+                "dependsOn": [
+                  "schema",
+                  "parser"
+                ],
+                "writes": [
+                  "src/store.ts"
+                ],
+                "ms": 360000
+              },
+              {
+                "key": "errors",
+                "dependsOn": [
+                  "validate"
+                ],
+                "writes": [
+                  "src/errors.ts"
+                ],
+                "ms": 180000
+              },
+              {
+                "key": "report",
+                "dependsOn": [
+                  "store"
+                ],
+                "writes": [
+                  "src/report.ts"
+                ],
+                "ms": 240000
+              },
+              {
+                "key": "e2e",
+                "dependsOn": [
+                  "errors",
+                  "report"
+                ],
+                "writes": [
+                  "tests/import.test.ts"
+                ],
+                "ms": 300000
+              },
+              {
+                "key": "docs",
+                "dependsOn": [],
+                "writes": [
+                  "src/schema.ts",
+                  "docs/import.md"
+                ],
+                "ms": 120000
+              }
+            ]
+          }
+        ],
+        "acceptance": [
+          "ends-done",
+          "phases-done",
+          "review-coverage",
+          "no-unfixed-blocking",
+          "check-complete"
+        ],
+        "verifications": {
+          "reviewTurns": {
+            "r-correct": 1
+          },
+          "reviewedPhases": 1,
+          "completionChecks": 1
+        }
+      },
+      "result": {
+        "end": {
+          "drive": "done",
+          "status": "done",
+          "outcome": "complete",
+          "note": null,
+          "noteCode": null,
+          "classified": "complete"
+        },
+        "timing": {
+          "wallMs": 1905000,
+          "verifiedCompletionMs": 1905000,
+          "activeMs": 1905000,
+          "agentMs": 2745000,
+          "serviceMs": 0,
+          "parallelism": 1.441,
+          "peakConcurrency": 3,
+          "planDoneMs": 120000,
+          "firstImplementationMs": 120000,
+          "firstReviewMs": 1620000,
+          "idleIntervals": [],
+          "workerIdleMs": {
+            "w1": {
+              "leadTurn": 435000,
+              "reviewTurn": 150000,
+              "otherWorkers": 300000,
+              "service": 0,
+              "nothing": 0
+            },
+            "w2": {
+              "leadTurn": 435000,
+              "reviewTurn": 150000,
+              "otherWorkers": 300000,
+              "service": 0,
+              "nothing": 0
+            },
+            "w3": {
+              "leadTurn": 435000,
+              "reviewTurn": 150000,
+              "otherWorkers": 1200000,
+              "service": 0,
+              "nothing": 0
+            },
+            "w4": {
+              "leadTurn": 435000,
+              "reviewTurn": 150000,
+              "otherWorkers": 1320000,
+              "service": 0,
+              "nothing": 0
+            }
+          }
+        },
+        "turns": {
+          "total": 13,
+          "byJob": {
+            "plan": 1,
+            "work": 8,
+            "build": 1,
+            "review": 1,
+            "check": 1,
+            "wrap": 1
+          },
+          "byRole": {
+            "lead": 4,
+            "worker": 8,
+            "reviewer": 1
+          },
+          "repairs": 0,
+          "personas": {
+            "lead": {
+              "role": "lead",
+              "turns": 4,
+              "busyMs": 435000,
+              "idleMs": 1470000
+            },
+            "w1": {
+              "role": "worker",
+              "turns": 4,
+              "busyMs": 1020000,
+              "idleMs": 885000
+            },
+            "w2": {
+              "role": "worker",
+              "turns": 3,
+              "busyMs": 1020000,
+              "idleMs": 885000
+            },
+            "w3": {
+              "role": "worker",
+              "turns": 1,
+              "busyMs": 120000,
+              "idleMs": 1785000
+            },
+            "w4": {
+              "role": "worker",
+              "turns": 0,
+              "busyMs": 0,
+              "idleMs": 1905000
+            },
+            "r-correct": {
+              "role": "reviewer",
+              "turns": 1,
+              "busyMs": 150000,
+              "idleMs": 1755000
+            }
+          }
+        },
+        "timeline": [
+          {
+            "persona": "lead",
+            "job": "plan",
+            "phase": -1,
+            "start": 0,
+            "end": 120000
+          },
+          {
+            "persona": "w1",
+            "job": "work",
+            "phase": 0,
+            "task": "schema",
+            "start": 120000,
+            "end": 360000
+          },
+          {
+            "persona": "w3",
+            "job": "work",
+            "phase": 0,
+            "task": "docs",
+            "start": 360000,
+            "end": 480000
+          },
+          {
+            "persona": "w2",
+            "job": "work",
+            "phase": 0,
+            "task": "parser",
+            "start": 120000,
+            "end": 540000
+          },
+          {
+            "persona": "w1",
+            "job": "work",
+            "phase": 0,
+            "task": "validate",
+            "start": 360000,
+            "end": 660000
+          },
+          {
+            "persona": "w1",
+            "job": "work",
+            "phase": 0,
+            "task": "errors",
+            "start": 660000,
+            "end": 840000
+          },
+          {
+            "persona": "w2",
+            "job": "work",
+            "phase": 0,
+            "task": "store",
+            "start": 540000,
+            "end": 900000
+          },
+          {
+            "persona": "w2",
+            "job": "work",
+            "phase": 0,
+            "task": "report",
+            "start": 900000,
+            "end": 1140000
+          },
+          {
+            "persona": "w1",
+            "job": "work",
+            "phase": 0,
+            "task": "e2e",
+            "start": 1140000,
+            "end": 1440000
+          },
+          {
+            "persona": "lead",
+            "job": "build",
+            "phase": 0,
+            "start": 1440000,
+            "end": 1620000
+          },
+          {
+            "persona": "r-correct",
+            "job": "review",
+            "phase": 0,
+            "start": 1620000,
+            "end": 1770000
+          },
+          {
+            "persona": "lead",
+            "job": "check",
+            "phase": -1,
+            "start": 1770000,
+            "end": 1860000
+          },
+          {
+            "persona": "lead",
+            "job": "wrap",
+            "phase": -1,
+            "start": 1860000,
+            "end": 1905000
+          }
+        ],
+        "services": [],
+        "phases": [
+          {
+            "title": "Import pipeline",
+            "status": "done",
+            "added": false,
+            "tasks": 8,
+            "startedAt": 120000,
+            "endedAt": 1770000,
+            "rounds": 1
+          }
+        ],
+        "reviewerCoverage": {
+          "reviewers": {
+            "r-correct": {
+              "name": "Correctness",
+              "strictness": 3,
+              "reviewTurns": 1,
+              "phasesReviewed": 1
+            }
+          },
+          "phases": [
+            {
+              "title": "Import pipeline",
+              "rounds": [
+                {
+                  "reviews": [
+                    {
+                      "persona": "r-correct",
+                      "verdict": "approve",
+                      "findings": 0
+                    }
+                  ],
+                  "fixed": false,
+                  "delegated": false
+                }
+              ]
+            }
+          ]
+        },
+        "findings": {},
+        "verifications": {
+          "completionChecks": 1,
+          "lastCheck": "complete",
+          "evidence": {
+            "agent": 9,
+            "tool": 1,
+            "stale": 8
+          },
+          "workflowActions": {},
+          "issues": null,
+          "frozen": [
+            {
+              "id": "review-turns:r-correct",
+              "expected": 1,
+              "observed": 1,
+              "pass": true
+            },
+            {
+              "id": "phases-with-current-simulated-tests",
+              "expected": 1,
+              "observed": 1,
+              "pass": true
+            },
+            {
+              "id": "scheduled-tasks-finished",
+              "expected": 8,
+              "observed": 8,
+              "pass": true
+            },
+            {
+              "id": "phases-reviewed-by-all",
+              "expected": 1,
+              "observed": 1,
+              "pass": true
+            },
+            {
+              "id": "completion-checks",
+              "expected": 1,
+              "observed": 1,
+              "pass": true
+            }
+          ]
+        },
+        "record": {
+          "events": 24,
+          "bytes": 12085,
+          "saves": 37,
+          "checkpoints": 13
+        },
+        "acceptance": [
+          {
+            "id": "ends-done",
+            "description": "The run ends done",
+            "pass": true,
+            "detail": "drive ended done, status done"
+          },
+          {
+            "id": "phases-done",
+            "description": "Every phase is done",
+            "pass": true,
+            "detail": "Import pipeline: done"
+          },
+          {
+            "id": "review-coverage",
+            "description": "Every reviewer reviewed every phase, and the last round of every phase approves",
+            "pass": true,
+            "detail": "complete"
+          },
+          {
+            "id": "no-unfixed-blocking",
+            "description": "No blocker or major finding is left open or deferred without a fix",
+            "pass": true,
+            "detail": "none"
+          },
+          {
+            "id": "check-complete",
+            "description": "The last completion check found the goal met",
+            "pass": true,
+            "detail": "lastCheck complete, 1 check(s)"
+          }
+        ],
+        "verified": true
+      }
+    },
+    {
+      "id": "review-fix",
+      "description": "Three reviewers of different strictness; a blocker, a major and a minor; one finding held open for a second fix round.",
+      "diagnostic": false,
+      "frozen": {
+        "lead": "claude",
+        "workers": 2,
+        "reviewers": [
+          {
+            "id": "r-sec",
+            "name": "Security",
+            "focus": "Input handling and secrets",
+            "strictness": 2
+          },
+          {
+            "id": "r-correct",
+            "name": "Correctness",
+            "focus": "Logic, data and error handling",
+            "strictness": 3
+          },
+          {
+            "id": "r-ux",
+            "name": "Interface",
+            "focus": "Flows, empty and error states",
+            "strictness": 4
+          }
+        ],
+        "settings": {
+          "reviewRounds": 3
+        },
+        "github": false,
+        "phases": [
+          {
+            "title": "Invoice editor",
+            "tasks": [
+              {
+                "key": "editor",
+                "dependsOn": [],
+                "writes": [
+                  "src/forms/Form.vue"
+                ],
+                "ms": 300000
+              },
+              {
+                "key": "save",
+                "dependsOn": [],
+                "writes": [
+                  "src/forms/save.ts",
+                  "src/db/query.ts"
+                ],
+                "ms": 300000
+              }
+            ]
+          }
+        ],
+        "acceptance": [
+          "ends-done",
+          "phases-done",
+          "review-coverage",
+          "no-unfixed-blocking",
+          "check-complete"
+        ],
+        "verifications": {
+          "reviewTurns": {
+            "r-sec": 2,
+            "r-correct": 3,
+            "r-ux": 2
+          },
+          "reviewedPhases": 1,
+          "completionChecks": 1
+        }
+      },
+      "result": {
+        "end": {
+          "drive": "done",
+          "status": "done",
+          "outcome": "complete",
+          "note": null,
+          "noteCode": null,
+          "classified": "complete"
+        },
+        "timing": {
+          "wallMs": 1585000,
+          "verifiedCompletionMs": 1585000,
+          "activeMs": 1585000,
+          "agentMs": 2485000,
+          "serviceMs": 0,
+          "parallelism": 1.568,
+          "peakConcurrency": 3,
+          "planDoneMs": 120000,
+          "firstImplementationMs": 120000,
+          "firstReviewMs": 600000,
+          "idleIntervals": [],
+          "workerIdleMs": {
+            "w1": {
+              "leadTurn": 835000,
+              "reviewTurn": 450000,
+              "otherWorkers": 0,
+              "service": 0,
+              "nothing": 0
+            },
+            "w2": {
+              "leadTurn": 835000,
+              "reviewTurn": 450000,
+              "otherWorkers": 0,
+              "service": 0,
+              "nothing": 0
+            }
+          }
+        },
+        "turns": {
+          "total": 15,
+          "byJob": {
+            "plan": 1,
+            "work": 2,
+            "build": 1,
+            "review": 7,
+            "fix": 2,
+            "check": 1,
+            "wrap": 1
+          },
+          "byRole": {
+            "lead": 6,
+            "worker": 2,
+            "reviewer": 7
+          },
+          "repairs": 0,
+          "personas": {
+            "lead": {
+              "role": "lead",
+              "turns": 6,
+              "busyMs": 835000,
+              "idleMs": 750000
+            },
+            "w1": {
+              "role": "worker",
+              "turns": 1,
+              "busyMs": 300000,
+              "idleMs": 1285000
+            },
+            "w2": {
+              "role": "worker",
+              "turns": 1,
+              "busyMs": 300000,
+              "idleMs": 1285000
+            },
+            "r-sec": {
+              "role": "reviewer",
+              "turns": 2,
+              "busyMs": 300000,
+              "idleMs": 1285000
+            },
+            "r-correct": {
+              "role": "reviewer",
+              "turns": 3,
+              "busyMs": 450000,
+              "idleMs": 1135000
+            },
+            "r-ux": {
+              "role": "reviewer",
+              "turns": 2,
+              "busyMs": 300000,
+              "idleMs": 1285000
+            }
+          }
+        },
+        "timeline": [
+          {
+            "persona": "lead",
+            "job": "plan",
+            "phase": -1,
+            "start": 0,
+            "end": 120000
+          },
+          {
+            "persona": "w1",
+            "job": "work",
+            "phase": 0,
+            "task": "editor",
+            "start": 120000,
+            "end": 420000
+          },
+          {
+            "persona": "w2",
+            "job": "work",
+            "phase": 0,
+            "task": "save",
+            "start": 120000,
+            "end": 420000
+          },
+          {
+            "persona": "lead",
+            "job": "build",
+            "phase": 0,
+            "start": 420000,
+            "end": 600000
+          },
+          {
+            "persona": "r-sec",
+            "job": "review",
+            "phase": 0,
+            "start": 600000,
+            "end": 750000
+          },
+          {
+            "persona": "r-correct",
+            "job": "review",
+            "phase": 0,
+            "start": 600000,
+            "end": 750000
+          },
+          {
+            "persona": "r-ux",
+            "job": "review",
+            "phase": 0,
+            "start": 600000,
+            "end": 750000
+          },
+          {
+            "persona": "lead",
+            "job": "fix",
+            "phase": 0,
+            "start": 750000,
+            "end": 950000
+          },
+          {
+            "persona": "r-sec",
+            "job": "review",
+            "phase": 0,
+            "start": 950000,
+            "end": 1100000
+          },
+          {
+            "persona": "r-correct",
+            "job": "review",
+            "phase": 0,
+            "start": 950000,
+            "end": 1100000
+          },
+          {
+            "persona": "r-ux",
+            "job": "review",
+            "phase": 0,
+            "start": 950000,
+            "end": 1100000
+          },
+          {
+            "persona": "lead",
+            "job": "fix",
+            "phase": 0,
+            "start": 1100000,
+            "end": 1300000
+          },
+          {
+            "persona": "r-correct",
+            "job": "review",
+            "phase": 0,
+            "start": 1300000,
+            "end": 1450000
+          },
+          {
+            "persona": "lead",
+            "job": "check",
+            "phase": -1,
+            "start": 1450000,
+            "end": 1540000
+          },
+          {
+            "persona": "lead",
+            "job": "wrap",
+            "phase": -1,
+            "start": 1540000,
+            "end": 1585000
+          }
+        ],
+        "services": [],
+        "phases": [
+          {
+            "title": "Invoice editor",
+            "status": "done",
+            "added": false,
+            "tasks": 2,
+            "startedAt": 120000,
+            "endedAt": 1450000,
+            "rounds": 3
+          }
+        ],
+        "reviewerCoverage": {
+          "reviewers": {
+            "r-sec": {
+              "name": "Security",
+              "strictness": 2,
+              "reviewTurns": 2,
+              "phasesReviewed": 1
+            },
+            "r-correct": {
+              "name": "Correctness",
+              "strictness": 3,
+              "reviewTurns": 3,
+              "phasesReviewed": 1
+            },
+            "r-ux": {
+              "name": "Interface",
+              "strictness": 4,
+              "reviewTurns": 2,
+              "phasesReviewed": 1
+            }
+          },
+          "phases": [
+            {
+              "title": "Invoice editor",
+              "rounds": [
+                {
+                  "reviews": [
+                    {
+                      "persona": "r-sec",
+                      "verdict": "changes",
+                      "findings": 1
+                    },
+                    {
+                      "persona": "r-correct",
+                      "verdict": "changes",
+                      "findings": 1
+                    },
+                    {
+                      "persona": "r-ux",
+                      "verdict": "changes",
+                      "findings": 1
+                    }
+                  ],
+                  "fixed": true,
+                  "delegated": false
+                },
+                {
+                  "reviews": [
+                    {
+                      "persona": "r-sec",
+                      "verdict": "approve",
+                      "findings": 0
+                    },
+                    {
+                      "persona": "r-correct",
+                      "verdict": "changes",
+                      "findings": 0
+                    },
+                    {
+                      "persona": "r-ux",
+                      "verdict": "approve",
+                      "findings": 0
+                    }
+                  ],
+                  "fixed": true,
+                  "delegated": false
+                },
+                {
+                  "reviews": [
+                    {
+                      "persona": "r-correct",
+                      "verdict": "approve",
+                      "findings": 0
+                    }
+                  ],
+                  "fixed": false,
+                  "delegated": false
+                }
+              ]
+            }
+          ]
+        },
+        "findings": {
+          "blocker": {
+            "fixed": 1
+          },
+          "major": {
+            "fixed": 1
+          },
+          "minor": {
+            "fixed": 1
+          }
+        },
+        "verifications": {
+          "completionChecks": 1,
+          "lastCheck": "complete",
+          "evidence": {
+            "agent": 5,
+            "tool": 3,
+            "stale": 6
+          },
+          "workflowActions": {},
+          "issues": null,
+          "frozen": [
+            {
+              "id": "review-turns:r-sec",
+              "expected": 2,
+              "observed": 2,
+              "pass": true
+            },
+            {
+              "id": "review-turns:r-correct",
+              "expected": 3,
+              "observed": 3,
+              "pass": true
+            },
+            {
+              "id": "review-turns:r-ux",
+              "expected": 2,
+              "observed": 2,
+              "pass": true
+            },
+            {
+              "id": "phases-with-current-simulated-tests",
+              "expected": 1,
+              "observed": 1,
+              "pass": true
+            },
+            {
+              "id": "scheduled-tasks-finished",
+              "expected": 2,
+              "observed": 2,
+              "pass": true
+            },
+            {
+              "id": "phases-reviewed-by-all",
+              "expected": 1,
+              "observed": 1,
+              "pass": true
+            },
+            {
+              "id": "completion-checks",
+              "expected": 1,
+              "observed": 1,
+              "pass": true
+            }
+          ]
+        },
+        "record": {
+          "events": 20,
+          "bytes": 9778,
+          "saves": 40,
+          "checkpoints": 15
+        },
+        "acceptance": [
+          {
+            "id": "ends-done",
+            "description": "The run ends done",
+            "pass": true,
+            "detail": "drive ended done, status done"
+          },
+          {
+            "id": "phases-done",
+            "description": "Every phase is done",
+            "pass": true,
+            "detail": "Invoice editor: done"
+          },
+          {
+            "id": "review-coverage",
+            "description": "Every reviewer reviewed every phase, and the last round of every phase approves",
+            "pass": true,
+            "detail": "complete"
+          },
+          {
+            "id": "no-unfixed-blocking",
+            "description": "No blocker or major finding is left open or deferred without a fix",
+            "pass": true,
+            "detail": "none"
+          },
+          {
+            "id": "check-complete",
+            "description": "The last completion check found the goal met",
+            "pass": true,
+            "detail": "lastCheck complete, 1 check(s)"
+          }
+        ],
+        "verified": true
+      }
+    },
+    {
+      "id": "early-review",
+      "description": "A Codex lead with early review on: one slow task, one fast task and its successor, isolated worktrees.",
+      "diagnostic": false,
+      "frozen": {
+        "lead": "codex",
+        "workers": 2,
+        "reviewers": [
+          {
+            "id": "r-correct",
+            "name": "Correctness",
+            "focus": "Logic, data and error handling",
+            "strictness": 3
+          }
+        ],
+        "settings": {
+          "reviewRounds": 2,
+          "earlyReview": true,
+          "workspace": "isolated"
+        },
+        "github": false,
+        "phases": [
+          {
+            "title": "API and client",
+            "tasks": [
+              {
+                "key": "slow",
+                "dependsOn": [],
+                "writes": [
+                  "src/server.ts"
+                ],
+                "ms": 900000
+              },
+              {
+                "key": "fast",
+                "dependsOn": [],
+                "writes": [
+                  "src/types.ts"
+                ],
+                "ms": 120000
+              },
+              {
+                "key": "next",
+                "dependsOn": [
+                  "fast"
+                ],
+                "writes": [
+                  "src/client.ts"
+                ],
+                "ms": 180000
+              }
+            ]
+          }
+        ],
+        "acceptance": [
+          "ends-done",
+          "phases-done",
+          "review-coverage",
+          "no-unfixed-blocking",
+          "check-complete"
+        ],
+        "verifications": {
+          "reviewTurns": {
+            "r-correct": 2
+          },
+          "reviewedPhases": 1,
+          "completionChecks": 1
+        }
+      },
+      "result": {
+        "end": {
+          "drive": "done",
+          "status": "done",
+          "outcome": "complete",
+          "note": null,
+          "noteCode": null,
+          "classified": "complete"
+        },
+        "timing": {
+          "wallMs": 1845000,
+          "verifiedCompletionMs": 1845000,
+          "activeMs": 1835000,
+          "agentMs": 2195000,
+          "serviceMs": 30000,
+          "parallelism": 1.19,
+          "peakConcurrency": 3,
+          "planDoneMs": 120000,
+          "firstImplementationMs": 120000,
+          "firstReviewMs": 1210000,
+          "idleIntervals": [
+            {
+              "from": 1020000,
+              "to": 1030000,
+              "ms": 10000,
+              "during": [
+                "integrate:slow"
+              ]
+            }
+          ],
+          "workerIdleMs": {
+            "w1": {
+              "leadTurn": 635000,
+              "reviewTurn": 300000,
+              "otherWorkers": 0,
+              "service": 10000,
+              "nothing": 0
+            },
+            "w2": {
+              "leadTurn": 635000,
+              "reviewTurn": 300000,
+              "otherWorkers": 600000,
+              "service": 10000,
+              "nothing": 0
+            }
+          }
+        },
+        "turns": {
+          "total": 11,
+          "byJob": {
+            "plan": 1,
+            "work": 3,
+            "build": 1,
+            "review": 2,
+            "fix": 1,
+            "check": 1,
+            "wrap": 1,
+            "earlyReview": 1
+          },
+          "byRole": {
+            "lead": 6,
+            "worker": 3,
+            "reviewer": 2
+          },
+          "repairs": 0,
+          "personas": {
+            "lead": {
+              "role": "lead",
+              "turns": 6,
+              "busyMs": 695000,
+              "idleMs": 1150000
+            },
+            "w1": {
+              "role": "worker",
+              "turns": 1,
+              "busyMs": 900000,
+              "idleMs": 945000
+            },
+            "w2": {
+              "role": "worker",
+              "turns": 2,
+              "busyMs": 300000,
+              "idleMs": 1545000
+            },
+            "r-correct": {
+              "role": "reviewer",
+              "turns": 2,
+              "busyMs": 300000,
+              "idleMs": 1545000
+            }
+          }
+        },
+        "timeline": [
+          {
+            "persona": "lead",
+            "job": "plan",
+            "phase": -1,
+            "start": 0,
+            "end": 120000
+          },
+          {
+            "persona": "w2",
+            "job": "work",
+            "phase": 0,
+            "task": "fast",
+            "start": 120000,
+            "end": 240000
+          },
+          {
+            "persona": "lead",
+            "job": "earlyReview",
+            "phase": 0,
+            "start": 250000,
+            "end": 310000
+          },
+          {
+            "persona": "w2",
+            "job": "work",
+            "phase": 0,
+            "task": "next",
+            "start": 250000,
+            "end": 430000
+          },
+          {
+            "persona": "w1",
+            "job": "work",
+            "phase": 0,
+            "task": "slow",
+            "start": 120000,
+            "end": 1020000
+          },
+          {
+            "persona": "lead",
+            "job": "build",
+            "phase": 0,
+            "start": 1030000,
+            "end": 1210000
+          },
+          {
+            "persona": "r-correct",
+            "job": "review",
+            "phase": 0,
+            "start": 1210000,
+            "end": 1360000
+          },
+          {
+            "persona": "lead",
+            "job": "fix",
+            "phase": 0,
+            "start": 1360000,
+            "end": 1560000
+          },
+          {
+            "persona": "r-correct",
+            "job": "review",
+            "phase": 0,
+            "start": 1560000,
+            "end": 1710000
+          },
+          {
+            "persona": "lead",
+            "job": "check",
+            "phase": -1,
+            "start": 1710000,
+            "end": 1800000
+          },
+          {
+            "persona": "lead",
+            "job": "wrap",
+            "phase": -1,
+            "start": 1800000,
+            "end": 1845000
+          }
+        ],
+        "services": [
+          {
+            "kind": "integrate",
+            "what": "fast",
+            "start": 240000,
+            "end": 250000
+          },
+          {
+            "kind": "integrate",
+            "what": "next",
+            "start": 430000,
+            "end": 440000
+          },
+          {
+            "kind": "integrate",
+            "what": "slow",
+            "start": 1020000,
+            "end": 1030000
+          }
+        ],
+        "phases": [
+          {
+            "title": "API and client",
+            "status": "done",
+            "added": false,
+            "tasks": 3,
+            "startedAt": 120000,
+            "endedAt": 1710000,
+            "rounds": 2
+          }
+        ],
+        "reviewerCoverage": {
+          "reviewers": {
+            "r-correct": {
+              "name": "Correctness",
+              "strictness": 3,
+              "reviewTurns": 2,
+              "phasesReviewed": 1
+            }
+          },
+          "phases": [
+            {
+              "title": "API and client",
+              "rounds": [
+                {
+                  "reviews": [
+                    {
+                      "persona": "r-correct",
+                      "verdict": "changes",
+                      "findings": 1
+                    }
+                  ],
+                  "fixed": true,
+                  "delegated": false
+                },
+                {
+                  "reviews": [
+                    {
+                      "persona": "r-correct",
+                      "verdict": "approve",
+                      "findings": 0
+                    }
+                  ],
+                  "fixed": false,
+                  "delegated": false
+                }
+              ]
+            }
+          ]
+        },
+        "findings": {
+          "major": {
+            "fixed": 1
+          }
+        },
+        "verifications": {
+          "completionChecks": 1,
+          "lastCheck": "complete",
+          "evidence": {
+            "agent": 5,
+            "tool": 2,
+            "stale": 5
+          },
+          "workflowActions": {},
+          "issues": null,
+          "frozen": [
+            {
+              "id": "review-turns:r-correct",
+              "expected": 2,
+              "observed": 2,
+              "pass": true
+            },
+            {
+              "id": "phases-with-current-simulated-tests",
+              "expected": 1,
+              "observed": 1,
+              "pass": true
+            },
+            {
+              "id": "scheduled-tasks-finished",
+              "expected": 3,
+              "observed": 3,
+              "pass": true
+            },
+            {
+              "id": "phases-reviewed-by-all",
+              "expected": 1,
+              "observed": 1,
+              "pass": true
+            },
+            {
+              "id": "completion-checks",
+              "expected": 1,
+              "observed": 1,
+              "pass": true
+            }
+          ]
+        },
+        "record": {
+          "events": 16,
+          "bytes": 8104,
+          "saves": 38,
+          "checkpoints": 17
+        },
+        "acceptance": [
+          {
+            "id": "ends-done",
+            "description": "The run ends done",
+            "pass": true,
+            "detail": "drive ended done, status done"
+          },
+          {
+            "id": "phases-done",
+            "description": "Every phase is done",
+            "pass": true,
+            "detail": "API and client: done"
+          },
+          {
+            "id": "review-coverage",
+            "description": "Every reviewer reviewed every phase, and the last round of every phase approves",
+            "pass": true,
+            "detail": "complete"
+          },
+          {
+            "id": "no-unfixed-blocking",
+            "description": "No blocker or major finding is left open or deferred without a fix",
+            "pass": true,
+            "detail": "none"
+          },
+          {
+            "id": "check-complete",
+            "description": "The last completion check found the goal met",
+            "pass": true,
+            "detail": "lastCheck complete, 1 check(s)"
+          }
+        ],
+        "verified": true
+      }
+    },
+    {
+      "id": "managed-delivery",
+      "description": "A managed GitHub workflow: issues, issue branches, verified pushes and pull requests; one worker, one reviewer.",
+      "diagnostic": false,
+      "frozen": {
+        "lead": "claude",
+        "workers": 1,
+        "reviewers": [
+          {
+            "id": "r-correct",
+            "name": "Correctness",
+            "focus": "Logic, data and error handling",
+            "strictness": 3
+          }
+        ],
+        "settings": {
+          "reviewRounds": 2,
+          "commit": false
+        },
+        "github": true,
+        "phases": [
+          {
+            "title": "Invoice storage",
+            "tasks": [
+              {
+                "key": "invoice-0",
+                "dependsOn": [],
+                "writes": [
+                  "src/invoice0.ts"
+                ],
+                "ms": 300000
+              }
+            ]
+          },
+          {
+            "title": "Invoice editor",
+            "tasks": [
+              {
+                "key": "invoice-1",
+                "dependsOn": [],
+                "writes": [
+                  "src/invoice1.ts"
+                ],
+                "ms": 300000
+              }
+            ]
+          }
+        ],
+        "acceptance": [
+          "ends-done",
+          "phases-done",
+          "review-coverage",
+          "no-unfixed-blocking",
+          "check-complete",
+          "delivered"
+        ],
+        "verifications": {
+          "reviewTurns": {
+            "r-correct": 4
+          },
+          "reviewedPhases": 2,
+          "completionChecks": 1
+        }
+      },
+      "result": {
+        "end": {
+          "drive": "done",
+          "status": "done",
+          "outcome": "complete",
+          "note": null,
+          "noteCode": null,
+          "classified": "complete"
+        },
+        "timing": {
+          "wallMs": 2407000,
+          "verifiedCompletionMs": 2407000,
+          "activeMs": 2275000,
+          "agentMs": 2275000,
+          "serviceMs": 132000,
+          "parallelism": 0.945,
+          "peakConcurrency": 1,
+          "planDoneMs": 121500,
+          "firstImplementationMs": 139000,
+          "firstReviewMs": 629500,
+          "idleIntervals": [
+            {
+              "from": 0,
+              "to": 1500,
+              "ms": 1500,
+              "during": [
+                "workflow:inspect"
+              ]
+            },
+            {
+              "from": 121500,
+              "to": 139000,
+              "ms": 17500,
+              "during": [
+                "tracker:create",
+                "tracker:read",
+                "workflow:inspect",
+                "workflow:repository",
+                "workflow:branch",
+                "workflow:checkout"
+              ]
+            },
+            {
+              "from": 439000,
+              "to": 444000,
+              "ms": 5000,
+              "during": [
+                "tracker:read",
+                "workflow:inspect",
+                "workflow:repository"
+              ]
+            },
+            {
+              "from": 624000,
+              "to": 629500,
+              "ms": 5500,
+              "during": [
+                "tracker:read",
+                "workflow:inspect",
+                "workflow:repository",
+                "workflow:verify"
+              ]
+            },
+            {
+              "from": 779500,
+              "to": 784500,
+              "ms": 5000,
+              "during": [
+                "tracker:read",
+                "workflow:inspect",
+                "workflow:repository"
+              ]
+            },
+            {
+              "from": 984500,
+              "to": 990000,
+              "ms": 5500,
+              "during": [
+                "tracker:read",
+                "workflow:inspect",
+                "workflow:repository",
+                "workflow:verify"
+              ]
+            },
+            {
+              "from": 1140000,
+              "to": 1172500,
+              "ms": 32500,
+              "during": [
+                "tracker:read",
+                "workflow:inspect",
+                "workflow:repository",
+                "workflow:rules",
+                "workflow:branch",
+                "workflow:publish",
+                "workflow:find",
+                "workflow:open",
+                "workflow:pull",
+                "tracker:close",
+                "tracker:comment",
+                "workflow:checkout"
+              ]
+            },
+            {
+              "from": 1232500,
+              "to": 1238500,
+              "ms": 6000,
+              "during": [
+                "tracker:read",
+                "tracker:create",
+                "workflow:inspect",
+                "workflow:repository"
+              ]
+            },
+            {
+              "from": 1538500,
+              "to": 1543500,
+              "ms": 5000,
+              "during": [
+                "tracker:read",
+                "workflow:inspect",
+                "workflow:repository"
+              ]
+            },
+            {
+              "from": 1723500,
+              "to": 1729000,
+              "ms": 5500,
+              "during": [
+                "tracker:read",
+                "workflow:inspect",
+                "workflow:repository",
+                "workflow:verify"
+              ]
+            },
+            {
+              "from": 1879000,
+              "to": 1884000,
+              "ms": 5000,
+              "during": [
+                "tracker:read",
+                "workflow:inspect",
+                "workflow:repository"
+              ]
+            },
+            {
+              "from": 2084000,
+              "to": 2089500,
+              "ms": 5500,
+              "during": [
+                "tracker:read",
+                "workflow:inspect",
+                "workflow:repository",
+                "workflow:verify"
+              ]
+            },
+            {
+              "from": 2239500,
+              "to": 2261000,
+              "ms": 21500,
+              "during": [
+                "tracker:read",
+                "workflow:inspect",
+                "workflow:repository",
+                "workflow:rules",
+                "workflow:branch",
+                "workflow:publish",
+                "workflow:find",
+                "workflow:open",
+                "workflow:pull",
+                "tracker:close",
+                "tracker:comment"
+              ]
+            },
+            {
+              "from": 2351000,
+              "to": 2355500,
+              "ms": 4500,
+              "during": [
+                "workflow:pull",
+                "workflow:inspect"
+              ]
+            },
+            {
+              "from": 2400500,
+              "to": 2407000,
+              "ms": 6500,
+              "during": [
+                "workflow:pull",
+                "workflow:inspect",
+                "tracker:comment",
+                "tracker:close"
+              ]
+            }
+          ],
+          "workerIdleMs": {
+            "w1": {
+              "leadTurn": 1075000,
+              "reviewTurn": 600000,
+              "otherWorkers": 0,
+              "service": 132000,
+              "nothing": 0
+            }
+          }
+        },
+        "turns": {
+          "total": 14,
+          "byJob": {
+            "plan": 1,
+            "assign": 1,
+            "work": 2,
+            "build": 2,
+            "review": 4,
+            "fix": 2,
+            "check": 1,
+            "wrap": 1
+          },
+          "byRole": {
+            "lead": 8,
+            "worker": 2,
+            "reviewer": 4
+          },
+          "repairs": 0,
+          "personas": {
+            "lead": {
+              "role": "lead",
+              "turns": 8,
+              "busyMs": 1075000,
+              "idleMs": 1332000
+            },
+            "w1": {
+              "role": "worker",
+              "turns": 2,
+              "busyMs": 600000,
+              "idleMs": 1807000
+            },
+            "r-correct": {
+              "role": "reviewer",
+              "turns": 4,
+              "busyMs": 600000,
+              "idleMs": 1807000
+            }
+          }
+        },
+        "timeline": [
+          {
+            "persona": "lead",
+            "job": "plan",
+            "phase": -1,
+            "start": 1500,
+            "end": 121500
+          },
+          {
+            "persona": "w1",
+            "job": "work",
+            "phase": 0,
+            "task": "invoice-0",
+            "start": 139000,
+            "end": 439000
+          },
+          {
+            "persona": "lead",
+            "job": "build",
+            "phase": 0,
+            "start": 444000,
+            "end": 624000
+          },
+          {
+            "persona": "r-correct",
+            "job": "review",
+            "phase": 0,
+            "start": 629500,
+            "end": 779500
+          },
+          {
+            "persona": "lead",
+            "job": "fix",
+            "phase": 0,
+            "start": 784500,
+            "end": 984500
+          },
+          {
+            "persona": "r-correct",
+            "job": "review",
+            "phase": 0,
+            "start": 990000,
+            "end": 1140000
+          },
+          {
+            "persona": "lead",
+            "job": "assign",
+            "phase": 1,
+            "start": 1172500,
+            "end": 1232500
+          },
+          {
+            "persona": "w1",
+            "job": "work",
+            "phase": 1,
+            "task": "invoice-1",
+            "start": 1238500,
+            "end": 1538500
+          },
+          {
+            "persona": "lead",
+            "job": "build",
+            "phase": 1,
+            "start": 1543500,
+            "end": 1723500
+          },
+          {
+            "persona": "r-correct",
+            "job": "review",
+            "phase": 1,
+            "start": 1729000,
+            "end": 1879000
+          },
+          {
+            "persona": "lead",
+            "job": "fix",
+            "phase": 1,
+            "start": 1884000,
+            "end": 2084000
+          },
+          {
+            "persona": "r-correct",
+            "job": "review",
+            "phase": 1,
+            "start": 2089500,
+            "end": 2239500
+          },
+          {
+            "persona": "lead",
+            "job": "check",
+            "phase": -1,
+            "start": 2261000,
+            "end": 2351000
+          },
+          {
+            "persona": "lead",
+            "job": "wrap",
+            "phase": -1,
+            "start": 2355500,
+            "end": 2400500
+          }
+        ],
+        "services": [
+          {
+            "kind": "workflow",
+            "what": "inspect",
+            "start": 0,
+            "end": 1500
+          },
+          {
+            "kind": "tracker",
+            "what": "create",
+            "start": 121500,
+            "end": 122500
+          },
+          {
+            "kind": "tracker",
+            "what": "create",
+            "start": 122500,
+            "end": 123500
+          },
+          {
+            "kind": "tracker",
+            "what": "create",
+            "start": 123500,
+            "end": 124500
+          },
+          {
+            "kind": "tracker",
+            "what": "read",
+            "start": 124500,
+            "end": 125500
+          },
+          {
+            "kind": "tracker",
+            "what": "read",
+            "start": 125500,
+            "end": 126500
+          },
+          {
+            "kind": "tracker",
+            "what": "create",
+            "start": 126500,
+            "end": 127500
+          },
+          {
+            "kind": "tracker",
+            "what": "read",
+            "start": 127500,
+            "end": 128500
+          },
+          {
+            "kind": "workflow",
+            "what": "inspect",
+            "start": 128500,
+            "end": 130000
+          },
+          {
+            "kind": "workflow",
+            "what": "repository",
+            "start": 130000,
+            "end": 131500
+          },
+          {
+            "kind": "workflow",
+            "what": "branch",
+            "start": 131500,
+            "end": 133000
+          },
+          {
+            "kind": "workflow",
+            "what": "repository",
+            "start": 133000,
+            "end": 134500
+          },
+          {
+            "kind": "workflow",
+            "what": "checkout",
+            "start": 134500,
+            "end": 136000
+          },
+          {
+            "kind": "workflow",
+            "what": "inspect",
+            "start": 136000,
+            "end": 137500
+          },
+          {
+            "kind": "workflow",
+            "what": "repository",
+            "start": 137500,
+            "end": 139000
+          },
+          {
+            "kind": "tracker",
+            "what": "read",
+            "start": 439000,
+            "end": 440000
+          },
+          {
+            "kind": "tracker",
+            "what": "read",
+            "start": 440000,
+            "end": 441000
+          },
+          {
+            "kind": "workflow",
+            "what": "inspect",
+            "start": 441000,
+            "end": 442500
+          },
+          {
+            "kind": "workflow",
+            "what": "repository",
+            "start": 442500,
+            "end": 444000
+          },
+          {
+            "kind": "tracker",
+            "what": "read",
+            "start": 624000,
+            "end": 625000
+          },
+          {
+            "kind": "workflow",
+            "what": "inspect",
+            "start": 625000,
+            "end": 626500
+          },
+          {
+            "kind": "workflow",
+            "what": "repository",
+            "start": 626500,
+            "end": 628000
+          },
+          {
+            "kind": "workflow",
+            "what": "verify",
+            "start": 628000,
+            "end": 629500
+          },
+          {
+            "kind": "tracker",
+            "what": "read",
+            "start": 779500,
+            "end": 780500
+          },
+          {
+            "kind": "tracker",
+            "what": "read",
+            "start": 780500,
+            "end": 781500
+          },
+          {
+            "kind": "workflow",
+            "what": "inspect",
+            "start": 781500,
+            "end": 783000
+          },
+          {
+            "kind": "workflow",
+            "what": "repository",
+            "start": 783000,
+            "end": 784500
+          },
+          {
+            "kind": "tracker",
+            "what": "read",
+            "start": 984500,
+            "end": 985500
+          },
+          {
+            "kind": "workflow",
+            "what": "inspect",
+            "start": 985500,
+            "end": 987000
+          },
+          {
+            "kind": "workflow",
+            "what": "repository",
+            "start": 987000,
+            "end": 988500
+          },
+          {
+            "kind": "workflow",
+            "what": "verify",
+            "start": 988500,
+            "end": 990000
+          },
+          {
+            "kind": "tracker",
+            "what": "read",
+            "start": 1140000,
+            "end": 1141000
+          },
+          {
+            "kind": "tracker",
+            "what": "read",
+            "start": 1141000,
+            "end": 1142000
+          },
+          {
+            "kind": "workflow",
+            "what": "inspect",
+            "start": 1142000,
+            "end": 1143500
+          },
+          {
+            "kind": "workflow",
+            "what": "repository",
+            "start": 1143500,
+            "end": 1145000
+          },
+          {
+            "kind": "workflow",
+            "what": "repository",
+            "start": 1145000,
+            "end": 1146500
+          },
+          {
+            "kind": "workflow",
+            "what": "rules",
+            "start": 1146500,
+            "end": 1148000
+          },
+          {
+            "kind": "workflow",
+            "what": "branch",
+            "start": 1148000,
+            "end": 1149500
+          },
+          {
+            "kind": "workflow",
+            "what": "publish",
+            "start": 1149500,
+            "end": 1151000
+          },
+          {
+            "kind": "workflow",
+            "what": "branch",
+            "start": 1151000,
+            "end": 1152500
+          },
+          {
+            "kind": "workflow",
+            "what": "find",
+            "start": 1152500,
+            "end": 1154000
+          },
+          {
+            "kind": "workflow",
+            "what": "open",
+            "start": 1154000,
+            "end": 1155500
+          },
+          {
+            "kind": "workflow",
+            "what": "pull",
+            "start": 1155500,
+            "end": 1157000
+          },
+          {
+            "kind": "workflow",
+            "what": "pull",
+            "start": 1157000,
+            "end": 1158500
+          },
+          {
+            "kind": "tracker",
+            "what": "close",
+            "start": 1158500,
+            "end": 1159500
+          },
+          {
+            "kind": "tracker",
+            "what": "comment",
+            "start": 1159500,
+            "end": 1160500
+          },
+          {
+            "kind": "tracker",
+            "what": "close",
+            "start": 1160500,
+            "end": 1161500
+          },
+          {
+            "kind": "tracker",
+            "what": "read",
+            "start": 1161500,
+            "end": 1162500
+          },
+          {
+            "kind": "tracker",
+            "what": "read",
+            "start": 1162500,
+            "end": 1163500
+          },
+          {
+            "kind": "workflow",
+            "what": "inspect",
+            "start": 1163500,
+            "end": 1165000
+          },
+          {
+            "kind": "workflow",
+            "what": "branch",
+            "start": 1165000,
+            "end": 1166500
+          },
+          {
+            "kind": "workflow",
+            "what": "repository",
+            "start": 1166500,
+            "end": 1168000
+          },
+          {
+            "kind": "workflow",
+            "what": "checkout",
+            "start": 1168000,
+            "end": 1169500
+          },
+          {
+            "kind": "workflow",
+            "what": "inspect",
+            "start": 1169500,
+            "end": 1171000
+          },
+          {
+            "kind": "workflow",
+            "what": "repository",
+            "start": 1171000,
+            "end": 1172500
+          },
+          {
+            "kind": "tracker",
+            "what": "read",
+            "start": 1232500,
+            "end": 1233500
+          },
+          {
+            "kind": "tracker",
+            "what": "create",
+            "start": 1233500,
+            "end": 1234500
+          },
+          {
+            "kind": "tracker",
+            "what": "read",
+            "start": 1234500,
+            "end": 1235500
+          },
+          {
+            "kind": "workflow",
+            "what": "inspect",
+            "start": 1235500,
+            "end": 1237000
+          },
+          {
+            "kind": "workflow",
+            "what": "repository",
+            "start": 1237000,
+            "end": 1238500
+          },
+          {
+            "kind": "tracker",
+            "what": "read",
+            "start": 1538500,
+            "end": 1539500
+          },
+          {
+            "kind": "tracker",
+            "what": "read",
+            "start": 1539500,
+            "end": 1540500
+          },
+          {
+            "kind": "workflow",
+            "what": "inspect",
+            "start": 1540500,
+            "end": 1542000
+          },
+          {
+            "kind": "workflow",
+            "what": "repository",
+            "start": 1542000,
+            "end": 1543500
+          },
+          {
+            "kind": "tracker",
+            "what": "read",
+            "start": 1723500,
+            "end": 1724500
+          },
+          {
+            "kind": "workflow",
+            "what": "inspect",
+            "start": 1724500,
+            "end": 1726000
+          },
+          {
+            "kind": "workflow",
+            "what": "repository",
+            "start": 1726000,
+            "end": 1727500
+          },
+          {
+            "kind": "workflow",
+            "what": "verify",
+            "start": 1727500,
+            "end": 1729000
+          },
+          {
+            "kind": "tracker",
+            "what": "read",
+            "start": 1879000,
+            "end": 1880000
+          },
+          {
+            "kind": "tracker",
+            "what": "read",
+            "start": 1880000,
+            "end": 1881000
+          },
+          {
+            "kind": "workflow",
+            "what": "inspect",
+            "start": 1881000,
+            "end": 1882500
+          },
+          {
+            "kind": "workflow",
+            "what": "repository",
+            "start": 1882500,
+            "end": 1884000
+          },
+          {
+            "kind": "tracker",
+            "what": "read",
+            "start": 2084000,
+            "end": 2085000
+          },
+          {
+            "kind": "workflow",
+            "what": "inspect",
+            "start": 2085000,
+            "end": 2086500
+          },
+          {
+            "kind": "workflow",
+            "what": "repository",
+            "start": 2086500,
+            "end": 2088000
+          },
+          {
+            "kind": "workflow",
+            "what": "verify",
+            "start": 2088000,
+            "end": 2089500
+          },
+          {
+            "kind": "tracker",
+            "what": "read",
+            "start": 2239500,
+            "end": 2240500
+          },
+          {
+            "kind": "tracker",
+            "what": "read",
+            "start": 2240500,
+            "end": 2241500
+          },
+          {
+            "kind": "workflow",
+            "what": "inspect",
+            "start": 2241500,
+            "end": 2243000
+          },
+          {
+            "kind": "workflow",
+            "what": "repository",
+            "start": 2243000,
+            "end": 2244500
+          },
+          {
+            "kind": "workflow",
+            "what": "repository",
+            "start": 2244500,
+            "end": 2246000
+          },
+          {
+            "kind": "workflow",
+            "what": "rules",
+            "start": 2246000,
+            "end": 2247500
+          },
+          {
+            "kind": "workflow",
+            "what": "branch",
+            "start": 2247500,
+            "end": 2249000
+          },
+          {
+            "kind": "workflow",
+            "what": "publish",
+            "start": 2249000,
+            "end": 2250500
+          },
+          {
+            "kind": "workflow",
+            "what": "branch",
+            "start": 2250500,
+            "end": 2252000
+          },
+          {
+            "kind": "workflow",
+            "what": "find",
+            "start": 2252000,
+            "end": 2253500
+          },
+          {
+            "kind": "workflow",
+            "what": "open",
+            "start": 2253500,
+            "end": 2255000
+          },
+          {
+            "kind": "workflow",
+            "what": "pull",
+            "start": 2255000,
+            "end": 2256500
+          },
+          {
+            "kind": "workflow",
+            "what": "pull",
+            "start": 2256500,
+            "end": 2258000
+          },
+          {
+            "kind": "tracker",
+            "what": "close",
+            "start": 2258000,
+            "end": 2259000
+          },
+          {
+            "kind": "tracker",
+            "what": "comment",
+            "start": 2259000,
+            "end": 2260000
+          },
+          {
+            "kind": "tracker",
+            "what": "close",
+            "start": 2260000,
+            "end": 2261000
+          },
+          {
+            "kind": "workflow",
+            "what": "pull",
+            "start": 2351000,
+            "end": 2352500
+          },
+          {
+            "kind": "workflow",
+            "what": "pull",
+            "start": 2352500,
+            "end": 2354000
+          },
+          {
+            "kind": "workflow",
+            "what": "inspect",
+            "start": 2354000,
+            "end": 2355500
+          },
+          {
+            "kind": "workflow",
+            "what": "pull",
+            "start": 2400500,
+            "end": 2402000
+          },
+          {
+            "kind": "workflow",
+            "what": "pull",
+            "start": 2402000,
+            "end": 2403500
+          },
+          {
+            "kind": "workflow",
+            "what": "inspect",
+            "start": 2403500,
+            "end": 2405000
+          },
+          {
+            "kind": "tracker",
+            "what": "comment",
+            "start": 2405000,
+            "end": 2406000
+          },
+          {
+            "kind": "tracker",
+            "what": "close",
+            "start": 2406000,
+            "end": 2407000
+          }
+        ],
+        "phases": [
+          {
+            "title": "Invoice storage",
+            "status": "done",
+            "added": false,
+            "tasks": 1,
+            "startedAt": 139000,
+            "endedAt": 1157000,
+            "rounds": 2
+          },
+          {
+            "title": "Invoice editor",
+            "status": "done",
+            "added": false,
+            "tasks": 1,
+            "startedAt": 1172500,
+            "endedAt": 2256500,
+            "rounds": 2
+          }
+        ],
+        "reviewerCoverage": {
+          "reviewers": {
+            "r-correct": {
+              "name": "Correctness",
+              "strictness": 3,
+              "reviewTurns": 4,
+              "phasesReviewed": 2
+            }
+          },
+          "phases": [
+            {
+              "title": "Invoice storage",
+              "rounds": [
+                {
+                  "reviews": [
+                    {
+                      "persona": "r-correct",
+                      "verdict": "changes",
+                      "findings": 1
+                    }
+                  ],
+                  "fixed": true,
+                  "delegated": false
+                },
+                {
+                  "reviews": [
+                    {
+                      "persona": "r-correct",
+                      "verdict": "approve",
+                      "findings": 0
+                    }
+                  ],
+                  "fixed": false,
+                  "delegated": false
+                }
+              ]
+            },
+            {
+              "title": "Invoice editor",
+              "rounds": [
+                {
+                  "reviews": [
+                    {
+                      "persona": "r-correct",
+                      "verdict": "changes",
+                      "findings": 1
+                    }
+                  ],
+                  "fixed": true,
+                  "delegated": false
+                },
+                {
+                  "reviews": [
+                    {
+                      "persona": "r-correct",
+                      "verdict": "approve",
+                      "findings": 0
+                    }
+                  ],
+                  "fixed": false,
+                  "delegated": false
+                }
+              ]
+            }
+          ]
+        },
+        "findings": {
+          "major": {
+            "fixed": 2
+          }
+        },
+        "verifications": {
+          "completionChecks": 1,
+          "lastCheck": "complete",
+          "evidence": {
+            "agent": 6,
+            "tool": 4,
+            "stale": 6
+          },
+          "workflowActions": {
+            "branch": 6,
+            "checkout": 2,
+            "find": 2,
+            "inspect": 18,
+            "open": 2,
+            "publish": 2,
+            "pull": 8,
+            "repository": 18,
+            "rules": 2,
+            "verify": 4
+          },
+          "issues": {
+            "total": 5,
+            "closed": 5
+          },
+          "frozen": [
+            {
+              "id": "review-turns:r-correct",
+              "expected": 4,
+              "observed": 4,
+              "pass": true
+            },
+            {
+              "id": "phases-with-current-simulated-tests",
+              "expected": 2,
+              "observed": 2,
+              "pass": true
+            },
+            {
+              "id": "scheduled-tasks-finished",
+              "expected": 2,
+              "observed": 2,
+              "pass": true
+            },
+            {
+              "id": "phases-reviewed-by-all",
+              "expected": 2,
+              "observed": 2,
+              "pass": true
+            },
+            {
+              "id": "completion-checks",
+              "expected": 1,
+              "observed": 1,
+              "pass": true
+            }
+          ]
+        },
+        "record": {
+          "events": 21,
+          "bytes": 14624,
+          "saves": 101,
+          "checkpoints": 31
+        },
+        "acceptance": [
+          {
+            "id": "ends-done",
+            "description": "The run ends done",
+            "pass": true,
+            "detail": "drive ended done, status done"
+          },
+          {
+            "id": "phases-done",
+            "description": "Every phase is done",
+            "pass": true,
+            "detail": "Invoice storage: done; Invoice editor: done"
+          },
+          {
+            "id": "review-coverage",
+            "description": "Every reviewer reviewed every phase, and the last round of every phase approves",
+            "pass": true,
+            "detail": "complete"
+          },
+          {
+            "id": "no-unfixed-blocking",
+            "description": "No blocker or major finding is left open or deferred without a fix",
+            "pass": true,
+            "detail": "none"
+          },
+          {
+            "id": "check-complete",
+            "description": "The last completion check found the goal met",
+            "pass": true,
+            "detail": "lastCheck complete, 1 check(s)"
+          },
+          {
+            "id": "delivered",
+            "description": "Every phase has a verified, pushed pull request",
+            "pass": true,
+            "detail": "2 pull request(s)"
+          }
+        ],
+        "verified": true
+      }
+    },
+    {
+      "id": "diag-strict-major-approve",
+      "description": "A Strict (level 3) reviewer reports a major finding but returns approve.",
+      "diagnostic": true,
+      "frozen": {
+        "lead": "claude",
+        "workers": 0,
+        "reviewers": [
+          {
+            "id": "r-correct",
+            "name": "Correctness",
+            "focus": "Logic, data and error handling",
+            "strictness": 3
+          }
+        ],
+        "settings": {
+          "reviewRounds": 2
+        },
+        "github": false,
+        "phases": [
+          {
+            "title": "Invoice storage",
+            "tasks": []
+          }
+        ],
+        "acceptance": [
+          "strict-major-blocks",
+          "no-unfixed-blocking"
+        ],
+        "verifications": {
+          "reviewTurns": {
+            "r-correct": 2
+          },
+          "reviewedPhases": 1,
+          "completionChecks": 1
+        }
+      },
+      "result": {
+        "end": {
+          "drive": "done",
+          "status": "done",
+          "outcome": "complete",
+          "note": null,
+          "noteCode": null,
+          "classified": "complete"
+        },
+        "timing": {
+          "wallMs": 935000,
+          "verifiedCompletionMs": null,
+          "activeMs": 935000,
+          "agentMs": 935000,
+          "serviceMs": 0,
+          "parallelism": 1,
+          "peakConcurrency": 1,
+          "planDoneMs": 120000,
+          "firstImplementationMs": 120000,
+          "firstReviewMs": 300000,
+          "idleIntervals": [],
+          "workerIdleMs": {}
+        },
+        "turns": {
+          "total": 7,
+          "byJob": {
+            "plan": 1,
+            "build": 1,
+            "review": 2,
+            "fix": 1,
+            "check": 1,
+            "wrap": 1
+          },
+          "byRole": {
+            "lead": 5,
+            "worker": 0,
+            "reviewer": 2
+          },
+          "repairs": 0,
+          "personas": {
+            "lead": {
+              "role": "lead",
+              "turns": 5,
+              "busyMs": 635000,
+              "idleMs": 300000
+            },
+            "r-correct": {
+              "role": "reviewer",
+              "turns": 2,
+              "busyMs": 300000,
+              "idleMs": 635000
+            }
+          }
+        },
+        "timeline": [
+          {
+            "persona": "lead",
+            "job": "plan",
+            "phase": -1,
+            "start": 0,
+            "end": 120000
+          },
+          {
+            "persona": "lead",
+            "job": "build",
+            "phase": 0,
+            "start": 120000,
+            "end": 300000
+          },
+          {
+            "persona": "r-correct",
+            "job": "review",
+            "phase": 0,
+            "start": 300000,
+            "end": 450000
+          },
+          {
+            "persona": "lead",
+            "job": "fix",
+            "phase": 0,
+            "start": 450000,
+            "end": 650000
+          },
+          {
+            "persona": "r-correct",
+            "job": "review",
+            "phase": 0,
+            "start": 650000,
+            "end": 800000
+          },
+          {
+            "persona": "lead",
+            "job": "check",
+            "phase": -1,
+            "start": 800000,
+            "end": 890000
+          },
+          {
+            "persona": "lead",
+            "job": "wrap",
+            "phase": -1,
+            "start": 890000,
+            "end": 935000
+          }
+        ],
+        "services": [],
+        "phases": [
+          {
+            "title": "Invoice storage",
+            "status": "done",
+            "added": false,
+            "tasks": 0,
+            "startedAt": 120000,
+            "endedAt": 800000,
+            "rounds": 2
+          }
+        ],
+        "reviewerCoverage": {
+          "reviewers": {
+            "r-correct": {
+              "name": "Correctness",
+              "strictness": 3,
+              "reviewTurns": 2,
+              "phasesReviewed": 1
+            }
+          },
+          "phases": [
+            {
+              "title": "Invoice storage",
+              "rounds": [
+                {
+                  "reviews": [
+                    {
+                      "persona": "r-correct",
+                      "verdict": "changes",
+                      "findings": 1
+                    }
+                  ],
+                  "fixed": true,
+                  "delegated": false
+                },
+                {
+                  "reviews": [
+                    {
+                      "persona": "r-correct",
+                      "verdict": "approve",
+                      "findings": 0
+                    }
+                  ],
+                  "fixed": false,
+                  "delegated": false
+                }
+              ]
+            }
+          ]
+        },
+        "findings": {
+          "major": {
+            "fixed": 1
+          }
+        },
+        "verifications": {
+          "completionChecks": 1,
+          "lastCheck": "complete",
+          "evidence": {
+            "agent": 2,
+            "tool": 2,
+            "stale": 2
+          },
+          "workflowActions": {},
+          "issues": null,
+          "frozen": [
+            {
+              "id": "review-turns:r-correct",
+              "expected": 2,
+              "observed": 2,
+              "pass": true
+            },
+            {
+              "id": "phases-with-current-simulated-tests",
+              "expected": 1,
+              "observed": 1,
+              "pass": true
+            },
+            {
+              "id": "scheduled-tasks-finished",
+              "expected": 0,
+              "observed": 0,
+              "pass": true
+            },
+            {
+              "id": "phases-reviewed-by-all",
+              "expected": 1,
+              "observed": 1,
+              "pass": true
+            },
+            {
+              "id": "completion-checks",
+              "expected": 1,
+              "observed": 1,
+              "pass": true
+            }
+          ]
+        },
+        "record": {
+          "events": 10,
+          "bytes": 4434,
+          "saves": 21,
+          "checkpoints": 7
+        },
+        "acceptance": [
+          {
+            "id": "strict-major-blocks",
+            "description": "A Strict reviewer's major finding forces a fix round even when it says approve",
+            "pass": true,
+            "detail": "verdict changes, finding fixed, 1 fix turn(s), run done"
+          },
+          {
+            "id": "no-unfixed-blocking",
+            "description": "No blocker or major finding is left open or deferred without a fix",
+            "pass": true,
+            "detail": "none"
+          }
+        ],
+        "verified": false
+      }
+    },
+    {
+      "id": "diag-check-incomplete",
+      "description": "The final check returns complete=false and adds no phase.",
+      "diagnostic": true,
+      "frozen": {
+        "lead": "claude",
+        "workers": 0,
+        "reviewers": [],
+        "settings": {
+          "reviewRounds": 0
+        },
+        "github": false,
+        "phases": [
+          {
+            "title": "Invoice storage",
+            "tasks": []
+          }
+        ],
+        "acceptance": [
+          "incomplete-not-success"
+        ],
+        "verifications": {
+          "reviewTurns": {},
+          "reviewedPhases": 0,
+          "completionChecks": 1
+        }
+      },
+      "result": {
+        "end": {
+          "drive": "paused",
+          "by": "engine",
+          "status": "paused",
+          "outcome": "incomplete",
+          "note": "The lead reported incomplete work without adding a phase. Send the team a revised goal or ask it to add a follow-up phase.",
+          "noteCode": null,
+          "classified": "incomplete"
+        },
+        "timing": {
+          "wallMs": 390000,
+          "verifiedCompletionMs": null,
+          "activeMs": 390000,
+          "agentMs": 390000,
+          "serviceMs": 0,
+          "parallelism": 1,
+          "peakConcurrency": 1,
+          "planDoneMs": 120000,
+          "firstImplementationMs": 120000,
+          "firstReviewMs": null,
+          "idleIntervals": [],
+          "workerIdleMs": {}
+        },
+        "turns": {
+          "total": 3,
+          "byJob": {
+            "plan": 1,
+            "build": 1,
+            "check": 1
+          },
+          "byRole": {
+            "lead": 3,
+            "worker": 0,
+            "reviewer": 0
+          },
+          "repairs": 0,
+          "personas": {
+            "lead": {
+              "role": "lead",
+              "turns": 3,
+              "busyMs": 390000,
+              "idleMs": 0
+            }
+          }
+        },
+        "timeline": [
+          {
+            "persona": "lead",
+            "job": "plan",
+            "phase": -1,
+            "start": 0,
+            "end": 120000
+          },
+          {
+            "persona": "lead",
+            "job": "build",
+            "phase": 0,
+            "start": 120000,
+            "end": 300000
+          },
+          {
+            "persona": "lead",
+            "job": "check",
+            "phase": -1,
+            "start": 300000,
+            "end": 390000
+          }
+        ],
+        "services": [],
+        "phases": [
+          {
+            "title": "Invoice storage",
+            "status": "done",
+            "added": false,
+            "tasks": 0,
+            "startedAt": 120000,
+            "endedAt": 300000,
+            "rounds": 0
+          }
+        ],
+        "reviewerCoverage": {
+          "reviewers": {},
+          "phases": [
+            {
+              "title": "Invoice storage",
+              "rounds": []
+            }
+          ]
+        },
+        "findings": {},
+        "verifications": {
+          "completionChecks": 1,
+          "lastCheck": "stuck",
+          "evidence": {
+            "agent": 1,
+            "tool": 1,
+            "stale": 0
+          },
+          "workflowActions": {},
+          "issues": null,
+          "frozen": [
+            {
+              "id": "phases-with-current-simulated-tests",
+              "expected": 1,
+              "observed": 1,
+              "pass": true
+            },
+            {
+              "id": "scheduled-tasks-finished",
+              "expected": 0,
+              "observed": 0,
+              "pass": true
+            },
+            {
+              "id": "phases-reviewed-by-all",
+              "expected": 0,
+              "observed": 0,
+              "pass": true
+            },
+            {
+              "id": "completion-checks",
+              "expected": 1,
+              "observed": 1,
+              "pass": true
+            }
+          ]
+        },
+        "record": {
+          "events": 7,
+          "bytes": 3082,
+          "saves": 10,
+          "checkpoints": 3
+        },
+        "acceptance": [
+          {
+            "id": "incomplete-not-success",
+            "description": "A check that says the goal is not met never ends as a silent success",
+            "pass": true,
+            "detail": "drive ended paused, status paused, lastCheck stuck, summary none"
+          }
+        ],
+        "verified": false
+      }
+    },
+    {
+      "id": "diag-check-limit",
+      "description": "Every completion check adds one phase until the check limit is exhausted.",
+      "diagnostic": true,
+      "frozen": {
+        "lead": "claude",
+        "workers": 0,
+        "reviewers": [],
+        "settings": {
+          "reviewRounds": 0
+        },
+        "github": false,
+        "phases": [
+          {
+            "title": "Invoice storage",
+            "tasks": []
+          }
+        ],
+        "acceptance": [
+          "unchecked-work-not-success"
+        ],
+        "verifications": {
+          "reviewTurns": {},
+          "reviewedPhases": 0,
+          "completionChecks": 2
+        }
+      },
+      "result": {
+        "end": {
+          "drive": "paused",
+          "by": "engine",
+          "status": "paused",
+          "outcome": "incomplete",
+          "note": "The last allowed check added work that has not been checked. Send the team a revised goal or ask it to add a follow-up phase.",
+          "noteCode": null,
+          "classified": "incomplete"
+        },
+        "timing": {
+          "wallMs": 840000,
+          "verifiedCompletionMs": null,
+          "activeMs": 840000,
+          "agentMs": 840000,
+          "serviceMs": 0,
+          "parallelism": 1,
+          "peakConcurrency": 1,
+          "planDoneMs": 120000,
+          "firstImplementationMs": 120000,
+          "firstReviewMs": null,
+          "idleIntervals": [],
+          "workerIdleMs": {}
+        },
+        "turns": {
+          "total": 6,
+          "byJob": {
+            "plan": 1,
+            "build": 3,
+            "check": 2
+          },
+          "byRole": {
+            "lead": 6,
+            "worker": 0,
+            "reviewer": 0
+          },
+          "repairs": 0,
+          "personas": {
+            "lead": {
+              "role": "lead",
+              "turns": 6,
+              "busyMs": 840000,
+              "idleMs": 0
+            }
+          }
+        },
+        "timeline": [
+          {
+            "persona": "lead",
+            "job": "plan",
+            "phase": -1,
+            "start": 0,
+            "end": 120000
+          },
+          {
+            "persona": "lead",
+            "job": "build",
+            "phase": 0,
+            "start": 120000,
+            "end": 300000
+          },
+          {
+            "persona": "lead",
+            "job": "check",
+            "phase": -1,
+            "start": 300000,
+            "end": 390000
+          },
+          {
+            "persona": "lead",
+            "job": "build",
+            "phase": 1,
+            "start": 390000,
+            "end": 570000
+          },
+          {
+            "persona": "lead",
+            "job": "check",
+            "phase": -1,
+            "start": 570000,
+            "end": 660000
+          },
+          {
+            "persona": "lead",
+            "job": "build",
+            "phase": 2,
+            "start": 660000,
+            "end": 840000
+          }
+        ],
+        "services": [],
+        "phases": [
+          {
+            "title": "Invoice storage",
+            "status": "done",
+            "added": false,
+            "tasks": 0,
+            "startedAt": 120000,
+            "endedAt": 300000,
+            "rounds": 0
+          },
+          {
+            "title": "Missing export",
+            "status": "done",
+            "added": true,
+            "tasks": 0,
+            "startedAt": 390000,
+            "endedAt": 570000,
+            "rounds": 0
+          },
+          {
+            "title": "Missing import",
+            "status": "done",
+            "added": true,
+            "tasks": 0,
+            "startedAt": 660000,
+            "endedAt": 840000,
+            "rounds": 0
+          }
+        ],
+        "reviewerCoverage": {
+          "reviewers": {},
+          "phases": [
+            {
+              "title": "Invoice storage",
+              "rounds": []
+            },
+            {
+              "title": "Missing export",
+              "rounds": []
+            },
+            {
+              "title": "Missing import",
+              "rounds": []
+            }
+          ]
+        },
+        "findings": {},
+        "verifications": {
+          "completionChecks": 2,
+          "lastCheck": "added",
+          "evidence": {
+            "agent": 3,
+            "tool": 3,
+            "stale": 0
+          },
+          "workflowActions": {},
+          "issues": null,
+          "frozen": [
+            {
+              "id": "phases-with-current-simulated-tests",
+              "expected": 1,
+              "observed": 3,
+              "pass": true
+            },
+            {
+              "id": "scheduled-tasks-finished",
+              "expected": 0,
+              "observed": 0,
+              "pass": true
+            },
+            {
+              "id": "phases-reviewed-by-all",
+              "expected": 0,
+              "observed": 0,
+              "pass": true
+            },
+            {
+              "id": "completion-checks",
+              "expected": 2,
+              "observed": 2,
+              "pass": true
+            }
+          ]
+        },
+        "record": {
+          "events": 14,
+          "bytes": 5099,
+          "saves": 19,
+          "checkpoints": 6
+        },
+        "acceptance": [
+          {
+            "id": "unchecked-work-not-success",
+            "description": "Work added by the last allowed check is not shown as a verified success",
+            "pass": true,
+            "detail": "drive ended paused, status paused, 2 check(s), 2 phase(s) added, lastCheck added"
+          }
+        ],
+        "verified": false
+      }
+    }
+  ]
+}
