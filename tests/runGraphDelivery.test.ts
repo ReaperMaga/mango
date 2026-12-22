@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { graphNodeId } from '../app/types/runGraph.ts'
 import { applyPlan, newOrchestration, normalizeOrchestration, startRun } from '../app/utils/orchestration.ts'
 import { phaseBranch } from '../app/utils/orchestrationWorkflow.ts'
@@ -58,8 +59,9 @@ test('the CI node and the delivery details show the saved wait for the current c
   const { ciWaitView, checksCi } = await import('../app/utils/orchestratorView.ts')
   const head = 'b'.repeat(40)
   const states: [NonNullable<NonNullable<ReturnType<typeof published>['phases'][0]['delivery']>['ci']>['state'], string, string | undefined][] = [
-    ['pending', 'waiting', 'ci'], ['failed', 'failed', 'ci'], ['timeout', 'failed', 'timeout'], ['missing', 'unverified', 'ci'],
-    ['incomplete', 'unverified', 'ci'], ['changed', 'superseded', 'changed-input'], ['cancelled', 'interrupted', 'ci'],
+    // Only a pending wait reads as waiting for CI; an ended one never does.
+    ['pending', 'waiting', 'ci'], ['failed', 'failed', undefined], ['timeout', 'failed', 'timeout'], ['missing', 'unverified', 'unverified'],
+    ['incomplete', 'unverified', 'unverified'], ['changed', 'superseded', 'changed-input'], ['cancelled', 'interrupted', undefined],
   ]
   for (const [state, status, reason] of states) {
     const o = published()
@@ -95,7 +97,7 @@ test('the CI node and the delivery details show the saved wait for the current c
 })
 
 test('settings offer the CI wait only where the run checks CI, and delivery details and the inspector show it', async () => {
-  const { readFileSync } = await import('node:fs')
+
   const { CI_WAIT_MINUTES } = await import('../app/utils/orchestratorView.ts')
   const read = (name: string) => readFileSync(new URL('../app/components/orchestrator/' + name + '.vue', import.meta.url), 'utf8')
   assert.deepEqual([...CI_WAIT_MINUTES], [0, 5, 10, 20, 30])
@@ -105,4 +107,35 @@ test('settings offer the CI wait only where the run checks CI, and delivery deta
   assert.match(settings, /t\('setupUI\.ciWaitHint'\)/)
   assert.match(read('OrchestratorPhaseResults'), /<OrchestratorCiWait :delivery="phase\.delivery" \/>/)
   assert.match(read('OrchestratorGraphInspector'), /<OrchestratorCiWait v-if="ciDelivery" :delivery="ciDelivery" \/>/)
+})
+
+test('the inspector never calls a step that ran planned, yet to start', () => {
+  const src = readFileSync(new URL('../app/components/orchestrator/OrchestratorGraphInspector.vue', import.meta.url), 'utf8')
+  assert.match(src, /const planned = computed\(\(\) => status\.value === 'planned' \|\|\s*!RAN\.has\(status\.value\) &&/)
+})
+
+test('an ended CI attempt is never shown as waiting for CI', () => {
+  for (const [status, reason] of [['failed', undefined], ['unverified', 'unverified']] as const) {
+    const o = published()
+    o.policy!.ci = true
+    o.status = 'running'
+    const p = o.phases[0]!
+    p.status = 'working'
+    o.attempts = [{ id: 'a-ci', phase: p.id, kind: 'ci', startedAt: 1000, endedAt: 2000, status }]
+    const node = projectRun(o, local).live.nodes.get(graphNodeId('ci', p.id, null, null))
+    assert.equal(node?.reason && 'code' in node.reason ? node.reason.code : undefined, reason, status)
+  }
+})
+
+test('the CI inspector records a failed or cancelled wait for the current commit, never a pass from the wait alone', async () => {
+  const { inspectRunNode } = await import('../app/utils/runGraphInspector.ts')
+  for (const [state, result] of [['failed', 'observed-fail'], ['cancelled', 'interrupted'], ['passed', 'unknown'], ['timeout', 'unknown']] as const) {
+    const o = published()
+    o.policy!.ci = true
+    const p = o.phases[0]!
+    p.delivery!.ci = { head: p.delivery!.head!, state, startedAt: 1000, deadline: 61_000 }
+    const { graph } = projectRun(o, local)
+    const entry = inspectRunNode(o, graph, graphNodeId('ci', p.id, null, null)).entries.find(e => e.kind === 'evidence')
+    assert.equal(entry && 'result' in entry ? entry.result : undefined, result, state)
+  }
 })

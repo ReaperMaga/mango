@@ -1362,17 +1362,18 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
         const wait = d.ci && d.ci.head === d.head ? d.ci : undefined
         switch (wait?.state) {
           case 'pending': return { status: halt ? inFlight(null, false) : stale ? 'unknown' : 'waiting', reason: { code: 'ci' } }
-          case 'failed': return { status: 'failed', reason: { code: 'ci' } }
+          // An ended wait is not waiting for CI: the status and the wait's details say what happened.
+          case 'failed': return { status: 'failed' }
           case 'timeout': return { status: 'failed', reason: { code: 'timeout' } }
-          case 'missing': case 'incomplete': return { status: 'unverified', reason: { code: 'ci' } }
+          case 'missing': case 'incomplete': return { status: 'unverified', reason: { code: 'unverified' } }
           case 'changed': return { status: 'superseded', reason: { code: 'changed-input' } }
-          case 'cancelled': return { status: 'interrupted', reason: { code: 'ci' } }
+          case 'cancelled': return { status: 'interrupted' }
         }
         if (d.ciPassedHead && d.ciPassedHead !== d.head) return { status: 'superseded', reason: { code: 'changed-input' } }
         const last = rows.at(-1)
         if (last?.status === 'timedOut') return { status: 'failed', reason: { code: 'timeout' } }
-        if (last?.status === 'failed') return { status: 'failed', reason: { code: 'ci' } }
-        if (last?.status === 'unverified') return { status: 'unverified', reason: { code: 'ci' } }
+        if (last?.status === 'failed') return { status: 'failed' }
+        if (last?.status === 'unverified') return { status: 'unverified', reason: { code: 'unverified' } }
         if (last && last.endedAt === undefined) return { status: halt ? inFlight(null, false) : stale ? 'unknown' : 'waiting', reason: { code: 'ci' } }
         return { status: f.p.status === 'done' ? 'unverified' : projected ? 'planned' : 'queued', reason: f.p.status === 'done' ? { code: 'unverified' } : undefined }
       }

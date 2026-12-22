@@ -279,7 +279,9 @@ export function inspectRunNode(o: Orchestration, graph: RunGraph, nodeId: string
         const last = rows.at(-1)
         if (d.head && d.ciPassedHead === d.head) evidence(d.head.slice(0, 12), 'observed-pass')
         else if (d.ciPassedHead) evidence(d.ciPassedHead.slice(0, 12), 'stale')
-        else if (last?.status === 'interrupted') evidence(d.head?.slice(0, 12) ?? '—', 'interrupted')
+        // The bounded wait's outcome for this commit; its own 'passed' never stands in for ciPassedHead.
+        else if (d.ci && d.ci.head === d.head && d.ci.state === 'failed') evidence(d.head.slice(0, 12), 'observed-fail')
+        else if (last?.status === 'interrupted' || d.ci && d.ci.head === d.head && d.ci.state === 'cancelled') evidence(d.head?.slice(0, 12) ?? '—', 'interrupted')
         else evidence(d.head?.slice(0, 12) ?? '—', 'unknown')
       }
       break

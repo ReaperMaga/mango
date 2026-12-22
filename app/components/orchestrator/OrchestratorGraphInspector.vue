@@ -163,8 +163,10 @@ const freshness = computed(() => {
   return ''
 })
 const historyNote = computed(() => props.live.history === 'partial' && (!state.value?.measurements || state.value.reason?.code === 'missing-history'))
+/** Statuses that prove a step ran: never called planned, whatever its inputs. */
+const RAN = new Set<GraphStatus>(['finished', 'failed', 'running', 'integrating', 'reviewing', 'verifying', 'waiting', 'interrupted', 'stopped', 'superseded'])
 const planned = computed(() => status.value === 'planned' ||
-  links.value.into.length > 0 && links.value.into.every(l => l.kind === 'planned'))
+  !RAN.has(status.value) && links.value.into.length > 0 && links.value.into.every(l => l.kind === 'planned'))
 const onCritical = computed(() => !!props.live.criticalPath?.nodeIds.includes(props.nodeId))
 
 // Focus: never taken on a live update; given back to where it came from when the inspector closes.
