@@ -268,6 +268,8 @@ button.m-crumb:hover { color: var(--fg); }
 /* Known things in a list on a page: icon at 24, name at 48, what is known about it at 208, the next step at the end. */
 .m-it { position: relative; display: grid; grid-template-columns: 16px calc(152px - var(--d, 0) * 16px) minmax(0, 1fr) auto; column-gap: 8px; align-items: center; width: 100%; min-height: var(--h-bar); padding: 0 24px 0 calc(24px + var(--d, 0) * 16px); text-align: left; }
 .m-it.is-flat { grid-template-columns: 176px minmax(0, 1fr) auto; }
+/* A field in it needs the room a setting's has. */
+.m-it:has(> .m-it__e :is(.m-box, .m-field)) { min-height: 56px; }
 .m-it::before { content: ''; position: absolute; top: 0; left: 24px; right: 24px; height: 1px; background: var(--line-soft); }
 .m-it.is-kid::before { display: none; }
 .m-it.is-kid { min-height: var(--h-ctl); }
