@@ -123,3 +123,7 @@
     animation-duration: 0.01ms !important;
   }
 }
+
+/* Screenshots taken in both themes: show the one that matches the page. */
+html:not(.dark) .vp-doc img.dark-only,
+.dark .vp-doc img.light-only { display: none; }
