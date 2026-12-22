@@ -1658,7 +1658,8 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
       case 'unverified': return { status: 'unverified', reason: { code: 'unverified' } }
       case 'incomplete': {
         const why = o.outcome?.reason
-        return { status: 'incomplete', reason: why === 'checkLimit' || why === 'phaseLimit' ? { code: 'limit' } : why === 'verification' ? { code: 'unverified' } : { code: 'unknown' } }
+        return { status: 'incomplete', reason: why === 'checkLimit' || why === 'phaseLimit' ? { code: 'limit' } : why === 'verification' ? { code: 'unverified' }
+          : why === 'noProgress' ? { code: 'no-progress' } : { code: 'unknown' } }
       }
       case 'stopped': return { status: 'stopped' }
       case 'interrupted': return { status: 'interrupted' }

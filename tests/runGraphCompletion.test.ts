@@ -19,3 +19,12 @@ test('the inspector names which completion check it is in words', () => {
   assert.match(src, /graphUI\.detail\.checkOf/)
   assert.match(readFileSync(new URL('../app/i18n/messages/graphUI.ts', import.meta.url), 'utf8'), /checkOf: \['Check \{n\} of \{max\}'/)
 })
+
+test('an outcome the check left without progress names that reason, not an unknown one', () => {
+  const run = mockRunGraph('incomplete')
+  assert.equal(run.outcome?.reason, 'noProgress')
+  const { live } = projectRun(run, { now: run.updatedAt, observedAt: null, freshness: 'local' })
+  const outcome = [...live.nodes.entries()].find(([id]) => id.startsWith('["outcome"'))?.[1]
+  assert.equal(outcome?.status, 'incomplete')
+  assert.deepEqual(outcome?.reason, { code: 'no-progress' })
+})

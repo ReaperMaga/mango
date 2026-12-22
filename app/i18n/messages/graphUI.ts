@@ -193,6 +193,7 @@ const reason = {
   'changed-input': ['Inputs changed', 'Eingaben geändert', 'Входные данные изменились'],
   conflict: ['Integration conflict', 'Integrationskonflikt', 'Конфликт интеграции'],
   limit: ['Limit reached', 'Grenze erreicht', 'Достигнут лимит'],
+  'no-progress': ['No progress', 'Kein Fortschritt', 'Нет продвижения'],
   timeout: ['Timed out', 'Zeitlimit erreicht', 'Время истекло'],
   'missing-history': ['History unavailable', 'Verlauf fehlt', 'Нет данных об истории'],
   unverified: ['Verification missing', 'Prüfung fehlt', 'Нет подтверждения'],
