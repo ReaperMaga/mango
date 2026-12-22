@@ -226,3 +226,59 @@ test('a finished run whose worker was removed still gets its final check', () =>
   o.phases[0]!.status = 'pending'
   assert.equal(nextJob(o).kind, 'hold')
 })
+
+test('a question sent during the steering turn costs one more steer, never endless assignments; unapproved steering reads only (f-mxxil2sizsht, f-mxxil2si77zv)', async () => {
+  const approved = () => {
+    const o = run(true)
+    o.settings.planFirst = true
+    const task = (key: string) => ({ key, title: key, brief: 'Do ' + key, writes: [key + '.ts'], dependsOn: [] })
+    applyPlan(o, parsePlan(block('plan', { phases: [{ ...phase, tasks: [task('a')] }, { title: 'Test', goal: 'Test focus', tasks: [task('b')] }] }), o)!)
+    const d = o.decisions![0]!
+    assert.ok(answerDecision(o, d.id, d.revision, '', 'approve'))
+    return o
+  }
+  const drives = async (o: Orchestration, reply: (job: string, n: number) => string | undefined) => {
+    const jobs: string[] = []
+    await drive(o, { control: createControl(), save() {}, async integrate() {}, async runTurn(_, prompt, opts) {
+      const job = mockJobOf(prompt) ?? 'unknown'
+      jobs.push(job + (opts?.readOnly ? ':read' : ''))
+      if (jobs.length > 10) return { status: 'error', text: '', error: 'Unexpected retry' }
+      return { status: 'done', text: reply(job, jobs.length) ?? mockTeamReply(prompt)! }
+    } })
+    return jobs
+  }
+  const changed = block('steer', { change: true, phases: [{ ...phase, goal: 'Focus ring and arrows' }, { title: 'Test', goal: 'Test focus' }] })
+  const o = approved()
+  addMessage(o, 'Phase one should also support arrows')
+  const jobs = await drives(o, (job, n) => {
+    if (job === 'steer' && n === 1) { addMessage(o, 'What is the status?'); return changed }
+    if (job === 'steer') return block('steer', { change: false, phases: [] })
+    if (job === 'assign') return block('tasks', { tasks: [{ key: 'a2', title: 'a2', brief: 'Do a2', writes: ['a2.ts'], dependsOn: [] }] })
+  })
+  assert.deepEqual(jobs, ['steer', 'steer:read', 'assign:read'])
+  assert.equal(nextJob(o).kind, 'hold')
+  assert.equal(o.plan!.refresh, undefined)
+
+  const goal = approved()
+  addMessage(goal, 'Build a different focus model', { goal: true })
+  const steered = await drives(goal, job => job === 'steer' ? changed : undefined)
+  assert.ok(steered.length && steered.every(j => j.endsWith(':read')), steered.join())
+  assert.equal(goal.plan!.approved, undefined)
+})
+
+test('a legacy manual recheck that asks for phases reports the phase limit, not that it added nothing (f-mxwxmcgaj560)', async () => {
+  for (const format of [undefined, 2] as const) {
+    const o = run()
+    applyPlan(o, { phases: [phase] })
+    applyBuild(o, 0, 'Implemented')
+    o.phases[0]!.status = 'done'
+    applyCheck(o, { complete: false, phases: [] })
+    const held = reload({ ...o, format })
+    assert.equal(held.format, format)
+    assert.ok(requestRecheck(held))
+    assert.deepEqual(await turns(held, job => job === 'check'
+      ? 'Missing export.\n' + block('check', { complete: false, phases: [{ title: 'Export', goal: 'CSV export' }] }) : undefined), ['check'])
+    assert.equal(held.outcome?.reason, 'phaseLimit')
+    assert.match(held.outcome?.detail ?? '', /Export/)
+  }
+})

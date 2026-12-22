@@ -5,7 +5,8 @@ import { scopeOf } from '../app/utils/runGraphLinks.ts'
 import { frameOf, keyboardNeighbor } from '../app/utils/runGraphCanvas.ts'
 import { layoutRun } from '../app/utils/runGraphLayout.ts'
 import { navigationGraph, createGraphCameras, graphRoute, shouldShowPendingPlan } from '../app/utils/runGraphNavigation.ts'
-import { initialViewport } from '../app/utils/runGraphViewport.ts'
+import { initialViewport, shownAs } from '../app/utils/runGraphViewport.ts'
+import { searchGraph } from '../app/utils/runGraphTraversal.ts'
 
 const run = {
   id: 'run', projectPath: '/project', chats: { reader: 'chat' },
@@ -91,4 +92,16 @@ test('proposal keeps its identity outside the inspector group and keyboard frame
   assert.equal(source.nodes[0].phaseId, 'p')
   assert.equal(navigationGraph(source), graph, 'clock updates keep structural identity')
   assert.equal(navigationGraph(graph), graph)
+})
+
+test('searching a replacement assignment selects it, not its collapsed phase (f-mxxikslcy6ay)', () => {
+  const graph = navigationGraph({ runId: 'r', edges: [], nodes: [
+    { id: 'assign-r2', kind: 'assign', proposal: true, phaseId: 'editor', title: 'Assign tasks', attempt: null },
+    { id: 'phase-editor', kind: 'phase', phaseId: 'editor', title: 'Editor', attempt: null },
+    { id: 'task', kind: 'task', phaseId: 'editor', title: 'Form', attempt: null },
+  ] } as never)
+  const hits = searchGraph(graph, 'Assign tasks')
+  assert.deepEqual(hits, ['assign-r2'])
+  assert.equal(shownAs(graph, [], 'assign-r2'), 'assign-r2')
+  assert.ok(![...scopeOf(graph, 'phase-editor')].includes('assign-r2'))
 })
