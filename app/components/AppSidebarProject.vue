@@ -111,8 +111,8 @@ const items = computed<MenuItem[]>(() => {
     { label: t('shell.sidebar.newRun'), onSelect: () => openOrchestrator(at, { enable: true }) },
     { label: only ? t('shell.sidebar.showAll') : t('shell.sidebar.showOnly', { name: own }), divider: true, onSelect: () => ws.showOnly(only ? null : at) },
     { label: t('shell.sidebar.rename'), onSelect: () => void rename() },
-    ...past('settled', t('shell.sidebar.settledChats'), t('shell.sidebar.hideSettled')),
-    ...past('archived', t('shell.sidebar.archivedChats'), t('shell.sidebar.hideArchived')),
+    ...past('settled', t('shell.sidebar.showSettled'), t('shell.sidebar.hideSettled')),
+    ...past('archived', t('shell.sidebar.showArchived'), t('shell.sidebar.hideArchived')),
     ...(ws.openProjects.length > 1 || win.isMain
       ? [{ label: t('shell.titlebar.openInNewWindow'), hint: blocked?.hint, disabled: !!blocked, divider: true, onSelect: () => win.openInNewWindow(at) }]
       : []),

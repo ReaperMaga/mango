@@ -4,7 +4,7 @@ import { useWorkspace, type ColorScheme, type SchemeId, type Corners, type MonoF
 import SettingsSection from './SettingsSection.vue'
 import SettingsGroup from './SettingsGroup.vue'
 import SettingsRow from './SettingsRow.vue'
-import SettingsSchemePicker, { type SchemeOption } from './SettingsSchemePicker.vue'
+import SettingsSchemePicker, { type SchemeGroup, type SchemeOption } from './SettingsSchemePicker.vue'
 import { effectiveScheme } from '~/plugin-host/ids'
 import { isPluginSchemeRegistered, pluginNames, reg } from '~/plugin-host/registry'
 
@@ -13,28 +13,33 @@ const ws = useWorkspace()
 
 const themes = computed(() => (['dark', 'light', 'system'] as const).map(value => ({ value: value as Theme, label: t(`appearance.theme.${value}`) })))
 
-/** Mango's schemes in the order they show: tinted grays, then gradients, then the bold ones. A record, so a new one can't be left out. */
-const order: Record<ColorScheme, number> = {
-  mango: 0, slate: 1, blue: 2, teal: 3, green: 4, purple: 5, pink: 6, red: 7,
-  dusk: 8, fjord: 9, midnight: 10, iris: 11, ember: 12, fern: 13, ripen: 14, blush: 15, grove: 16,
-  uchiha: 17, ink: 18, cocoa: 19, neon: 20, solar: 21,
+/** Which group each of Mango's schemes shows in, in the order it shows there. A record, so a new one can't be left out. */
+const schemeKind: Record<ColorScheme, 'solid' | 'gradient'> = {
+  mango: 'solid', slate: 'solid', blue: 'solid', teal: 'solid', green: 'solid', purple: 'solid', pink: 'solid', red: 'solid',
+  uchiha: 'solid', ink: 'solid', cocoa: 'solid', neon: 'solid', solar: 'solid',
+  dusk: 'gradient', fjord: 'gradient', midnight: 'gradient', iris: 'gradient', ember: 'gradient', fern: 'gradient', ripen: 'gradient', blush: 'gradient', grove: 'gradient',
 }
+const builtIn = (kind: 'solid' | 'gradient'): SchemeOption[] => (Object.keys(schemeKind) as ColorScheme[])
+  .filter(value => schemeKind[value] === kind)
+  .map(value => ({ value, label: t(`appearance.scheme.names.${value}`) }))
 /** Then the ones plugins add (named by their plugin in the tooltip). */
-const schemes = computed<SchemeOption[]>(() => [
-  ...(Object.keys(order) as ColorScheme[]).sort((a, b) => order[a] - order[b]).map(value => ({ value, label: t(`appearance.scheme.names.${value}`) })),
-  ...reg.schemes.map(s => ({
-    value: s.fullId as SchemeId,
-    label: s.label,
-    ...(typeof s.swatch === 'string' && /^[#\w(),.%\s/-]{1,64}$/.test(s.swatch) ? { swatch: s.swatch } : {}),
-    hint: t('appearance.scheme.from', { plugin: pluginNames[s.pluginId] ?? s.pluginId }),
-  })),
-])
+const schemeGroups = computed<SchemeGroup[]>(() => [
+  { id: 'solid', label: t('appearance.scheme.groups.solid'), options: builtIn('solid') },
+  { id: 'gradient', label: t('appearance.scheme.groups.gradient'), options: builtIn('gradient'), gradient: true },
+  {
+    id: 'plugins',
+    label: t('appearance.scheme.groups.plugins'),
+    options: reg.schemes.map(s => ({
+      value: s.fullId as SchemeId,
+      label: s.label,
+      ...(typeof s.swatch === 'string' && /^[#\w(),.%\s/-]{1,64}$/.test(s.swatch) ? { swatch: s.swatch } : {}),
+      hint: t('appearance.scheme.from', { plugin: pluginNames[s.pluginId] ?? s.pluginId }),
+    })),
+  },
+].filter(g => g.options.length))
 /** A plugin scheme whose plugin is not running shows as what applies: Mango. */
 const schemeShown = computed(() => effectiveScheme(ws.scheme, isPluginSchemeRegistered) as SchemeId)
-const schemeWords = computed(() => schemes.value.map(o => o.label).join(' '))
-/** At the row's end: the swatch under the pointer, otherwise the one in use. */
-const peeked = ref<string | null>(null)
-const schemeName = computed(() => peeked.value ?? schemes.value.find(o => o.value === schemeShown.value)?.label)
+const schemeWords = computed(() => schemeGroups.value.flatMap(g => [g.label, ...g.options.map(o => o.label)]).join(' '))
 
 const uiFonts = computed<Array<{ value: UiFont; label: string }>>(() => [
   { value: 'geist', label: 'Geist' },
@@ -79,14 +84,13 @@ const motions = computed<Array<{ value: Motion; label: string }>>(() => [
           <UiSegmented :model-value="ws.theme" :options="themes" :labelledby="labelId" @update:model-value="ws.setTheme" />
         </template>
       </SettingsRow>
-      <SettingsRow :label="t('appearance.scheme.label')" :hint="t('appearance.scheme.hint')" :keywords="schemeWords" :aside="schemeName" stacked>
+      <SettingsRow :label="t('appearance.scheme.label')" :hint="t('appearance.scheme.hint')" :keywords="schemeWords" stacked>
         <template #default="{ labelId }">
           <SettingsSchemePicker
             :model-value="schemeShown"
-            :options="schemes"
+            :groups="schemeGroups"
             :labelledby="labelId"
             @update:model-value="ws.setScheme"
-            @peek="peeked = $event"
           />
         </template>
       </SettingsRow>

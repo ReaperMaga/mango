@@ -108,11 +108,11 @@ The sidebar shows all projects open in this window, each with its chats below it
 - **New chat** starts one in the active project. The **+** on a project's row starts one there. **Search** opens the command palette.
 - Click a project to fold or unfold it. A folded project shows how many of its chats need you, failed or are running.
 - A project shows its first chats and, below them, **2 more**, which shows the rest. Chats that need you, are running or are open on screen always show.
-- **Settled** and **Archived** rows at the end of a project open those chats.
+- Settled and archived chats leave the list. Right-click the project and choose **Show settled chats** or **Show archived chats** to see them at its end; click their **Settled** or **Archived** row to put them away again.
 - The **+** beside **Projects** opens a folder, creates a project or clones a repository.
 - A plugin whose main view is a tab, such as Planner, has its own row under **Plugins**.
 
-Right-click a project or use its **…** menu for a chat in a worktree, an Orchestrator run, renaming it in Mango, a window of its own, project settings or Close.
+Right-click a project or use its **…** menu for a chat in a worktree, an Orchestrator run, renaming it in Mango, its settled and archived chats, a window of its own, project settings or Close.
 
 ### Showing one project
 

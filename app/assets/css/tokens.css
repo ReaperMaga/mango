@@ -131,6 +131,12 @@
   --paint-accent: var(--accent);
   --paint-accent-hover: var(--accent-strong);
 
+  /* A gradient scheme's wash as its swatch in Settings shows it: the same two hues, stronger than the window has
+     them, or it would look flat at that size. */
+  --hue-wash: var(--hue-ground);
+  --swatch-app: linear-gradient(150deg in oklab, oklch(0.34 0.075 var(--hue-wash)) 0%, oklch(0.16 0.014 var(--hue-ink)) 100%);
+  --swatch-sheet: linear-gradient(150deg in oklab, oklch(0.46 0.095 var(--hue-wash)) 0%, oklch(0.20 0.018 var(--hue-ink)) 85%);
+
   /* Lines: hairlines between things, the outline of a box, and that outline under the pointer (and tree lines). */
   --line-soft: oklch(0.2850 calc(0.011 * var(--ground-tint)) var(--hue-ground));
   --line: oklch(0.3523 calc(0.012 * var(--ground-tint)) var(--hue-ground));
@@ -226,6 +232,10 @@
   --paint-sheet: var(--bg-canvas);
   --paint-accent: var(--accent);
   --paint-accent-hover: var(--accent-strong);
+
+  --hue-wash: var(--hue-ground);
+  --swatch-app: linear-gradient(150deg in oklab, oklch(0.80 0.075 var(--hue-wash)) 0%, oklch(0.94 0.016 var(--hue-ink)) 100%);
+  --swatch-sheet: linear-gradient(150deg in oklab, oklch(0.87 0.065 var(--hue-wash)) 0%, oklch(0.99 0.006 var(--hue-ink)) 85%);
 
   --line-soft: oklch(0.9219 calc(0.006 * var(--ground-tint)) var(--hue-ink));
   --line: oklch(0.8514 calc(0.008 * var(--ground-tint)) var(--hue-ink));
@@ -557,6 +567,7 @@
 [data-scheme='dusk'] {
   --hue-ground: 160;
   --hue-ink: 150;
+  --hue-wash: 200;
   --ground-tint: 1;
 
   --paint-app: linear-gradient(160deg in oklab, oklch(0.196 0.016 184) 0%, oklch(0.172 0.008 205) 100%);
