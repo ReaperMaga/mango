@@ -53,19 +53,22 @@ function serverLeftRunning(foreground: (object | string)[] = []) {
 }
 
 test('foreground Bash needs an unambiguous process exit, regardless of stdout or turn success', async () => {
-  // Synthetic stream-json examples. A normal foreground reply can lack any numeric exit.
+  // Synthetic stream-json examples. A plain foreground success has no exit field and is exit 0: a failure is an error result.
   const output = { stdout: '24 passed\n', stderr: '', interrupted: false, isImage: false }
   const zero = { ...output, exitCode: 0 }
   const t = serverLeftRunning([
     zero, { ...output, exit_code: 3 }, output, { ...zero, interrupted: true }, { ...zero, timedOut: true },
     { ...zero, backgroundTaskId: 'bg' }, { ...zero, partial: true }, { ...zero, exit_code: 1 }, { ...output, exitCode: '0' },
     { ...zero, status: 'running' },
+    // Claude Code's own marks for a nonzero exit it does not call an error, and results that prove nothing.
+    { ...output, returnCodeInterpretation: 'No matches found' }, { ...output, hiddenRunFailure: 'tests' }, { ...output, interrupted: true },
+    { ...output, timedOutAfterMs: 1000 }, { ...output, backgroundTaskId: 'bg' }, { stdout: '24 passed\n' }, '24 passed',
   ])
   for (let i = 0; i < 200 && !t.events.some(e => e.type === 'answered'); i++) await wait(5)
   t.run.wrapUp!()
   await t.over
   const codes = t.events.flatMap(e => e.type === 'tool-end' && e.id.startsWith('bash-') ? [e.exitCode] : [])
-  assert.deepEqual(codes, [0, 3, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined])
+  assert.deepEqual(codes, [0, 3, 0, ...Array(14).fill(undefined)])
   assert.ok(t.events.some(e => e.type === 'tool-end' && e.exitCode === 3 && e.status === 'error'))
 })
 

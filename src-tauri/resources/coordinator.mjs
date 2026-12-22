@@ -1,4 +1,4 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. 9dc054bc32fb52bc08770b8ca1050eff
+// Built from app/ by `pnpm coordinator:build`. Do not edit. ff1cd951d025c4a0f05ea22d57ce801f
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/verificationContext.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/coordinator/workspaceRunner.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/chatSaves.ts app/utils/criterionEvidence.ts app/utils/envPath.ts app/utils/envShared.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/orchestratorView.ts app/utils/runAssignments.ts app/utils/runCapabilities.ts app/utils/runCi.ts app/utils/runDecisions.ts app/utils/runEvidence.ts app/utils/runFacts.ts app/utils/runInbox.ts app/utils/runKnowledge.ts app/utils/runObservations.ts app/utils/runRecord.ts app/utils/runRedaction.ts app/utils/runReviewImpact.ts app/utils/runTasks.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { accessSync, chmodSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, statfsSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -1462,7 +1462,15 @@ function run$3(options) {
 			const sub = subagents.get(b.tool_use_id);
 			if (sub && !isError && (sub.background || extra?.status === "async_launched")) summary = "in background";
 			const failure = isError && typeof extra === "string" && !/\b(?:interrupted|cancelled|canceled|timed? out|timeout|background)\b/i.test(extra) ? /^Error: Exit code ([1-9]\d{0,8})(?:\r?\n|$)/.exec(extra) : null;
-			const code = failure ? Number(failure[1]) : extra?.exitCode ?? extra?.exit_code;
+			const succeeded = !isError && extra?.interrupted === false && typeof extra.stdout === "string" && [
+				extra.exitCode,
+				extra.exit_code,
+				extra.returnCodeInterpretation,
+				extra.exitMeaning,
+				extra.hiddenRunFailure,
+				extra.timedOutAfterMs
+			].every((x) => x === void 0);
+			const code = failure ? Number(failure[1]) : succeeded ? 0 : extra?.exitCode ?? extra?.exit_code;
 			const exited = t?.name === "Bash" && !interrupted && !t.shape.background && content.length === 1 && summary !== "in background" && !extra?.interrupted && !extra?.backgroundTaskId && !extra?.background_task_id && !extra?.timedOut && !extra?.timed_out && !extra?.partial && !extra?.signal && !extra?.cancelled && !extra?.canceled && (extra?.status === void 0 || extra.status === "completed" || extra.status === "exited") && Number.isSafeInteger(code) && (!isError || code !== 0) && (extra.exitCode === void 0 || extra.exitCode === code) && (extra.exit_code === void 0 || extra.exit_code === code);
 			emit({
 				type: "tool-end",
@@ -6386,7 +6394,7 @@ var CREDENTIALS = [
 	[/\b(?:AIza[\w-]{20,}|npm_[A-Za-z0-9]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|glpat-[\w-]{16,}|sk-(?:ant-|proj-)?[\w-]{16,}|[rs]k_(?:live|test)_\w{16,}|xox[abprs]-[\w-]{10,}|(?:AKIA|ASIA)[0-9A-Z]{16}|hf_[A-Za-z]{30,}|SG\.[\w-]{16,}\.[\w-]{16,}|eyJ[\w-]{10,}\.[\w-]{10,}(?:\.[\w-]*)?)/g, "[credential]"],
 	[/\b[\w.%+-]{1,100}:[^\s@/]{1,200}@(?=[\w-])/g, "[credential]@"]
 ];
-var SENTENCE = new RegExp(String.raw`${BOUNDARY}(?:${SECRET_NOUN}|login(?=\s*(?:[:=|→]|->|(?:is|was|ist)\b)))${END}(?!\s+${METRIC}${END})(["'*\x60]{0,3}(?:\s+|(?=[:=,|→]|->))${CLAUSE})`, "giu");
+var SENTENCE = new RegExp(String.raw`${BOUNDARY}(?:${SECRET_NOUN}(?:-[\p{L}-]{1,30}(?=["'*\x60]{0,3}\s*[:=]))?|login(?=\s*(?:[:=|→]|->|(?:is|was|ist)\b)))${END}(?!\s+${METRIC}${END})(["'*\x60]{0,3}(?:\s+|(?=[:=,|→]|->))${CLAUSE})`, "giu");
 function redactCredentials(input) {
 	let text = input.slice(0, 2e4).replace(/\x1b\[[0-9;]*[a-z]/gi, "").replace(/<!--[\s\S]*?(?:-->|$)/g, "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
 	for (const [pattern, replacement] of CREDENTIALS) text = text.replace(pattern, replacement);
@@ -11057,6 +11065,16 @@ function commitLine(o, p, what) {
 	if (!o.settings.commit) return "Do not commit.";
 	return p?.issue ? `${what} with a Conventional Commit message, with "Refs #${p.issue.number}" in its body (not "Closes": Mango closes the issue).` : `${what} with a Conventional Commit message.`;
 }
+/**
+* How a required test counts, for the lead's build and fix turns: Mango keeps only a check it saw exit as a command of
+* its own, after which the turn ran and changed nothing (`observedChecks` in `runInbox.ts`). Empty when none is due.
+*/
+function checkLine(o, p) {
+	const due = (p.criteria ?? []).filter((c) => c.method === "test" && (c.required || o.settings.requireTests)).map((c) => c.description.trim());
+	const commands = [...new Set(due.filter(observedTestCommand))].slice(0, 10);
+	if (!commands.length && (!o.settings.requireTests || due.length)) return "";
+	return `End this turn with the required ${commands.length ? `checks: ${commands.map((c) => "`" + c + "`").join(", ")}` : "test run (such as `pnpm test`)"}. Run each as its own foreground command, exactly as written, from the folder you started in: no \`cd\`, pipe, redirect or chaining. Mango counts only these results, and any command or edit after them discards them${o.settings.commit ? ", so commit first" : ""}.`;
+}
 function findingLine(f, mark) {
 	return `- [${f.id}] ${f.severity}${mark ? ` (${mark})` : ""}: ${f.title}${f.where ? ` (${f.where})` : ""}${f.detail ? `\n  ${f.detail.replace(/\n/g, "\n  ")}` : ""}`;
 }
@@ -11250,6 +11268,7 @@ function jobPrompt(o, job, persona, opts) {
 				reports.length ? `The workers finished their tasks. Their reports:\n\n${reports.join("\n\n")}\n\nCheck their work in the code (do not trust the reports alone), integrate it, do what failed or is missing, and finish the phase.` : ["Build this phase yourself.", emptyAssignmentReason(o, o.phases[job.phase])].filter(Boolean).join(" "),
 				stageGuide(o, o.phases[job.phase])?.delegate === "lead" && !managed(o) ? "Finish the whole phase with the stated stage output and direct evidence. Preserve required checks and leave later stages for their own phases." : "Finish the whole phase: no stubs or placeholders. Run the build and the tests, start the app if it has one and try what the phase delivers, and fix what fails.",
 				commitLine(o, o.phases[job.phase], "When it works, commit the phase"),
+				checkLine(o, o.phases[job.phase]),
 				"Write the phase results for the user and reviewers (under 150 words). Say what changed, where, how to try it, and what remains missing or unverified. Include concrete evidence appropriate to the project, such as a command and its actual output, an API response, a test result or observed UI behavior. Omit sensitive data.",
 				SCREENSHOT_PROMPT
 			].filter(Boolean).join("\n\n");
@@ -11293,6 +11312,7 @@ function jobPrompt(o, job, persona, opts) {
 				fixOptions(o, p, job.round),
 				"Fix every finding marked \"must fix\" properly, whatever its severity: those hold the phase. Fix the optional ones when they are cheap. If a finding is wrong, do not change the code for it: say why. Run the build and the tests again afterwards.",
 				commitLine(o, p, "Commit the fixes"),
+				checkLine(o, p),
 				"Reply with one line per finding id: what you did, or why not. Include the observed result of checking the fixes. The reviewers read this.",
 				SCREENSHOT_PROMPT
 			].filter(Boolean).join("\n\n");

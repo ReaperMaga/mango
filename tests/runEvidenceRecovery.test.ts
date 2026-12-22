@@ -1,9 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Evidence } from '../app/types/orchestration.ts'
-import { applyPlan, newOrchestration, normalizeOrchestration, startRun } from '../app/utils/orchestration.ts'
+import { applyPlan, checkLine, newOrchestration, normalizeOrchestration, startRun } from '../app/utils/orchestration.ts'
 import { closureHolds } from '../app/utils/runDecisions.ts'
 import { runOutcome } from '../app/utils/runFacts.ts'
+import { observedChecks } from '../app/utils/runInbox.ts'
 import { phaseBranch } from '../app/utils/orchestrationWorkflow.ts'
 
 function finished() {
@@ -90,4 +91,27 @@ test('unlinked required tests use the observed command grammar before and after 
       assert.equal(runOutcome(run), valid ? 'complete' : 'unverified')
     }
   }
+})
+
+test('the lead is told how a required check counts, matching what the driver keeps', () => {
+  const o = finished()
+  const p = o.phases[0]!
+  assert.match(checkLine(o, p), /checks: `pnpm test`\. .*own foreground command.*so commit first\.$/)
+  o.settings.commit = false
+  assert.doesNotMatch(checkLine(o, p), /commit first/)
+  // Nothing is due: no line. A required test without a command of the counted kind cannot be asked for literally.
+  p.criteria![0]!.required = false
+  o.settings.requireTests = false
+  assert.equal(checkLine(o, p), '')
+  p.criteria = []
+  assert.equal(checkLine(o, p), '')
+  o.settings.requireTests = true
+  assert.match(checkLine(o, p), /the required test run/)
+
+  // What the line promises: only the last, unchained commands of the turn are kept.
+  const row = (target: string, exitCode = 0) => ({ type: 'tool', tool: 'bash', id: 'b' + target.length, target, status: 'ok', exitCode })
+  const kept = (...targets: string[]) => observedChecks(p, [{ id: 'm', role: 'agent', createdAt: 1, parts: targets.map(x => row(x)) } as never]).map(c => c.command)
+  assert.deepEqual(kept('git commit -m x', 'pnpm test'), ['pnpm test'])
+  assert.deepEqual(kept('pnpm test', 'git commit -m x'), [])
+  assert.deepEqual(kept('cd app && pnpm test'), [])
 })

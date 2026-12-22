@@ -47,6 +47,7 @@ import { askPlan, awaitingPlan, closureHolds, invalidate, propose, reconcileScop
 import { checkSuperseded, completionRevision, runOutcome } from './runFacts.ts'
 import { affectedApprovers, reviewScope } from './runReviewImpact.ts'
 import { knowledgeLines, runKnowledge } from './runKnowledge.ts'
+import { observedTestCommand } from './criterionEvidence.ts'
 import { cleanExcerpt } from './orchestrationSource.ts'
 import { managedReviewComplete } from './orchestrationWorkflow.ts'
 import { restoreRun, validOutcome } from './runRecord.ts'
@@ -1824,6 +1825,19 @@ function commitLine(o: Orchestration, p: Phase | undefined, what: string): strin
     : `${what} with a Conventional Commit message.`
 }
 
+/**
+ * How a required test counts, for the lead's build and fix turns: Mango keeps only a check it saw exit as a command of
+ * its own, after which the turn ran and changed nothing (`observedChecks` in `runInbox.ts`). Empty when none is due.
+ */
+export function checkLine(o: Orchestration, p: Phase): string {
+  const due = (p.criteria ?? []).filter(c => c.method === 'test' && (c.required || o.settings.requireTests)).map(c => c.description.trim())
+  const commands = [...new Set(due.filter(observedTestCommand))].slice(0, 10)
+  if (!commands.length && (!o.settings.requireTests || due.length)) return ''
+  return `End this turn with the required ${commands.length ? `checks: ${commands.map(c => '`' + c + '`').join(', ')}` : 'test run (such as `pnpm test`)'}. ` +
+    'Run each as its own foreground command, exactly as written, from the folder you started in: no `cd`, pipe, redirect or chaining. ' +
+    `Mango counts only these results, and any command or edit after them discards them${o.settings.commit ? ', so commit first' : ''}.`
+}
+
 function findingLine(f: Finding, mark?: string): string {
   return `- [${f.id}] ${f.severity}${mark ? ` (${mark})` : ''}: ${f.title}${f.where ? ` (${f.where})` : ''}${f.detail ? `\n  ${f.detail.replace(/\n/g, '\n  ')}` : ''}`
 }
@@ -2028,6 +2042,7 @@ function jobPrompt(o: Orchestration, job: Job, persona: Persona, opts: { task?: 
           ? 'Finish the whole phase with the stated stage output and direct evidence. Preserve required checks and leave later stages for their own phases.'
           : 'Finish the whole phase: no stubs or placeholders. Run the build and the tests, start the app if it has one and try what the phase delivers, and fix what fails.',
         commitLine(o, o.phases[job.phase], 'When it works, commit the phase'),
+        checkLine(o, o.phases[job.phase]!),
         'Write the phase results for the user and reviewers (under 150 words). Say what changed, where, how to try it, and what remains missing or unverified. Include concrete evidence appropriate to the project, such as a command and its actual output, an API response, a test result or observed UI behavior. Omit sensitive data.',
         SCREENSHOT_PROMPT,
       ].filter(Boolean).join('\n\n')
@@ -2077,6 +2092,7 @@ function jobPrompt(o: Orchestration, job: Job, persona: Persona, opts: { task?: 
         fixOptions(o, p, job.round),
         'Fix every finding marked "must fix" properly, whatever its severity: those hold the phase. Fix the optional ones when they are cheap. If a finding is wrong, do not change the code for it: say why. Run the build and the tests again afterwards.',
         commitLine(o, p, 'Commit the fixes'),
+        checkLine(o, p),
         'Reply with one line per finding id: what you did, or why not. Include the observed result of checking the fixes. The reviewers read this.',
         SCREENSHOT_PROMPT,
       ].filter(Boolean).join('\n\n')

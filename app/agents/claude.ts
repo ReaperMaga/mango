@@ -744,14 +744,16 @@ function run(options: AgentRunOptions): AgentRun {
       else if (diff && t?.shape.tool === 'write') summary = `+${diff.filter(l => l.kind === 'add').length}`
       const sub = subagents.get(b.tool_use_id)
       if (sub && !isError && (sub.background || extra?.status === 'async_launched')) summary = 'in background'
-      // Bash commonly returns only stdout, stderr and interrupted:false. That
-      // says nothing about the process exit, even with is_error:false.
-      // Some foreground failures carry the exit in the tool's error envelope.
+      // Bash has no exit field. A nonzero exit is always an error result whose envelope names it ("Exit code 1"), so a
+      // plain foreground success is exit 0 (checked on 17,000 results of Claude Code 2.1, 2026-12-22). The exceptions
+      // name themselves: a code read as an answer (grep's 1), and a test run whose failure a pipe or chain hid.
       // Never read a code from stdout, assistant prose or a background launch.
       const failure = isError && typeof extra === 'string' &&
         !/\b(?:interrupted|cancelled|canceled|timed? out|timeout|background)\b/i.test(extra)
         ? /^Error: Exit code ([1-9]\d{0,8})(?:\r?\n|$)/.exec(extra) : null
-      const code = failure ? Number(failure[1]) : extra?.exitCode ?? extra?.exit_code
+      const succeeded = !isError && extra?.interrupted === false && typeof extra.stdout === 'string' &&
+        [extra.exitCode, extra.exit_code, extra.returnCodeInterpretation, extra.exitMeaning, extra.hiddenRunFailure, extra.timedOutAfterMs].every(x => x === undefined)
+      const code = failure ? Number(failure[1]) : succeeded ? 0 : extra?.exitCode ?? extra?.exit_code
       const exited = t?.name === 'Bash' && !interrupted && !t.shape.background && content.length === 1 && summary !== 'in background' &&
         !extra?.interrupted && !extra?.backgroundTaskId && !extra?.background_task_id && !extra?.timedOut && !extra?.timed_out &&
         !extra?.partial && !extra?.signal && !extra?.cancelled && !extra?.canceled &&
