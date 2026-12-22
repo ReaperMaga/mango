@@ -2,6 +2,20 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.59.0
+
+### New
+
+- Work in a redesigned app: one sidebar with your projects as folders, named tabs in the tool window, and the same fields, buttons and menus everywhere.
+- Show one project on its own from its row in the sidebar. This replaces the separate project view.
+- Follow an Orchestrator run as a live graph, with a timeline and its results, pictures included. One box holds its questions and your messages to the team, and the team's chats open from the run.
+- Let a run keep going without you. It settles its own questions and repairs failed steps, but never grants a permission. This is on in new runs, and you can turn it off in the run's settings.
+- See when a run did not reach its goal: it now ends as Incomplete instead of Done.
+- Set up an environment from one page that shows what to do next. Each tool installs, updates and signs in on its own row.
+- Pick a color scheme by name from small previews, with solid colors and gradients in separate groups.
+- Show a project's settled and archived chats from its menu.
+- Find plugins such as Planner in their own section of the sidebar.
+
 ## 0.58.0
 
 ### New
