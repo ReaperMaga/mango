@@ -245,6 +245,7 @@ export function restoreRun(o: Orchestration, raw: Orchestration, files: (value: 
       if (a.key) t.key = a.key
       if (a.groupId) t.groupId = a.groupId
       if (a.dispatch) t.dispatch = a.dispatch
+      if (integer(a.revision)) t.revision = a.revision
       if (a.handoff && member(a.handoff.persona) && text(a.handoff.report, 6000) && integer(a.handoff.at)) t.handoff = copy(a.handoff)
       if (a.assigned && text(a.assigned.model, 256) && text(a.assigned.agent, 40)) t.assigned = copy(a.assigned)
       for (const k of ['dependsOn', 'reads', 'writes', 'criteria', 'resources'] as const) if (a[k]) t[k] = a[k].slice()

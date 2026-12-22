@@ -59,7 +59,7 @@ function launchGuard(o: Orchestration, phase: Phase, task: PhaseTask) {
 /** Capture the assignment before waiting on either the engine or the serialized checkout queue. */
 export function integrationGuard(o: Orchestration, phase: Phase, task: PhaseTask) {
   const identity = () => JSON.stringify([o.id, o.plan?.revision, o.plan?.approved, o.policy, phase.id, phase.revision,
-    task.id, task.workspace?.result, task.dispatch, task.assigned, task.writes, task.reads, task.resolvedTree])
+    task.id, task.workspace?.result, task.dispatch, task.persona, task.title, task.brief, task.revision, task.assigned, task.writes, task.reads, task.resolvedTree])
   const asked = identity()
   return () => o.status === 'running' && !awaitingPlan(o) && !o.plan?.request && !waitingMessages(o).length &&
     o.phases.find(p => p.status !== 'done') === phase && phase.tasks?.includes(task) &&

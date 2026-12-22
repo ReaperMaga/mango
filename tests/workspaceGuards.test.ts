@@ -7,7 +7,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Orchestration, Phase, PhaseTask } from '../app/types/orchestration.ts'
-import { addMessage, applyPlan, applyTasks, newOrchestration, normalizeOrchestration, parseTasks, resume, startRun } from '../app/utils/orchestration.ts'
+import { addMessage, applyPlan, applyTaskReport, applyTasks, newOrchestration, normalizeOrchestration, beginJob, parseTasks, resume, startRun } from '../app/utils/orchestration.ts'
 import { setWorkerGroups } from '../app/utils/runWorkflow.ts'
 import { createControl, drive, type Control, type EngineDeps } from '../app/utils/orchestrationEngine.ts'
 import { mockTeamReply } from '../app/utils/mockTeam.ts'
@@ -102,6 +102,7 @@ const cases: Record<string, (o: Orchestration, control: Control, task: PhaseTask
   'ownership lost': (_, __, ___, lost) => lost(),
   're-dispatched task': (_, __, task) => { task.dispatch = 'another-dispatch' },
   'changed write scope': (_, __, task) => { task.writes = ['new.ts'] },
+  'changed persona': (o, __, task) => { task.persona = o.personas.find(p => p.role === 'worker' && p.id !== task.persona)!.id },
   'changed plan': o => { o.plan = { revision: 6, approved: 6, history: [] } },
   'task no longer integrating': (_, __, task) => { task.integration = 'conflict' },
 }
@@ -284,5 +285,50 @@ test('a refused open is a launch that never started: Resume opens it again and f
     assert.equal((await drive(saved, again.deps)).kind, 'done', `${name}: ${saved.note}`)
     assert.equal(new Set(again.ops(again.performed, 'integrate')).size, 2)
     assert.equal(again.ops(again.performed, 'integrate').length, 2, 'each task integrated once')
+  }
+})
+
+test('a revised phase goal never integrates worker results made for the old requirements', async () => {
+  const o = planned()
+  const w = wired(o, o => { assert.ok(addMessage(o, 'Investigation only: change no files', { goal: true })) })
+  const turn = w.deps.runTurn
+  const steered: string[] = []
+  w.deps.runTurn = async (persona, prompt, opts, current) => {
+    if (/^The person who set the goal sent the team/m.test(prompt)) {
+      steered.push(prompt)
+      return { status: 'done', text: 'Revised.\n\n' + block('steer', { change: true, phases: [{ title: 'Phase', goal: 'Investigate only, change no files' }] }) }
+    }
+    return turn(persona, prompt, opts, current)
+  }
+  await drive(o, w.deps)
+  assert.equal(steered.length, 1)
+  const p = o.phases[0]!
+  assert.equal(p.goal, 'Investigate only, change no files')
+  assert.deepEqual(w.integrated(), [], 'no stale patch reached the checkout')
+  for (const t of p.tasks!) {
+    assert.notEqual(t.integration, 'integrated')
+    assert.match(t.report ?? '', /requirements changed/)
+  }
+  // The lead reconciled them in its build turn: the run went on without them.
+  assert.equal(o.status, 'done')
+})
+
+test('a reply dispatched under an older phase revision fails to the lead instead of integrating', () => {
+  for (const isolated of [true, false]) {
+    const o = planned()
+    const p = o.phases[0]!
+    const task = p.tasks![0]!
+    task.isolated = isolated
+    beginJob(o, { kind: 'work', phase: 0, tasks: [task.id] })
+    assert.equal(task.revision, p.revision ?? 0)
+    p.revision = (p.revision ?? 0) + 1
+    applyTaskReport(o, 0, task.id, 'Changed a.ts')
+    if (isolated) {
+      assert.equal(task.status, 'failed')
+      assert.equal(task.integration, undefined)
+      assert.match(task.report!, /requirements changed[\s\S]*Changed a\.ts/)
+    } else assert.equal(task.status, 'done')
+    const saved = normalizeOrchestration(JSON.parse(JSON.stringify(o)))!
+    assert.equal(saved.phases[0]!.tasks![0]!.revision, task.revision)
   }
 })

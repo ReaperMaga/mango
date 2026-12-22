@@ -1074,7 +1074,7 @@ const taskOf = (o: Orchestration, phase: number, id: string): PhaseTask | undefi
 export function startTask(o: Orchestration, phase: number, id: string, now = Date.now()) {
   const t = taskOf(o, phase, id)
   if (!t || t.status === 'working') return
-  if (o.format) { t.dispatch = uid('dispatch'); t.startedAt ??= now }
+  if (o.format) { t.dispatch = uid('dispatch'); t.startedAt ??= now; t.revision = o.phases[phase]!.revision ?? 0 }
   t.status = 'working'
   log(o, 'task-started', now, { phase, persona: t.persona, text: t.title })
 }
@@ -1083,6 +1083,11 @@ export function startTask(o: Orchestration, phase: number, id: string, now = Dat
 export function applyTaskReport(o: Orchestration, phase: number, id: string, reply: string, now = Date.now(), screenshot?: ReportScreenshot) {
   const t = taskOf(o, phase, id)
   if (!t) return
+  // Made for requirements that changed while it worked: the lead reconciles it, the checkout never takes it as it is.
+  if (o.format && t.isolated && t.revision !== undefined && t.revision !== (o.phases[phase]!.revision ?? 0)) {
+    t.report = clean(proseOf(reply), LEN.report, true) || 'Done.'
+    return supersedeTask(o, phase, t, now)
+  }
   if (o.format) {
     t.endedAt = now
     if (t.isolated) t.integration = 'pending'
@@ -1096,6 +1101,15 @@ export function applyTaskReport(o: Orchestration, phase: number, id: string, rep
 /** A persona's background work was stopped at the limit (`watchBackground`): the log says what, its result unverified. */
 export function noteStoppedWork(o: Orchestration, job: Job, persona: string, titles: string[], now = Date.now()) {
   log(o, 'work-stopped', now, { ...('phase' in job ? { phase: job.phase } : {}), persona, text: clean(titles.join(', '), LEN.event) || 'background work' })
+}
+
+export const SUPERSEDED_TASK = 'Not integrated: the phase requirements changed after this task started. Its worktree result is kept for reference.'
+
+/** An isolated result made for older requirements fails to the lead with its report, instead of integrating. */
+export function supersedeTask(o: Orchestration, phase: number, t: PhaseTask, now = Date.now()) {
+  if (!t.isolated || t.integration === 'integrating' || t.integration === 'integrated' || t.integration === 'conflict') return
+  delete t.integration
+  failTask(o, phase, t.id, SUPERSEDED_TASK + (t.report ? '\n' + t.report : ''), now)
 }
 
 /** A task that could not be done: the lead gets the failure at integration. */

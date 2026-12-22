@@ -126,6 +126,8 @@ export interface PhaseTask {
   startedAt?: number
   endedAt?: number
   dispatch?: string
+  /** The phase's `revision` at the last dispatch. An isolated result from an older revision is never integrated. */
+  revision?: number
   assigned?: OrchestrationDefaults
   isolated?: boolean
   integration?: 'pending' | 'integrating' | 'integrated' | 'conflict'

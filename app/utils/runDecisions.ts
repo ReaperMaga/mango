@@ -1,6 +1,6 @@
 import type { Attachment } from '../types/chat.ts'
 import type { Decision, DecisionAction, Evidence, FeedbackItem, Orchestration, Phase, PhaseTask } from '../types/orchestration.ts'
-import { assignmentDue, findingBlocks, MAX_REVIEW_ROUNDS, reviewersOf } from './orchestration.ts'
+import { assignmentDue, findingBlocks, MAX_REVIEW_ROUNDS, reviewersOf, supersedeTask } from './orchestration.ts'
 import { managed } from './executionPolicy.ts'
 import { managedReviewComplete } from './orchestrationWorkflow.ts'
 import { recordId, requiredStages, stageGuide, validRunId, workflowProblems } from './runWorkflow.ts'
@@ -41,6 +41,8 @@ export const REWRITE_LIMIT = 'All five review rounds are used. Start a new run w
 
 export function revisePhase(o: Orchestration, p: Phase) {
   invalidate(p)
+  const i = o.phases.indexOf(p)
+  for (const t of p.tasks ?? []) if (t.status === 'done' && t.isolated) supersedeTask(o, i, t)
   delete p.summary
   delete p.screenshot
   if (p.delivery) {
