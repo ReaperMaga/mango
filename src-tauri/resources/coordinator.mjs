@@ -1,4 +1,4 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. 0faf51b03fb0f0030ea90b9c6e37986a
+// Built from app/ by `pnpm coordinator:build`. Do not edit. 68c6961162ca9bc61e8fed93d9cc0df5
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/chatSaves.ts app/utils/criterionEvidence.ts app/utils/envPath.ts app/utils/envShared.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/orchestratorView.ts app/utils/runAssignments.ts app/utils/runDecisions.ts app/utils/runFacts.ts app/utils/runInbox.ts app/utils/runObservations.ts app/utils/runRecord.ts app/utils/runRedaction.ts app/utils/runTasks.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { accessSync, chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, statfsSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -6477,15 +6477,26 @@ var STAGE_GUIDES = {
 	"deliver": guide("delivery", "lead", "What changed, how it was verified and what is left.", "Verification results are observed, limitations named.")
 };
 /** Stage instructions that ask for workers keep the assignment turn: an explicit requirement beats the default. */
-var ASKS_FOR_WORKERS = /\b(?:workers?|delegat\w*|in parallel|parallel(?:ly| tasks?)|split (?:it|the work)|assign\w*)\b/i;
+function delegation(instructions = "") {
+	const clauses = instructions.split(/[.!?;\n]+/).map((s) => s.trim().replace(/^(?:[-*]\s*|please\s+|(?:the )?lead (?:must|shall|should) )/i, ""));
+	const forbidWorkers = clauses.some((s) => /^(?:(?:do not|don't|never|not|avoid) (?:delegat(?:e|ing)|(?:use|using|assign|assigning)\b.*\bworkers?)|no (?:workers?|delegation)|(?:work|investigate|proceed) alone|lead[- ]only)\b/i.test(s));
+	return {
+		forbidWorkers,
+		explicitWorkers: !forbidWorkers && clauses.some((s) => /^(?:delegate\b|(?:assign|split|distribute)\b.*\b(?:to|across|among|between) (?:\w+ ){0,2}workers?\b|(?:use|engage|assign) (?:\w+ ){0,2}workers?\b|workers? (?:must|shall)\b(?! not)|(?:worker assignments?|delegation|workers?) (?:is |are )?required\b)/i.test(s))
+	};
+}
+function missingWorkers(o) {
+	return !o.personas.some((p) => p.role === "worker") && !!stagedWorkflow(o)?.stages.some((s) => delegation(s.instructions).explicitWorkers);
+}
 function guidance(stage) {
 	const guide = STAGE_GUIDES[stage.type];
 	if (!guide) return;
-	const explicitWorkers = !!stage.instructions && ASKS_FOR_WORKERS.test(stage.instructions);
+	const { explicitWorkers, forbidWorkers } = delegation(stage.instructions);
 	return {
 		...guide,
-		delegate: explicitWorkers ? "workers" : guide.delegate,
-		explicitWorkers
+		delegate: forbidWorkers ? "lead" : explicitWorkers ? "workers" : guide.delegate,
+		explicitWorkers,
+		forbidWorkers
 	};
 }
 /** The stage of a phase in a staged workflow, with its guide. Unstaged runs (the default Build workflow) have none. */
@@ -7359,6 +7370,8 @@ function phaseIssue(o, i) {
 		labels: labelsFor(title, "phase")
 	};
 }
+/** The marker a created issue's body carries, so a lost answer can be reconciled with what GitHub accepted. */
+var creationMarker = (token) => "<!-- mango-create-" + token + " -->";
 function taskIssue(o, phase, task) {
 	const subject = task.title.replace(ISSUE_PREFIX, "");
 	const title = issueTitle([task.fix ? "fix: " + subject : task.title], "complete the assigned task");
@@ -7898,7 +7911,24 @@ function workflowFor(o, execute, tracker, save, interrupted, checkpoint) {
 					if (!task.issue) {
 						requireThat(task.status === "pending" && !interrupted(), "Missing issue before task " + task.title);
 						const { title, body, labels } = taskIssue(o, p, task);
-						task.issue = await tracker.create(title, body, labels);
+						const token = recordId("issue");
+						o.tracker.creating = {
+							token,
+							title,
+							at: Date.now(),
+							phase: p.id,
+							task: task.id
+						};
+						save();
+						await checkpoint?.();
+						if (interrupted() || o.phases[job.phase] !== p || !p.tasks?.includes(task) || task.issue || task.status !== "pending") {
+							delete o.tracker.creating;
+							save();
+							checkControl();
+							throw new WorkflowInterrupted("Task issue creation interrupted. Resume to verify the current requirements.");
+						}
+						task.issue = await tracker.create(title, body + "\n" + creationMarker(token), labels);
+						delete o.tracker.creating;
 						save();
 					}
 					if ([
@@ -7964,6 +7994,10 @@ function workflowFor(o, execute, tracker, save, interrupted, checkpoint) {
 	};
 }
 // app/utils/criterionEvidence.ts
+/** The same conservative test command grammar for planned checks, live tools and saved unlinked results. */
+function observedTestCommand(command) {
+	return typeof command === "string" && /^(?:(?:npm|pnpm|yarn|bun|cargo|go) (?:run )?test|node --test|pytest|python -m pytest|vitest run)(?: [\w./:=@-]+)*$/.test(command);
+}
 /** Validate provenance before using a live result and before restoring it from disk. */
 function validProcessResult(e) {
 	const v = e.observation;
@@ -8024,7 +8058,7 @@ function syncCriteria(o, p, supplied = p.criteria) {
 	p.criteria = [...new Set(p.checks ?? [])].map((description) => {
 		const current = p.criteria?.find((c) => c.description === description);
 		if (current) return current;
-		const automated = /^(?:(?:npm|pnpm|yarn|bun|cargo|go) (?:run )?test|node --test|pytest|python -m pytest|vitest run)(?: [\w./:=@-]+)*$/.test(description);
+		const automated = observedTestCommand(description);
 		return {
 			id: recordId("c"),
 			description,
@@ -8043,8 +8077,15 @@ function syncCriteria(o, p, supplied = p.criteria) {
 function canRequestRewrite(o, phase) {
 	return !reviewersOf(o).length || phase.rounds.length < 5;
 }
+/** A pending rebuild or a saved rebuild still awaiting its first independent review. */
+function rewriteBlocked(o, p) {
+	return !canRequestRewrite(o, p) && (p.summary === void 0 || !!p.revisionRequested || !!p.rounds.at(-1)?.rewritten);
+}
+var REWRITE_LIMIT = "All five review rounds are used. Start a new run with the outstanding requirements.";
 function revisePhase(o, p) {
 	invalidate(p);
+	const i = o.phases.indexOf(p);
+	for (const t of p.tasks ?? []) if (t.status === "done" && t.isolated) supersedeTask(o, i, t);
 	delete p.summary;
 	delete p.screenshot;
 	if (p.delivery) {
@@ -8100,6 +8141,7 @@ function confirmCriterion(o, p, criterionId, summary, files = []) {
 }
 function closureHolds(o, p, signingOff = false) {
 	if (!o.format || p.skipped) return [];
+	if (rewriteBlocked(o, p)) return [REWRITE_LIMIT];
 	const first = p.rounds.findLastIndex((r) => r.rewritten) + 1;
 	if (first && reviewersOf(o).some((w) => !p.rounds[first]?.reviews.some((v) => v.persona === w.id))) return ["Review required after rewrite. Increase review rounds to continue."];
 	if (p.closure?.revision === (p.revision ?? 0) && p.closure.exception) return [];
@@ -8114,7 +8156,7 @@ function closureHolds(o, p, signingOff = false) {
 		if (!tests.size && !p.criteria?.some((c) => c.method === "test")) holds.push("Required tests have no current result");
 		for (const e of tests.values()) {
 			if (e.criterion && p.criteria?.some((c) => c.id === e.criterion && c.method === "test")) continue;
-			if (e.criterion || !e.command || !exitedRun(e) || e.exit !== 0) holds.push(e.summary);
+			if (e.criterion || !e.command || !observedTestCommand(e.command) || !exitedRun(e) || e.exit !== 0) holds.push(e.summary);
 		}
 	}
 	if (o.settings.holdBlockers !== false) {
@@ -8211,7 +8253,8 @@ function validProposal(o, phases) {
 	if (!Array.isArray(phases) || !phases.length || phases.length > 24 || phases.some((p) => !p || typeof p !== "object") || new Set(phases.map((p) => p.id)).size !== phases.length) return false;
 	const ids = /* @__PURE__ */ new Set();
 	for (const p of phases) {
-		if (!validRunId(p.id) || typeof p.title !== "string" || !p.title.trim() || p.title.length > 120 || typeof p.goal !== "string" || !p.goal.trim() || p.goal.length > 1500 || p.tasks !== void 0 && (!Array.isArray(p.tasks) || p.tasks.some((t) => !t || typeof t !== "object")) || p.criteria !== void 0 && (!Array.isArray(p.criteria) || p.criteria.some((c) => !c || !validRunId(c.id))) || !p.tasks?.length && stageGuide(o, p)?.explicitWorkers && o.personas.some((w) => w.role === "worker") || !validGraph(p.tasks ?? [], p.criteria?.map((c) => c.id))) return false;
+		const guide = stageGuide(o, p);
+		if (!validRunId(p.id) || typeof p.title !== "string" || !p.title.trim() || p.title.length > 120 || typeof p.goal !== "string" || !p.goal.trim() || p.goal.length > 1500 || p.tasks !== void 0 && (!Array.isArray(p.tasks) || p.tasks.some((t) => !t || typeof t !== "object")) || p.criteria !== void 0 && (!Array.isArray(p.criteria) || p.criteria.some((c) => !c || !validRunId(c.id))) || guide?.explicitWorkers && (!p.tasks?.length || !o.personas.some((w) => w.role === "worker")) || guide?.forbidWorkers && !!p.tasks?.length || !validGraph(p.tasks ?? [], p.criteria?.map((c) => c.id))) return false;
 		for (const t of p.tasks ?? []) {
 			if (ids.has(t.id) || typeof t.title !== "string" || typeof t.brief !== "string" || !t.title.trim() || !t.brief.trim() || t.title.length > 120 || t.brief.length > 3e3 || t.groupId && !o.workerGroups?.some((g) => g.id === t.groupId)) return false;
 			ids.add(t.id);
@@ -8302,7 +8345,7 @@ function answerDecision(o, id, revision, answer, action, attachments = []) {
 	} else {
 		if (!p || p.status === "done") return false;
 		if (d.kind === "closure") {
-			if ((p.revision ?? 0) !== revision) return false;
+			if ((p.revision ?? 0) !== revision || rewriteBlocked(o, p)) return false;
 			if (action === "approve" && closureHolds(o, p, true).length) return false;
 			if ((action === "approve" || action === "accept") && managed(o) && !managedReviewComplete(o, p)) return false;
 			if (action === "changes" || action === "clarify") {
@@ -8618,7 +8661,7 @@ function restoreRun(o, raw, files) {
 	}
 	if (raw.tracker?.creating !== void 0) {
 		const intent = raw.tracker.creating;
-		if (!o.tracker || !validRunId(intent.token) || !integer(intent.at) || !text(intent.title, 120) || intent.phase !== void 0 && !o.phases.some((p) => p.id === intent.phase) || intent.candidate !== void 0 && (!integer(intent.candidate) || intent.candidate < 1 || intent.candidate > 2147483647)) return false;
+		if (!o.tracker || !validRunId(intent.token) || !integer(intent.at) || !text(intent.title, 120) || intent.phase !== void 0 && !o.phases.some((p) => p.id === intent.phase) || intent.task !== void 0 && !o.phases.find((p) => p.id === intent.phase)?.tasks?.some((t) => t.id === intent.task) || intent.candidate !== void 0 && (!integer(intent.candidate) || intent.candidate < 1 || intent.candidate > 2147483647)) return false;
 		o.tracker.creating = copy(intent);
 	}
 	if (raw.waiting === true && o.status === "paused") o.waiting = true;
@@ -8698,6 +8741,7 @@ function restoreRun(o, raw, files) {
 			if (a.key) t.key = a.key;
 			if (a.groupId) t.groupId = a.groupId;
 			if (a.dispatch) t.dispatch = a.dispatch;
+			if (integer(a.revision)) t.revision = a.revision;
 			if (a.handoff && member(a.handoff.persona) && text(a.handoff.report, 6e3) && integer(a.handoff.at)) t.handoff = copy(a.handoff);
 			if (a.assigned && text(a.assigned.model, 256) && text(a.assigned.agent, 40)) t.assigned = copy(a.assigned);
 			for (const k of [
@@ -9029,6 +9073,17 @@ var clampRounds = (n) => typeof n === "number" && Number.isInteger(n) && n >= 0 
 * flight are over, so nothing new starts on a plan they may change.
 */
 function nextJob(o) {
+	const current = o.phases.find((p) => p.status !== "done");
+	if ((!o.planned || current) && missingWorkers(o)) return {
+		kind: "hold",
+		phase: -1,
+		reason: "This workflow requires a worker. Add a worker before starting."
+	};
+	if (current && rewriteBlocked(o, current)) return {
+		kind: "hold",
+		phase: -1,
+		reason: REWRITE_LIMIT
+	};
 	const waiting = waitingMessages(o);
 	if (!o.planned || o.plan?.request) return waiting.length ? {
 		kind: "plan",
@@ -9073,7 +9128,7 @@ function nextJob(o) {
 		if (managed(o) && !managedReviewComplete(o, p) && !waiting.length) return {
 			kind: "hold",
 			phase: -1,
-			reason: "Review is incomplete. Increase review rounds or resolve the review before continuing."
+			reason: p.rounds.length >= 5 ? REWRITE_LIMIT : "Review is incomplete. Increase review rounds or resolve the review before continuing."
 		};
 		const holds = closureHolds(o, p);
 		if (!holds.length && managed(o) && o.lastCheck === "added" && o.checks >= 2) return {
@@ -9157,7 +9212,9 @@ function refreshSplit(o, p) {
 * has already chosen to work alone or the existing graph is current. */
 function assignmentDue(o, p) {
 	if (p.summary !== void 0 || p.revisionRequested || p.status === "done") return false;
-	if (!p.tasks?.length && stageGuide(o, p)?.explicitWorkers && workersOf(o).length) return true;
+	const guide = stageGuide(o, p);
+	if (guide?.forbidWorkers) return false;
+	if (!p.tasks?.length && guide?.explicitWorkers && workersOf(o).length) return true;
 	return p.tasks === void 0 ? !o.settings.planFirst && workersOf(o).length > 0 && !leadOnlyPhase(o, p) : !!refreshSplit(o, p);
 }
 function phaseJob(o, i) {
@@ -9504,6 +9561,7 @@ function applyPlan(o, plan, now = Date.now(), taken) {
 			}
 		}
 		syncCriteria(o, p);
+		if (stageGuide(o, p)?.forbidWorkers) p.tasks = [];
 		if (o.settings.planFirst) p.tasks ??= [];
 		if (p.stage) {
 			for (const c of p.criteria ?? []) if (workflow?.stages.find((s) => s.type === p.stage)?.checks?.includes(c.description)) c.required = true;
@@ -9784,7 +9842,7 @@ function advanceRefresh(o, now) {
 function applyTasks(o, phase, tasks, now = Date.now()) {
 	const p = o.phases[phase];
 	const preparing = !!p && o.settings.planFirst && o.plan?.refresh?.[0] === p.id;
-	if (!p || awaitingPlan(o) && !preparing || p.summary !== void 0 || waitingMessages(o).length) return;
+	if (!p || stageGuide(o, p)?.forbidWorkers || awaitingPlan(o) && !preparing || p.summary !== void 0 || waitingMessages(o).length) return;
 	const keep = refreshSplit(o, p);
 	const requiresSplit = !keep?.length && stageGuide(o, p)?.explicitWorkers && workersOf(o).length;
 	if (!keep && (p.tasks?.some(reserved) || o.settings.planFirst && (!requiresSplit || p.tasks?.length))) return;
@@ -9819,6 +9877,7 @@ function startTask(o, phase, id, now = Date.now()) {
 	if (o.format) {
 		t.dispatch = uid("dispatch");
 		t.startedAt ??= now;
+		t.revision = o.phases[phase].revision ?? 0;
 	}
 	t.status = "working";
 	log(o, "task-started", now, {
@@ -9831,6 +9890,10 @@ function startTask(o, phase, id, now = Date.now()) {
 function applyTaskReport(o, phase, id, reply, now = Date.now(), screenshot) {
 	const t = taskOf(o, phase, id);
 	if (!t) return;
+	if (o.format && t.isolated && t.revision !== void 0 && t.revision !== (o.phases[phase].revision ?? 0)) {
+		t.report = clean(proseOf(reply), LEN.report, true) || "Done.";
+		return supersedeTask(o, phase, t, now);
+	}
 	if (o.format) {
 		t.endedAt = now;
 		if (t.isolated) t.integration = "pending";
@@ -9851,6 +9914,13 @@ function noteStoppedWork(o, job, persona, titles, now = Date.now()) {
 		persona,
 		text: clean(titles.join(", "), LEN.event) || "background work"
 	});
+}
+var SUPERSEDED_TASK = "Not integrated: the phase requirements changed after this task started. Its worktree result is kept for reference.";
+/** An isolated result made for older requirements fails to the lead with its report, instead of integrating. */
+function supersedeTask(o, phase, t, now = Date.now()) {
+	if (!t.isolated || t.integration === "integrating" || t.integration === "integrated" || t.integration === "conflict") return;
+	delete t.integration;
+	failTask(o, phase, t.id, SUPERSEDED_TASK + (t.report ? "\n" + t.report : ""), now);
 }
 /** A task that could not be done: the lead gets the failure at integration. */
 function failTask(o, phase, id, note, now = Date.now()) {
@@ -9880,11 +9950,11 @@ function feedbackFor(o, p) {
 /** A human batch gets a single optional handoff from the lead. It never creates a reviewer round. */
 function canDelegateFeedback(o, p) {
 	const batches = feedbackFor(o, p);
-	return !o.settings.planFirst && batches.length > 0 && !batches.some((b) => b.delegated) && workersOf(o).length > 0 && (p.tasks?.filter((t) => !!t.fix?.batch).length ?? 0) < 8;
+	return !stageGuide(o, p)?.forbidWorkers && !o.settings.planFirst && batches.length > 0 && !batches.some((b) => b.delegated) && workersOf(o).length > 0 && (p.tasks?.filter((t) => !!t.fix?.batch).length ?? 0) < 8;
 }
 function applyBuild(o, phase, reply, now = Date.now()) {
 	const p = o.phases[phase];
-	if (!p || p.status === "done") return;
+	if (!p || p.status === "done" || rewriteBlocked(o, p)) return;
 	if (o.format) {
 		if (isFixHandoff(reply) && canDelegateFeedback(o, p)) {
 			const batches = feedbackFor(o, p);
@@ -11050,7 +11120,11 @@ function parsePlan(text, o) {
 			p.criteria = candidate.criteria;
 			const tasks = parseGraph(raw.tasks === void 0 ? [] : raw.tasks, o, candidate);
 			candidate.stage = stages?.[i]?.type;
-			if (!tasks || !tasks.length && stageGuide(o, candidate)?.explicitWorkers && workersOf(o).length) {
+			if (stageGuide(o, candidate)?.forbidWorkers) {
+				p.tasks = [];
+				continue;
+			}
+			if (!tasks || !tasks.length && stageGuide(o, candidate)?.explicitWorkers) {
 				if (o.settings.planFirst) return null;
 				continue;
 			}
@@ -11073,6 +11147,7 @@ function parseTasks(text, o) {
 	if (!Array.isArray(list)) return null;
 	const refreshing = o.plan?.refresh?.[0];
 	const phase = o.phases.find((p) => refreshing ? p.id === refreshing : p.status !== "done");
+	if (phase && stageGuide(o, phase)?.forbidWorkers) return list.length ? null : [];
 	const keep = phase && refreshSplit(o, phase);
 	if (phase && !keep?.length && stageGuide(o, phase)?.explicitWorkers && workersOf(o).length) {
 		if (!list.length) return null;
@@ -11812,6 +11887,10 @@ function integrationGuard(o, phase, task) {
 		task.id,
 		task.workspace?.result,
 		task.dispatch,
+		task.persona,
+		task.title,
+		task.brief,
+		task.revision,
 		task.assigned,
 		task.writes,
 		task.reads,
@@ -12349,6 +12428,8 @@ async function drive(o, deps) {
 	});
 	/** Turns in flight, by persona. */
 	const inflight = /* @__PURE__ */ new Map();
+	/** Personas whose turn in flight is a read-only early review: advice that never writes the checkout. */
+	const advisory = /* @__PURE__ */ new Set();
 	let problem = null;
 	let hold = "";
 	if (o.workflow && (!validateWorkflow(o.workflow) || o.workflow.readOnly && (o.settings.commit || o.tracker))) problem = problemOf({
@@ -12378,6 +12459,7 @@ async function drive(o, deps) {
 			round: "round" in job ? job.round : void 0
 		});
 		if (inflight.has(unit.persona)) throw new Error("A team member already has a turn in progress.");
+		if (unit.earlyReview) advisory.add(unit.persona);
 		const done = runUnit(o, unit, deps, problemOf, current, turn).then((out) => {
 			inflight.delete(unit.persona);
 			landed++;
@@ -12427,6 +12509,7 @@ async function drive(o, deps) {
 				detail: errorText(e)
 			});
 		}).finally(() => {
+			advisory.delete(unit.persona);
 			if (job.kind === "check" && o.recheckInFlight) {
 				settleInterruptedRecheck(o, now());
 				deps.save();
@@ -12657,7 +12740,6 @@ async function drive(o, deps) {
 		if (o.tracker) o.tracker.problem = `${what}: ${said(e)}`;
 		if (managed(o)) throw new Error(o.tracker?.problem);
 	};
-	const creationMarker = (token) => "<!-- mango-create-" + token + " -->";
 	const askPublication = (why) => {
 		const intent = o.tracker.creating;
 		const question = [
@@ -12706,7 +12788,8 @@ async function drive(o, deps) {
 		try {
 			const result = await gh.read(intent.candidate);
 			const ref = normalizeIssueRef(result);
-			const destination = intent.phase ? o.phases.find((p) => p.id === intent.phase) : t;
+			const phase = intent.phase ? o.phases.find((p) => p.id === intent.phase) : void 0;
+			const destination = intent.task ? phase?.tasks?.find((x) => x.id === intent.task && !x.issue) : intent.phase ? phase : t;
 			if (!ref || ref.number !== intent.candidate || !result.body.includes(creationMarker(intent.token)) || !destination) {
 				delete intent.candidate;
 				return askPublication("The issue does not match this run.");
@@ -12979,8 +13062,8 @@ async function drive(o, deps) {
 					continue;
 				}
 				const pending = current?.tasks?.find((t) => t.status === "done" && t.isolated && t.integration !== "integrated");
-				const isolatedOnly = inflight.size > 0 && [...inflight.keys()].every((id) => o.phases.some((p) => p.tasks?.some((t) => t.status === "working" && t.persona === id && t.isolated)));
-				if (current && pending && (!inflight.size || isolatedOnly) && !awaitingPlan(o) && !waitingMessages(o).length) {
+				const isolatedOnly = inflight.size > 0 && [...inflight.keys()].every((id) => advisory.has(id) || o.phases.some((p) => p.tasks?.some((t) => t.status === "working" && t.persona === id && t.isolated)));
+				if (current && pending && (!inflight.size || isolatedOnly) && !awaitingPlan(o) && !waitingMessages(o).length && !trackerDue()) {
 					try {
 						if (!deps.integrate) throw new Error("This driver cannot integrate isolated work.");
 						pending.integration = "integrating";
@@ -13047,6 +13130,7 @@ async function drive(o, deps) {
 					code: "workflow",
 					detail: said(e)
 				});
+				if (o.tracker?.creating && !(e instanceof WorkflowInterrupted)) askPublication();
 			}
 			if ((pushDue() || trackerDue()) && !problem && !inflight.size) continue;
 		}
@@ -14061,7 +14145,7 @@ function observedChecks(phase, turn) {
 	for (const r of rows) {
 		if (r.tool === "read" || r.tool === "search") continue;
 		const command = typeof r.target === "string" ? r.target.trim() : "";
-		if (r.tool !== "bash" || r.status !== "ok" && r.status !== "error" || !/^(?:(?:npm|pnpm|yarn|bun|cargo|go) (?:run )?test|node --test|pytest|python -m pytest|vitest run)(?: [\w./:=@-]+)*$/.test(command) || !exitedRun({
+		if (r.tool !== "bash" || r.status !== "ok" && r.status !== "error" || !observedTestCommand(command) || !exitedRun({
 			command,
 			exit: r.exitCode,
 			summary: r.summary

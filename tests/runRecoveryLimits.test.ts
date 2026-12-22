@@ -215,3 +215,14 @@ test('required delegation with no worker slots stops before planning or executio
   applyPlan(o, { phases: [phase] })
   assert.deepEqual(await turns(reload(o)), [])
 })
+
+test('a finished run whose worker was removed still gets its final check', () => {
+  const o = newOrchestration('/tmp/no-worker-left', model, 1)
+  Object.assign(o, { planned: true, status: 'running' })
+  o.personas = o.personas.filter(p => p.role !== 'worker')
+  o.workflow = { version: 1, template: 'custom', stages: [{ type: 'build', title: 'Build', instructions: 'Delegate to workers.' }] } as never
+  o.phases = [{ id: 'ph-1', title: 'A', goal: 'A', status: 'done', rounds: [], summary: 'Done.' }] as never
+  assert.equal(nextJob(o).kind, 'check')
+  o.phases[0]!.status = 'pending'
+  assert.equal(nextJob(o).kind, 'hold')
+})

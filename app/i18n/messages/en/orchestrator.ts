@@ -258,6 +258,7 @@ export const orchestrator = {
   },
   problems: {
     'no-goal': 'Write the goal.',
+    'no-workers': 'A stage of this workflow requires workers. Add a worker or change the stage instructions.',
     'no-lead': 'The team needs a lead.',
     'many-leads': 'A team has one lead: make this one a worker or a reviewer.',
     'unnamed': 'Give it a name.',

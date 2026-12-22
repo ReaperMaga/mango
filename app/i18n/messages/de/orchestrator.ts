@@ -251,6 +251,7 @@ export const orchestrator = {
   },
   problems: {
     'no-goal': 'Schreib das Ziel.',
+    'no-workers': 'Eine Stufe dieses Ablaufs verlangt Worker. Füge einen Worker hinzu oder ändere die Anweisungen der Stufe.',
     'no-lead': 'Das Team braucht eine Leitung.',
     'many-leads': 'Ein Team hat eine Leitung: Mach diese zur Umsetzung oder zum Review.',
     'unnamed': 'Gib ihr einen Namen.',

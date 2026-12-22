@@ -169,6 +169,20 @@ export interface ExecutionPolicy {
   origin?: string
 }
 
+/** A bounded wait for the GitHub checks of one submitted commit. Progress only: it never authorizes publication. */
+export interface CiWait {
+  head: string
+  state: 'pending' | 'passed' | 'failed' | 'missing' | 'incomplete' | 'changed' | 'timeout' | 'cancelled'
+  startedAt: number
+  /** Fixed when the wait starts, so a restart never extends it. */
+  deadline: number
+  checkedAt?: number
+  total?: number
+  pending?: number
+  /** Names of failed checks, bounded. */
+  failed?: string[]
+}
+
 export interface PhaseDelivery {
   branch: string
   base: string
@@ -181,6 +195,7 @@ export interface PhaseDelivery {
   pushed?: string
   /** Last revision observed passing every required GitHub check. Never authorizes publication or skips a live audit. */
   ciPassedHead?: string
+  ci?: CiWait
   pull?: IssueRef
   merged?: true
 }

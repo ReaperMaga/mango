@@ -395,8 +395,9 @@ export const clampRounds = (n: unknown) =>
  * flight are over, so nothing new starts on a plan they may change.
  */
 export function nextJob(o: Orchestration): Job {
-  if (missingWorkers(o)) return { kind: 'hold', phase: -1, reason: 'This workflow requires a worker. Add a worker before starting.' }
   const current = o.phases.find(p => p.status !== 'done')
+  // Once every phase is done nothing is left for a worker: the final check must still run.
+  if ((!o.planned || current) && missingWorkers(o)) return { kind: 'hold', phase: -1, reason: 'This workflow requires a worker. Add a worker before starting.' }
   if (current && rewriteBlocked(o, current)) return { kind: 'hold', phase: -1, reason: REWRITE_LIMIT }
   const waiting = waitingMessages(o)
   if (!o.planned || o.plan?.request) return waiting.length ? { kind: 'plan', messages: waiting } : { kind: 'plan' }
