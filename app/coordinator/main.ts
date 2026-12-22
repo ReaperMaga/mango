@@ -166,7 +166,7 @@ async function main() {
     workspace: async (request, authorize) => workspaceOperation(a.dir, request, authorize),
     gh: commandExec('gh', path),
     workflow: environmentWorkflow(commandExec('git', path, a.dir), commandExec('gh', path)),
-    push: repo => pushRun(repo, commandExec('git', path, a.dir)),
+    push: (repo, authorize) => pushRun(repo, commandExec('git', path, a.dir), authorize),
     log: line => console.log(`${stamp()} ${line}`),
   })
   for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(sig, () => handle.terminate())

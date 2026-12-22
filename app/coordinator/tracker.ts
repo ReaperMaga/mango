@@ -13,8 +13,9 @@ import { parseRepo } from '../utils/orchestration.ts'
 export type GhExec = (args: string[], input?: string) => Promise<string>
 
 /** Match git::push_run. Check the effective push URL, including pushurl and Git URL rewrites.
- * Never send the remote URL to the log or a run's record. */
-export async function pushRun(repoText: string, git: (args: string[]) => Promise<string>) {
+ * Never send the remote URL to the log or a run's record. `authorize` runs after the reads, right before the push, and
+ * throws to refuse it (a Stop or a lost run read while they ran). */
+export async function pushRun(repoText: string, git: (args: string[]) => Promise<string>, authorize?: () => void) {
   const repo = parseRepo(repoText)
   if (!repo) throw new Error('The run has no GitHub repository.')
   const { host, owner, repo: name } = repo
@@ -29,6 +30,7 @@ export async function pushRun(repoText: string, git: (args: string[]) => Promise
     throw new Error('Check out a branch with at least one commit before pushing.')
   }
   const track = /^# branch\.upstream /m.test(status) ? [] : ['--set-upstream']
+  authorize?.()
   await git(['-c', 'remote.origin.mirror=false', 'push', '--no-follow-tags', '--recurse-submodules=no', ...track, 'origin', 'HEAD'])
 }
 
