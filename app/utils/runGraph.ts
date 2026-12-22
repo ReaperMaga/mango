@@ -18,7 +18,7 @@ import {
 } from './orchestration.ts'
 import type { Job } from './orchestration.ts'
 import { automaticPush, managed } from './executionPolicy.ts'
-import { checkSuperseded, runOutcome } from './runFacts.ts'
+import { checkSuperseded, ownPull, runOutcome } from './runFacts.ts'
 import { redactCredentials } from './runRedaction.ts'
 import { stageGuide } from './runWorkflow.ts'
 import { closureHolds } from './runDecisions.ts'
@@ -1374,11 +1374,13 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
           return f.p.status === 'done' ? { status: 'unknown', reason: { code: 'missing-history' } } : { status: 'planned' }
         }
         const policy = managed(o) ? o.policy : undefined
-        const published = !!d.head && (!policy?.pullRequests || !!d.pull && (!policy.merge || !!d.merged)) &&
+        const published = !!d.head && (!policy?.pullRequests || ownPull(o, f.p) && (!policy.merge || !!d.merged)) &&
           d.pushed === d.head && (!policy?.ci || d.ciPassedHead === d.head)
         if (published && (d.pushed || d.pull)) return { status: 'finished', persona: lead }
         const pending = o.decisions?.find(x => x.status === 'pending' && x.kind === 'publication' && x.phase === f.p.id)
         if (pending) return { status: 'waiting', reason: { code: 'decision', nodeId: graphNodeId('decision', f.p.id, pending.id, null) }, persona: lead }
+        // A saved pull request that is not the run's own (another repository, number or branch) is not a delivery.
+        if (policy?.pullRequests && d.pull && !ownPull(o, f.p)) return { status: 'unverified', reason: { code: 'unverified' }, persona: lead }
         return { status: f.p.status === 'done' ? 'unverified' : projected ? 'planned' : 'queued', persona: lead }
       }
       case 'repair': return attemptState(f.row, f.row.persona ?? null)
