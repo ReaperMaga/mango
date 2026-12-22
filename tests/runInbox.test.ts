@@ -123,3 +123,24 @@ test('tracker output omits private decision text, credentials and absolute paths
   assert.doesNotMatch(runIssue(o).body, /somebody|hunter2/)
   assert.doesNotMatch(pausedComment(o), /shipment|Private context/)
 })
+
+test('a check counts only in the start folder of a shell that keeps its folder', () => {
+  const row = (target: string, status = 'ok') => ({ type: 'tool', id: 'x', tool: 'bash', target, status, exitCode: status === 'ok' ? 0 : 1, final: true, summary: '' })
+  const say = (...parts: object[]) => [{ role: 'agent', parts }] as any
+  const p = { criteria: [{ id: 'c1', description: 'pnpm test', method: 'test', required: true, result: 'pending' }] } as any
+  const dir = 'C:\\work\\app'
+  const count = (rows: object[], before: object[] = []) => observedChecks(p, say(...rows), { dir, before: say(...before) }).length
+  const test = row('pnpm test')
+  assert.equal(count([test]), 1)
+  assert.equal(count([row('cd packages/tiny'), test]), 0)
+  assert.equal(count([row('cd packages/tiny && ls'), test]), 0)
+  assert.equal(count([test], [row('cd packages/tiny')]), 0, 'moved in an earlier turn')
+  // Back by the full path, in the forms a Windows shell takes.
+  for (const back of ['cd "C:/work/app"', 'cd /c/work/app/', "cd 'C:\\work\\app'", 'cd /c/work/app && git status']) {
+    assert.equal(count([row('cd packages/tiny'), row(back), test]), 1, back)
+  }
+  for (const not of ['cd ..', 'cd -', 'cd /c/work/app && cd x', 'cd /c/work/app/x', 'popd']) assert.equal(count([row('cd packages/tiny'), row(not), test]), 0, not)
+  assert.equal(count([row('cd packages/tiny'), row('cd /c/work/app', 'error'), test]), 0)
+  // Each command has a shell of its own (Codex): nothing carries over.
+  assert.equal(observedChecks(p, say(row('cd packages/tiny'), test)).length, 1)
+})

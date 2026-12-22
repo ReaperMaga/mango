@@ -1,4 +1,4 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. ff1cd951d025c4a0f05ea22d57ce801f
+// Built from app/ by `pnpm coordinator:build`. Do not edit. 60b5308443e53a90f9f56f3fdd1503eb
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/verificationContext.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/coordinator/workspaceRunner.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/chatSaves.ts app/utils/criterionEvidence.ts app/utils/envPath.ts app/utils/envShared.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/orchestratorView.ts app/utils/runAssignments.ts app/utils/runCapabilities.ts app/utils/runCi.ts app/utils/runDecisions.ts app/utils/runEvidence.ts app/utils/runFacts.ts app/utils/runInbox.ts app/utils/runKnowledge.ts app/utils/runObservations.ts app/utils/runRecord.ts app/utils/runRedaction.ts app/utils/runReviewImpact.ts app/utils/runTasks.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { accessSync, chmodSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, statfsSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -6226,6 +6226,19 @@ var PROVIDER_IDS = [
 var isProvider = (agent) => PROVIDER_IDS.includes(agent);
 /** The CLI that runs an agent: a provider runs Claude Code. */
 var cliOf = (agent) => agent === "codex" || agent === "opencode" ? agent : "claude";
+// app/utils/envPath.ts
+var PREFIX = "env://";
+/** The parts of an env:// path; null for a local path. */
+function parseEnvPath(path) {
+	if (!path || !path.startsWith(PREFIX)) return null;
+	const m = /^([^/]+)\/([^/]+)(\/.*)?$/.exec(path.slice(6));
+	if (!m) return null;
+	return {
+		hostId: m[1],
+		instance: m[2],
+		dir: m[3] || "/"
+	};
+}
 /** The paragraph that tells the agent where the attached files are. */
 function attachmentNote(files) {
 	if (!files.length) return "";
@@ -6256,19 +6269,6 @@ function fingerprint(json) {
 	h1 = Math.imul(h1 ^ h1 >>> 16, 2246822507) ^ Math.imul(h2 ^ h2 >>> 13, 3266489909);
 	h2 = Math.imul(h2 ^ h2 >>> 16, 2246822507) ^ Math.imul(h1 ^ h1 >>> 13, 3266489909);
 	return `${json.length}:${h1 >>> 0}:${h2 >>> 0}`;
-}
-// app/utils/envPath.ts
-var PREFIX = "env://";
-/** The parts of an env:// path; null for a local path. */
-function parseEnvPath(path) {
-	if (!path || !path.startsWith(PREFIX)) return null;
-	const m = /^([^/]+)\/([^/]+)(\/.*)?$/.exec(path.slice(6));
-	if (!m) return null;
-	return {
-		hostId: m[1],
-		instance: m[2],
-		dir: m[3] || "/"
-	};
 }
 // app/utils/envShared.ts
 /**
@@ -7257,6 +7257,24 @@ function owedRechecks(o, p, due) {
 /** The same conservative test command grammar for planned checks, live tools and saved unlinked results. */
 function observedTestCommand(command) {
 	return typeof command === "string" && /^(?:(?:npm|pnpm|yarn|bun|cargo|go) (?:run )?test|node --test|pytest|python -m pytest|vitest run)(?: [\w./:=@-]+)*$/.test(command);
+}
+var samePath = (a, b) => {
+	const plain = (p) => {
+		const x = p.trim().replace(/\\/g, "/").replace(/^\/([a-z])(?=\/|$)/i, "$1:").replace(/\/+$/, "");
+		return /^[a-z]:/i.test(x) ? x.toLowerCase() : x;
+	};
+	return plain(a) === plain(b);
+};
+/**
+* Whether a shell that keeps its folder between commands (Claude Code's) is somewhere else than `dir` after `command`,
+* so a plain `pnpm test` there would check another package. Only going back to `dir` by its full path clears it;
+* anything else that may change folders sets it.
+*/
+function leftFolder(moved, command, ok, dir) {
+	const changes = command.match(/(?:^|[\s;&|({])(?:cd|pushd|popd|chdir)(?=[\s;&|)]|$)/g);
+	if (!changes) return moved;
+	const back = /^cd (?:"([^"]+)"|'([^']+)'|([^\s"';&|]+))\s*(?:$|&&|;)/.exec(command.trim());
+	return !(ok && changes.length === 1 && back && samePath(back[1] ?? back[2] ?? back[3], dir));
 }
 /** Validate provenance before using a live result and before restoring it from disk. */
 function validProcessResult(e) {
@@ -9872,6 +9890,10 @@ function incompleteReview(o, phase, round, persona, now) {
 	const p = o.phases[phase];
 	const r = p.rounds[round] ??= { reviews: [] };
 	if (r.reviews.some((v) => v.persona === persona)) return;
+	if (o.format && !r.reviews.length && !r.scope) {
+		const scope = reviewScope(p);
+		if (scope) r.scope = scope;
+	}
 	r.reviews.push({
 		persona,
 		verdict: "incomplete",
@@ -11073,7 +11095,10 @@ function checkLine(o, p) {
 	const due = (p.criteria ?? []).filter((c) => c.method === "test" && (c.required || o.settings.requireTests)).map((c) => c.description.trim());
 	const commands = [...new Set(due.filter(observedTestCommand))].slice(0, 10);
 	if (!commands.length && (!o.settings.requireTests || due.length)) return "";
-	return `End this turn with the required ${commands.length ? `checks: ${commands.map((c) => "`" + c + "`").join(", ")}` : "test run (such as `pnpm test`)"}. Run each as its own foreground command, exactly as written, from the folder you started in: no \`cd\`, pipe, redirect or chaining. Mango counts only these results, and any command or edit after them discards them${o.settings.commit ? ", so commit first" : ""}.`;
+	const lead = leadOf(o);
+	const dir = o.projectPath.startsWith("env://") ? parseEnvPath(o.projectPath)?.dir : o.projectPath;
+	const back = dir && lead && cliOf(lead.agent) === "claude" ? `First run \`cd "${dir}"\` on its own. ` : "";
+	return `End this turn with the required ${commands.length ? `checks: ${commands.map((c) => "`" + c + "`").join(", ")}` : "test run (such as `pnpm test`)"}. ` + back + `Run each as its own foreground command, exactly as written, in the folder you started in: nothing chained, piped or redirected. Mango counts only these results, and any command or edit after them discards them${o.settings.commit ? ", so commit first" : ""}.`;
 }
 function findingLine(f, mark) {
 	return `- [${f.id}] ${f.severity}${mark ? ` (${mark})` : ""}: ${f.title}${f.where ? ` (${f.where})` : ""}${f.detail ? `\n  ${f.detail.replace(/\n/g, "\n  ")}` : ""}`;
@@ -14721,13 +14746,20 @@ function applyInboxAction(o, payload, message) {
 }
 /** A tool acknowledgement alone says nothing about the process exit. Only
 * retain the suffix after the last possible mutation (including delegation). */
-function observedChecks(phase, turn) {
-	const rows = turn.filter((m) => m.role === "agent").flatMap((m) => m.parts).filter((p) => p.type === "tool");
+function observedChecks(phase, turn, shell) {
+	const tools = (messages) => messages.filter((m) => m.role === "agent").flatMap((m) => m.parts).filter((p) => p.type === "tool");
+	const rows = tools(turn);
+	let away = false;
+	const follow = (r) => {
+		if (shell && r.tool === "bash" && typeof r.target === "string") away = leftFolder(away, r.target, r.status === "ok", shell.dir);
+	};
+	if (shell) tools(shell.before).forEach(follow);
 	const checks = [];
 	for (const r of rows) {
 		if (r.tool === "read" || r.tool === "search") continue;
 		const command = typeof r.target === "string" ? r.target.trim() : "";
-		if (r.tool !== "bash" || r.status !== "ok" && r.status !== "error" || !observedTestCommand(command) || !exitedRun({
+		follow(r);
+		if (away || r.tool !== "bash" || r.status !== "ok" && r.status !== "error" || !observedTestCommand(command) || !exitedRun({
 			command,
 			exit: r.exitCode,
 			summary: r.summary
@@ -15358,7 +15390,10 @@ async function run(opts, control, active, stopNow) {
 		};
 		const reply = finalReply(mine, askedAt);
 		const full = mine.slice(askedAt + 1).filter((m) => m.role === "agent").flatMap((m) => m.parts).flatMap((x) => x.type === "text" && x.text.trim() ? [x.text.trim()] : []).join("\n\n");
-		const observed = !stoppedWork && o.format ? observedChecks(topts.phase, mine.slice(askedAt)) : [];
+		const observed = !stoppedWork && o.format ? observedChecks(topts.phase, mine.slice(askedAt), cli === "claude" ? {
+			dir: worktree?.path ?? dir,
+			before: mine.slice(0, askedAt)
+		} : void 0) : [];
 		const ids = !control.stopping ? await workspace.after(topts.phase, topts.task, verifyCommands(observed, matching)) : void 0;
 		return {
 			status: "done",
@@ -15998,7 +16033,7 @@ var SharedFolders = class {
 *
 * Anything it cannot prove gives no identity: an unknown command or ecosystem (Python: its environment is not visible),
 * an ignored directory it cannot account for (build output a test may read), an installed `node_modules` without its
-* marker, a large ignored file, a toolchain that does not answer. Limits: the toolchain and environment are those of the
+* marker, a large ignored file, a submodule, a toolchain that does not answer. Limits: the toolchain and environment are those of the
 * process computing the identity, which the agent's own shell may not share; files outside the repository are not seen.
 */
 /** Ignored directories a check may leave behind or regenerate, accounted for by ecosystem. */
@@ -16076,6 +16111,12 @@ function verificationIdentity(input) {
 		const tool = TOOLS[command.split(" ")[0]];
 		if (!tool) return null;
 		const derived = DERIVED[tool.eco];
+		if (/^160000 /m.test(input.git([
+			"ls-tree",
+			"-r",
+			"--full-tree",
+			input.tree
+		]))) return null;
 		const prefix = input.git(["rev-parse", "--show-prefix"]).trim();
 		const ignored = input.git([
 			"ls-files",

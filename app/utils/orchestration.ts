@@ -31,6 +31,8 @@
  */
 
 import type { AgentId, Attachment, Message, PermissionMode, Thread } from '../types/chat.ts'
+import { cliOf } from '../types/chat.ts'
+import { parseEnvPath } from './envPath.ts'
 import { attachmentNote, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES } from './attachments/shared.ts'
 import type {
   CheckOutcome, Finding, FindingSeverity, IssueRef, Orchestration, OrchestrationEvent, OrchestrationEventKind, OrchestrationNote, OrchestrationTracker,
@@ -1838,8 +1840,12 @@ export function checkLine(o: Orchestration, p: Phase): string {
   const due = (p.criteria ?? []).filter(c => c.method === 'test' && (c.required || o.settings.requireTests)).map(c => c.description.trim())
   const commands = [...new Set(due.filter(observedTestCommand))].slice(0, 10)
   if (!commands.length && (!o.settings.requireTests || due.length)) return ''
+  const lead = leadOf(o)
+  const dir = o.projectPath.startsWith('env://') ? parseEnvPath(o.projectPath)?.dir : o.projectPath
+  // Claude Code's shell stays where an earlier command left it.
+  const back = dir && lead && cliOf(lead.agent) === 'claude' ? `First run \`cd "${dir}"\` on its own. ` : ''
   return `End this turn with the required ${commands.length ? `checks: ${commands.map(c => '`' + c + '`').join(', ')}` : 'test run (such as `pnpm test`)'}. ` +
-    'Run each as its own foreground command, exactly as written, from the folder you started in: no `cd`, pipe, redirect or chaining. ' +
+    back + 'Run each as its own foreground command, exactly as written, in the folder you started in: nothing chained, piped or redirected. ' +
     `Mango counts only these results, and any command or edit after them discards them${o.settings.commit ? ', so commit first' : ''}.`
 }
 

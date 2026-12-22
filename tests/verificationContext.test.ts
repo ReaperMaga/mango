@@ -144,3 +144,13 @@ test('a package manager answers on this platform, and a file of that name in the
   assert.match(toolVersion('npm', ['--version'], dir, { ...process.env }).trim(), /^\d+\.\d+/)
   assert.throws(() => toolVersion('mango-no-such-tool', ['--version'], dir, { ...process.env }))
 })
+
+test('a repository with a submodule gets no identity: edits inside it are not in the tree', t => {
+  const { dir, git } = repo(t)
+  assert.ok(identity(dir))
+  git('update-index', '--add', '--cacheinfo', '160000,' + 'a'.repeat(40) + ',lib')
+  git('-c', 'user.name=T', '-c', 'user.email=t@e', 'commit', '-qm', 'test: submodule')
+  const tree = git('rev-parse', 'HEAD^{tree}').trim()
+  assert.equal(verificationIdentity({ dir, tree, command: 'pnpm test', env: {}, version: () => '1',
+    git: args => execFileSync('git', args, { cwd: dir, encoding: 'utf8', windowsHide: true }) }), null)
+})

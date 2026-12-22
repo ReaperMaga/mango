@@ -3,7 +3,7 @@ import type { DecisionAction, FeedbackItem, Orchestration, Phase } from '../type
 import { storedFiles, submitReview } from './orchestration.ts'
 import { answerDecision, confirmCriterion, confirmFeedback, editPlan } from './runDecisions.ts'
 import { cleanExcerpt } from './orchestrationSource.ts'
-import { criterionState, exitedRun, observedTestCommand } from './criterionEvidence.ts'
+import { criterionState, exitedRun, leftFolder, observedTestCommand } from './criterionEvidence.ts'
 import { runOutcome } from './runFacts.ts'
 import { runOutcomeView } from './orchestratorView.ts'
 
@@ -115,13 +115,21 @@ export function runContext(o: Orchestration, question: string, selected: string,
 
 /** A tool acknowledgement alone says nothing about the process exit. Only
  * retain the suffix after the last possible mutation (including delegation). */
-export function observedChecks(phase: Phase | undefined, turn: Message[]) {
-  const rows = turn.filter(m => m.role === 'agent').flatMap(m => m.parts).filter(p => p.type === 'tool')
+export function observedChecks(phase: Phase | undefined, turn: Message[], shell?: { dir: string; before: Message[] }) {
+  const tools = (messages: Message[]) => messages.filter(m => m.role === 'agent').flatMap(m => m.parts).filter(p => p.type === 'tool')
+  const rows = tools(turn)
+  // `shell`: the agent's shell keeps its folder from command to command, over turns too. A check counts only in `dir`.
+  let away = false
+  const follow = (r: (typeof rows)[number]) => {
+    if (shell && r.tool === 'bash' && typeof r.target === 'string') away = leftFolder(away, r.target, r.status === 'ok', shell.dir)
+  }
+  if (shell) tools(shell.before).forEach(follow)
   const checks: { criterion: string; command: string; exit: number; summary: string; durationMs?: number; tool?: string }[] = []
   for (const r of rows) {
     if (r.tool === 'read' || r.tool === 'search') continue
     const command = typeof r.target === 'string' ? r.target.trim() : ''
-    if (r.tool !== 'bash' || r.status !== 'ok' && r.status !== 'error' ||
+    follow(r)
+    if (away || r.tool !== 'bash' || r.status !== 'ok' && r.status !== 'error' ||
       !observedTestCommand(command) ||
       !exitedRun({ command, exit: r.exitCode, summary: r.summary }) || r.status !== 'ok' && r.exitCode === 0) {
       checks.length = 0

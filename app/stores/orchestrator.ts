@@ -16,7 +16,7 @@ import { workspaceSession, type WorkspaceRequest } from '~/utils/workerWorktrees
 import { useFiles } from '~/stores/files'
 import { useGit } from '~/stores/git'
 import type { AgentId, Message, ProviderId, Thread } from '~/types/chat'
-import { isProvider } from '~/types/chat'
+import { cliOf, isProvider } from '~/types/chat'
 import type { IssueRef, Orchestration, OrchestrationDefaults, OrchestrationNote, OrchestrationSettings, Persona, PersonaRole } from '~/types/orchestration'
 import type { ChatRow } from '~/types/ipc'
 import type { LinkedItem } from '~/types/chat'
@@ -1505,7 +1505,8 @@ export const useOrchestrator = defineStore('orchestrator', {
         const end = turn.findIndex(m => m.role === 'agent' && !!m.outcome)
         if (end >= 0) turn.length = end + 1
         if (dispatched) observer?.ended(result.status, turn[end]?.usage)
-        if (result.status === 'done' && o.format && !result.stoppedWork?.length) result.checks = observedChecks(opts.phase, turn)
+        if (result.status === 'done' && o.format && !result.stoppedWork?.length) result.checks = observedChecks(opts.phase, turn,
+          cliOf(p.agent) === 'claude' ? { dir: folder ?? parseEnvPath(o.projectPath)?.dir ?? o.projectPath, before: chat.messages.slice(0, offset) } : undefined)
         turnsOf.set(result, turn)
         if (!isTauri() && managed(o) && o.settings.commit && result.status === 'done' && !result.text.includes('mango-fixes') && ['build', 'fix'].includes(mockJobOf(prompt) ?? '')) {
           previewRepo(o.projectPath).commit()

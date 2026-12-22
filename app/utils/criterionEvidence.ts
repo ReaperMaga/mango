@@ -17,6 +17,26 @@ export function observedTestCommand(command: string): boolean {
   return typeof command === 'string' && /^(?:(?:npm|pnpm|yarn|bun|cargo|go) (?:run )?test|node --test|pytest|python -m pytest|vitest run)(?: [\w./:=@-]+)*$/.test(command)
 }
 
+const samePath = (a: string, b: string) => {
+  const plain = (p: string) => {
+    const x = p.trim().replace(/\\/g, '/').replace(/^\/([a-z])(?=\/|$)/i, '$1:').replace(/\/+$/, '')
+    return /^[a-z]:/i.test(x) ? x.toLowerCase() : x
+  }
+  return plain(a) === plain(b)
+}
+
+/**
+ * Whether a shell that keeps its folder between commands (Claude Code's) is somewhere else than `dir` after `command`,
+ * so a plain `pnpm test` there would check another package. Only going back to `dir` by its full path clears it;
+ * anything else that may change folders sets it.
+ */
+export function leftFolder(moved: boolean, command: string, ok: boolean, dir: string): boolean {
+  const changes = command.match(/(?:^|[\s;&|({])(?:cd|pushd|popd|chdir)(?=[\s;&|)]|$)/g)
+  if (!changes) return moved
+  const back = /^cd (?:"([^"]+)"|'([^']+)'|([^\s"';&|]+))\s*(?:$|&&|;)/.exec(command.trim())
+  return !(ok && changes.length === 1 && back && samePath(back[1] ?? back[2] ?? back[3]!, dir))
+}
+
 /** Validate provenance before using a live result and before restoring it from disk. */
 export function validProcessResult(e: ProcessResult) {
   const v = e.observation

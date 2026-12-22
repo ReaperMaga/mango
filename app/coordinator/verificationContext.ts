@@ -10,7 +10,7 @@
  *
  * Anything it cannot prove gives no identity: an unknown command or ecosystem (Python: its environment is not visible),
  * an ignored directory it cannot account for (build output a test may read), an installed `node_modules` without its
- * marker, a large ignored file, a toolchain that does not answer. Limits: the toolchain and environment are those of the
+ * marker, a large ignored file, a submodule, a toolchain that does not answer. Limits: the toolchain and environment are those of the
  * process computing the identity, which the agent's own shell may not share; files outside the repository are not seen.
  */
 import { execFileSync } from 'node:child_process'
@@ -63,6 +63,8 @@ export function verificationIdentity(input: VerificationInput): string | null {
     const tool = TOOLS[command.split(' ')[0]!]
     if (!tool) return null
     const derived = DERIVED[tool.eco]!
+    // A submodule is only its commit in the tree: edits inside it are invisible here.
+    if (/^160000 /m.test(input.git(['ls-tree', '-r', '--full-tree', input.tree]))) return null
     const prefix = input.git(['rev-parse', '--show-prefix']).trim()
     // Ignored entries, directories collapsed: each is accounted for or the identity is unknown.
     const ignored = input.git(['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z']).split('\0').filter(Boolean).sort()

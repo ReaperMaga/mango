@@ -478,7 +478,8 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     const reply = finalReply(mine, askedAt)
     const full = mine.slice(askedAt + 1).filter(m => m.role === 'agent').flatMap(m => m.parts)
       .flatMap(x => (x.type === 'text' && x.text.trim() ? [x.text.trim()] : [])).join('\n\n')
-    const observed = !stoppedWork && o.format ? observedChecks(topts.phase, mine.slice(askedAt)) : []
+    const observed = !stoppedWork && o.format ? observedChecks(topts.phase, mine.slice(askedAt),
+      cli === 'claude' ? { dir: worktree?.path ?? dir, before: mine.slice(0, askedAt) } : undefined) : []
     const ids = !control.stopping ? await workspace.after(topts.phase, topts.task, verifyCommands(observed, matching)) : undefined
     const checks = !stoppedWork && o.format ? [...observedResults(observed, ids), ...reusedResults(matching, mine.slice(askedAt + 1), ids)] : []
     return { status: 'done', text: reply, checks, ...(full && full !== reply ? { full } : {}), ...(stoppedWork ? { stoppedWork } : {}) }

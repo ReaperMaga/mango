@@ -99,6 +99,10 @@ test('the lead is told how a required check counts, matching what the driver kee
   assert.match(checkLine(o, p), /checks: `pnpm test`\. .*own foreground command.*so commit first\.$/)
   o.settings.commit = false
   assert.doesNotMatch(checkLine(o, p), /commit first/)
+  // Codex starts every command in the project; Claude Code's shell may be elsewhere.
+  assert.doesNotMatch(checkLine(o, p), /First run/)
+  o.personas[0]!.agent = 'claude'
+  assert.match(checkLine(o, p), /First run `cd "\/work\/repo"` on its own\./)
   // Nothing is due: no line. A required test without a command of the counted kind cannot be asked for literally.
   p.criteria![0]!.required = false
   o.settings.requireTests = false
