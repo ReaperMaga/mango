@@ -1,9 +1,10 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. 85487c15fe74a4a7bdd04017f07050a3
-// Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/chatSaves.ts app/utils/criterionEvidence.ts app/utils/envPath.ts app/utils/envShared.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/orchestratorView.ts app/utils/runAssignments.ts app/utils/runDecisions.ts app/utils/runFacts.ts app/utils/runInbox.ts app/utils/runObservations.ts app/utils/runRecord.ts app/utils/runRedaction.ts app/utils/runTasks.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
+// Built from app/ by `pnpm coordinator:build`. Do not edit. 81f9243f121e0abc10c3af50f348b568
+// Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/coordinator/workspaceRunner.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/chatSaves.ts app/utils/criterionEvidence.ts app/utils/envPath.ts app/utils/envShared.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/orchestratorView.ts app/utils/runAssignments.ts app/utils/runDecisions.ts app/utils/runFacts.ts app/utils/runInbox.ts app/utils/runObservations.ts app/utils/runRecord.ts app/utils/runRedaction.ts app/utils/runTasks.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { accessSync, chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, statfsSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
+import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { mkdir, open, writeFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 // app/agents/questions.ts
@@ -13977,8 +13978,9 @@ function startTurn(t, hooks, now = Date.now) {
 }
 // app/coordinator/tracker.ts
 /** Match git::push_run. Check the effective push URL, including pushurl and Git URL rewrites.
-* Never send the remote URL to the log or a run's record. */
-async function pushRun(repoText, git) {
+* Never send the remote URL to the log or a run's record. `authorize` runs after the reads, right before the push, and
+* throws to refuse it (a Stop or a lost run read while they ran). */
+async function pushRun(repoText, git, authorize) {
 	const repo = parseRepo(repoText);
 	if (!repo) throw new Error("The run has no GitHub repository.");
 	const { host, owner, repo: name } = repo;
@@ -14003,13 +14005,15 @@ async function pushRun(repoText, git) {
 		"--untracked-files=no"
 	]);
 	if (/^# branch\.(head \(detached\)|oid \(initial\))/m.test(status)) throw new Error("Check out a branch with at least one commit before pushing.");
+	const track = /^# branch\.upstream /m.test(status) ? [] : ["--set-upstream"];
+	authorize?.();
 	await git([
 		"-c",
 		"remote.origin.mirror=false",
 		"push",
 		"--no-follow-tags",
 		"--recurse-submodules=no",
-		.../^# branch\.upstream /m.test(status) ? [] : ["--set-upstream"],
+		...track,
 		"origin",
 		"HEAD"
 	]);
@@ -14248,6 +14252,8 @@ function holdsTip(o, tip) {
 	if (!tip) return true;
 	return (o.events ?? []).some((e) => eventKey(e) === tip);
 }
+/** This computer drives the run, and the environment's copy says another computer took it over since. */
+var lostTo = (copy, me) => copy.raw.status === "running" && !!copy.driver && copy.driver !== me;
 // app/coordinator/coordinator.ts
 /** The driver a run driven in its environment names (no computer has it). */
 var ENVIRONMENT = "environment";
@@ -14301,9 +14307,13 @@ async function run(opts, control, active, stopNow) {
 	}
 	const read = folders.read("runs", opts.runId);
 	let raw = null;
+	let driver = null;
 	try {
 		const env = read ? JSON.parse(read.text) : null;
-		if (supportedEnvelope(env)) raw = env.run;
+		if (supportedEnvelope(env)) {
+			raw = env.run;
+			driver = typeof env.driver === "string" && env.driver.trim() ? env.driver : null;
+		}
 	} catch {}
 	const loaded = raw ? normalizeOrchestration(raw) : null;
 	if (!raw || !loaded || loaded.id !== opts.runId) {
@@ -14318,6 +14328,16 @@ async function run(opts, control, active, stopNow) {
 		return {
 			code: 2,
 			end: "unreadable"
+		};
+	}
+	if (lostTo({
+		raw,
+		driver
+	}, "environment")) {
+		log(`Another computer drives the run ${opts.runId}: nothing to do.`);
+		return {
+			code: 2,
+			end: "owned"
 		};
 	}
 	const tip = folders.readTip?.() ?? null;
@@ -14352,6 +14372,8 @@ async function run(opts, control, active, stopNow) {
 	let savedOk = false;
 	let waiting = false;
 	let wake;
+	/** An accepted answer or message whose save was refused (busy): the run wakes once that save went through. */
+	let owedWake = false;
 	function stillOwned(checkRevision = false) {
 		if (lost) return false;
 		if (folders.owns?.() !== false && (!checkRevision || folders.rev("runs", o.id) === runRev)) return true;
@@ -14383,6 +14405,10 @@ async function run(opts, control, active, stopNow) {
 			runRev = rev;
 			savedOk = true;
 			folders.writeTip?.(historyTip(record) ?? null);
+			if (owedWake) {
+				owedWake = false;
+				if (waiting) wake?.();
+			}
 			return;
 		}
 		if (answer === "busy") {
@@ -14403,8 +14429,9 @@ async function run(opts, control, active, stopNow) {
 			clearTimeout(timer);
 			chatTimers.delete(t.id);
 		}
-		if (lost || goneChats.has(t.id)) return;
+		if (goneChats.has(t.id)) return;
 		for (let attempt = 0; attempt < 2; attempt++) {
+			if (!stillOwned(true)) return;
 			const base = chatRev.get(t.id) ?? 0;
 			const rev = nextRev(base);
 			let answer;
@@ -14761,7 +14788,7 @@ async function run(opts, control, active, stopNow) {
 				o.updatedAt = now();
 				saveRun();
 				if (lost) return;
-				if (accepted && savedOk && waiting && payload.kind !== "plan") wake?.();
+				if (accepted && waiting && payload.kind !== "plan") wakeAfterSave();
 				continue;
 			}
 			const files = validInboxFiles(payload?.attachments, true);
@@ -14777,7 +14804,7 @@ async function run(opts, control, active, stopNow) {
 			log(m.goal ? "The person changed the goal." : "A message from the person for the team.");
 			saveRun();
 			if (lost) return;
-			if (savedOk && waiting && !added.recipient && !o.decisions?.some((d) => d.kind === "plan" && d.status === "pending")) wake?.();
+			if (waiting && !added.recipient && !o.decisions?.some((d) => d.kind === "plan" && d.status === "pending")) wakeAfterSave();
 			const lead = leadOf(o);
 			const hand = m.steer && lead && !added.recipient && !files.length ? live.get(lead.id) : void 0;
 			if (hand) hand(liveMessagePrompt(added)).then((took) => {
@@ -14787,6 +14814,11 @@ async function run(opts, control, active, stopNow) {
 			}, () => {});
 		}
 	};
+	/** Wakes the sleeping run now when its save went through, else once a retried save does (`owedWake`). */
+	function wakeAfterSave() {
+		if (savedOk) wake?.();
+		else owedWake = true;
+	}
 	folders.alive(true);
 	const alive = setInterval(() => {
 		if (!lost) folders.alive(true);
@@ -14797,6 +14829,11 @@ async function run(opts, control, active, stopNow) {
 			return;
 		}
 		if (control.stopping || control.pausing) wake?.();
+		if (owedWake) saveRun();
+		if (lost) {
+			wake?.();
+			return;
+		}
 		takeInbox();
 		if (lost) {
 			wake?.();
@@ -14820,7 +14857,17 @@ async function run(opts, control, active, stopNow) {
 		return fn(...args);
 	};
 	const gh = opts.gh && mine(opts.gh);
-	const push = opts.push && mine(opts.push);
+	const pushTo = opts.push;
+	const push = pushTo && (async (repo) => {
+		const authorize = () => {
+			readControl();
+			if (!stillOwned(true)) throw new Error("Another computer drives this run now.");
+			if (control.stopping || control.pausing) throw new Error("The run was paused or stopped before the push.");
+			if (o.status !== "running" || !o.tracker?.pushPending || o.tracker.repo !== repo || waitingMessages(o).length || o.decisions?.some((d) => d.status === "pending")) throw new Error("The run changed before the push.");
+		};
+		authorize();
+		return pushTo(repo, authorize);
+	});
 	const execute = opts.workflow;
 	const workflow = execute && (async (repo, action, authorize) => {
 		if (lost) throw new Error("Another computer drives this run now.");
@@ -14862,6 +14909,7 @@ async function run(opts, control, active, stopNow) {
 			});
 			waiting = false;
 			wake = void 0;
+			owedWake = false;
 			if (lost) break;
 			if (control.stopping) {
 				delete o.waiting;
@@ -15395,13 +15443,21 @@ function workspaceOperation(folder, request, authorize) {
 			throw new Error(why || "Git could not check the worker workspace.");
 		}
 	}
-	if (!same(dir, git(dir, ["rev-parse", "--show-toplevel"]).trim())) throw new Error("Open the Git repository root to use worktrees.");
-	const head = oid(git(dir, [
+	const lines = (out, n) => {
+		const v = out.replace(/\r?\n$/, "").split(/\r?\n/);
+		if (v.length !== n) throw new Error("Git could not check the worker workspace.");
+		return v;
+	};
+	const [top, commonDir, headLine] = lines(git(dir, [
 		"rev-parse",
+		"--show-toplevel",
+		"--git-common-dir",
 		"--verify",
 		"HEAD"
-	]).trim());
-	const common = realpathSync.native(resolve(dir, git(dir, ["rev-parse", "--git-common-dir"]).trim()));
+	]), 3);
+	if (!same(dir, top)) throw new Error("Open the Git repository root to use worktrees.");
+	const head = oid(headLine);
+	const common = realpathSync.native(resolve(dir, commonDir));
 	const data = join(common, "mango-runs", digest(dir, run));
 	const clean = () => !git(dir, [
 		"status",
@@ -15486,7 +15542,8 @@ function workspaceOperation(folder, request, authorize) {
 		oid(to),
 		"--"
 	]);
-	function changes(base, now) {
+	/** The files that differ between two trees: what most checks need, without the patch text. */
+	function names(base, now) {
 		const files = split(git(dir, [
 			"diff",
 			"--no-renames",
@@ -15497,6 +15554,10 @@ function workspaceOperation(folder, request, authorize) {
 			"--"
 		]));
 		if (files.some((f) => !safe(f) || excluded.test(f))) throw new Error("Review sensitive or unsupported files before integrating.");
+		return files;
+	}
+	function changes(base, now) {
+		const files = names(base, now);
 		const patch = git(dir, [
 			"diff",
 			"--no-ext-diff",
@@ -15575,11 +15636,19 @@ function workspaceOperation(folder, request, authorize) {
 			head
 		]);
 	}
-	if (realpathSync.native(path) !== path || !same(common, resolve(path, git(path, ["rev-parse", "--git-common-dir"]).trim())) || git(path, [
+	const moved = () => /* @__PURE__ */ new Error("The worker branch or revision changed. Inspect it before integrating.");
+	if (realpathSync.native(path) !== path) throw moved();
+	const [pathCommon, pathHead] = lines(git(path, [
+		"rev-parse",
+		"--git-common-dir",
+		"--verify",
+		"HEAD"
+	]), 2);
+	if (!same(common, resolve(path, pathCommon)) || git(path, [
 		"symbolic-ref",
 		"--short",
 		"HEAD"
-	]).trim() !== branch || git(path, ["rev-parse", "HEAD"]).trim() !== rec.head) throw new Error("The worker branch or revision changed. Inspect it before integrating.");
+	]).trim() !== branch || pathHead !== rec.head) throw moved();
 	if (op === "open") {
 		if (!rec.before) {
 			const initial = tree(path);
@@ -15592,8 +15661,8 @@ function workspaceOperation(folder, request, authorize) {
 					"--whitespace=nowarn",
 					"-"
 				], input);
+				if (tree(path) !== rec.base) throw new Error("Could not transfer the integrated inputs.");
 			}
-			if (tree(path) !== rec.base) throw new Error("Could not transfer the integrated inputs.");
 			rec.before = rec.base;
 			store(rec);
 		}
@@ -15623,8 +15692,8 @@ function workspaceOperation(folder, request, authorize) {
 	}
 	if (request.acceptCurrent !== void 0 && !rec.applied) {
 		if (now !== oid(request.acceptCurrent)) throw new Error("The resolution changed. Inspect the combined files again.");
-		const extra = changes(last(), now);
-		if (extra.files.length >= 500 || extra.files.some((f) => !delta.files.includes(f))) throw new Error("Set aside unrelated changes before accepting this resolution.");
+		const extra = names(last(), now);
+		if (extra.length >= 500 || extra.some((f) => !delta.files.includes(f))) throw new Error("Set aside unrelated changes before accepting this resolution.");
 		rec.applying = now;
 	}
 	if (rec.applied || rec.applying === now) {
@@ -15638,16 +15707,16 @@ function workspaceOperation(folder, request, authorize) {
 		};
 	}
 	if (previous) {
-		const changed = changes(rec.base, previous.snapshot);
+		const changed = names(rec.base, previous.snapshot);
 		const norm = (p) => p.normalize().toLowerCase().replaceAll("\\", "/");
-		if (changed.files.length >= 500 || !rec.inputs || changed.files.some((file) => rec.inputs.some((path) => {
+		if (changed.length >= 500 || !rec.inputs || changed.some((file) => rec.inputs.some((path) => {
 			const a = norm(file), b = norm(path);
 			return a === b || a.startsWith(b + "/") || b.startsWith(a + "/");
 		}))) throw new Error("The previous phase changed an independent task input. Inspect both diffs before integrating.");
 	}
 	if (now !== baseline && last() !== now) throw new Error("The project changed outside this run. Inspect both changes before integrating.");
-	const other = changes(rec.base, now);
-	if (other.files.length >= 500 || delta.files.some((f) => other.files.includes(f))) throw new Error("Worker changes overlap. Inspect both diffs and resolve the conflict.");
+	const other = names(rec.base, now);
+	if (other.length >= 500 || delta.files.some((f) => other.includes(f))) throw new Error("Worker changes overlap. Inspect both diffs and resolve the conflict.");
 	const patch = diff(rec.base, result);
 	if (patch) {
 		git(dir, [
@@ -15682,6 +15751,81 @@ function workspaceOperation(folder, request, authorize) {
 		workspace: rec,
 		changes: delta
 	};
+}
+// app/coordinator/workspaceRunner.ts
+var ASKING = 0;
+var ALLOWED = 1;
+var REFUSED = 2;
+/** How long a worker waits for an answer before it gives up the mutation. The coordinator answers at once. */
+var AUTHORIZE_WAIT_MS = 6e4;
+var words = (e) => (e instanceof Error ? e.message : String(e)).slice(0, 300);
+function workspaceRunner(dir, start) {
+	let queue = Promise.resolve();
+	return (request, authorize) => {
+		if ((request.op === "open" || request.op === "integrate") && !authorize) return Promise.reject(/* @__PURE__ */ new Error("A workspace change needs its authorization."));
+		const next = queue.then(() => runOnce(dir, request, authorize, start));
+		queue = next.then(() => {}, () => {});
+		return next;
+	};
+}
+function runOnce(dir, request, authorize, start) {
+	return new Promise((resolve, reject) => {
+		const signal = new SharedArrayBuffer(4);
+		const flag = new Int32Array(signal);
+		let refusal;
+		let settled = false;
+		const settle = (fn) => {
+			if (settled) return;
+			settled = true;
+			fn();
+		};
+		let worker;
+		try {
+			worker = start({
+				mangoWorkspace: 1,
+				dir,
+				request,
+				authorize: !!authorize,
+				signal
+			});
+		} catch (e) {
+			reject(/* @__PURE__ */ new Error(`Could not start the workspace operation: ${words(e)}`));
+			return;
+		}
+		worker.on("message", (m) => {
+			const message = m;
+			if (message?.authorize) {
+				let answer = REFUSED;
+				try {
+					if (!authorize) throw new Error("A workspace change needs its authorization.");
+					authorize();
+					answer = ALLOWED;
+				} catch (e) {
+					refusal = e;
+				}
+				Atomics.store(flag, 0, answer);
+				Atomics.notify(flag, 0);
+			} else if (message && "result" in message) settle(() => resolve(message.result ?? {}));
+			else if (message && typeof message.error === "string") settle(() => reject(refusal ?? new Error(message.error)));
+		});
+		worker.on("error", (e) => settle(() => reject(refusal ?? /* @__PURE__ */ new Error(`The workspace operation failed: ${words(e)}`))));
+		worker.on("exit", () => settle(() => reject(refusal ?? /* @__PURE__ */ new Error("The workspace operation stopped before it answered. Inspect the worktree before continuing."))));
+	});
+}
+/** The worker thread's side: runs the operation, asking the coordinator's thread before each mutation. */
+function workspaceWorker({ data, post, operation }) {
+	const flag = new Int32Array(data.signal);
+	const authorize = () => {
+		Atomics.store(flag, 0, ASKING);
+		post({ authorize: true });
+		Atomics.wait(flag, 0, ASKING, AUTHORIZE_WAIT_MS);
+		if (Atomics.load(flag, 0) !== ALLOWED) throw new Error("The coordinator refused the workspace change.");
+	};
+	try {
+		post({ result: operation(data.dir, data.request, data.authorize ? authorize : void 0) });
+	} catch (e) {
+		post({ error: words(e) || "Workspace operation failed." });
+	}
 }
 // app/coordinator/workflow.ts
 function environmentWorkflow(git, gh) {
@@ -15980,6 +16124,15 @@ function commandExec(bin, path, cwd) {
 	});
 }
 async function main() {
+	if (!isMainThread) {
+		const data = workerData;
+		if (data?.mangoWorkspace === 1 && parentPort) workspaceWorker({
+			data,
+			post: (m) => parentPort.postMessage(m),
+			operation: workspaceOperation
+		});
+		return;
+	}
 	if (process.argv[2] === "--workspace" && process.env.MANGO_WORKSPACE_REQUEST) {
 		try {
 			const request = JSON.parse(process.env.MANGO_WORKSPACE_REQUEST);
@@ -16027,10 +16180,10 @@ async function main() {
 			opencode: opencodeAdapter
 		},
 		spawnFor: spawnFor(a.dir, path),
-		workspace: async (request, authorize) => workspaceOperation(a.dir, request, authorize),
+		workspace: workspaceRunner(a.dir, (data) => new Worker(new URL(import.meta.url), { workerData: data })),
 		gh: commandExec("gh", path),
 		workflow: environmentWorkflow(commandExec("git", path, a.dir), commandExec("gh", path)),
-		push: (repo) => pushRun(repo, commandExec("git", path, a.dir)),
+		push: (repo, authorize) => pushRun(repo, commandExec("git", path, a.dir), authorize),
 		log: (line) => console.log(`${stamp()} ${line}`)
 	});
 	for (const sig of [
