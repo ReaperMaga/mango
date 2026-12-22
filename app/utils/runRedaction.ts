@@ -92,9 +92,9 @@ const CREDENTIALS: readonly [RegExp, string | ((...args: string[]) => string)][]
   [new RegExp(String.raw`(\b(?:user(?:name)?|login|account)[ \t]*[:=]?[ \t]*[^\s,;]{1,100}[ \t]*[,;]?[ \t]+(?:pass|pw)\b[ \t]*[:=]?[ \t]*)(?=\S)${WORD}`, 'gi'), '$1[credential]'],
   // Reversed appositives and "use ... as the password". Anchor the start of
   // a word so long unbroken input does not trigger a scan at every letter.
-  [new RegExp(String.raw`(?<!\S)${QUOTED_OR_WORD}(?=${REVERSED}${MODIFIERS}${SECRET_NOUN}${END})`, 'giu'), '[credential]'],
+  [new RegExp(String.raw`(?<!\S)(?<!\\\s)${QUOTED_OR_WORD}(?=${REVERSED}${MODIFIERS}${SECRET_NOUN}${END})`, 'giu'), '[credential]'],
   // "for" also introduces descriptions, such as support for password reset.
-  [new RegExp(String.raw`(?<!\S)${QUOTED_OR_WORD}(?=\s+for\s+${MODIFIERS}(?:password|passphrase|pin)\b(?!\s+(?:reset|field|strength|entry|validation|input)))`, 'giu'), '[credential]'],
+  [new RegExp(String.raw`(?<!\S)(?<!\\\s)${QUOTED_OR_WORD}(?=\s+for\s+${MODIFIERS}(?:password|passphrase|pin)\b(?!\s+(?:reset|field|strength|entry|validation|input)))`, 'giu'), '[credential]'],
   // Keep a trailing status after a single assigned value, or prose after a quoted argument.
   [new RegExp(String.raw`${BOUNDARY}${SECRET_NOUN}(?:\s+(?:is|to)|\s*[:=]|\s+(?=["']))\s*${QUOTED_OR_WORD}(?=\s+(?:verified|tested|passed|failed|done)\.?$)`, 'giu'), '[credential]'],
   // Environment names: `DB_PASS value`, `PGPASSWORD value psql`.

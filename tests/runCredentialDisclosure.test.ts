@@ -98,7 +98,8 @@ test('prose about passes, pass words and authorization stays readable', () => {
 
 test('redaction stays fast on long hostile command lines', () => {
   const hostile = ['curl ' + '-H "a'.repeat(4000), 'mysql ' + ' -x'.repeat(6000), 'user a, '.repeat(3000), '"'.repeat(20000),
-    'ldapsearch ' + "'a'".repeat(6000), 'Authorization: ' + 'a '.repeat(9000), 'htpasswd' + ' -b'.repeat(6000)]
+    'ldapsearch ' + "'a'".repeat(6000), 'Authorization: ' + 'a '.repeat(9000), 'htpasswd' + ' -b'.repeat(6000),
+    ',\\ '.repeat(7000), '\\ a'.repeat(7000)]
   for (const text of hostile) {
     const started = performance.now()
     redactCredentials(text)
