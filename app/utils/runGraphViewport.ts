@@ -107,11 +107,12 @@ export type GraphTone = 'running' | 'waiting' | 'error' | 'done' | 'queued' | 'i
 
 const TONES: Record<GraphStatus, GraphTone> = {
   running: 'running', integrating: 'running', reviewing: 'running', verifying: 'running',
-  waiting: 'waiting', blocked: 'waiting', paused: 'waiting', interrupted: 'waiting', unverified: 'waiting',
+  waiting: 'waiting', blocked: 'waiting', paused: 'waiting', interrupted: 'waiting',
   failed: 'error', incomplete: 'error',
   finished: 'done', 'accepted-exception': 'done',
   ready: 'queued', queued: 'queued',
-  planned: 'idle', unknown: 'idle',
+  // Nothing failed and nobody is asked: there is no proof. Neutral, as the overview lists it.
+  planned: 'idle', unknown: 'idle', unverified: 'idle',
   skipped: 'archived', superseded: 'archived', stopped: 'archived',
 }
 

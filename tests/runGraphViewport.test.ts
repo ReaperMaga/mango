@@ -138,7 +138,7 @@ test('tones cover every status and never colour a planned or unknown step as run
   assert.equal(statusTone('planned'), 'idle')
   assert.equal(statusTone('unknown'), 'idle')
   assert.equal(statusTone('ready'), 'queued')
-  assert.equal(statusTone('unverified'), 'waiting')
+  assert.equal(statusTone('unverified'), 'idle')
   assert.equal(statusTone('incomplete'), 'error')
   assert.equal(statusTone('reviewing'), 'running')
   assert.equal(statusTone(undefined), 'idle')

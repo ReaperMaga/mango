@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
 import {
-  AlertTriangle, ArrowDownRight, ArrowUpLeft, Ban, CircleCheck, CircleDashed, CircleDot, CircleX, Clock, Loader,
+  AlertTriangle, ArrowDownRight, ArrowUpLeft, Ban, CircleCheck, CircleDashed, CircleDot, CircleMinus, CircleX, Clock, Loader,
   Pause, X,
 } from 'lucide-vue-next'
 import type { Orchestration } from '~/types/orchestration'
@@ -76,14 +76,14 @@ const status = computed<GraphStatus>(() => state.value?.status ?? 'unknown')
 const statusIcon = computed<Component>(() => ({
   finished: CircleCheck, failed: CircleX, incomplete: AlertTriangle, stopped: Ban, paused: Pause, interrupted: AlertTriangle,
   running: Loader, integrating: Loader, reviewing: Loader, verifying: Loader, waiting: Clock, blocked: Ban, queued: Clock,
-  ready: CircleDot, unverified: AlertTriangle, 'accepted-exception': AlertTriangle, planned: CircleDashed, skipped: CircleDashed,
+  ready: CircleDot, unverified: CircleMinus, 'accepted-exception': AlertTriangle, planned: CircleDashed, skipped: CircleDashed,
   superseded: CircleDashed, unknown: CircleDashed,
 } satisfies Record<GraphStatus, Component>)[status.value])
 const tone = computed(() => {
   const s = status.value
   if (s === 'finished') return 'is-ok'
   if (s === 'failed' || s === 'incomplete' || s === 'stopped') return 'is-error'
-  if (['waiting', 'blocked', 'paused', 'interrupted', 'unverified', 'accepted-exception'].includes(s)) return 'is-warning'
+  if (['waiting', 'blocked', 'paused', 'interrupted', 'accepted-exception'].includes(s)) return 'is-warning'
   if (['running', 'integrating', 'reviewing', 'verifying'].includes(s)) return 'is-running'
   return 'is-muted'
 })

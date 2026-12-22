@@ -182,7 +182,7 @@ Mango reserves the manual recheck before sending it. If preparation fails before
 
 **Results** starts with the phase status and a short summary. Use **Show all** to read a longer summary. Deferred work, accepted exceptions and changes after review appear just below it. Expand a check, test or report for its evidence. **Open task** takes you to the assignment. Use **Compare results** to inspect another completed phase without leaving this one.
 
-A required automated test needs a matching command and an explicit successful process exit from the agent tool. An agent's report, a background launch or a command that allows no tests cannot establish a pass. A narrower command with extra arguments cannot satisfy a broader requirement. Interrupted or partial evidence stays unverified after a restart. If the agent omits the exit code, including some foreground Claude Code results, Mango cannot verify a pass. Ask the lead to rerun tests after edits, other shell commands or delegated work. A manual check needs human confirmation.
+A required automated test needs a matching command and an explicit successful process exit from the agent tool. An agent's report, a background launch or a command that allows no tests cannot establish a pass. A narrower command with extra arguments cannot satisfy a broader requirement. Interrupted or partial evidence stays unverified after a restart. If the agent's tool leaves the exit unclear, Mango cannot verify a pass. The check must run as its own command in the project folder, and it must be the last thing the turn runs: an edit or another command after it, or a chained or piped command, does not count. Mango tells the lead this when a check is required. A manual check needs human confirmation.
 
 ### Evidence and reuse
 
