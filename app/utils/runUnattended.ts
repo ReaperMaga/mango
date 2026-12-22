@@ -32,7 +32,8 @@ export const RETRY_WAITS = [0, 30_000, 2 * MINUTE]
 /** Times a phase goes back to the team for the same unmet requirement. */
 const MAX_REWORK = 2
 
-const LIMIT = /usage limit|rate.?limit|hit your limit|limit reached|quota|too many requests|\b429\b|\b529\b|overloaded|at capacity/i
+/** As the CLIs word it: “You've hit your 5-hour limit · resets 11:30pm”, “Codex usage limit reached”, or the provider's own error. */
+const LIMIT = /usage limit|rate.?limit|hit (?:your|the)\b[^.\n]{0,40}\blimit|limit reached|quota|too many requests|\b429\b|\b529\b|overloaded|at capacity/i
 /** Nothing here can sign in or install: one more try, then the person. */
 const SIGN_IN = /not (?:logged|signed) in|log ?in again|sign ?in|authenticat|unauthori[sz]ed|invalid api key|no key for|\b401\b|enoent|not installed|not found on path/i
 

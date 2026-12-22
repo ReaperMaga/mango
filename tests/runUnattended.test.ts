@@ -9,7 +9,7 @@ import { createControl, drive, watchSilence, type EngineDeps, type TurnResult } 
 import { mockJobOf, mockTeamReply } from '../app/utils/mockTeam.ts'
 import { managed, preparePolicy } from '../app/utils/executionPolicy.ts'
 import { setWorkerGroups } from '../app/utils/runWorkflow.ts'
-import { LIMIT_WAITS, MAX_REPAIRS, reopens, unblock } from '../app/utils/runUnattended.ts'
+import { isLimitError, LIMIT_WAITS, MAX_REPAIRS, reopens, unblock } from '../app/utils/runUnattended.ts'
 
 const model = { agent: 'codex' as const, model: 'default' }
 const block = (tag: string, value: unknown) => '```mango-' + tag + '\n' + JSON.stringify(value) + '\n```'
@@ -141,6 +141,12 @@ test('a usage limit is waited out, also a worker\'s; the task stays the worker\'
   const forever = onePhase(run())
   const f = await go(forever, (_, prompt) => mockJobOf(prompt) === 'build' ? failed('429 Too Many Requests') : null)
   assert.deepEqual([f.end.kind, f.waits.length], ['paused', LIMIT_WAITS.length])
+})
+
+test('limits are told from other failures by what the CLIs really say', () => {
+  for (const said of ["You've hit your 5-hour limit · resets 11:30pm (Europe/Moscow)", "You've hit your session limit · resets 5:40pm", "You've hit your limit · resets 3pm",
+    'Codex usage limit reached. Wait for it to reset', 'API Error: 429 rate_limit_error', '529 Overloaded']) assert.ok(isLimitError(said), said)
+  for (const said of ['exit code 1', 'Prompt is too long', 'The branch hit your hook. The limit of files is 5', undefined]) assert.ok(!isLimitError(said), said)
 })
 
 test('someone not signed in gets one more try, not a series', async () => {
