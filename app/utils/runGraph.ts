@@ -1358,6 +1358,16 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
         if (!d) return { status: 'planned' }
         const rows = rowsOf.get(node.id) ?? []
         if (d.head && d.ciPassedHead === d.head) return { status: 'finished' }
+        // The bounded wait's saved progress for this commit (PhaseDelivery.ci). It never authorizes publication.
+        const wait = d.ci && d.ci.head === d.head ? d.ci : undefined
+        switch (wait?.state) {
+          case 'pending': return { status: halt ? inFlight(null, false) : stale ? 'unknown' : 'waiting', reason: { code: 'ci' } }
+          case 'failed': return { status: 'failed', reason: { code: 'ci' } }
+          case 'timeout': return { status: 'failed', reason: { code: 'timeout' } }
+          case 'missing': case 'incomplete': return { status: 'unverified', reason: { code: 'ci' } }
+          case 'changed': return { status: 'superseded', reason: { code: 'changed-input' } }
+          case 'cancelled': return { status: 'interrupted', reason: { code: 'ci' } }
+        }
         if (d.ciPassedHead && d.ciPassedHead !== d.head) return { status: 'superseded', reason: { code: 'changed-input' } }
         const last = rows.at(-1)
         if (last?.status === 'timedOut') return { status: 'failed', reason: { code: 'timeout' } }

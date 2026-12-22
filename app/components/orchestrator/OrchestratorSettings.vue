@@ -7,6 +7,7 @@ import { MAX_PARALLEL, MAX_REVIEW_ROUNDS } from '~/utils/orchestration'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { useGit } from '~/stores/git'
 import { isEnvPath } from '~/utils/envPath'
+import { CI_WAIT_MINUTES, checksCi } from '~/utils/orchestratorView'
 
 const props = defineProps<{ run: Orchestration }>()
 const orch = useOrchestrator()
@@ -35,6 +36,12 @@ function permission(mode: PermissionMode) {
   else set({ mode })
 }
 const rounds = computed(() => settings.value.reviewRounds)
+/** Waiting for CI is offered only where the run checks it; off unless chosen (`settings.ciWaitMs`). */
+const ciWaits = computed(() => CI_WAIT_MINUTES.map(n => ({ value: n * 60_000, label: n ? t('setupUI.ciWaitMinutes', { n }) : t('setupUI.ciWaitOff') })))
+const ciWait = computed(() => {
+  const ms = settings.value.ciWaitMs ?? 0
+  return ciWaits.value.some(o => o.value === ms) ? ms : 0
+})
 const extra = computed(() => settings.value.extraTurns ?? 0)
 const controls = computed(() => [
   { key: 'reviewRounds', label: t('setupUI.rounds'), value: rounds.value, min: 0, max: MAX_REVIEW_ROUNDS },
@@ -123,6 +130,14 @@ const controls = computed(() => [
         <SettingsSwitch :model-value="settings.commit" :labelledby="id + '-commit'" @update:model-value="commit => set({ commit })" />
       </div>
       <OrchestratorTracker :run="run" />
+      <template v-if="run.format && checksCi(run)">
+        <div class="line">
+          <label :for="id + '-ci'">{{ t('setupUI.ciWait') }}</label>
+          <OrchestratorSelect :id="id + '-ci'" size="count" :label="t('setupUI.ciWait')" :model-value="ciWait"
+            :options="ciWaits" @update:model-value="ciWaitMs => set({ ciWaitMs })" />
+        </div>
+        <p>{{ t('setupUI.ciWaitHint') }}</p>
+      </template>
       <template v-if="run.tracker && settings.commit">
         <div class="line">
           <span :id="id + '-push'">{{ t('orchestrator.setup.push') }}</span>

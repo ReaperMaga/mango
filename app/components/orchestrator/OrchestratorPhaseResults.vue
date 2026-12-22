@@ -136,6 +136,11 @@ async function confirm() {
       </div>
     </section>
 
+    <section v-if="phase.delivery?.ci">
+      <div class="result-heading"><h4>{{ t('runUI.delivery') }}</h4></div>
+      <div class="result-list delivery"><OrchestratorCiWait :delivery="phase.delivery" /></div>
+    </section>
+
     <OrchestratorArtifacts v-if="active" :run="run" :phase="phase" />
     <template v-else>
       <OrchestratorScreenshot v-if="shot" :shot="shot" :base="run.projectPath" :title="phase.title" :before-fixes="beforeFixes" />
@@ -169,6 +174,7 @@ header span { margin-left: auto; font-size: var(--text-xs); color: var(--fg-subt
 .notice strong { color: var(--fg); font-weight: 560; }
 .notice span { flex: 1 1 14ch; min-width: 0; }
 .proof { gap: var(--space-2); }
+.delivery { padding: var(--space-3) var(--space-4); background: var(--bg-panel); }
 ul { margin: 0; padding-left: var(--space-4); color: var(--fg-muted); }
 li + li { margin-top: var(--space-2); }
 @container phase (max-width: 375px) {

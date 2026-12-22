@@ -1,5 +1,9 @@
 export const setupUI = {
   en: {
+    ciWait: "Wait for CI",
+    ciWaitOff: "Off",
+    ciWaitMinutes: "{n} min",
+    ciWaitHint: "After a commit is pushed, wait up to this long for its GitHub checks before going on. If checks are still pending when the time is up, the wait ends as timed out and the commit is not verified. Waiting never publishes or merges anything. Pause and Stop end the wait.",
     expandGoal: "Expand goal",
     collapseGoal: "Collapse goal",
     attach: "Attach files",
@@ -125,6 +129,10 @@ export const setupUI = {
     relink: "Appending keeps the goal and replaces its link to “{name}”.",
   },
   de: {
+    ciWait: "Auf CI warten",
+    ciWaitOff: "Aus",
+    ciWaitMinutes: "{n} Min.",
+    ciWaitHint: "Nach dem Push eines Commits so lange auf seine GitHub-Prüfungen warten, bevor es weitergeht. Laufen Prüfungen nach Ablauf der Zeit noch, endet das Warten als Zeitüberschreitung und der Commit gilt als nicht geprüft. Warten veröffentlicht und mergt nie etwas. Pausieren und Stoppen beenden das Warten.",
     expandGoal: "Ziel vergrößern",
     collapseGoal: "Ziel verkleinern",
     attach: "Dateien anhängen",
@@ -250,6 +258,10 @@ export const setupUI = {
     relink: "Beim Anhängen bleibt das Ziel erhalten. Der Link zu „{name}“ wird ersetzt.",
   },
   ru: {
+    ciWait: "Ждать CI",
+    ciWaitOff: "Выкл.",
+    ciWaitMinutes: "{n} мин",
+    ciWaitHint: "После отправки коммита ждать его проверки GitHub не дольше этого времени. Если по истечении времени проверки ещё идут, ожидание завершается по тайм-ауту, а коммит считается неподтверждённым. Ожидание ничего не публикует и не сливает. Пауза и Стоп прерывают ожидание.",
     expandGoal: "Развернуть цель",
     collapseGoal: "Свернуть цель",
     attach: "Прикрепить файлы",

@@ -129,6 +129,10 @@ const links = computed(() => {
 })
 const linkKindText = (side: 'into' | 'out', kind: LinkStyle) => t(`graphUI.inspect.${side === 'into' ? 'in' : 'out'}_${kind}`)
 
+/** A CI node's phase delivery, for its saved wait (`OrchestratorCiWait`). */
+const ciDelivery = computed(() => node.value?.kind === 'ci' && node.value.phaseId
+  ? props.run.phases.find(p => p.id === node.value!.phaseId)?.delivery : undefined)
+
 const groupOrder: GraphDetail['kind'][] = ['report', 'brief', 'evidence', 'finding', 'fix', 'change', 'scope', 'artifact']
 const groups = computed(() => {
   const entries = details.value?.entries ?? []
@@ -207,6 +211,8 @@ defineExpose({ focus })
           <dd>{{ owner.model }}</dd>
         </div>
       </dl>
+
+      <OrchestratorCiWait v-if="ciDelivery" :delivery="ciDelivery" />
 
       <OrchestratorGraphTimings :timings="timings" :live="live" :node-id="nodeId" :node-label="nodeLabel" @select="emit('select', $event)" />
 
