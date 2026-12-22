@@ -231,32 +231,33 @@ watch(() => [props.item.headSha, method.value], () => { if (!busy.value) asking.
           {{ ' ' }}{{ t(deleteOnMerge ? 'links.merge.afterAskDelete' : 'links.merge.afterAsk', { base: item.baseRef ?? t('links.merge.baseBranch') }) }}
         </template>
       </p>
-      <div class="m-acts">
+      <div class="m-acts m-acts--fill">
         <UiButton ref="confirmBtn" variant="primary" :loading="busy" @click="merge">{{ t(`links.merge.action.${method}`) }}</UiButton>
         <UiButton :disabled="busy || undefined" @click="asking = false">{{ t('common.actions.cancel') }}</UiButton>
       </div>
     </div>
-    <div v-else-if="readyToMerge || firstFailing" class="m-acts">
-      <UiButton
-        v-if="readyToMerge"
-        variant="primary"
-        :disabled="!status.ready || undefined"
-        :title="status.ready ? t(`links.merge.hint.${method}`) : status.title"
-        @click="ask"
-      >{{ t(`links.merge.action.${method}`) }}</UiButton>
+    <div v-else-if="readyToMerge || firstFailing" class="m-acts m-acts--fill">
+      <div v-if="readyToMerge" class="m-acts lv__go">
+        <UiButton
+          variant="primary"
+          :disabled="!status.ready || undefined"
+          :title="status.ready ? t(`links.merge.hint.${method}`) : status.title"
+          @click="ask"
+        >{{ t(`links.merge.action.${method}`) }}</UiButton>
+        <!-- The method, when the repository allows more than one: right beside the button it changes. -->
+        <UiMenu v-if="allowed.length > 1" :items="menu" placement="top-end" :width="280" :label="t('links.merge.methodMenu')">
+          <template #default="{ toggle, open: menuOpen }">
+            <UiButton class="m-acts__more" :aria-label="t('links.merge.chooseMethod')" :title="t('links.merge.chooseMethod')" aria-haspopup="menu" :aria-expanded="menuOpen" @click="toggle"><ChevronDown /></UiButton>
+          </template>
+        </UiMenu>
+      </div>
       <UiButton v-if="firstFailing" @click="openFirstFailing">{{ t('links.item.viewFailingCheck') }}</UiButton>
-      <!-- The method, when the repository allows more than one. -->
-      <UiMenu v-if="readyToMerge && allowed.length > 1" class="lv__method" :items="menu" placement="top-end" :width="280" :label="t('links.merge.methodMenu')">
-        <template #default="{ toggle, open: menuOpen }">
-          <UiIconButton :label="t('links.merge.chooseMethod')" :active="menuOpen" @click="toggle"><ChevronDown /></UiIconButton>
-        </template>
-      </UiMenu>
     </div>
   </footer>
 </template>
 
 <style scoped>
-.lv__row { display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: 8px; align-items: start; padding: 0 8px; }
+.lv__row { display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: 8px; align-items: start; padding: 4px 8px; }
 .lv__row > svg { width: 16px; height: 16px; margin-top: 2px; stroke-width: 1.75; color: var(--fg-subtle); }
 .lv__row > svg.is-run { color: var(--ripe-running-fg); }
 .lv__row > svg.is-wait { color: var(--ripe-waiting-fg); }
@@ -269,8 +270,10 @@ watch(() => [props.item.headSha, method.value], () => { if (!busy.value) asking.
 .lv__s .is-wait { color: var(--ripe-waiting-fg); }
 .lv__s .is-fail { color: var(--ripe-error-fg); }
 .lv__s .is-done { color: var(--ripe-done-fg); }
-.lv__p { padding: 0 8px; color: var(--fg-muted); white-space: pre-line; }
+/* What it asks and says starts under the title, not under the icon. */
+.lv__p { padding: 0 8px 0 32px; color: var(--fg-muted); white-space: pre-line; }
 .lv__p.is-fail { color: var(--ripe-error-fg); }
 .lv__ask { display: grid; gap: 8px; }
-.lv__method { margin-left: auto; }
+.lv__go { flex: 1 1 auto; }
+.lv__go > .btn { flex: 1; }
 </style>

@@ -1060,7 +1060,7 @@ const initMenu = computed<MenuItem[]>(() => {
         <UiButton v-if="terms.shelves" :disabled="!canShelve" :title="t('git.panel.shelveHint')" @click="shelvesView?.start(message)">{{ t('git.panel.shelve') }}</UiButton>
         <UiMenu v-if="terms.amend" :items="commitMenu" placement="top-end" :width="264" :label="t('git.panel.moreCommit')">
           <template #default="{ toggle: toggleMenu, open: menuOpen }">
-            <UiButton class="gp__more" :aria-label="t('git.panel.moreCommit')" :title="t('git.panel.moreCommit')" aria-haspopup="menu" :aria-expanded="menuOpen" @click="toggleMenu"><MoreHorizontal /></UiButton>
+            <UiButton class="m-acts__more" :aria-label="t('git.panel.moreCommit')" :title="t('git.panel.moreCommit')" aria-haspopup="menu" :aria-expanded="menuOpen" @click="toggleMenu"><MoreHorizontal /></UiButton>
           </template>
         </UiMenu>
       </div>
@@ -1106,6 +1106,5 @@ const initMenu = computed<MenuItem[]>(() => {
 .gp__hint { margin: 0; padding: 0 8px; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--fg-muted); }
 .gp__hint.is-wait { color: var(--ripe-waiting-fg); }
 .gp__go { flex: 1 1 0; min-width: 0; }
-.gp__more { width: var(--h-ctl); padding: 0; }
 @container (max-width: 319px) { .gp__wide { display: none; } }
 </style>

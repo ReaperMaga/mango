@@ -299,7 +299,7 @@ const backLabel = computed(() => (run.value ? `#${run.value.number}` : ''))
 
     <footer v-if="run && !actions.job" class="m-tool__f">
       <p v-if="actionError" class="m-note is-fail ap__error selectable" role="alert">{{ actionError }}</p>
-      <div class="m-acts">
+      <div class="m-acts m-acts--fill">
         <UiButton v-if="rerun || runAgain" :loading="acting === 'rerun-failed' || acting === 'rerun'" @click="act(rerun ?? 'rerun')">{{ rerun ? rerunLabel : t(`releases.rerun.${provider}`) }}</UiButton>
         <UiButton
           v-if="isActive(run.state)"

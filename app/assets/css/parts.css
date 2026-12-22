@@ -43,6 +43,11 @@
 /* A list in a panel with 8px at its sides: the scrollbar stands in the right one, so the rows keep their width. */
 .m-scroll { min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; }
 .m-acts { display: flex; align-items: center; gap: 8px; }
+/* At the foot of a tool window they fill its width, and go below each other when they do not fit. */
+.m-acts--fill { flex-wrap: wrap; }
+.m-acts--fill > .btn { flex: 1 1 auto; }
+/* The button with more ways to do what the one before it does. */
+.btn.m-acts__more { flex: none; width: var(--h-ctl); padding: 0; }
 .is-run { color: var(--ripe-running-fg); }
 .is-wait { color: var(--ripe-waiting-fg); }
 .is-fail { color: var(--ripe-error-fg); }
