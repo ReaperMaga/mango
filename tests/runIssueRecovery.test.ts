@@ -142,3 +142,31 @@ test('a saved handoff and a feedback task are not unstarted assignments', () => 
   tests!.fix = { round: 0, batch: 'feedback', files: ['tests'], findings: ['item'] }
   assert.equal(phaseToRead(o), null)
 })
+
+test('resume reads the tracked issue before integrating a finished isolated task', async () => {
+  for (const variant of ['closed', 'failed', 'owner', 'unchanged'] as const) for (const planFirst of [false, true]) {
+    const { o, p, issue, tracker } = fixture(planFirst)
+    const first = p.tasks![0]!
+    // Finished in its worktree, not yet integrated when the run was paused.
+    delete first.integration
+    if (variant === 'closed') issue.state = 'closed'
+    if (variant === 'owner') issue.comments.push(note('OWNER'))
+    const order: string[] = []
+    const read = tracker.read
+    tracker.read = async n => {
+      order.push('read')
+      if (variant === 'failed') throw new Error('Offline')
+      return read(n)
+    }
+    await drive(o, {
+      tracker, control: createControl(), save() {},
+      async integrate(_phase, task) { order.push('integrate ' + task.key) },
+      async runTurn() { return { status: 'stopped', text: '' } },
+    })
+    assert.equal(order[0], 'read', variant + ': ' + order.join(', '))
+    if (variant === 'closed' || variant === 'failed') assert.deepEqual(order, ['read'], variant)
+    // A changed requirement under Plan first waits for the new approval before the checkout changes.
+    if (variant === 'owner' && planFirst) assert.deepEqual(order, ['read'], variant)
+    if (variant === 'unchanged') assert.deepEqual(order.slice(0, 2), ['read', 'integrate api'], variant)
+  }
+})

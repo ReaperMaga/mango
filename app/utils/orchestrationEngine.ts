@@ -1009,7 +1009,8 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
         // The serialized workspace driver can integrate while every other turn is in its own tree.
         const isolatedOnly = inflight.size > 0 && [...inflight.keys()].every(id =>
           o.phases.some(p => p.tasks?.some(t => t.status === 'working' && t.persona === id && t.isolated)))
-        if (current && pending && (!inflight.size || isolatedOnly) && !awaitingPlan(o) && !waitingMessages(o).length) {
+        // A resumed phase reads its tracked issue first: the person may have closed it or changed what it asks for.
+        if (current && pending && (!inflight.size || isolatedOnly) && !awaitingPlan(o) && !waitingMessages(o).length && !trackerDue()) {
           try {
             if (!deps.integrate) throw new Error('This driver cannot integrate isolated work.')
             pending.integration = 'integrating'
