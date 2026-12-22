@@ -69,7 +69,10 @@ test('each operation starts no more Git processes than it needs', t => {
   })
   assert.equal(readFileSync(join(dir, 'a'), 'utf8'), 'worker\n')
   // Before: preflight 4, snapshot 12, open 26, reopen 6, collect 14, integrate 41, again 20.
-  assert.deepEqual(n, { preflight: 2, snapshot: 10, open: 17, reopen: 3, collect: 11, integrate: 37, again: 17 })
+  // An integration also answers the phase's changes (3 processes), where the session used to follow it with a whole
+  // snapshot operation (10, and one more operation): an integration step went from 37 + 10 = 47 to 40.
+  assert.deepEqual(n, { preflight: 2, snapshot: 10, open: 17, reopen: 3, collect: 11, integrate: 40, again: 20 })
+  assert.ok(n.integrate < 37 + n.snapshot)
 })
 
 test('a file named HEAD in the project does not confuse the combined reads', t => {

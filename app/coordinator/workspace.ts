@@ -122,13 +122,20 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest, au
     }
     return { identities: out }
   }
+  /** The phase's record as of the lead folder's tree `now`, and its changes since the phase's base: what a snapshot leaves. */
+  function phaseSnapshot(now: string): RunChanges {
+    const at = digest(dir, run, phase, '')
+    const f = join(data, at + '.json')
+    const prior: Record | undefined = existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : undefined
+    const base = prior?.base ?? now
+    save(f, JSON.stringify({ base, head, branch: 'feat/mango-' + at, key: at, path: join(dirname(dir), basename(dir) + '-mango-' + at), snapshot: now, checkout: checkout() }))
+    return changes(base, now)
+  }
   const saved = read()
   if (op === 'snapshot') {
     if (task !== undefined) throw new Error('A phase snapshot cannot replace a worker record.')
     const now = tree(dir)
-    const base = saved?.base ?? now
-    store({ base, head, branch, key, path, snapshot: now, checkout: checkout() })
-    return { changes: changes(base, now), ...identities(dir, now) }
+    return { changes: phaseSnapshot(now), ...identities(dir, now) }
   }
   if (!task) throw new Error('Missing worker task.')
   const rec: Record = saved ?? { head, key, branch, path, base: tree(dir) }
@@ -215,7 +222,7 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest, au
     rec.applied = now
     authorize?.()
     integrated(now)
-    return { workspace: rec, changes: delta }
+    return { workspace: rec, changes: delta, phase: phaseSnapshot(now) }
   }
   if (previous) {
     const changed = names(rec.base, previous.snapshot!)
@@ -244,5 +251,6 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest, au
   } else authorize?.()
   rec.applied = rec.applying ?? now
   integrated(rec.applied)
-  return { workspace: rec, changes: delta }
+  // The lead folder's tree was read in this operation (`now`, or right after applying): the phase's changes need no second read.
+  return { workspace: rec, changes: delta, phase: phaseSnapshot(rec.applied) }
 }

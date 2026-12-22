@@ -26,6 +26,8 @@ export interface WorkspaceResult {
   changes?: RunChanges
   /** For `verify`: each command's identity, only those that could be proven. */
   identities?: Record<string, string>
+  /** From `integrate`: the phase's changes as a `snapshot` right after would answer them (the lead folder's tree was read once). */
+  phase?: RunChanges
 }
 /**
  * `authorize`, given with `open` and `integrate`, is process-local and synchronous: it throws when the mutation is no longer
@@ -158,13 +160,18 @@ export function workspaceSession(o: Orchestration, driver: WorkspaceDriver, chec
           await snapshot(phase)
           check()
         }
+        let after: RunChanges | undefined
         await observe(async () => {
           check()
           const result = await driver({ op: 'integrate', ...phaseOp(phase, task), expectedResult, acceptCurrent: task.resolvedTree }, check)
           if (result.workspace?.result !== expectedResult) throw new Error('The worker change has moved.')
+          after = result.phase
         })
-        await snapshot(phase)
-        await checkpoint()
+        // An older driver answers no phase changes: read them, as before.
+        if (after) phase.changes = after
+        else await snapshot(phase)
+        // No checkpoint here: the engine saves and checkpoints the integrated task next, on every path that gets here
+        // (`tests/workspaceIntegrate.test.ts`). A crash before that asks again, and the protocol acknowledges the applied tree.
       })
     },
   }
