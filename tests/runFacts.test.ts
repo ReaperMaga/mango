@@ -490,3 +490,16 @@ test('result distinguishes interruption, stop, failure, missing verification, ne
   p.revision = 1
   assert.equal(runOutcome(o), 'unverified')
 })
+
+test('a finished run whose only test observation was interrupted is not complete (f-mxwtqx0g3ulc)', () => {
+  for (const criterion of [undefined, 'label', 'unknown']) {
+    const o = delivered()
+    o.settings.requireTests = true
+    const p = o.phases[0]!
+    p.summary = 'Built'
+    p.criteria = [{ id: 'label', description: 'Check label', method: 'manual', required: false, result: 'pending' }]
+    p.evidence = [{ id: 'e', command: 'pnpm test', criterion, exit: 0, summary: 'Interrupted', source: 'tool',
+      actor: 'lead', at: 5, revision: 0, observation: { attempt: 'a0', state: 'interrupted' } }]
+    assert.notEqual(runOutcome(restored(o)), 'complete', String(criterion))
+  }
+})

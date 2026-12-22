@@ -28,6 +28,8 @@ test('prose disclosures include both sides of rotations, reversed values and ass
     'Password strength meter: CANARY', 'The password field is now "two words CANARY"',
     'Datenbankpasswort lautet CANARY', 'Admin-Kennwort: CANARY', 'Zugangsdaten: admin / CANARY',
     'Creds are admin:CANARY', 'Login was admin / CANARY', 'Пароль для входа — CANARY',
+    // f-mxxijl3c2sa8: a hyphenated compound used as a label.
+    'Passwort-Feld: CANARY', 'Password-Field: CANARY', 'API-Key-Wert = CANARY',
   ]) {
     assert.doesNotMatch(redactCredentials(sample), /OLDVALUE|CANARY|two words/i, sample)
   }
@@ -44,6 +46,7 @@ test('ordinary descriptions retain their words, punctuation and localized featur
     'Проверили поле пароля и вход.', 'Пароль хранится в связке ключей.', 'Токен обновлён.',
     'Пароль сброшен.', 'Пароль можно изменить в настройках.', 'Пароль и токен скрыты.', 'The password was updated.',
     'Changed password validation to require 12 chars', 'The token is stored in the keychain.',
+    'The password-reset flow is ready.', 'Fixed the Passwort-Feld layout.',
   ]) assert.equal(redactCredentials(sample), sample)
 })
 
