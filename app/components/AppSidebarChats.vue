@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown, Ellipsis, Plus } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, Ellipsis, Plus } from 'lucide-vue-next'
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 import { useOrchestrator } from '~/stores/orchestrator'
@@ -10,9 +10,9 @@ import { useSidebarRows } from '~/composables/sidebarRows'
 
 /**
  * What a project holds, in the sidebar: its Orchestrator run, its chats (with their sub-agent chats, forks and called
- * agents under them) and, when asked for, its settled and archived ones. Under a project's row they hang on tree
- * lines, five of them and then "N more" (one with something going on always shows). `flat` is the view of one
- * project alone: the same rows under headings, all of them.
+ * agents under them), then a row each for its settled and archived ones, which opens them. Under a project's row they
+ * hang on tree lines, five of them and then "N more" (one with something going on always shows). `flat` is the view of
+ * one project alone: the same rows under headings, all of them.
  */
 const props = defineProps<{ path: string; flat?: boolean }>()
 const emit = defineEmits<{ create: [] }>()
@@ -30,7 +30,7 @@ type Row = { key: string; depth: number; lines: TreeLine[] } & (
   | { kind: 'subs'; chat: Thread; count: number; working: number }
   | { kind: 'more'; count: number }
   | { kind: 'less' }
-  | { kind: 'fold'; id: 'settled' | 'archived'; title: string }
+  | { kind: 'fold'; id: 'settled' | 'archived'; title: string; count: number; open: boolean }
   | { kind: 'empty' }
 )
 type Loose = Row extends infer R ? R extends Row ? Omit<R, 'lines'> : never : never
@@ -60,7 +60,7 @@ const list = computed<Row[]>((before) => {
   const run = sidebarRun(orch.current(path), threads.tabs)
   const runSettled = !!run && sidebarTeam(orch.chatsOf(run.id), run.status).groupSettled
   const folds: SidebarFolds = ws.sidebarFolds[path] ?? {}
-  const parts = sidebarSections(threads.forProject(path), folds.archived ? threads.archivedFor(path) : [], () => true)
+  const parts = sidebarSections(threads.forProject(path), threads.archivedFor(path), () => true)
   const out: Loose[] = []
 
   if (run && !runSettled) {
@@ -80,15 +80,18 @@ const list = computed<Row[]>((before) => {
   }
   if (!parts.needs.length && !parts.active.length) out.push({ kind: 'empty', key: 'empty', depth: d })
 
-  if (folds.settled && (parts.settled.length || runSettled)) {
-    out.push(flat ? { kind: 'head', key: 'h:settled', depth: 0, title: t('shell.status.done'), count: parts.settled.length + (runSettled ? 1 : 0) } : { kind: 'fold', key: 'f:settled', depth: d, id: 'settled', title: t('shell.status.done') })
-    if (runSettled) out.push({ kind: 'run', key: 'run', depth: flat ? 0 : 2 })
-    out.push(...parts.settled.flatMap(c => withFamily(c, flat ? 0 : 2, `${path}|settled`)))
+  /** Put away: a row that says how many and opens them. The view of one project has those rows below its list. */
+  const past = (id: 'settled' | 'archived', title: string, chats: Thread[], withRun = false) => {
+    const count = chats.length + (withRun ? 1 : 0)
+    const open = !!folds[id]
+    if (!count || (flat && !open)) return
+    out.push(flat ? { kind: 'head', key: `h:${id}`, depth: 0, title, count } : { kind: 'fold', key: `f:${id}`, depth: d, id, title, count, open })
+    if (!open) return
+    if (withRun) out.push({ kind: 'run', key: 'run', depth: flat ? 0 : 2 })
+    out.push(...chats.flatMap(c => withFamily(c, flat ? 0 : 2, `${path}|${id}`)))
   }
-  if (folds.archived && parts.archived.length) {
-    out.push(flat ? { kind: 'head', key: 'h:archived', depth: 0, title: t('shell.status.archived'), count: parts.archived.length } : { kind: 'fold', key: 'f:archived', depth: d, id: 'archived', title: t('shell.status.archived') })
-    out.push(...parts.archived.flatMap(c => withFamily(c, flat ? 0 : 2, `${path}|archived`)))
-  }
+  past('settled', t('shell.status.done'), parts.settled, runSettled)
+  past('archived', t('shell.status.archived'), parts.archived)
 
   const lines = treeLines(out.map(r => r.depth))
   const next = out.map((r, i) => ({ ...r, lines: sharedLines(lines[i]!) }) as Row)
@@ -119,8 +122,9 @@ function same(a: Row, b: Row) {
       <Ellipsis aria-hidden="true" /><span>{{ r.kind === 'more' ? t('shell.sidebar.more', { n: r.count }) : t('shell.sidebar.fewer') }}</span>
       <UiTreeLines :lines="r.lines" />
     </button>
-    <button v-else-if="r.kind === 'fold'" type="button" class="m-row m-row--end0 is-kid" :style="{ '--d': r.depth }" aria-expanded="true" @click="rows.fold(path, r.id, false)">
-      <ChevronDown aria-hidden="true" /><span>{{ r.title }}</span>
+    <button v-else-if="r.kind === 'fold'" type="button" class="m-row m-row--end0 is-kid" :style="{ '--d': r.depth }" :aria-expanded="r.open" @click="rows.fold(path, r.id, !r.open)">
+      <ChevronDown v-if="r.open" aria-hidden="true" /><ChevronRight v-else aria-hidden="true" />
+      <span class="m-cut">{{ r.title }} <span class="m-quiet">{{ r.count }}</span></span>
       <UiTreeLines :lines="r.lines" />
     </button>
     <button v-else type="button" class="m-row m-row--end0" :class="{ 'is-kid': r.depth }" :style="{ '--d': r.depth }" @click="emit('create')">

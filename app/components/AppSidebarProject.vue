@@ -4,12 +4,10 @@ import { envState, remotePlace } from '~/composables/envProjects'
 import { activityWord, projectActivity } from '~/composables/projectActivity'
 import { openOrchestrator } from '~/composables/orchestratorWords'
 import { useSidebarRows } from '~/composables/sidebarRows'
-import { useOrchestrator } from '~/stores/orchestrator'
 import { useThreads } from '~/stores/threads'
 import { useWindows } from '~/stores/windows'
 import { useWorkspace } from '~/stores/workspace'
 import { baseName } from '~/utils/paths'
-import { sidebarTeam } from '~/utils/sidebar'
 import { vcsTerms } from '~/utils/vcs'
 import type { ProjectInfo } from '~/types/ipc'
 import type { MenuItem } from '~/types/ui'
@@ -30,7 +28,6 @@ const emit = defineEmits<{ create: [] }>()
 
 const ws = useWorkspace()
 const threads = useThreads()
-const orch = useOrchestrator()
 const win = useWindows()
 const rows = useSidebarRows()
 const { t } = useI18n()
@@ -83,25 +80,10 @@ function keepName() {
 
 /* ---------- its menu ---------- */
 const menu = ref<{ showAt: (x: number, y: number) => void } | null>(null)
-const counts = computed(() => {
-  const run = orch.current(path.value)
-  const settledRun = run ? sidebarTeam(orch.chatsOf(run.id), run.status).groupSettled : false
-  return {
-    settled: threads.forProject(path.value).filter(c => c.status === 'done').length + (settledRun ? 1 : 0),
-    archived: threads.archivedFor(path.value).length,
-  }
-})
 const items = computed<MenuItem[]>(() => {
   const { path: at, name: own, vcs, isGit } = props.project
   const terms = vcsTerms(vcs)
-  const folds = ws.sidebarFolds[at]
   const only = ws.sidebarOnly === at
-  /** Its settled or archived chats, shown under it or put away again. */
-  const past = (id: 'settled' | 'archived', show: string, hide: string): MenuItem[] => {
-    const on = !!folds?.[id]
-    if (!counts.value[id]) return []
-    return [{ label: on ? hide : show, aside: on ? undefined : String(counts.value[id]), onSelect: () => { rows.fold(at, id, !on); if (!on && !props.expanded) rows.fold(at, 'open', true) } }]
-  }
   const blocked = win.moveBlocker(at)
   return [
     { label: t('shell.chat.new'), kbd: current.value ? ws.keyLabel('new-chat') : undefined, onSelect: () => emit('create') },
@@ -111,8 +93,6 @@ const items = computed<MenuItem[]>(() => {
     { label: t('shell.sidebar.newRun'), onSelect: () => openOrchestrator(at, { enable: true }) },
     { label: only ? t('shell.sidebar.showAll') : t('shell.sidebar.showOnly', { name: own }), divider: true, onSelect: () => ws.showOnly(only ? null : at) },
     { label: t('shell.sidebar.rename'), onSelect: () => void rename() },
-    ...past('settled', t('shell.sidebar.settledChats'), t('shell.sidebar.hideSettled')),
-    ...past('archived', t('shell.sidebar.archivedChats'), t('shell.sidebar.hideArchived')),
     ...(ws.openProjects.length > 1 || win.isMain
       ? [{ label: t('shell.titlebar.openInNewWindow'), hint: blocked?.hint, disabled: !!blocked, divider: true, onSelect: () => win.openInNewWindow(at) }]
       : []),
