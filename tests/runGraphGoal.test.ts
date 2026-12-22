@@ -26,4 +26,6 @@ test('a retry card keeps room for its title: the long retry label stays in the a
   const canvas = readFileSync(new URL('../app/components/orchestrator/OrchestratorGraphCanvas.vue', import.meta.url), 'utf8')
   assert.match(canvas, /t\(a\.retry && !short \? 'graphUI\.retryAttempt' : 'graphUI\.attempt'/)
   assert.match(canvas, /attempt: attemptText\(s\.node, true\)/)
+  // On the status line, never beside the title.
+  assert.doesNotMatch(canvas, /class="graph__title">[^\n]*\n\s*<span v-if="words\.get\(s\.id\)\?\.attempt"/)
 })

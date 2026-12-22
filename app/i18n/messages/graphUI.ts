@@ -44,7 +44,7 @@ const labels = {
   because: ['Because of {node}', 'Wegen {node}', 'Причина — «{node}»'],
   fileBy: ['{node} reserved {label}', '{node} hat {label} reserviert', 'Узел «{node}» занял {label}'],
   resourceBy: ['{node} is using {label}', '{node} nutzt {label}', 'Узел «{node}» использует {label}'],
-  criticalSteps: ['Path length in steps – {n}', 'Pfadlänge in Schritten – {n}', 'Шагов на пути — {n}'],
+  criticalSteps: ['{n} step on the path | {n} steps on the path', '{n} Schritt auf dem Pfad | {n} Schritte auf dem Pfad', '{n} шаг на пути | {n} шага на пути | {n} шагов на пути'],
   overlap: ['Steps can overlap, so their total may exceed elapsed time.', 'Bei parallelen Schritten kann die Summe die Gesamtdauer übersteigen.', 'Шаги могут пересекаться, поэтому сумма может превышать общее время.'],
   noHistory: ['No timing history recorded', 'Kein Zeitverlauf erfasst', 'История времени не записана'],
   waits: ['Waits', 'Wartezeiten', 'Ожидание'],

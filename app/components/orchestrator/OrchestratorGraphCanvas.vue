@@ -768,10 +768,11 @@ const worldStyle = computed(() => ({
               <UiRipenessDot v-if="draw.compact" :status="statusTone(s.state?.status)" :size="14" />
               <component :is="ICONS[s.node.kind]" class="graph__icon" aria-hidden="true" />
               <span class="graph__title">{{ words.get(s.id)?.title }}</span>
-              <span v-if="words.get(s.id)?.attempt" class="graph__attempt">{{ words.get(s.id)?.attempt }}</span>
             </span>
             <span class="graph__line graph__meta" aria-hidden="true">
               <span class="graph__status"><UiRipenessDot :status="statusTone(s.state?.status)" :size="10" />{{ words.get(s.id)?.status }}</span>
+              <!-- The attempt sits with the status, so the title keeps the card's whole width. -->
+              <span v-if="words.get(s.id)?.attempt" class="graph__attempt">{{ words.get(s.id)?.attempt }}</span>
               <span v-if="s.node.kind === 'phase'">{{ words.get(s.id)?.steps }}</span>
               <span v-else-if="words.get(s.id)?.owner" class="graph__owner">{{ words.get(s.id)?.owner }}</span>
               <span v-if="clocks.get(s.id)?.time || words.get(s.id)?.time" class="graph__time">{{ clocks.get(s.id)?.time || words.get(s.id)?.time }}</span>
@@ -872,7 +873,7 @@ const worldStyle = computed(() => ({
 .graph__line { width: 100%; overflow: hidden; display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
 .graph__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 560; }
 .graph__icon { flex: none; width: 13px; height: 13px; color: var(--fg-subtle); }
-.graph__attempt { flex: none; font-size: var(--text-2xs); color: var(--fg-muted); }
+.graph__attempt { flex: none; white-space: nowrap; }
 .graph__meta { color: var(--fg-muted); font-size: var(--text-2xs); }
 .graph__status { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .graph__owner { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

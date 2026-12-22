@@ -302,8 +302,9 @@ defineExpose({ focus })
 .gi__side h4 { margin: 0; font-weight: 560; }
 .gi__side ul { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .gi__side li { display: flex; align-items: baseline; gap: var(--space-1); min-width: 0; }
-.gi__arrow { width: 12px; height: 12px; flex: none; align-self: center; color: var(--fg-faint); }
-.gi__node { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gi__arrow { width: 12px; height: 12px; flex: none; align-self: flex-start; margin-block-start: 0.3em; color: var(--fg-faint); }
+/* A related step's name wraps rather than losing its end ("Completion check · Attempt 2"). */
+.gi__node { flex: 0 1 auto; min-width: 0; text-align: start; overflow-wrap: anywhere; }
 .gi__side li .run-muted { flex: none; }
 .gi__go :deep(.btn) { white-space: normal; max-width: 100%; height: auto; min-height: 26px; }
 .gi__go { gap: var(--space-1); border-top: 1px solid var(--line-soft); padding-top: var(--space-2); }
