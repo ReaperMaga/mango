@@ -1,7 +1,8 @@
 /**
- * Who rechecks after a fix (`utils/runReviewImpact.ts`, `dueReviewers`): finding owners always; a reviewer who approved
- * when the fix changed a file it approved, or when nobody can tell. Within the configured rounds; an owed recheck with
- * no round left holds with working advice.
+ * Who rechecks after a fix (`utils/runReviewImpact.ts`, `dueReviewers`): finding owners always; with
+ * `settings.recheckApprovers`, a reviewer who approved when the fix changed a file it approved, or when nobody can tell.
+ * Within the configured rounds; an owed recheck with no round left holds with working advice. Off (the default): finding
+ * owners only, and the run knowledge names approved files a fix changed.
  *
  *   node --test tests/runReviewImpact.test.ts     (or: pnpm test)
  */
@@ -10,6 +11,7 @@ import assert from 'node:assert/strict'
 import type { Orchestration, RunChanges } from '../app/types/orchestration.ts'
 import { applyBuild, applyFix, applyPlan, applyReview, dueReviewers, newOrchestration, newPersona, nextJob, normalizeOrchestration, startRun } from '../app/utils/orchestration.ts'
 import { changedSince, MAX_SCOPE_FILES, reviewScope } from '../app/utils/runReviewImpact.ts'
+import { knowledgeLines, runKnowledge } from '../app/utils/runKnowledge.ts'
 import { closureHolds } from '../app/utils/runDecisions.ts'
 import { recoveryAdvice, resumable } from '../app/utils/orchestratorView.ts'
 import { createControl, drive } from '../app/utils/orchestrationEngine.ts'
@@ -22,10 +24,11 @@ function diff(files: Record<string, string>): RunChanges {
 }
 
 /** Reviewer A raises a major finding, B approves; the lead fixes. `after` is the diff once the fix landed. */
-function fixed(after: RunChanges | undefined, rounds = 3): Orchestration {
+function fixed(after: RunChanges | undefined, rounds = 3, recheck = true): Orchestration {
   const o = newOrchestration('/app', model)
   o.goal = 'Goal'
   o.settings.reviewRounds = rounds
+  if (recheck) o.settings.recheckApprovers = true
   const a = { ...newPersona('reviewer', model), id: 'r-a', name: 'A' }
   const b = { ...newPersona('reviewer', model), id: 'r-b', name: 'B' }
   o.personas.push(a, b)
@@ -108,14 +111,18 @@ test('a recheck owed with no round left holds with working advice; raising the l
 })
 
 test('drive: exact review turns per fix, and the approver is told which approved files changed', async () => {
-  for (const [name, fixDiff, reviews] of [
-    ['fix in an approved file', { 'src/a.ts': 'two', 'src/b.ts': 'one' }, 4],
-    ['fix adds a file only', { 'src/a.ts': 'one', 'src/b.ts': 'one', 'src/c.ts': 'new' }, 3],
-    ['no diff known', null, 4],
+  for (const [name, fixDiff, reviews, on] of [
+    ['fix in an approved file', { 'src/a.ts': 'two', 'src/b.ts': 'one' }, 4, true],
+    ['fix adds a file only', { 'src/a.ts': 'one', 'src/b.ts': 'one', 'src/c.ts': 'new' }, 3, true],
+    ['no diff known', null, 4, true],
+    // The default: finding owners only, whatever the fix changed.
+    ['off: fix in an approved file', { 'src/a.ts': 'two', 'src/b.ts': 'one' }, 3, false],
+    ['off: no diff known', null, 3, false],
   ] as const) {
     const o = newOrchestration('/app', model)
     o.goal = 'Goal'
     o.settings.reviewRounds = 2
+    if (on) o.settings.recheckApprovers = true
     o.personas.push({ ...newPersona('reviewer', model), id: 'r-a', name: 'A' }, { ...newPersona('reviewer', model), id: 'r-b', name: 'B' })
     startRun(o)
     const turns: { persona: string; prompt: string }[] = []
@@ -145,5 +152,24 @@ test('drive: exact review turns per fix, and the approver is told which approved
     const recheck = reviewTurns.find((t, i) => i >= 2 && t.persona === 'r-b')
     if (name === 'fix in an approved file') assert.match(recheck!.prompt, /The fixes changed files you approved: src\/a\.ts\. Recheck/)
     if (name === 'no diff known') assert.match(recheck!.prompt, /cannot tell which files the fixes changed/)
+    if (!on) assert.ok(!reviewTurns.some(t => /You approved this phase before/.test(t.prompt)), name)
+    // Off, an approval a fix changed is named as a limit, never hidden; only for files Mango knows changed.
+    const limit = /Fixes changed approved files without a recheck: src\/a\.ts \[phase 1, review\]/
+    if (name === 'off: fix in an approved file') assert.match(knowledgeLines(runKnowledge(o, 1)), limit)
+    else assert.doesNotMatch(knowledgeLines(runKnowledge(o, 1)), /without a recheck/, name)
   }
+})
+
+test('the setting is off by default, kept only as true, and off adds no recheck turn nor hold', () => {
+  assert.equal(newOrchestration('/app', model).settings.recheckApprovers, undefined)
+  for (const [value, kept] of [[true, true], [false, undefined], ['yes', undefined], [undefined, undefined]] as const) {
+    const o = fixed(diff({ 'src/a.ts': 'two', 'src/b.ts': 'one' }), 3, false)
+    ;(o.settings as { recheckApprovers?: unknown }).recheckApprovers = value
+    assert.equal(normalizeOrchestration(JSON.parse(JSON.stringify(o)))!.settings.recheckApprovers, kept, String(value))
+  }
+  const o = fixed(diff({ 'src/a.ts': 'two', 'src/b.ts': 'one' }), 1, false)
+  assert.deepEqual(dueReviewers(o, o.phases[0]!, 1), ['r-a'])
+  assert.deepEqual(closureHolds(o, o.phases[0]!).filter(h => /Recheck/.test(h)), [])
+  // The scope is still recorded: turning the setting on later has what it needs.
+  assert.ok(o.phases[0]!.rounds[0]!.scope)
 })

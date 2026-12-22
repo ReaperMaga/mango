@@ -52,6 +52,8 @@ export interface OrchestrationSettings {
   reviewRounds: number
   /** Opt in per run. A Codex Daybreak refusal leaves that review incomplete, never approved. */
   continueBlockedReviews?: boolean
+  /** Opt in per run. Reviewers who approved recheck when a fix changed files they approved (more review turns). */
+  recheckApprovers?: boolean
   /** Tasks running at once, 1..4. */
   parallel: number
   /** The lead commits at the end of each phase. */

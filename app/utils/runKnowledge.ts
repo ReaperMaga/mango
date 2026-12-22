@@ -10,6 +10,7 @@
 import type { Orchestration, Phase } from '../types/orchestration.ts'
 import { maskCredentials } from './runWorkflow.ts'
 import { exitedRun } from './criterionEvidence.ts'
+import { approverImpact } from './runReviewImpact.ts'
 
 export interface KnowledgeLine { text: string; source: string }
 export interface RunKnowledge {
@@ -56,6 +57,14 @@ function phaseKnowledge(o: Orchestration, p: Phase, n: number, out: RunKnowledge
   }
   if (p.status === 'done' && !p.skipped && p.summary?.trim()) out.interpreted.push({ text: text(p.summary), source: `${at}, lead summary` })
   if (p.skipped) out.limits.push({ text: 'Skipped: the person closed its issue.', source: at })
+  if (!o.settings.recheckApprovers && p.rounds.length) {
+    // Known files only: an approval the fixes changed under it, with nobody asked to look again.
+    const changed = [...new Set(approverImpact(o, p, p.rounds.length).flatMap(x => x.files ?? []))]
+    if (changed.length) {
+      const shown = changed.slice(0, KNOWLEDGE.files).map(f => text(f)).join(', ')
+      out.limits.push({ text: `Fixes changed approved files without a recheck: ${shown}${changed.length > KNOWLEDGE.files ? ', …' : ''}`, source: `${at}, review` })
+    }
+  }
   for (const d of o.decisions ?? []) {
     if (d.phase !== p.id || d.status !== 'answered' || !d.answer?.trim() || d.kind === 'plan' || d.kind === 'publication') continue
     // An adviser's answer is a teammate's opinion; anything else answered is the person's decision.

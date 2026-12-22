@@ -6,7 +6,12 @@
  *   node scripts/benchmark-orchestrator.ts --out docs/benchmarks/orchestrator-simulated-before.json   # rewrites the release baseline
  *   node scripts/benchmark-orchestrator.ts --source worktree --out /tmp/after.json
  *   node scripts/benchmark-orchestrator.ts --source <git-ref> --compare docs/benchmarks/orchestrator-simulated-before.json
- *   options: --only <workload-id>[,<id>...]  --stdout
+ *   node scripts/benchmark-orchestrator.ts --set extra --source <ref|worktree> --out <file>   # the additional workloads
+ *   options: --only <workload-id>[,<id>...]  --stdout  --set frozen|extra
+ *
+ * Two sets: `frozen` (default) is the six frozen workloads and three diagnostics of `tests/fixtures/orchestratorWorkloads.ts`
+ * against the committed release baseline; `extra` is `tests/fixtures/orchestratorWorkloadsExtra.ts`, added later for
+ * overlapping phases, early review beside integration and uneven tasks. It has no committed baseline: run it on both sources.
  *
  * A git ref is read straight from the object database (`git cat-file --batch`) into a scratch folder outside the repo,
  * so the baseline is the untouched commit whatever the working tree holds. `worktree` imports the files as they are.
@@ -40,6 +45,7 @@ import {
   buildRun, DURATIONS, replyFor, SERVICE_MS, WORKLOAD_VERSION, WORKLOADS,
   type AcceptanceResult, type BenchApi, type JobKind, type Observed, type TurnContext, type Workload,
 } from '../tests/fixtures/orchestratorWorkloads.ts'
+import { EXTRA_WORKLOAD_VERSION, EXTRA_WORKLOADS, type ExtraWorkload } from '../tests/fixtures/orchestratorWorkloadsExtra.ts'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const BASELINE_REF = '4fd8f04'
@@ -61,6 +67,11 @@ const only = opt('only')?.split(',').filter(Boolean)
 const toStdout = argv.includes('--stdout')
 const compareTo = opt('compare')
 const out = opt('out')
+const set = opt('set') ?? 'frozen'
+if (set !== 'frozen' && set !== 'extra') throw new Error('--set is frozen or extra.')
+const SET = set === 'extra'
+  ? { workloads: EXTRA_WORKLOADS as ExtraWorkload[], version: `extra-${EXTRA_WORKLOAD_VERSION}`, file: 'tests/fixtures/orchestratorWorkloadsExtra.ts' }
+  : { workloads: WORKLOADS as ExtraWorkload[], version: WORKLOAD_VERSION, file: 'tests/fixtures/orchestratorWorkloads.ts' }
 if (out && compareTo && resolve(ROOT, out) === resolve(ROOT, compareTo)) throw new Error('Use a separate output for comparisons.')
 if (argv.includes('--help')) {
   console.log('node scripts/benchmark-orchestrator.ts [--source <git-ref>|worktree] [--out <file>] [--compare <file>] [--only <ids>] [--stdout]')
@@ -135,6 +146,7 @@ interface Loaded {
   mockTeam: MockTeamModule
   mockWorkflow: MockWorkflowModule
   runWorkflow: RunWorkflowModule
+  runDecisions: typeof import('../app/utils/runDecisions.ts')
   /** The source's own outcome classifier, absent only when the source has no `runFacts.ts`. */
   classify?: Classify
 }
@@ -147,6 +159,7 @@ async function load(root: string): Promise<Loaded> {
     mockTeam: await import(url('app/utils/mockTeam.ts')),
     mockWorkflow: await import(url('app/utils/mockWorkflow.ts')),
     runWorkflow: await import(url('app/utils/runWorkflow.ts')),
+    runDecisions: await import(url('app/utils/runDecisions.ts')),
     classify: await loadClassifier(root),
   }
 }
@@ -250,7 +263,7 @@ function fakeGithub(clock: Clock, services: ServiceRecord[]) {
 
 const JOBS: JobKind[] = ['plan', 'assign', 'work', 'build', 'review', 'fix', 'check', 'wrap', 'steer', 'team', 'repair', 'earlyReview', 'other']
 
-async function runWorkload(w: Workload, src: Loaded) {
+async function runWorkload(w: ExtraWorkload, src: Loaded) {
   const clock = new Clock()
   const realNow = Date.now
   const realRandom = Math.random
@@ -288,9 +301,19 @@ async function runWorkload(w: Workload, src: Loaded) {
         ...(opts?.task?.key ? { taskKey: opts.task.key } : {}), ...(opts?.task ? { taskTitle: opts.task.title } : {}),
         reviewRound, checks: o.checks, readOnly: !!opts?.readOnly,
       }
-      const text = replyFor(w, ctx) ?? src.mockTeam.mockTeamReply(prompt) ?? 'ok'
+      const text = w.reply?.(ctx) ?? replyFor(w, ctx) ?? src.mockTeam.mockTeamReply(prompt) ?? 'ok'
       const start = clock.now
       await clock.wait(w.duration(ctx))
+      // The diffs a workspace driver records (extra workloads only): the phase after the lead's build or fix, an
+      // isolated task after its turn.
+      const task = opts?.task && phase?.tasks?.find(t => t.id === opts.task!.id)
+      if (w.changes && phase && persona.role === 'lead' && (job === 'build' || job === 'fix')) {
+        const changes = w.changes(ctx, phase)
+        if (changes) phase.changes = changes
+      } else if (w.changes && phase && task?.isolated && job === 'work') {
+        const changes = w.changes(ctx, phase, task)
+        if (changes) task.changes = changes
+      }
       turns.push({ persona: personaId, role: persona.role, job, phaseIndex, ...(opts?.task?.key ? { task: opts.task.key } : {}), start, end: clock.now })
       if (repo && (job === 'build' || job === 'fix' && !text.includes('mango-fixes')) && o.settings.commit) repo.commit()
       // Simulated completed tool events, independent of the persona's prose.
@@ -322,7 +345,17 @@ async function runWorkload(w: Workload, src: Loaded) {
 
     let ended: Awaited<ReturnType<EngineModule['drive']>> | undefined
     let crashed: string | undefined
-    const driving = src.engine.drive(o, deps).then(e => { ended = e }, e => { crashed = e instanceof Error ? e.message : String(e) })
+    // Plan first: the person approves the plan at once and the run resumes, as the store does after an answer.
+    const driveAll = async () => {
+      for (let n = 0; ; n++) {
+        const end = await src.engine.drive(o, deps)
+        const plan = o.decisions?.find(d => d.kind === 'plan' && d.status === 'pending')
+        if (!w.approvePlan || n >= 3 || end.kind !== 'paused' || !plan) return end
+        if (!src.runDecisions.answerDecision(o, plan.id, plan.revision, '', 'approve')) return end
+        if (o.status === 'paused') src.orchestration.resume(o, clock.now)
+      }
+    }
+    const driving = driveAll().then(e => { ended = e }, e => { crashed = e instanceof Error ? e.message : String(e) })
     while (!ended && !crashed) {
       await quiesce(clock)
       if (ended || crashed) break
@@ -364,7 +397,7 @@ function union(intervals: Array<[number, number]>): Array<[number, number]> {
 }
 const length = (xs: Array<[number, number]>) => xs.reduce((n, [a, b]) => n + b - a, 0)
 
-function analyse(w: Workload, o: Orchestration, turns: TurnRecord[], services: ServiceRecord[], seen: Observed, endAt: number,
+function analyse(w: ExtraWorkload, o: Orchestration, turns: TurnRecord[], services: ServiceRecord[], seen: Observed, endAt: number,
   extra: { saves: number; checkpoints: number; crashed?: string; gh?: Map<number, { state: string }>; classified: Classified }) {
   const wallMs = endAt - T0
   const agentMs = turns.reduce((n, t) => n + t.end - t.start, 0)
@@ -503,8 +536,8 @@ function analyse(w: Workload, o: Orchestration, turns: TurnRecord[], services: S
 
 const src = source === 'worktree' ? worktree() : snapshot(source)
 const modules = await load(src.root)
-const selected = only ? WORKLOADS.filter(w => only.includes(w.id)) : WORKLOADS
-if (only && selected.length !== only.length) throw new Error(`Unknown workload in --only: ${only.filter(id => !WORKLOADS.some(w => w.id === id)).join(', ')}`)
+const selected = only ? SET.workloads.filter(w => only.includes(w.id)) : SET.workloads
+if (only && selected.length !== only.length) throw new Error(`Unknown workload in --only: ${only.filter(id => !SET.workloads.some(w => w.id === id)).join(', ')}`)
 
 const workloads = []
 const hostTimings: Record<string, number> = {}
@@ -515,8 +548,8 @@ for (const w of selected) {
     id: w.id, description: w.description, diagnostic: w.diagnostic,
     frozen: {
       lead: w.lead.agent, workers: w.workers, reviewers: w.reviewers, settings: w.settings, github: !!w.github,
-      phases: w.phases.map(p => ({ title: p.title, tasks: p.tasks?.map(t => ({ key: t.key, dependsOn: t.dependsOn ?? [], writes: t.writes, ms: t.ms ?? DURATIONS.work })) ?? [] })),
-      acceptance: w.acceptance.map(a => a.id), verifications: w.verifications,
+      phases: w.phases.map(p => ({ title: p.title, ...(p.independent ? { independent: true } : {}), tasks: p.tasks?.map(t => ({ key: t.key, dependsOn: t.dependsOn ?? [], writes: t.writes, ms: t.ms ?? DURATIONS.work })) ?? [] })),
+      acceptance: w.acceptance.map(a => a.id), verifications: w.verifications, ...(w.approvePlan ? { approvePlan: true } : {}),
     },
     result,
   })
@@ -526,7 +559,7 @@ const perf = workloads.filter(w => !w.diagnostic)
 const report = {
   schema: 'mango.orchestrator-benchmark/1',
   kind: 'simulated',
-  workloadVersion: WORKLOAD_VERSION,
+  workloadVersion: SET.version,
   source: {
     label: src.label, kind: src.kind, commit: src.commit, fingerprint: src.fingerprint, files: src.files, ...(src.dirty !== undefined ? { dirtyFiles: src.dirty } : {}),
     /** Which gate decided `verified`: the source's runOutcome, or the release gates for a source without runFacts.ts. */
@@ -534,8 +567,8 @@ const report = {
   },
   harness: {
     script: 'scripts/benchmark-orchestrator.ts',
-    workloads: 'tests/fixtures/orchestratorWorkloads.ts',
-    workloadHash: createHash('sha256').update(readFileSync(join(ROOT, 'tests/fixtures/orchestratorWorkloads.ts'), 'utf8').replaceAll('\r\n', '\n')).digest('hex'),
+    workloads: SET.file,
+    workloadHash: createHash('sha256').update(readFileSync(join(ROOT, SET.file), 'utf8').replaceAll('\r\n', '\n')).digest('hex'),
     clock: 'virtual: turns and service calls are timed events; Date.now and Math.random replaced while a workload runs',
     seed: SEED,
     durationsMs: DURATIONS,
