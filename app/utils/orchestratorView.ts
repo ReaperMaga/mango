@@ -8,7 +8,7 @@ import type { ThreadStatus } from '../types/chat.ts'
 import type { Finding, Orchestration, OrchestrationStatus, Phase } from '../types/orchestration.ts'
 import type { EnvironmentCheck, Job, OrchestrationStats, PersonaState } from './orchestration.ts'
 import { clampRounds, findingBlocks, ISSUE_PREFIX, MAX_CHECKS, reviewersOf, roundNeedsFix, waitingMessages } from './orchestration.ts'
-import { canRequestRewrite } from './runDecisions.ts'
+import { canRequestRewrite, rewriteBlocked } from './runDecisions.ts'
 import { managed } from './executionPolicy.ts'
 import { managedReviewComplete } from './orchestrationWorkflow.ts'
 import { criterionState } from './criterionEvidence.ts'
@@ -396,7 +396,7 @@ export function closureWait(o: Orchestration): boolean {
 /** Required review after a rewrite and managed review cannot be waived at sign-off. */
 export function reviewRequired(o: Orchestration, p: Phase) {
   const first = p.rounds.findLastIndex(r => r.rewritten) + 1
-  return managed(o) && !managedReviewComplete(o, p) ||
+  return rewriteBlocked(o, p) || managed(o) && !managedReviewComplete(o, p) ||
     first > 0 && reviewersOf(o).some(w => !p.rounds[first]?.reviews.some(v => v.persona === w.id))
 }
 

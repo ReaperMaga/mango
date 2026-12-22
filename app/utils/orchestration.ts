@@ -39,11 +39,11 @@ import type {
 import type { FeedbackItem } from '../types/orchestration.ts'
 import { assignmentProvenance, assignmentValidity } from './runAssignments.ts'
 import {
-  emptyAssignmentReason, leadOnlyPhase, stageGuide, stageLines, workflowOutline, MAX_WORKERS, stagedWorkflow, validGroups, validRunId, setWorkerGroups,
+  emptyAssignmentReason, leadOnlyPhase, missingWorkers, stageGuide, stageLines, workflowOutline, MAX_WORKERS, stagedWorkflow, validGroups, validRunId, setWorkerGroups,
   buildsOnEvidence, maskCredentials, priorEvidence, requiredStages, restoreStages, stageChecks, stageGoal, stageTitle, workflowProblems,
 } from './runWorkflow.ts'
 import { conflicts, parseGraph, placements, taskComplete, validGraph } from './runTasks.ts'
-import { askPlan, awaitingPlan, closureHolds, invalidate, propose, reconcileScopes, recordEvidence, revisePhase, syncCriteria, validFeedback } from './runDecisions.ts'
+import { askPlan, awaitingPlan, closureHolds, invalidate, propose, reconcileScopes, recordEvidence, revisePhase, rewriteBlocked, REWRITE_LIMIT, syncCriteria, validFeedback } from './runDecisions.ts'
 import { checkSuperseded, completionRevision, runOutcome } from './runFacts.ts'
 import { cleanExcerpt } from './orchestrationSource.ts'
 import { managedReviewComplete } from './orchestrationWorkflow.ts'
@@ -280,7 +280,7 @@ export const personaOf = (o: Orchestration, id: string | undefined): Persona | u
   id ? o.personas.find(p => p.id === id) : undefined
 
 export type TeamProblemCode =
-  | 'no-goal' | 'no-lead' | 'many-leads' | 'unnamed' | 'duplicate-name' | 'no-model' | 'too-many' | 'provider-remote'
+  | 'no-goal' | 'no-workers' | 'no-lead' | 'many-leads' | 'unnamed' | 'duplicate-name' | 'no-model' | 'too-many' | 'provider-remote'
   /** The run plans on GitHub and the project cannot now (see `TrackerState`). */
   | 'tracker-unavailable'
   /**
@@ -324,6 +324,7 @@ const PROVIDERS = ['deepseek', 'zai', 'kimi', 'minimax', 'custom']
 /** What stops a start, as stable codes for the interface to translate. A team of only the lead is fine. */
 export function teamProblems(o: Orchestration, ctx: ProblemContext = {}): TeamProblem[] {
   const out: TeamProblem[] = []
+  if (missingWorkers(o)) out.push({ code: 'no-workers' })
   if (!o.goal.trim()) out.push({ code: 'no-goal' })
   if (o.settings.where === 'environment') {
     const e = ctx.environment
@@ -394,6 +395,9 @@ export const clampRounds = (n: unknown) =>
  * flight are over, so nothing new starts on a plan they may change.
  */
 export function nextJob(o: Orchestration): Job {
+  if (missingWorkers(o)) return { kind: 'hold', phase: -1, reason: 'This workflow requires a worker. Add a worker before starting.' }
+  const current = o.phases.find(p => p.status !== 'done')
+  if (current && rewriteBlocked(o, current)) return { kind: 'hold', phase: -1, reason: REWRITE_LIMIT }
   const waiting = waitingMessages(o)
   if (!o.planned || o.plan?.request) return waiting.length ? { kind: 'plan', messages: waiting } : { kind: 'plan' }
   const i = o.phases.findIndex(p => p.status !== 'done')
@@ -412,7 +416,7 @@ export function nextJob(o: Orchestration): Job {
     if (pendingDecision(o, p)) return { kind: 'hold', phase: -1, reason: 'Waiting for a decision.' }
     // Managed reviews cannot be waived. Release the driver so the person can change the round limit.
     if (managed(o) && !managedReviewComplete(o, p) && !waiting.length) {
-      return { kind: 'hold', phase: -1, reason: 'Review is incomplete. Increase review rounds or resolve the review before continuing.' }
+      return { kind: 'hold', phase: -1, reason: p.rounds.length >= MAX_REVIEW_ROUNDS ? REWRITE_LIMIT : 'Review is incomplete. Increase review rounds or resolve the review before continuing.' }
     }
     const holds = closureHolds(o, p)
     if (!holds.length && managed(o) && o.lastCheck === 'added' && o.checks >= MAX_CHECKS) {
@@ -485,7 +489,9 @@ function refreshSplit(o: Orchestration, p: Phase) {
  * has already chosen to work alone or the existing graph is current. */
 export function assignmentDue(o: Orchestration, p: Phase) {
   if (p.summary !== undefined || p.revisionRequested || p.status === 'done') return false
-  if (!p.tasks?.length && stageGuide(o, p)?.explicitWorkers && workersOf(o).length) return true
+  const guide = stageGuide(o, p)
+  if (guide?.forbidWorkers) return false
+  if (!p.tasks?.length && guide?.explicitWorkers && workersOf(o).length) return true
   return p.tasks === undefined
     ? !o.settings.planFirst && workersOf(o).length > 0 && !leadOnlyPhase(o, p)
     : !!refreshSplit(o, p)
@@ -763,6 +769,7 @@ export function applyPlan(o: Orchestration, plan: ParsedPlan, now = Date.now(), 
       }
     }
     syncCriteria(o, p)
+    if (stageGuide(o, p)?.forbidWorkers) p.tasks = []
     if (o.settings.planFirst) p.tasks ??= []
     if (p.stage) for (const c of p.criteria ?? []) if (workflow?.stages.find(s => s.type === p.stage)?.checks?.includes(c.description)) c.required = true
     if (o.format && p.tasks !== undefined && workersOf(o).length) {
@@ -1038,7 +1045,7 @@ function advanceRefresh(o: Orchestration, now: number) {
 export function applyTasks(o: Orchestration, phase: number, tasks: ParsedTask[], now = Date.now()) {
   const p = o.phases[phase]
   const preparing = !!p && o.settings.planFirst && o.plan?.refresh?.[0] === p.id
-  if (!p || awaitingPlan(o) && !preparing || p.summary !== undefined || waitingMessages(o).length) return
+  if (!p || stageGuide(o, p)?.forbidWorkers || awaitingPlan(o) && !preparing || p.summary !== undefined || waitingMessages(o).length) return
   const keep = refreshSplit(o, p)
   const requiresSplit = !keep?.length && stageGuide(o, p)?.explicitWorkers && workersOf(o).length
   if (!keep && (p.tasks?.some(reserved) || o.settings.planFirst && (!requiresSplit || p.tasks?.length))) return
@@ -1115,13 +1122,13 @@ function feedbackFor(o: Orchestration, p: Phase) {
 /** A human batch gets a single optional handoff from the lead. It never creates a reviewer round. */
 export function canDelegateFeedback(o: Orchestration, p: Phase) {
   const batches = feedbackFor(o, p)
-  return !o.settings.planFirst && batches.length > 0 && !batches.some(b => b.delegated) && workersOf(o).length > 0 &&
+  return !stageGuide(o, p)?.forbidWorkers && !o.settings.planFirst && batches.length > 0 && !batches.some(b => b.delegated) && workersOf(o).length > 0 &&
     (p.tasks?.filter(t => !!t.fix?.batch).length ?? 0) < MAX_TASKS
 }
 
 export function applyBuild(o: Orchestration, phase: number, reply: string, now = Date.now()) {
   const p = o.phases[phase]
-  if (!p || p.status === 'done') return
+  if (!p || p.status === 'done' || rewriteBlocked(o, p)) return
   if (o.format) {
     if (isFixHandoff(reply) && canDelegateFeedback(o, p)) {
       const batches = feedbackFor(o, p)
@@ -2365,7 +2372,8 @@ export function parsePlan(text: string, o?: Orchestration): ParsedPlan | null {
       p.criteria = candidate.criteria
       const tasks = parseGraph(raw.tasks === undefined ? [] : raw.tasks, o, candidate)
       candidate.stage = stages?.[i]?.type
-      if (!tasks || !tasks.length && stageGuide(o, candidate)?.explicitWorkers && workersOf(o).length) {
+      if (stageGuide(o, candidate)?.forbidWorkers) { p.tasks = []; continue }
+      if (!tasks || !tasks.length && stageGuide(o, candidate)?.explicitWorkers) {
         if (o.settings.planFirst) return null
         continue
       }
@@ -2386,6 +2394,7 @@ export function parseTasks(text: string, o: Orchestration): ParsedTask[] | null 
   if (!Array.isArray(list)) return null
   const refreshing = o.plan?.refresh?.[0]
   const phase = o.phases.find(p => refreshing ? p.id === refreshing : p.status !== 'done')
+  if (phase && stageGuide(o, phase)?.forbidWorkers) return list.length ? null : []
   const keep = phase && refreshSplit(o, phase)
   if (phase && !keep?.length && stageGuide(o, phase)?.explicitWorkers && workersOf(o).length) {
     if (!list.length) return null

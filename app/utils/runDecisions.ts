@@ -32,6 +32,13 @@ export function canRequestRewrite(o: Orchestration, phase: Phase): boolean {
   return !reviewersOf(o).length || phase.rounds.length < MAX_REVIEW_ROUNDS
 }
 
+/** A pending rebuild or a saved rebuild still awaiting its first independent review. */
+export function rewriteBlocked(o: Orchestration, p: Phase) {
+  return !canRequestRewrite(o, p) && (p.summary === undefined || !!p.revisionRequested || !!p.rounds.at(-1)?.rewritten)
+}
+
+export const REWRITE_LIMIT = 'All five review rounds are used. Start a new run with the outstanding requirements.'
+
 export function revisePhase(o: Orchestration, p: Phase) {
   invalidate(p)
   delete p.summary
@@ -77,6 +84,7 @@ export function confirmCriterion(o: Orchestration, p: Phase, criterionId: string
 
 export function closureHolds(o: Orchestration, p: Phase, signingOff = false): string[] {
   if (!o.format || p.skipped) return []
+  if (rewriteBlocked(o, p)) return [REWRITE_LIMIT]
   const first = p.rounds.findLastIndex(r => r.rewritten) + 1
   if (first && reviewersOf(o).some(w => !p.rounds[first]?.reviews.some(v => v.persona === w.id))) {
     return ['Review required after rewrite. Increase review rounds to continue.']
@@ -193,11 +201,13 @@ export function validProposal(o: Orchestration, phases: Phase[]) {
     phases.some(p => !p || typeof p !== 'object') || new Set(phases.map(p => p.id)).size !== phases.length) return false
   const ids = new Set<string>()
   for (const p of phases) {
+    const guide = stageGuide(o, p)
     if (!validRunId(p.id) || typeof p.title !== 'string' || !p.title.trim() || p.title.length > 120 ||
       typeof p.goal !== 'string' || !p.goal.trim() || p.goal.length > 1500 ||
       p.tasks !== undefined && (!Array.isArray(p.tasks) || p.tasks.some(t => !t || typeof t !== 'object')) ||
       p.criteria !== undefined && (!Array.isArray(p.criteria) || p.criteria.some(c => !c || !validRunId(c.id))) ||
-      !p.tasks?.length && stageGuide(o, p)?.explicitWorkers && o.personas.some(w => w.role === 'worker') ||
+      guide?.explicitWorkers && (!p.tasks?.length || !o.personas.some(w => w.role === 'worker')) ||
+      guide?.forbidWorkers && !!p.tasks?.length ||
       !validGraph(p.tasks ?? [], p.criteria?.map(c => c.id))) return false
     for (const t of p.tasks ?? []) {
       if (ids.has(t.id) || typeof t.title !== 'string' || typeof t.brief !== 'string' ||
@@ -271,7 +281,7 @@ export function answerDecision(o: Orchestration, id: string, revision: number, a
   } else {
     if (!p || p.status === 'done') return false
     if (d.kind === 'closure') {
-      if ((p.revision ?? 0) !== revision) return false
+      if ((p.revision ?? 0) !== revision || rewriteBlocked(o, p)) return false
       if (action === 'approve' && closureHolds(o, p, true).length) return false
       if ((action === 'approve' || action === 'accept') && managed(o) && !managedReviewComplete(o, p)) return false
       if (action === 'changes' || action === 'clarify') {

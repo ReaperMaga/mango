@@ -351,6 +351,7 @@ test('a run held at its review limit keeps Settings reachable, and Resume only o
   o.personas.push(strict)
   const p = o.phases[0]!
   p.status = 'reviewing'
+  p.summary = 'Implemented and ready for sign-off.'
   p.rounds = [{ reviews: [{ persona: strict.id, verdict: 'approve', summary: '', findings: [
     { id: 'f-1', title: 'Totals overflow', severity: 'major', status: 'open' },
   ] }] } as unknown as Orchestration['phases'][number]['rounds'][number]]

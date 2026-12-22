@@ -151,13 +151,27 @@ export const STAGE_GUIDES: Readonly<Record<string, StageGuide>> = {
 }
 
 /** Stage instructions that ask for workers keep the assignment turn: an explicit requirement beats the default. */
-const ASKS_FOR_WORKERS = /\b(?:workers?|delegat\w*|in parallel|parallel(?:ly| tasks?)|split (?:it|the work)|assign\w*)\b/i
+// Only imperative clauses or explicit obligations. A stage may discuss worker
+// processes, assignment logs or parallel tests without prescribing a team.
+function delegation(instructions = '') {
+  const clauses = instructions.split(/[.!?;\n]+/).map(s => s.trim().replace(/^(?:[-*]\s*|please\s+|(?:the )?lead (?:must|shall|should) )/i, ''))
+  const forbidWorkers = clauses.some(s =>
+    /^(?:(?:do not|don't|never|not|avoid) (?:delegat(?:e|ing)|(?:use|using|assign|assigning)\b.*\bworkers?)|no (?:workers?|delegation)|(?:work|investigate|proceed) alone|lead[- ]only)\b/i.test(s))
+  const explicitWorkers = !forbidWorkers && clauses.some(s =>
+    /^(?:delegate\b|(?:assign|split|distribute)\b.*\b(?:to|across|among|between) (?:\w+ ){0,2}workers?\b|(?:use|engage|assign) (?:\w+ ){0,2}workers?\b|workers? (?:must|shall)\b(?! not)|(?:worker assignments?|delegation|workers?) (?:is |are )?required\b)/i.test(s))
+  return { forbidWorkers, explicitWorkers }
+}
+
+export function missingWorkers(o: Orchestration): boolean {
+  return !o.personas.some(p => p.role === 'worker') &&
+    !!stagedWorkflow(o)?.stages.some(s => delegation(s.instructions).explicitWorkers)
+}
 
 function guidance(stage: Workflow['stages'][number]) {
   const guide = STAGE_GUIDES[stage.type]
   if (!guide) return
-  const explicitWorkers = !!stage.instructions && ASKS_FOR_WORKERS.test(stage.instructions)
-  return { ...guide, delegate: explicitWorkers ? 'workers' as const : guide.delegate, explicitWorkers }
+  const { explicitWorkers, forbidWorkers } = delegation(stage.instructions)
+  return { ...guide, delegate: forbidWorkers ? 'lead' as const : explicitWorkers ? 'workers' as const : guide.delegate, explicitWorkers, forbidWorkers }
 }
 
 /** The stage of a phase in a staged workflow, with its guide. Unstaged runs (the default Build workflow) have none. */

@@ -4,9 +4,10 @@ import type { Orchestration } from '../app/types/orchestration.ts'
 import {
   addMessage, applyBuild, applyCheck, applyPlan, canRecheck, clampRounds, MAX_REVIEW_ROUNDS,
   newOrchestration, newPersona, nextJob, normalizeOrchestration, parsePlan, parseTasks,
-  requestRecheck, resume, startRun,
+  requestRecheck, resume, startRun, submitReview, teamProblems,
 } from '../app/utils/orchestration.ts'
 import { answerDecision, canRequestRewrite, propose } from '../app/utils/runDecisions.ts'
+import { recoveryAdvice, resumable } from '../app/utils/orchestratorView.ts'
 import { runOutcome } from '../app/utils/runFacts.ts'
 import { createControl, drive } from '../app/utils/orchestrationEngine.ts'
 import { mockJobOf, mockTeamReply } from '../app/utils/mockTeam.ts'
@@ -168,4 +169,49 @@ test('an explicit worker stage refuses empty plan, split and repair replies', as
   assert.equal(parseTasks(empty, o), null)
   assert.deepEqual(await turns(o, () => empty), ['assign', 'repair'])
   assert.equal(o.phases[0]!.summary, undefined)
+})
+
+test('feedback, goal changes, steering and restored rewrite requests cannot buy a sixth review', async () => {
+  for (const path of ['feedback', 'goal', 'steer', 'direct', 'rewritten']) {
+    const o = run()
+    o.settings.reviewRounds = MAX_REVIEW_ROUNDS
+    const reviewer = newPersona('reviewer', model)
+    o.personas.push(reviewer)
+    applyPlan(o, { phases: [phase] })
+    applyBuild(o, 0, 'Implemented')
+    const p = o.phases[0]!
+    p.status = 'reviewing'
+    p.rounds = Array.from({ length: MAX_REVIEW_ROUNDS }, () => ({
+      reviews: [{ persona: reviewer.id, at: 5, verdict: 'approve', findings: [], summary: 'OK' }],
+    }))
+    o.settings.signOff = true
+    if (path === 'feedback') assert.ok(submitReview(o, [{ id: 'one', text: 'Change focus', priority: 'normal', status: 'open' }]))
+    if (path === 'goal' || path === 'steer') addMessage(o, 'Change focus', { goal: path === 'goal' })
+    if (path === 'direct') p.revisionRequested = 'request'
+    if (path === 'rewritten') p.rounds.at(-1)!.rewritten = true
+    const jobs = await turns(o, job => job === 'steer' ? block('steer', { change: path === 'steer',
+      phases: [{ ...phase, goal: 'Change focus' }] }) : undefined)
+    assert.ok(jobs.every(job => job === 'steer'), path + ': ' + jobs)
+    const saved = reload(o)
+    assert.equal(saved.status, 'paused')
+    assert.equal(recoveryAdvice(saved, nextJob(saved)), 'mandatoryCap', path)
+    assert.equal(resumable(saved, nextJob(saved)), false)
+    if (path === 'feedback') assert.equal(saved.batches![0]!.items[0]!.status, 'open')
+    if (path === 'goal') assert.equal(saved.goal, 'Change focus')
+    if (path === 'steer') assert.equal(saved.phases[0]!.goal, 'Change focus')
+    assert.deepEqual(await turns(saved), [])
+    const before = structuredClone(saved)
+    applyBuild(saved, 0, 'Late reply')
+    assert.deepEqual(saved, before)
+  }
+})
+
+test('required delegation with no worker slots stops before planning or execution', async () => {
+  const o = run()
+  o.workflow = structuredClone(WORKFLOWS.find(w => w.id === 'bug')!)
+  o.workflow.stages[0]!.instructions = 'Delegate reproduction to workers'
+  assert.ok(teamProblems(o).some(p => p.code === 'no-workers'))
+  assert.deepEqual(await turns(o), [])
+  applyPlan(o, { phases: [phase] })
+  assert.deepEqual(await turns(reload(o)), [])
 })

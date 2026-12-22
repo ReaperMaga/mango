@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Orchestration, Workflow } from '../app/types/orchestration.ts'
-import { addMessage, applyPlan, newOrchestration, normalizeOrchestration, promptFor, startRun } from '../app/utils/orchestration.ts'
+import { addMessage, applyPlan, newOrchestration, normalizeOrchestration, nextJob, promptFor, startRun } from '../app/utils/orchestration.ts'
 import { createControl, drive, type TurnResult } from '../app/utils/orchestrationEngine.ts'
 import { mockJobOf, mockTeamReply } from '../app/utils/mockTeam.ts'
 import {
@@ -280,4 +280,15 @@ test('maskCredentials keeps sources and drops secrets in every form', () => {
   assert.match(text, /src\/api\.ts:40/)
   assert.equal(maskCredentials('x'.repeat(5000), 100).length, 100)
   assert.equal(maskCredentials(undefined, 10), '')
+})
+
+test('negative instructions and ordinary worker terminology do not force a split', () => {
+  for (const instructions of ['Do not delegate to workers. The lead must investigate alone.',
+    'Inspect worker assignment logs and parallel tasks.', 'Workers may help if useful.',
+    'Check whether the worker can run tests in parallel.']) {
+    const flow = preset('bug')
+    flow.stages[0]!.instructions = instructions
+    const o = restored(run(flow))
+    assert.equal(nextJob(o).kind, 'build', instructions)
+  }
 })
