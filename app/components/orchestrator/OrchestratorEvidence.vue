@@ -41,7 +41,7 @@ function openSource() {
 <template>
   <div :id="'evidence-' + evidence.id" class="evidence run-stack selectable" tabindex="-1">
     <span class="evidence__head">
-      <strong :class="tone[view.kind]">{{ t('runUI.ev_' + view.kind) }}</strong>
+      <strong :class="tone[view.kind]">{{ t(`runUI.ev_${view.kind}`) }}</strong>
       <span class="run-muted">{{ t('runUI.' + view.by) }} · {{ fullDateTime(view.at) }} · {{ t('runUI.revision', { n: view.revision }) }}</span>
     </span>
     <code v-if="view.command">{{ view.command }}<template v-if="facts"> · {{ facts }}</template></code>

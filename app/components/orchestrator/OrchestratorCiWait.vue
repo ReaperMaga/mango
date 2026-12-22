@@ -25,10 +25,10 @@ const tone = computed(() => {
 </script>
 
 <template>
-  <div v-if="view" class="ciw" role="group" :aria-label="t('runUI.ci_' + view.state)">
+  <div v-if="view" class="ciw" role="group" :aria-label="t(`runUI.ci_${view.state}`)">
     <span class="ciw__head">
       <component :is="icon" :size="15" :class="tone" aria-hidden="true" />
-      <strong :class="tone">{{ t('runUI.ci_' + view.state) }}</strong>
+      <strong :class="tone">{{ t(`runUI.ci_${view.state}`) }}</strong>
       <span class="run-muted tabular">{{ t('runUI.ciElapsed', { time: formatDuration(view.elapsedMs), limit: formatDuration(view.limitMs) }) }}</span>
     </span>
     <span class="run-muted">

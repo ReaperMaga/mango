@@ -145,7 +145,7 @@ const resultTone = (r: Extract<GraphDetail, { kind: 'evidence' }>['result']) =>
   r === 'observed-pass' || r === 'reused' ? 'is-ok' : r === 'observed-fail' ? 'is-error' : r === 'reported' || r === 'manual' ? 'is-muted' : 'is-warning'
 /** A tool run's exit and measured duration, when the record has them. */
 function evidenceFacts(e: Extract<GraphDetail, { kind: 'evidence' }>): string {
-  return [e.exit != null ? t('graphUI.exitCode', { n: e.exit }) : '', e.durationMs != null ? formatDuration(e.durationMs) : ''].filter(Boolean).join(' · ')
+  return [e.exit != null ? t('graphUI.detail.exitCode', { n: e.exit }) : '', e.durationMs != null ? formatDuration(e.durationMs) : ''].filter(Boolean).join(' · ')
 }
 
 function destinationText(d: GraphDestination): string {
@@ -226,7 +226,7 @@ defineExpose({ focus })
               <span class="run-note" :class="{ gi__mono: e.kind === 'change' }">{{ e.text }}</span>
               <span v-if="e.kind === 'evidence'" class="gi__chip" :class="resultTone(e.result)">{{ resultText(e.result) }}</span>
               <span v-if="e.kind === 'evidence' && evidenceFacts(e)" class="gi__facts run-muted tabular">{{ evidenceFacts(e) }}</span>
-              <button v-if="e.kind === 'evidence' && e.source" type="button" class="run-link gi__facts" @click="emit('navigate', e.source)">{{ t('graphUI.reusedSource') }}</button>
+              <button v-if="e.kind === 'evidence' && e.source" type="button" class="run-link gi__facts" @click="emit('navigate', e.source)">{{ t('graphUI.detail.reusedSource') }}</button>
             </li>
           </ul>
         </OrchestratorDisclosure>
