@@ -138,6 +138,8 @@ export function startTurn(t: Thread, hooks: TurnHooks, now: () => number = Date.
         if (!part) break
         part.status = e.status
         if (e.exitCode !== undefined) part.exitCode = e.exitCode
+        if (e.final) part.final = true
+        if (e.durationMs !== undefined) part.durationMs = e.durationMs
         if (e.summary !== undefined) part.summary = e.summary
         if (e.output !== undefined) part.output = e.output
         if (e.diff !== undefined) part.diff = e.diff

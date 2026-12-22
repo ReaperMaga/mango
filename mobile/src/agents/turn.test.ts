@@ -171,6 +171,21 @@ describe('applying agent events (desktop parity)', () => {
     expect(parts[1]).not.toHaveProperty('exitCode')
   })
 
+  it('keeps a measured duration and finality beside the exit, and never invents them', async () => {
+    const { turn, thread } = start()
+    play(turn.emit, [
+      { type: 'tool-start', id: 'fg', tool: 'bash', target: 'pnpm test' },
+      { type: 'tool-end', id: 'fg', status: 'error', exitCode: 2, final: true, durationMs: 1234 },
+      { type: 'tool-start', id: 'cut', tool: 'bash', target: 'pnpm test' },
+      { type: 'tool-end', id: 'cut', status: 'error', summary: 'stopped' },
+      { type: 'turn-end', status: 'done' },
+    ])
+    await turn.finished
+    const parts = thread().messages[1]!.parts
+    expect(parts[0]).toMatchObject({ exitCode: 2, final: true, durationMs: 1234 })
+    for (const k of ['exitCode', 'final', 'durationMs']) expect(parts[1]).not.toHaveProperty(k)
+  })
+
   it('links a pull request the agent created', async () => {
     const { turn, thread } = start()
     play(turn.emit, [

@@ -7,8 +7,15 @@ export function mockRepository() {
   let head = 'a'.repeat(40)
   const refs = new Map([[branch, head]])
   const pulls: { number: number; branch: string; base: string; merged: boolean }[] = []
+  /** The check-runs listing GitHub gives for a commit, by how many times it was read; default: one passing check. */
+  let ci: (head: string, reads: number) => unknown = head => ({ total_count: 1, check_runs: [{ head_sha: head, status: 'completed', conclusion: 'success' }] })
+  const ciReads = new Map<string, number>()
   return {
     commit() { head = (++n).toString(16).padStart(40, '0') },
+    /** Simulated CI (`runCi.ts`): pending then passing, failing, missing, a changed head, a partial listing. */
+    checks(answer: (head: string, reads: number) => unknown) { ci = answer },
+    /** Someone else moves a remote branch (a force push) while the run waits. */
+    move(branch: string, sha: string) { refs.set(branch, sha) },
     run(repo: string | null, a: WorkflowAction) {
       switch (a.kind) {
         case 'inspect': return { branch, head, dirty: false }
@@ -35,7 +42,11 @@ export function mockRepository() {
           refs.set(p.base, a.head)
           return
         }
-        case 'checks': return { total_count: 1, check_runs: [{ head_sha: a.head, status: 'completed', conclusion: 'success' }] }
+        case 'checks': {
+          const reads = (ciReads.get(a.head) ?? 0) + 1
+          ciReads.set(a.head, reads)
+          return ci(a.head, reads)
+        }
       }
     },
   }

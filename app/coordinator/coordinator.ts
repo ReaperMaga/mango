@@ -47,6 +47,7 @@ import { ghTracker, type GhExec } from './tracker.ts'
 import { workspaceSession, type WorkspaceDriver } from '../utils/workerWorktrees.ts'
 import { interruptAttempts, observeAnswer } from '../utils/runObservations.ts'
 import { applyInboxAction, observedChecks, validInboxFiles, type InboxPayload } from '../utils/runInbox.ts'
+import { matchingEvidence, observedResults, reusableEvidence, reusedResults, reuseNote, verifyCommands } from '../utils/runEvidence.ts'
 import { attachmentNote } from '../utils/attachments/shared.ts'
 import { historyTip, holdsTip, lostTo, runEnvelope, supportedEnvelope } from '../utils/sharedRuns.ts'
 import type { EngineDeps } from '../utils/orchestrationEngine.ts'
@@ -336,6 +337,11 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     if (isProvider(p.agent) && !provider) return { status: 'error', text: '', error: `No key for ${p.agent} was handed to the environment`, notStarted: true }
     if (topts.readOnly && cli !== 'codex') return { status: 'error', text: '', error: 'Read-only turns require Codex.', notStarted: true }
     const worktree = await workspace.before(topts.phase, topts.task)
+    // Checks that already passed on exactly this content (`utils/runEvidence.ts`): the job is told, never made to rerun.
+    const phase = topts.phase
+    const offered = o.format && phase && !topts.task?.isolated ? reusableEvidence(phase) : []
+    const matching = offered.length && !lost && !control.stopping ? matchingEvidence(offered, await workspace.verify(phase!, verifyCommands(offered))) : []
+    const reuse = reuseNote(matching, id => personaOf(o, id)?.name || id, p.role === 'reviewer')
     readControl()
     const refused = () => lost || control.stopping || control.pausing || !!current && !current()
     if (refused()) return NOT_STARTED
@@ -354,7 +360,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
       const phase = topts.part !== undefined && topts.part >= 0 && topts.part < AFTER_PHASES ? o.phases[topts.part] : undefined
       if (topts.fresh) t.messages.push({ id: msgId(), role: 'agent', parts: [{ type: 'notice', level: 'info', text: phase ? FRESH_PHASE(topts.part! + 1, phase.title) : FRESH_AFTER }], createdAt: now() })
     }
-    const text = [jobInput(o, p, prompt, !t.sessionId).prompt, attachmentNote(topts.attachments ?? [])].filter(Boolean).join('\n\n')
+    const text = [jobInput(o, p, reuse ? prompt + '\n\n' + reuse : prompt, !t.sessionId).prompt, attachmentNote(topts.attachments ?? [])].filter(Boolean).join('\n\n')
     const job: Message = { id: msgId(), role: 'user', parts: [{ type: 'text', text }], createdAt: now(), fromAgent: true }
     t.messages.push(job)
     const askedAt = t.messages.length - 1
@@ -471,8 +477,9 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     const reply = finalReply(mine, askedAt)
     const full = mine.slice(askedAt + 1).filter(m => m.role === 'agent').flatMap(m => m.parts)
       .flatMap(x => (x.type === 'text' && x.text.trim() ? [x.text.trim()] : [])).join('\n\n')
-    if (!control.stopping) await workspace.after(topts.phase, topts.task)
-    const checks = !stoppedWork && o.format ? observedChecks(topts.phase, mine.slice(askedAt)) : []
+    const observed = !stoppedWork && o.format ? observedChecks(topts.phase, mine.slice(askedAt)) : []
+    const ids = !control.stopping ? await workspace.after(topts.phase, topts.task, verifyCommands(observed, matching)) : undefined
+    const checks = !stoppedWork && o.format ? [...observedResults(observed, ids), ...reusedResults(matching, mine.slice(askedAt + 1), ids)] : []
     return { status: 'done', text: reply, checks, ...(full && full !== reply ? { full } : {}), ...(stoppedWork ? { stoppedWork } : {}) }
   }
 

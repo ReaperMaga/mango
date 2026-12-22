@@ -15,8 +15,20 @@ export interface WorkspaceRequest {
   expectedResult?: string
   /** The tree the person inspected after resolving a conflict in the project folder. */
   acceptCurrent?: string
+  /**
+   * `snapshot` and `collect`: check commands (the fixed grammar of `observedTestCommand`, never run) whose verification
+   * identity (`coordinator/verificationContext.ts`) to compute for the folder's content now. Read-only.
+   */
+  verify?: string[]
 }
-export interface WorkspaceResult { workspace?: TaskWorkspace; changes?: RunChanges }
+export interface WorkspaceResult {
+  workspace?: TaskWorkspace
+  changes?: RunChanges
+  /** For `verify`: each command's identity, only those that could be proven. */
+  identities?: Record<string, string>
+  /** From `integrate`: the phase's changes as a `snapshot` right after would answer them (the lead folder's tree was read once). */
+  phase?: RunChanges
+}
 /**
  * `authorize`, given with `open` and `integrate`, is process-local and synchronous: it throws when the mutation is no longer
  * allowed. A driver that waits (a queue, a lock, a save) calls it again right before it changes a folder; it never crosses a
@@ -75,15 +87,36 @@ export function workspaceSession(o: Orchestration, driver: WorkspaceDriver, chec
   const allowed = () => !o.workflow?.readOnly && o.settings.mode !== 'plan' &&
     (!o.settings.planFirst || !!o.plan && o.plan.approved === o.plan.revision)
   let pending = Promise.resolve()
+  /** The last thing queued, when it is a phase snapshot that has not started: a later ask for the same phase joins it. */
+  let waiting: { phase: Phase; verify: Set<string>; read: Promise<Record<string, string> | undefined> } | undefined
   const serial = <T>(fn: () => Promise<T>) => {
+    waiting = undefined
     const next = pending.then(fn)
     pending = next.then(() => {}, () => {})
     return next
   }
-  async function snapshot(p: Phase) {
+  /**
+   * A shared-folder snapshot: asks waiting back to back for the same phase are one read, which starts after all of them
+   * were made (so it sees at least what each would have). Never across another operation, never more than ten checks.
+   */
+  function queuedSnapshot(p: Phase, verify: string[] = []) {
+    if (waiting?.phase === p && new Set([...waiting.verify, ...verify]).size <= 10) {
+      for (const c of verify) waiting.verify.add(c)
+      return waiting.read
+    }
+    const entry = { phase: p, verify: new Set(verify) } as NonNullable<typeof waiting>
+    entry.read = serial(() => {
+      if (waiting === entry) waiting = undefined
+      return snapshot(p, [...entry.verify])
+    })
+    waiting = entry
+    return entry.read
+  }
+  /** `verify`: check commands whose identities to answer for the content now (`WorkspaceRequest.verify`). */
+  async function snapshot(p: Phase, verify?: string[]) {
     // Shared runs can also work in non-Git projects. No inferred changes if there is no trustworthy baseline.
     if (!o.format || !allowed()) return
-    const result = await driver({ op: 'snapshot', ...phaseOp(p) }).catch(() => null)
+    const result = await driver({ op: 'snapshot', ...phaseOp(p), ...(verify?.length ? { verify } : {}) }).catch(() => null)
     if (result?.changes) p.changes = result.changes
     else {
       // A later snapshot may establish a new baseline, but cannot recover
@@ -91,6 +124,7 @@ export function workspaceSession(o: Orchestration, driver: WorkspaceDriver, chec
       delete p.changes
       p.incompleteDiff = true
     }
+    return result?.identities
   }
   return {
     before: (phase?: Phase, task?: PhaseTask) => {
@@ -118,14 +152,20 @@ export function workspaceSession(o: Orchestration, driver: WorkspaceDriver, chec
         return workspace
       })
     },
-    after: (phase?: Phase, task?: PhaseTask) => serial(async () => {
-      if (!phase) return
-      if (!task?.isolated) return snapshot(phase)
-      const { changes, workspace } = await driver({ op: 'collect', ...phaseOp(phase, task) })
-      task.changes = changes
-      task.workspace = workspace
-      await checkpoint()
-    }),
+    /** After a turn: the phase's or task's changes, and the identities of `verify` (checks) for the content now. */
+    after: (phase?: Phase, task?: PhaseTask, verify?: string[]): Promise<Record<string, string> | undefined> => {
+      if (!phase) return serial(async () => undefined)
+      if (!task?.isolated) return queuedSnapshot(phase, verify)
+      return serial(async () => {
+        const { changes, workspace, identities } = await driver({ op: 'collect', ...phaseOp(phase, task), ...(verify?.length ? { verify } : {}) })
+        task.changes = changes
+        task.workspace = workspace
+        await checkpoint()
+        return identities
+      })
+    },
+    /** Before a shared-folder job: the identities of `verify` for the phase's content now (a snapshot, read-only). */
+    verify: (phase: Phase, verify: string[]) => (verify.length ? queuedSnapshot(phase, verify) : Promise.resolve(undefined)),
     integrate: (phase: Phase, task: PhaseTask, observe: (execute: () => Promise<void>) => Promise<void> = execute => execute()) => {
       const current = integrationGuard(o, phase, task)
       const expectedResult = task.workspace?.result
@@ -142,13 +182,18 @@ export function workspaceSession(o: Orchestration, driver: WorkspaceDriver, chec
           await snapshot(phase)
           check()
         }
+        let after: RunChanges | undefined
         await observe(async () => {
           check()
           const result = await driver({ op: 'integrate', ...phaseOp(phase, task), expectedResult, acceptCurrent: task.resolvedTree }, check)
           if (result.workspace?.result !== expectedResult) throw new Error('The worker change has moved.')
+          after = result.phase
         })
-        await snapshot(phase)
-        await checkpoint()
+        // An older driver answers no phase changes: read them, as before.
+        if (after) phase.changes = after
+        else await snapshot(phase)
+        // No checkpoint here: the engine saves and checkpoints the integrated task next, on every path that gets here
+        // (`tests/workspaceIntegrate.test.ts`). A crash before that asks again, and the protocol acknowledges the applied tree.
       })
     },
   }

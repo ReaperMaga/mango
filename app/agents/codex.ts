@@ -737,7 +737,7 @@ function run(options: AgentRunOptions): AgentRun {
     emit({ type: 'tool-start', id, tool, target, ...(label ? { label } : {}), ...scoped(ctx.scope) })
   }
 
-  const endTool = (ctx: ThreadState, id: string, status: 'ok' | 'error', rest: { exitCode?: number; summary?: string; output?: string; diff?: DiffLine[]; images?: ToolImage[] } = {}) => {
+  const endTool = (ctx: ThreadState, id: string, status: 'ok' | 'error', rest: { exitCode?: number; final?: true; durationMs?: number; summary?: string; output?: string; diff?: DiffLine[]; images?: ToolImage[] } = {}) => {
     if (!ctx.openTools.delete(id)) return
     emit({ type: 'tool-end', id, status, ...rest, ...scoped(ctx.scope) })
   }
@@ -1064,7 +1064,9 @@ function run(options: AgentRunOptions): AgentRun {
         }
         ctx.commandOutput.delete(item.id)
         endTool(ctx, item.id, ok ? 'ok' : 'error', {
-          ...(tool === 'bash' && Number.isSafeInteger(item.exitCode) && !term?.stopRequested ? { exitCode: item.exitCode } : {}),
+          ...(tool === 'bash' && Number.isSafeInteger(item.exitCode) && !term?.stopRequested && item.status !== 'declined'
+            ? { exitCode: item.exitCode, final: true as const } : {}),
+          ...(Number.isSafeInteger(item.durationMs) && item.durationMs >= 0 ? { durationMs: item.durationMs } : {}),
           ...(summary ? { summary } : {}), ...(output ? { output } : {}),
         })
         break

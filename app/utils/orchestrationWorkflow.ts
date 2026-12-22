@@ -5,6 +5,7 @@ import { awaitingPlan, closureHolds } from './runDecisions.ts'
 import { automaticPush, workflowRef, runRepository, sha } from './executionPolicy.ts'
 import { creationMarker, phaseIssue, taskIssue } from './orchestrationTracker.ts'
 import { recordId } from './runWorkflow.ts'
+import { cancellableSleep, ciProblem, ciWaitMs, waitForChecks } from './runCi.ts'
 
 /** The desktop and the environment implement the same narrow set of Git and GitHub operations. */
 export type WorkflowAction =
@@ -86,8 +87,11 @@ export function checkedCheckout(value: unknown) {
   return { branch, head, dirty }
 }
 
+/** The clock and sleep of the optional CI wait (`runCi.ts`); tests give fake ones. */
+export interface CiClock { now(): number; sleep?(ms: number): Promise<void> }
+
 export function workflowFor(o: Orchestration, execute: Workflow | undefined, tracker: TrackerDeps | null, save: () => void,
-  interrupted: () => boolean, checkpoint?: () => Promise<void>) {
+  interrupted: () => boolean, checkpoint?: () => Promise<void>, clock?: CiClock) {
   let activePolicy = o.policy
   const checkControl = () => {
     if (interrupted() || activePolicy !== o.policy) throw new WorkflowInterrupted('Workflow interrupted. Resume to verify the current requirements.')
@@ -230,11 +234,46 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
     const head = d.head
     requireThat(head, 'Missing commit for GitHub checks.')
     delete d.ciPassedHead
+    const limit = ciWaitMs(o.settings)
+    if (limit) return waitChecks(d, head, limit)
     const v = object(await call({ kind: 'checks', head }))
     const runs = v.check_runs
     requireThat(Array.isArray(runs) && runs.length && runs.length === v.total_count &&
       runs.every(x => x.head_sha === head && x.status === 'completed' && x.conclusion === 'success'),
     'Required GitHub checks are missing, pending or failed. Resume after they pass.')
+    requireThat(d.head === head, 'The submitted commit changed during GitHub checks.')
+    d.ciPassedHead = head
+  }
+
+  /**
+   * The opted-in bounded wait (`settings.ciWaitMs`). Pause, Stop, lost ownership, the person's message, a revoked plan
+   * approval or a changed policy end it at once without publishing. A pass is checked again before anything goes on:
+   * the same submitted commit, the branch's remote head, and the pull request.
+   */
+  async function waitChecks(d: PhaseDelivery, head: string, limit: number) {
+    const cancelled = () => {
+      if (o.status !== 'running' || waitingMessages(o).length || awaitingPlan(o)) return true
+      try { checkControl(); return false } catch { return true }
+    }
+    const now = () => clock?.now() ?? Date.now()
+    const w = await waitForChecks(head, limit, d.ci, {
+      read: () => call({ kind: 'checks', head }), now, cancelled,
+      sleep: clock?.sleep ?? cancellableSleep(cancelled),
+      progress: (x) => { d.ci = x; save() },
+    })
+    if (w.state === 'cancelled') {
+      checkControl()
+      throw new WorkflowInterrupted(ciProblem(w))
+    }
+    requireThat(w.state === 'passed', ciProblem(w))
+    requireThat(d.head === head, 'The submitted commit changed during GitHub checks.')
+    if (d.pushed) requireThat(d.pushed === head && await remoteHead(d.branch) === head, 'The branch ' + d.branch + ' moved while GitHub checks ran.')
+    if (d.pull) {
+      const number = d.pull.number
+      await verifyPull(d)
+      requireThat(d.pull.number === number, 'The pull request changed while GitHub checks ran.')
+    }
+    checkControl()
     requireThat(d.head === head, 'The submitted commit changed during GitHub checks.')
     d.ciPassedHead = head
   }

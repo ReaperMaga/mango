@@ -43,7 +43,7 @@
 import type { Attachment } from '../types/chat.ts'
 import { managed, needsRepository, policyPrompt, preparePolicy, runRepository } from './executionPolicy.ts'
 import { checkedCheckout, verifyIssue, workflowFor, WorkflowInterrupted, type Workflow } from './orchestrationWorkflow.ts'
-import type { Orchestration, OrchestrationNote, Phase, PhaseTask, ReportScreenshot, RunAttempt } from '../types/orchestration.ts'
+import type { Evidence, Orchestration, OrchestrationNote, Phase, PhaseTask, ReportScreenshot, RunAttempt } from '../types/orchestration.ts'
 import { ask, awaitingPlan, recordEvidence, taskQuestion } from './runDecisions.ts'
 import { recordId, validateWorkflow } from './runWorkflow.ts'
 import { assignmentProvenance } from './runAssignments.ts'
@@ -195,7 +195,7 @@ export interface TurnResult {
   /** The driver refused launch before the agent received the prompt. */
   notStarted?: boolean
   /** Supplied only by an observing driver, never parsed from agent output. */
-  checks?: { criterion: string; command: string; exit: number; summary: string }[]
+  checks?: { criterion: string; command: string; exit: number; summary: string; observation?: Evidence['observation'] }[]
   status: 'done' | 'error' | 'stopped'
   /** The reply: what the agent wrote after its last step (tool call), or all it wrote when nothing came after one. */
   text: string

@@ -159,7 +159,12 @@ export type AgentEvent =
   /** Any subset of fields; e.g. the target once the tool input finished streaming, or live output. */
   /** `images` are added to the row's images (never replace them). */
   | ({ type: 'tool-update'; id: string; target?: string; description?: string; summary?: string; output?: string; diff?: DiffLine[]; images?: ToolImage[] } & Scoped)
-  | ({ type: 'tool-end'; id: string; status: 'ok' | 'error'; exitCode?: number; summary?: string; output?: string; diff?: DiffLine[]; images?: ToolImage[] } & Scoped)
+  /**
+   * `exitCode` only when the adapter received the process's own numeric exit; `final` with it: the command ended in the
+   * foreground (not started in the background, interrupted or timed out). `durationMs` only when the CLI measured it.
+   * A missing exit is unknown, never zero.
+   */
+  | ({ type: 'tool-end'; id: string; status: 'ok' | 'error'; exitCode?: number; final?: true; durationMs?: number; summary?: string; output?: string; diff?: DiffLine[]; images?: ToolImage[] } & Scoped)
   /**
    * A sub-agent started: the tool call `id` (already a tool row) handed `prompt` to another agent.
    * Its own work arrives as content events with `agent: id`. `parent` is the sub-agent that
