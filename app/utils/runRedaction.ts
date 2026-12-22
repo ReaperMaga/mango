@@ -69,7 +69,8 @@ function htpasswd(match: string, flags: string, rest: string) {
   const words = [...rest.matchAll(new RegExp(String.raw`(\s+)(${WORD})`, 'g'))]
   const at = /n/.test(flags) ? 1 : 2
   if (!words[at]) return match
-  return 'htpasswd' + flags + words.map((w, i) => w[1] + (i === at ? '[credential]' : w[2])).join('')
+  const command = match.slice(0, match.length - flags.length - rest.length)
+  return command + flags + words.map((w, i) => w[1]! + (i === at ? '[credential]' : w[2]!)).join('')
 }
 
 const CREDENTIALS: readonly [RegExp, string | ((...args: string[]) => string)][] = [
