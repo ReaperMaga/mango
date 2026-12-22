@@ -15,6 +15,7 @@ import { inspectRunNode } from '~/utils/runGraphInspector'
 import { distinctLabels, nodeLabeler, nodeLinks, type GraphLink, type LinkStyle } from '~/utils/runGraphLinks'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
 import { formatLocale } from '~/i18n'
+import { formatDuration } from '~/utils/time'
 
 /**
  * The run graph's inspector: what the sanitized projection (`inspectRunNode`) and the timings (`runTimings`) say about
@@ -137,7 +138,11 @@ const groups = computed(() => {
 })
 const resultText = (r: Extract<GraphDetail, { kind: 'evidence' }>['result']) => t('graphUI.evidence.' + r)
 const resultTone = (r: Extract<GraphDetail, { kind: 'evidence' }>['result']) =>
-  r === 'observed-pass' ? 'is-ok' : r === 'observed-fail' ? 'is-error' : r === 'reported' ? 'is-muted' : 'is-warning'
+  r === 'observed-pass' || r === 'reused' ? 'is-ok' : r === 'observed-fail' ? 'is-error' : r === 'reported' || r === 'manual' ? 'is-muted' : 'is-warning'
+/** A tool run's exit and measured duration, when the record has them. */
+function evidenceFacts(e: Extract<GraphDetail, { kind: 'evidence' }>): string {
+  return [e.exit != null ? t('graphUI.exitCode', { n: e.exit }) : '', e.durationMs != null ? formatDuration(e.durationMs) : ''].filter(Boolean).join(' · ')
+}
 
 function destinationText(d: GraphDestination): string {
   if (d.view === 'chat') {
@@ -212,6 +217,8 @@ defineExpose({ focus })
             <li v-for="(e, i) in group.items" :key="i" class="gi__entry">
               <span class="run-note" :class="{ gi__mono: e.kind === 'change' }">{{ e.text }}</span>
               <span v-if="e.kind === 'evidence'" class="gi__chip" :class="resultTone(e.result)">{{ resultText(e.result) }}</span>
+              <span v-if="e.kind === 'evidence' && evidenceFacts(e)" class="gi__facts run-muted tabular">{{ evidenceFacts(e) }}</span>
+              <button v-if="e.kind === 'evidence' && e.source" type="button" class="run-link gi__facts" @click="emit('navigate', e.source)">{{ t('graphUI.reusedSource') }}</button>
             </li>
           </ul>
         </OrchestratorDisclosure>
@@ -275,6 +282,7 @@ defineExpose({ focus })
 .gi__entries { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .gi__entry { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); color: var(--fg); }
 .gi__entry .run-note { flex: 1 1 20ch; min-width: 0; }
+.gi__facts { flex: none; font-size: var(--text-xs); }
 .gi__mono { font-family: var(--font-mono); font-size: var(--text-xs); }
 .gi__links { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--space-3); border-top: 1px solid var(--line-soft); padding-top: var(--space-2); }
 .gi__side { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }

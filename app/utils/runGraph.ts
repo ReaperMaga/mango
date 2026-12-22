@@ -1602,7 +1602,8 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
       const current = new Map(tools.filter(e => !outdatedEvidence(p, e)).map(e => [e.command, e]))
       for (const [command, e] of current) {
         const observed = exitedRun(e) && (!e.observation || e.observation.state === 'exited')
-        tests.push(!command || !observed ? 'unverified' : e.exit === 0 ? 'passed' : 'failed')
+        // A row whose criterion is gone is shown, never counted as a pass (as in the inspector).
+        tests.push(!command || !observed ? 'unverified' : e.exit !== 0 ? 'failed' : e.criterion ? 'unverified' : 'passed')
       }
       if (tests.includes('failed')) return { status: 'failed' }
       const reportsOnly = !tests.length && (tools.length || p.delivery?.validation || p.evidence?.some(e => e.source === 'agent'))

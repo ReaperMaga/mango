@@ -7,7 +7,7 @@ import type { FindingGroup } from '~/utils/reviewFindings'
 import { findingsOf } from '~/utils/orchestration'
 import { phaseState, phaseUnverified, withFindingTitles } from '~/utils/orchestratorView'
 import { fullDateTime } from '~/utils/time'
-import { criteriaPassed, criterionState, outdatedEvidence } from '~/utils/criterionEvidence'
+import { criteriaPassed, criterionState } from '~/utils/criterionEvidence'
 
 const props = defineProps<{ label: string; phase: Phase; run: Orchestration; deferred: FindingGroup[]; active?: boolean }>()
 const { t } = useI18n()
@@ -28,6 +28,9 @@ const proven = computed(() => state.value === 'done' && !phaseUnverified(props.r
  * interrupted run reads as unverified, the same rule the closure gate keeps. */
 const shown = computed(() => new Map((props.phase.criteria ?? []).map(c => [c.id, criterionState(props.phase, c)])))
 const passed = computed(() => criteriaPassed(props.phase).passed)
+/** Observations no criterion holds (a command run outside the plan, or a criterion since removed): shown, never a pass. */
+const others = computed(() => (props.phase.evidence ?? []).filter(e => !e.file && e.source === 'tool' &&
+  (!e.criterion || !props.phase.criteria?.some(c => c.id === e.criterion))))
 const editing = ref('')
 const reason = ref('')
 const files = ref<Attachment[]>([])
@@ -90,7 +93,7 @@ async function confirm() {
       </OrchestratorResultRow>
     </div>
 
-    <section v-if="phase.criteria?.length || phase.checks?.length">
+    <section v-if="phase.criteria?.length || phase.checks?.length || others.length">
       <div class="result-heading">
         <h4>{{ t('runUI.checks') }}</h4>
         <span v-if="phase.criteria?.length" class="run-muted tabular">{{ passed }}/{{ phase.criteria.length }} {{ t('runUI.passed') }}</span>
@@ -105,12 +108,7 @@ async function confirm() {
           <div class="proof run-stack">
             <strong>{{ t('runUI.' + (c.method === 'review' ? 'reviewMethod' : c.method)) }}{{ c.required ? ' · ' + t('runUI.required') : '' }}</strong>
             <p v-if="!phase.evidence?.some(e => e.criterion === c.id)" class="run-muted">{{ t('runUI.noEvidence') }}</p>
-            <div v-for="e in phase.evidence?.filter(e => e.criterion === c.id)" :key="e.id" class="run-stack selectable">
-              <span class="run-muted">{{ t('runUI.' + e.source) }} · {{ fullDateTime(e.at) }} · {{ t('runUI.revision', { n: e.revision }) }} {{ outdatedEvidence(phase, e) ? t('runUI.outdated') : '' }}</span>
-              <code v-if="e.command">{{ e.command }}<template v-if="e.exit != null"> · {{ t('runUI.exit', { n: e.exit }) }}</template></code>
-              <p class="run-note">{{ e.summary }}</p>
-              <ChatAttachmentList v-if="e.file" :attachments="[e.file]" />
-            </div>
+            <OrchestratorEvidence v-for="e in phase.evidence?.filter(e => e.criterion === c.id)" :key="e.id" :run="run" :phase="phase" :evidence="e" />
             <template v-if="active && c.method === 'manual' && phase.status !== 'done' && orch.canMessage(run.id)">
               <div v-if="editing === c.id" class="run-stack">
                 <OrchestratorComposer v-model="reason" v-model:attachments="files" v-model:busy="busy" :run="run" :disabled="sending" :maxlength="2000" :placeholder="t('runUI.proof')" @submit="confirm" />
@@ -122,6 +120,12 @@ async function confirm() {
               </div>
               <UiButton v-else size="sm" :disabled="!!editing" @click="edit(c.id)">{{ t('runUI.check') }}</UiButton>
             </template>
+          </div>
+        </OrchestratorResultRow>
+        <OrchestratorResultRow v-if="others.length" :icon="ClipboardCheck" :title="t('runUI.otherEvidence')">
+          <template #meta>{{ others.length }}</template>
+          <div class="proof run-stack">
+            <OrchestratorEvidence v-for="e in others" :key="e.id" :run="run" :phase="phase" :evidence="e" />
           </div>
         </OrchestratorResultRow>
         <template v-if="!phase.criteria?.length">

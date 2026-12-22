@@ -236,6 +236,17 @@ const words = {
   reviewLimitHint: ['Below five rounds, raise the review limit in Settings and choose Resume. More reviews and repairs use quota. Five rounds is the maximum.', 'Unter fünf Runden kannst du das Limit in den Einstellungen erhöhen und Fortsetzen wählen. Weitere Reviews und Korrekturen verbrauchen Kontingent. Fünf Runden sind das Maximum.', 'Если прошло меньше пяти раундов, увеличьте лимит в настройках и нажмите «Продолжить». Проверки и исправления расходуют квоту. Максимум — пять раундов.'],
   resumeHeld: ['Nothing to resume yet: answer the waiting decision or change the settings first.', 'Noch nichts fortzusetzen: Beantworte zuerst die offene Entscheidung oder ändere die Einstellungen.', 'Продолжать пока нечего: сначала ответьте на ожидающее решение или измените настройки.'],
   phaseUnverified: ['Not verified in this phase', 'In dieser Phase nicht geprüft', 'Не подтверждено на этом этапе'],
+  ev_observed: ['Observed pass', 'Erfolg beobachtet', 'Успех зафиксирован'],
+  ev_failed: ['Observed failure', 'Fehler beobachtet', 'Ошибка зафиксирована'],
+  ev_reused: ['Reused pass', 'Erfolg übernommen', 'Успех взят из прошлого запуска'],
+  ev_reported: ['Reported, not observed', 'Berichtet, nicht beobachtet', 'Только по отчёту'],
+  ev_manual: ['Confirmed by a person', 'Von einer Person bestätigt', 'Подтверждено человеком'],
+  ev_stale: ['Outdated', 'Veraltet', 'Устарело'],
+  ev_interrupted: ['Interrupted', 'Unterbrochen', 'Прервано'],
+  ev_unavailable: ['No usable result', 'Kein verwertbares Ergebnis', 'Нет пригодного результата'],
+  reusedFrom: ['Reused from {phase}', 'Übernommen aus {phase}', 'Взято из этапа «{phase}»'],
+  reusedGone: ['Reused from an earlier run that is no longer saved', 'Aus einem früheren, nicht mehr gespeicherten Lauf übernommen', 'Взято из прошлого запуска, который больше не сохранён'],
+  otherEvidence: ['Other observations', 'Weitere Beobachtungen', 'Другие наблюдения'],
 } satisfies Record<string, [string, string, string]>
 
 function messages(index: 0 | 1 | 2) {

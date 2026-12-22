@@ -131,7 +131,14 @@ export const graphDetailLimits = {
 
 export type GraphDetail =
   | { readonly kind: 'brief' | 'report' | 'scope' | 'change' | 'finding' | 'fix' | 'artifact'; readonly text: string }
-  | { readonly kind: 'evidence'; readonly text: string; readonly result: 'reported' | 'unknown' | 'stale' | 'interrupted' | 'observed-pass' | 'observed-fail' }
+  | {
+      readonly kind: 'evidence'; readonly text: string
+      readonly result: 'reported' | 'manual' | 'unknown' | 'stale' | 'interrupted' | 'observed-pass' | 'observed-fail' | 'reused'
+      /** A tool run's exit, only when it really ended; its measured duration; the results holding a reused source. */
+      readonly exit?: number | null
+      readonly durationMs?: number | null
+      readonly source?: GraphDestination | null
+    }
 
 export interface GraphInspector {
   readonly nodeId: string

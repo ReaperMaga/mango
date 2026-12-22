@@ -974,3 +974,44 @@ test('an orphaned interrupted observation keeps verification unverified and show
   assert.ok(entries.some(e => e.kind === 'evidence' && e.text === 'pnpm test' && e.result === 'interrupted'), JSON.stringify(entries))
   assert.notEqual(live.nodes.get(id('phase', 'p1'))?.status, 'finished')
 })
+
+test('an orphaned tool pass is shown but never makes verification finished', () => {
+  const o = run({ phases: [phase('p1', { status: 'done', summary: 'Built', tasks: [], criteria: [], evidence: [
+    { id: 'e1', actor: 'lead', at: T, revision: 0, source: 'tool', command: 'pnpm test', exit: 0, summary: 'OK', criterion: 'gone' },
+  ] })] })
+  const { graph, live } = projectRun(o, local)
+  assert.equal(live.nodes.get(id('verification', 'p1'))?.status, 'unverified')
+  const entries = inspectRunNode(o, graph, id('verification', 'p1'))!.entries
+  assert.ok(entries.some(e => e.kind === 'evidence' && e.text === 'pnpm test' && e.result === 'unknown'))
+})
+
+test('the inspector tells reused, manual and measured evidence apart and links a reused source', () => {
+  const FP = 'b'.repeat(64)
+  const p0 = phase('p0', { status: 'done', summary: 'Built', tasks: [], evidence: [
+    { id: 'src', actor: 'lead', at: T, revision: 0, source: 'tool', command: 'pnpm test', exit: 0, summary: 'OK', observation: { attempt: 'a1', state: 'exited', durationMs: 4200, fingerprint: FP } },
+  ] })
+  const p1 = phase('p1', { status: 'done', summary: 'Built', tasks: [],
+    criteria: [{ id: 'c', description: 'pnpm test', method: 'test', required: true, result: 'passed' },
+      { id: 'm', description: 'Looks right', method: 'manual', required: false, result: 'passed' }],
+    evidence: [
+      { id: 'copy', criterion: 'c', actor: 'lead', at: T + 1, revision: 0, source: 'tool', command: 'pnpm test', exit: 0, summary: 'OK', observation: { attempt: 'a2', state: 'exited', fingerprint: FP, reusedFrom: 'src' } },
+      { id: 'hand', criterion: 'm', actor: 'lead', at: T + 2, revision: 0, source: 'manual', summary: 'Checked' },
+      { id: 'lint', actor: 'lead', at: T + 3, revision: 0, source: 'tool', command: 'pnpm lint', exit: 1, summary: 'Failed', observation: { attempt: 'a3', state: 'exited', durationMs: 900 } },
+    ] })
+  const o = run({ phases: [p0, p1] })
+  const { graph } = projectRun(o, local)
+  const entries = inspectRunNode(o, graph, id('verification', 'p1'))!.entries.filter(e => e.kind === 'evidence')
+  const results = entries.map(e => e.kind === 'evidence' ? e.result : null)
+  assert.ok(results.includes('reused') && results.includes('manual') && results.includes('observed-fail'), JSON.stringify(entries))
+  const lint = entries.find(e => e.text === 'pnpm lint')
+  assert.ok(lint && lint.kind === 'evidence' && lint.exit === 1 && lint.durationMs === 900)
+  const p0Entries = inspectRunNode(o, graph, id('verification', 'p0'))!.entries
+  const src = p0Entries.find(e => e.kind === 'evidence')
+  assert.ok(src && src.kind === 'evidence' && src.durationMs === 4200 && src.result === 'observed-pass')
+  // The criterion proven by the reused run links to the results holding its source.
+  const criterion = entries.find(e => e.text === 'pnpm test')
+  assert.ok(criterion && criterion.kind === 'evidence' && criterion.result === 'reused')
+  assert.deepEqual(criterion.source, { view: 'results', phase: 'p0' })
+  const manual = entries.find(e => e.text === 'Looks right')
+  assert.ok(manual && manual.kind === 'evidence' && manual.result === 'manual')
+})
