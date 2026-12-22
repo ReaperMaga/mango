@@ -3,7 +3,9 @@
  * when the fix changed a file in the diff it approved: each round keeps one hash per file of the phase diff it
  * reviewed (`ReviewRound.scope`), and the diff after the fix is compared with it. A diff that cannot be read (none, a
  * truncated or binary one, too many files, an older record) is uncertain, and every approver rechecks. Files the fix
- * only added are new to every approver and are covered by the finding owners' recheck. Plain Node: no Vue.
+ * only added are new to every approver and are covered by the finding owners' recheck. Approvers recheck only when the run
+ * opts in (`settings.recheckApprovers`); otherwise only finding owners do, and the run knowledge names what changed under
+ * an approval. Plain Node: no Vue.
  */
 import type { Orchestration, Phase, ReviewScope } from '../types/orchestration.ts'
 import { fingerprint } from './chatSaves.ts'
@@ -58,9 +60,9 @@ function scopeAt(p: Phase, round: number) {
 
 /**
  * Reviewers whose last verdict before `round` was an approval with nothing of theirs left blocking, and whose approved
- * files the fixes since changed (or nobody can tell). They review again in `round`, within the configured rounds.
+ * files the fixes since changed (or nobody can tell), whether or not the run rechecks them.
  */
-export function affectedApprovers(o: Orchestration, p: Phase, round: number): { persona: string; files: string[] | null }[] {
+export function approverImpact(o: Orchestration, p: Phase, round: number): { persona: string; files: string[] | null }[] {
   const out: { persona: string; files: string[] | null }[] = []
   for (const w of reviewersOf(o)) {
     const last = p.rounds.slice(0, round).findLastIndex(r => r.reviews.some(v => v.persona === w.id))
@@ -75,8 +77,14 @@ export function affectedApprovers(o: Orchestration, p: Phase, round: number): { 
   return out
 }
 
+/** The approvers who review again in `round`, within the configured rounds: none unless the run opts in. */
+export function affectedApprovers(o: Orchestration, p: Phase, round: number): { persona: string; files: string[] | null }[] {
+  return o.settings.recheckApprovers ? approverImpact(o, p, round) : []
+}
+
 /** Rechecks a fixed last round still owes with no round left to give them (the limit was lowered): a hold, never a pass. */
 export function owedRechecks(o: Orchestration, p: Phase, due: (round: number) => string[]): string[] {
+  if (!o.settings.recheckApprovers) return []
   const r = p.rounds.length - 1
   const last = p.rounds[r]
   if (!last || last.fixed === undefined || last.rewritten) return []

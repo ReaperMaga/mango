@@ -2924,6 +2924,7 @@ export function normalizeOrchestration(value: unknown): Orchestration | null {
         // Only a deliberate zero turns review off. Never round damaged data down to it.
         reviewRounds: clampRounds(s.reviewRounds),
         ...(s.continueBlockedReviews === true ? { continueBlockedReviews: true } : {}),
+        ...(s.recheckApprovers === true ? { recheckApprovers: true } : {}),
         parallel: clampParallel(s.parallel),
         commit: typeof s.commit === 'boolean' ? s.commit : DEFAULT_SETTINGS.commit,
         // Missing in older runs: a draft gets the default; a run already under way keeps the one conversation it had.
