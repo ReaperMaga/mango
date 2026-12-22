@@ -10,7 +10,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Orchestration } from '../app/types/orchestration.ts'
-import type { IssueThread, TrackerDeps } from '../app/utils/orchestrationTracker.ts'
+import { phaseIssue, taskIssue, type IssueThread, type TrackerDeps } from '../app/utils/orchestrationTracker.ts'
 import type { Workflow, WorkflowAction } from '../app/utils/orchestrationWorkflow.ts'
 import { mockRepository } from '../app/utils/mockWorkflow.ts'
 import { addMessage, canRecheck, newOrchestration, newPersona, nextJob, normalizeOrchestration, requestRecheck, resume, startRun } from '../app/utils/orchestration.ts'
@@ -340,5 +340,50 @@ test('a Plan first run steers and repairs read only until the revised plan is ap
     assert.equal(seen.length, 2, JSON.stringify(seen))
     assert.ok(seen.every(s => s.readOnly === !approved), JSON.stringify(seen))
     if (!approved) assert.ok(!m.performed.includes('checkout'))
+  }
+})
+
+const isTask = (o: Orchestration, title: string) =>
+  o.phases.some(p => p.issue && p.tasks?.some(t => taskIssue(o, p, t).title === title && taskIssue(o, p, t).title !== phaseIssue(o, o.phases.indexOf(p)).title))
+
+test('a task issue GitHub accepted without answering is reconnected on Resume, never created twice', async () => {
+  for (const answer of ['number', 'wrong number']) {
+    const m = managed()
+    assert.ok(m.o.policy?.taskIssues, 'the goal asks for one issue per task')
+    const create = m.gh.deps.create
+    let lost = 0
+    m.gh.deps.create = async (title, body, labels) => {
+      const ref = await create(title, body, labels)
+      // GitHub took the first task issue, then the answer never arrived.
+      if (isTask(m.o, title) && !lost) { lost = ref.number; throw new Error('Connection reset') }
+      return ref
+    }
+    await drive(m.o, m.engine(m.control))
+    assert.ok(lost, 'a task issue was requested')
+    const saved = normalizeOrchestration(JSON.parse(JSON.stringify(m.o)))!
+    resume(saved)
+    // Resume asks the person instead of creating another one.
+    await drive(saved, m.engine(createControl()))
+    const tasks = () => saved.phases.flatMap(p => p.tasks ?? [])
+    const parts = () => [...m.gh.issues.values()].filter(i => isTask(saved, i.title))
+    assert.equal(parts().length, 1, 'no duplicate task issue')
+    const d = saved.decisions!.find(x => x.kind === 'publication' && x.status === 'pending')
+    assert.ok(d, 'the person is asked which issue it was')
+    if (answer === 'wrong number') {
+      assert.ok(answerDecision(saved, d.id, d.revision, '#1', 'answer'))
+      resume(saved)
+      await drive(saved, m.engine(createControl()))
+      assert.equal(parts().length, 1, 'a foreign issue is not taken and nothing is created')
+      assert.ok(saved.decisions!.some(x => x.kind === 'publication' && x.status === 'pending'))
+      continue
+    }
+    assert.ok(answerDecision(saved, d.id, d.revision, '#' + lost, 'answer'))
+    resume(saved)
+    const end = await drive(saved, m.engine(createControl()))
+    assert.equal(end.kind, 'done', saved.note)
+    assert.ok(tasks().some(t => t.issue?.number === lost), 'the accepted issue belongs to its task')
+    const numbers = tasks().flatMap(t => t.issue ? [t.issue.number] : [])
+    assert.equal(new Set(numbers).size, numbers.length)
+    assert.equal(parts().length, numbers.length, 'every task issue belongs to exactly one task')
   }
 })

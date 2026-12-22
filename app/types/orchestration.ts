@@ -252,7 +252,7 @@ export interface IssueRef {
  */
 export interface OrchestrationTracker {
   /** Durable create intent. Reconcile against its marker before issuing any further writes. */
-  creating?: { token: string; phase?: string; title: string; at: number; candidate?: number }
+  creating?: { token: string; phase?: string; task?: string; title: string; at: number; candidate?: number }
   /** One stable marker per issue awaiting a closing comment or confirmation of closure. */
   closing?: { number: number; token: string }[]
   kind: 'github'

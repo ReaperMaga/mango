@@ -3,7 +3,8 @@ import type { IssueThread, TrackerDeps } from './orchestrationTracker.ts'
 import { MAX_CHECKS, canFinalize, findingsOf, nextJob, parseRepo, reviewersOf, waitingMessages, type Job } from './orchestration.ts'
 import { awaitingPlan, closureHolds } from './runDecisions.ts'
 import { automaticPush, workflowRef, runRepository, sha } from './executionPolicy.ts'
-import { phaseIssue, taskIssue } from './orchestrationTracker.ts'
+import { creationMarker, phaseIssue, taskIssue } from './orchestrationTracker.ts'
+import { recordId } from './runWorkflow.ts'
 
 /** The desktop and the environment implement the same narrow set of Git and GitHub operations. */
 export type WorkflowAction =
@@ -312,7 +313,19 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
           if (!task.issue) {
             requireThat(task.status === 'pending' && !interrupted(), 'Missing issue before task ' + task.title)
             const { title, body, labels } = taskIssue(o, p, task)
-            task.issue = await tracker.create(title, body, labels)
+            // Durable intent first: GitHub may accept the issue and the answer still be lost.
+            const token = recordId('issue')
+            o.tracker.creating = { token, title, at: Date.now(), phase: p.id, task: task.id }
+            save()
+            await checkpoint?.()
+            if (interrupted() || o.phases[job.phase] !== p || !p.tasks?.includes(task) || task.issue || task.status !== 'pending') {
+              delete o.tracker.creating
+              save()
+              checkControl()
+              throw new WorkflowInterrupted('Task issue creation interrupted. Resume to verify the current requirements.')
+            }
+            task.issue = await tracker.create(title, body + '\n' + creationMarker(token), labels)
+            delete o.tracker.creating
             save()
           }
           if (['build', 'fix', 'close'].includes(job.kind) || task.status === 'pending') verifyIssue(o, task, await tracker.read(task.issue.number))

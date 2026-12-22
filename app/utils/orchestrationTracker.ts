@@ -116,6 +116,9 @@ export function phaseIssue(o: Orchestration, i: number) {
   return { title, body: sign(o, `${GOAL}\n\n${p.goal || p.title}${checks}`), labels: labelsFor(title, 'phase') }
 }
 
+/** The marker a created issue's body carries, so a lost answer can be reconciled with what GitHub accepted. */
+export const creationMarker = (token: string) => '<!-- mango-create-' + token + ' -->'
+
 export function taskIssue(o: Orchestration, phase: Phase, task: PhaseTask) {
   const subject = task.title.replace(ISSUE_PREFIX, '')
   const title = issueTitle([task.fix ? 'fix: ' + subject : task.title], 'complete the assigned task')

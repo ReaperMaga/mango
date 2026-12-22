@@ -57,7 +57,7 @@ import {
   pause, personaOf, reviewersOf, phaseScreenshot, promptFor, proseOf, repairPrompt, replyTagOf, startsFresh, startsTalk, talkKey, taggedJson, type Job, type ReplyTag,
 } from './orchestration.ts'
 import {
-  applyPhaseIssue, droppedComment, hasSourceIssue, needsPublish, pausedComment, phaseDoneComment, phaseIssue, phaseToRead, phasesToClose,
+  applyPhaseIssue, creationMarker, droppedComment, hasSourceIssue, needsPublish, pausedComment, phaseDoneComment, phaseIssue, phaseToRead, phasesToClose,
   phasesToRewrite, readPhaseIssue, runDoneComment, runIssue, type TrackerDeps,
 } from './orchestrationTracker.ts'
 
@@ -708,7 +708,6 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
   }
 
   // A transport failure may happen after GitHub accepted the write. Never guess whether to repeat it.
-  const creationMarker = (token: string) => '<!-- mango-create-' + token + ' -->'
   const askPublication = (why?: string) => {
     const intent = o.tracker!.creating!
     const question = [
@@ -747,7 +746,8 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
     try {
       const result = await gh.read(intent.candidate)
       const ref = normalizeIssueRef(result)
-      const destination = intent.phase ? o.phases.find(p => p.id === intent.phase) : t
+      const phase = intent.phase ? o.phases.find(p => p.id === intent.phase) : undefined
+      const destination = intent.task ? phase?.tasks?.find(x => x.id === intent.task && !x.issue) : intent.phase ? phase : t
       if (!ref || ref.number !== intent.candidate || !result.body.includes(creationMarker(intent.token)) || !destination) {
         delete intent.candidate
         return askPublication('The issue does not match this run.')
@@ -1062,6 +1062,8 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
         spareCapacity()
       } catch (e) {
         if (!(ctl.pausing && e instanceof WorkflowInterrupted)) problem = problemOf({ code: 'workflow', detail: said(e) })
+        // A task issue GitHub may have accepted: the person says which one it was before anything else is written.
+        if (o.tracker?.creating && !(e instanceof WorkflowInterrupted)) askPublication()
       }
       if ((pushDue() || trackerDue()) && !problem && !inflight.size) continue
     }

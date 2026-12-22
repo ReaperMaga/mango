@@ -174,6 +174,7 @@ export function restoreRun(o: Orchestration, raw: Orchestration, files: (value: 
     const intent = raw.tracker.creating
     if (!o.tracker || !validRunId(intent.token) || !integer(intent.at) || !text(intent.title, 120) ||
       intent.phase !== undefined && !o.phases.some(p => p.id === intent.phase) ||
+      intent.task !== undefined && !o.phases.find(p => p.id === intent.phase)?.tasks?.some(t => t.id === intent.task) ||
       intent.candidate !== undefined && (!integer(intent.candidate) || intent.candidate < 1 || intent.candidate > 2147483647)) return false
     o.tracker.creating = copy(intent)
   }
