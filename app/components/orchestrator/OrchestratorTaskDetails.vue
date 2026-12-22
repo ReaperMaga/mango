@@ -78,7 +78,7 @@ async function resolveTask(task: PhaseTask) {
       </template>
     </div>
     <p v-else-if="task.resolvedTree && task.integration === 'pending'" class="run-note">{{ t('runUI.resolvePending') }}</p>
-    <p v-else-if="wait" class="run-warning">{{ wait.before }}<button v-if="wait.holder" type="button" class="run-link" @click="openHolder(wait.holder)">{{ wait.holder.title }}</button>{{ wait.after }}</p>
+    <p v-else-if="wait" class="run-warning">{{ wait.before }}<button v-if="wait.holder" type="button" class="run-link holder" @click="openHolder(wait.holder)">{{ wait.holder.title }}</button>{{ wait.after }}</p>
     <p v-else-if="reason" class="run-warning selectable">{{ reason }}</p>
     <OrchestratorExcerpt v-if="task.report || task.brief && task.brief !== task.title" :text="task.report || task.brief" :plain="!task.report" :base="run.projectPath" />
     <OrchestratorScreenshot v-if="task.screenshot" :shot="task.screenshot" :base="run.projectPath" :title="task.title" />
@@ -112,6 +112,8 @@ async function resolveTask(task: PhaseTask) {
 
 <style scoped>
 .task-detail { color: var(--fg-muted); }
+/* Inside a warning line the link shares its hue: the underline tells it apart. */
+.holder { text-decoration: underline; text-underline-offset: 2px; }
 .tabular { margin-left: auto; }
 .run-muted svg { width: 14px; height: 14px; flex: none; }
 .resources { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
