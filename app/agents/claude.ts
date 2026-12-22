@@ -759,7 +759,7 @@ function run(options: AgentRunOptions): AgentRun {
         Number.isSafeInteger(code) && (!isError || code !== 0) &&
         (extra.exitCode === undefined || extra.exitCode === code) && (extra.exit_code === undefined || extra.exit_code === code)
       emit({ type: 'tool-end', id: b.tool_use_id, status: isError || exited && code !== 0 ? 'error' : 'ok', summary, output, diff,
-        ...(exited ? { exitCode: code } : {}), ...(images.length ? { images } : {}), ...scoped(t?.scope) })
+        ...(exited ? { exitCode: code, final: true as const } : {}), ...(images.length ? { images } : {}), ...scoped(t?.scope) })
       // The main session changed folders. A sub-agent's switch moves only that sub-agent.
       if (!isError && !t?.scope && extra && typeof extra === 'object') worktreeMove(t?.name, extra)
       // A sub-agent that was waited for is done when its result is in; one in the background reports later.

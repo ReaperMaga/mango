@@ -252,6 +252,8 @@ export function createTurn(store: Store, threadId: string, first: Message, workd
           if (!part) return undefined
           part.status = e.status
           if (e.exitCode !== undefined) part.exitCode = e.exitCode
+          if (e.final) part.final = true
+          if (e.durationMs !== undefined) part.durationMs = e.durationMs
           if (e.summary !== undefined) part.summary = e.summary
           if (e.output !== undefined) part.output = e.output
           if (e.diff !== undefined) part.diff = e.diff

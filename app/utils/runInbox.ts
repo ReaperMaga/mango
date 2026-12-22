@@ -117,7 +117,7 @@ export function runContext(o: Orchestration, question: string, selected: string,
  * retain the suffix after the last possible mutation (including delegation). */
 export function observedChecks(phase: Phase | undefined, turn: Message[]) {
   const rows = turn.filter(m => m.role === 'agent').flatMap(m => m.parts).filter(p => p.type === 'tool')
-  const checks: { criterion: string; command: string; exit: number; summary: string }[] = []
+  const checks: { criterion: string; command: string; exit: number; summary: string; durationMs?: number; tool?: string }[] = []
   for (const r of rows) {
     if (r.tool === 'read' || r.tool === 'search') continue
     const command = typeof r.target === 'string' ? r.target.trim() : ''
@@ -128,7 +128,8 @@ export function observedChecks(phase: Phase | undefined, turn: Message[]) {
       continue
     }
     const criterion = phase?.criteria?.find(c => c.method === 'test' && c.description.trim() === command)
-    checks.push({ criterion: criterion?.id ?? '', command, exit: r.exitCode!, summary: cleanExcerpt(r.summary || command, 600) })
+    checks.push({ criterion: criterion?.id ?? '', command, exit: r.exitCode!, summary: cleanExcerpt(r.summary || command, 600),
+      ...(Number.isSafeInteger(r.durationMs) && r.durationMs! >= 0 ? { durationMs: r.durationMs } : {}), ...(r.id ? { tool: r.id } : {}) })
   }
   return checks.slice(-20)
 }
