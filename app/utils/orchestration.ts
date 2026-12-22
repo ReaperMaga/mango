@@ -595,6 +595,11 @@ export function incompleteReview(o: Orchestration, phase: number, round: number,
   const p = o.phases[phase]!
   const r = p.rounds[round] ??= { reviews: [] }
   if (r.reviews.some(v => v.persona === persona)) return
+  // The round's first review records what it was opened on, as `applyReview` does (`dueReviewers` reads it).
+  if (o.format && !r.reviews.length && !r.scope) {
+    const scope = reviewScope(p)
+    if (scope) r.scope = scope
+  }
   r.reviews.push({ persona, verdict: 'incomplete', findings: [], summary: '', at: now })
   log(o, 'reviewed', now, { phase, persona, text: 'Review incomplete. Codex blocked this turn (Daybreak).' })
   settle(o, now)
