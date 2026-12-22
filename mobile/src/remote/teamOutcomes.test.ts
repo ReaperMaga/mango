@@ -71,7 +71,6 @@ describe('team outcomes on the phone', () => {
   })
 
   it('never shows a known incomplete result as finished on the board', () => {
-    const chats = { c: { id: 'c', status: 'done' } } as never
     for (const run of [
       ended({ lastCheck: 'stuck', chats: { lead: 'c' } }),
       ended({ checks: MAX_CHECKS, lastCheck: 'added', chats: { lead: 'c' } }),
@@ -79,11 +78,11 @@ describe('team outcomes on the phone', () => {
     ]) {
       const team = read(run)
       expect(sharedOutcome(team.run).result).toBe('incomplete')
-      expect(teamSection(team.run, chats)).toBe('waiting')
+      expect(teamSection(team.run)).toBe('waiting')
     }
-    // A verified one with settled chats leaves the board; an unverified one stays, but not as finished.
-    expect(teamSection(read(ended({ chats: { lead: 'c' }, outcome: { kind: 'complete', at: 9 } })).run, chats)).toBeNull()
-    expect(teamSection(read(ended({ chats: { lead: 'c' }, outcome: { kind: 'unverified', at: 9 } })).run, chats)).toBe('idle')
+    // A verified one is finished until the person settles it; an unverified one stays, but not as finished.
+    expect(teamSection(read(ended({ chats: { lead: 'c' }, outcome: { kind: 'complete', at: 9 } })).run)).toBe('finished')
+    expect(teamSection(read(ended({ chats: { lead: 'c' }, outcome: { kind: 'unverified', at: 9 } })).run)).toBe('idle')
   })
 
   it('reads older runs without a recorded outcome truthfully, and flags missing observations', () => {

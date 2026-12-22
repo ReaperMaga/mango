@@ -283,6 +283,16 @@ const labels: Record<string, [string, string]> = {
   'Only reported charges are included. Historical replies use the current chat model.': ['Nur gemeldete Kosten. Frühere Antworten zählen zum aktuellen Chatmodell.', 'Только указанные расходы. Старые ответы относятся к текущей модели.'],
   'Separate prompts with --- on its own line. Each successful answer starts the next task and uses quota. Keep Mango open.': ['Prompts mit --- in einer eigenen Zeile trennen. Jede erfolgreiche Antwort startet die nächste Aufgabe und verbraucht Kontingent. Mango geöffnet lassen.', 'Разделяйте запросы строкой ---. Каждый успешный ответ запускает следующую задачу и расходует квоту. Не закрывайте Mango.'],
   'Permissions': ['Berechtigungen', 'Разрешения'],
+  'error': ['Fehler', 'ошибка'], 'errors': ['Fehler', 'ошибок'], 'finished': ['fertig', 'готово'],
+  'member': ['Mitglied', 'участник'], 'members': ['Mitglieder', 'участников'],
+  'Orchestrators': ['Orchestratoren', 'Оркестраторы'], 'Restore': ['Wiederherstellen', 'Восстановить'],
+  'Orchestrator settled': ['Orchestrator erledigt', 'Оркестратор завершён'],
+  'Long press to settle': ['Gedrückt halten, um als erledigt auszublenden', 'Удерживайте, чтобы скрыть как завершённый'],
+  'Settled orchestrators': ['Erledigte Orchestratoren', 'Завершённые оркестраторы'],
+  'This run is no longer available.': ['Dieser Lauf ist nicht mehr verfügbar.', 'Этот запуск больше недоступен.'],
+  'This run has not been loaded on this device yet.': ['Dieser Lauf wurde auf diesem Gerät noch nicht geladen.', 'Этот запуск ещё не загружен на это устройство.'],
+  'No internet connection': ['Keine Internetverbindung', 'Нет подключения к интернету'],
+  'Agents keep working in their environments. Mango reconnects and catches up when this phone is back online.': ['Agents arbeiten in ihren Umgebungen weiter. Mango verbindet sich neu und holt auf, sobald dieses Telefon wieder online ist.', 'Агенты продолжают работать в своих окружениях. Mango переподключится, когда телефон снова будет в сети.'],
 }
 
 export function useStrings() {
