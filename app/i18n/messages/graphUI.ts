@@ -222,6 +222,7 @@ const detail = {
   artifact: ['Artifacts', 'Artefakte', 'Артефакты'],
   evidence: ['Evidence', 'Nachweise', 'Подтверждения'],
   exitCode: ['Exit {n}', 'Exit-Code {n}', 'Код выхода {n}'],
+  checkOf: ['Check {n} of {max}', 'Prüfung {n} von {max}', 'Проверка {n} из {max}'],
   reusedSource: ['Reused from an earlier run', 'Aus einem früheren Lauf übernommen', 'Взято из прошлого запуска'],
 } satisfies Words
 
