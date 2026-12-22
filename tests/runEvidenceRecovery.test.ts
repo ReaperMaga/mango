@@ -74,3 +74,20 @@ test('PR history checks the same repository, number and dedicated branch identit
     assert.equal(runOutcome(normalizeOrchestration(o)!), 'unverified')
   }
 })
+
+test('unlinked required tests use the observed command grammar before and after reload', () => {
+  for (const command of ['git status', 'echo pass', 'pnpm test && echo ok', 'node --test --help',
+    'pnpm test', 'go test ./...', 'python -m pytest']) {
+    const o = finished()
+    const p = o.phases[0]!
+    p.criteria = []
+    p.checks = []
+    delete p.evidence![0]!.criterion
+    p.evidence![0]!.command = command
+    const valid = ['pnpm test', 'go test ./...', 'python -m pytest'].includes(command)
+    for (const run of [o, normalizeOrchestration(JSON.parse(JSON.stringify(o)))!]) {
+      assert.equal(closureHolds(run, run.phases[0]!).length === 0, valid, command)
+      assert.equal(runOutcome(run), valid ? 'complete' : 'unverified')
+    }
+  }
+})

@@ -12,6 +12,11 @@ import { validRunId } from './runWorkflow.ts'
 
 type ProcessResult = Pick<Evidence, 'observation' | 'exit' | 'command' | 'stale'> & { id?: string; summary?: string }
 
+/** The same conservative test command grammar for planned checks, live tools and saved unlinked results. */
+export function observedTestCommand(command: string): boolean {
+  return typeof command === 'string' && /^(?:(?:npm|pnpm|yarn|bun|cargo|go) (?:run )?test|node --test|pytest|python -m pytest|vitest run)(?: [\w./:=@-]+)*$/.test(command)
+}
+
 /** Validate provenance before using a live result and before restoring it from disk. */
 export function validProcessResult(e: ProcessResult) {
   const v = e.observation

@@ -6,7 +6,7 @@ import { managedReviewComplete } from './orchestrationWorkflow.ts'
 import { recordId, requiredStages, stageGuide, validRunId, workflowProblems } from './runWorkflow.ts'
 import { assignmentProvenance } from './runAssignments.ts'
 import { safeScope, validGraph } from './runTasks.ts'
-import { criterionPasses, exitedRun, matchesTest } from './criterionEvidence.ts'
+import { criterionPasses, exitedRun, matchesTest, observedTestCommand } from './criterionEvidence.ts'
 
 export function syncCriteria(o: Orchestration, p: Phase, supplied = p.criteria) {
   if (!o.format) return
@@ -14,7 +14,7 @@ export function syncCriteria(o: Orchestration, p: Phase, supplied = p.criteria) 
   p.criteria = checks.map(description => {
     const current = p.criteria?.find(c => c.description === description)
     if (current) return current
-    const automated = /^(?:(?:npm|pnpm|yarn|bun|cargo|go) (?:run )?test|node --test|pytest|python -m pytest|vitest run)(?: [\w./:=@-]+)*$/.test(description)
+    const automated = observedTestCommand(description)
     return { id: recordId('c'), description, method: automated ? 'test' : 'manual', required: false, result: 'pending' }
   })
   // Only an unchanged description can carry a task reference across a revision.
@@ -97,7 +97,7 @@ export function closureHolds(o: Orchestration, p: Phase, signingOff = false): st
       // Linked test criteria were checked above. A dangling reference or a
       // tool result linked to a manual criterion cannot stand in for a test.
       if (e.criterion && p.criteria?.some(c => c.id === e.criterion && c.method === 'test')) continue
-      if (e.criterion || !e.command || !exitedRun(e) || e.exit !== 0) holds.push(e.summary)
+      if (e.criterion || !e.command || !observedTestCommand(e.command) || !exitedRun(e) || e.exit !== 0) holds.push(e.summary)
     }
   }
   if (o.settings.holdBlockers !== false) {
