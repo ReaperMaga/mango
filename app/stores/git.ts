@@ -232,7 +232,7 @@ export const useGit = defineStore('git', {
     /**
      * A run's task workspace operation (`run_workspace`) on `path`, around the open files of `folders`. `open` and
      * `integrate` change folders: they come with the run's `authorize`, called inside the save wrapper right before the
-     * command, and the project's Git state is read again after them.
+     * command, and the project's Git state is read again after them (in the background).
      */
     async runWorkspace(path: string, folders: string[], request: import('~/utils/workerWorktrees').WorkspaceRequest, authorize?: () => void) {
       const files = useFiles()
@@ -243,9 +243,14 @@ export const useGit = defineStore('git', {
         return call('run_workspace', { path, request })
       }
       if (!mutates) return files.aroundRead(folders, run)
-      const result = await files.aroundChange(folders, run)
-      await this.refresh(path)
-      return result
+      try {
+        return await files.aroundChange(folders, run)
+      } finally {
+        // Shown to the person, never awaited by the run: its next operation reads Git itself. Refreshes are coalesced per
+        // project (one running, one queued), so a burst of changes costs two reads, the last begun after the last change.
+        // A failed change is read again too: it may have changed files before it failed.
+        void this.refresh(path)
+      }
     },
 
     /** The periodic refresh: skipped while one is already under way or an action runs. */
