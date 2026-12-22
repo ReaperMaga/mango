@@ -1,4 +1,4 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. 81f9243f121e0abc10c3af50f348b568
+// Built from app/ by `pnpm coordinator:build`. Do not edit. 2b2a5d4956acc406fbf47c5cac8a093c
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/coordinator/workspaceRunner.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/chatSaves.ts app/utils/criterionEvidence.ts app/utils/envPath.ts app/utils/envShared.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/orchestratorView.ts app/utils/runAssignments.ts app/utils/runDecisions.ts app/utils/runFacts.ts app/utils/runInbox.ts app/utils/runObservations.ts app/utils/runRecord.ts app/utils/runRedaction.ts app/utils/runTasks.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { accessSync, chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, statfsSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -10047,11 +10047,33 @@ function applyBuild(o, phase, reply, now = Date.now()) {
 	});
 	settle(o, now);
 }
+function reviewTargets(p, round, persona) {
+	return p.rounds.slice(0, round).flatMap((r) => r.reviews.filter((v) => v.persona === persona).flatMap((v) => v.findings.filter((f) => f.status === "open")));
+}
+/** A first review can report new problems alongside notes on deferred work. Never use a
+* shortened ID to close a finding, or salvage an approval from out-of-phase references. */
+function reviewForRound(o, phase, round, persona, parsed) {
+	const p = o.phases[phase];
+	if (!p) return null;
+	if (validReview(p, round, persona, parsed)) return parsed;
+	if (round !== 0 || !phase || parsed.verdict !== "changes" || !parsed.findings.length || parsed.findings.some((f) => f.ref) || !parsed.fixed.length) return null;
+	const refs = /* @__PURE__ */ new Map();
+	for (const [i, earlier] of o.phases.slice(0, phase + 1).entries()) for (const r of earlier.rounds) for (const v of r.reviews) for (const f of v.findings) {
+		const eligible = i < phase && earlier.status === "done" && v.persona === persona && f.status === "deferred";
+		for (const key of /* @__PURE__ */ new Set([f.id, f.id.slice(-4)])) refs.set(key, eligible && !refs.has(key) ? f.id : null);
+	}
+	const resolved = parsed.fixed.map((id) => refs.get(id));
+	if (resolved.some((id) => !id) || new Set(resolved).size !== resolved.length) return null;
+	return {
+		...parsed,
+		fixed: []
+	};
+}
 /**
 * Each fixed ID must belong to this reviewer, including when continuing a legacy run.
 */
 function validReview(p, round, persona, parsed) {
-	const prior = p.rounds.slice(0, round).flatMap((r) => r.reviews.filter((v) => v.persona === persona).flatMap((v) => v.findings.filter((f) => f.status === "open")));
+	const prior = reviewTargets(p, round, persona);
 	const repeated = parsed.findings.flatMap((f) => f.ref ? [f.ref] : []);
 	const ids = [...parsed.fixed, ...repeated];
 	return new Set(ids).size === ids.length && ids.every((id) => prior.some((f) => f.id === id)) && parsed.fixed.every((id) => {
@@ -10554,6 +10576,9 @@ function replyTagOf(job) {
 		default: return null;
 	}
 }
+function reviewIdInstructions(targets) {
+	return ["Omit \"id\" on new findings. Never use IDs from other phases or reviewers, including deferred findings.", targets.length ? `Use only these exact IDs, each once at most, in "fixed" or as a finding "id": ${targets.map((f) => f.id).join(", ")}. For fixed blockers supply the recheck and evidence in summary. Omission leaves a finding unresolved.` : "You have no open findings in this phase. Return \"fixed\": [] and omit \"id\" on every finding."].join(" ");
+}
 function phaseHeader(o, i) {
 	const p = o.phases[i];
 	const checks = p.checks?.length ? `\nAcceptance criteria:\n${p.checks.map((c) => `- ${c}`).join("\n")}` : "";
@@ -10811,7 +10836,7 @@ function jobPrompt(o, job, persona, opts) {
 		}
 		case "review": {
 			const p = o.phases[job.phase];
-			const mine = job.round > 0 ? findingsOf(p, persona.id).filter((f) => f.status === "open") : [];
+			const mine = reviewTargets(p, job.round, persona.id);
 			const answer = job.round > 0 ? p.rounds[job.round - 1]?.fixed : void 0;
 			return [
 				`Review ${phaseHeader(o, job.phase).replace(/^Phase/, "phase")}`,
@@ -10824,7 +10849,7 @@ function jobPrompt(o, job, persona, opts) {
 				].filter(Boolean).join("\n\n") : "Look at what this phase changed (git diff and git log help) and at the code around it, within your focus. Run the tests and the app where that helps.",
 				job.round > 0 ? "Verify each earlier finding yourself, in the code and by running it: never take the lead's word for a fix." : "",
 				"Limit verification to the project code and isolated local tests with synthetic data. Do not probe live services, use real credentials or perform destructive tests. Report any checks outside this scope as unverified.",
-				"Use only earlier IDs raised by you. Do not combine a repeated ID with fixed. For fixed blockers supply the recheck and evidence in summary. Omission leaves a finding unresolved.",
+				reviewIdInstructions(mine),
 				managed(o) ? "Approve only after every finding is verified fixed. Include each fixed ID explicitly." : STRICTNESS_BAR[strictnessOf(persona)],
 				`Do not change any files. Severity: blocker = broken, insecure or missing a core part of the phase goal; major = a real bug or gap that should be fixed now; minor = polish. ${managed(o) || strictnessOf(persona) >= 4 ? "Approve only when no finding of yours is left open." : strictnessOf(persona) <= 1 ? "Approve when no blocker is left." : "Approve when nothing blocker or major is left."} At most 20 findings, most important first.`,
 				`Reply with a short note, then the block:\n\n${REPLY_FORMATS["mango-review"]}`
@@ -10908,8 +10933,12 @@ function planMessages(o, ids) {
 	return `After starting the run, the person who set the goal also wrote (it outranks the goal where they differ):\n${msgs.map((m) => `- ${m.text.replace(/\n/g, "\n  ")}`).join("\n")}`;
 }
 /** Asks again for only the block, when a reply had none that could be read. The engine asks once. */
-function repairPrompt(tag, github = false, o) {
-	return [`Your last reply had no \`${tag}\` block Mango could read. Do not redo the work and do not change files.`, tag === "mango-tasks" && o?.workerGroups?.length ? graphInstructions(o) + "\n```mango-tasks\n{\"tasks\":[{\"key\":\"api\",\"title\":\"Short title\",\"brief\":\"Scope and checks\",\"dependsOn\":[],\"reads\":[\"src/types.ts\"],\"writes\":[\"src/api.ts\"],\"resources\":[]}]}\n```" : `Reply with only that block, valid JSON, exactly in this format:\n\n${replyFormat(tag, github)}`].join("\n\n");
+function repairPrompt(tag, github = false, o, review) {
+	return [
+		`Your last reply had no \`${tag}\` block Mango could read. Do not redo the work and do not change files.`,
+		review ? "Keep your verdict and findings. Check the finding references. " + reviewIdInstructions(reviewTargets(review.phase, review.round, review.persona)) : "",
+		tag === "mango-tasks" && o?.workerGroups?.length ? graphInstructions(o) + "\n```mango-tasks\n{\"tasks\":[{\"key\":\"api\",\"title\":\"Short title\",\"brief\":\"Scope and checks\",\"dependsOn\":[],\"reads\":[\"src/types.ts\"],\"writes\":[\"src/api.ts\"],\"resources\":[]}]}\n```" : `Reply with only that block, valid JSON, exactly in this format:\n\n${replyFormat(tag, github)}`
+	].filter(Boolean).join("\n\n");
 }
 function submitReview(o, items, id = uid("batch")) {
 	if (!o.format || !validRunId(id) || !Array.isArray(items) || !items.length || items.length > 30 || (o.batches?.length ?? 0) >= 30 || o.batches?.some((b) => b.id === id) || new Set(items.map((x) => x.id)).size !== items.length || items.some((x) => !validFeedback(o, x) || o.batches?.some((b) => b.items.some((i) => i.id === x.id)))) return false;
@@ -13547,7 +13576,7 @@ async function runUnit(o, unit, deps, problemOf, current, turn) {
 	}
 	const validated = () => {
 		const v = parse(o, tag, r);
-		if (v && job.kind === "review" && phase && !validReview(phase, job.round, unit.persona, v)) return null;
+		if (v && job.kind === "review") return reviewForRound(o, job.phase, job.round, unit.persona, v);
 		return v;
 	};
 	let parsed = validated();
@@ -13560,7 +13589,12 @@ async function runUnit(o, unit, deps, problemOf, current, turn) {
 			text: "",
 			notStarted: true
 		}, true);
-		r = await turn.run(unit.persona, [policyPrompt(o, phase), repairPrompt(tag, !!o.tracker, o)].filter(Boolean).join("\n\n") + (tag === "mango-tasks" ? "\nUse unique keys, acyclic dependencies and safe relative paths." : ""), readOnly ? { readOnly } : void 0, canRepair);
+		const review = job.kind === "review" && phase ? {
+			phase,
+			round: job.round,
+			persona: unit.persona
+		} : void 0;
+		r = await turn.run(unit.persona, [policyPrompt(o, phase), repairPrompt(tag, !!o.tracker, o, review)].filter(Boolean).join("\n\n") + (tag === "mango-tasks" ? "\nUse unique keys, acyclic dependencies and safe relative paths." : ""), readOnly ? { readOnly } : void 0, canRepair);
 		if (displaced() && (r.status === "done" || r.notStarted)) return { apply() {} };
 		if (r.status !== "done") return interrupted(r, true);
 		stopped.push(...r.stoppedWork ?? []);

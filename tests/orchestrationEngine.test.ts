@@ -1497,3 +1497,41 @@ test('a read-only early review does not hold back isolated integration or the su
   assert.ok(at('integrate slow') < at('early review done'), order.join(', '))
   assert.ok(at('start next') < at('early review done'), order.join(', '))
 })
+
+test('a new review keeps changes when fixed names the reviewer’s own deferred work from previous phases', async () => {
+  const o = team(0, 1, { reviewRounds: 2 })
+  startRun(o)
+  let repairs = 0
+  const f = fakeTeam(o, (who, prompt) => {
+    if (who !== 'r0') return null
+    const reply = (data: object): TurnResult => ({ status: 'done', text: '```mango-review\n' + JSON.stringify(data) + '\n```' })
+    const earlier = o.phases[0]!.rounds[0]?.reviews[0]?.findings
+    const current = o.phases[1]!.rounds[0]?.reviews[0]?.findings[0]
+    if (mockJobOf(prompt) === 'repair') {
+      repairs++
+      assert.ok(current)
+      assert.ok(prompt.includes(current.id))
+      assert.ok(!prompt.includes(earlier![0]!.id))
+      return reply({ verdict: 'approve', summary: 'Rechecked', findings: [], fixed: [current.id] })
+    }
+    if (!earlier) return reply({ verdict: 'approve', findings: [
+      { severity: 'minor', title: 'Label' }, { severity: 'minor', title: 'Spacing' },
+    ] })
+    if (!current) {
+      assert.match(prompt, /no open findings in this phase/)
+      earlier[0]!.id = 'f-first-abcd'
+      earlier[1]!.id = 'f-second-efgh'
+      return reply({ verdict: 'changes', findings: [{ severity: 'major', title: 'Missing rows' }],
+        fixed: [earlier[0]!.id.slice(-4), earlier[1]!.id] })
+    }
+    if (current.status === 'open') return reply({ verdict: 'approve', findings: [], fixed: ['unknown'] })
+    return null
+  })
+  assert.deepEqual(await drive(o, deps(f)), { kind: 'done' })
+  assert.equal(repairs, 1)
+  assert.deepEqual(o.phases[0]!.rounds[0]!.reviews[0]!.findings.map(f => f.status), ['deferred', 'deferred'])
+  const review = o.phases[1]!.rounds[0]!.reviews[0]!
+  assert.equal(review.verdict, 'changes')
+  assert.equal(review.findings[0]!.title, 'Missing rows')
+  assert.equal(review.findings[0]!.status, 'fixed')
+})

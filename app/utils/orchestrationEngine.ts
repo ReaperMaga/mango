@@ -53,7 +53,7 @@ import { IntegrationDeferred, integrationGuard, WorkspaceDeferred } from './work
 import { isDaybreakError } from '../agents/codexErrors.ts'
 import {
   recordIncomplete, restoreCompletion, settleInterruptedRecheck, applyBuild, applyCheck, applyFix, applyPlan, applyReview, applySteer, applyTaskReport, applyTasks, applyWrap, beginJob, canFinalize,
-  canDelegateFeedback, earlyReviewPrompt, parallelWork, waitingMessages, normalizeIssueRef, addMessage, explicitBlock, validReview, closePhase, fail, failTask, finishRun, incompleteReview, isFixHandoff, leadOf, nextJob, noteStoppedWork, noteTalk, parseCheck, parsePlan, parseReview, parseSteer, parseTasks,
+  canDelegateFeedback, earlyReviewPrompt, parallelWork, waitingMessages, normalizeIssueRef, addMessage, explicitBlock, reviewForRound, closePhase, fail, failTask, finishRun, incompleteReview, isFixHandoff, leadOf, nextJob, noteStoppedWork, noteTalk, parseCheck, parsePlan, parseReview, parseSteer, parseTasks,
   pause, personaOf, reviewersOf, phaseScreenshot, promptFor, proseOf, repairPrompt, replyTagOf, startsFresh, startsTalk, talkKey, taggedJson, type Job, type ReplyTag,
 } from './orchestration.ts'
 import {
@@ -1358,8 +1358,7 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
   }
   const validated = () => {
     const v = parse(o, tag, r)
-    if (v && job.kind === 'review' && phase &&
-      !validReview(phase, job.round, unit.persona, v as NonNullable<ReturnType<typeof parseReview>>)) return null
+    if (v && job.kind === 'review') return reviewForRound(o, job.phase, job.round, unit.persona, v as NonNullable<ReturnType<typeof parseReview>>)
     return v
   }
   let parsed = validated()
@@ -1371,7 +1370,8 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
       return { apply: () => settleInterruptedRecheck(o, now()) }
     }
     if (!canRepair()) return interrupted({ status: 'stopped', text: '', notStarted: true }, true)
-    r = await turn.run(unit.persona, [policyPrompt(o, phase), repairPrompt(tag, !!o.tracker, o)].filter(Boolean).join('\n\n') +
+    const review = job.kind === 'review' && phase ? { phase, round: job.round, persona: unit.persona } : undefined
+    r = await turn.run(unit.persona, [policyPrompt(o, phase), repairPrompt(tag, !!o.tracker, o, review)].filter(Boolean).join('\n\n') +
       (tag === 'mango-tasks' ? '\nUse unique keys, acyclic dependencies and safe relative paths.' : ''),
       readOnly ? { readOnly } : undefined, canRepair)
     if (displaced() && (r.status === 'done' || r.notStarted)) return { apply() {} }

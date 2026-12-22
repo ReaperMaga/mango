@@ -1173,12 +1173,40 @@ export function applyBuild(o: Orchestration, phase: number, reply: string, now =
   settle(o, now)
 }
 
+function reviewTargets(p: Phase, round: number, persona: string) {
+  return p.rounds.slice(0, round).flatMap(r => r.reviews.filter(v => v.persona === persona)
+    .flatMap(v => v.findings.filter(f => f.status === 'open')))
+}
+
+/** A first review can report new problems alongside notes on deferred work. Never use a
+ * shortened ID to close a finding, or salvage an approval from out-of-phase references. */
+export function reviewForRound(o: Orchestration, phase: number, round: number, persona: string, parsed: ParsedReview): ParsedReview | null {
+  const p = o.phases[phase]
+  if (!p) return null
+  if (validReview(p, round, persona, parsed)) return parsed
+  if (round !== 0 || !phase || parsed.verdict !== 'changes' || !parsed.findings.length ||
+    parsed.findings.some(f => f.ref) || !parsed.fixed.length) return null
+
+  // Only ignore unambiguous references to this reviewer's own deferred findings.
+  const refs = new Map<string, string | null>()
+  for (const [i, earlier] of o.phases.slice(0, phase + 1).entries()) {
+    for (const r of earlier.rounds) for (const v of r.reviews) for (const f of v.findings) {
+      const eligible = i < phase && earlier.status === 'done' && v.persona === persona && f.status === 'deferred'
+      for (const key of new Set([f.id, f.id.slice(-4)])) {
+        refs.set(key, eligible && !refs.has(key) ? f.id : null)
+      }
+    }
+  }
+  const resolved = parsed.fixed.map(id => refs.get(id))
+  if (resolved.some(id => !id) || new Set(resolved).size !== resolved.length) return null
+  return { ...parsed, fixed: [] }
+}
+
 /**
  * Each fixed ID must belong to this reviewer, including when continuing a legacy run.
  */
 export function validReview(p: Phase, round: number, persona: string, parsed: ParsedReview): boolean {
-  const prior = p.rounds.slice(0, round).flatMap(r => r.reviews.filter(v => v.persona === persona)
-    .flatMap(v => v.findings.filter(f => f.status === 'open')))
+  const prior = reviewTargets(p, round, persona)
   const repeated = parsed.findings.flatMap(f => f.ref ? [f.ref] : [])
   const ids = [...parsed.fixed, ...repeated]
   return new Set(ids).size === ids.length && ids.every(id => prior.some(f => f.id === id)) &&
@@ -1733,6 +1761,15 @@ export function replyTagOf(job: Job): ReplyTag | null {
   }
 }
 
+function reviewIdInstructions(targets: Finding[]): string {
+  return [
+    'Omit "id" on new findings. Never use IDs from other phases or reviewers, including deferred findings.',
+    targets.length
+      ? `Use only these exact IDs, each once at most, in "fixed" or as a finding "id": ${targets.map(f => f.id).join(', ')}. For fixed blockers supply the recheck and evidence in summary. Omission leaves a finding unresolved.`
+      : 'You have no open findings in this phase. Return "fixed": [] and omit "id" on every finding.',
+  ].join(' ')
+}
+
 function phaseHeader(o: Orchestration, i: number): string {
   const p = o.phases[i]!
   const checks = p.checks?.length ? `\nAcceptance criteria:\n${p.checks.map(c => `- ${c}`).join('\n')}` : ''
@@ -2003,7 +2040,7 @@ function jobPrompt(o: Orchestration, job: Job, persona: Persona, opts: { task?: 
     }
     case 'review': {
       const p = o.phases[job.phase]!
-      const mine = job.round > 0 ? findingsOf(p, persona.id).filter(f => f.status === 'open') : []
+      const mine = reviewTargets(p, job.round, persona.id)
       const answer = job.round > 0 ? p.rounds[job.round - 1]?.fixed : undefined
       return [
         `Review ${phaseHeader(o, job.phase).replace(/^Phase/, 'phase')}`,
@@ -2019,7 +2056,7 @@ function jobPrompt(o: Orchestration, job: Job, persona: Persona, opts: { task?: 
           : 'Look at what this phase changed (git diff and git log help) and at the code around it, within your focus. Run the tests and the app where that helps.',
         job.round > 0 ? 'Verify each earlier finding yourself, in the code and by running it: never take the lead\'s word for a fix.' : '',
         'Limit verification to the project code and isolated local tests with synthetic data. Do not probe live services, use real credentials or perform destructive tests. Report any checks outside this scope as unverified.',
-        'Use only earlier IDs raised by you. Do not combine a repeated ID with fixed. For fixed blockers supply the recheck and evidence in summary. Omission leaves a finding unresolved.',
+        reviewIdInstructions(mine),
         managed(o) ? 'Approve only after every finding is verified fixed. Include each fixed ID explicitly.' : STRICTNESS_BAR[strictnessOf(persona)],
         `Do not change any files. Severity: blocker = broken, insecure or missing a core part of the phase goal; major = a real bug or gap that should be fixed now; minor = polish. ${managed(o) || strictnessOf(persona) >= 4 ? 'Approve only when no finding of yours is left open.' : strictnessOf(persona) <= 1 ? 'Approve when no blocker is left.' : 'Approve when nothing blocker or major is left.'} At most 20 findings, most important first.`,
         `Reply with a short note, then the block:\n\n${REPLY_FORMATS['mango-review']}`,
@@ -2120,12 +2157,14 @@ function planMessages(o: Orchestration, ids: readonly string[]): string {
 }
 
 /** Asks again for only the block, when a reply had none that could be read. The engine asks once. */
-export function repairPrompt(tag: ReplyTag, github = false, o?: Orchestration): string {
+export function repairPrompt(tag: ReplyTag, github = false, o?: Orchestration, review?: { phase: Phase; round: number; persona: string }): string {
   return [
     `Your last reply had no \`${tag}\` block Mango could read. Do not redo the work and do not change files.`,
+    review ? 'Keep your verdict and findings. Check the finding references. ' +
+      reviewIdInstructions(reviewTargets(review.phase, review.round, review.persona)) : '',
     tag === 'mango-tasks' && o?.workerGroups?.length ? graphInstructions(o) + '\n' + graphFormat :
       `Reply with only that block, valid JSON, exactly in this format:\n\n${replyFormat(tag, github)}`,
-  ].join('\n\n')
+  ].filter(Boolean).join('\n\n')
 }
 
 /** Asks an agent for a team fitted to what the user described. */

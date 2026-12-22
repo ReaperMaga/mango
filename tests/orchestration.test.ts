@@ -9,7 +9,7 @@ import {
   closePhase, demoDraft, demoOrchestration, domainExpert, fail, failTask, jobPersonas, newOrchestration, newPersona,
   nextJob, normalizeOrchestration, parseCheck, parsePlan, parseReview, parseTasks, parseTeam, pause, promptFor, proseOf,
   firstJobLead, jobInput, pushEvent, repairPrompt, replyTagOf, resume, settle, startRun, statsOf, systemPromptFor, taggedJson, teamPrompt,
-  teamProblems, titleOf, validReview, type Job, type ParsedReview,
+  teamProblems, titleOf, validReview, reviewForRound, type Job, type ParsedReview,
 } from '../app/utils/orchestration.ts'
 
 const D = { agent: 'claude' as const, model: 'opus', effort: 'high' }
@@ -859,4 +859,30 @@ test('a change to an approved input requires approval of the replacement graph, 
   assert.ok(answerDecision(saved, second.id, second.revision, '', 'approve'))
   resume(saved)
   assert.equal(nextJob(saved).kind, 'work')
+})
+
+test('historical references cannot grant approval, resolve a finding or cross reviewer boundaries', () => {
+  const o = team(0, 2)
+  startRun(o)
+  applyPlan(o, { phases: [{ title: 'A', goal: 'a' }, { title: 'B', goal: 'b' }] })
+  const p = o.phases[0]!
+  p.status = 'done'
+  const bug = { title: 'Missing row', severity: 'major', detail: 'Lost after refresh' } as const
+  const reply: ParsedReview = { verdict: 'changes', findings: [bug], summary: 'Rechecked', fixed: ['abcd'] }
+  p.rounds = [{ reviews: ['r0', 'r1'].map((persona, i) => ({
+    persona, at: 1, verdict: 'changes', summary: '', findings: [
+      { ...bug, id: i ? 'f-other-efgh' : 'f-mine-abcd', status: 'deferred' },
+    ],
+  })) }]
+  const check = (edit: Partial<ParsedReview>) => reviewForRound(o, 1, 0, 'r0', { ...reply, ...edit })
+  assert.deepEqual(check({}), { ...reply, fixed: [] })
+  assert.equal(check({ verdict: 'approve' }), null)
+  assert.equal(check({ findings: [] }), null)
+  assert.equal(check({ findings: [{ ...bug, ref: 'abcd' }] }), null)
+  assert.equal(check({ fixed: ['abcd', 'f-mine-abcd'] }), null)
+  assert.equal(check({ fixed: ['efgh'] }), null)
+  assert.equal(check({ fixed: ['abcd', 'unknown'] }), null)
+  assert.equal(reviewForRound(o, 1, 1, 'r0', reply), null)
+  p.rounds[0]!.reviews[1]!.findings[0]!.id = 'f-other-abcd'
+  assert.equal(check({}), null)
 })
