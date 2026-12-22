@@ -29,7 +29,7 @@ The preview fixtures in `app/utils/mockRunGraph.ts` provide the snapshots. Use f
 
 ## Browser timing experiment
 
-Compared the phase 4 implementation at `d8f19c4` with the review fixes on the same Windows machine running Node 26.13 and headless Chromium 160.0.8195.19. Times are milliseconds, median / 90th percentile, measured with `performance.now()` through Vue’s next tick in `pnpm dev`. They include script and DOM patching. They exclude paint, disk persistence, network and model time.
+Compared the phase 4 implementation at `d8f19c4` with the review fixes, both on Windows with Node 26.13 and headless Chromium 160.0.8195.19. Times are milliseconds, median / 90th percentile, measured with `performance.now()` through Vue’s next tick in `pnpm dev`. They include script and DOM patching. They exclude paint, disk persistence, network and model time.
 
 | Work per update | 209 nodes before | 209 nodes after | 617 nodes before | 617 nodes after |
 | --- | ---: | ---: | ---: | ---: |
@@ -45,8 +45,20 @@ For each row discard three warm-ups and measure twelve updates. Project the raw 
 
 Run `node --test tests/runGraphProjection.test.ts` to check the reactive 617-node case without a timing threshold. It verifies that ticks skip structural reads and same-millisecond saves refresh usage while keeping unchanged card identities. The same file checks local dispatch, permission waits, stale remote clocks and planning failure across restart and retry.
 
-## Checkout and evidence
+## Final round: use as a person would
 
-Use the `feat/orchestrator-upgrade` worktree (locally `mango-orchestrator-upgrade`) for development and verification. The separate `main` checkout at `4fd8f04` received worker handoffs across several phases and lacks the shared graph contracts. Its 46 outstanding source, test and documentation files matched worker copies after line-ending normalization. They were left intact to preserve the handoff and any existing local work. Running that checkout does not exercise this branch.
+The integrated upgrade in the browser preview (`pnpm nuxt dev`), driven from a headless Chromium of its own with simulated agents and a fictional sample project. The page console had no errors and no Vue warnings in any session, except for one session in which the sample record itself was edited by hand into a shape the app never saves.
 
-Screenshots are local review evidence, excluded from the repository. The four original worker captures were matched by file hash and moved out of the documentation site. The original and updated review captures are together in the system temporary directory under `mango-graph-review-708508673f87`.
+- **Planning and approval.** A goal asking for CI, two workers, a reviewer, Plan first with a Codex lead, **Wait for CI** at 10 minutes and **Recheck approvals after fixes** on. The draft saved all three settings and they survived a reload. While paused, the run's Settings changed the wait to 20 minutes, recheck off and early review on; after a reload the record held 20 minutes, no recheck field and early review on. **Steer now** made the lead add a phase and ask for approval again. Because the goal asks for CI, the run then paused before publishing, as the preview has no GitHub.
+- **Early review and review fixes.** A Codex-led run with **Review reports during work** and **Recheck approvals after fixes** finished four phases with four early reviews, eight review turns, fixes and rechecks, and a positive completion check. The graph shows finding, fix and recheck per round.
+- **Completion.** A Claude-led run reached **Done**. Its phases read **Unverified** in the graph because their checks rest on reports, which the guide now explains. The incomplete fixture showed both outcomes: no progress, and the check limit reached after an added phase.
+- **Pause, stop, resume.** Stop (with its confirmation), Resume after Stop and Pause each left the record and the graph consistent. **Earlier runs** → View → Graph → Timing worked on an archived run.
+- **Fixtures.** Parallel work (a waiting task names its holder), decision, conflict and integration, failed, interrupted (retry cards), historical and large. On the large fixture (12 phases), Fit whole run reached 8%, search found the one round-trip task, Outline listed 66 rows, and five record updates took 44 ms in total.
+- **Remote.** A sample `env://` project showed **Freshness unknown** and running steps as unknown. A run driven by another computer was not exercised.
+- **CI and evidence.** The Results view labelled reused, observed failure (with a masked credential), confirmed by a person and interrupted evidence; Delivery showed the CI wait with time, short commit and pending count. The graph's CI inspector matched at 960 × 600 in the light theme.
+- **Layouts and languages.** 1440 × 900 and 960 × 600, dark and light, Islands and Classic, English, German and Russian, reduced motion. No overflow beyond a wrapped “Tokens rein” label in German run usage.
+- **Keyboard only.** Toolbar, then one roving tab stop for the graph; arrow keys, Home, End, Enter and Space open the inspector with focus on its heading, Esc returns focus to the step, `/` focuses search and Enter there reveals the match.
+
+Defects fixed this round: the goal card read “Unknown”, a retry card's title was squeezed by its attempt label, a completion check's verdict showed as an unknown result, related step names were truncated in the inspector, the critical path count read as a label instead of words, a finding's title was repeated under its own heading, and an outcome without progress read “Reason unknown”.
+
+Not checked: native screen reader output, the desktop app itself (only the browser preview), real agents, real GitHub and a real CI wait, and a remote run driven by another computer.

@@ -108,7 +108,7 @@ The history keeps at most 512 attempts within 128 KiB. Earlier runs can have no 
 
 **Reviews** lists open findings first. When findings have different statuses, select a status to filter the list. Expand a finding to see the reviewer’s explanation, linked files, follow-up tasks and rechecks. Below the findings, open a review round to read the verdicts and the lead’s reply. The latest round appears first.
 
-When the lead fixes or rewrites a phase, Mango counts it as a material change. Earlier evidence in the phase becomes stale and its checks go back to unverified. Each reviewer who asked for changes reviews again, and tests must run again to count. Reviewers who approved are called back only if you turn on **Settings → Recheck approvals after fixes**, because nearly every fix changes a file they saw and each recheck is another review turn.
+When the lead fixes or rewrites a phase, Mango counts it as a material change. Earlier evidence in the phase becomes stale and its checks go back to unverified. Each reviewer who asked for changes reviews again, and tests must run again to count. Reviewers who approved are called back only if you turn on **Settings → Recheck approvals after fixes** (off by default), because nearly every fix changes a file they saw and each recheck is another review turn.
 
 Reviewers check their own findings. A missing finding in a later reply stays unresolved until the reviewer explicitly confirms its fix. If a reviewer requests changes in the first round and also lists their own deferred findings from earlier phases as fixed, Mango keeps the new findings and leaves the earlier ones deferred. Ambiguous references trigger a request for correction. Duplicate reports are grouped for display. A group stays open while any report remains open. The lead can fix issues directly or delegate one batch of repairs per round.
 
@@ -124,13 +124,26 @@ Before opening a worker folder, integrating changes or publishing, Mango checks 
 
 Choose **Graph** beside **Overview** to follow the whole run. In a narrow window, open the view menu next to the phase picker. To inspect an archived run, choose **History**, **View**, then **Graph**. The graph inside **Tasks** still shows just the selected phase.
 
+![The run graph of a finished sample run: the Foundation phase expanded with two worker tasks, an early review by the lead and the lead's implementation, and the inspector showing the early review's owner, timing, usage and report](/orchestrator-graph-dark.png){.dark-only}
+![The run graph of a finished sample run: the Foundation phase expanded with two worker tasks, an early review by the lead and the lead's implementation, and the inspector showing the early review's owner, timing, usage and report](/orchestrator-graph-light.png){.light-only}
+
 The graph and the graph inside **Tasks** read the same record. Use **Tasks** to work on one phase's assignments. Use **Graph** to see how planning, work, reviews, CI and delivery connect across the run.
+
+The first card is the goal and the last is the outcome. The goal card never shows success by itself; the outcome card says how the run ended and why, for example **No progress** when a check found the goal not met and added no work, or **Limit reached** when the checks ran out. A completion check card reads **Check 1 of 2** in its inspector, and its verdict is the lead's report.
+
+A phase reads **Unverified** in the graph when its checks rest on reports only, even in a run that is done. **Done** in the overview means the phase finished. **Unverified** means no observed or reused evidence backs its checks. The inspector names the step that decides this.
 
 Read from left to right. Solid arrows connect prerequisites to the steps that need them. Dashed arrows show recorded sequence and dotted arrows show planned work. Expand a phase with its chevron to see parallel assignments, review rounds and retries. A ready step can still be waiting for dispatch. Mango marks work as running once it observes dispatch, including on a resumed legacy run in this window. A permission request changes that step to waiting. Remote snapshots can be stale and older runs may lack timing history.
 
 Select a step to see its owner, timing, evidence, file scope and links to related steps or the original task, results, review, decision or chat where available. **View decision** focuses the selected pending question in the inbox. For a conflicted integration, **View changes** opens the worker’s saved proposal when available. If a revised issue fails to sync, the blocked phase links to the recorded update when available. A reported check is a claim by the team. An observed success requires recorded evidence. The inspector labels each piece of evidence the same way as **Results**, with its exit code and measured duration where recorded. Reused evidence links to the phase it came from.
 
-Each retry is a separate attempt. Earlier attempts stay in the graph and keep their own timing. A remote copy of a run can lag behind its driver. The graph then shows the last saved state and marks running steps as unknown instead of guessing.
+![A review finding selected in the graph: the reviewer's round with three findings, each leading to a fix, and the inspector listing the finding's description, its fix, the file scope, and the recheck in round 2 that came after it](/orchestrator-graph-review.png)
+
+Each retry is a separate attempt. A card shows **Attempt 2** after its status, and its inspector names the retry. Earlier attempts stay in the graph and keep their own timing. A finding links its fix and the reviewer's recheck, so a review loop reads as finding, fix, recheck.
+
+The toolbar says how fresh the graph is. A run this computer drives reads from its own record. A copy of a remote run is a **Remote snapshot** while it is current. It reads **Remote data may be outdated** when the environment could not be read, the copy is behind the saved one, or a running run has sent nothing new for a while. It reads **Freshness unknown** when Mango cannot tell. A copy that may lag shows the last saved state and marks running steps as unknown instead of guessing. **Partial history** means some attempts of an older or long run were not recorded.
+
+**Timing** lists the longest measured steps and the estimated critical path, counted in steps. Durations come from recorded attempts. Where they are missing, the estimate uses dependencies only, and totals that would undercount are left out.
 
 The graph filters credential labels and common disclosures in English, German and Russian before shortening excerpts for nodes, search and the inspector. The run title is read-only while Graph is open. Switch back to Overview to rename it. Filtering leaves the saved text unchanged and can miss unusual phrasing. Keep secrets out of team messages and reports. The graph leaves out private Ask Mango conversations.
 
@@ -138,7 +151,10 @@ The graph filters credential labels and common disclosures in English, German an
 - Search by title, step type, status or owner. Press **Enter** to reveal a match even inside a closed phase. **Outline** lists the visible steps and their inputs.
 - The active and blocked counters cycle through current steps. Earlier attempts stay visible after a retry without counting as current blockers. **Follow active work** keeps active work in view until you pan or zoom manually. If it moves the focused node off screen, keyboard focus follows the active step.
 - Use **Highlight** to trace inputs, dependents or the estimated critical path. For a closed phase, inputs and dependents include the connections crossing its boundary. The estimate uses recorded durations when available and otherwise uses dependencies. **Timing** links back to the longest measured steps. If history is partial, Mango omits totals that would undercount the work. **Tab** stays in Timing until you close it. **Esc** returns focus to the button.
+- With the keyboard, **Tab** reaches the toolbar, then one step of the graph. Arrow keys move between steps, **Home** and **End** go to the first and last, and **Enter** or **Space** opens the inspector with focus on its heading. **Esc** closes it and returns focus to the step. **/** jumps to search.
 - Press **Esc** to close the inspector. Use **Back** to return to the previous view. See [graph shortcuts](./shortcuts.md#orchestrator-run-graph).
+
+![The Orchestrator at the minimum window size of 960 by 600: the phase picker and view menu above the graph, and the inspector beside the selected step](/orchestrator-graph-narrow.png)
 
 Graph is read-only. Viewing a run never starts a job, takes ownership or saves your camera position to the run. Make decisions in **Needs you** and use the run header for pause, resume or stop.
 
@@ -147,6 +163,8 @@ Graph is read-only. Viewing a run never starts a job, takes ownership or saves y
 After the phases finish, the lead checks the goal. A positive check can supply the final summary in the same turn if it covers the result, how to try it, checks and limitations. With **Commit after each phase** enabled, an ordinary run keeps the wrap-up turn to commit any remaining work before the final push. Managed workflows have a separate delivery audit. Mango also requests a separate summary if the report is insufficient, findings remain open or verified pull request links are missing. Pending messages still take priority. A report alone never proves a test passed.
 
 If the lead reports missing work without adding a phase, Mango pauses as **Incomplete**. The overview shows the reason and the lead’s explanation when available. Mango withholds the final summary, final push and run issue closure.
+
+![An incomplete sample run in the graph: the completion check leads to the outcome card, and the inspector reads Incomplete, No progress, and the lead's report of what remains unverified](/orchestrator-graph-incomplete.png)
 
 If the last allowed check adds work, no check remains to verify it. An ordinary run finishes the added work and pauses. A managed run pauses before publishing the first added phase. Later phases in that batch stay pending because they depend on delivery of the first. Earlier publications can already exist. **Resume** alone leaves the hold in place. Revise the goal or request a new phase to start a new check cycle. The team must still meet all review and delivery requirements.
 
@@ -178,6 +196,8 @@ Each check lists its evidence with a label:
 - **Stale**: recorded before the phase changed, or replaced by a newer run of the same command.
 - **Interrupted**: the command was stopped before it ended.
 - **Unavailable**: no exit was recorded, the command does not match the check, or the check is gone.
+
+Mango never runs a check itself. Reuse only saves a repeat: when a test command already passed in a foreground run, Mango tells the next job about it only if the content it ran against is provably identical, by a fingerprint taken right before the job. If the fingerprint is missing or differs, nothing is offered. The earlier pass is recorded as **Reused** only when the agent did not run the command again and the fingerprint right after the job is still the same. A reviewer told about an earlier pass may still reproduce it. A newer run of the same command replaces the earlier evidence, whether it passes or fails.
 
 Only observed and reused evidence gets a pass mark. Each row shows who recorded it, when, the revision, the command with its exit code and duration, and a summary. Mango masks credentials in commands and summaries before showing them. Test runs without a check appear under **Other observations**.
 
@@ -234,7 +254,15 @@ Mango verifies each integration commit, checks the destination and publishes the
 
 ### Waiting for CI
 
-When the goal asks for CI or GitHub checks, the run's **Settings** offer **Wait for CI**: off (the default), 5, 10, 20 or 30 minutes. After a commit is pushed, Mango waits up to that long for the commit's GitHub checks before going on. The limit is fixed when the wait starts, so a restart does not extend it. If checks are still pending when the time is up, the wait ends as timed out and the commit stays unverified. Waiting never publishes or merges anything. Pause and Stop end the wait.
+When the goal asks for CI or GitHub checks, the run's **Settings** offer **Wait for CI**: off (the default), 5, 10, 20 or 30 minutes. With the wait off, Mango reads the commit's checks once, and anything but a full pass pauses the phase.
+
+With a wait set, Mango reads the checks of the pushed commit until they pass or the time is up:
+
+- A failed check, or checks that belong to another commit, end the wait at once and pause the run.
+- Pending checks, no checks yet and an incomplete listing from GitHub are read again until the deadline, because checks often appear a little after a push.
+- If checks are still pending at the deadline, the wait ends as timed out and the commit stays unverified. No checks at all, or a listing that stayed incomplete, also pause the run with that reason.
+
+The deadline is fixed when the wait starts and saved with the run, so a restart does not extend it. Pause, Stop, a message to the team or a revoked plan approval interrupt the wait; **Resume** goes on waiting for the same commit until the same deadline. A pass is checked again against the commit, the branch and the pull request before anything goes on. Waiting never publishes or merges anything and spends no agent turns.
 
 The phase's **Results** show the wait under **Delivery**: its state, the time waited out of the limit, the short commit, how many checks are pending and the names of failed checks. The CI step in the graph and its inspector show the same. A wait recorded for an older commit is marked as such and does not decide the current step.
 

@@ -55,6 +55,8 @@ const uid = useId()
 
 const kindText = (kind: NonNullable<GraphNode['label']>) => t('graphUI.kind.' + kind)
 const statusText = (status: GraphStatus) => t('graphUI.status.' + status)
+/** The goal never signals success (its state stays unknown): its card names what it is instead of "Unknown". */
+const stateText = (node: GraphNode, status: GraphStatus) => node.kind === 'goal' && status === 'unknown' ? kindText('goal') : statusText(status)
 
 const index = computed(() => graphIndex(props.graph))
 const titleOf = (node: GraphNode | undefined) => (node ? node.title?.trim() || kindText(node.label ?? node.kind) : t('graphUI.unknownStep'))
@@ -80,12 +82,13 @@ const ownerText = (state: GraphNodeState | undefined) => {
 
 const attempts = computed(() => attemptLabels(props.graph))
 /** Round and attempt: each saved try is "Attempt n", the logical step after them "Retry · attempt n". */
-function attemptText(node: GraphNode): string {
+/** `short` is for the card's corner, where "Retry · attempt 2" would push the title out: the label keeps the long form. */
+function attemptText(node: GraphNode, short = false): string {
   const a = attempts.value.get(node.id)
   if (!a) return ''
   const parts: string[] = []
   if (a.round !== null) parts.push(t('graphUI.round', { n: a.round }))
-  if (a.attempt !== null) parts.push(t(a.retry ? 'graphUI.retryAttempt' : 'graphUI.attempt', { n: a.attempt }))
+  if (a.attempt !== null) parts.push(t(a.retry && !short ? 'graphUI.retryAttempt' : 'graphUI.attempt', { n: a.attempt }))
   return parts.join(' · ')
 }
 
@@ -345,7 +348,7 @@ function wordsOf(s: Shown, hit: boolean, lang: string): Words {
   if (had && sameKey(had.key, key)) return had
   const title = s.state?.operation ? t('graphUI.operation.' + s.state.operation) : titleOf(s.node)
   const attempt = attemptText(s.node)
-  const status = s.state ? statusText(s.state.status) : t('graphUI.unavailable')
+  const status = s.state ? stateText(s.node, s.state.status) : t('graphUI.unavailable')
   const owner = ownerText(s.state)
   const stepsText = steps >= 0 ? t('graphUI.steps', { n: steps }, steps) : ''
   const time = isActiveStatus(s.state?.status) ? '' : clockText(elapsedMs(s.state, 0))
@@ -359,7 +362,7 @@ function wordsOf(s: Shown, hit: boolean, lang: string): Words {
   if (time) parts.push(t('graphUI.elapsed', { time }))
   if (stepsText) parts.push(stepsText)
   if (hit) parts.push(t('graphUI.match'))
-  const words = { title, attempt, status, owner, steps: stepsText, time, label: parts.join('. '), key }
+  const words = { title, attempt: attemptText(s.node, true), status, owner, steps: stepsText, time, label: parts.join('. '), key }
   wordCache.set(s.id, words)
   return words
 }
@@ -644,7 +647,7 @@ const worldStyle = computed(() => ({
           <span class="graph__row-kind">{{ kindText(row.node.label ?? row.node.kind) }}<template v-if="attemptText(row.node)"> · {{ attemptText(row.node) }}</template></span>
           <span class="graph__status" :class="`tone-${statusTone(row.state?.status)}`">
             <UiRipenessDot :status="statusTone(row.state?.status)" :size="10" />
-            {{ row.state ? statusText(row.state.status) : t('graphUI.unavailable') }}
+            {{ row.state ? stateText(row.node, row.state.status) : t('graphUI.unavailable') }}
           </span>
           <span v-if="reasonText(row.state)" class="graph__row-meta">{{ reasonText(row.state) }}</span>
           <span v-if="ownerText(row.state)" class="graph__row-meta">{{ ownerText(row.state) }}</span>
@@ -765,10 +768,11 @@ const worldStyle = computed(() => ({
               <UiRipenessDot v-if="draw.compact" :status="statusTone(s.state?.status)" :size="14" />
               <component :is="ICONS[s.node.kind]" class="graph__icon" aria-hidden="true" />
               <span class="graph__title">{{ words.get(s.id)?.title }}</span>
-              <span v-if="words.get(s.id)?.attempt" class="graph__attempt">{{ words.get(s.id)?.attempt }}</span>
             </span>
             <span class="graph__line graph__meta" aria-hidden="true">
               <span class="graph__status"><UiRipenessDot :status="statusTone(s.state?.status)" :size="10" />{{ words.get(s.id)?.status }}</span>
+              <!-- The attempt sits with the status, so the title keeps the card's whole width. -->
+              <span v-if="words.get(s.id)?.attempt" class="graph__attempt">{{ words.get(s.id)?.attempt }}</span>
               <span v-if="s.node.kind === 'phase'">{{ words.get(s.id)?.steps }}</span>
               <span v-else-if="words.get(s.id)?.owner" class="graph__owner">{{ words.get(s.id)?.owner }}</span>
               <span v-if="clocks.get(s.id)?.time || words.get(s.id)?.time" class="graph__time">{{ clocks.get(s.id)?.time || words.get(s.id)?.time }}</span>
@@ -869,7 +873,7 @@ const worldStyle = computed(() => ({
 .graph__line { width: 100%; overflow: hidden; display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
 .graph__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 560; }
 .graph__icon { flex: none; width: 13px; height: 13px; color: var(--fg-subtle); }
-.graph__attempt { flex: none; font-size: var(--text-2xs); color: var(--fg-muted); }
+.graph__attempt { flex: none; white-space: nowrap; }
 .graph__meta { color: var(--fg-muted); font-size: var(--text-2xs); }
 .graph__status { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .graph__owner { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

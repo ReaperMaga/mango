@@ -178,7 +178,7 @@ const notes = computed(() => {
     <div v-if="critical && critical.nodeIds.length" class="gt__group">
       <h5 class="run-muted">{{ t('graphUI.criticalPath') }}</h5>
       <p class="run-row">
-        <button type="button" class="run-link" @click="emit('select', critical.nodeIds[0]!)">{{ t('graphUI.criticalSteps', { n: critical.nodeIds.length }) }}</button>
+        <button type="button" class="run-link" @click="emit('select', critical.nodeIds[0]!)">{{ t('graphUI.criticalSteps', { n: critical.nodeIds.length }, critical.nodeIds.length) }}</button>
         <span v-if="duration(critical.durationMs)" class="tabular">≈ {{ duration(critical.durationMs) }}</span>
       </p>
       <p class="run-muted">{{ t(critical.basis === 'durations' ? 'graphUI.times.basisDurations' : 'graphUI.times.basisDependencies') }}</p>

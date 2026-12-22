@@ -65,7 +65,7 @@ export type GraphReason =
   | { readonly code: 'prerequisite' | 'decision' | 'approval' | 'integration' | 'issueSync'; readonly nodeId: string | null }
   | { readonly code: 'file' | 'resource'; readonly label: string | null; readonly heldByNodeId: string | null }
   | { readonly code: 'worker' | 'permission' | 'ci' | 'steering' | 'changed-input' | 'conflict'
-      | 'limit' | 'timeout' | 'missing-history' | 'unverified' | 'unknown' }
+      | 'limit' | 'no-progress' | 'timeout' | 'missing-history' | 'unverified' | 'unknown' }
 
 /** Epoch milliseconds for instants. Missing measurements are null, including usage. */
 export interface GraphMeasurements {

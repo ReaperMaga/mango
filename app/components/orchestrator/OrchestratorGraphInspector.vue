@@ -143,6 +143,11 @@ const groups = computed(() => {
 const resultText = (r: Extract<GraphDetail, { kind: 'evidence' }>['result']) => t('graphUI.evidence.' + r)
 const resultTone = (r: Extract<GraphDetail, { kind: 'evidence' }>['result']) =>
   r === 'observed-pass' || r === 'reused' ? 'is-ok' : r === 'observed-fail' ? 'is-error' : r === 'reported' || r === 'manual' ? 'is-muted' : 'is-warning'
+/** A completion check's evidence is which check it was ("1/2"): said in words. */
+function entryText(e: GraphDetail): string {
+  const m = node.value?.kind === 'completion' && e.kind === 'evidence' ? /^(\d+)\/(\d+)$/.exec(e.text) : null
+  return m ? t('graphUI.detail.checkOf', { n: m[1], max: m[2] }) : e.text
+}
 /** A tool run's exit and measured duration, when the record has them. */
 function evidenceFacts(e: Extract<GraphDetail, { kind: 'evidence' }>): string {
   return [e.exit != null ? t('graphUI.detail.exitCode', { n: e.exit }) : '', e.durationMs != null ? formatDuration(e.durationMs) : ''].filter(Boolean).join(' · ')
@@ -189,7 +194,7 @@ defineExpose({ focus })
 
     <template v-if="node">
       <div class="run-row gi__status">
-        <span class="gi__chip" :class="tone"><component :is="statusIcon" aria-hidden="true" />{{ t('graphUI.status.' + status) }}</span>
+        <span class="gi__chip" :class="tone"><component :is="statusIcon" aria-hidden="true" />{{ node.kind === 'goal' && status === 'unknown' ? kindText('goal') : t('graphUI.status.' + status) }}</span>
         <span v-if="state?.operation">{{ t('graphUI.operation.' + state.operation) }}</span>
         <span v-if="onCritical" class="gi__chip is-muted">{{ t('graphUI.inspect.critical') }}</span>
         <span v-if="reason" class="gi__reason">
@@ -223,7 +228,7 @@ defineExpose({ focus })
           <template #label><span class="run-grow">{{ t('graphUI.detail.' + group.kind) }}</span><span class="run-muted tabular">{{ group.items.length }}</span></template>
           <ul class="gi__entries">
             <li v-for="(e, i) in group.items" :key="i" class="gi__entry">
-              <span class="run-note" :class="{ gi__mono: e.kind === 'change' }">{{ e.text }}</span>
+              <span class="run-note" :class="{ gi__mono: e.kind === 'change' }">{{ entryText(e) }}</span>
               <span v-if="e.kind === 'evidence'" class="gi__chip" :class="resultTone(e.result)">{{ resultText(e.result) }}</span>
               <span v-if="e.kind === 'evidence' && evidenceFacts(e)" class="gi__facts run-muted tabular">{{ evidenceFacts(e) }}</span>
               <button v-if="e.kind === 'evidence' && e.source" type="button" class="run-link gi__facts" @click="emit('navigate', e.source)">{{ t('graphUI.detail.reusedSource') }}</button>
@@ -297,8 +302,9 @@ defineExpose({ focus })
 .gi__side h4 { margin: 0; font-weight: 560; }
 .gi__side ul { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .gi__side li { display: flex; align-items: baseline; gap: var(--space-1); min-width: 0; }
-.gi__arrow { width: 12px; height: 12px; flex: none; align-self: center; color: var(--fg-faint); }
-.gi__node { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gi__arrow { width: 12px; height: 12px; flex: none; align-self: flex-start; margin-block-start: 0.3em; color: var(--fg-faint); }
+/* A related step's name wraps rather than losing its end ("Completion check · Attempt 2"). */
+.gi__node { flex: 0 1 auto; min-width: 0; text-align: start; overflow-wrap: anywhere; }
 .gi__side li .run-muted { flex: none; }
 .gi__go :deep(.btn) { white-space: normal; max-width: 100%; height: auto; min-height: 26px; }
 .gi__go { gap: var(--space-1); border-top: 1px solid var(--line-soft); padding-top: var(--space-2); }

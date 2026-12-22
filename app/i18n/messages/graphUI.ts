@@ -44,7 +44,7 @@ const labels = {
   because: ['Because of {node}', 'Wegen {node}', 'Причина — «{node}»'],
   fileBy: ['{node} reserved {label}', '{node} hat {label} reserviert', 'Узел «{node}» занял {label}'],
   resourceBy: ['{node} is using {label}', '{node} nutzt {label}', 'Узел «{node}» использует {label}'],
-  criticalSteps: ['Path length in steps – {n}', 'Pfadlänge in Schritten – {n}', 'Шагов на пути — {n}'],
+  criticalSteps: ['{n} step on the path | {n} steps on the path', '{n} Schritt auf dem Pfad | {n} Schritte auf dem Pfad', '{n} шаг на пути | {n} шага на пути | {n} шагов на пути'],
   overlap: ['Steps can overlap, so their total may exceed elapsed time.', 'Bei parallelen Schritten kann die Summe die Gesamtdauer übersteigen.', 'Шаги могут пересекаться, поэтому сумма может превышать общее время.'],
   noHistory: ['No timing history recorded', 'Kein Zeitverlauf erfasst', 'История времени не записана'],
   waits: ['Waits', 'Wartezeiten', 'Ожидание'],
@@ -193,6 +193,7 @@ const reason = {
   'changed-input': ['Inputs changed', 'Eingaben geändert', 'Входные данные изменились'],
   conflict: ['Integration conflict', 'Integrationskonflikt', 'Конфликт интеграции'],
   limit: ['Limit reached', 'Grenze erreicht', 'Достигнут лимит'],
+  'no-progress': ['No progress', 'Kein Fortschritt', 'Нет продвижения'],
   timeout: ['Timed out', 'Zeitlimit erreicht', 'Время истекло'],
   'missing-history': ['History unavailable', 'Verlauf fehlt', 'Нет данных об истории'],
   unverified: ['Verification missing', 'Prüfung fehlt', 'Нет подтверждения'],
@@ -222,6 +223,7 @@ const detail = {
   artifact: ['Artifacts', 'Artefakte', 'Артефакты'],
   evidence: ['Evidence', 'Nachweise', 'Подтверждения'],
   exitCode: ['Exit {n}', 'Exit-Code {n}', 'Код выхода {n}'],
+  checkOf: ['Check {n} of {max}', 'Prüfung {n} von {max}', 'Проверка {n} из {max}'],
   reusedSource: ['Reused from an earlier run', 'Aus einem früheren Lauf übernommen', 'Взято из прошлого запуска'],
 } satisfies Words
 
