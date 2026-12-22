@@ -52,3 +52,57 @@ test('unterminated quoted input and incomplete command lines stay bounded', () =
   assert.equal(redactCredentials(long).length, 20000)
   assert.doesNotMatch(redactCredentials('curl -u "account":"two words CANARY\n' + long), /CANARY|two words/)
 })
+
+test('secret flags of common command-line tools mask their argument (f-mxy0hhcvzqyd)', () => {
+  for (const sample of [
+    'redis-cli -a CANARY', 'sqlcmd -U sa -P CANARY', 'ldapsearch -x -D cn=admin -w CANARY', 'keytool -storepass CANARY',
+    'openssl enc -k CANARY', 'az login -u a@b.c -p CANARY', 'htpasswd -b users admin CANARY', 'htpasswd -nb admin CANARY',
+    'PGPASSWORD CANARY psql', 'mysql -u root "-p"CANARY db', 'openssl pkcs12 -passout pass:CANARY',
+    'pw: CANARY', 'The admin pw is CANARY', 'user admin, pass CANARY',
+  ]) {
+    const masked = redactCredentials('Checked. ' + sample + ' Verified.')
+    assert.doesNotMatch(masked, /CANARY/, sample)
+    assert.match(masked, /^Checked\..*Verified\.$/, sample)
+  }
+  // htpasswd's batch flag is not a cookie: the file and account stay readable.
+  assert.match(redactCredentials('htpasswd -b users admin CANARY'), /users admin/)
+})
+
+test('a concatenated quoted and unquoted argument is one unit (f-mxxsrn31ea8m)', () => {
+  for (const sample of [
+    'curl -H "Authorization: Bearer "CURLCANARY host', "curl --header 'X-Api-Key: '\"CURLCANARY\" host",
+    'export DB_PASS=""REPORTCANARY', "export API_TOKEN='a'REPORTCANARY", 'deploy --token "a"REPORTCANARY now',
+    'Authorization: "Bearer "REPORTCANARY',
+  ]) assert.doesNotMatch(redactCredentials('Ran. ' + sample + ' Done.'), /CANARY/, sample)
+})
+
+test('an authentication header is removed whole, scheme and value (f-mxxsrn313mag)', () => {
+  for (const sample of [
+    'Authorization: Bearer EXAMPLECANARY', 'Authorization: Basic EXAMPLECANARY', 'Proxy-Authorization: Token EXAMPLECANARY',
+    'authorization: bearer EXAMPLECANARY', 'Authorization: EXAMPLECANARY123', 'X-Api-Key: EXAMPLECANARY', 'Cookie: sid=EXAMPLECANARY',
+    'headers: {"Authorization": "Bearer EXAMPLECANARY"}',
+  ]) {
+    const masked = redactCredentials(sample)
+    assert.doesNotMatch(masked, /EXAMPLECANARY|Bearer|Basic|Token/i, sample)
+  }
+})
+
+test('prose about passes, pass words and authorization stays readable', () => {
+  for (const sample of [
+    'pass the tests', 'Make the build pass the tests.', 'All tests pass now.', 'PASS src/a.test.ts', 'A second pass over the parser.',
+    'Added a password strength meter.', 'Authorization: add role checks to the API.', 'Basic support for exports.',
+    'The bearer token is stored in the keychain.', 'Bypass the cache with --bypass-cache now.', 'grep -H pattern file.txt',
+    'docker run -p 8080:80 app', 'ssh -p 22 host', 'mysql -P 3306 -h db', 'sort -k 2 list.txt', 'Use the compass icon.',
+  ]) assert.equal(redactCredentials(sample), sample)
+})
+
+test('redaction stays fast on long hostile command lines', () => {
+  const hostile = ['curl ' + '-H "a'.repeat(4000), 'mysql ' + ' -x'.repeat(6000), 'user a, '.repeat(3000), '"'.repeat(20000),
+    'ldapsearch ' + "'a'".repeat(6000), 'Authorization: ' + 'a '.repeat(9000), 'htpasswd' + ' -b'.repeat(6000),
+    ',\\ '.repeat(7000), '\\ a'.repeat(7000)]
+  for (const text of hostile) {
+    const started = performance.now()
+    redactCredentials(text)
+    assert.ok(performance.now() - started < 500, text.slice(0, 20))
+  }
+})

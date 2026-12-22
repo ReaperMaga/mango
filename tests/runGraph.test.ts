@@ -928,3 +928,49 @@ test('known background and non-executing receipts cannot pass closure, verificat
     assert.doesNotMatch(JSON.stringify(inspectRunNode(o, graph, check)), /observed-pass/)
   }
 })
+
+test('findings covered by an accepted exception keep their history but leave blocked-work focus (f-mxxsrn31eifr)', async () => {
+  const { focusNodes } = await import('../app/utils/runGraphTraversal.ts')
+  const deferred = (k: number) => finding('f' + k, 'major', { status: 'deferred' })
+  const rounds = [0, 1, 2, 3, 4].map(k => ({ reviews: [{ persona: 'r1', verdict: 'changes' as const, summary: 'More', at: T + k, findings: k === 4 ? [0, 1, 2, 3, 4].map(deferred) : [] }], fixed: k < 4 ? T + k : undefined }))
+  const make = (closure?: Phase['closure']) => deepFreeze(run({
+    personas: [persona('lead', 'lead'), persona('r1', 'reviewer', 4)],
+    settings: { ...DEFAULT_SETTINGS, workspace: 'shared', reviewRounds: 5 },
+    status: 'done', checks: 1, lastCheck: 'complete', outcome: closure ? { kind: 'exceptions' } : undefined,
+    phases: [phase('p1', { status: 'done', summary: 'Built', tasks: [], rounds, closure })],
+  }))
+  const held = projectRun(make(), local)
+  const ids = [0, 1, 2, 3, 4].map(k => id('finding', 'p1', 'f' + k))
+  for (const n of ids) assert.equal(held.live.nodes.get(n)?.status, 'incomplete')
+  assert.ok(ids.every(n => focusNodes(held.graph, held.live, 'blocked').includes(n)))
+  const excepted = projectRun(make({ revision: 0, at: T + 9, exception: 'Documented: accepted for this release' }), local)
+  for (const n of ids) {
+    assert.ok(excepted.graph.nodes.some(x => x.id === n), 'the finding stays in the graph')
+    assert.equal(excepted.live.nodes.get(n)?.status, 'accepted-exception')
+    assert.equal(excepted.live.nodes.get(n)?.reason, null)
+  }
+  assert.deepEqual(focusNodes(excepted.graph, excepted.live, 'blocked').filter(n => ids.includes(n)), [])
+  // An exception for an earlier revision does not cover the current one.
+  const stale = projectRun(make({ revision: 3, at: T + 9, exception: 'Old' }), local)
+  assert.equal(stale.live.nodes.get(ids[0]!)?.status, 'incomplete')
+})
+
+test('an orphaned interrupted observation keeps verification unverified and shows in the inspector (f-mxxsrn31qt4r)', async () => {
+  const { normalizeOrchestration } = await import('../app/utils/orchestration.ts')
+  const o = normalizeOrchestration(JSON.parse(JSON.stringify(run({
+    settings: { ...DEFAULT_SETTINGS, workspace: 'shared', requireTests: false, reviewRounds: 0 },
+    status: 'done', checks: 1, lastCheck: 'complete',
+    phases: [phase('p1', { status: 'done', summary: 'Built', tasks: [], criteria: [], evidence: [
+      { id: 'e1', actor: 'lead', at: T, revision: 0, source: 'tool', command: 'pnpm test', summary: 'Interrupted', criterion: 'gone',
+        observation: { attempt: 'a0', state: 'interrupted' } },
+    ] })],
+  }))))!
+  assert.equal(o.phases[0]!.evidence?.length, 1, 'the row survives normalization')
+  const { graph, live } = projectRun(o, local)
+  const verification = id('verification', 'p1')
+  assert.notEqual(live.nodes.get(verification)?.status, 'finished')
+  assert.equal(live.nodes.get(verification)?.status, 'unverified')
+  const entries = inspectRunNode(o, graph, verification)!.entries
+  assert.ok(entries.some(e => e.kind === 'evidence' && e.text === 'pnpm test' && e.result === 'interrupted'), JSON.stringify(entries))
+  assert.notEqual(live.nodes.get(id('phase', 'p1'))?.status, 'finished')
+})

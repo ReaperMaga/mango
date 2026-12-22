@@ -18,7 +18,7 @@ import {
 } from './orchestration.ts'
 import type { Job } from './orchestration.ts'
 import { automaticPush, managed } from './executionPolicy.ts'
-import { checkSuperseded, runOutcome } from './runFacts.ts'
+import { checkSuperseded, ownPull, runOutcome } from './runFacts.ts'
 import { redactCredentials } from './runRedaction.ts'
 import { stageGuide } from './runWorkflow.ts'
 import { closureHolds } from './runDecisions.ts'
@@ -89,6 +89,11 @@ export function scrubText(input: string | undefined | null, limit: number): stri
 /** Shared by graph nodes and the surrounding workspace, including accessible names. */
 export function graphTitle(text: string | undefined | null): string {
   return scrubText(text, graphDetailLimits.titleChars)
+}
+
+/** A diagnostic shown beside the graph (an engine note, a tracker problem): masked like node text, the saved one unchanged. */
+export function graphNote(text: string | undefined | null): string | null {
+  return text ? scrubText(text, 2000) || null : null
 }
 
 const titleText = (s: string | undefined | null) => graphTitle(s) || null
@@ -461,11 +466,18 @@ function walk(o: Orchestration, job?: Job | null): Walk {
         link('history', retry, id)
       }
     }
-    // Before a proposal made at the build, only the tasks it had seen started; the others wait for its approval.
-    const cutAtBuild = pending[0]?.stage === 'build' ? pending[0].snapshot : undefined
-    const executed = (t: PhaseTask) => !cutAtBuild || cutAtBuild.tasks?.some(x => x.id === t.id && (x.status !== 'pending' || x.startedAt !== undefined))
-    const early = tasks.filter(executed)
-    const late = tasks.filter(t => !executed(t))
+    // Each proposal made at the build splits the work at its own revision: the tasks its snapshot had seen started come
+    // before it, the next ones wait for its approval, and so on; only what no snapshot saw started waits for the last.
+    const atBuild: Cut[] = []
+    while (pending[0]?.stage === 'build') atBuild.push(pending.shift()!)
+    const startedIn = (snapshot: Phase, t: PhaseTask) =>
+      !!snapshot.tasks?.some(x => x.id === t.id && (x.status !== 'pending' || x.startedAt !== undefined))
+    const segmentOf = (t: PhaseTask) => {
+      const k = atBuild.findIndex(c => startedIn(c.snapshot, t))
+      return k < 0 ? atBuild.length : k
+    }
+    const segments = atBuild.map((_, k) => tasks.filter(t => segmentOf(t) === k))
+    segments.push(tasks.filter(t => segmentOf(t) === atBuild.length))
     const ordered = (list: PhaseTask[], from: string[]) => {
       for (const task of list) {
         const id = taskIds.get(task.id)!
@@ -474,17 +486,21 @@ function walk(o: Orchestration, job?: Job | null): Walk {
         if (!parents.length || from !== entry) links('dependency', from, [id])
       }
     }
-    ordered(early, entry)
+    ordered(segments[0]!, entry)
     const parents = new Set(tasks.flatMap(t => t.dependsOn ?? []))
     const leaves = tasks.filter(t => !parents.has(t.id))
-    if (cutAtBuild) {
-      const used = new Set(early.flatMap(t => t.dependsOn ?? []))
-      const heads = early.filter(t => !used.has(t.id)).map(t => outputs.get(t.id)!)
-      const from = heads.length ? heads : entry
-      ordered(late, proposeAt('build', from))
+    for (const [k, cut] of atBuild.entries()) {
+      const segment = segments[k]!
+      const used = new Set(segment.flatMap(t => t.dependsOn ?? []))
+      const heads = segment.filter(t => !used.has(t.id)).map(t => outputs.get(t.id)!)
+      const from = heads.length ? heads : gate ?? entry
+      gate = propose(cut.revision, from, p.id)
+      ordered(segments[k + 1]!, gate)
+      if (k > 0 || !proposed) continue
+      head = { revision: cut.revision, node: proposed }
       // A build that already ran before the proposal is history there; the build after the approval is a new try.
-      const asked = head && o.decisions?.find(d => d.kind === 'plan' && d.revision === head!.revision)?.at
-      if (head && asked !== undefined) splits.set(graphNodeId('build', p.id, null, null), { at: asked, from, to: head.node })
+      const asked = o.decisions?.find(d => d.kind === 'plan' && d.revision === cut.revision)?.at
+      if (asked !== undefined) splits.set(graphNodeId('build', p.id, null, null), { at: asked, from, to: proposed })
     }
 
     if (p.earlyReview) {
@@ -506,7 +522,7 @@ function walk(o: Orchestration, job?: Job | null): Walk {
       after === null ? p.summary === undefined && !done : pendingRebuild && k === builds.length - 1))
     const first = buildIds[0]!
     // Work done before a proposal reaches the build through that proposal's approval.
-    links('dependency', leaves.filter(t => !gate || !early.includes(t)).map(t => outputs.get(t.id)!), [first])
+    links('dependency', leaves.filter(t => !gate || segments.at(-1)!.includes(t)).map(t => outputs.get(t.id)!), [first])
     if (gate) links('dependency', gate, [first])
     else if (!tasks.length) links('dependency', entry, [first])
     if (p.earlyReview) link('history', graphNodeId('earlyReview', p.id, null, null), first)
@@ -1281,6 +1297,8 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
       case 'finding': {
         const blocking = findingBlocks(o, f.persona, f.f)
         if (f.f.status === 'fixed') return { status: 'finished', persona: f.persona }
+        // An exception the person accepted at the phase's current revision covers what is still open: kept, no longer a hold.
+        if (blocking && f.p.closure?.exception && f.p.closure.revision === (f.p.revision ?? 0)) return { status: 'accepted-exception', persona: f.persona }
         if (f.f.status === 'deferred') return blocking ? { status: 'incomplete', reason: { code: 'limit' }, persona: f.persona } : { status: 'skipped', persona: f.persona }
         if (!blocking) return { status: 'waiting', persona: f.persona }
         // Waiting on the fix that answers it, or once fixed, on its reviewer's recheck.
@@ -1358,11 +1376,13 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
           return f.p.status === 'done' ? { status: 'unknown', reason: { code: 'missing-history' } } : { status: 'planned' }
         }
         const policy = managed(o) ? o.policy : undefined
-        const published = !!d.head && (!policy?.pullRequests || !!d.pull && (!policy.merge || !!d.merged)) &&
+        const published = !!d.head && (!policy?.pullRequests || ownPull(o, f.p) && (!policy.merge || !!d.merged)) &&
           d.pushed === d.head && (!policy?.ci || d.ciPassedHead === d.head)
         if (published && (d.pushed || d.pull)) return { status: 'finished', persona: lead }
         const pending = o.decisions?.find(x => x.status === 'pending' && x.kind === 'publication' && x.phase === f.p.id)
         if (pending) return { status: 'waiting', reason: { code: 'decision', nodeId: graphNodeId('decision', f.p.id, pending.id, null) }, persona: lead }
+        // A saved pull request that is not the run's own (another repository, number or branch) is not a delivery.
+        if (policy?.pullRequests && d.pull && !ownPull(o, f.p)) return { status: 'unverified', reason: { code: 'unverified' }, persona: lead }
         return { status: f.p.status === 'done' ? 'unverified' : projected ? 'planned' : 'queued', persona: lead }
       }
       case 'repair': return attemptState(f.row, f.row.persona ?? null)
@@ -1576,12 +1596,13 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
     const holds = closureHolds(o, p)
     if (p.status === 'done') {
       const tests = p.criteria?.filter(c => c.method === 'test').map(c => criterionState(p, c)) ?? []
-      // Include observed commands even without a linked criterion. Like the gate,
-      // use the newest current observation per command, never an old success.
-      const tools = p.evidence?.filter(e => e.source === 'tool' && !e.criterion) ?? []
+      // Include observed commands without a criterion, or whose criterion is gone. Like the gate, use the newest
+      // current observation per command, never an old success; an interrupted or unknown run is not a result.
+      const tools = p.evidence?.filter(e => e.source === 'tool' && (!e.criterion || !p.criteria?.some(c => c.id === e.criterion))) ?? []
       const current = new Map(tools.filter(e => !outdatedEvidence(p, e)).map(e => [e.command, e]))
       for (const [command, e] of current) {
-        tests.push(!command || !exitedRun(e) ? 'unverified' : e.exit === 0 ? 'passed' : 'failed')
+        const observed = exitedRun(e) && (!e.observation || e.observation.state === 'exited')
+        tests.push(!command || !observed ? 'unverified' : e.exit === 0 ? 'passed' : 'failed')
       }
       if (tests.includes('failed')) return { status: 'failed' }
       const reportsOnly = !tests.length && (tools.length || p.delivery?.validation || p.evidence?.some(e => e.source === 'agent'))

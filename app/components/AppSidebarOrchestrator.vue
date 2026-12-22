@@ -32,7 +32,7 @@ const team = computed(() => {
   return props.members.map((chat) => {
     const persona = o.personas.find(p => p.id === chat.team?.persona || o.chats[p.id] === chat.id)
     const state = stats.value?.personas.find(s => s.id === persona?.id)?.state
-    return { chat, persona, name: personaName(persona), dot: props.settled ? chat.status : personaRipeness(state, o.status, threads.shown(chat).status) }
+    return { chat, persona, name: redactCredentials(personaName(persona)), dot: props.settled ? chat.status : personaRipeness(state, o.status, threads.shown(chat).status) }
   })
 })
 

@@ -410,3 +410,55 @@ test('hundreds of nodes with repairs, retries and checks keep stable ids and onl
   const earlier = first.graph.nodes.find(n => n.kind === 'completion' && n.attempt?.tryNumber === 1)!
   assert.equal(first.live.nodes.get(earlier.id)?.replaced, true)
 })
+
+test('each replacement plan during a phase splits only the work still to come at its own revision (f-mxxsrn312bo8)', () => {
+  const o = record({
+    settings: { ...DEFAULT_SETTINGS, workspace: 'shared', planFirst: true },
+    plan: { revision: 1, approved: 1, history: [] },
+    decisions: [{ id: 'd1', kind: 'plan', revision: 1, question: 'Approve?', at: T, status: 'answered', action: 'approve', answer: '', answeredAt: T + 1 }],
+    phases: [
+      phase('p1', { goal: 'First goal', status: 'working', startedAt: T + 2, assignmentRevision: 1, tasks: [
+        task('a', { persona: 'w1', status: 'done', startedAt: T + 3, endedAt: T + 10, report: 'Done' }),
+        task('b', { persona: 'w2', dependsOn: ['a'] }),
+        task('c', { persona: 'w1', dependsOn: ['b'] }),
+      ] }),
+    ],
+    attempts: [
+      { id: 'a0', kind: 'plan', persona: 'lead', revision: 1, startedAt: T, endedAt: T + 1, status: 'finished' },
+      { id: 'a1', kind: 'work', phase: 'p1', task: 'a', persona: 'w1', startedAt: T + 3, endedAt: T + 10, status: 'finished' },
+    ],
+    attemptSequence: 2,
+  })
+  const steer = (text: string, at: number) => {
+    addMessage(o, text, {}, at)
+    const job = nextJob(o)
+    assert.equal(job.kind, 'steer')
+    applySteer(o, job as Extract<typeof job, { kind: 'steer' }>, { change: true, phases: [{ title: 'Phase p1', goal: text }] }, 'Revised', at + 5)
+  }
+  steer('Change once', T + 20)
+  assert.equal(o.plan?.revision, 2)
+  assert.ok(answerDecision(o, o.decisions!.find(d => d.status === 'pending')!.id, 2, '', 'approve'))
+  const b = o.phases[0]!.tasks!.find(t => t.id === 'b')!
+  Object.assign(b, { status: 'done', startedAt: T + 40, endedAt: T + 50, report: 'Done' })
+  o.attempts!.push({ id: 'a2', kind: 'work', phase: 'p1', task: 'b', persona: 'w2', startedAt: T + 40, endedAt: T + 50, status: 'finished' })
+  o.attemptSequence = 3
+  steer('Change twice', T + 60)
+  assert.equal(o.plan?.revision, 3)
+  const { graph, live } = projectRun(o, local)
+  const plan = (n: number) => id('plan', null, null, attemptKey(n, null, null).id)
+  const approval = (n: number) => id('approval', null, null, attemptKey(n, null, null).id)
+  const [ta, tb, tc] = ['a', 'b', 'c'].map(k => id('task', 'p1', k)) as [string, string, string]
+  assert.ok(has(graph, ta, plan(2)), 'A precedes plan 2')
+  assert.ok(has(graph, approval(2), tb), 'B waited for approval 2')
+  assert.ok(has(graph, tb, plan(3)), 'B precedes plan 3')
+  assert.ok(has(graph, approval(3), tc), 'only C waits for approval 3')
+  assert.ok(!ancestors(graph, tb).has(approval(3)), 'finished B does not follow the pending approval')
+  assert.ok(ancestors(graph, plan(3)).has(approval(2)))
+  assert.ok(ancestors(graph, id('build', 'p1')).has(approval(3)))
+  const layout = layoutRun(graph, ['p1'])
+  const x = (n: string) => layout.nodes.get(n)!.x
+  assert.ok(x(ta) < x(plan(2)) && x(approval(2)) < x(tb) && x(tb) < x(plan(3)) && x(approval(3)) < x(tc))
+  assert.equal(live.nodes.get(tb)?.status, 'finished')
+  assert.equal(live.nodes.get(approval(3))?.status, 'waiting')
+  assert.deepEqual(live.nodes.get(tc)?.reason, { code: 'approval', nodeId: approval(3) })
+})

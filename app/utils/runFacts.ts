@@ -1,4 +1,4 @@
-import type { Orchestration, OrchestrationStatus, RunAttempt, RunOutcome } from '../types/orchestration.ts'
+import type { Orchestration, OrchestrationStatus, Phase, RunAttempt, RunOutcome } from '../types/orchestration.ts'
 import { automaticPush, managed, runRepository } from './executionPolicy.ts'
 import { findingBlocks, MAX_CHECKS, parseRepo, reviewersOf, waitingMessages } from './orchestration.ts'
 import { managedReviewComplete, phaseBranch } from './orchestrationWorkflow.ts'
@@ -38,6 +38,22 @@ export function recordAttempt(o: Orchestration, attempt: Omit<RunAttempt, 'id'> 
   return rows.at(-1)?.id === id
 }
 
+/**
+ * Whether a phase's saved pull request is the run's own: in the run's repository, its number in the URL, from the
+ * phase's dedicated branch. Shared by the outcome and the graph, so neither calls a foreign pull request delivered.
+ */
+export function ownPull(o: Orchestration, p: Phase): boolean {
+  const d = p.delivery
+  const repo = parseRepo(runRepository(o))
+  if (!repo || !d?.pull || !Number.isSafeInteger(d.pull.number) || d.pull.number < 1 ||
+    d.pull.url !== `https://${repo.host}/${repo.owner}/${repo.repo}/pull/${d.pull.number}`) return false
+  try {
+    return d.branch === phaseBranch(p)
+  } catch {
+    return false // Invalid historical branch input. Live validation throws.
+  }
+}
+
 export type RunResult = Exclude<OrchestrationStatus, 'done'> | 'stopped' | 'interrupted' | RunOutcome['kind']
 
 /** Display only. The driver still schedules from the saved status, jobs and gates.
@@ -73,16 +89,7 @@ export function runOutcome(o: Orchestration): RunResult {
         policy.ci && d.ciPassedHead !== d.head ||
         policy.pullRequests && (!d.pull || d.branch === d.base || policy.merge && !d.merged) ||
         policy.taskIssues && p.tasks?.some(t => !t.issue || !t.issueClosed)) return 'unverified'
-      if (policy.pullRequests) {
-        const repo = parseRepo(runRepository(o))
-        if (!repo || !d.pull || !Number.isSafeInteger(d.pull.number) || d.pull.number < 1 ||
-          d.pull.url !== `https://${repo.host}/${repo.owner}/${repo.repo}/pull/${d.pull.number}`) return 'unverified'
-        try {
-          if (d.branch !== phaseBranch(p)) return 'unverified'
-        } catch {
-          return 'unverified' // Invalid historical branch input. Live validation throws.
-        }
-      }
+      if (policy.pullRequests && !ownPull(o, p)) return 'unverified'
     }
     if (p.skipped) {
       exception = true

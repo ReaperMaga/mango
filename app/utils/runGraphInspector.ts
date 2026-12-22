@@ -320,7 +320,9 @@ export function inspectRunNode(o: Orchestration, graph: RunGraph, nodeId: string
 
   function criteria(p: Phase) {
     for (const c of p.criteria ?? []) evidence(c.description, criterionResult(p, c))
-    for (const e of p.evidence ?? []) if (!e.criterion && !e.file) evidence(e.source === 'tool' ? e.command : e.summary, evidenceResult(p, e))
+    // Rows whose criterion is gone are listed too, with their own result: an orphan is never hidden.
+    const orphan = (e: Evidence) => !!e.criterion && !p.criteria?.some(c => c.id === e.criterion)
+    for (const e of p.evidence ?? []) if ((!e.criterion || orphan(e)) && !e.file) evidence(e.source === 'tool' ? e.command : e.summary, evidenceResult(p, e))
   }
 
   function taskDetails(p: Phase, t: PhaseTask, earlierTry: boolean) {
