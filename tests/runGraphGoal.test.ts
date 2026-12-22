@@ -11,3 +11,19 @@ test('a recorded goal never signals successful completion', () => {
     assert.equal(live.nodes.get(goal.id)?.status, 'unknown', scenario)
   }
 })
+
+test('the goal card and inspector name the goal instead of reading "Unknown"', async () => {
+  const { readFileSync } = await import('node:fs')
+  const read = (name: string) => readFileSync(new URL('../app/components/orchestrator/' + name + '.vue', import.meta.url), 'utf8')
+  const canvas = read('OrchestratorGraphCanvas')
+  assert.match(canvas, /const stateText = \(node: GraphNode, status: GraphStatus\) => node\.kind === 'goal' && status === 'unknown' \? kindText\('goal'\)/)
+  assert.doesNotMatch(canvas, /const status = s\.state \? statusText\(/)
+  assert.match(read('OrchestratorGraphInspector'), /node\.kind === 'goal' && status === 'unknown' \? kindText\('goal'\)/)
+})
+
+test('a retry card keeps room for its title: the long retry label stays in the accessible name', async () => {
+  const { readFileSync } = await import('node:fs')
+  const canvas = readFileSync(new URL('../app/components/orchestrator/OrchestratorGraphCanvas.vue', import.meta.url), 'utf8')
+  assert.match(canvas, /t\(a\.retry && !short \? 'graphUI\.retryAttempt' : 'graphUI\.attempt'/)
+  assert.match(canvas, /attempt: attemptText\(s\.node, true\)/)
+})
