@@ -120,7 +120,8 @@ const CREDENTIALS: readonly [RegExp, string | ((...args: string[]) => string)][]
 ]
 
 // Restrict login to explicit assignments so "login form" cannot swallow a later disclosure.
-const SENTENCE = new RegExp(String.raw`${BOUNDARY}(?:${SECRET_NOUN}|login(?=\s*(?:[:=|→]|->|(?:is|was|ist)\b)))${END}(?!\s+${METRIC}${END})(["'*\x60]{0,3}(?:\s+|(?=[:=,|→]|->))${CLAUSE})`, 'giu')
+// A hyphenated compound counts only as a label (`Passwort-Feld: value`), so `password-reset flow` stays prose.
+const SENTENCE = new RegExp(String.raw`${BOUNDARY}(?:${SECRET_NOUN}(?:-[\p{L}-]{1,30}(?=["'*\x60]{0,3}\s*[:=]))?|login(?=\s*(?:[:=|→]|->|(?:is|was|ist)\b)))${END}(?!\s+${METRIC}${END})(["'*\x60]{0,3}(?:\s+|(?=[:=,|→]|->))${CLAUSE})`, 'giu')
 
 export function redactCredentials(input: string): string {
   let text = input.slice(0, 20000).replace(/\x1b\[[0-9;]*[a-z]/gi, '')
