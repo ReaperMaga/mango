@@ -1596,12 +1596,13 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
     const holds = closureHolds(o, p)
     if (p.status === 'done') {
       const tests = p.criteria?.filter(c => c.method === 'test').map(c => criterionState(p, c)) ?? []
-      // Include observed commands even without a linked criterion. Like the gate,
-      // use the newest current observation per command, never an old success.
-      const tools = p.evidence?.filter(e => e.source === 'tool' && !e.criterion) ?? []
+      // Include observed commands without a criterion, or whose criterion is gone. Like the gate, use the newest
+      // current observation per command, never an old success; an interrupted or unknown run is not a result.
+      const tools = p.evidence?.filter(e => e.source === 'tool' && (!e.criterion || !p.criteria?.some(c => c.id === e.criterion))) ?? []
       const current = new Map(tools.filter(e => !outdatedEvidence(p, e)).map(e => [e.command, e]))
       for (const [command, e] of current) {
-        tests.push(!command || !exitedRun(e) ? 'unverified' : e.exit === 0 ? 'passed' : 'failed')
+        const observed = exitedRun(e) && (!e.observation || e.observation.state === 'exited')
+        tests.push(!command || !observed ? 'unverified' : e.exit === 0 ? 'passed' : 'failed')
       }
       if (tests.includes('failed')) return { status: 'failed' }
       const reportsOnly = !tests.length && (tools.length || p.delivery?.validation || p.evidence?.some(e => e.source === 'agent'))

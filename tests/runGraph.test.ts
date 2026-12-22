@@ -954,3 +954,23 @@ test('findings covered by an accepted exception keep their history but leave blo
   const stale = projectRun(make({ revision: 3, at: T + 9, exception: 'Old' }), local)
   assert.equal(stale.live.nodes.get(ids[0]!)?.status, 'incomplete')
 })
+
+test('an orphaned interrupted observation keeps verification unverified and shows in the inspector (f-mxxsrn31qt4r)', async () => {
+  const { normalizeOrchestration } = await import('../app/utils/orchestration.ts')
+  const o = normalizeOrchestration(JSON.parse(JSON.stringify(run({
+    settings: { ...DEFAULT_SETTINGS, workspace: 'shared', requireTests: false, reviewRounds: 0 },
+    status: 'done', checks: 1, lastCheck: 'complete',
+    phases: [phase('p1', { status: 'done', summary: 'Built', tasks: [], criteria: [], evidence: [
+      { id: 'e1', actor: 'lead', at: T, revision: 0, source: 'tool', command: 'pnpm test', summary: 'Interrupted', criterion: 'gone',
+        observation: { attempt: 'a0', state: 'interrupted' } },
+    ] })],
+  }))))!
+  assert.equal(o.phases[0]!.evidence?.length, 1, 'the row survives normalization')
+  const { graph, live } = projectRun(o, local)
+  const verification = id('verification', 'p1')
+  assert.notEqual(live.nodes.get(verification)?.status, 'finished')
+  assert.equal(live.nodes.get(verification)?.status, 'unverified')
+  const entries = inspectRunNode(o, graph, verification)!.entries
+  assert.ok(entries.some(e => e.kind === 'evidence' && e.text === 'pnpm test' && e.result === 'interrupted'), JSON.stringify(entries))
+  assert.notEqual(live.nodes.get(id('phase', 'p1'))?.status, 'finished')
+})
