@@ -466,11 +466,18 @@ function walk(o: Orchestration, job?: Job | null): Walk {
         link('history', retry, id)
       }
     }
-    // Before a proposal made at the build, only the tasks it had seen started; the others wait for its approval.
-    const cutAtBuild = pending[0]?.stage === 'build' ? pending[0].snapshot : undefined
-    const executed = (t: PhaseTask) => !cutAtBuild || cutAtBuild.tasks?.some(x => x.id === t.id && (x.status !== 'pending' || x.startedAt !== undefined))
-    const early = tasks.filter(executed)
-    const late = tasks.filter(t => !executed(t))
+    // Each proposal made at the build splits the work at its own revision: the tasks its snapshot had seen started come
+    // before it, the next ones wait for its approval, and so on; only what no snapshot saw started waits for the last.
+    const atBuild: Cut[] = []
+    while (pending[0]?.stage === 'build') atBuild.push(pending.shift()!)
+    const startedIn = (snapshot: Phase, t: PhaseTask) =>
+      !!snapshot.tasks?.some(x => x.id === t.id && (x.status !== 'pending' || x.startedAt !== undefined))
+    const segmentOf = (t: PhaseTask) => {
+      const k = atBuild.findIndex(c => startedIn(c.snapshot, t))
+      return k < 0 ? atBuild.length : k
+    }
+    const segments = atBuild.map((_, k) => tasks.filter(t => segmentOf(t) === k))
+    segments.push(tasks.filter(t => segmentOf(t) === atBuild.length))
     const ordered = (list: PhaseTask[], from: string[]) => {
       for (const task of list) {
         const id = taskIds.get(task.id)!
@@ -479,17 +486,21 @@ function walk(o: Orchestration, job?: Job | null): Walk {
         if (!parents.length || from !== entry) links('dependency', from, [id])
       }
     }
-    ordered(early, entry)
+    ordered(segments[0]!, entry)
     const parents = new Set(tasks.flatMap(t => t.dependsOn ?? []))
     const leaves = tasks.filter(t => !parents.has(t.id))
-    if (cutAtBuild) {
-      const used = new Set(early.flatMap(t => t.dependsOn ?? []))
-      const heads = early.filter(t => !used.has(t.id)).map(t => outputs.get(t.id)!)
-      const from = heads.length ? heads : entry
-      ordered(late, proposeAt('build', from))
+    for (const [k, cut] of atBuild.entries()) {
+      const segment = segments[k]!
+      const used = new Set(segment.flatMap(t => t.dependsOn ?? []))
+      const heads = segment.filter(t => !used.has(t.id)).map(t => outputs.get(t.id)!)
+      const from = heads.length ? heads : gate ?? entry
+      gate = propose(cut.revision, from, p.id)
+      ordered(segments[k + 1]!, gate)
+      if (k > 0 || !proposed) continue
+      head = { revision: cut.revision, node: proposed }
       // A build that already ran before the proposal is history there; the build after the approval is a new try.
-      const asked = head && o.decisions?.find(d => d.kind === 'plan' && d.revision === head!.revision)?.at
-      if (head && asked !== undefined) splits.set(graphNodeId('build', p.id, null, null), { at: asked, from, to: head.node })
+      const asked = o.decisions?.find(d => d.kind === 'plan' && d.revision === cut.revision)?.at
+      if (asked !== undefined) splits.set(graphNodeId('build', p.id, null, null), { at: asked, from, to: proposed })
     }
 
     if (p.earlyReview) {
@@ -511,7 +522,7 @@ function walk(o: Orchestration, job?: Job | null): Walk {
       after === null ? p.summary === undefined && !done : pendingRebuild && k === builds.length - 1))
     const first = buildIds[0]!
     // Work done before a proposal reaches the build through that proposal's approval.
-    links('dependency', leaves.filter(t => !gate || !early.includes(t)).map(t => outputs.get(t.id)!), [first])
+    links('dependency', leaves.filter(t => !gate || segments.at(-1)!.includes(t)).map(t => outputs.get(t.id)!), [first])
     if (gate) links('dependency', gate, [first])
     else if (!tasks.length) links('dependency', entry, [first])
     if (p.earlyReview) link('history', graphNodeId('earlyReview', p.id, null, null), first)
