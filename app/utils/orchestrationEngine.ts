@@ -417,6 +417,8 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
   const problemOf = (code: OrchestrationNote, failed = false): Problem => ({ note: noteText(code, name), code, ...(failed ? { fail: true } : {}) })
   /** Turns in flight, by persona. */
   const inflight = new Map<string, Promise<void>>()
+  /** Personas whose turn in flight is a read-only early review: advice that never writes the checkout. */
+  const advisory = new Set<string>()
   let problem: Problem | null = null
   let hold = ''
   if (o.workflow && (!validateWorkflow(o.workflow) || o.workflow.readOnly && (o.settings.commit || o.tracker))) {
@@ -450,6 +452,7 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
       round: 'round' in job ? job.round : undefined,
     })
     if (inflight.has(unit.persona)) throw new Error('A team member already has a turn in progress.')
+    if (unit.earlyReview) advisory.add(unit.persona)
     const done = runUnit(o, unit, deps, problemOf, current, turn).then(
       (out) => {
         inflight.delete(unit.persona)
@@ -504,6 +507,7 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
         if (!ctl.stopping) problem ??= problemOf({ code: 'turnError', persona: unit.persona, detail: errorText(e) })
       },
     ).finally(() => {
+      advisory.delete(unit.persona)
       if (job.kind === 'check' && o.recheckInFlight) {
         settleInterruptedRecheck(o, now())
         deps.save()
@@ -1006,8 +1010,8 @@ export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEn
           continue
         }
         const pending = current?.tasks?.find(t => t.status === 'done' && t.isolated && t.integration !== 'integrated')
-        // The serialized workspace driver can integrate while every other turn is in its own tree.
-        const isolatedOnly = inflight.size > 0 && [...inflight.keys()].every(id =>
+        // The serialized workspace driver can integrate while every other turn is in its own tree or only reads.
+        const isolatedOnly = inflight.size > 0 && [...inflight.keys()].every(id => advisory.has(id) ||
           o.phases.some(p => p.tasks?.some(t => t.status === 'working' && t.persona === id && t.isolated)))
         // A resumed phase reads its tracked issue first: the person may have closed it or changed what it asks for.
         if (current && pending && (!inflight.size || isolatedOnly) && !awaitingPlan(o) && !waitingMessages(o).length && !trackerDue()) {

@@ -5,7 +5,7 @@ import { mockRepository } from '../app/utils/mockWorkflow.ts'
 import { instructions } from '../app/utils/executionPolicy.ts'
 import type { Workflow, WorkflowAction } from '../app/utils/orchestrationWorkflow.ts'
 
-import { addMessage, submitReview, systemPromptFor, applyPlan, applyReview, applyTasks, newOrchestration, newPersona, nextJob, normalizeOrchestration, phaseScreenshot, resume, startRun } from '../app/utils/orchestration.ts'
+import { addMessage, submitReview, systemPromptFor, applyPlan, applyReview, applyTasks, newOrchestration, newPersona, nextJob, normalizeOrchestration, parseTasks, phaseScreenshot, resume, startRun } from '../app/utils/orchestration.ts'
 import { setWorkerGroups } from '../app/utils/runWorkflow.ts'
 import { ask } from '../app/utils/runDecisions.ts'
 import { phaseDoneComment } from '../app/utils/orchestrationTracker.ts'
@@ -1452,4 +1452,48 @@ test('Discord Bot: a verified issue task refills the free slot before a slow sib
   clearTimeout(timer)
   assert.equal(result.kind, 'done', o.note)
   assert.deepEqual(order, ['slow', 'fast', 'next', 'slow done'])
+})
+
+test('a read-only early review does not hold back isolated integration or the successor it unblocks', async () => {
+  const model = { agent: 'codex' as const, model: 'default' }
+  const o = newOrchestration('/app', model)
+  o.goal = 'Build a form'
+  o.settings.earlyReview = true
+  o.settings.workspace = 'isolated'
+  assert.ok(setWorkerGroups(o, [{ ...model, id: 'group', count: 2 }]))
+  startRun(o)
+  applyPlan(o, { phases: [{ title: 'Form', goal: o.goal }] })
+  applyTasks(o, 0, parseTasks('```mango-tasks\n' + JSON.stringify({ tasks: [
+    { key: 'slow', title: 'slow', brief: 'slow', writes: ['slow.ts'] },
+    { key: 'fast', title: 'fast', brief: 'fast', writes: ['fast.ts'] },
+    { key: 'next', title: 'next', brief: 'next', writes: ['next.ts'], dependsOn: ['slow'] },
+  ] }) + '\n```', o)!)
+  const order: string[] = []
+  const slow = Promise.withResolvers<void>()
+  const review = Promise.withResolvers<void>()
+  const timer = setTimeout(() => review.resolve(), 2000)
+  const end = await drive(o, { control: createControl(), save() {},
+    async integrate(_phase, task) {
+      order.push('integrate ' + task.key)
+    },
+    async runTurn(_, prompt, opts) {
+      if (opts?.readOnly && !opts.task) {
+        order.push('early review')
+        slow.resolve()
+        await review.promise
+        order.push('early review done')
+      } else if (opts?.task) {
+        order.push('start ' + opts.task.key)
+        if (opts.task.key === 'slow') await slow.promise
+        if (opts.task.key === 'next') review.resolve()
+      }
+      return { status: 'done', text: mockTeamReply(prompt)! }
+    },
+  })
+  clearTimeout(timer)
+  assert.equal(end.kind, 'done', o.note)
+  const at = (s: string) => order.indexOf(s)
+  assert.ok(at('early review') >= 0, order.join(', '))
+  assert.ok(at('integrate slow') < at('early review done'), order.join(', '))
+  assert.ok(at('start next') < at('early review done'), order.join(', '))
 })
