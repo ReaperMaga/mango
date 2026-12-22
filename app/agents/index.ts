@@ -15,6 +15,7 @@ import { resolveIn, worktreeCommands } from '~/agents/workdir'
 import { t } from '~/i18n'
 import { emitAgentEvent, pluginMcpFor, pluginSystemPrompt } from '~/plugin-host/registry'
 import { decideApproval, insideRoot, protectedPath, rulesApply, writtenPaths, type RuleDecision } from '~/utils/approvalRules'
+import { enforcesReadOnly } from '~/utils/runCapabilities'
 import { useWorkspace } from '~/stores/workspace'
 import { useAgentCalls } from '~/stores/agentCalls'
 import { useProviders } from '~/stores/providers'
@@ -760,7 +761,7 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
     const teamRun = thread.team ? useOrchestrator().byId(thread.team.run) : null
     const readOnly = !!teamRun && (teamRun.workflow?.readOnly || teamRun.settings.planFirst && thread.team?.persona !== 'casting' &&
       (!teamRun.plan || teamRun.plan.approved !== teamRun.plan.revision))
-    if (readOnly && thread.agent !== 'codex') throw new Error('Choose Codex for read-only execution.')
+    if (readOnly && !enforcesReadOnly(thread)) throw new Error('Choose Codex for read-only execution.')
     const [browserMcp, userMcp, agentsMcp] = readOnly ? [null, [], null] as const : await Promise.all([
       browserToolsFor(store, threadId),
       userMcpFor(thread.agent, (store.rootOf(threadId) ?? thread).projectPath),

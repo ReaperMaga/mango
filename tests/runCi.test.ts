@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import type { CiWait, Orchestration } from '../app/types/orchestration.ts'
 import { CI_FIRST_POLL_MS, CI_MAX_POLL_MS, ciWaitMs, classifyChecks, restoreCiWait, waitForChecks } from '../app/utils/runCi.ts'
 import { MAX_CI_WAIT_MS } from '../app/utils/runRecord.ts'
+import { restoreDelivery } from '../app/utils/executionPolicy.ts'
 import { mockRepository } from '../app/utils/mockWorkflow.ts'
 import type { Workflow, WorkflowAction } from '../app/utils/orchestrationWorkflow.ts'
 import { addMessage, newOrchestration, newPersona, startRun } from '../app/utils/orchestration.ts'
@@ -264,3 +265,10 @@ for (const what of ['pause', 'stop', 'message'] as const) {
     assert.equal(r.o.phases[0]!.delivery!.ci?.state, 'cancelled')
   })
 }
+
+test('a saved delivery keeps its wait and deadline, and drops one it cannot read', () => {
+  const ci: CiWait = { head: H, state: 'pending', startedAt: 1000, deadline: 61_000, checkedAt: 2000, total: 2, pending: 1 }
+  const saved = { branch: 'feat/p1', base: 'main', start: 'c'.repeat(40), head: H, ci }
+  assert.deepEqual(restoreDelivery(JSON.parse(JSON.stringify(saved)))!.ci, ci)
+  assert.equal(restoreDelivery({ ...saved, ci: { ...ci, deadline: 1000 + MAX_CI_WAIT_MS + 1 } })!.ci, undefined)
+})

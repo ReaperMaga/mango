@@ -8,7 +8,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import type { RunChanges, TaskWorkspace } from '../types/orchestration.ts'
 import type { WorkspaceRequest, WorkspaceResult } from '../utils/workerWorktrees.ts'
 import { observedTestCommand } from '../utils/criterionEvidence.ts'
-import { verificationIdentity } from './verificationContext.ts'
+import { toolVersion, verificationIdentity } from './verificationContext.ts'
 
 interface Record extends TaskWorkspace {
   applying?: string
@@ -116,7 +116,7 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest, au
       const id = verificationIdentity({
         dir: at, tree: content, command, env,
         git: args => git(at, args),
-        version: (bin, args) => execFileSync(bin, args, { cwd: at, env, windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 20000, maxBuffer: 64 * 1024 }),
+        version: (bin, args) => toolVersion(bin, args, at, env),
       })
       if (id) out[command] = id
     }

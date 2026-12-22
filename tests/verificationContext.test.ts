@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { verificationIdentity } from '../app/coordinator/verificationContext.ts'
+import { toolVersion, verificationIdentity } from '../app/coordinator/verificationContext.ts'
 import { workspaceOperation } from '../app/coordinator/workspace.ts'
 
 function repo(t: { after(f: () => void): void }) {
@@ -126,4 +126,21 @@ test('the workspace protocol answers identities for snapshot and collect, and no
   const collected = workspaceOperation(dir, { op: 'collect', run: 'r', phase: 'p', task: 't', verify: ['node --test'] })
   assert.match(collected.identities!['node --test']!, /^[a-f0-9]{64}$/)
   assert.notEqual(collected.identities!['node --test'], asked.identities!['node --test'], 'the worker content differs')
+})
+
+test('the search path counts under the name Windows gives it', t => {
+  const { dir } = repo(t)
+  const base = { dir, tree: treeOf(dir), command: 'pnpm test', version: () => '1',
+    git: (args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', windowsHide: true }) }
+  const a = verificationIdentity({ ...base, env: { Path: 'C:/a' } })
+  assert.ok(a)
+  assert.notEqual(a, verificationIdentity({ ...base, env: { Path: 'C:/b' } }))
+})
+
+test('a package manager answers on this platform, and a file of that name in the project is never run', t => {
+  const { dir } = repo(t)
+  writeFileSync(join(dir, 'npm.cmd'), '@echo planted\r\n')
+  writeFileSync(join(dir, 'npm.exe'), 'not a program')
+  assert.match(toolVersion('npm', ['--version'], dir, { ...process.env }).trim(), /^\d+\.\d+/)
+  assert.throws(() => toolVersion('mango-no-such-tool', ['--version'], dir, { ...process.env }))
 })

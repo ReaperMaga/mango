@@ -7,7 +7,9 @@ import { cleanExcerpt, normalizeSource } from '~/utils/orchestrationSource'
 import { canRecheck, nextJob, parseReviewers, requestRecheck, reviewerPrompt, waitingMessages } from '~/utils/orchestration'
 import { resumable } from '~/utils/orchestratorView'
 import { setWorkerGroups, convertDraft, validateWorkflow } from '~/utils/runWorkflow'
+import { enforcesReadOnly } from '~/utils/runCapabilities'
 import { editPlan, invalidate } from '~/utils/runDecisions'
+import { MAX_CI_WAIT_MS } from '~/utils/runRecord'
 import { applyInboxAction, runContext, observedChecks, type InboxPayload } from '~/utils/runInbox'
 import { matchingEvidence, observedResults, reusableEvidence, reusedResults, reuseNote, verifyCommands } from '~/utils/runEvidence'
 import { workspaceSession, type WorkspaceRequest } from '~/utils/workerWorktrees'
@@ -518,6 +520,8 @@ export const useOrchestrator = defineStore('orchestrator', {
             if (s.planFirst !== undefined) o.settings.planFirst = s.planFirst
           }
           if (s.signOff !== undefined) o.settings.signOff = s.signOff
+          if (s.recheckApprovers !== undefined) o.settings.recheckApprovers = s.recheckApprovers
+          if (Number.isSafeInteger(s.ciWaitMs) && s.ciWaitMs! >= 0 && s.ciWaitMs! <= MAX_CI_WAIT_MS) o.settings.ciWaitMs = s.ciWaitMs || undefined
           if (s.requireTests !== undefined) o.settings.requireTests = s.requireTests
           if (s.holdBlockers !== undefined) o.settings.holdBlockers = s.holdBlockers
           if (s.earlyReview !== undefined) o.settings.earlyReview = s.earlyReview
@@ -1051,8 +1055,8 @@ export const useOrchestrator = defineStore('orchestrator', {
         return
       }
       if (!first.format && !convertDraft(first, [])) return
-      if (first.settings.planFirst && leadOf(first)?.agent !== 'codex' ||
-        first.workflow?.readOnly && first.personas.some(p => p.agent !== 'codex')) {
+      if (first.settings.planFirst && !enforcesReadOnly(leadOf(first)) ||
+        first.workflow?.readOnly && first.personas.some(p => !enforcesReadOnly(p))) {
         this.startErrors[id] = 'Choose Codex for read-only planning and read-only workflow participants.'
         return
       }
@@ -1451,7 +1455,7 @@ export const useOrchestrator = defineStore('orchestrator', {
       // Refused before any agent received the prompt: `notStarted`, so a manual recheck keeps the person's authorization.
       const refused = (error: string): TurnResult => ({ status: 'error', text: '', error, notStarted: true })
       if (!o || !p) return refused('This persona is no longer in the team')
-      if (opts.readOnly && p.agent !== 'codex') return refused('Choose Codex for read-only execution.')
+      if (opts.readOnly && !enforcesReadOnly(p)) return refused('Choose Codex for read-only execution.')
       const threads = useThreads()
       let chat: Thread
       try {

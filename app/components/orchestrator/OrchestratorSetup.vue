@@ -9,6 +9,7 @@ import { useWorkspace } from '~/stores/workspace'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
 import { isMod, modLabel } from '~/composables/useShortcuts'
 import { baseName } from '~/utils/paths'
+import { enforcesReadOnly } from '~/utils/runCapabilities'
 
 const props = defineProps<{ run: Orchestration }>()
 const orch = useOrchestrator()
@@ -36,8 +37,8 @@ const listed = computed(() => problems.value.filter(p => p.code !== 'no-goal').m
   const persona = props.run.personas.find(x => x.id === p.persona)
   return { ...p, text: persona ? t('orchestrator.problems.persona', { name: personaName(persona), problem: text }) : text }
 }))
-const codex = computed(() => props.run.settings.planFirst && props.run.personas.some(p => p.role === 'lead' && p.agent !== 'codex')
-  ? 'setupUI.planCodex' : props.run.workflow?.readOnly && props.run.personas.some(p => p.agent !== 'codex') ? 'setupUI.onlyCodex' : null)
+const codex = computed(() => props.run.settings.planFirst && props.run.personas.some(p => p.role === 'lead' && !enforcesReadOnly(p))
+  ? 'setupUI.planCodex' : props.run.workflow?.readOnly && props.run.personas.some(p => !enforcesReadOnly(p)) ? 'setupUI.onlyCodex' : null)
 const unavailable = computed(() => {
   const offered = agents.callable(props.run.projectPath)
   return [...new Set(props.run.personas.map(p => p.agent))].filter(id => !offered.some(a => a.id === id))

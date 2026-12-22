@@ -13,6 +13,7 @@
  * marker, a large ignored file, a toolchain that does not answer. Limits: the toolchain and environment are those of the
  * process computing the identity, which the agent's own shell may not share; files outside the repository are not seen.
  */
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -84,9 +85,27 @@ export function verificationIdentity(input: VerificationInput): string | null {
       installed = marker + ':' + sha(readFileSync(join(input.dir, marker)).toString('base64'))
     }
     const versions = tool.versions.map(([bin, args]) => bin + ':' + input.version(bin, args).trim())
-    const env = ENV.map(k => k + ':' + (input.env[k] === undefined ? '-' : sha(input.env[k]!)))
+    // A copy of Windows' environment is an ordinary object: its `Path` is this list's `PATH`.
+    const named = new Map(Object.entries(input.env).map(([k, v]) => [k.toUpperCase(), v]))
+    const env = ENV.map((k) => {
+      const v = input.env[k] ?? named.get(k)
+      return k + ':' + (v === undefined ? '-' : sha(v))
+    })
     return sha('mango-verification-v1', command, prefix, input.tree, ...files, installed, ...versions, ...env)
   } catch {
     return null
   }
+}
+
+/** On Windows the package managers are `.cmd` files, which only `cmd` runs. */
+const CMD_SHIMS = ['npm', 'pnpm', 'yarn']
+
+/**
+ * A toolchain's version output, run in `cwd` (a version manager may pick by folder). `bin` and `args` come only from
+ * `TOOLS`, so nothing of a project or a reply reaches `cmd`, which is also told not to look for them in `cwd`.
+ */
+export function toolVersion(bin: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, platform = process.platform): string {
+  const options = { cwd, env, windowsHide: true, encoding: 'utf8' as const, stdio: ['ignore', 'pipe', 'ignore'] as ['ignore', 'pipe', 'ignore'], timeout: 20000, maxBuffer: 64 * 1024 }
+  if (platform !== 'win32' || !CMD_SHIMS.includes(bin)) return execFileSync(bin, args, options)
+  return execFileSync(env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', [bin, ...args].join(' ')], { ...options, env: { ...env, NoDefaultCurrentDirectoryInExePath: '1' } })
 }

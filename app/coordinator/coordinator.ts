@@ -47,6 +47,7 @@ import { ghTracker, type GhExec } from './tracker.ts'
 import { workspaceSession, type WorkspaceDriver } from '../utils/workerWorktrees.ts'
 import { interruptAttempts, observeAnswer } from '../utils/runObservations.ts'
 import { applyInboxAction, observedChecks, validInboxFiles, type InboxPayload } from '../utils/runInbox.ts'
+import { enforcesReadOnly } from '../utils/runCapabilities.ts'
 import { matchingEvidence, observedResults, reusableEvidence, reusedResults, reuseNote, verifyCommands } from '../utils/runEvidence.ts'
 import { attachmentNote } from '../utils/attachments/shared.ts'
 import { historyTip, holdsTip, lostTo, runEnvelope, supportedEnvelope } from '../utils/sharedRuns.ts'
@@ -167,8 +168,8 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
   const tip = folders.readTip?.() ?? null
   if (!holdsTip(loaded, tip)) return behind(opts, loaded, read!.rev, tip!, nextRev)
   const o: Orchestration = loaded
-  if (o.format === 2 && (o.settings.planFirst && leadOf(o)?.agent !== 'codex' ||
-    o.workflow?.readOnly && o.personas.some(p => p.agent !== 'codex'))) {
+  if (o.format === 2 && (o.settings.planFirst && !enforcesReadOnly(leadOf(o)) ||
+    o.workflow?.readOnly && o.personas.some(p => !enforcesReadOnly(p)))) {
     log('This coordinator requires Codex for read-only turns.')
     return { code: 2, end: 'unreadable' }
   }
@@ -335,7 +336,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     if (!adapter) return { status: 'error', text: '', error: `${cli} cannot run here`, notStarted: true }
     const provider = isProvider(p.agent) ? opts.handoff.providers[p.agent] : undefined
     if (isProvider(p.agent) && !provider) return { status: 'error', text: '', error: `No key for ${p.agent} was handed to the environment`, notStarted: true }
-    if (topts.readOnly && cli !== 'codex') return { status: 'error', text: '', error: 'Read-only turns require Codex.', notStarted: true }
+    if (topts.readOnly && !enforcesReadOnly({ agent: cli })) return { status: 'error', text: '', error: 'Read-only turns require Codex.', notStarted: true }
     const worktree = await workspace.before(topts.phase, topts.task)
     // Checks that already passed on exactly this content (`utils/runEvidence.ts`): the job is told, never made to rerun.
     const phase = topts.phase
