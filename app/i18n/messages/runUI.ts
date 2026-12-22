@@ -259,6 +259,12 @@ const words = {
   ciOlder: ['For an earlier commit', 'Für einen früheren Commit', 'Для предыдущего коммита'],
   ciPendingCount: ['{pending} of {total} checks pending', '{pending} von {total} Prüfungen ausstehend', 'Ожидают проверок: {pending} из {total}'],
   ciFailedChecks: ['Failed checks', 'Fehlgeschlagene Prüfungen', 'Непройденные проверки'],
+  waitWorker: ['Waiting for a free worker', 'Wartet auf einen freien Worker', 'Ожидание свободного исполнителя'],
+  heldDependency: ['Waiting for {task} to finish', 'Wartet, bis {task} fertig ist', 'Ожидание завершения задачи «{task}»'],
+  heldFiles: ['Waiting for {task}, which is changing {label}', 'Wartet auf {task}, die {label} ändert', 'Ожидание задачи «{task}», которая меняет {label}'],
+  heldFilesOverlap: ['Waiting for {task}, whose files overlap', 'Wartet auf {task}, deren Dateien sich überschneiden', 'Ожидание задачи «{task}»: файлы пересекаются'],
+  heldResource: ['Waiting for {task}, which is using {label}', 'Wartet auf {task}, die {label} nutzt', 'Ожидание задачи «{task}», которая использует {label}'],
+  heldResourceAny: ['Waiting for {task}, which is using a shared resource', 'Wartet auf {task}, die eine gemeinsame Ressource nutzt', 'Ожидание задачи «{task}», которая занимает общий ресурс'],
   otherEvidence: ['Other observations', 'Weitere Beobachtungen', 'Другие наблюдения'],
 } satisfies Record<string, [string, string, string]>
 
