@@ -11,7 +11,6 @@ export const worktrees: Messages['worktrees'] = {
   widget: {
     count: '{n} Worktree | {n} Worktrees',
     countUnity: '{n} Workspace | {n} Workspaces',
-    project: 'Projektordner',
     worktree: 'Worktree',
     workspace: 'Workspace',
     inProject: 'Im Projektordner',
@@ -34,7 +33,6 @@ export const worktrees: Messages['worktrees'] = {
   actionsFor: 'Aktionen für {name}',
   reading: 'Worktrees werden gelesen …',
   none: 'Dieses Projekt hat keine Worktrees.',
-  emptyTitle: 'Bisher nur der Projektordner',
   emptyHint: 'Ein Chat in einem neuen Worktree bekommt einen eigenen Ordner und Branch, sodass sein Agent neben den anderen arbeitet, ohne ihre Dateien anzufassen. Ist er fertig, führst du ihn von hier aus zusammen oder öffnest einen Pull Request.',
   emptyHintUnity: 'Ein Chat in einem neuen Workspace bekommt einen eigenen Ordner und einen eigenen Unterbranch, sodass sein Agent neben den anderen arbeitet, ohne ihre Dateien anzufassen.',
   state: {
@@ -113,4 +111,6 @@ export const worktrees: Messages['worktrees'] = {
     loses: 'Wer ihn trotzdem entfernt, verwirft diese Änderungen.',
     anyway: 'Trotzdem entfernen',
   },
+  ahead: '{n} voraus',
+  behind: '{n} zurück',
 }

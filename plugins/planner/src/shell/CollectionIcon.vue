@@ -14,6 +14,6 @@ const color = computed(() => (props.collection.color === 'neutral' ? 'var(--fg-s
 </template>
 
 <style scoped>
-.pl-cicon { flex: none; display: inline-grid; place-items: center; width: 15px; height: 15px; }
-.pl-cicon > svg { width: 15px; height: 15px; stroke-width: 1.75; }
+.pl-cicon { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; }
+.pl-cicon > svg { width: 16px; height: 16px; stroke-width: 1.75; }
 </style>

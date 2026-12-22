@@ -10,6 +10,7 @@ import { copyText } from '~/utils/clipboard'
 import { envOf } from '~/utils/envShared'
 import { MAX_ATTACHMENTS, blobToBase64 } from '~/utils/attachments'
 
+/** A chat, an issue or a failed job as the goal of a run: which project, what goes along, and what the draft there already says. */
 const ws = useWorkspace()
 const orch = useOrchestrator()
 const git = useGit()
@@ -96,40 +97,30 @@ async function apply() {
 </script>
 
 <template>
-  <UiDialog :open="!!proposal" :title="t('setupUI.open')" :width="570" :dismissible="!copying" @close="proposal = null">
-    <fieldset v-if="proposal" class="proposal" :disabled="copying">
-      <UiField for="orc-destination" :label="t('setupUI.target')">
-        <OrchestratorSelect id="orc-destination" v-model="path" size="field" :label="t('setupUI.target')"
-          :placeholder="t('common.actions.choose')" :disabled="copying || ws.openProjects.some(p => p.path === proposal?.path)"
-          :options="ws.openProjects.map(p => ({ value: p.path, label: p.path }))" />
+  <UiDialog :open="!!proposal" :title="t('setupUI.open')" :width="560" :dismissible="!copying" @close="proposal = null">
+    <template v-if="proposal">
+      <UiField :label="t('setupUI.target')" :hint="branch || undefined">
+        <UiSelect v-model="path" :label="t('setupUI.target')" :placeholder="t('common.actions.choose')" :disabled="copying || ws.openProjects.some(p => p.path === proposal?.path)" :options="ws.openProjects.map(p => ({ value: p.path, label: p.path }))" />
       </UiField>
-      <code v-if="branch">{{ branch }}</code>
-      <p v-if="locked">{{ t('setupUI.active') }}</p>
-      <template v-else-if="current?.goal">
-        <strong>{{ t('setupUI.previous') }} · {{ current.title }}</strong>
-        <pre>{{ current.goal }}</pre>
-        <p v-if="current.source">{{ t('setupUI.relink', { name: current.source.title }) }}</p>
-      </template>
-      <strong>{{ proposal.source.repo }} {{ proposal.source.title }}</strong>
-      <pre class="selectable">{{ proposal.goal }}</pre>
-      <label v-for="(snippet, i) in context" :key="i">
-        <input v-model="chosen" type="checkbox" :value="i">
-        {{ t(proposal.excerpts ? 'setupUI.excerpt' : 'setupUI.reply') }}
-        <pre>{{ snippet }}</pre>
-      </label>
-      <template v-if="!locked && path === proposal.path">
-        <label v-for="file in proposal.files" :key="file.id"><input v-model="files" type="checkbox" :value="file.id"> {{ file.name }}</label>
-        <p v-if="total && envOf(path)">{{ t('orchestrator.setup.remoteFiles') }}</p>
-      </template>
-      <template v-if="mismatch && path && !locked">
-        <p>{{ t('setupUI.mismatch', { from: proposal.source.branch, to: branch || '—' }) }}</p>
-        <label><input v-model="accepted" type="checkbox"> {{ t('setupUI.continue') }}</label>
-      </template>
-      <p>{{ t('setupUI.importHint') }}</p>
-      <p v-if="total > MAX_ATTACHMENTS" role="alert">{{ t('chat.composer.tooMany', { n: MAX_ATTACHMENTS }) }}</p>
-      <p v-if="copying" role="status">{{ t('setupUI.busyTransfer') }}</p>
-      <p v-if="failed || tooLong" role="alert">{{ t(tooLong ? 'setupUI.startLimit' : 'setupUI.failed') }}</p>
-    </fieldset>
+      <p v-if="locked" class="is-wait">{{ t('setupUI.active') }}</p>
+      <UiField v-else-if="current?.goal" :label="`${t('setupUI.previous')} · ${current.title}`" :hint="current.source ? t('setupUI.relink', { name: current.source.title }) : undefined"><pre class="imp selectable">{{ current.goal }}</pre></UiField>
+      <UiField :label="[proposal.source.repo, proposal.source.title].filter(Boolean).join(' ')" :hint="t('setupUI.importHint')"><pre class="imp selectable">{{ proposal.goal }}</pre></UiField>
+      <div v-for="(snippet, i) in context" :key="i" class="imp__c">
+        <UiCheckbox v-model="chosen" :value="i" :label="t(proposal.excerpts ? 'setupUI.excerpt' : 'setupUI.reply')" :disabled="copying" />
+        <pre class="imp selectable">{{ snippet }}</pre>
+      </div>
+      <div v-if="!locked && path === proposal.path && proposal.files?.length" class="imp__c">
+        <UiCheckbox v-for="file in proposal.files" :key="file.id" v-model="files" :value="file.id" :label="file.name" :disabled="copying" />
+        <p v-if="total && envOf(path)" class="m-small m-quiet">{{ t('orchestrator.setup.remoteFiles') }}</p>
+      </div>
+      <div v-if="mismatch && path && !locked" class="imp__c">
+        <p class="is-wait">{{ t('setupUI.mismatch', { from: proposal.source.branch, to: branch || '—' }) }}</p>
+        <UiCheckbox v-model="accepted" :label="t('setupUI.continue')" />
+      </div>
+      <p v-if="total > MAX_ATTACHMENTS" class="is-fail" role="alert">{{ t('chat.composer.tooMany', { n: MAX_ATTACHMENTS }) }}</p>
+      <p v-if="copying" class="is-run" role="status">{{ t('setupUI.busyTransfer') }}</p>
+      <p v-if="failed || tooLong" class="is-fail" role="alert">{{ t(tooLong ? 'setupUI.startLimit' : 'setupUI.failed') }}</p>
+    </template>
     <template #footer>
       <UiButton variant="ghost" :disabled="copying" @click="proposal = null">{{ t('common.actions.cancel') }}</UiButton>
       <UiButton v-if="locked || tooLong" @click="copyText(goal).then(ok => copied = ok)">{{ t(copied ? 'common.actions.copied' : 'common.actions.copy') }}</UiButton>
@@ -140,8 +131,7 @@ async function apply() {
 </template>
 
 <style scoped>
-.proposal { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; padding: 0; margin: 0; border: 0; overflow-wrap: anywhere; }
-pre { margin: 0; max-height: 150px; overflow: auto; white-space: pre-wrap; font: inherit; background: var(--bg-inset); padding: var(--space-2); border-radius: var(--radius-sm); }
-p { margin: 0; color: var(--fg-muted); }
-p[role="alert"] { color: var(--ripe-error-fg); }
+.imp { max-height: 160px; margin: 0; padding: 7px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg-inset); font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.imp__c { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.imp__c p { margin: 0; }
 </style>

@@ -1,6 +1,7 @@
 import type { Orchestration, Phase, PhaseTask, RunChanges } from '../types/orchestration.ts'
 import type { Thread, Attachment } from '../types/chat.ts'
 import { baseName } from './paths.ts'
+import { redactCredentials } from './runRedaction.ts'
 
 /** Only structured, current activity can contribute to the sidebar. Never display a shell target. */
 export function liveTool(chat?: Thread | null) {
@@ -76,6 +77,7 @@ export function capturesOf(run: Orchestration) {
     function put(c: Omit<Capture, 'group' | 'phase'>) {
       const key = c.file?.id ?? c.id
       if (all.has(key)) return
+      c = { ...c, title: redactCredentials(c.title) }
       const screen = c.title.toLowerCase().replace(/\b(before|after|vorher|nachher)\b|(?:^|\s)(до|после)(?=$|\s)/g, '')
         .replace(/^[\s:–—-]+|[\s:–—-]+$/g, '').replace(/\s+/g, ' ')
       all.set(key, { ...c, phase: p.id, group: JSON.stringify([p.id, c.task, screen]) })

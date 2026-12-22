@@ -6,20 +6,21 @@ import { formatDuration } from '~/utils/time'
 type Step = Extract<Part, { type: 'thinking' } | { type: 'tool' }>
 
 /**
- * A run of consecutive thinking and tool rows, folded under one summary line
- * ("Thought for 7s, ran 3 commands, read 2 files"), opening to an indented list. Only finished
- * steps are here: the one under way is named in the status line over the composer (ChatWorking)
- * and joins the list when it ends.
+ * Consecutive thinking and tool steps behind one line that says them all ("Thought for 7s, ran 3 commands,
+ * read 2 files"); it opens to a row for each. A step still under way (`live`) is named in the composer's box
+ * (ChatWorking) and shows here only while the list is open; the line counts it once it ends.
  */
-const props = defineProps<{ steps: Step[] }>()
+const props = defineProps<{ steps: Step[]; live?: boolean }>()
 const { t } = useI18n()
 const open = ref(false)
+
+const ended = computed(() => (props.live ? props.steps.filter(s => (s.type === 'tool' ? s.status !== 'running' : s.seconds > 0)) : props.steps))
 
 const summary = computed(() => {
   // Phrases in order of first appearance; each tool kind counted on its own.
   const counts = new Map<ToolKind | 'thinking' | 'browser', number>()
   let seconds = 0
-  for (const s of props.steps) {
+  for (const s of ended.value) {
     // Steps in Mango's browser (labelled so by the adapters) are counted as browser use, not page fetches.
     const key = s.type === 'thinking' ? 'thinking' : s.label === 'Browser' ? 'browser' : s.tool
     counts.set(key, (counts.get(key) ?? 0) + 1)
@@ -33,52 +34,29 @@ const summary = computed(() => {
   return text.charAt(0).toUpperCase() + text.slice(1)
 })
 
-const failed = computed(() => props.steps.filter(s => s.type === 'tool' && s.status === 'error').length)
+const failed = computed(() => ended.value.filter(s => s.type === 'tool' && s.status === 'error').length)
 </script>
 
 <template>
-  <div class="steps" :class="{ 'is-open': open }">
+  <div v-if="ended.length" class="steps">
     <button type="button" class="steps__head" :aria-expanded="open" @click="open = !open">
-      <ChevronRight class="steps__caret" aria-hidden="true" />
-      <span class="steps__sum">{{ summary }}</span>
-      <span v-if="failed" class="steps__failed">· {{ t('chat.steps.failed', { n: failed }) }}</span>
+      <span class="m-cut">{{ summary }}<span v-if="failed" class="is-fail"> · {{ t('chat.steps.failed', { n: failed }) }}</span></span>
+      <ChevronRight aria-hidden="true" />
     </button>
-    <UiReveal>
-      <div v-if="open" class="steps__body">
-        <template v-for="(s, i) in steps" :key="s.id ?? i">
-          <ChatThinking v-if="s.type === 'thinking'" :text="s.text" :seconds="s.seconds" />
-          <ChatTool v-else :part="s" />
-        </template>
-      </div>
-    </UiReveal>
+    <div v-if="open" class="steps__body">
+      <template v-for="(s, i) in steps" :key="s.id ?? i">
+        <ChatThinking v-if="s.type === 'thinking'" :text="s.text" :seconds="s.seconds" />
+        <ChatTool v-else :part="s" />
+      </template>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.steps { display: flex; flex-direction: column; font-size: var(--text-sm); }
-.steps__head {
-  display: inline-flex;
-  align-items: center;
-  align-self: flex-start;
-  gap: 4px;
-  max-width: 100%;
-  min-height: 28px;
-  color: var(--fg-subtle);
-  border-radius: var(--radius-xs);
-  text-align: left;
-}
-.steps__head:hover { color: var(--fg-muted); }
-.steps__head:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.steps__caret { width: 13px; height: 13px; flex: none; transition: transform var(--dur-fast) var(--ease-out); }
-.steps.is-open .steps__caret { transform: rotate(90deg); }
-.steps__sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.steps__failed { flex: none; color: var(--ripe-error-fg); }
-/* Opened: the steps as an indented list on a hairline. */
-.steps__body {
-  display: flex;
-  flex-direction: column;
-  margin: 2px 0 4px 6px;
-  padding-left: var(--space-4);
-  border-left: 1px solid var(--line);
-}
+/* Its words on the text edge (24), the hover fill 8px around them. */
+.steps__head { display: flex; align-items: center; gap: 4px; max-width: calc(100% - 32px); height: var(--h-row); margin-left: 16px; padding: 0 8px; border-radius: var(--radius-sm); color: var(--fg-muted); font-size: var(--text-sm); line-height: var(--lh-sm); text-align: left; }
+.steps__head:hover { background: var(--bg-hover); color: var(--fg); }
+.steps__head svg { flex: none; width: 16px; height: 16px; stroke-width: 1.75; color: var(--fg-subtle); }
+.steps__head[aria-expanded='true'] svg { transform: rotate(90deg); }
+.steps__body { margin-top: 4px; }
 </style>

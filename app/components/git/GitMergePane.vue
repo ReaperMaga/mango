@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type * as Monaco from 'monaco-editor'
-import { Bot, Check, ChevronDown, ChevronUp, CircleAlert, FileWarning, RefreshCw, X } from 'lucide-vue-next'
+import { ArrowDown, ArrowUp, Bot, RefreshCw, X } from 'lucide-vue-next'
 import type { GitConflict, GitOperation } from '~/types/ipc'
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
@@ -43,11 +43,6 @@ const row = computed(() => status.value?.files.find(f => f.path === tab.value?.f
 /** Still in conflict: the backend has not been told it is resolved. */
 const inConflict = computed(() => !!row.value?.conflicted)
 const otherConflicts = computed(() => (status.value?.files ?? []).filter(f => f.conflicted && f.path !== tab.value?.file))
-const dir = computed(() => {
-  const f = tab.value?.file ?? ''
-  const i = f.lastIndexOf('/')
-  return i > 0 ? f.slice(0, i) : ''
-})
 
 /* ---------- what each side has ---------- */
 
@@ -127,6 +122,9 @@ const markersLeft = computed(() => (editable.value ? !!parsed.value && (blocks.v
 const oursHost = ref<HTMLElement | null>(null)
 const theirsHost = ref<HTMLElement | null>(null)
 const resultHost = ref<HTMLElement | null>(null)
+function setHost(which: 'ours' | 'theirs', el: unknown) {
+  (which === 'ours' ? oursHost : theirsHost).value = el as HTMLElement | null
+}
 let monaco: MonacoApi | null = null
 let oursEd: Monaco.editor.IStandaloneCodeEditor | null = null
 let theirsEd: Monaco.editor.IStandaloneCodeEditor | null = null
@@ -150,7 +148,7 @@ function baseOptions(readOnly: boolean, label: string): Monaco.editor.IStandalon
     domReadOnly: readOnly,
     fontFamily: fontFamily(),
     fontSize: 12.5,
-    lineHeight: 19,
+    lineHeight: 20,
     fontLigatures: false,
     minimap: { enabled: false },
     scrollBeyondLastLine: false,
@@ -158,7 +156,7 @@ function baseOptions(readOnly: boolean, label: string): Monaco.editor.IStandalon
     bracketPairColorization: { enabled: false },
     ...{ 'bracketPairColorization.enabled': false },
     guides: { indentation: !readOnly, bracketPairs: false },
-    padding: { top: 6, bottom: 6 },
+    padding: { top: 8, bottom: 8 },
     smoothScrolling: !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
     fixedOverflowWidgets: true,
     overviewRulerBorder: false,
@@ -168,7 +166,7 @@ function baseOptions(readOnly: boolean, label: string): Monaco.editor.IStandalon
     lineNumbersMinChars: 3,
     stickyScroll: { enabled: false },
     contextmenu: !readOnly,
-    scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10, useShadows: false },
+    scrollbar: { verticalScrollbarSize: 8, horizontalScrollbarSize: 8, useShadows: false },
   }
 }
 
@@ -377,7 +375,7 @@ function zones() {
       add(words.ours, 'ours')
       add(words.theirs, 'theirs')
       add(words.both, 'both')
-      return acc.addZone({ afterLineNumber: b.start, heightInPx: 26, domNode: node })
+      return acc.addZone({ afterLineNumber: b.start, heightInPx: 28, domNode: node })
     })
   })
 }
@@ -495,6 +493,12 @@ function solve() {
   if (tab.value) void solveConflicts(folder.value, [tab.value.file], props.tabId)
 }
 
+const choices = computed(() => [
+  { id: 'ours' as const, label: acceptWords.value.ours, short: acceptWords.value.oursShort, keys: 'Alt+1' },
+  { id: 'theirs' as const, label: acceptWords.value.theirs, short: acceptWords.value.theirsShort, keys: 'Alt+2' },
+  { id: 'both' as const, label: acceptWords.value.both, short: acceptWords.value.bothShort, keys: 'Alt+3' },
+])
+
 /** The header's word for where the file stands. */
 const stateWord = computed(() => {
   if (!inConflict.value) return t('git.merge.state.resolved')
@@ -521,56 +525,50 @@ async function overwrite() {
 <template>
   <section
     class="mp"
-    :class="{ 'is-active': active, 'is-split': split }"
     :aria-label="tab ? t('git.merge.editorFor', { file: tab.file }) : t('git.merge.editor')"
     @keydown="onKey"
   >
-    <header v-if="tab" class="mp__head">
-      <h2 class="mp__name" :title="tab.file">{{ tab.name }}</h2>
-      <span v-if="dir" class="mp__dir"><bdi>{{ dir }}</bdi></span>
-      <span class="mp__state" :class="{ 'is-open': inConflict, 'is-done': !inConflict }">{{ stateWord }}</span>
-      <span v-if="saveState" class="mp__save">{{ saveState }}</span>
-      <span class="mp__spacer" />
-      <UiButton v-if="inConflict && textual" size="sm" class="mp__solve" :disabled="busy" :title="solveTitle" :aria-label="t('git.merge.solveFile')" @click="solve"><Bot /><span class="mp__wide">{{ t('git.merge.solveFile') }}</span></UiButton>
-      <UiButton v-if="inConflict" size="sm" :variant="unready ? 'secondary' : 'primary'" :loading="git.isBusy(folder, 'stage')" :disabled="busy" :title="t(lore ? 'git.merge.markResolvedLoreTitle' : 'git.merge.markResolvedTitle')" @click="markResolved()">
-        <Check />{{ t('git.merge.markResolved') }}
-      </UiButton>
-      <UiButton v-else-if="otherConflicts.length" ref="nextBtn" size="sm" variant="primary" @click="nextFile">{{ t('git.merge.nextFile', otherConflicts.length) }}</UiButton>
-      <UiIconButton size="sm" :label="t('git.merge.reload')" @click="loadSides(); git.refresh(folder)"><RefreshCw /></UiIconButton>
-      <UiIconButton v-if="split" size="sm" :label="t('git.closePane')" @click.stop="threads.closePane(paneId)"><X /></UiIconButton>
-    </header>
+    <GitPaneHead v-if="tab" :file="tab.file" :pane-id="paneId" :split="split" :active="active">
+      <span class="m-cut" :class="inConflict ? 'is-wait' : 'is-done'">{{ stateWord }}<span v-if="saveState" class="m-quiet"> · {{ saveState }}</span></span>
+      <template #actions>
+        <UiButton v-if="inConflict && textual" size="sm" variant="ghost" class="mp__wide" :disabled="busy" :title="solveTitle" @click="solve">{{ t('git.merge.solveFile') }}</UiButton>
+        <UiIconButton v-if="inConflict && textual" class="mp__narrow" :label="t('git.merge.solveFile')" :disabled="busy" @click="solve"><Bot /></UiIconButton>
+        <UiIconButton :label="t('git.merge.reload')" @click="loadSides(); git.refresh(folder)"><RefreshCw /></UiIconButton>
+        <UiButton v-if="inConflict" size="sm" class="mp__done" :variant="unready ? 'secondary' : 'primary'" :loading="git.isBusy(folder, 'stage')" :disabled="busy" :title="t(lore ? 'git.merge.markResolvedLoreTitle' : 'git.merge.markResolvedTitle')" @click="markResolved()">{{ t('git.merge.markResolved') }}</UiButton>
+        <UiButton v-else-if="otherConflicts.length" ref="nextBtn" size="sm" class="mp__done" variant="primary" @click="nextFile">{{ t('git.merge.nextFile', otherConflicts.length) }}</UiButton>
+      </template>
+    </GitPaneHead>
 
-    <div v-if="insisting" class="mp__bar" role="alertdialog" :aria-label="t('git.merge.markersLeftLabel')" @keydown.esc.stop.prevent="insisting = false">
-      <FileWarning class="mp__bar-icon is-waiting" aria-hidden="true" />
-      <span class="mp__bar-text">{{ wholeOnly ? t('git.merge.noSideYet') : lore ? t('git.merge.markersLeftLore', Math.max(1, blocks.length)) : t('git.merge.markersLeft', Math.max(1, blocks.length)) }}</span>
-      <UiButton ref="keepBtn" size="sm" variant="ghost" @click="insisting = false">{{ t('git.merge.keepResolving') }}</UiButton>
-      <UiButton v-if="!lore || wholeOnly" size="sm" variant="danger" @click="markResolved(true)">{{ t('git.merge.markAnyway') }}</UiButton>
-    </div>
-    <div v-else-if="resolveError" class="mp__bar" role="alert">
-      <CircleAlert class="mp__bar-icon is-error" aria-hidden="true" />
-      <span class="mp__bar-text is-error selectable">{{ resolveError }}</span>
-      <UiIconButton size="sm" :label="t('git.panel.dismiss')" @click="resolveError = null"><X /></UiIconButton>
-    </div>
-    <div v-else-if="result?.conflict" class="mp__bar" role="alert">
-      <FileWarning class="mp__bar-icon is-waiting" aria-hidden="true" />
-      <span class="mp__bar-text">{{ t('files.editor.changedOnDisk', { name: tab?.name }) }}</span>
-      <UiButton size="sm" variant="danger" @click="reloadFromDisk">{{ t('files.editor.discardEdits') }}</UiButton>
-      <UiButton size="sm" variant="danger" :loading="result.saving" @click="overwrite">{{ t('files.editor.overwrite') }}</UiButton>
-    </div>
-    <div v-else-if="result?.saveError" class="mp__bar" role="alert">
-      <CircleAlert class="mp__bar-icon is-error" aria-hidden="true" />
-      <span class="mp__bar-text is-error selectable">{{ failureText(result.saveError) }}</span>
-      <UiButton size="sm" :loading="result.saving" @click="save">{{ t('common.actions.retry') }}</UiButton>
-    </div>
+    <FilesPaneBar v-if="insisting" tone="wait" role="alertdialog" :aria-label="t('git.merge.markersLeftLabel')" @keydown.esc.stop.prevent="insisting = false">
+      {{ wholeOnly ? t('git.merge.noSideYet') : lore ? t('git.merge.markersLeftLore', Math.max(1, blocks.length)) : t('git.merge.markersLeft', Math.max(1, blocks.length)) }}
+      <template #actions>
+        <UiButton ref="keepBtn" size="sm" variant="ghost" @click="insisting = false">{{ t('git.merge.keepResolving') }}</UiButton>
+        <UiButton v-if="!lore || wholeOnly" size="sm" variant="danger" @click="markResolved(true)">{{ t('git.merge.markAnyway') }}</UiButton>
+      </template>
+    </FilesPaneBar>
+    <FilesPaneBar v-else-if="resolveError" tone="fail" role="alert">
+      {{ resolveError }}
+      <template #actions><UiIconButton :label="t('git.panel.dismiss')" @click="resolveError = null"><X /></UiIconButton></template>
+    </FilesPaneBar>
+    <FilesPaneBar v-else-if="result?.conflict" tone="wait" role="alert">
+      {{ t('files.editor.changedOnDisk', { name: tab?.name }) }}
+      <template #actions>
+        <UiButton size="sm" variant="danger" @click="reloadFromDisk">{{ t('files.editor.discardEdits') }}</UiButton>
+        <UiButton size="sm" variant="danger" :loading="result.saving" @click="overwrite">{{ t('files.editor.overwrite') }}</UiButton>
+      </template>
+    </FilesPaneBar>
+    <FilesPaneBar v-else-if="result?.saveError" tone="fail" role="alert">
+      {{ failureText(result.saveError) }}
+      <template #actions><UiButton size="sm" :loading="result.saving" @click="save">{{ t('common.actions.retry') }}</UiButton></template>
+    </FilesPaneBar>
 
     <p v-if="sidesError || failed" class="mp__error selectable" role="alert">{{ sidesError ?? failed }}</p>
 
     <!-- Taken whole: a binary file, one too large, one a side deleted, one outside the folder. -->
     <div v-if="wholeOnly && sides" class="mp__whole">
-      <FileWarning class="mp__whole-icon" aria-hidden="true" />
-      <p class="mp__whole-text">{{ wholeOnly }}</p>
-      <p class="mp__whole-hint">{{ inConflict ? (lore ? t('git.merge.whole.hintLore') : t('git.merge.whole.hint')) : t('git.merge.whole.done') }}</p>
-      <div v-if="inConflict" class="mp__whole-btns">
+      <p class="m-name">{{ wholeOnly }}</p>
+      <p class="m-second">{{ inConflict ? (lore ? t('git.merge.whole.hintLore') : t('git.merge.whole.hint')) : t('git.merge.whole.done') }}</p>
+      <div v-if="inConflict" class="m-acts">
         <UiButton size="sm" :loading="git.isBusy(folder, 'take')" :disabled="busy" @click="take('ours')">
           {{ sides.ours.present ? acceptWords.useOurs : t('git.merge.use.deleteLike', { name: sideNames.ours.name || sideNames.ours.title }) }}
         </UiButton>
@@ -582,37 +580,26 @@ async function overwrite() {
 
     <div v-show="!wholeOnly" class="mp__body">
       <div class="mp__sides">
-        <div class="mp__side">
-          <div class="mp__side-head">
-            <span class="mp__side-title">{{ sideNames.ours.title }}</span>
-            <span v-if="sideNames.ours.name" class="mp__side-name" :title="sideNames.ours.name">{{ sideNames.ours.name }}</span>
-            <span class="mp__spacer" />
-            <UiButton v-if="inConflict" size="sm" variant="ghost" class="mp__use" :disabled="busy" :title="t('git.merge.useTitle')" @click="take('ours')">{{ acceptWords.useOurs }}</UiButton>
+        <div v-for="which in (['ours', 'theirs'] as const)" :key="which" class="mp__side">
+          <div class="mp__line">
+            <span class="mp__title">{{ sideNames[which].title }}</span>
+            <span v-if="sideNames[which].name" class="m-cut m-quiet" :title="sideNames[which].name">{{ sideNames[which].name }}</span>
+            <UiButton v-if="inConflict" size="sm" variant="ghost" class="mp__end" :disabled="busy" :title="t('git.merge.useTitle')" @click="take(which)">{{ which === 'ours' ? acceptWords.useOurs : acceptWords.useTheirs }}</UiButton>
           </div>
-          <div ref="oursHost" class="mp__ed monaco-component" />
-        </div>
-        <div class="mp__side">
-          <div class="mp__side-head">
-            <span class="mp__side-title">{{ sideNames.theirs.title }}</span>
-            <span v-if="sideNames.theirs.name" class="mp__side-name" :title="sideNames.theirs.name">{{ sideNames.theirs.name }}</span>
-            <span class="mp__spacer" />
-            <UiButton v-if="inConflict" size="sm" variant="ghost" class="mp__use" :disabled="busy" :title="t('git.merge.useTitle')" @click="take('theirs')">{{ acceptWords.useTheirs }}</UiButton>
-          </div>
-          <div ref="theirsHost" class="mp__ed monaco-component" />
+          <div :ref="el => setHost(which, el)" class="mp__ed monaco-component" />
         </div>
       </div>
 
-      <div class="mp__bar mp__nav" role="toolbar" :aria-label="t('git.merge.blocks')">
-        <span class="mp__side-title mp__wide">{{ t('git.merge.result') }}</span>
-        <span class="mp__counter tabular" aria-live="polite"><span class="mp__wide">{{ counter }}</span><span class="mp__narrow" aria-hidden="true">{{ blocks.length ? `${current + 1}/${blocks.length}` : '0' }}</span></span>
-        <UiIconButton size="sm" :label="`${t('git.merge.prev')} (Shift+F7)`" :disabled="!blocks.length" @click="step(-1)"><ChevronUp /></UiIconButton>
-        <UiIconButton size="sm" :label="`${t('git.merge.next')} (F7)`" :disabled="!blocks.length" @click="step(1)"><ChevronDown /></UiIconButton>
-        <span class="mp__spacer" />
-        <template v-if="blocks.length">
-          <UiButton size="sm" variant="ghost" :aria-label="acceptWords.ours" :title="`${acceptWords.ours} (Alt+1)`" @click="accept('ours')"><span class="mp__wide">{{ acceptWords.ours }}</span><span class="mp__narrow">{{ acceptWords.oursShort }}</span></UiButton>
-          <UiButton size="sm" variant="ghost" :aria-label="acceptWords.theirs" :title="`${acceptWords.theirs} (Alt+2)`" @click="accept('theirs')"><span class="mp__wide">{{ acceptWords.theirs }}</span><span class="mp__narrow">{{ acceptWords.theirsShort }}</span></UiButton>
-          <UiButton size="sm" variant="ghost" :aria-label="acceptWords.both" :title="`${acceptWords.both} (Alt+3)`" @click="accept('both')"><span class="mp__wide">{{ acceptWords.both }}</span><span class="mp__narrow">{{ acceptWords.bothShort }}</span></UiButton>
-        </template>
+      <div class="mp__line mp__nav" role="toolbar" :aria-label="t('git.merge.blocks')">
+        <span class="mp__title mp__wide">{{ t('git.merge.result') }}</span>
+        <span class="m-quiet tabular" aria-live="polite"><span class="mp__wide">{{ counter }}</span><span class="mp__narrow" aria-hidden="true">{{ blocks.length ? `${current + 1}/${blocks.length}` : '0' }}</span></span>
+        <span class="mp__end">
+          <template v-if="blocks.length">
+            <UiButton v-for="c in choices" :key="c.id" size="sm" variant="ghost" :aria-label="c.label" :title="`${c.label} (${c.keys})`" @click="accept(c.id)"><span class="mp__wide">{{ c.label }}</span><span class="mp__narrow">{{ c.short }}</span></UiButton>
+          </template>
+          <UiIconButton :label="`${t('git.merge.prev')} (Shift+F7)`" :disabled="!blocks.length" @click="step(-1)"><ArrowUp /></UiIconButton>
+          <UiIconButton :label="`${t('git.merge.next')} (F7)`" :disabled="!blocks.length" @click="step(1)"><ArrowDown /></UiIconButton>
+        </span>
       </div>
       <div ref="resultHost" class="mp__ed mp__result monaco-component" />
     </div>
@@ -620,130 +607,30 @@ async function overwrite() {
 </template>
 
 <style scoped>
-.mp {
-  container-type: inline-size;
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-canvas);
-}
-.mp__head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 40px;
-  padding: 0 var(--space-3) 0 var(--space-4);
-  border-bottom: 1px solid var(--line-soft);
-}
-.mp.is-split:not(.is-active) .mp__head { opacity: 0.72; }
-.mp__name {
-  margin: 0;
-  flex: none;
-  max-width: 30%;
-  font-size: var(--text-md);
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.mp__dir {
-  min-width: 0;
-  flex: 0 1 auto;
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  color: var(--fg-subtle);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  direction: rtl;
-  text-align: left;
-}
-.mp__state { flex: none; font-size: var(--text-xs); font-weight: 560; white-space: nowrap; }
-.mp__state.is-open { color: var(--ripe-waiting-fg); }
-.mp__state.is-done { color: var(--ripe-done-fg); }
-.mp__save { flex: none; font-size: var(--text-xs); color: var(--fg-subtle); white-space: nowrap; }
-.mp__spacer { flex: 1; }
-.mp.is-split .mp__dir { display: none; }
-
-.mp__bar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 36px;
-  padding: 4px var(--space-3) 4px var(--space-4);
-  border-bottom: 1px solid var(--line-soft);
-  background: var(--bg-panel);
-}
-.mp__bar-icon { flex: none; width: 15px; height: 15px; }
-.mp__bar-icon.is-waiting { color: var(--ripe-waiting); }
-.mp__bar-icon.is-error { color: var(--ripe-error); }
-.mp__bar-text { flex: 1; min-width: 0; font-size: var(--text-sm); color: var(--fg-muted); }
-.mp__bar-text.is-error { color: var(--ripe-error-fg); }
-.mp__error { margin: var(--space-3) var(--space-4); font-size: var(--text-sm); color: var(--ripe-error-fg); }
+.mp { container-type: inline-size; flex: 1 1 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.mp__done { margin-left: 8px; }
+.mp__error { margin: 0; padding: 12px 16px; font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--ripe-error-fg); }
 
 .mp__body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.mp__sides {
-  flex: 0 0 40%;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  border-bottom: 1px solid var(--line-soft);
-}
+.mp__sides { flex: 0 0 40%; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-bottom: 1px solid var(--line-soft); }
 .mp__side { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .mp__side + .mp__side { border-left: 1px solid var(--line-soft); }
-.mp__side-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 30px;
-  padding: 0 var(--space-2) 0 var(--space-4);
-  min-width: 0;
-}
-.mp__side-title { flex: none; font-size: var(--text-xs); font-weight: 600; color: var(--fg-muted); white-space: nowrap; }
-.mp__side-name {
-  min-width: 0;
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  color: var(--fg-subtle);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.mp__use { flex: none; }
-.mp__ed { flex: 1; min-height: 0; min-width: 0; background: var(--bg-inset); }
-.mp__nav { background: var(--bg-canvas); padding-left: var(--space-4); }
-.mp__counter { flex: none; font-size: var(--text-xs); color: var(--fg-subtle); white-space: nowrap; }
-.mp__result { flex: 1; }
+.mp__line { flex: none; display: flex; align-items: center; gap: 8px; height: var(--h-bar); min-width: 0; padding: 0 8px 0 16px; border-bottom: 1px solid var(--line-soft); font-size: var(--text-sm); white-space: nowrap; }
+.mp__title { flex: none; }
+.mp__end { flex: none; display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.mp__ed { flex: 1; min-height: 0; min-width: 0; }
 
-.mp__narrow { display: none; }
+.mp__narrow, .mp__narrow.icon-btn { display: none; }
 /* A narrow pane (a split, or the tool window open at the smallest window): shorter words, the same actions. */
 @container (max-width: 620px) {
   .mp__wide { display: none; }
   .mp__narrow { display: inline; }
-  .mp__dir, .mp__save { display: none; }
-  .mp__head { padding-left: var(--space-3); }
-  .mp__use { padding: 0 6px; }
+  .mp__narrow.icon-btn { display: inline-grid; }
 }
 
-.mp__whole {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  padding: var(--space-6);
-  text-align: center;
-}
-.mp__whole-icon { width: 20px; height: 20px; color: var(--fg-subtle); }
-.mp__whole-text { margin: 0; max-width: 52ch; font-size: var(--text-md); color: var(--fg); }
-.mp__whole-hint { margin: 0; max-width: 52ch; font-size: var(--text-sm); color: var(--fg-subtle); }
-.mp__whole-btns { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); margin-top: var(--space-2); }
+.mp__whole { display: grid; justify-items: start; gap: 4px; max-width: 560px; padding: 12px 16px; font-size: var(--text-sm); line-height: var(--lh-sm); }
+.mp__whole p { margin: 0; }
+.mp__whole .m-acts { margin-top: 8px; padding: 0; }
 </style>
 
 <style>
@@ -760,21 +647,20 @@ async function overwrite() {
   display: flex;
   align-items: center;
   gap: 2px;
-  height: 26px;
-  padding-left: 2px;
+  height: 28px;
+  padding-left: 0;
   font-family: var(--font-ui);
 }
 .mp .mp-zone__btn {
-  height: 22px;
-  padding: 0 var(--space-2);
+  height: 24px;
+  padding: 0 8px;
   border: 0;
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--fg-muted);
   font: inherit;
   font-size: var(--text-xs);
   cursor: pointer;
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 .mp .mp-zone__btn:hover { background: var(--bg-hover); color: var(--fg); }
 .mp .mp-zone__btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }

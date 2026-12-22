@@ -119,15 +119,15 @@ function onAdded(p: Property) {
 </template>
 
 <style scoped>
-.pl-props { display: grid; gap: 1px; }
-.pl-props__row { display: grid; grid-template-columns: minmax(96px, 148px) minmax(0, 1fr); gap: var(--space-1); align-items: start; }
+.pl-props { display: grid; }
+.pl-props__row { display: grid; grid-template-columns: minmax(96px, 148px) minmax(0, 1fr); gap: 4px; align-items: start; }
 .pl-props__name, .pl-props__add {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 8px;
   min-width: 0;
-  height: 30px;
-  padding: 0 var(--space-2);
+  height: var(--h-row);
+  padding: 0 8px;
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
   color: var(--fg-subtle);
@@ -137,22 +137,23 @@ function onAdded(p: Property) {
 .pl-props__name span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pl-props__name:hover:not(:disabled), .pl-props__add:hover { background: var(--bg-hover); color: var(--fg); }
 .pl-props__name:disabled { cursor: default; }
-.pl-props__cell { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
+.pl-props__cell { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .pl-props__value {
   flex: 1;
   display: flex;
   align-items: center;
   min-width: 0;
-  min-height: 30px;
-  padding: 4px var(--space-2);
+  min-height: var(--h-row);
+  padding: 4px 8px;
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
+  line-height: var(--lh-sm);
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease-out);
 }
 .pl-props__value.is-fixed { cursor: default; color: var(--fg-muted); }
 .pl-props__value:hover:not(.is-fixed), .pl-props__value.is-open { background: var(--bg-hover); }
-.pl-props__value:focus-visible { outline-offset: -2px; border-radius: var(--radius-sm); }
-.pl-props__empty { color: var(--fg-faint); }
+:is(.pl-props__value, .pl-props__name, .pl-props__add):focus-visible { outline-offset: -2px; border-radius: var(--radius-sm); }
+.pl-props__empty { color: var(--fg-subtle); }
 .pl-props__add { justify-self: start; }
 </style>

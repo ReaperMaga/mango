@@ -47,7 +47,7 @@ const flip = (id: string) => set(sorts.value.map(s => (s.propertyId === id ? { .
 </script>
 
 <template>
-  <div class="pl-panel pl-sort">
+  <div class="pl-panel">
     <div ref="box">
       <div
         v-for="(s, i) in sorts"
@@ -60,7 +60,7 @@ const flip = (id: string) => set(sorts.value.map(s => (s.propertyId === id ? { .
         <span class="pl-panel__grip" :title="shell.reorder(propertyName(collection, s.propertyId))" @pointerdown="reorder.start($event, s.propertyId)"><Icon name="grip-vertical" /></span>
         <PropertyIcon :type="typeOf(s.propertyId)" />
         <span class="pl-panel__label">{{ propertyName(collection, s.propertyId) }}</span>
-        <button type="button" class="pl-small" @click="flip(s.propertyId)">
+        <button type="button" class="btn btn--ghost btn--sm" @click="flip(s.propertyId)">
           <Icon :name="s.direction === 'asc' ? 'arrow-up' : 'arrow-down'" />{{ s.direction === 'asc' ? shell.ascending : shell.descending }}
         </button>
         <component :is="IconButton" size="sm" :label="shell.removeSort" @click="remove(s.propertyId)"><Icon name="x" /></component>
@@ -70,13 +70,9 @@ const flip = (id: string) => set(sorts.value.map(s => (s.propertyId === id ? { .
       <template #icon="{ row }"><PropertyIcon :type="typeOf(row.id)" /></template>
     </PickList>
     <template v-else>
-      <div class="pl-panel__sep" />
+      <div class="pop-sep" />
       <button v-if="rest.length" type="button" class="pl-panel__row" @click="adding = true"><Icon name="plus" /><span class="pl-panel__label">{{ shell.addSort }}</span></button>
       <button type="button" class="pl-panel__row" @click="set([]); emit('close')"><Icon name="x" /><span class="pl-panel__label">{{ shell.clearSorts }}</span></button>
     </template>
   </div>
 </template>
-
-<style scoped>
-.pl-sort { padding: var(--space-1); }
-</style>

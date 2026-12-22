@@ -22,8 +22,8 @@ onBeforeUnmount(() => clearTimeout(timer))
 
 <style scoped>
 .pl-skel { flex: 1; min-height: 0; overflow: hidden; }
-.pl-skel__head { display: flex; align-items: center; gap: var(--space-4); height: 40px; padding: 0 var(--space-4); border-bottom: 1px solid var(--line-soft); }
-.pl-skel__row { display: flex; align-items: center; height: 36px; padding: 0 var(--space-4); }
+.pl-skel__head { display: flex; align-items: center; gap: 16px; height: var(--h-bar); padding: 0 16px; border-bottom: 1px solid var(--line-soft); }
+.pl-skel__row { display: flex; align-items: center; height: var(--h-row); padding: 0 16px; }
 .pl-skel__bar { height: 10px; border-radius: var(--radius-xs); background: var(--bg-hover); animation: pl-skel 1.4s ease-in-out infinite alternate; }
 @keyframes pl-skel { from { opacity: 1; } to { opacity: 0.45; } }
 @media (prefers-reduced-motion: reduce) { .pl-skel__bar { animation: none; } }

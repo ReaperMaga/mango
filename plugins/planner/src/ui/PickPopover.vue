@@ -47,30 +47,25 @@ function onKey(e: KeyboardEvent) {
         v-for="(r, i) in rows"
         :id="`pl-pick-${r.id}`"
         :key="r.id"
-        class="pl-pick__row"
+        class="pop-row"
         :class="{ 'is-active': i === active }"
         role="option"
         :aria-selected="!!r.checked"
         @pointermove="active = i"
         @click="pick(r.id)"
       >
-        <span v-if="r.color" class="pl-pick__dot" :style="{ background: colorVar(r.color).dot }" aria-hidden="true" />
-        <Icon v-else-if="r.icon" :name="r.icon" class="pl-pick__icon" />
-        <span class="pl-pick__label">{{ r.label }}</span>
-        <Icon v-if="r.checked" name="check" class="pl-pick__check" />
+        <span v-if="r.color" class="pop-ic"><span class="pl-pick__dot" :style="{ background: colorVar(r.color).dot }" aria-hidden="true" /></span>
+        <span v-else-if="r.icon" class="pop-ic"><Icon :name="r.icon" /></span>
+        <span class="pop-label">{{ r.label }}</span>
+        <span v-if="r.checked" class="pop-check"><Icon name="check" /></span>
       </div>
     </div>
   </Popover>
 </template>
 
 <style scoped>
-.pl-pick { padding: var(--space-1); }
 .pl-pick:focus-visible { outline: none; }
-.pl-pick__head { margin: 0; padding: var(--space-1) var(--space-2) 6px; font-size: var(--text-xs); color: var(--fg-subtle); overflow-wrap: anywhere; }
-.pl-pick__row { display: flex; align-items: center; gap: var(--space-2); min-height: 30px; padding: 0 var(--space-2); border-radius: var(--radius-sm); cursor: pointer; }
-.pl-pick__row.is-active { background: var(--bg-hover); }
-.pl-pick__dot { width: 8px; height: 8px; margin: 0 3px; border-radius: 50%; flex: none; }
-.pl-pick__icon { color: var(--fg-subtle); }
-.pl-pick__label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pl-pick__check { width: 14px; height: 14px; color: var(--accent-ink); }
+.pl-pick__head { margin: 0; padding: 4px 8px; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--fg-muted); overflow-wrap: anywhere; }
+.pl-pick__dot { width: 8px; height: 8px; border-radius: 50%; }
+.pop-row { cursor: pointer; }
 </style>

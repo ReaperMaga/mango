@@ -1,21 +1,21 @@
 import { reactive } from 'vue'
-import type { PluginCatalogEntry, PluginSource } from '~/types/ipc'
+import type { PluginCatalogEntry, PluginRepoListing, PluginSource } from '~/types/ipc'
 import { t } from '~/i18n'
 import { on, pickFolder } from '~/composables/useBackend'
 import { pluginJobId, usePlugins } from '~/stores/plugins'
 import { useWorkspace } from '~/stores/workspace'
+import type { CatalogOrigin } from '~/utils/pluginCatalog'
 import { repoLabel } from '~/utils/pluginSource'
 import { shortAgo } from '~/utils/time'
 
 /**
- * What Settings > Plugins shows (tab, the Add plugin dialog) and the jobs it started (installs from the catalog, updates), kept outside the components so a job keeps going and
- * stays visible while the user looks at another tab or section.
+ * What Settings > Plugins shows (its search and filters, its dialogs) and the jobs it started (installs from the
+ * catalog, updates), kept outside the components so a job keeps going and stays visible while the user looks at
+ * another page.
  *
  * `openPlugins()` is the way in from elsewhere (the command palette: "Browse plugins", "Add plugin from link").
  * A plugin's own page is the section's sub-page: `ws.settingsPage` holds its id.
  */
-
-export type PluginsTab = 'browse' | 'installed'
 
 export interface PluginJob {
   /** What is happening: checking the repository, installing, updating. */
@@ -26,12 +26,16 @@ export interface PluginJob {
 }
 
 const state = reactive({
-  /** Null: Installed when something is installed, else Browse. */
-  tab: null as PluginsTab | null,
+  /** The search and the filters, over what is installed and what is not. */
+  text: '',
+  origin: 'all' as CatalogOrigin,
+  tag: null as string | null,
   addOpen: false,
   /** Prefilled into the Add plugin dialog's link field when it opens. */
   addLink: '',
-  /** The Add plugin repository dialog (Browse). */
+  /** The catalog entry the install question is about. */
+  asking: null as PluginCatalogEntry | null,
+  /** The Add plugin repository dialog. */
   repoOpen: false,
   /** Running or failed jobs, by plugin id. A finished one is removed. */
   jobs: {} as Record<string, PluginJob>,
@@ -41,9 +45,14 @@ export function usePluginsView() {
   return state
 }
 
-/** Open Settings > Plugins: a tab, a plugin's page, or the Add plugin dialog (with a link in it). */
-export function openPlugins(opts: { tab?: PluginsTab; detail?: string; add?: boolean | string } = {}) {
-  if (opts.tab) state.tab = opts.tab
+export function clearPluginFilters() {
+  state.text = ''
+  state.origin = 'all'
+  state.tag = null
+}
+
+/** Open Settings > Plugins: the list, a plugin's page, or the Add plugin dialog (with a link in it). */
+export function openPlugins(opts: { detail?: string; add?: boolean | string } = {}) {
   if (opts.add) {
     state.addLink = typeof opts.add === 'string' ? opts.add : ''
     state.addOpen = true
@@ -136,6 +145,14 @@ export function repoShort(url: string): string {
   const label = repoLabel(url)
   const cut = label.indexOf('/')
   return cut > 0 && cut < label.length - 1 ? label.slice(cut + 1) : label
+}
+
+/** `owner/repo` for one of the saved repositories, with the branch or folder when two of them share it. */
+export function repoName(r: PluginRepoListing): string {
+  const short = repoShort(r.repo.url)
+  if (!usePlugins().repos.some(o => o !== r && repoShort(o.repo.url) === short)) return short
+  const at = [r.repo.ref, r.repo.subpath].filter(Boolean).join(':')
+  return at ? `${short} (${at})` : short
 }
 
 /** The words for a job in progress. */

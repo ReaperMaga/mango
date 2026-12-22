@@ -33,6 +33,7 @@ export default defineNuxtConfig({
     '@xterm/xterm/css/xterm.css',
     '~/assets/css/tokens.css',
     '~/assets/css/base.css',
+    '~/assets/css/parts.css',
   ],
   app: {
     head: {

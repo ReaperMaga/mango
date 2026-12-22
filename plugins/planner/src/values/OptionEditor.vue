@@ -16,13 +16,14 @@ const props = defineProps<{
   set: (next: Value | null | ((item: Item) => Value | null)) => void
 }>()
 const emit = defineEmits<{ done: [] }>()
-const { store } = usePlanner()
+const { store, mango } = usePlanner()
+const { IconButton, Input, Search } = mango.ui.components
 const deleting = ref<HTMLElement | null>(null)
 
 const multi = computed(() => props.property.type === 'multiSelect')
 const query = ref('')
 const active = ref(0)
-const input = ref<HTMLInputElement | null>(null)
+const input = ref<{ focus(): void } | null>(null)
 const list = ref<HTMLElement | null>(null)
 
 const idsOf = (item: Item): readonly string[] => {
@@ -119,7 +120,7 @@ function onKey(e: KeyboardEvent) {
 const editing = ref<string | null>(null)
 const edited = computed(() => props.property.options.find(o => o.id === editing.value) ?? null)
 const editIndex = computed(() => props.property.options.findIndex(o => o.id === editing.value))
-const nameInput = ref<HTMLInputElement | null>(null)
+const nameInput = ref<{ select(): void } | null>(null)
 async function startEdit(o: Option) {
   editing.value = o.id
   await nextTick()
@@ -159,27 +160,24 @@ function recolor(color: Color) {
 </script>
 
 <template>
-  <div v-if="edited" class="pl-oe">
+  <div v-if="edited">
     <div class="pl-oe__head">
-      <button type="button" class="pl-oe__icon" :aria-label="strings.back" :title="strings.back" @click="stopEdit"><Icon name="arrow-left" /></button>
-      <input
+      <component :is="IconButton" :label="strings.back" @click="stopEdit"><Icon name="arrow-left" /></component>
+      <component
+        :is="Input"
         ref="nameInput"
-        class="pl-oe__input"
         data-autofocus
-        :value="edited.name"
+        :model-value="edited.name"
         :aria-label="strings.optionName"
-        spellcheck="false"
         @input="rename"
         @keydown.enter.prevent="stopEdit"
-      >
+      />
     </div>
-    <div class="pl-oe__colors">
-      <ColorPicker :model-value="edited.color" :label="strings.color" @update:model-value="recolor" @change="store.flush()" />
-    </div>
-    <div class="pl-oe__rows is-plain">
-      <button type="button" class="pl-oe__row" :disabled="editIndex <= 0" @click="moveOption(-1)"><Icon name="arrow-up" />{{ strings.moveUp }}</button>
-      <button type="button" class="pl-oe__row" :disabled="editIndex >= property.options.length - 1" @click="moveOption(1)"><Icon name="arrow-down" />{{ strings.moveDown }}</button>
-      <button type="button" class="pl-oe__row is-danger" @click="deleting = $event.currentTarget as HTMLElement"><Icon name="trash-2" />{{ strings.deleteOption }}</button>
+    <ColorPicker :model-value="edited.color" :label="strings.color" @update:model-value="recolor" @change="store.flush()" />
+    <div class="pop-foot">
+      <button type="button" class="pl-panel__row" :disabled="editIndex <= 0" @click="moveOption(-1)"><Icon name="arrow-up" />{{ strings.moveUp }}</button>
+      <button type="button" class="pl-panel__row" :disabled="editIndex >= property.options.length - 1" @click="moveOption(1)"><Icon name="arrow-down" />{{ strings.moveDown }}</button>
+      <button type="button" class="pl-panel__row is-danger" @click="deleting = $event.currentTarget as HTMLElement"><Icon name="trash-2" />{{ strings.deleteOption }}</button>
     </div>
     <DeleteOption
       v-if="deleting"
@@ -191,31 +189,27 @@ function recolor(color: Color) {
     />
   </div>
 
-  <div v-else class="pl-oe">
-    <div class="pl-oe__head">
-      <input
-        ref="input"
-        v-model="query"
-        class="pl-oe__input"
-        data-autofocus
-        role="combobox"
-        aria-expanded="true"
-        aria-autocomplete="list"
-        :aria-controls="rowId('list')"
-        :aria-activedescendant="rows[active] ? rowId(rows[active]!.key) : undefined"
-        :aria-label="property.name"
-        :placeholder="strings.findOption"
-        spellcheck="false"
-        autocomplete="off"
-        @keydown="onKey"
-      >
-    </div>
+  <div v-else>
+    <component
+      :is="Search"
+      ref="input"
+      v-model="query"
+      class="pop-search"
+      data-autofocus
+      role="combobox"
+      aria-expanded="true"
+      aria-autocomplete="list"
+      :aria-controls="rowId('list')"
+      :aria-activedescendant="rows[active] ? rowId(rows[active]!.key) : undefined"
+      :label="strings.findOption"
+      @keydown="onKey"
+    />
     <div :id="rowId('list')" ref="list" class="pl-oe__rows" role="listbox" :aria-label="property.name" :aria-multiselectable="multi || undefined">
       <div
         v-for="(row, i) in rows"
         :id="rowId(row.key)"
         :key="row.key"
-        class="pl-oe__row"
+        class="pl-panel__row"
         :class="{ 'is-active': i === active }"
         role="option"
         :aria-selected="row.option ? has(row.option) : false"
@@ -223,64 +217,37 @@ function recolor(color: Color) {
         @click="pick(row)"
       >
         <template v-if="row.option">
-          <span class="pl-oe__tag"><OptionTag :option="row.option" /></span>
-          <Icon v-if="has(row.option)" name="check" class="pl-oe__check" />
-          <Icon v-else-if="some(row.option)" name="minus" class="pl-oe__check is-some" />
+          <span class="pl-oe__tag"><OptionTag row :option="row.option" /></span>
           <button
             type="button"
-            class="pl-oe__icon pl-oe__dots"
+            class="icon-btn icon-btn--sm pl-oe__dots"
             tabindex="-1"
             :aria-label="strings.editOption(row.option.name)"
             :title="`${strings.editOption(row.option.name)} (F2)`"
             @click.stop="startEdit(row.option)"
           ><Icon name="ellipsis" /></button>
+          <Icon v-if="has(row.option)" name="check" class="pl-panel__check" />
+          <Icon v-else-if="some(row.option)" name="minus" />
         </template>
         <template v-else>
-          <Icon name="plus" class="pl-oe__plus" />
-          <span class="pl-oe__new">{{ strings.create(row.create ?? '') }}</span>
+          <Icon name="plus" />
+          <span class="pl-panel__label">{{ strings.create(row.create ?? '') }}</span>
         </template>
       </div>
-      <p v-if="!rows.length" class="pl-oe__note">{{ strings.noOptions }}</p>
+      <p v-if="!rows.length" class="pl-panel__note">{{ strings.noOptions }}</p>
     </div>
-    <div v-if="canClear" class="pl-oe__foot">
-      <button type="button" class="pl-oe__row" @click="clear"><Icon name="x" />{{ strings.clear }}</button>
+    <div v-if="canClear" class="pop-foot">
+      <button type="button" class="pl-panel__row" @click="clear"><Icon name="x" />{{ strings.clear }}</button>
     </div>
   </div>
 </template>
 
 <style scoped>
-.pl-oe__head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--space-1); padding: var(--space-1); background: var(--bg-raised); border-bottom: 1px solid var(--line-soft); }
-.pl-oe__input { flex: 1; min-width: 0; height: 28px; padding: 0 var(--space-2); border: 0; background: none; font-size: var(--text-sm); }
-.pl-oe__input:focus-visible { outline: none; }
-.pl-oe__input::placeholder { color: var(--fg-faint); }
-.pl-oe__rows { padding: var(--space-1); }
-.pl-oe__row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  min-height: 30px;
-  padding: 0 var(--space-1) 0 var(--space-2);
-  border-radius: var(--radius-sm);
-  text-align: left;
-  font-size: var(--text-sm);
-  cursor: pointer;
-}
-.pl-oe__row.is-active, button.pl-oe__row:hover:not(:disabled) { background: var(--bg-hover); }
-button.pl-oe__row { color: var(--fg); }
-button.pl-oe__row > svg { color: var(--fg-subtle); }
-button.pl-oe__row:disabled { color: var(--fg-faint); }
-.pl-oe__row.is-danger, .pl-oe__row.is-danger > svg { color: var(--ripe-error-fg) !important; }
+.pl-oe__head { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+.pl-oe__rows { max-height: 280px; overflow-y: auto; }
+.pl-oe__rows > .pl-panel__row { cursor: pointer; }
 .pl-oe__tag { flex: 1; min-width: 0; display: flex; }
-.pl-oe__check { width: 14px; height: 14px; color: var(--accent-ink); }
-.pl-oe__check.is-some { color: var(--fg-subtle); }
-.pl-oe__icon { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: var(--radius-xs); color: var(--fg-subtle); }
-.pl-oe__icon:hover { background: var(--bg-active); color: var(--fg); }
-.pl-oe__dots { visibility: hidden; }
-.pl-oe__row:hover .pl-oe__dots, .pl-oe__row.is-active .pl-oe__dots { visibility: visible; }
-.pl-oe__plus { color: var(--fg-subtle); }
-.pl-oe__new { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pl-oe__note { margin: 0; padding: var(--space-2); color: var(--fg-subtle); font-size: var(--text-xs); }
-.pl-oe__foot { padding: var(--space-1); border-top: 1px solid var(--line-soft); }
-.pl-oe__colors { border-bottom: 1px solid var(--line-soft); }
+.pl-oe__dots { visibility: hidden; margin-right: -4px; }
+.pl-panel__row:is(:hover, .is-active) .pl-oe__dots { visibility: visible; }
+.pl-panel__row.is-danger, .pl-panel__row.is-danger > svg { color: var(--ripe-error-fg); }
 </style>

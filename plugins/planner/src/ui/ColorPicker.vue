@@ -13,6 +13,7 @@ import { hexToHsv, hsvToHex, type Hsv } from './hsv.ts'
 const props = defineProps<{ modelValue: Color; label: string }>()
 const emit = defineEmits<{ 'update:modelValue': [color: Color]; change: [color: Color] }>()
 const { mango } = usePlanner()
+const { Input } = mango.ui.components
 
 const RECENT = 'recentColors'
 const RECENT_MAX = 8
@@ -208,32 +209,30 @@ function onSwatchKey(e: KeyboardEvent, i: number) {
       @input="setHsv({ h: Number(($event.target as HTMLInputElement).value) })"
       @change="settle"
     >
-    <label class="pl-color__hex" :class="{ 'is-bad': hexBad }">
-      <span :style="{ background: rawColor(modelValue) }" aria-hidden="true" />
-      <input
-        :value="hexText"
-        type="text"
-        maxlength="9"
-        spellcheck="false"
-        autocomplete="off"
-        placeholder="#rrggbb"
-        :aria-label="strings.hex"
-        :aria-invalid="hexBad || undefined"
-        @input="typeHex"
-        @change="takeHex(true)"
-        @keydown.enter.prevent="takeHex(true)"
-      >
-    </label>
+    <component
+      :is="Input"
+      :model-value="hexText"
+      maxlength="9"
+      mono
+      placeholder="#rrggbb"
+      :aria-label="strings.hex"
+      :invalid="hexBad"
+      @input="typeHex"
+      @change="takeHex(true)"
+      @keydown.enter.prevent="takeHex(true)"
+    >
+      <template #lead><span class="pl-color__now" :style="{ background: rawColor(modelValue) }" aria-hidden="true" /></template>
+    </component>
   </div>
 </template>
 
 <style scoped>
-.pl-color { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: var(--space-2); }
+.pl-color { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .pl-color__swatches { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 2px; }
-.pl-color__swatch { display: grid; place-items: center; height: 26px; border: 1px solid transparent; border-radius: var(--radius-sm); }
+.pl-color__swatch { display: grid; place-items: center; height: var(--h-row); border: 1px solid transparent; border-radius: var(--radius-sm); }
 .pl-color__swatch:hover { background: var(--bg-hover); }
 .pl-color__swatch[aria-checked='true'] { border-color: var(--line-strong); background: var(--bg-active); }
-.pl-color__swatch span { width: 13px; height: 13px; border-radius: 50%; box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--fg) 18%, transparent); }
+.pl-color__swatch span { width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--line); }
 /* A colour field is made of gradients: here they are the content. */
 .pl-color__area {
   position: relative;
@@ -244,15 +243,9 @@ function onSwatchKey(e: KeyboardEvent, i: number) {
   touch-action: none;
 }
 .pl-color__area:focus-visible { outline-offset: 2px; border-radius: var(--radius-sm); }
-.pl-color__thumb { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 1px 3px rgb(0 0 0 / 0.5); pointer-events: none; }
+.pl-color__thumb { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border: 2px solid #fff; border-radius: 50%; box-shadow: var(--shadow-soft); pointer-events: none; }
 .pl-color__hue { width: 100%; height: 12px; margin: 2px 0; appearance: none; border-radius: var(--radius-pill); background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); cursor: pointer; }
 .pl-color__hue:focus-visible { outline-offset: 2px; border-radius: var(--radius-pill); }
-.pl-color__hue::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; border: 2px solid #fff; border-radius: 50%; background: transparent; box-shadow: 0 1px 3px rgb(0 0 0 / 0.5); }
-.pl-color__hex { display: flex; align-items: center; gap: var(--space-2); height: 30px; padding: 0 var(--space-2); background: var(--bg-inset); border: 1px solid var(--line); border-radius: var(--radius-sm); }
-.pl-color__hex:focus-within { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
-.pl-color__hex.is-bad { border-color: color-mix(in oklch, var(--ripe-error) 60%, transparent); }
-.pl-color__hex span { width: 14px; height: 14px; border-radius: 4px; flex: none; box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--fg) 18%, transparent); }
-.pl-color__hex input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; font-family: var(--font-mono); font-size: var(--text-xs); }
-.pl-color__hex input::placeholder { color: var(--fg-faint); }
-.pl-color__hex input:focus-visible { outline: none; }
+.pl-color__hue::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; border: 2px solid #fff; border-radius: 50%; background: transparent; box-shadow: var(--shadow-soft); }
+.pl-color__now { width: 16px; height: 16px; border-radius: var(--radius-xs); flex: none; box-shadow: inset 0 0 0 1px var(--line); }
 </style>

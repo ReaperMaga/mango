@@ -1,12 +1,9 @@
 /** Approval rules: Settings > Chats, a project's page, and the chat's "Always allow". */
 export const rules = {
   title: 'Approval rules',
-  globalNote: 'Applies in Ask first and Accept edits. Set rules for individual projects under {projects}. Deny always takes priority.',
-  projectNote: 'These rules work alongside the global rules in {chats}. Deny always takes priority.',
-  never: 'File rules apply only inside the project and exclude protected files such as .env. Command rules check the invocation only. A program can still modify files.',
   limit: 'Remove a rule to make room for more.',
   mismatch: 'These rules do not allow this request. Check the patterns or choose Allow once.',
-  empty: 'No rules yet. Choose Always allow on a request in a chat, or add one here.',
+  empty: 'Choose Always allow on a request in a chat, or add one here. Deny always wins.',
   add: 'Add rule',
   edit: 'Edit rule',
   remove: 'Remove rule',
@@ -50,4 +47,7 @@ export const rules = {
     project: 'This project',
     global: 'All projects',
   },
+  none: 'No rules yet',
+  addMore: 'Add rule…',
+  limits: 'Rules apply in Ask first and Accept edits, and Deny always wins. File rules cover only the project, never protected files such as .env. Command rules check how a command is called; the program itself can still change files.',
 }

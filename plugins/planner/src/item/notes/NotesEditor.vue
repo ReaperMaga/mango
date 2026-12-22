@@ -408,7 +408,7 @@ defineExpose({
       <div
         v-if="float"
         ref="floatEl"
-        class="pl-float"
+        class="pop pl-float"
         :style="floatStyle"
         role="toolbar"
         :aria-label="float.kind === 'format' ? strings.format : strings.link"
@@ -444,17 +444,16 @@ defineExpose({
 <style scoped>
 .pl-notes { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .pl-notes__host { display: flex; flex-direction: column; flex: 1; min-width: 0; }
-.pl-notes__tools { position: absolute; z-index: 1; background: var(--bg-raised); border: 1px solid var(--line); border-radius: var(--radius-xs); }
+.pl-notes__tools { position: absolute; z-index: 1; background: var(--bg-raised); border: 1px solid var(--line); border-radius: var(--radius-sm); }
 
 /* The text: as Mango shows Markdown everywhere. */
 .pl-notes :deep(.pl-notes__text) {
   flex: 1;
   min-width: 0;
-  max-width: 72ch;
   min-height: 140px;
-  padding: 0 var(--space-2) var(--space-6);
-  font-size: var(--text-md);
-  line-height: var(--leading-chat);
+  padding: 0 8px 24px;
+  font-size: var(--text-lg);
+  line-height: var(--lh-lg);
   color: var(--fg);
   white-space: pre-wrap;
   white-space: break-spaces;
@@ -468,45 +467,53 @@ defineExpose({
 /* The caret shows where one is. */
 .pl-notes :deep(.pl-notes__text:focus-visible) { outline: none; }
 .pl-notes :deep(.pl-notes__text > *:first-child) { margin-top: 0; }
-.pl-notes :deep(p) { margin: 0 0 0.7em; }
-.pl-notes :deep(p.is-editor-empty:first-child::before) { content: attr(data-placeholder); float: left; height: 0; color: var(--fg-faint); pointer-events: none; }
-.pl-notes :deep(ul), .pl-notes :deep(ol) { margin: 0 0 0.8em; padding-left: 1.5em; }
+.pl-notes :deep(p) { margin: 0 0 12px; }
+.pl-notes :deep(p.is-editor-empty:first-child::before) { content: attr(data-placeholder); float: left; height: 0; color: var(--fg-subtle); pointer-events: none; }
+.pl-notes :deep(ul), .pl-notes :deep(ol) { margin: 0 0 12px; padding-left: 24px; }
 .pl-notes :deep(ul) { list-style: disc; }
 .pl-notes :deep(ol) { list-style: decimal; }
 .pl-notes :deep(ul ul) { list-style: circle; }
-.pl-notes :deep(li) { margin: 0.2em 0; }
+.pl-notes :deep(li) { margin: 4px 0; }
 .pl-notes :deep(li p) { margin: 0; }
-.pl-notes :deep(li p + p) { margin-top: 0.4em; }
-.pl-notes :deep(li ul), .pl-notes :deep(li ol) { margin: 0.2em 0 0; }
-.pl-notes :deep(li::marker) { color: var(--fg-faint); }
+.pl-notes :deep(li p + p) { margin-top: 8px; }
+.pl-notes :deep(li ul), .pl-notes :deep(li ol) { margin: 4px 0 0; }
+.pl-notes :deep(li::marker) { color: var(--fg-subtle); }
 .pl-notes :deep(.pl-notes__todo) { position: relative; list-style: none; }
-.pl-notes :deep(.pl-notes__box) { position: absolute; left: -1.5em; top: 0; display: flex; align-items: center; height: calc(1em * var(--leading-chat)); user-select: none; }
-.pl-notes :deep(.pl-notes__box input) { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.pl-notes :deep(.pl-notes__box) { position: absolute; left: -24px; top: 0; display: flex; align-items: center; height: var(--lh-lg); user-select: none; }
+/* As Mango's own checkbox; the editor makes the element. */
+.pl-notes :deep(.pl-notes__box input) { appearance: none; display: grid; width: 16px; height: 16px; margin: 0; border: 1px solid var(--line-strong); border-radius: var(--radius-xs); cursor: pointer; }
+.pl-notes :deep(.pl-notes__box input:hover:not(:disabled)) { border-color: var(--fg-subtle); }
+.pl-notes :deep(.pl-notes__box input:checked) { border-color: var(--accent); background: var(--accent); }
+.pl-notes :deep(.pl-notes__box input:checked)::before {
+  content: '';
+  margin: 1px;
+  background: var(--accent-fg);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
 .pl-notes :deep(.pl-notes__box input:disabled) { cursor: default; }
-.pl-notes :deep(.pl-notes__todo.is-done > div > p:first-child) { color: var(--fg-subtle); text-decoration: line-through; text-decoration-color: var(--fg-faint); }
-.pl-notes :deep(h1), .pl-notes :deep(h2), .pl-notes :deep(h3), .pl-notes :deep(h4), .pl-notes :deep(h5), .pl-notes :deep(h6) { margin: 1.1em 0 0.4em; font-weight: 640; letter-spacing: -0.01em; line-height: 1.35; text-wrap: pretty; }
-.pl-notes :deep(h1) { font-size: 1.4em; }
-.pl-notes :deep(h2) { font-size: 1.22em; }
-.pl-notes :deep(h3) { font-size: var(--text-lg); }
-.pl-notes :deep(h4), .pl-notes :deep(h5), .pl-notes :deep(h6) { font-size: var(--text-md); }
-.pl-notes :deep(strong) { font-weight: 640; }
-.pl-notes :deep(code) { font-family: var(--font-mono); font-size: 0.88em; padding: 0.1em 0.38em; border-radius: var(--radius-xs); background: var(--bg-hover); border: 1px solid var(--line-soft); }
-.pl-notes :deep(pre) { margin: 0 0 0.8em; padding: var(--space-3) var(--space-4); overflow-x: auto; background: var(--bg-inset); border: 1px solid var(--line-soft); border-radius: var(--radius-md); font-size: var(--text-sm); line-height: 1.55; white-space: pre; }
+.pl-notes :deep(.pl-notes__todo.is-done > div > p:first-child) { color: var(--fg-subtle); text-decoration: line-through; text-decoration-color: var(--fg-subtle); }
+.pl-notes :deep(h1), .pl-notes :deep(h2), .pl-notes :deep(h3), .pl-notes :deep(h4), .pl-notes :deep(h5), .pl-notes :deep(h6) { margin: 20px 0 8px; font-size: var(--text-lg); line-height: var(--lh-lg); font-weight: var(--strong); text-wrap: pretty; }
+/* Written here, not only read: the levels have to be told apart. */
+.pl-notes :deep(h1) { font-size: var(--text-xl); line-height: var(--lh-xl); }
+.pl-notes :deep(:is(h3, h4, h5, h6)) { color: var(--fg-muted); }
+.pl-notes :deep(strong) { font-weight: var(--strong); }
+.pl-notes :deep(code) { padding: 1px 5px; border-radius: var(--radius-xs); background: var(--bg-code); font-family: var(--font-mono); font-size: var(--text-code); }
+.pl-notes :deep(pre) { margin: 0 0 12px; padding: 11px 15px; overflow-x: auto; background: var(--bg-inset); border: 1px solid var(--line-soft); border-radius: var(--radius-lg); font-size: var(--text-code); line-height: var(--lh-sm); white-space: pre; }
 .pl-notes :deep(pre code) { padding: 0; border: 0; background: none; font-size: inherit; white-space: pre; }
-.pl-notes :deep(blockquote) { margin: 0 0 0.8em; padding-left: var(--space-3); border-left: 1px solid var(--line-strong); color: var(--fg-muted); }
+.pl-notes :deep(blockquote) { margin: 0 0 12px; padding-left: 24px; color: var(--fg-muted); }
 .pl-notes :deep(blockquote > *:last-child) { margin-bottom: 0; }
 .pl-notes :deep(a) { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; cursor: text; }
 .pl-notes :deep([contenteditable='false'] a) { cursor: pointer; }
-.pl-notes :deep(hr) { height: 1px; margin: 1.2em 0; border: 0; background: var(--line-soft); background-clip: content-box; padding: 6px 0; box-sizing: content-box; }
+.pl-notes :deep(hr) { height: 1px; margin: 12px 0; border: 0; background: var(--line-soft); background-clip: content-box; padding: 6px 0; box-sizing: content-box; }
 .pl-notes :deep(hr.ProseMirror-selectednode) { background-color: var(--accent); }
-.pl-notes :deep(.pl-notes__table) { margin: 0 0 0.8em; overflow-x: auto; }
-.pl-notes :deep(table) { border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
-.pl-notes :deep(th), .pl-notes :deep(td) { position: relative; min-width: 72px; padding: 4px 10px; border-bottom: 1px solid var(--line-soft); text-align: left; vertical-align: top; }
-.pl-notes :deep(th) { color: var(--fg-muted); font-weight: 600; }
+.pl-notes :deep(.pl-notes__table) { margin: 0 0 12px; overflow-x: auto; }
+.pl-notes :deep(table) { border-collapse: collapse; font-size: var(--text-sm); line-height: var(--lh-sm); font-variant-numeric: tabular-nums; }
+.pl-notes :deep(th), .pl-notes :deep(td) { position: relative; min-width: 72px; padding: 4px 16px 4px 0; border-bottom: 1px solid var(--line-soft); text-align: left; vertical-align: top; }
+.pl-notes :deep(th) { color: var(--fg-muted); font-weight: var(--strong); }
 .pl-notes :deep(td p), .pl-notes :deep(th p) { margin: 0; }
-.pl-notes :deep(.selectedCell) { background: var(--accent-soft); }
+.pl-notes :deep(.selectedCell) { background: var(--bg-active); }
 /* A picture is its name: nothing is fetched for it. */
-.pl-notes :deep(.pl-notes__image) { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 0 6px; border: 1px solid var(--line-soft); border-radius: var(--radius-xs); background: var(--bg-inset); color: var(--fg-muted); font-size: 0.88em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.pl-notes :deep(.pl-notes__image) { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 0 6px; border-radius: var(--radius-xs); background: var(--bg-code); color: var(--fg-muted); font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 .pl-notes :deep(.pl-notes__image::before) {
   content: '';
   flex: none;
@@ -522,26 +529,12 @@ defineExpose({
 .pl-notes :deep(.ProseMirror-gapcursor::after) { content: ''; display: block; position: absolute; top: -2px; width: 20px; border-top: 1px solid var(--fg); }
 .pl-notes :deep(.ProseMirror-focused .ProseMirror-gapcursor) { display: block; }
 
-.pl-float {
-  position: fixed;
-  z-index: 60;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  max-width: 320px;
-  padding: 2px;
-  background: var(--bg-raised);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-pop);
-  animation: pl-float-in var(--dur-fast) var(--ease-out);
-}
-.pl-float__open { display: flex; align-items: center; gap: 6px; min-width: 0; height: 28px; padding: 0 var(--space-2); border-radius: var(--radius-sm); font-size: var(--text-sm); color: var(--accent-ink); }
+.pl-float { position: fixed; z-index: 60; display: flex; align-items: center; gap: 2px; max-width: 320px; padding: 4px; }
+.pl-float__open { display: flex; align-items: center; gap: 8px; min-width: 0; height: var(--h-row); padding: 0 8px; border-radius: var(--radius-sm); font-size: var(--text-sm); color: var(--accent-ink); }
 .pl-float__open span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pl-float__open svg { flex: none; width: 13px; height: 13px; }
+.pl-float__open svg { flex: none; width: 14px; height: 14px; }
 button.pl-float__open:hover { background: var(--bg-hover); }
 .pl-float__open.is-text { color: var(--fg-muted); }
-@keyframes pl-float-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .pl-float { animation: none; } }
 </style>
 <style>

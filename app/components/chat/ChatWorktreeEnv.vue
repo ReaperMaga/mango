@@ -11,21 +11,19 @@ const { t } = useI18n()
 </script>
 
 <template>
-  <div class="wtenv" role="note">
+  <div class="wtenv m-small m-quiet" role="note">
     <i18n-t v-if="copy.copied.length" keypath="chat.pane.envCopied" tag="p" scope="global" :plural="copy.copied.length">
-      <template #files><template v-for="(name, i) in copy.copied" :key="name"><code>{{ name }}</code><template v-if="i < copy.copied.length - 1">, </template></template></template>
+      <template #files><template v-for="(name, i) in copy.copied" :key="name"><code class="m-c">{{ name }}</code><template v-if="i < copy.copied.length - 1">, </template></template></template>
       <template #project>{{ project }}</template>
     </i18n-t>
-    <i18n-t v-if="copy.notCopied?.length" keypath="chat.pane.envNotCopied" tag="p" class="wtenv__miss" scope="global" :plural="copy.notCopied.length">
-      <template #files><template v-for="(name, i) in copy.notCopied" :key="name"><code>{{ name }}</code><template v-if="i < copy.notCopied.length - 1">, </template></template></template>
+    <i18n-t v-if="copy.notCopied?.length" keypath="chat.pane.envNotCopied" tag="p" class="is-wait" scope="global" :plural="copy.notCopied.length">
+      <template #files><template v-for="(name, i) in copy.notCopied" :key="name"><code class="m-c">{{ name }}</code><template v-if="i < copy.notCopied.length - 1">, </template></template></template>
     </i18n-t>
-    <p v-if="copy.unread" class="wtenv__miss">{{ t('chat.pane.envUnread', { project }) }}</p>
+    <p v-if="copy.unread" class="is-wait">{{ t('chat.pane.envUnread', { project }) }}</p>
   </div>
 </template>
 
 <style scoped>
-.wtenv { display: grid; gap: 2px; color: var(--fg-subtle); font-size: var(--text-sm); line-height: var(--leading-normal); }
-.wtenv p { margin: 0; max-width: 70ch; text-wrap: pretty; overflow-wrap: anywhere; }
-.wtenv code { font-size: var(--text-xs); color: var(--fg-muted); }
-.wtenv__miss { color: var(--ripe-waiting-fg); }
+.wtenv { display: grid; gap: 4px; }
+.wtenv p { max-width: 70ch; margin: 0; text-wrap: pretty; overflow-wrap: anywhere; }
 </style>

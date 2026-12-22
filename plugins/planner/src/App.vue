@@ -80,7 +80,12 @@ watch(search, (text) => {
   if (!text) applied.value = ''
   else searchTimer = setTimeout(() => { applied.value = text }, 80)
 })
-watch(() => route.value.collectionId, () => { search.value = '' })
+/** The search field shows: asked for, or in use. */
+const searching = ref(false)
+watch(() => route.value.collectionId, () => {
+  search.value = ''
+  searching.value = false
+})
 
 const DAYS = new Set(['today', 'overdue', 'nextDays', 'pastDays'])
 const result = computed(() => {
@@ -92,10 +97,11 @@ const result = computed(() => {
   return runQuery(c, list.value.items, v, { search: applied.value, now, people: props.store.people(c.id) })
 })
 const filtering = computed(() => !!view.value?.filter.conditions.some(isActive))
-const hasBar = computed(() => !!view.value && view.value.filter.conditions.length + view.value.sorts.length > 0)
+const hasBar = computed(() => !!view.value && (searching.value || search.value !== '' || view.value.filter.conditions.length + view.value.sorts.length > 0))
 const noMatches = computed(() => !!result.value && result.value.total > 0 && !result.value.items.length && (filtering.value || applied.value.trim() !== ''))
 function clearAll() {
   search.value = ''
+  searching.value = false
   if (filtering.value && collection.value && view.value) {
     props.store.updateView(collection.value.id, view.value.id, { filter: { match: view.value.filter.match, conditions: [] } })
   }
@@ -142,8 +148,19 @@ async function newItem() {
   if (covered.value || (item.value && sideOver.value)) go({ itemId: undefined })
   // What is added would not show under a search it does not match.
   search.value = ''
+  searching.value = false
   await nextTick()
   viewRef.value?.newItem()
+}
+async function openSearch() {
+  searching.value = true
+  await nextTick()
+  bar.value?.focusSearch()
+}
+function closeSearch(toView: boolean) {
+  search.value = ''
+  searching.value = false
+  if (toView) focusView()
 }
 async function editFilter(id: string) {
   await nextTick()
@@ -178,7 +195,7 @@ function onKey(e: KeyboardEvent) {
   const key = e.key.toLowerCase()
   if (key === 'f' && !e.shiftKey) {
     if (!collection.value || covered.value) return
-    void head.value?.openSearch()
+    void openSearch()
   } else if (key === 'z' || (key === 'y' && !e.shiftKey)) {
     if (inTextField(target)) return
     if (key === 'y' || e.shiftKey) props.store.redo()
@@ -211,7 +228,7 @@ onBeforeUnmount(() => {
     <div v-if="status === 'error'" class="pl-fail" role="alert">
       <p class="pl-fail__title">{{ strings.loadFailed }}</p>
       <p v-if="error" class="pl-fail__body selectable">{{ error }}</p>
-      <component :is="Button" size="sm" @click="store.load()">{{ strings.retry }}</component>
+      <component :is="Button" @click="store.load()">{{ strings.retry }}</component>
     </div>
     <PlannerSkeleton v-else-if="status !== 'ready' && !collection" head />
     <StartScreen v-else-if="!collection || !view" @made="show" />
@@ -219,7 +236,7 @@ onBeforeUnmount(() => {
     <template v-else>
       <PlannerHeader
         ref="head"
-        v-model:search="search"
+        :searching="searching || search !== ''"
         :collection="collection"
         :view="view"
         :readonly="readonly"
@@ -232,25 +249,35 @@ onBeforeUnmount(() => {
         @new-collection="newCollection"
         @new-item="newItem"
         @filtered="editFilter"
-        @to-view="focusView"
+        @search="searching || search ? closeSearch(true) : openSearch()"
       />
       <div v-if="banner" class="pl-note" role="status">
-        <Icon :name="banner.icon" /><strong>{{ banner.title }}</strong><span>{{ banner.body }}</span>
+        <Icon :name="banner.icon" /><span><b>{{ banner.title }}</b> {{ banner.body }}</span>
       </div>
-      <FilterBar v-if="hasBar && !covered" ref="bar" :collection="collection" :view="view" :readonly="readonly" @add="el => head?.openFilter(el)" />
+      <FilterBar
+        v-if="hasBar && !covered"
+        ref="bar"
+        v-model:search="search"
+        :searching="searching || search !== ''"
+        :collection="collection"
+        :view="view"
+        :readonly="readonly"
+        @add="el => head?.openFilter(el)"
+        @close-search="closeSearch"
+        @to-view="focusView"
+      />
 
       <div v-if="list?.status === 'error'" class="pl-fail" role="alert">
         <p class="pl-fail__title">{{ shell.itemsFailed(itemWord(collection, 2)) }}</p>
         <p v-if="list.error" class="pl-fail__body selectable">{{ list.error }}</p>
-        <component :is="Button" size="sm" @click="store.loadItems(collection.id)">{{ strings.retry }}</component>
+        <component :is="Button" @click="store.loadItems(collection.id)">{{ strings.retry }}</component>
       </div>
       <PlannerSkeleton v-else-if="list?.status !== 'ready' || !result" />
       <div v-else class="pl-body">
         <div v-show="!full" class="pl-view" :inert="full">
           <div v-if="noMatches" class="pl-note" role="status">
-            <Icon name="search-x" />
             <span>{{ applied.trim() ? shell.noMatchesSearch(applied.trim(), itemWord(collection, 2)) : shell.noMatches(itemWord(collection, 2)) }}</span>
-            <button type="button" class="pl-small pl-note__act" @click="clearAll">{{ applied.trim() && filtering ? shell.clearAll : filtering ? shell.clearFilters : shell.clearSearch }}</button>
+            <button type="button" class="btn btn--ghost btn--sm pl-note__act" @click="clearAll">{{ applied.trim() && filtering ? shell.clearAll : filtering ? shell.clearFilters : shell.clearSearch }}</button>
           </div>
           <component
             :is="view.type === 'board' ? BoardView : TableView"
@@ -298,12 +325,13 @@ onBeforeUnmount(() => {
 @media (prefers-reduced-motion: reduce) {
   .pl-body > .pl-drawer-enter-active, .pl-body > .pl-drawer-leave-active, .pl-body > .pl-page-enter-active, .pl-body > .pl-page-leave-active { transition-duration: 1ms; }
 }
-.pl-note { flex: none; display: flex; align-items: center; gap: var(--space-2); min-height: 32px; padding: 4px var(--space-4); border-bottom: 1px solid var(--line-soft); font-size: var(--text-sm); color: var(--fg-muted); }
-.pl-note > svg { flex: none; width: 14px; height: 14px; stroke-width: 1.75; color: var(--fg-subtle); }
-.pl-note strong { font-weight: 600; color: var(--fg); }
+/* One line over the view: what holds for all of it. */
+.pl-note { flex: none; display: flex; align-items: center; gap: 8px; min-height: var(--h-bar); padding: 5px 8px 5px 16px; border-bottom: 1px solid var(--line-soft); font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--fg-muted); }
+.pl-note > svg { flex: none; width: 16px; height: 16px; stroke-width: 1.75; color: var(--fg-subtle); }
+.pl-note b { font-weight: var(--strong); color: var(--fg); }
 .pl-note > span { min-width: 0; overflow-wrap: anywhere; }
-.pl-note__act { color: var(--accent-ink); }
-.pl-fail { display: grid; justify-items: start; gap: var(--space-2); padding: var(--space-6) var(--space-5); font-size: var(--text-sm); }
-.pl-fail__title { margin: 0; font-weight: 600; }
-.pl-fail__body { margin: 0; max-width: 70ch; color: var(--fg-muted); overflow-wrap: anywhere; }
+.pl-note__act { margin-left: auto; }
+.pl-fail { display: grid; justify-items: start; gap: 8px; padding: 16px; font-size: var(--text-sm); line-height: var(--lh-sm); }
+.pl-fail__title { margin: 0; color: var(--ripe-error-fg); }
+.pl-fail__body { margin: 0 0 8px; max-width: 70ch; color: var(--fg-muted); overflow-wrap: anywhere; }
 </style>

@@ -76,20 +76,20 @@ defineExpose({ commit, cancel })
 <style scoped>
 .pl-text__input, .pl-text__grow > textarea, .pl-text__grow::after {
   width: 100%;
-  padding: 6px var(--space-2);
+  padding: 5px 8px;
   border: 0;
   background: none;
   font: inherit;
-  line-height: 20px;
+  line-height: var(--lh-sm);
 }
-.pl-text__input { height: 32px; font-variant-numeric: tabular-nums; }
-.pl-text__input::placeholder { color: var(--fg-faint); }
+.pl-text__input { height: 30px; font-variant-numeric: tabular-nums; }
+.pl-text__input::placeholder { color: var(--fg-subtle); }
 /* The focus is the popover itself: one field, nothing else in it. */
 .pl-text__input:focus-visible, textarea:focus-visible { outline: none; }
 .pl-text__grow { display: grid; max-height: 240px; overflow-y: auto; }
 .pl-text__grow > textarea, .pl-text__grow::after { grid-area: 1 / 1; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pl-text__grow::after { content: attr(data-text); visibility: hidden; }
 .pl-text__grow > textarea { resize: none; overflow: hidden; }
-.pl-text__note { margin: 0; padding: 0 var(--space-2) 6px; font-size: var(--text-xs); color: var(--fg-subtle); }
+.pl-text__note { margin: 0; padding: 0 8px 6px; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--fg-subtle); }
 .pl-text__note.is-error { color: var(--ripe-error-fg); }
 </style>

@@ -1,14 +1,14 @@
 /*
  * Mango design tokens.
- * World: mango orchard at dusk. Leaf-shade grounds, ripe-mango accent,
- * thread status expressed as ripeness.
+ * One set of grays, one set of sizes, one set of edges. The accent marks what to do next, the status
+ * colours say how a chat is doing, and nothing else is coloured.
  */
 
 :root {
   /* Type */
   /* Interface and code fonts. Settings > Appearance changes them with `data-font-ui` / `data-font-mono` on the root. */
-  --font-ui: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --font-ui: 'Geist Variable', 'Geist', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'Geist Mono Variable', 'Geist Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
   /* Appearance options (Settings > Appearance): `data-text-size`, `data-corners` and
      `data-motion` on the root change these three. */
@@ -16,17 +16,26 @@
   --radius-scale: 1;
   --motion-scale: 1;
 
-  --text-2xs: calc(10.5px * var(--text-scale));
-  --text-xs: calc(11.5px * var(--text-scale));
-  --text-sm: calc(12.5px * var(--text-scale));
-  --text-md: calc(13.5px * var(--text-scale));
-  --text-lg: calc(15px * var(--text-scale));
-  --text-xl: calc(19px * var(--text-scale));
-  --text-2xl: calc(26px * var(--text-scale));
+  /* Four sizes, each with its line. 2xs is for key caps and counts on an icon only. */
+  --text-2xs: calc(11px * var(--text-scale));
+  --text-xs: calc(12px * var(--text-scale));    /* second lines, times, help under a field */
+  --text-sm: calc(13px * var(--text-scale));    /* rows, labels, fields, buttons: the interface */
+  --text-md: var(--text-sm);
+  --text-lg: calc(14px * var(--text-scale));    /* chat text, a dialog's title */
+  --text-xl: calc(20px * var(--text-scale));    /* a page's title */
+  --text-2xl: var(--text-xl);
+  --text-code: calc(12.5px * var(--text-scale));
+  --lh-xs: calc(16px * var(--text-scale));
+  --lh-sm: calc(20px * var(--text-scale));
+  --lh-lg: calc(22px * var(--text-scale));
+  --lh-xl: calc(28px * var(--text-scale));
+
+  /* Two weights: 400, and this one for names and headings. */
+  --strong: 550;
 
   --leading-tight: 1.25;
-  --leading-normal: 1.5;
-  --leading-chat: 1.62;
+  --leading-normal: 1.54;
+  --leading-chat: 1.57;
 
   /* Space (4px grid) */
   --space-1: 4px;
@@ -39,49 +48,57 @@
   --space-10: 40px;
   --space-12: 48px;
 
-  /* Shape */
+  /* Heights. There are four. */
+  --h-row: 28px;     /* rows, tabs, menu items, buttons in bars */
+  --h-ctl: 32px;     /* fields, buttons in forms, projects in the sidebar */
+  --h-bar: 40px;     /* the title bar and every header */
+  --h-two: 48px;     /* rows with a second line */
+
+  /* Edges. In every panel boxes start at 8px, icons and headings at 16px, text after an icon at 40px;
+     a level inside a tree is 16px further in. In the reading column (chat, settings, dialogs) icons and
+     text start at 24px and text after an icon at 48px. */
+  --edge-box: 8px;
+  --edge-icon: 16px;
+  --edge-text: 40px;
+  --col: 776px;      /* the reading column */
+
+  /* Shape: controls and rows, and boxes, dialogs and the sheet. */
   --radius-xs: calc(4px * var(--radius-scale));
   --radius-sm: calc(6px * var(--radius-scale));
-  --radius-md: calc(8px * var(--radius-scale));
-  --radius-lg: calc(12px * var(--radius-scale));
+  --radius-md: var(--radius-sm);
+  --radius-lg: calc(10px * var(--radius-scale));
   --radius-pill: 999px;
 
-  /* Layout */
-  --titlebar-h: 40px;
-  --tool-strip-w: 40px;
-  --sidebar-w: 264px;
-  --tabbar-h: 38px;
-
-  /* Islands (Settings > Appearance > Layout). Each part of the window (chats, the chat panes, the tool
-     window, the bottom panel) is an island on the window's ground, set apart by space instead of lines.
-     The colours are in the theme blocks: --bg-ground under everything, --bg-island for the islands. */
-  --island-gap: 6px;                                   /* between islands, and around them */
-  --island-pad: var(--island-gap);                     /* the window's margin around the islands */
-  --island-radius: calc(10px * var(--radius-scale));
+  /* Layout: the title bar and the sidebar are on the ground, everything else is one sheet. */
+  --titlebar-h: var(--h-bar);
+  --tabbar-h: var(--h-bar);
+  --sidebar-w: 304px;
+  --sheet-gap: 8px;
 
   /* Motion */
-  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --dur-fast: calc(120ms * var(--motion-scale));
-  --dur-med: calc(220ms * var(--motion-scale));
-  --dur-slow: calc(420ms * var(--motion-scale));
+  --dur-med: calc(160ms * var(--motion-scale));
+  --dur-slow: calc(320ms * var(--motion-scale));
 
-  /* Ripeness hues (shared) */
+  /* Hues the schemes and file marks share */
   --hue-leaf: 150;
   --hue-mango: 62;
-  --hue-blush: 28;
-  --hue-gold: 85;
 
   /* Colour scheme (`data-scheme` on the root; Mango when absent). A scheme sets
      the hue and tint of the grounds and, further down, its own accent family.
-     Status colours never change with the scheme. */
+     Status colours never change with the scheme. Mango is neutral: no tint at all. */
   --hue-ground: 160;   /* grounds, lines, shadows */
   --hue-ink: 150;      /* text */
-  --ground-tint: 1;    /* chroma multiplier for grounds and text; 0 is neutral grey */
+  --ground-tint: 0;    /* chroma multiplier for grounds and text; 0 is neutral grey */
 
   /* Vendor marks (ui/AgentIcon.vue). Brand colours, not part of any scheme:
      only the agent logos use them. Codex's mark is monochrome (currentColor). */
   --brand-claude: #d97757;
+  /* The window's close button under the pointer, as Windows has it. */
+  --win-close: #d13438;
+  --win-close-fg: #ffffff;
 }
 
 /* ---------- Dark (default) ----------
@@ -92,72 +109,73 @@
 [data-scheme] {
   color-scheme: dark;
 
-  --bg-app: oklch(0.165 calc(0.010 * var(--ground-tint)) var(--hue-ground));          /* titlebar, rails */
-  --bg-canvas: oklch(0.195 calc(0.010 * var(--ground-tint)) var(--hue-ground));       /* main work area */
-  --bg-panel: oklch(0.215 calc(0.011 * var(--ground-tint)) var(--hue-ground));        /* raised panels, composer */
-  --bg-raised: oklch(0.25 calc(0.012 * var(--ground-tint)) var(--hue-ground));        /* menus, popovers */
-  --bg-hover: oklch(0.27 calc(0.012 * var(--ground-tint)) var(--hue-ground) / 0.55);
-  --bg-active: oklch(0.30 calc(0.014 * var(--ground-tint)) var(--hue-ground) / 0.7);
-  --bg-inset: oklch(0.145 calc(0.009 * var(--ground-tint)) var(--hue-ground));        /* terminal, code */
-  /* Islands: the ground sits a step below the app ground, so islands read as raised without a shadow.
-     Derived from --bg-app, so every scheme (and a plugin's) gets one. */
-  --bg-ground: color-mix(in oklab, var(--bg-app) 80%, black);
-  --bg-island: var(--bg-canvas);
-  --island-seam: var(--bg-ground);                     /* what shows between islands */
-  --island-edge: none;                                 /* an island's own outline (light needs one) */
+  /* Surfaces: ground < sheet < raised. Inset is cut into any of them. */
+  --bg-app: oklch(0.1913 calc(0.010 * var(--ground-tint)) var(--hue-ground));      /* the window: title bar, sidebar */
+  --bg-canvas: oklch(0.2221 calc(0.010 * var(--ground-tint)) var(--hue-ground));      /* the sheet: chats, tools, settings */
+  --bg-raised: oklch(0.2603 calc(0.012 * var(--ground-tint)) var(--hue-ground));      /* menus, dialogs, your messages, secondary buttons */
+  --bg-inset: oklch(0.1822 calc(0.009 * var(--ground-tint)) var(--hue-ground));       /* fields, the composer, code, the terminal */
+  --bg-ground: var(--bg-app);
+  --bg-panel: var(--bg-canvas);
+  --bg-quote: var(--bg-raised);      /* on the sheet: your messages; and code inside a sentence */
+  --bg-code: var(--bg-raised);
+  /* Over any surface: under the pointer, and selected. */
+  --bg-hover: oklch(1 calc(0.012 * var(--ground-tint)) var(--hue-ground) / 0.05);
+  --bg-active: oklch(1 calc(0.014 * var(--ground-tint)) var(--hue-ground) / 0.09);
 
   /* Painted surfaces. Most schemes leave these as their flat ground; a gradient scheme
-     paints the window, islands and accent fills while the --bg-* and --accent tokens
+     paints the window, the sheet and accent fills while the --bg-* and --accent tokens
      stay real colours for color-mix(), masks and small marks. */
-  --paint-app: var(--bg-app);
-  --field-bg: color-mix(in oklab, var(--bg-panel) 84%, var(--bg-inset));
-  --field-line: color-mix(in oklab, var(--line) 62%, var(--line-strong));
+  --paint-app: var(--bg-ground);
   --paint-ground: var(--bg-ground);
-  --paint-island: var(--bg-island);
+  --paint-sheet: var(--bg-canvas);
   --paint-accent: var(--accent);
   --paint-accent-hover: var(--accent-strong);
 
-  --line: oklch(0.30 calc(0.012 * var(--ground-tint)) var(--hue-ground));
-  --line-soft: oklch(0.26 calc(0.011 * var(--ground-tint)) var(--hue-ground));
-  --line-strong: oklch(0.38 calc(0.014 * var(--ground-tint)) var(--hue-ground));
+  /* Lines: hairlines between things, the outline of a box, and that outline under the pointer (and tree lines). */
+  --line-soft: oklch(0.2850 calc(0.011 * var(--ground-tint)) var(--hue-ground));
+  --line: oklch(0.3523 calc(0.012 * var(--ground-tint)) var(--hue-ground));
+  --line-strong: oklch(0.4532 calc(0.014 * var(--ground-tint)) var(--hue-ground));
 
-  --fg: oklch(0.94 calc(0.008 * var(--ground-tint)) var(--hue-ink));
-  --fg-muted: oklch(0.80 calc(0.012 * var(--ground-tint)) var(--hue-ink));
-  --fg-subtle: oklch(0.69 calc(0.012 * var(--ground-tint)) var(--hue-ink));
-  --fg-faint: oklch(0.64 calc(0.012 * var(--ground-tint)) var(--hue-ink));
+  /* Text: three grades. --fg-faint is the third one under its older name. */
+  --fg: oklch(0.9461 calc(0.008 * var(--ground-tint)) var(--hue-ink));
+  --fg-muted: oklch(0.7316 calc(0.012 * var(--ground-tint)) var(--hue-ink));
+  --fg-subtle: oklch(0.6434 calc(0.012 * var(--ground-tint)) var(--hue-ink));
+  --fg-faint: var(--fg-subtle);
 
-  --accent: oklch(0.79 0.16 58);
-  --accent-strong: oklch(0.83 0.165 58);
-  --accent-fg: oklch(0.22 0.04 var(--hue-mango));
-  --accent-soft: oklch(0.80 0.155 var(--hue-mango) / 0.14);
-  --accent-ink: oklch(0.82 0.15 var(--hue-mango));
-  --accent-line: oklch(0.80 0.155 var(--hue-mango) / 0.45);
+  --accent: #ff9f43;
+  --accent-strong: #ffb063;
+  --accent-fg: #261400;
+  --accent-soft: rgb(255 159 67 / 0.14);
+  --accent-ink: #ffb266;
+  --accent-line: rgb(255 159 67 / 0.45);
 
-  --ripe-queued: oklch(0.70 0.11 var(--hue-leaf));
-  --ripe-running: oklch(0.77 0.17 52);
-  --ripe-waiting: oklch(0.72 0.15 var(--hue-blush));
-  --ripe-done: oklch(0.84 0.19 130);
-  --ripe-error: oklch(0.66 0.19 22);
-  --ripe-idle: oklch(0.58 calc(0.015 * var(--ground-tint)) var(--hue-ground));
-  /* Text-grade versions of the status colours (>= 4.5:1 on the grounds). */
-  --ripe-queued-fg: oklch(0.78 0.11 var(--hue-leaf));
-  --ripe-running-fg: oklch(0.82 0.15 var(--hue-mango));
-  --ripe-waiting-fg: oklch(0.78 0.14 var(--hue-blush));
-  --ripe-done-fg: oklch(0.86 0.18 130);
-  --ripe-error-fg: oklch(0.74 0.16 22);
+  /* Status: hues that cannot be mistaken for each other. */
+  --leaf: #69b27a;
+  --ripe-running: #ff9f43;
+  --ripe-waiting: #f4d04e;
+  --ripe-error: #f0706c;
+  --ripe-done: #62bf79;
+  --ripe-idle: oklch(0.5348 calc(0.015 * var(--ground-tint)) var(--hue-ground));
+  --ripe-queued: var(--ripe-idle);
+  /* Text-grade versions of the status colours (>= 4.5:1 on every surface). */
+  --ripe-running-fg: #ffb266;
+  --ripe-waiting-fg: #f4d04e;
+  --ripe-error-fg: #f58d89;
+  --ripe-done-fg: #7fcc92;
+  --ripe-queued-fg: var(--fg-subtle);
 
-  --diff-add-bg: oklch(0.70 0.11 var(--hue-leaf) / 0.12);
-  --diff-add-fg: oklch(0.78 0.12 var(--hue-leaf));
-  --diff-del-bg: oklch(0.66 0.19 22 / 0.12);
-  --diff-del-fg: oklch(0.74 0.14 22);
+  --diff-add-bg: rgb(98 191 121 / 0.13);
+  --diff-add-fg: #7fcc92;
+  --diff-del-bg: rgb(240 112 108 / 0.13);
+  --diff-del-fg: #f58d89;
 
-  /* The merge editor's two sides: ripening mango for yours, unripe leaf for theirs. Fixed in every scheme, like the diff. */
+  /* The merge editor's two sides: mango for yours, leaf for theirs. Fixed in every scheme, like the diff. */
   --merge-ours-bg: oklch(0.74 0.14 55 / 0.12);
   --merge-ours-current: oklch(0.74 0.14 55 / 0.22);
   --merge-theirs-bg: oklch(0.70 0.11 var(--hue-leaf) / 0.12);
   --merge-theirs-current: oklch(0.70 0.11 var(--hue-leaf) / 0.22);
 
-  /* File-type tints: the icon of a file tab or tree row, so a language reads at a glance. Marks only, never text. */
+  /* File-type tints: the icon of a file tab, so a language reads at a glance. Marks only, never text. */
   --file-blue: oklch(0.72 0.12 245);
   --file-yellow: oklch(0.84 0.14 95);
   --file-orange: oklch(0.74 0.15 45);
@@ -165,25 +183,26 @@
   --file-purple: oklch(0.72 0.12 300);
   --file-red: oklch(0.70 0.15 22);
 
-  --shadow-pop: 0 12px 32px -8px oklch(0.05 calc(0.01 * var(--ground-tint)) var(--hue-ground) / 0.6), 0 2px 6px oklch(0.05 calc(0.01 * var(--ground-tint)) var(--hue-ground) / 0.35);
-  --shadow-soft: 0 4px 14px -6px oklch(0.05 calc(0.01 * var(--ground-tint)) var(--hue-ground) / 0.5);
-  --scrim: oklch(0.08 calc(0.01 * var(--ground-tint)) var(--hue-ground) / 0.55);
+  /* One shadow, for what floats. */
+  --shadow-pop: 0 16px 40px -12px rgb(0 0 0 / 0.6), 0 2px 8px rgb(0 0 0 / 0.3);
+  --shadow-soft: 0 4px 14px -6px rgb(0 0 0 / 0.5);
+  --scrim: rgb(0 0 0 / 0.5);
 
-  --selection: oklch(0.80 0.155 var(--hue-mango) / 0.28);
-  --focus-ring: oklch(0.80 0.155 var(--hue-mango) / 0.7);
+  --selection: color-mix(in oklab, var(--accent) 32%, transparent);
+  --focus-ring: var(--accent);
 
   /* Terminal ANSI palette (read by xterm theme) */
-  --term-bg: oklch(0.145 calc(0.009 * var(--ground-tint)) var(--hue-ground));
+  --term-bg: var(--bg-canvas);
   --term-fg: oklch(0.90 calc(0.008 * var(--ground-tint)) var(--hue-ink));
-  --term-black: #1a201d;
-  --term-red: #f0766b;
-  --term-green: #8fcf9a;
-  --term-yellow: #f4c062;
+  --term-black: #1c1c1c;
+  --term-red: #f58d89;
+  --term-green: #7fcc92;
+  --term-yellow: #f4d04e;
   --term-blue: #7fb2f0;
   --term-magenta: #d39af0;
   --term-cyan: #78d0c8;
-  --term-white: #d9e0dc;
-  --term-bright-black: #5d6b64;
+  --term-white: #dcdcdc;
+  --term-bright-black: #7a7a7a;
 }
 
 /* ---------- Light ---------- */
@@ -191,57 +210,56 @@
 [data-theme='light'] [data-scheme] {
   color-scheme: light;
 
-  --bg-app: oklch(0.955 calc(0.007 * var(--ground-tint)) var(--hue-ink));
-  --bg-canvas: oklch(0.985 calc(0.004 * var(--ground-tint)) var(--hue-ink));
-  --bg-panel: oklch(1 0 0);
+  --bg-app: oklch(0.9581 calc(0.007 * var(--ground-tint)) var(--hue-ink));
+  --bg-canvas: oklch(1 0 0);
   --bg-raised: oklch(1 0 0);
-  --bg-hover: oklch(0.90 calc(0.010 * var(--ground-tint)) var(--hue-ink) / 0.55);
-  --bg-active: oklch(0.88 calc(0.014 * var(--ground-tint)) var(--hue-ink) / 0.75);
-  --bg-inset: oklch(0.975 calc(0.005 * var(--ground-tint)) var(--hue-ink));
-  --bg-ground: color-mix(in oklab, var(--bg-app) 96%, black);
-  --bg-island: var(--bg-canvas);
-  --island-seam: var(--bg-ground);
-  /* A near-white island on a light grey ground needs an edge. */
-  --island-edge: 0 0 0 1px var(--line-soft);
+  --bg-quote: oklch(0.964 calc(0.006 * var(--ground-tint)) var(--hue-ink));
+  --bg-code: oklch(0.954 calc(0.006 * var(--ground-tint)) var(--hue-ink));
+  --bg-inset: oklch(0.9791 calc(0.004 * var(--ground-tint)) var(--hue-ink));
+  --bg-ground: var(--bg-app);
+  --bg-panel: var(--bg-canvas);
+  --bg-hover: oklch(0 0 0 / 0.045);
+  --bg-active: oklch(0 0 0 / 0.08);
 
-  --paint-app: var(--bg-app);
+  --paint-app: var(--bg-ground);
   --paint-ground: var(--bg-ground);
-  --paint-island: var(--bg-island);
+  --paint-sheet: var(--bg-canvas);
   --paint-accent: var(--accent);
   --paint-accent-hover: var(--accent-strong);
 
-  --line: oklch(0.88 calc(0.008 * var(--ground-tint)) var(--hue-ink));
-  --line-soft: oklch(0.92 calc(0.006 * var(--ground-tint)) var(--hue-ink));
-  --line-strong: oklch(0.80 calc(0.010 * var(--ground-tint)) var(--hue-ink));
+  --line-soft: oklch(0.9219 calc(0.006 * var(--ground-tint)) var(--hue-ink));
+  --line: oklch(0.8514 calc(0.008 * var(--ground-tint)) var(--hue-ink));
+  --line-strong: oklch(0.7155 calc(0.010 * var(--ground-tint)) var(--hue-ink));
 
-  --fg: oklch(0.24 calc(0.015 * var(--ground-tint)) var(--hue-ground));
-  --fg-muted: oklch(0.38 calc(0.015 * var(--ground-tint)) var(--hue-ground));
-  --fg-subtle: oklch(0.47 calc(0.014 * var(--ground-tint)) var(--hue-ground));
-  --fg-faint: oklch(0.53 calc(0.012 * var(--ground-tint)) var(--hue-ground));
+  --fg: oklch(0.2221 calc(0.015 * var(--ground-tint)) var(--hue-ground));
+  --fg-muted: oklch(0.4495 calc(0.015 * var(--ground-tint)) var(--hue-ground));
+  --fg-subtle: oklch(0.5243 calc(0.014 * var(--ground-tint)) var(--hue-ground));
+  --fg-faint: var(--fg-subtle);
 
-  --accent: oklch(0.74 0.17 60);
-  --accent-strong: oklch(0.70 0.17 58);
-  --accent-fg: oklch(0.22 0.04 62);
-  --accent-soft: oklch(0.72 0.16 60 / 0.16);
-  --accent-ink: oklch(0.52 0.15 50);
-  --accent-line: oklch(0.66 0.17 55 / 0.45);
+  --accent: #ff9f43;
+  --accent-strong: #f5922f;
+  --accent-fg: #261400;
+  --accent-soft: rgb(238 132 32 / 0.14);
+  --accent-ink: #a34f08;
+  --accent-line: rgb(217 115 26 / 0.5);
 
-  --ripe-queued: oklch(0.58 0.12 var(--hue-leaf));
-  --ripe-running: oklch(0.68 0.18 50);
-  --ripe-waiting: oklch(0.62 0.17 var(--hue-blush));
-  --ripe-done: oklch(0.70 0.19 132);
-  --ripe-error: oklch(0.56 0.20 25);
-  --ripe-idle: oklch(0.66 calc(0.012 * var(--ground-tint)) var(--hue-ground));
-  --ripe-queued-fg: oklch(0.46 0.12 var(--hue-leaf));
-  --ripe-running-fg: oklch(0.52 0.14 50);
-  --ripe-waiting-fg: oklch(0.52 0.17 var(--hue-blush));
-  --ripe-done-fg: oklch(0.50 0.14 135);
-  --ripe-error-fg: oklch(0.50 0.19 25);
+  --leaf: #4a9a5e;
+  --ripe-running: #ee8420;
+  --ripe-waiting: #dba800;
+  --ripe-error: #d54541;
+  --ripe-done: #3a9a54;
+  --ripe-idle: oklch(0.6764 calc(0.012 * var(--ground-tint)) var(--hue-ground));
+  --ripe-queued: var(--ripe-idle);
+  --ripe-running-fg: #964706;
+  --ripe-waiting-fg: #775b00;
+  --ripe-error-fg: #b02c28;
+  --ripe-done-fg: #25733b;
+  --ripe-queued-fg: var(--fg-subtle);
 
-  --diff-add-bg: oklch(0.70 0.12 var(--hue-leaf) / 0.14);
-  --diff-add-fg: oklch(0.45 0.12 var(--hue-leaf));
-  --diff-del-bg: oklch(0.62 0.19 25 / 0.12);
-  --diff-del-fg: oklch(0.50 0.18 25);
+  --diff-add-bg: rgb(58 154 84 / 0.12);
+  --diff-add-fg: #25733b;
+  --diff-del-bg: rgb(213 69 65 / 0.1);
+  --diff-del-fg: #b02c28;
 
   --merge-ours-bg: oklch(0.74 0.15 55 / 0.16);
   --merge-ours-current: oklch(0.74 0.15 55 / 0.28);
@@ -255,41 +273,36 @@
   --file-purple: oklch(0.55 0.15 300);
   --file-red: oklch(0.56 0.18 25);
 
-  --shadow-pop: 0 14px 34px -10px oklch(0.30 calc(0.03 * var(--ground-tint)) var(--hue-ground) / 0.28), 0 2px 6px oklch(0.30 calc(0.03 * var(--ground-tint)) var(--hue-ground) / 0.10);
-  --shadow-soft: 0 4px 14px -6px oklch(0.30 calc(0.03 * var(--ground-tint)) var(--hue-ground) / 0.18);
-  --scrim: oklch(0.30 calc(0.02 * var(--ground-tint)) var(--hue-ground) / 0.25);
+  --shadow-pop: 0 16px 40px -12px rgb(0 0 0 / 0.22), 0 2px 8px rgb(0 0 0 / 0.08);
+  --shadow-soft: 0 4px 14px -6px rgb(0 0 0 / 0.18);
+  --scrim: rgb(0 0 0 / 0.22);
 
-  --selection: oklch(0.72 0.16 60 / 0.25);
-  --focus-ring: oklch(0.60 0.17 52 / 0.7);
+  --selection: color-mix(in oklab, var(--accent) 32%, transparent);
+  /* A step deeper than the accent: an outline needs 3:1 on white. */
+  --focus-ring: #dd7518;
 
-  --term-bg: oklch(0.975 calc(0.005 * var(--ground-tint)) var(--hue-ink));
+  --term-bg: var(--bg-canvas);
   --term-fg: oklch(0.28 calc(0.015 * var(--ground-tint)) var(--hue-ground));
-  --term-black: #2a302d;
-  --term-red: #c4362c;
-  --term-green: #2e8a4a;
-  --term-yellow: #a86a00;
+  --term-black: #2a2a2a;
+  --term-red: #b02c28;
+  --term-green: #25733b;
+  --term-yellow: #8a5a00;
   --term-blue: #2a64b8;
   --term-magenta: #8e3fb0;
   --term-cyan: #11807a;
-  --term-white: #8a948f;
-  --term-bright-black: #6b7570;
+  --term-white: #8c8c8c;
+  --term-bright-black: #6b6b6b;
 }
 
 /* ---------- Colour schemes ----------
-   Mango is the two theme blocks above. The others retint the grounds and,
-   except Graphite, swap the accent family; status colours stay put. Each pair
-   is the same token set for dark and light. Values are in the sRGB gamut, with
-   accent-fg on accent >= 4.5:1 and accent-ink on every ground >= 5:1. */
+   Mango is the two theme blocks above. The others tint the grounds and swap the accent
+   family; status colours stay put. Each pair is the same token set for dark and light. Values are in the
+   sRGB gamut, with accent-fg on accent >= 4.5:1 and accent-ink on every ground >= 5:1. */
 
 /* Spelled out so a Mango preview stays Mango inside another scheme. */
 [data-scheme='mango'] {
   --hue-ground: 160;
   --hue-ink: 150;
-  --ground-tint: 1;
-}
-
-:root[data-scheme='graphite'],
-[data-scheme='graphite'] {
   --ground-tint: 0;
 }
 
@@ -504,7 +517,6 @@
 [data-theme='dark'] [data-scheme='uchiha'] {
   --bg-app: oklch(0.105 calc(0.022 * var(--ground-tint)) var(--hue-ground));
   --bg-canvas: oklch(0.135 calc(0.024 * var(--ground-tint)) var(--hue-ground));
-  --bg-panel: oklch(0.165 calc(0.026 * var(--ground-tint)) var(--hue-ground));
   --bg-raised: oklch(0.205 calc(0.028 * var(--ground-tint)) var(--hue-ground));
   --bg-hover: oklch(0.24 calc(0.030 * var(--ground-tint)) var(--hue-ground) / 0.6);
   --bg-active: oklch(0.28 calc(0.034 * var(--ground-tint)) var(--hue-ground) / 0.75);
@@ -512,13 +524,11 @@
   --line: oklch(0.28 calc(0.028 * var(--ground-tint)) var(--hue-ground));
   --line-soft: oklch(0.22 calc(0.024 * var(--ground-tint)) var(--hue-ground));
   --line-strong: oklch(0.38 calc(0.032 * var(--ground-tint)) var(--hue-ground));
-  --term-bg: oklch(0.085 calc(0.018 * var(--ground-tint)) var(--hue-ground));
 }
 :root[data-theme='light'][data-scheme='uchiha'],
 [data-theme='light'] [data-scheme='uchiha'] {
   --bg-app: oklch(0.94 calc(0.013 * var(--ground-tint)) var(--hue-ground));
   --bg-canvas: oklch(0.975 calc(0.012 * var(--ground-tint)) var(--hue-ground));
-  --bg-panel: oklch(0.955 calc(0.016 * var(--ground-tint)) var(--hue-ground));
   --bg-raised: oklch(0.985 calc(0.008 * var(--ground-tint)) var(--hue-ground));
   --bg-inset: oklch(0.94 calc(0.014 * var(--ground-tint)) var(--hue-ground));
   --line: oklch(0.86 calc(0.024 * var(--ground-tint)) var(--hue-ground));
@@ -537,7 +547,7 @@
 
 /* ---------- Gradient schemes ----------
    Gradient schemes painted rather than tinted. Each keeps the Mango world (leaf-shade dark, ripe fruit
-   warmth) and lays a matte, low-chroma two-colour wash across the window, the islands and the accent
+   warmth) and lays a matte, low-chroma two-colour wash across the window, the sheet and the accent
    fills, staying close to the greyish tint of the other schemes. Every gradient is a single
    linear-gradient between two close OKLCH colours; `--bg-*` and `--accent` stay flat colours for
    mixing, masks and small marks. */
@@ -551,7 +561,7 @@
 
   --paint-app: linear-gradient(160deg in oklab, oklch(0.196 0.016 184) 0%, oklch(0.172 0.008 205) 100%);
   --paint-ground: linear-gradient(160deg in oklab, oklch(0.166 0.014 184) 0%, oklch(0.145 0.007 205) 100%);
-  --paint-island: linear-gradient(160deg in oklab, oklch(0.246 0.019 184) 0%, oklch(0.198 0.007 205) 100%);
+  --paint-sheet: linear-gradient(160deg in oklab, oklch(0.246 0.019 184) 0%, oklch(0.198 0.007 205) 100%);
 
   --accent: oklch(0.8 0.15 58);
   --accent-strong: oklch(0.84 0.145 62);
@@ -568,7 +578,7 @@
 [data-theme='light'] [data-scheme='dusk'] {
   --paint-app: linear-gradient(160deg in oklab, oklch(0.958 0.007 150) 0%, oklch(0.956 0.008 130) 100%);
   --paint-ground: linear-gradient(160deg in oklab, oklch(0.942 0.007 150) 0%, oklch(0.95 0.009 130) 100%);
-  --paint-island: linear-gradient(160deg in oklab, oklch(0.992 0.004 150) 0%, oklch(0.985 0.005 130) 100%);
+  --paint-sheet: linear-gradient(160deg in oklab, oklch(0.992 0.004 150) 0%, oklch(0.985 0.005 130) 100%);
 
   --accent: oklch(0.75 0.15 60);
   --accent-strong: oklch(0.71 0.155 55);
@@ -590,7 +600,7 @@
 
   --paint-app: linear-gradient(160deg in oklab, oklch(0.196 0.016 240) 0%, oklch(0.172 0.008 215) 100%);
   --paint-ground: linear-gradient(160deg in oklab, oklch(0.166 0.014 240) 0%, oklch(0.145 0.007 215) 100%);
-  --paint-island: linear-gradient(160deg in oklab, oklch(0.246 0.019 240) 0%, oklch(0.198 0.007 215) 100%);
+  --paint-sheet: linear-gradient(160deg in oklab, oklch(0.246 0.019 240) 0%, oklch(0.198 0.007 215) 100%);
 
   --accent: oklch(0.8 0.11 205);
   --accent-strong: oklch(0.84 0.11 209);
@@ -607,7 +617,7 @@
 [data-theme='light'] [data-scheme='fjord'] {
   --paint-app: linear-gradient(160deg in oklab, oklch(0.958 0.007 240) 0%, oklch(0.956 0.008 215) 100%);
   --paint-ground: linear-gradient(160deg in oklab, oklch(0.942 0.007 240) 0%, oklch(0.95 0.009 215) 100%);
-  --paint-island: linear-gradient(160deg in oklab, oklch(0.992 0.004 240) 0%, oklch(0.985 0.005 215) 100%);
+  --paint-sheet: linear-gradient(160deg in oklab, oklch(0.992 0.004 240) 0%, oklch(0.985 0.005 215) 100%);
 
   --accent: oklch(0.75 0.11 207);
   --accent-strong: oklch(0.71 0.11 202);
@@ -629,7 +639,7 @@
 
   --paint-app: linear-gradient(160deg in oklab, oklch(0.196 0.024 268) 0%, oklch(0.172 0.013 250) 100%);
   --paint-ground: linear-gradient(160deg in oklab, oklch(0.166 0.021 268) 0%, oklch(0.145 0.014 250) 100%);
-  --paint-island: linear-gradient(160deg in oklab, oklch(0.246 0.030 268) 0%, oklch(0.198 0.014 250) 100%);
+  --paint-sheet: linear-gradient(160deg in oklab, oklch(0.246 0.030 268) 0%, oklch(0.198 0.014 250) 100%);
 
   --accent: oklch(0.8 0.11 258);
   --accent-strong: oklch(0.84 0.11 262);
@@ -646,7 +656,7 @@
 [data-theme='light'] [data-scheme='midnight'] {
   --paint-app: linear-gradient(160deg in oklab, oklch(0.958 0.007 268) 0%, oklch(0.956 0.008 250) 100%);
   --paint-ground: linear-gradient(160deg in oklab, oklch(0.942 0.007 268) 0%, oklch(0.95 0.009 250) 100%);
-  --paint-island: linear-gradient(160deg in oklab, oklch(0.992 0.004 268) 0%, oklch(0.985 0.005 250) 100%);
+  --paint-sheet: linear-gradient(160deg in oklab, oklch(0.992 0.004 268) 0%, oklch(0.985 0.005 250) 100%);
 
   --accent: oklch(0.75 0.11 260);
   --accent-strong: oklch(0.71 0.11 255);
@@ -668,7 +678,7 @@
 
   --paint-app: linear-gradient(160deg in oklab, oklch(0.196 0.016 290) 0%, oklch(0.172 0.008 265) 100%);
   --paint-ground: linear-gradient(160deg in oklab, oklch(0.166 0.014 290) 0%, oklch(0.145 0.007 265) 100%);
-  --paint-island: linear-gradient(160deg in oklab, oklch(0.246 0.019 290) 0%, oklch(0.198 0.007 265) 100%);
+  --paint-sheet: linear-gradient(160deg in oklab, oklch(0.246 0.019 290) 0%, oklch(0.198 0.007 265) 100%);
 
   --accent: oklch(0.8 0.15 305);
   --accent-strong: oklch(0.84 0.145 309);
@@ -685,7 +695,7 @@
 [data-theme='light'] [data-scheme='iris'] {
   --paint-app: linear-gradient(160deg in oklab, oklch(0.958 0.007 290) 0%, oklch(0.956 0.008 265) 100%);
   --paint-ground: linear-gradient(160deg in oklab, oklch(0.942 0.007 290) 0%, oklch(0.95 0.009 265) 100%);
-  --paint-island: linear-gradient(160deg in oklab, oklch(0.992 0.004 290) 0%, oklch(0.985 0.005 265) 100%);
+  --paint-sheet: linear-gradient(160deg in oklab, oklch(0.992 0.004 290) 0%, oklch(0.985 0.005 265) 100%);
 
   --accent: oklch(0.75 0.15 307);
   --accent-strong: oklch(0.71 0.155 302);
@@ -707,7 +717,7 @@
 
   --paint-app: linear-gradient(160deg in oklab, oklch(0.196 0.016 38) 0%, oklch(0.172 0.008 18) 100%);
   --paint-ground: linear-gradient(160deg in oklab, oklch(0.166 0.014 38) 0%, oklch(0.145 0.007 18) 100%);
-  --paint-island: linear-gradient(160deg in oklab, oklch(0.246 0.019 38) 0%, oklch(0.198 0.007 18) 100%);
+  --paint-sheet: linear-gradient(160deg in oklab, oklch(0.246 0.019 38) 0%, oklch(0.198 0.007 18) 100%);
 
   --accent: oklch(0.8 0.15 40);
   --accent-strong: oklch(0.84 0.145 44);
@@ -724,7 +734,7 @@
 [data-theme='light'] [data-scheme='ember'] {
   --paint-app: linear-gradient(160deg in oklab, oklch(0.958 0.007 38) 0%, oklch(0.956 0.008 18) 100%);
   --paint-ground: linear-gradient(160deg in oklab, oklch(0.942 0.007 38) 0%, oklch(0.95 0.009 18) 100%);
-  --paint-island: linear-gradient(160deg in oklab, oklch(0.992 0.004 38) 0%, oklch(0.985 0.005 18) 100%);
+  --paint-sheet: linear-gradient(160deg in oklab, oklch(0.992 0.004 38) 0%, oklch(0.985 0.005 18) 100%);
 
   --accent: oklch(0.75 0.15 42);
   --accent-strong: oklch(0.71 0.155 37);
@@ -746,7 +756,7 @@
 
   --paint-app: linear-gradient(160deg in oklab, oklch(0.196 0.016 150) 0%, oklch(0.172 0.008 130) 100%);
   --paint-ground: linear-gradient(160deg in oklab, oklch(0.166 0.014 150) 0%, oklch(0.145 0.007 130) 100%);
-  --paint-island: linear-gradient(160deg in oklab, oklch(0.246 0.019 150) 0%, oklch(0.198 0.007 130) 100%);
+  --paint-sheet: linear-gradient(160deg in oklab, oklch(0.246 0.019 150) 0%, oklch(0.198 0.007 130) 100%);
 
   --accent: oklch(0.8 0.11 148);
   --accent-strong: oklch(0.84 0.11 152);
@@ -763,7 +773,7 @@
 [data-theme='light'] [data-scheme='fern'] {
   --paint-app: linear-gradient(160deg in oklab, oklch(0.958 0.007 150) 0%, oklch(0.956 0.008 130) 100%);
   --paint-ground: linear-gradient(160deg in oklab, oklch(0.942 0.007 150) 0%, oklch(0.95 0.009 130) 100%);
-  --paint-island: linear-gradient(160deg in oklab, oklch(0.992 0.004 150) 0%, oklch(0.985 0.005 130) 100%);
+  --paint-sheet: linear-gradient(160deg in oklab, oklch(0.992 0.004 150) 0%, oklch(0.985 0.005 130) 100%);
 
   --accent: oklch(0.75 0.11 150);
   --accent-strong: oklch(0.71 0.11 145);
@@ -786,7 +796,7 @@
 
   --paint-app: linear-gradient(155deg in oklab, oklch(0.174 0.010 155) 0%, oklch(0.17 0.012 142) 100%);
   --paint-ground: linear-gradient(155deg in oklab, oklch(0.118 0.010 155) 0%, oklch(0.132 0.013 138) 100%);
-  --paint-island: linear-gradient(155deg in oklab, oklch(0.205 0.010 152) 0%, oklch(0.197 0.012 140) 100%);
+  --paint-sheet: linear-gradient(155deg in oklab, oklch(0.205 0.010 152) 0%, oklch(0.197 0.012 140) 100%);
 
   --accent: oklch(0.82 0.15 68);
   --accent-strong: oklch(0.86 0.145 72);
@@ -803,7 +813,7 @@
 [data-theme='light'] [data-scheme='ripen'] {
   --paint-app: linear-gradient(155deg in oklab, oklch(0.96 0.007 140) 0%, oklch(0.957 0.009 116) 100%);
   --paint-ground: linear-gradient(155deg in oklab, oklch(0.942 0.008 145) 0%, oklch(0.951 0.011 118) 100%);
-  --paint-island: linear-gradient(155deg in oklab, oklch(0.992 0.004 140) 0%, oklch(0.985 0.006 120) 100%);
+  --paint-sheet: linear-gradient(155deg in oklab, oklch(0.992 0.004 140) 0%, oklch(0.985 0.006 120) 100%);
 
   --accent: oklch(0.75 0.15 68);
   --accent-strong: oklch(0.71 0.16 64);
@@ -826,7 +836,7 @@
 
   --paint-app: linear-gradient(155deg in oklab, oklch(0.174 0.011 25) 0%, oklch(0.17 0.013 38) 100%);
   --paint-ground: linear-gradient(155deg in oklab, oklch(0.112 0.009 25) 0%, oklch(0.128 0.012 36) 100%);
-  --paint-island: linear-gradient(155deg in oklab, oklch(0.208 0.011 28) 0%, oklch(0.198 0.013 40) 100%);
+  --paint-sheet: linear-gradient(155deg in oklab, oklch(0.208 0.011 28) 0%, oklch(0.198 0.013 40) 100%);
 
   --accent: oklch(0.83 0.15 50);
   --accent-strong: oklch(0.86 0.14 58);
@@ -843,7 +853,7 @@
 [data-theme='light'] [data-scheme='blush'] {
   --paint-app: linear-gradient(155deg in oklab, oklch(0.958 0.007 30) 0%, oklch(0.958 0.008 44) 100%);
   --paint-ground: linear-gradient(155deg in oklab, oklch(0.942 0.006 28) 0%, oklch(0.952 0.009 44) 100%);
-  --paint-island: linear-gradient(155deg in oklab, oklch(0.992 0.004 40) 0%, oklch(0.985 0.005 30) 100%);
+  --paint-sheet: linear-gradient(155deg in oklab, oklch(0.992 0.004 40) 0%, oklch(0.985 0.005 30) 100%);
 
   --accent: oklch(0.79 0.15 50);
   --accent-strong: oklch(0.75 0.155 42);
@@ -866,7 +876,7 @@
 
   --paint-app: linear-gradient(155deg in oklab, oklch(0.172 0.011 175) 0%, oklch(0.17 0.012 154) 100%);
   --paint-ground: linear-gradient(155deg in oklab, oklch(0.11 0.010 178) 0%, oklch(0.127 0.013 152) 100%);
-  --paint-island: linear-gradient(155deg in oklab, oklch(0.202 0.011 172) 0%, oklch(0.194 0.012 152) 100%);
+  --paint-sheet: linear-gradient(155deg in oklab, oklch(0.202 0.011 172) 0%, oklch(0.194 0.012 152) 100%);
 
   --accent: oklch(0.85 0.14 94);
   --accent-strong: oklch(0.88 0.13 98);
@@ -883,7 +893,7 @@
 [data-theme='light'] [data-scheme='grove'] {
   --paint-app: linear-gradient(155deg in oklab, oklch(0.96 0.007 160) 0%, oklch(0.958 0.008 132) 100%);
   --paint-ground: linear-gradient(155deg in oklab, oklch(0.942 0.008 160) 0%, oklch(0.951 0.01 130) 100%);
-  --paint-island: linear-gradient(155deg in oklab, oklch(0.992 0.004 155) 0%, oklch(0.985 0.005 132) 100%);
+  --paint-sheet: linear-gradient(155deg in oklab, oklch(0.992 0.004 155) 0%, oklch(0.985 0.005 132) 100%);
 
   --accent: oklch(0.78 0.14 96);
   --accent-strong: oklch(0.75 0.145 84);
@@ -973,7 +983,6 @@
 [data-theme='dark'] [data-scheme='neon'] {
   --bg-app: oklch(0.13 calc(0.008 * var(--ground-tint)) var(--hue-ground));
   --bg-canvas: oklch(0.16 calc(0.009 * var(--ground-tint)) var(--hue-ground));
-  --bg-panel: oklch(0.185 calc(0.010 * var(--ground-tint)) var(--hue-ground));
   --bg-raised: oklch(0.225 calc(0.011 * var(--ground-tint)) var(--hue-ground));
   --bg-hover: oklch(0.26 calc(0.013 * var(--ground-tint)) var(--hue-ground) / 0.55);
   --bg-active: oklch(0.30 calc(0.016 * var(--ground-tint)) var(--hue-ground) / 0.7);
@@ -981,7 +990,6 @@
   --line: oklch(0.28 calc(0.012 * var(--ground-tint)) var(--hue-ground));
   --line-soft: oklch(0.23 calc(0.010 * var(--ground-tint)) var(--hue-ground));
   --line-strong: oklch(0.37 calc(0.016 * var(--ground-tint)) var(--hue-ground));
-  --term-bg: oklch(0.11 calc(0.007 * var(--ground-tint)) var(--hue-ground));
 }
 :root[data-theme='light'][data-scheme='neon'],
 [data-theme='light'] [data-scheme='neon'] {
@@ -1035,27 +1043,11 @@
 
 /* ---------- Fonts ---------- */
 :root[data-font-ui='system'] { --font-ui: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
-:root[data-font-ui='geist'] { --font-ui: 'Geist Variable', 'Inter Variable', ui-sans-serif, system-ui, sans-serif; }
-:root[data-font-ui='dm-sans'] { --font-ui: 'DM Sans Variable', 'Inter Variable', ui-sans-serif, system-ui, sans-serif; }
-:root[data-font-ui='manrope'] { --font-ui: 'Manrope Variable', 'Inter Variable', ui-sans-serif, system-ui, sans-serif; }
+:root[data-font-ui='inter'] { --font-ui: 'Inter Variable', 'Geist Variable', ui-sans-serif, system-ui, sans-serif; }
+:root[data-font-ui='dm-sans'] { --font-ui: 'DM Sans Variable', 'Geist Variable', ui-sans-serif, system-ui, sans-serif; }
+:root[data-font-ui='manrope'] { --font-ui: 'Manrope Variable', 'Geist Variable', ui-sans-serif, system-ui, sans-serif; }
 
-:root[data-font-mono='fira-code'] { --font-mono: 'Fira Code Variable', 'JetBrains Mono Variable', ui-monospace, monospace; }
-:root[data-font-mono='source-code-pro'] { --font-mono: 'Source Code Pro Variable', 'JetBrains Mono Variable', ui-monospace, monospace; }
-:root[data-font-mono='geist-mono'] { --font-mono: 'Geist Mono Variable', 'JetBrains Mono Variable', ui-monospace, monospace; }
+:root[data-font-mono='fira-code'] { --font-mono: 'Fira Code Variable', 'Geist Mono Variable', ui-monospace, monospace; }
+:root[data-font-mono='source-code-pro'] { --font-mono: 'Source Code Pro Variable', 'Geist Mono Variable', ui-monospace, monospace; }
+:root[data-font-mono='jetbrains-mono'] { --font-mono: 'JetBrains Mono Variable', 'Geist Mono Variable', ui-monospace, monospace; }
 :root[data-font-mono='system'] { --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, Menlo, monospace; }
-
-/* ---------- Layout (Settings > Appearance) ----------
-   `data-island-gap` sets the space between islands; `data-layout='classic'` puts the parts edge to edge
-   again: no margin, no corners, a hairline seam (the 1px gap shows --island-seam), the old grounds. */
-:root[data-island-gap='tight'] { --island-gap: 4px; }
-:root[data-island-gap='roomy'] { --island-gap: 10px; }
-:root[data-layout='classic'] {
-  --island-gap: 1px;
-  --island-pad: 0px;
-  --island-radius: 0px;
-  --bg-ground: var(--bg-app);
-  --island-seam: var(--line-soft);
-  --island-edge: none;
-}
-/* The terminal is drawn in its island's colour (xterm reads --term-bg; TerminalView re-reads it on a layout change). */
-:root:not([data-layout='classic']) { --term-bg: var(--bg-island); }

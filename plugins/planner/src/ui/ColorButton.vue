@@ -22,13 +22,13 @@ const anchor = shallowRef<HTMLElement | null>(null)
     :disabled="disabled"
     @click="anchor = $event.currentTarget as HTMLElement"
   ><span :style="{ background: colorVar(modelValue).dot }" /></button>
-  <Popover v-if="anchor" :anchor="anchor" :width="236" :label="label" @close="anchor = null">
+  <Popover v-if="anchor" :anchor="anchor" :width="248" :label="label" @close="anchor = null">
     <ColorPicker :model-value="modelValue" :label="label" @update:model-value="emit('update:modelValue', $event)" @change="emit('change', $event)" />
   </Popover>
 </template>
 
 <style scoped>
-.pl-colorbtn { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: var(--radius-sm); }
+.pl-colorbtn { display: grid; place-items: center; width: var(--h-row); height: var(--h-row); flex: none; border-radius: var(--radius-sm); }
 .pl-colorbtn:hover:not(:disabled), .pl-colorbtn[aria-expanded='true'] { background: var(--bg-active); }
 .pl-colorbtn span { width: 12px; height: 12px; border-radius: 50%; }
 </style>

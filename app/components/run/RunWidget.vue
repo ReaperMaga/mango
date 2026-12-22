@@ -6,7 +6,6 @@ import { useRunConfigs } from '~/stores/run'
 import { isEnvPath, parseEnvPath } from '~/utils/envPath'
 import type { RunConfig } from '~/types/run'
 import { commandsOf, groupDir, isCompound } from '~/utils/runConfigs'
-import { runConfigIcon } from '~/utils/runKinds'
 
 /**
  * The run configurations of the working copy in view, top right in the titlebar like an IDE's: the
@@ -72,43 +71,27 @@ const proxied = computed(() => !!live.value?.run?.proxied)
 
 <template>
   <div v-if="path" class="run" role="group" :aria-label="t('run.label')">
-    <RunMenu :path="path">
-      <template #default="{ toggle, open }">
-        <button
-          type="button"
-          class="run__pick"
-          :class="{ 'is-empty': !selected }"
-          aria-haspopup="menu"
-          :aria-expanded="open"
-          :aria-label="`${t('run.configurations')}: ${pickLabel}`"
-          :title="open ? undefined : pickTitle"
-          @click="toggle"
-        >
-          <component :is="selected ? runConfigIcon(selected) : Play" class="run__kind" :class="{ 'is-running': !!live }" aria-hidden="true" />
-          <span v-if="pickDir" class="run__dir">{{ pickDir }}</span>
-          <span class="run__name">{{ pickLabel }}</span>
-          <ChevronDown class="run__chev" aria-hidden="true" />
-        </button>
-      </template>
+    <RunMenu v-slot="{ toggle, open }" :path="path">
+      <UiButton
+        variant="ghost"
+        size="sm"
+        class="run__pick"
+        aria-haspopup="menu"
+        :aria-expanded="open"
+        :aria-label="`${t('run.configurations')}: ${pickLabel}`"
+        :title="open ? undefined : pickTitle"
+        @click="toggle"
+      >
+        <UiRipenessDot v-if="live" status="running" />
+        <span v-if="pickDir" class="m-cut m-quiet run__dir">{{ pickDir }}</span>
+        <span class="m-cut">{{ pickLabel }}</span>
+        <ChevronDown class="btn__chev" />
+      </UiButton>
     </RunMenu>
-    <UiIconButton class="run__go" :label="runLabel" :shortcut="ws.keyLabel('run')" @click="runSelected()">
-      <RotateCw v-if="live" />
-      <Play v-else />
-    </UiIconButton>
-    <UiIconButton
-      v-if="remote"
-      class="run__proxy"
-      :class="{ 'has-forwards': forwards.length > 0 }"
-      :label="proxyLabel"
-      :active="proxied"
-      :disabled="!selected"
-      @click="runSelected(true)"
-    >
-      <Cable />
-    </UiIconButton>
+    <UiIconButton :label="runLabel" :shortcut="ws.keyLabel('run')" @click="runSelected()"><RotateCw v-if="live" /><Play v-else /></UiIconButton>
+    <UiIconButton v-if="remote" :label="proxyLabel" :active="proxied || forwards.length > 0" :disabled="!selected" @click="runSelected(true)"><Cable /></UiIconButton>
     <UiIconButton
       v-if="live"
-      class="run__stop"
       :label="live.run?.stopping ? t('run.stopNow') : t('run.stopNamed', { name: selected?.name ?? '' })"
       :shortcut="ws.keyLabel('run-stop')"
       @click="stopSelected"
@@ -120,48 +103,11 @@ const proxied = computed(() => !!live.value?.run?.proxied)
 
 <style scoped>
 .run { display: flex; align-items: center; gap: 2px; min-width: 0; }
-
-.run__pick {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 28px;
-  min-width: 0;
-  max-width: 260px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-md);
-  font-size: var(--text-xs);
-  color: var(--fg);
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-/* While its menu is open it keeps the shared opened mark (base.css: aria-expanded). */
-.run__pick:hover { background: var(--bg-hover); }
-.run__pick.is-empty { color: var(--fg-muted); }
-.run__kind { width: 14px; height: 14px; flex: none; color: var(--fg-muted); stroke-width: 1.85; }
-.run__kind.is-running { color: var(--ripe-done-fg); }
-.run__dir {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 110px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--fg-subtle);
-}
-.run__dir::after { content: '/'; margin-left: var(--space-1); color: var(--fg-faint); }
-.run__name { min-width: 0; font-weight: 520; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.run__chev { width: 14px; height: 14px; color: var(--fg-subtle); flex: none; }
-
-/* Run and Stop carry their meaning in colour, as in an IDE; quiet until hovered otherwise. */
-.run__go :deep(svg) { color: var(--ripe-done-fg); }
-.run__stop :deep(svg) { color: var(--ripe-error-fg); }
-.run__proxy.has-forwards :deep(svg) { color: var(--accent-ink); }
-
+.run__pick { min-width: 0; max-width: 240px; }
+.run__pick > .m-cut { min-width: 0; }
+.run__dir { max-width: 112px; }
 @media (max-width: 1180px) {
   .run__dir { display: none; }
-  .run__pick { max-width: 180px; }
-}
-@media (max-width: 1000px) {
-  .run__pick { max-width: 130px; }
+  .run__pick { max-width: 160px; }
 }
 </style>

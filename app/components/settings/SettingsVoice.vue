@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Download, Square, Trash2, Mic, X } from 'lucide-vue-next'
+import { Trash2 } from 'lucide-vue-next'
 import type { VoiceModelId } from '~/types/ipc'
 import { useVoice, VOICE_LANGUAGES } from '~/stores/voice'
 import { modLabel } from '~/composables/useShortcuts'
@@ -8,9 +8,6 @@ import SettingsSection from './SettingsSection.vue'
 import SettingsGroup from './SettingsGroup.vue'
 import SettingsItem from './SettingsItem.vue'
 import SettingsRow from './SettingsRow.vue'
-import SettingsSelect from './SettingsSelect.vue'
-import SettingsStatus from './SettingsStatus.vue'
-import SettingsSwitch from './SettingsSwitch.vue'
 
 const { t } = useI18n()
 const voice = useVoice()
@@ -22,7 +19,7 @@ const size = (bytes: number) => bytes >= 1e9
 const percent = (id: VoiceModelId) => Math.round((voice.fraction(id) ?? 0) * 100)
 
 const languageName = (code: string | null) => t(`agents.voice.languages.${code ?? 'auto'}`)
-/** The choices as SettingsSelect takes them: '' detects the language. */
+/** The choices as UiSelect takes them: '' detects the language. */
 const languageOptions = computed(() => VOICE_LANGUAGES.map(code => ({ value: code ?? '', label: languageName(code) })))
 
 /* ---------- microphone ---------- */
@@ -116,110 +113,73 @@ onBeforeUnmount(() => {
           :meta="[t(`agents.voice.about.${m.id}`)]"
           :keywords="size(m.sizeBytes)"
         >
-          <template #name>{{ m.name }}<span class="model__size tabular">{{ size(m.sizeBytes) }}</span></template>
+          <template #name>{{ m.name }} <span class="m-second tabular">{{ size(m.sizeBytes) }}</span></template>
 
           <template v-if="m.downloading">
-            <span class="model__track" role="progressbar" :aria-valuenow="percent(m.id)" aria-valuemin="0" aria-valuemax="100" :aria-label="t('agents.voice.downloading', { name: m.name })">
-              <span class="model__fill" :style="{ transform: `scaleX(${voice.fraction(m.id) ?? 0})` }" />
+            <span class="track" role="progressbar" :aria-valuenow="percent(m.id)" aria-valuemin="0" aria-valuemax="100" :aria-label="t('agents.voice.downloading', { name: m.name })">
+              <span class="track__fill" :style="{ transform: `scaleX(${voice.fraction(m.id) ?? 0})` }" />
             </span>
             <span class="model__pct tabular">{{ t('agents.voice.percent', { n: percent(m.id) }) }}</span>
-            <UiButton size="sm" variant="ghost" @click="voice.cancel(m.id)"><X />{{ t('common.actions.cancel') }}</UiButton>
+            <UiButton size="sm" variant="ghost" @click="voice.cancel(m.id)">{{ t('common.actions.cancel') }}</UiButton>
           </template>
           <template v-else-if="m.downloaded">
-            <SettingsStatus v-if="voice.model === m.id" tone="good">{{ t('agents.voice.inUse') }}</SettingsStatus>
-            <UiButton v-else size="sm" :aria-label="t('agents.voice.useModel', { name: m.name })" @click="voice.setModel(m.id)">{{ t('agents.voice.use') }}</UiButton>
+            <UiStatus v-if="voice.model === m.id" tone="good">{{ t('agents.voice.inUse') }}</UiStatus>
+            <UiButton v-else :aria-label="t('agents.voice.useModel', { name: m.name })" @click="voice.setModel(m.id)">{{ t('agents.voice.use') }}</UiButton>
             <UiIconButton size="sm" :label="t('agents.voice.deleteModel', { name: m.name })" @click="voice.remove(m.id)"><Trash2 /></UiIconButton>
           </template>
           <template v-else>
-            <!-- Chosen but not on this computer yet: dictation waits for it. -->
-            <SettingsStatus v-if="voice.model === m.id" tone="idle">{{ t('agents.voice.notDownloaded') }}</SettingsStatus>
-            <UiButton size="sm" :variant="voice.model === m.id ? 'secondary' : 'ghost'" :aria-label="t('agents.voice.downloadModel', { name: m.name })" @click="voice.download(m.id)"><Download />{{ t('agents.voice.download') }}</UiButton>
+            <UiButton :aria-label="t('agents.voice.downloadModel', { name: m.name })" @click="voice.download(m.id)">{{ t('agents.voice.download') }}</UiButton>
           </template>
 
           <template v-if="voice.errors[m.id]" #below>
-            <p class="model__error selectable" role="alert">{{ voice.errors[m.id] }}</p>
+            <p class="bad selectable" role="alert">{{ voice.errors[m.id] }}</p>
           </template>
         </SettingsItem>
       </template>
-      <p v-else class="note" role="status">{{ t('agents.voice.looking') }}</p>
+      <SettingsRow v-else :label="t('agents.voice.looking')" role="status" />
     </SettingsGroup>
 
     <SettingsGroup :title="t('agents.voice.dictation')">
       <SettingsRow :label="t('agents.voice.mic')" :keywords="t('agents.voice.test')">
         <template v-if="testError || testing" #hint>
-          <span v-if="testError" class="mic__error">{{ testError }}</span>
+          <span v-if="testError" class="bad">{{ testError }}</span>
           <template v-else>{{ t('agents.voice.micHint') }}</template>
         </template>
         <template #default="{ labelId: id }">
-          <span v-if="testing" class="mic__meter" role="meter" :aria-label="t('agents.voice.level')" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(testLevel * 100)">
-            <span class="mic__fill" :style="{ transform: `scaleX(${testLevel})` }" />
+          <span v-if="testing" class="track" role="meter" :aria-label="t('agents.voice.level')" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(testLevel * 100)">
+            <span class="track__fill is-level" :style="{ transform: `scaleX(${testLevel})` }" />
           </span>
           <UiButton size="sm" variant="ghost" :aria-pressed="testing" @click="testing ? stopTest() : startTest()">
-            <Square v-if="testing" /><Mic v-else />{{ testing ? t('agents.voice.stop') : t('agents.voice.test') }}
+            {{ testing ? t('agents.voice.stop') : t('agents.voice.test') }}
           </UiButton>
-          <SettingsSelect class="field" :model-value="voice.micId ?? ''" :options="micOptions" :labelledby="id" :label="t('agents.voice.mic')" @update:model-value="v => pickMic(v || null)" />
+          <UiSelect :model-value="voice.micId ?? ''" :options="micOptions" :labelledby="id" :label="t('agents.voice.mic')" @update:model-value="v => pickMic(v || null)" />
         </template>
       </SettingsRow>
 
       <SettingsRow :label="t('agents.voice.language')" :hint="t('agents.voice.languageHint')">
         <template #default="{ labelId: id }">
-          <SettingsSelect class="field" :model-value="voice.language ?? ''" :options="languageOptions" :labelledby="id" :label="t('agents.voice.language')" @update:model-value="v => voice.setLanguage(v || null)" />
+          <UiSelect :model-value="voice.language ?? ''" :options="languageOptions" :labelledby="id" :label="t('agents.voice.language')" @update:model-value="v => voice.setLanguage(v || null)" />
         </template>
       </SettingsRow>
 
       <SettingsRow :label="t('agents.voice.sendAfter')" :hint="t('agents.voice.sendAfterHint')">
         <template #default="{ labelId: id }">
-          <SettingsSwitch :model-value="voice.sendAfter" :labelledby="id" @update:model-value="voice.setSendAfter" />
+          <UiSwitch :model-value="voice.sendAfter" :labelledby="id" @update:model-value="voice.setSendAfter" />
         </template>
       </SettingsRow>
 
       <SettingsRow :label="t('agents.voice.dictate')" :hint="t('agents.voice.dictateHint')">
-        <kbd class="keys" :aria-label="`${modLabel()}+Shift+Space`">
-          <kbd class="kbd-chip">{{ modLabel() }}</kbd><kbd class="kbd-chip">Shift</kbd><kbd class="kbd-chip">Space</kbd>
-        </kbd>
+        <span class="m-second">{{ modLabel() }} Shift Space</span>
       </SettingsRow>
     </SettingsGroup>
   </SettingsSection>
 </template>
 
 <style scoped>
-.note { margin: 0; padding: var(--space-3) var(--space-4); font-size: var(--text-sm); color: var(--fg-subtle); }
-
-.model__size { font-weight: 400; color: var(--fg-subtle); }
-.model__track {
-  position: relative;
-  width: 96px;
-  height: 4px;
-  overflow: hidden;
-  border-radius: var(--radius-pill);
-  background: var(--bg-active);
-}
-.model__fill {
-  position: absolute;
-  inset: 0;
-  background: var(--paint-accent);
-  transform-origin: left center;
-  transition: transform var(--dur-med) var(--ease-out);
-}
-.model__pct { min-width: 4ch; text-align: right; font-size: var(--text-xs); color: var(--fg-muted); }
-.model__error { margin: 0; font-size: var(--text-xs); color: var(--ripe-error-fg); text-wrap: pretty; }
-
-.field :deep(.ssel) { min-width: 180px; }
-.keys { display: inline-flex; gap: 3px; padding: 0; background: none; border: 0; }
-.keys .kbd-chip { color: var(--fg-subtle); }
-
-.mic__meter {
-  position: relative;
-  width: 72px;
-  height: 4px;
-  overflow: hidden;
-  border-radius: var(--radius-pill);
-  background: var(--bg-active);
-}
-.mic__fill { position: absolute; inset: 0; background: var(--ripe-done); transform-origin: left center; }
-.mic__error { color: var(--ripe-error-fg); }
-
-@media (prefers-reduced-motion: reduce) {
-  .model__fill { transition: none; }
-}
+.model__pct { min-width: 4ch; text-align: right; color: var(--fg-muted); }
+.bad { margin: 0; color: var(--ripe-error-fg); text-wrap: pretty; }
+.track { position: relative; width: 96px; height: 4px; overflow: hidden; border-radius: var(--radius-xs); background: var(--bg-active); }
+.track__fill { position: absolute; inset: 0; background: var(--fg-muted); transform-origin: left center; transition: transform var(--dur-med) var(--ease-out); }
+.track__fill.is-level { transition: none; }
+@media (prefers-reduced-motion: reduce) { .track__fill { transition: none; } }
 </style>

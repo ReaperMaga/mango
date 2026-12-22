@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { ExternalLink } from 'lucide-vue-next'
 import type { ProviderInfo } from '~/types/ipc'
 import { openExternal } from '~/composables/useBackend'
 import { useProviders } from '~/stores/providers'
@@ -8,8 +7,6 @@ import { customDraft, customFromDraft, providerReady, siteOf } from '~/utils/pro
 import SettingsSection from './SettingsSection.vue'
 import SettingsGroup from './SettingsGroup.vue'
 import SettingsRow from './SettingsRow.vue'
-import SettingsStatus from './SettingsStatus.vue'
-import SettingsSwitch from './SettingsSwitch.vue'
 
 /**
  * One Anthropic-compatible provider's page in Settings > Agents: how it bills, whether its key is saved, and
@@ -29,6 +26,8 @@ const { t } = useI18n()
 const ws = useWorkspace()
 const providers = useProviders()
 
+/** Named here: vue-tsc trips over the slashes inside a slot. */
+const EXAMPLE = 'https://api.example.com/anthropic'
 const id = computed(() => props.info.id)
 const isCustom = computed(() => id.value === 'custom')
 const name = computed(() => (isCustom.value && props.info.custom?.name) || props.info.name)
@@ -57,7 +56,7 @@ const editing = ref(false)
 const key = ref('')
 const saving = ref(false)
 const keyError = ref<string | null>(null)
-const keyInput = ref<HTMLInputElement | null>(null)
+const keyInput = ref<{ focus: () => void } | null>(null)
 
 async function openKey() {
   confirming.value = false
@@ -186,36 +185,34 @@ async function saveForm() {
       <SettingsGroup :title="t('agents.providers.endpoint')">
         <SettingsRow :label="t('agents.providers.custom.name')">
           <template #default="{ labelId }">
-            <input :id="`${prefix}-name`" v-model="form.name" class="input-compact input wide" :aria-labelledby="labelId" autocomplete="off" spellcheck="false" :placeholder="t('agents.providers.custom.namePlaceholder')">
+            <UiInput :id="`${prefix}-name`" v-model="form.name" :aria-labelledby="labelId" :placeholder="t('agents.providers.custom.namePlaceholder')" />
           </template>
         </SettingsRow>
-        <SettingsRow :label="t('agents.providers.custom.baseUrl')" :hint="t('agents.providers.custom.baseUrlHint')">
+        <SettingsRow stacked :label="t('agents.providers.custom.baseUrl')" :hint="t('agents.providers.custom.baseUrlHint')">
           <template #default="{ labelId }">
-            <input :id="`${prefix}-url`" v-model="form.baseUrl" class="input-compact input wide mono" :aria-labelledby="labelId" autocomplete="off" spellcheck="false" inputmode="url" placeholder="https://api.example.com/anthropic">
+            <UiInput :id="`${prefix}-url`" v-model="form.baseUrl" class="is-wide" mono :aria-labelledby="labelId" inputmode="url" :placeholder="EXAMPLE" />
           </template>
         </SettingsRow>
-        <SettingsRow :label="t('agents.providers.custom.models')" :hint="t('agents.providers.custom.modelsHint')">
+        <SettingsRow stacked :label="t('agents.providers.custom.models')" :hint="t('agents.providers.custom.modelsHint')">
           <template #default="{ labelId }">
-            <textarea :id="`${prefix}-models`" v-model="form.models" class="input-compact input wide models mono" :aria-labelledby="labelId" rows="3" autocomplete="off" spellcheck="false" />
+            <UiTextarea :id="`${prefix}-models`" v-model="form.models" class="is-wide" mono :aria-labelledby="labelId" :rows="3" autocomplete="off" />
           </template>
         </SettingsRow>
         <SettingsRow :label="t('agents.providers.custom.fastModel')" :hint="t('agents.providers.custom.fastModelHint')">
           <template #default="{ labelId }">
-            <input :id="`${prefix}-fast`" v-model="form.fastModel" class="input-compact input wide mono" :aria-labelledby="labelId" autocomplete="off" spellcheck="false">
+            <UiInput :id="`${prefix}-fast`" v-model="form.fastModel" mono :aria-labelledby="labelId" />
           </template>
         </SettingsRow>
         <SettingsRow :label="t('agents.providers.custom.apiKeyHeader')" :hint="t('agents.providers.custom.apiKeyHeaderHint')">
           <template #default="{ labelId }">
-            <SettingsSwitch v-model="form.apiKeyHeader" :labelledby="labelId" />
+            <UiSwitch v-model="form.apiKeyHeader" :labelledby="labelId" />
           </template>
         </SettingsRow>
-        <div v-if="dirty || formError || !setUp" class="formbar">
-          <p class="formbar__text" :class="{ bad: formError }" :role="formError ? 'alert' : undefined">
-            {{ formError ?? (setUp ? t('agents.providers.custom.unsaved') : t('agents.providers.custom.saveFirst')) }}
-          </p>
-          <UiButton v-if="dirty && setUp" variant="ghost" size="sm" type="button" :disabled="formSaving" @click="resetForm">{{ t('common.actions.cancel') }}</UiButton>
-          <UiButton variant="primary" size="sm" type="submit" :loading="formSaving">{{ t('common.actions.save') }}</UiButton>
-        </div>
+        <SettingsRow v-if="dirty || formError || !setUp" :label="formError ?? (setUp ? t('agents.providers.custom.unsaved') : t('agents.providers.custom.saveFirst'))">
+          <template #label><span :class="formError ? 'bad' : 'm-second'" :role="formError ? 'alert' : undefined">{{ formError ?? (setUp ? t('agents.providers.custom.unsaved') : t('agents.providers.custom.saveFirst')) }}</span></template>
+          <UiButton v-if="dirty && setUp" variant="ghost" type="button" :disabled="formSaving" @click="resetForm">{{ t('common.actions.cancel') }}</UiButton>
+          <UiButton variant="primary" type="submit" :loading="formSaving">{{ t('common.actions.save') }}</UiButton>
+        </SettingsRow>
       </SettingsGroup>
     </form>
 
@@ -228,8 +225,8 @@ async function saveForm() {
         :aria-label="t('agents.providers.removeKey')"
         @keydown.esc.stop.prevent="confirming = false"
       >
-        <UiButton variant="ghost" size="sm" :disabled="removing" @click="confirming = false">{{ t('common.actions.cancel') }}</UiButton>
-        <UiButton variant="danger" size="sm" :loading="removing" @click="removeKey">{{ t('agents.providers.removeKey') }}</UiButton>
+        <UiButton variant="ghost" :disabled="removing" @click="confirming = false">{{ t('common.actions.cancel') }}</UiButton>
+        <UiButton variant="danger" :loading="removing" @click="removeKey">{{ t('agents.providers.removeKey') }}</UiButton>
       </SettingsRow>
 
       <SettingsRow v-else-if="view === 'missing'" :label="t('agents.providers.needsClaude')">
@@ -237,8 +234,8 @@ async function saveForm() {
           {{ t('agents.providers.needsClaudeNote') }}
           <span v-if="actionError" class="bad line selectable" role="alert">{{ actionError }}</span>
         </template>
-        <UiButton v-if="info.keySet" variant="ghost" size="sm" @click="askRemove">{{ t('agents.providers.removeKey') }}</UiButton>
-        <UiButton variant="primary" size="sm" @click="ws.openSetup()">{{ t('agents.cli.installMore') }}</UiButton>
+        <UiButton v-if="info.keySet" variant="ghost" @click="askRemove">{{ t('agents.providers.removeKey') }}</UiButton>
+        <UiButton variant="primary" @click="ws.openSetup()">{{ t('agents.cli.installMore') }}</UiButton>
       </SettingsRow>
 
       <SettingsRow v-else :label="t('agents.providers.apiKey')">
@@ -249,19 +246,19 @@ async function saveForm() {
           <span v-if="actionError" class="bad line selectable" role="alert">{{ actionError }}</span>
         </template>
         <template v-if="view === 'ready'">
-          <SettingsStatus tone="good">{{ t('agents.providers.saved') }}</SettingsStatus>
+          <UiStatus tone="good">{{ t('agents.providers.saved') }}</UiStatus>
           <template v-if="!editing">
-            <UiButton variant="ghost" size="sm" @click="openKey">{{ t('agents.providers.replaceKey') }}</UiButton>
-            <UiButton variant="ghost" size="sm" @click="askRemove">{{ t('agents.providers.removeKey') }}</UiButton>
+            <UiButton variant="ghost" @click="openKey">{{ t('agents.providers.replaceKey') }}</UiButton>
+            <UiButton variant="ghost" @click="askRemove">{{ t('agents.providers.removeKey') }}</UiButton>
           </template>
         </template>
         <template v-else-if="view === 'nokey'">
-          <SettingsStatus>{{ t('agents.providers.noKey') }}</SettingsStatus>
+          <UiStatus>{{ t('agents.providers.noKey') }}</UiStatus>
           <template v-if="!editing">
-            <UiButton v-if="info.keyUrl" variant="ghost" size="sm" :title="info.keyUrl" @click="openExternal(info.keyUrl)">
-              {{ t('agents.providers.getKey') }}<ExternalLink aria-hidden="true" />
+            <UiButton v-if="info.keyUrl" variant="ghost" :title="info.keyUrl" @click="openExternal(info.keyUrl)">
+              {{ t('agents.providers.getKey') }}
             </UiButton>
-            <UiButton :variant="isCustom ? 'secondary' : 'primary'" size="sm" @click="openKey">{{ t('agents.providers.addKey') }}</UiButton>
+            <UiButton :variant="isCustom ? 'secondary' : 'primary'" @click="openKey">{{ t('agents.providers.addKey') }}</UiButton>
           </template>
         </template>
       </SettingsRow>
@@ -271,22 +268,19 @@ async function saveForm() {
         <template #default="{ labelId }">
           <form class="keyform" @submit.prevent="saveKey" @keydown.esc.stop.prevent="closeKey">
             <div class="keyform__row">
-              <input
+              <UiInput
                 :id="`${prefix}-key`"
                 ref="keyInput"
                 v-model="key"
-                class="input-compact input"
                 type="password"
+                :invalid="!!keyError"
                 :aria-labelledby="labelId"
-                :aria-invalid="!!keyError || undefined"
                 :aria-describedby="keyError ? `${prefix}-key-error` : undefined"
-                autocomplete="off"
                 autocapitalize="off"
-                spellcheck="false"
                 :placeholder="t('agents.providers.keyPlaceholder')"
-              >
-              <UiButton variant="ghost" size="sm" type="button" :disabled="saving" @click="closeKey">{{ t('common.actions.cancel') }}</UiButton>
-              <UiButton variant="primary" size="sm" type="submit" :loading="saving">{{ t('common.actions.save') }}</UiButton>
+              />
+              <UiButton variant="ghost" type="button" :disabled="saving" @click="closeKey">{{ t('common.actions.cancel') }}</UiButton>
+              <UiButton variant="primary" type="submit" :loading="saving">{{ t('common.actions.save') }}</UiButton>
             </div>
             <p v-if="keyError" :id="`${prefix}-key-error`" class="keyform__error bad selectable" role="alert">{{ keyError }}</p>
           </form>
@@ -303,8 +297,8 @@ async function saveForm() {
             </template>
             <template v-else>{{ t('agents.providers.perToken') }}</template>
           </template>
-          <UiButton v-if="info.manageUrl && view === 'ready'" variant="ghost" size="sm" :title="info.manageUrl" @click="openExternal(info.manageUrl)">
-            {{ t('agents.providers.topUp') }}<ExternalLink aria-hidden="true" />
+          <UiButton v-if="info.manageUrl && view === 'ready'" variant="ghost" :title="info.manageUrl" @click="openExternal(info.manageUrl)">
+            {{ t('agents.providers.topUp') }}
           </UiButton>
         </SettingsRow>
         <SettingsRow
@@ -312,8 +306,8 @@ async function saveForm() {
           :label="t('agents.providers.billing.plan')"
           :hint="site ? t('agents.providers.usageOnSite', { site }) : t('agents.providers.usageElsewhere')"
         >
-          <UiButton v-if="info.manageUrl && view === 'ready'" variant="ghost" size="sm" :title="info.manageUrl" @click="openExternal(info.manageUrl)">
-            {{ t('agents.providers.managePlan') }}<ExternalLink aria-hidden="true" />
+          <UiButton v-if="info.manageUrl && view === 'ready'" variant="ghost" :title="info.manageUrl" @click="openExternal(info.manageUrl)">
+            {{ t('agents.providers.managePlan') }}
           </UiButton>
         </SettingsRow>
       </template>
@@ -329,8 +323,8 @@ async function saveForm() {
         :aria-label="t('agents.providers.remote.label')"
         @keydown.esc.stop.prevent="remoteConfirming = false"
       >
-        <UiButton variant="ghost" size="sm" :disabled="remoteSaving" @click="remoteConfirming = false">{{ t('common.actions.cancel') }}</UiButton>
-        <UiButton variant="secondary" size="sm" :loading="remoteSaving" @click="setRemote(true)">{{ t('agents.providers.remote.turnOn') }}</UiButton>
+        <UiButton variant="ghost" :disabled="remoteSaving" @click="remoteConfirming = false">{{ t('common.actions.cancel') }}</UiButton>
+        <UiButton variant="secondary" :loading="remoteSaving" @click="setRemote(true)">{{ t('agents.providers.remote.turnOn') }}</UiButton>
       </SettingsRow>
       <SettingsRow v-else :label="t('agents.providers.remote.label')">
         <template #hint>
@@ -338,7 +332,7 @@ async function saveForm() {
           <span v-if="remoteError" class="bad line selectable" role="alert">{{ remoteError }}</span>
         </template>
         <template #default="{ labelId }">
-          <SettingsSwitch :model-value="remoteOn" :labelledby="labelId" @update:model-value="(v: boolean) => (v ? askRemote() : setRemote(false))" />
+          <UiSwitch :model-value="remoteOn" :labelledby="labelId" @update:model-value="(v: boolean) => (v ? askRemote() : setRemote(false))" />
         </template>
       </SettingsRow>
     </SettingsGroup>
@@ -346,27 +340,12 @@ async function saveForm() {
 </template>
 
 <style scoped>
-.endpoint { margin-bottom: var(--space-6); }
-.bad, .formbar__text.bad { color: var(--ripe-error-fg); }
+.bad { color: var(--ripe-error-fg); }
 .warn { color: var(--ripe-waiting-fg); }
 .line { display: block; }
-.input.mono { font-family: var(--font-mono); font-size: var(--text-xs); }
-.wide { width: 280px; max-width: 100%; }
-.input.models { height: auto; min-height: 32px; padding: 6px var(--space-3); resize: vertical; line-height: var(--leading-tight); }
-
-.formbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 48px;
-  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
-}
-.formbar__text { flex: 1 1 200px; margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); text-wrap: pretty; }
-
+.is-wide { width: 100%; }
 .keyform { width: 100%; }
-.keyform__row { display: flex; align-items: center; gap: var(--space-2); }
-.keyform__row .input { flex: 1; min-width: 0; }
-.keyform__error { margin: var(--space-1) 0 0; font-size: var(--text-xs); text-wrap: pretty; }
-:deep(.btn svg) { width: 12px; height: 12px; }
+.keyform__row { display: flex; align-items: center; gap: 8px; }
+.keyform__row .m-box { flex: 1; min-width: 0; }
+.keyform__error { margin: 4px 0 0; font-size: var(--text-xs); line-height: var(--lh-xs); text-wrap: pretty; }
 </style>

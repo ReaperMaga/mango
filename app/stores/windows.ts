@@ -10,6 +10,7 @@ import { pluginsBeforeClose } from '~/plugin-host/registry'
 import { flushHistory } from '~/utils/chatHistory'
 import { flushRemoteChats } from '~/utils/remoteChats'
 import { flushRemoteRuns } from '~/utils/remoteRuns'
+import { useEnvJobs } from '~/stores/envJobs'
 import { useFiles } from '~/stores/files'
 import { useThreads } from '~/stores/threads'
 import { useWorkspace } from '~/stores/workspace'
@@ -360,6 +361,8 @@ export const useWindows = defineStore('windows', {
      * Quit with it). False when the user keeps the window. Always true with autosave off.
      */
     async _savedToClose(): Promise<boolean> {
+      // What is being set up in an environment ends with this window: asked about first.
+      if (!await useEnvJobs().mayQuit()) return false
       const files = useFiles()
       if (!(await files.saveAll(SAVE_TO_CLOSE_MS)).length) return true
       const ws = useWorkspace()

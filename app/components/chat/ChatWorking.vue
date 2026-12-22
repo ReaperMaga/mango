@@ -11,11 +11,10 @@ import { stripCd } from '~/utils/toolRows'
 import { useChatFolders } from '~/composables/chatRows'
 
 /**
- * The status line over the composer: what the agent is doing right now (the step under way, in its own
- * words when the call gave some, its command dimmed after it), for how long, and the way to stop it. Present
- * from the moment a message is sent until the turn ends, so the chat never looks idle while something runs.
- * The chat's background tasks sit at its end as one button (ChatTasks); once only they are left, the
- * button is the line.
+ * The first line of the composer's box while the agent works: what it is doing right now (the step under way, in
+ * its own words when the call gave some), for how long, and the button that stops it. Present from the moment a
+ * message is sent until the turn ends, so the chat never looks idle while something runs. The chat's background
+ * tasks sit at its end as one button (ChatTasks); once only they are left, the button is the line.
  */
 /** `watchOnly`: a turn another computer (or the environment's coordinator) runs, which nothing here can stop. */
 const props = defineProps<{ thread: Thread; busy: boolean; watchOnly?: boolean }>()
@@ -89,7 +88,7 @@ function step(part: ToolPart): { label: string; detail?: string } {
   if (part.tool === 'other' || !MACHINE.has(part.tool)) {
     return { label: part.label ? `${toolLabel(part.label)} ${part.target}`.trim() : t('chat.working.other') }
   }
-  return { label: t(`chat.working.${part.tool}`), detail }
+  return detail ? { label: `${t(`chat.tool.doing.${part.tool}`)} ${detail}` } : { label: t(`chat.working.${part.tool}`) }
 }
 
 /** The turn started when the user's message was sent. */
@@ -110,99 +109,24 @@ const elapsed = computed(() => formatDuration(Math.max(0, now.value - startedAt.
 </script>
 
 <template>
-  <div v-if="turn || tasks" class="wk" :class="[`wk--${thread.status}`, { 'wk--reconnecting': reconnecting, 'wk--alone': !turn }]">
-    <div v-if="turn" class="wk__now">
-      <UiRipenessDot v-if="thread.status === 'waiting'" :status="thread.status" :size="13" />
-      <span v-else class="wk__spin" aria-hidden="true" />
-      <span class="wk__label" role="status" aria-live="polite" :title="activity.label">{{ activity.label }}</span>
-      <span v-if="reconnecting" class="wk__note">{{ t('chat.working.goesOn') }}</span>
-      <span class="wk__time tabular">{{ elapsed }}</span>
-      <span v-if="alsoRunning" class="wk__more tabular">{{ t('chat.working.more', { n: alsoRunning }) }}</span>
-      <code v-if="activity.detail" class="wk__cmd" :title="activity.detail">{{ activity.detail }}</code>
-    </div>
-    <ChatTasks :thread="thread" />
-    <!-- A quick way to stop the run beside the red stop button on the composer. -->
-    <i18n-t v-if="turn && !watchOnly && thread.status !== 'waiting'" keypath="chat.working.toStop" tag="button" type="button" scope="global" class="wk__hint" :title="t('chat.composer.stopTitle')" @click="threads.stop(thread.id)"><template #key><kbd>Esc</kbd></template></i18n-t>
+  <div v-if="turn || tasks" class="m-comp__s wk">
+    <template v-if="turn">
+      <UiRipenessDot :status="thread.status === 'waiting' ? 'waiting' : 'running'" />
+      <span class="m-cut" role="status" aria-live="polite" :title="activity.detail ? `${activity.label}\n${activity.detail}` : activity.label">{{ activity.label }}</span>
+      <span v-if="reconnecting" class="m-cut m-quiet">{{ t('chat.working.goesOn') }}</span>
+      <span class="wk__time m-quiet tabular">{{ elapsed }}</span>
+      <span v-if="alsoRunning" class="wk__time m-quiet tabular">{{ t('chat.working.more', { n: alsoRunning }) }}</span>
+    </template>
+    <span class="wk__end">
+      <ChatTasks :thread="thread" />
+      <UiButton v-if="turn && !watchOnly" :title="t('chat.composer.stopTitle')" @click="threads.stop(thread.id)">{{ t('chat.stop') }}</UiButton>
+    </span>
   </div>
 </template>
 
 <style scoped>
-.wk {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 28px;
-  margin-bottom: var(--space-2);
-  font-size: var(--text-sm);
-  color: var(--fg-muted);
-}
-.wk__now { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); }
-/* Only background tasks are left: their button sits alone, where it always is. */
-.wk--alone { justify-content: flex-end; }
-.wk__spin {
-  width: 11px;
-  height: 11px;
-  flex: none;
-  margin: 0 1px;
-  border-radius: 50%;
-  border: 1.75px solid var(--ripe-running);
-  border-right-color: transparent;
-  animation: wk-spin 0.75s linear infinite;
-}
-@keyframes wk-spin { to { transform: rotate(360deg); } }
-.wk__label {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 500;
-  color: var(--fg);
-}
-/*
- * At work, the words shimmer: a lighter band passes along them (a moving mask, the colour stays the text's).
- * Waiting on you stands still, in blush. Reduced motion (Settings > Appearance or the system's) stills it too.
- */
-.wk:not(.wk--waiting) .wk__label {
-  -webkit-mask-image: linear-gradient(90deg, black 0%, black 38%, color-mix(in srgb, black 40%, transparent) 50%, black 62%, black 100%);
-  mask-image: linear-gradient(90deg, black 0%, black 38%, color-mix(in srgb, black 40%, transparent) 50%, black 62%, black 100%);
-  -webkit-mask-size: 250% 100%;
-  mask-size: 250% 100%;
-  animation: wk-shimmer 2.2s linear infinite;
-}
-@keyframes wk-shimmer {
-  from { -webkit-mask-position: 100% 0; mask-position: 100% 0; }
-  to { -webkit-mask-position: 0% 0; mask-position: 0% 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .wk:not(.wk--waiting) .wk__label { animation: none; -webkit-mask-image: none; mask-image: none; }
-  .wk__spin { animation-duration: 2.4s; }
-}
-:root[data-motion='reduced'] .wk:not(.wk--waiting) .wk__label { animation: none; -webkit-mask-image: none; mask-image: none; }
-.wk--waiting .wk__label { color: var(--ripe-waiting-fg); }
-/* A dropped connection is not the agent's doing: said quietly, the run goes on. */
-.wk--reconnecting .wk__label { color: var(--fg-muted); }
-.wk__note {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--fg-subtle);
-}
-.wk__time, .wk__more { flex: none; color: var(--fg-subtle); }
-.wk__more { font-size: var(--text-xs); }
-.wk__cmd {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-xs);
-  color: var(--fg-faint);
-}
-.wk__hint { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-xs); color: var(--fg-faint); }
-.wk__now + .wk__hint { margin-left: 0; }
-.wk__hint { height: 24px; padding: 0 6px; border-radius: var(--radius-xs); transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
-.wk__hint:hover { background: var(--bg-hover); color: var(--fg-muted); }
-.wk__hint:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.wk { gap: 4px; }
+.wk > .ripe { margin-right: 4px; }
+.wk__time { flex: none; }
+.wk__end { display: flex; align-items: center; gap: 8px; flex: none; margin-left: auto; padding-left: 8px; }
 </style>

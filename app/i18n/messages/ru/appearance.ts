@@ -3,13 +3,12 @@ import type { Messages } from '../en/index.ts'
 export const appearance: Messages['appearance'] = {
   description: 'Как Mango выглядит на этом компьютере.',
   builder: {
-    title: 'Конструктор макета',
-    hint: 'Настройте расположение областей прямо в окне.',
+    title: 'Расположение панелей',
+    hint: 'Переместите боковую панель, окно инструментов и нижнюю панель к другому краю.',
     project: 'Сначала откройте проект.',
     start: 'Изменить макет',
     sidebar: 'Боковая панель',
     tools: 'Окно инструментов',
-    strip: 'Панель инструментов',
     dock: 'Панель терминала',
     left: 'Слева',
     right: 'Справа',
@@ -19,6 +18,7 @@ export const appearance: Messages['appearance'] = {
     cancel: 'Отмена',
     save: 'Сохранить',
     statusBar: 'Строка состояния',
+    shows: 'В строке состояния',
     usage: 'Лимиты',
     context: 'Контекст',
     changes: 'Изменения',
@@ -30,6 +30,7 @@ export const appearance: Messages['appearance'] = {
   },
   theme: {
     label: 'Тема',
+    mode: 'Режим',
     dark: 'Тёмная',
     light: 'Светлая',
     system: 'Системная',
@@ -38,12 +39,6 @@ export const appearance: Messages['appearance'] = {
     label: 'Цветовая схема',
     hint: 'Задаёт оттенок фона и акцентный цвет. Цвета статусов не меняются.',
     from: 'Из {plugin}',
-    groups: {
-      tinted: 'Оттенки',
-      gradient: 'Градиенты',
-      bold: 'Яркие',
-      plugins: 'Из плагинов',
-    },
     names: {
       mango: 'Манго',
       dusk: 'Закат',
@@ -63,7 +58,6 @@ export const appearance: Messages['appearance'] = {
       red: 'Красная',
       slate: 'Сланец',
       uchiha: 'Учиха',
-      graphite: 'Графит',
       ink: 'Чернила',
       cocoa: 'Какао',
       neon: 'Неон',
@@ -88,18 +82,7 @@ export const appearance: Messages['appearance'] = {
     large: 'Крупный',
     xlarge: 'Очень крупный',
   },
-  layout: {
-    heading: 'Компоновка',
-    islands: 'Острова',
-    classic: 'Классическая',
-  },
-  islandGap: {
-    label: 'Расстояние между островами',
-    tight: 'Плотно',
-    regular: 'Обычно',
-    roomy: 'Просторно',
-  },
-  motionHead: 'Движение',
+  window: 'Окно',
   corners: {
     label: 'Углы',
     sharp: 'Острые',

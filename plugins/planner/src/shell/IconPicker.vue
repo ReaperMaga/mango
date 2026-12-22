@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
+import { usePlanner } from '../context.ts'
 import Icon from '../ui/Icon.vue'
 import { shell } from './strings.ts'
 
@@ -24,7 +25,8 @@ const ICONS: Array<[name: string, words: string]> = [
 ]
 const PER_ROW = 8
 const query = ref('')
-const input = ref<HTMLInputElement | null>(null)
+const { Search } = usePlanner().mango.ui.components
+const input = ref<{ focus(o?: FocusOptions): void } | null>(null)
 const grid = ref<HTMLElement | null>(null)
 const shown = computed(() => {
   const q = query.value.trim().toLowerCase()
@@ -49,18 +51,14 @@ onMounted(() => void nextTick(() => input.value?.focus({ preventScroll: true }))
 
 <template>
   <div class="pl-icons">
-    <input
+    <component
+      :is="Search"
       ref="input"
       v-model="query"
-      type="text"
-      class="pl-input"
-      :placeholder="shell.findIcon"
-      :aria-label="shell.findIcon"
-      autocomplete="off"
-      spellcheck="false"
+      :label="shell.findIcon"
       @keydown.down.prevent="enterGrid"
       @keydown.enter.prevent="current && emit('icon', current)"
-    >
+    />
     <p v-if="!shown.length" class="pl-icons__none">{{ shell.nothingFound }}</p>
     <div ref="grid" class="pl-icons__grid" @keydown="arrows($event, PER_ROW)">
       <button
@@ -82,11 +80,11 @@ onMounted(() => void nextTick(() => input.value?.focus({ preventScroll: true }))
 </template>
 
 <style scoped>
-.pl-icons { display: grid; gap: var(--space-2); padding: var(--space-1); }
+.pl-icons { display: grid; gap: 8px; }
+.pl-icons__none { margin: 0; padding: 4px 8px; font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--fg-subtle); }
 .pl-icons__grid { display: grid; grid-template-columns: repeat(8, 1fr); max-height: 240px; overflow-y: auto; }
-.pl-icons__icon { display: grid; place-items: center; height: 30px; border-radius: var(--radius-sm); color: var(--fg-muted); }
-.pl-icons__icon > svg { width: 16px; height: 16px; stroke-width: 1.75; }
+.pl-icons__icon { display: grid; place-items: center; height: 32px; border-radius: var(--radius-sm); color: var(--fg-muted); }
 .pl-icons__icon:hover { background: var(--bg-hover); color: var(--fg); }
 .pl-icons__icon.is-on { background: var(--bg-active); color: var(--fg); }
-.pl-icons__icon:focus-visible, .pl-icons__none { margin: 0; padding: var(--space-1); font-size: var(--text-sm); color: var(--fg-subtle); }
+.pl-icons__icon:focus-visible { outline-offset: -2px; border-radius: var(--radius-sm); }
 </style>

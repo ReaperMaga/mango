@@ -143,7 +143,7 @@ export const shell = {
   shown: 'Shown in this view',
   noProperties: 'No properties yet. Add one for a status, a date or anything else you track.',
   propertyMenu: 'Property options',
-  bodyPreview: 'Show the start of the page on cards',
+  bodyPreview: 'Show page text on cards',
   reorder: (name: string) => `Move ${name} (Alt+arrow up or down)`,
 
   saving: 'Saving…',

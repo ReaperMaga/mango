@@ -147,18 +147,17 @@ function openSettings() {
     <button
       ref="btn"
       type="button"
-      class="fls__btn"
-      :class="{ 'is-open': open }"
+      class="btn btn--ghost btn--sm fls__btn"
       :title="open ? undefined : hint"
       aria-haspopup="dialog"
       :aria-expanded="open"
       @click="toggle"
     >
-      <span v-if="view?.state === 'starting' || view?.state === 'restarting' || (working && view?.busy)" class="fls__spin" aria-hidden="true" />
-      <span class="fls__text">{{ label }}</span>
+      <span v-if="view?.state === 'starting' || view?.state === 'restarting' || (working && view?.busy)" class="btn__spin" aria-hidden="true" />
+      <span class="m-cut tabular">{{ label }}</span>
     </button>
     <span class="sr-only" role="status">{{ announced }}</span>
-    <UiIconButton v-if="view?.state === 'failed'" size="sm" :label="t('files.server.startAgain', { name: own.name })" @click="retry(own)"><RotateCw /></UiIconButton>
+    <UiIconButton v-if="view?.state === 'failed'" :label="t('files.server.startAgain', { name: own.name })" @click="retry(own)"><RotateCw /></UiIconButton>
 
     <Teleport to="body">
       <div
@@ -172,10 +171,16 @@ function openSettings() {
         @keydown="onKey"
       >
         <section v-for="{ server, view: v } in rows" :key="server.id" class="flsp__server" :aria-label="server.name">
-          <div class="flsp__head">
-            <span class="flsp__name">{{ server.name }}</span>
-            <span class="flsp__folder" :title="root">{{ baseName(root) }}</span>
+          <div class="flsp__line">
+            <span class="m-name">{{ server.name }}</span>
+            <span class="m-grow m-cut m-quiet" :title="root">{{ baseName(root) }}</span>
             <span class="flsp__state" :class="`is-${v.state}`">{{ stateWord(v) }}</span>
+            <UiIconButton
+              size="sm"
+              :label="v.state === 'failed' ? t('files.server.startAgain', { name: server.name }) : t('files.server.restart')"
+              :disabled="v.state === 'restarting'"
+              @click="v.state === 'failed' ? retry(server) : restart(server)"
+            ><RotateCw /></UiIconButton>
           </div>
 
           <p v-if="v.error" class="flsp__error" :class="{ 'is-failed': v.state === 'failed' }">{{ v.error }}</p>
@@ -183,20 +188,11 @@ function openSettings() {
           <ul v-if="v.tasks.length" class="flsp__tasks">
             <li v-for="task in v.tasks" :key="String(task.token)" class="flsp__task">
               <div class="flsp__line">
-                <span class="flsp__title">{{ taskTitle(task) }}</span>
-                <span v-if="task.percentage !== null" class="flsp__pct tabular">{{ task.percentage }}%</span>
-                <button
-                  v-if="task.cancellable"
-                  type="button"
-                  class="flsp__cancel"
-                  :title="t('files.server.cancel', { work: taskTitle(task) })"
-                  :aria-label="t('files.server.cancel', { work: taskTitle(task) })"
-                  @click="cancel(server, task)"
-                >
-                  <X aria-hidden="true" />
-                </button>
+                <span class="m-grow m-cut">{{ taskTitle(task) }}</span>
+                <span v-if="task.percentage !== null" class="m-quiet m-small tabular">{{ task.percentage }}%</span>
+                <UiIconButton v-if="task.cancellable" size="sm" :label="t('files.server.cancel', { work: taskTitle(task) })" @click="cancel(server, task)"><X /></UiIconButton>
               </div>
-              <span v-if="taskDetail(task)" class="flsp__detail" :title="taskDetail(task)">{{ taskDetail(task) }}</span>
+              <span v-if="taskDetail(task)" class="m-cut m-quiet m-small" :title="taskDetail(task)">{{ taskDetail(task) }}</span>
               <div
                 class="flsp__track"
                 :class="{ 'is-unknown': task.percentage === null }"
@@ -210,16 +206,7 @@ function openSettings() {
               </div>
             </li>
           </ul>
-          <p v-else-if="v.state === 'ready'" class="flsp__idle">{{ t('files.server.idle') }}</p>
-
-          <div class="flsp__actions">
-            <UiButton v-if="v.state === 'failed'" size="sm" variant="ghost" @click="retry(server)">
-              <RotateCw />{{ t('files.server.startAgainShort') }}
-            </UiButton>
-            <UiButton v-else size="sm" variant="ghost" :disabled="v.state === 'restarting'" @click="restart(server)">
-              <RotateCw />{{ t('files.server.restart') }}
-            </UiButton>
-          </div>
+          <p v-else-if="v.state === 'ready'" class="m-quiet">{{ t('files.server.idle') }}</p>
         </section>
 
         <div class="pop-foot">
@@ -234,167 +221,33 @@ function openSettings() {
 </template>
 
 <style scoped>
-.fls {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  flex: 0 1 auto;
-  min-width: 0;
-  font-size: var(--text-xs);
-  color: var(--fg-subtle);
-}
-.fls__btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  height: 22px;
-  padding: 0 6px;
-  border-radius: var(--radius-sm);
-  color: inherit;
-  font-size: inherit;
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.fls__btn:hover, .fls__btn.is-open { background: var(--bg-hover); color: var(--fg-muted); }
-.fls__btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.fls.is-failed { color: var(--ripe-error-fg); }
-.fls.is-failed .fls__btn:hover, .fls.is-failed .fls__btn.is-open { color: var(--ripe-error-fg); }
-.fls__text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-/* Work in progress: the one thing in the header that moves by itself. */
-.fls__spin {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  border: 1.5px solid var(--line-strong);
-  border-top-color: var(--ripe-running);
-  animation: fls-turn 0.9s linear infinite;
-}
-@keyframes fls-turn { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) {
-  .fls__btn { transition: none; }
-  .fls__spin { animation: none; }
-}
+.fls { display: inline-flex; align-items: center; flex: 0 1 auto; min-width: 0; }
+.fls__btn { min-width: 0; max-width: 280px; }
+.fls.is-failed .fls__btn { color: var(--ripe-error-fg); }
 </style>
 
 <!-- The popover lives in <body>, outside this component's scoped subtree. -->
 <style>
-.flsp {
-  position: fixed;
-  z-index: 80;
-  display: flex;
-  flex-direction: column;
-  max-width: calc(100vw - 16px);
-  max-height: min(70vh, 520px);
-  overflow-y: auto;
-  padding: 0;
-  cursor: default;
-}
-.flsp__server {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-3) var(--space-2);
-}
-.flsp__server + .flsp__server { border-top: 1px solid var(--line-soft); }
-.flsp__head { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
-.flsp__name { flex: none; font-weight: 560; color: var(--fg); }
-.flsp__folder {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  color: var(--fg-faint);
-}
-.flsp__state { flex: none; font-size: var(--text-xs); color: var(--fg-subtle); }
-.flsp__state.is-ready { color: var(--ripe-done-fg); }
-.flsp__state.is-starting, .flsp__state.is-restarting { color: var(--ripe-running-fg); }
-.flsp__state.is-failed { color: var(--ripe-error-fg); }
+.flsp { position: fixed; z-index: 80; display: flex; flex-direction: column; max-width: calc(100vw - 16px); max-height: min(70vh, 520px); overflow-y: auto; cursor: default; font-size: var(--text-sm); line-height: var(--lh-sm); }
+.flsp__server { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 0 0 4px 8px; }
+.flsp__server + .flsp__server { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--line); }
+.flsp__server p { margin: 0; }
+.flsp__line { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 24px; }
+.flsp__state { flex: none; color: var(--fg-muted); }
+:is(.flsp__state, .flsp__error).is-failed { color: var(--ripe-error-fg); }
+.flsp__state:is(.is-starting, .is-restarting) { color: var(--ripe-running-fg); }
+.flsp__error { display: -webkit-box; overflow: hidden; color: var(--fg-muted); overflow-wrap: anywhere; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
 
-.flsp__error {
-  margin: 0;
-  font-size: var(--text-xs);
-  line-height: var(--leading-tight);
-  color: var(--fg-subtle);
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-line-clamp: 4;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.flsp__error.is-failed { color: var(--ripe-error-fg); }
-
-.flsp__tasks { display: flex; flex-direction: column; gap: var(--space-3); margin: 2px 0 0; padding: 0; list-style: none; }
-.flsp__task { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.flsp__line { display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: 18px; }
-.flsp__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); }
-.flsp__pct { flex: none; font-size: var(--text-xs); color: var(--fg-subtle); }
-.flsp__detail {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-xs);
-  color: var(--fg-subtle);
-}
-.flsp__cancel {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  margin-right: -3px;
-  border-radius: var(--radius-xs);
-  color: var(--fg-faint);
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.flsp__cancel svg { width: 12px; height: 12px; stroke-width: 2; }
-.flsp__cancel:hover { background: var(--bg-hover); color: var(--fg); }
-.flsp__cancel:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-
-.flsp__track {
-  position: relative;
-  height: 4px;
-  border-radius: var(--radius-pill);
-  background: var(--bg-active);
-  overflow: hidden;
-}
-.flsp__track i {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--paint-accent);
-  /* Grows by scaling, not by width: no layout on each report. */
-  transform-origin: left;
-  transition: transform var(--dur-med) var(--ease-out);
-}
+.flsp__tasks { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.flsp__task { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding-right: 8px; }
+.flsp__track { position: relative; height: 4px; border-radius: var(--radius-pill); background: var(--bg-active); overflow: hidden; }
+/* Grows by scaling, not by width: no layout on each report. */
+.flsp__track i { display: block; height: 100%; border-radius: inherit; background: var(--fg-muted); transform-origin: left; transition: transform var(--dur-med) var(--ease-out); }
 /* How far along is not said: a stretch of the bar travels across it. */
-.flsp__track.is-unknown i {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 32%;
-  animation: flsp-travel 1.4s var(--ease-in-out) infinite;
-}
-@keyframes flsp-travel {
-  from { transform: translateX(-100%); }
-  to { transform: translateX(320%); }
-}
-
-.flsp__idle { margin: 0; font-size: var(--text-xs); color: var(--fg-faint); }
-.flsp__actions { display: flex; gap: var(--space-1); margin-left: calc(var(--space-2) * -1); }
-.flsp .pop-foot { margin: 0; }
+.flsp__track.is-unknown i { position: absolute; inset: 0 auto 0 0; width: 32%; animation: flsp-travel 1.4s var(--ease-in-out) infinite; }
+@keyframes flsp-travel { from { transform: translateX(-100%); } to { transform: translateX(320%); } }
 @media (prefers-reduced-motion: reduce) {
-  .flsp__cancel, .flsp__track i { transition: none; }
+  .flsp__track i { transition: none; }
   .flsp__track.is-unknown i { animation: none; transform: none; opacity: 0.6; }
 }
 </style>

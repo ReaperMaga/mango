@@ -36,7 +36,7 @@ import { worktreeBasesOf } from '~/utils/worktreeState'
 
 export type Theme = 'dark' | 'light' | 'system'
 /** Colour scheme: the tint of the grounds and the accent family (see tokens.css). */
-export const COLOR_SCHEMES = ['mango', 'dusk', 'fjord', 'midnight', 'iris', 'ember', 'fern', 'ripen', 'blush', 'grove', 'blue', 'teal', 'green', 'purple', 'pink', 'red', 'slate', 'uchiha', 'graphite', 'ink', 'cocoa', 'neon', 'solar'] as const
+export const COLOR_SCHEMES = ['mango', 'dusk', 'fjord', 'midnight', 'iris', 'ember', 'fern', 'ripen', 'blush', 'grove', 'blue', 'teal', 'green', 'purple', 'pink', 'red', 'slate', 'uchiha', 'ink', 'cocoa', 'neon', 'solar'] as const
 export type ColorScheme = typeof COLOR_SCHEMES[number]
 /** A built-in scheme, or one a plugin registered (`plugin:<pluginId>.<id>`; Mango's own applies while it is not there). */
 export type SchemeId = ColorScheme | PluginRef
@@ -47,12 +47,10 @@ export const CORNERS = ['sharp', 'default', 'round'] as const
 export type Corners = typeof CORNERS[number]
 export const MOTIONS = ['system', 'full', 'reduced'] as const
 export type Motion = typeof MOTIONS[number]
-/** How the window's parts sit (Settings > Appearance > Layout): floating islands, or edge to edge. */
-export const LAYOUTS = ['islands', 'classic'] as const
-export type Layout = typeof LAYOUTS[number]
-/** The space between islands. */
-export const ISLAND_GAPS = ['tight', 'regular', 'roomy'] as const
-export type IslandGap = typeof ISLAND_GAPS[number]
+
+/** The sidebar's and the tool window's widths until the user drags them (a double click on the edge returns to them). */
+export const SIDEBAR_WIDTH = 304
+export const TOOL_WIDTH = 360
 
 export interface TerminalTab {
   id: string
@@ -110,16 +108,16 @@ export interface TerminalPlacement {
  * The tool windows that open on the right: where the project runs (this computer or an environment),
  * the project's files, source control, and the chat's pull requests and issues.
  */
-export type ToolView = 'env' | 'files' | 'changes' | 'links' | 'releases' | 'actions' | PluginRef
+export type ToolView = 'env' | 'files' | 'changes' | 'links' | 'releases' | 'actions' | 'run' | PluginRef
 /** The tool windows that share one window, a tab each (Pull requests, Releases, Actions): the project's forge. */
 export type ForgeTool = 'links' | 'releases' | 'actions'
 export const FORGE_TOOLS: readonly ForgeTool[] = ['links', 'releases', 'actions']
 export const isForgeTool = (v: unknown): v is ForgeTool => v === 'links' || v === 'releases' || v === 'actions'
 /** Enter sends (Shift+Enter breaks the line), or Ctrl/Cmd+Enter sends (Enter breaks the line). */
 /** Interface and code fonts (see tokens.css). */
-export const UI_FONTS = ['inter', 'geist', 'dm-sans', 'manrope', 'system'] as const
+export const UI_FONTS = ['geist', 'inter', 'dm-sans', 'manrope', 'system'] as const
 export type UiFont = typeof UI_FONTS[number]
-export const MONO_FONTS = ['jetbrains-mono', 'fira-code', 'source-code-pro', 'geist-mono', 'system'] as const
+export const MONO_FONTS = ['geist-mono', 'jetbrains-mono', 'fira-code', 'source-code-pro', 'system'] as const
 export type MonoFont = typeof MONO_FONTS[number]
 export type SendKey = 'enter' | 'mod-enter'
 /** Tool calls in a chat: all, only the failed ones, none, or only the final answers (Zen). */
@@ -235,10 +233,26 @@ function isFirstRun() {
 
 function loadPrefs() {
   try {
-    return JSON.parse(localStorage.getItem(LS_KEY) || '{}')
+    return newLook(JSON.parse(localStorage.getItem(LS_KEY) || '{}'))
   } catch {
     return {}
   }
+}
+
+/** The look the stored prefs were written under. Older ones move over once (`newLook`), then the user's choices hold. */
+const LOOK = 2
+/**
+ * Prefs written before the redesign: what was only the old default follows to the new one (the fonts, the sidebar's
+ * and the tool window's widths), and the colour scheme that became Mango's own neutral grays goes by its new name.
+ */
+function newLook(prefs: Record<string, any>) {
+  if (!prefs || typeof prefs !== 'object' || prefs.look >= LOOK) return prefs
+  if (prefs.fontUi === 'inter') delete prefs.fontUi
+  if (prefs.fontMono === 'jetbrains-mono') delete prefs.fontMono
+  if (prefs.sidebarWidth === 264) delete prefs.sidebarWidth
+  if (prefs.toolWidth === 340) delete prefs.toolWidth
+  if (prefs.scheme === 'graphite') prefs.scheme = 'mango'
+  return prefs
 }
 
 /**
@@ -317,7 +331,7 @@ function envExtraOf(v: unknown): Record<string, string[]> {
 }
 
 /** A plugin's tool window (`plugin:<pluginId>.<id>`) is kept while it is not loaded: the panel shows it once the plugin is back. */
-const toolView = (v: unknown): ToolView | null => (v === 'env' || v === 'files' || v === 'changes' || v === 'links' || v === 'releases' || v === 'actions' || isPluginRef(v) ? v
+const toolView = (v: unknown): ToolView | null => (v === 'env' || v === 'files' || v === 'changes' || v === 'links' || v === 'releases' || v === 'actions' || v === 'run' || isPluginRef(v) ? v
   // The Worktrees tool window became the titlebar's popup: a window saved with it open shows Changes, with its worktree strip.
   : v === 'worktrees' ? 'changes' : null)
 
@@ -336,10 +350,10 @@ let tabSeq = 0
  * storage; another window (`stores/windows.ts`) keeps its own in memory and leaves the stored ones
  * alone. Every other pref is shared: a change in one window reaches the others (`syncShared`).
  */
-const WINDOW_KEYS = ['workbench', 'openProjects', 'activeProjectPath', 'sidebarOpen', 'sidebarWidth', 'sidebarFolds', 'terminalOpen', 'terminalHeight', 'panelPluginTab', 'panelOrder', 'panelTabPlaces', 'toolPanel', 'toolWidth', 'lastToolPanel', 'lastForgeTool', 'focusMode'] as const
-const SHARED_KEYS = ['locale', 'theme', 'scheme', 'textSize', 'corners', 'motion', 'layout', 'islandGap', 'fontUi', 'fontMono', 'diffView', 'filesView', 'terminalProfileId', 'terminalFontSize', 'terminalCursorStyle',
+const WINDOW_KEYS = ['workbench', 'openProjects', 'activeProjectPath', 'sidebarOpen', 'sidebarWidth', 'sidebarFolds', 'sidebarOnly', 'terminalOpen', 'terminalHeight', 'panelPluginTab', 'panelOrder', 'panelTabPlaces', 'toolPanel', 'toolWidth', 'lastToolPanel', 'lastForgeTool', 'focusMode'] as const
+const SHARED_KEYS = ['locale', 'theme', 'scheme', 'textSize', 'corners', 'motion', 'fontUi', 'fontMono', 'diffView', 'filesView', 'terminalProfileId', 'terminalFontSize', 'terminalCursorStyle',
   'terminalCursorBlink', 'defaultMode', 'approvalRules', 'envEditMode', 'envExtraFiles', 'projectPrefs', 'envPrefs', 'sendKey', 'toolCalls', 'idleCompaction', 'agentCalls', 'idleTokens', 'confirmArchive', 'confirmDelete', 'setupSeen', 'where',
-  'openProjectIn', 'sidebarMode', 'gitLogWidth', 'editorAutoSave', 'editorSmoothCaret', 'editorLanguageServers', 'editorMinimap', 'editorPreviewTabs', 'fileOpeners',
+  'openProjectIn', 'gitLogWidth', 'editorAutoSave', 'editorSmoothCaret', 'editorLanguageServers', 'editorMinimap', 'editorPreviewTabs', 'fileOpeners',
   'updateBaseAfterMerge', 'deleteMergedBranch', 'removeMergedWorktree', 'worktreeBases'] as const
 /** Saved beside `panelTabPlaces` and, like it, per window: the built-in panel tabs those places know of. */
 const KNOWN_TABS_KEY = 'builtInTabs'
@@ -373,20 +387,18 @@ const initialState = () => {
       scheme: (COLOR_SCHEMES.includes(prefs.scheme) || isPluginRef(prefs.scheme) ? prefs.scheme : 'mango') as SchemeId,
       textSize: (TEXT_SIZES.includes(prefs.textSize) ? prefs.textSize : 'default') as TextSize,
       corners: (CORNERS.includes(prefs.corners) ? prefs.corners : 'default') as Corners,
-      fontUi: (UI_FONTS.includes(prefs.fontUi) ? prefs.fontUi : 'inter') as UiFont,
-      fontMono: (MONO_FONTS.includes(prefs.fontMono) ? prefs.fontMono : 'jetbrains-mono') as MonoFont,
+      fontUi: (UI_FONTS.includes(prefs.fontUi) ? prefs.fontUi : 'geist') as UiFont,
+      fontMono: (MONO_FONTS.includes(prefs.fontMono) ? prefs.fontMono : 'geist-mono') as MonoFont,
       motion: (MOTIONS.includes(prefs.motion) ? prefs.motion : 'system') as Motion,
-      layout: (LAYOUTS.includes(prefs.layout) ? prefs.layout : 'islands') as Layout,
-      islandGap: (ISLAND_GAPS.includes(prefs.islandGap) ? prefs.islandGap : 'regular') as IslandGap,
       /** Focus: the chat alone, with a rail of the chats' ripeness dots; sidebar, tool window and panel put away. */
       focusMode: prefs.focusMode === true,
       workbench: workbenchOf(prefs.workbench),
       layoutDraft: null as Workbench | null,
-      // sidebarView belonged to the old tool panel migration below.
-      sidebarMode: (prefs.sidebarMode === 'workspace' ? 'workspace' : 'project') as 'workspace' | 'project',
       sidebarFolds: sidebarFoldsOf(prefs.sidebarFolds),
+      /** The one project the sidebar shows ("Show only this project"), by path; null lists every open project. */
+      sidebarOnly: (typeof prefs.sidebarOnly === 'string' ? prefs.sidebarOnly : null) as string | null,
       sidebarOpen: prefs.sidebarOpen ?? true,
-      sidebarWidth: (prefs.sidebarWidth ?? 264) as number,
+      sidebarWidth: (prefs.sidebarWidth ?? SIDEBAR_WIDTH) as number,
 
       terminalOpen: prefs.terminalOpen ?? false,
       /** fraction of the main column height */
@@ -456,9 +468,11 @@ const initialState = () => {
        * in the left sidebar (`sidebarView`); one that was showing there opens here.
        */
       toolPanel: toolView(prefs.toolPanel !== undefined ? prefs.toolPanel : prefs.sidebarView),
-      toolWidth: (prefs.toolWidth ?? 340) as number,
+      toolWidth: (prefs.toolWidth ?? TOOL_WIDTH) as number,
       /** The tool window shown last: what the titlebar's panel toggle brings back. */
       lastToolPanel: (toolView(prefs.lastToolPanel) ?? toolView(prefs.toolPanel) ?? 'changes') as ToolView,
+      /** The plugin's tool window opened last in this window: it keeps its tab beside Mango's own. */
+      lastPluginTool: null as PluginRef | null,
       /** The forge window's tab shown last (Pull requests, Releases or Actions): what its stripe button opens. */
       lastForgeTool: (isForgeTool(prefs.lastForgeTool) ? prefs.lastForgeTool : isForgeTool(prefs.toolPanel) ? prefs.toolPanel : 'links') as ForgeTool,
 
@@ -588,14 +602,13 @@ export const useWorkspace = defineStore('workspace', {
           textSize: this.textSize,
           corners: this.corners,
           motion: this.motion,
-          layout: this.layout,
-          islandGap: this.islandGap,
+          look: LOOK,
           focusMode: this.focusMode,
           fontUi: this.fontUi,
           fontMono: this.fontMono,
           workbench: this.workbench,
-          sidebarMode: this.sidebarMode,
           sidebarFolds: this.sidebarFolds,
+          sidebarOnly: this.sidebarOnly,
           sidebarOpen: this.sidebarOpen,
           sidebarWidth: this.sidebarWidth,
           terminalOpen: this.terminalOpen,
@@ -719,6 +732,7 @@ export const useWorkspace = defineStore('workspace', {
       const win = useWindows()
       this.openProjects = []
       this.sidebarFolds = {}
+      this.sidebarOnly = null
       this.activeProjectPath = null
       const path = win.spec.kind === 'main' ? null : win.spec.path
       if (!path) return
@@ -736,6 +750,7 @@ export const useWorkspace = defineStore('workspace', {
       this.openProjects = this.openProjects.filter(o => o.path !== path)
       if (useWindows().isMain && !this.lent.some(l => l.path === path)) this.lent.push(p)
       if (this.activeProjectPath === path) this.activeProjectPath = this.openProjects[0]?.path ?? null
+      if (this.sidebarOnly === path) this.sidebarOnly = null
       this.persist()
     },
 
@@ -991,6 +1006,7 @@ export const useWorkspace = defineStore('workspace', {
       this.recent = this.recent.map(moveInfo)
       this.openProjects = this.openProjects.map(moveInfo)
       if (this.activeProjectPath) this.activeProjectPath = move(this.activeProjectPath)
+      if (this.sidebarOnly) this.sidebarOnly = move(this.sidebarOnly)
       this.sidebarFolds = moveKeys(this.sidebarFolds)
       this.projectPrefs = moveKeys(this.projectPrefs)
       this.envPrefs = moveKeys(this.envPrefs)
@@ -1045,7 +1061,8 @@ export const useWorkspace = defineStore('workspace', {
     },
 
     revealProject(path: string) {
-      if (this.sidebarMode === 'workspace' && !this.sidebarFolds[path]?.open) {
+      if (this.sidebarOnly && this.sidebarOnly !== path) this.sidebarOnly = path
+      if (!this.sidebarFolds[path]?.open) {
         this.sidebarFolds[path] = { ...this.sidebarFolds[path], open: true }
       }
     },
@@ -1092,15 +1109,11 @@ export const useWorkspace = defineStore('workspace', {
       this.applyTheme()
       this.persist()
     },
-    setLayout(layout: Layout) {
-      this.layout = layout
-      this.applyTheme()
-      this.persist()
-    },
-    setIslandGap(gap: IslandGap) {
-      this.islandGap = gap
-      this.applyTheme()
-      this.persist()
+    /** The sidebar on one project, or (null) on all of them. */
+    showOnly(path: string | null) {
+      this.sidebarOnly = path
+      if (path && path !== this.activeProjectPath) this.setActiveProject(path)
+      else this.persist()
     },
     /** Focus mode on or off (`force`), or the other way round. */
     toggleFocusMode(force?: boolean) {
@@ -1120,10 +1133,8 @@ export const useWorkspace = defineStore('workspace', {
       root.scheme = effectiveScheme(this.scheme, isPluginSchemeRegistered)
       root.textSize = this.textSize
       root.corners = this.corners
-      root.layout = this.layout
-      root.islandGap = this.islandGap
-      root.fontUi = this.fontUi === 'inter' ? '' : this.fontUi
-      root.fontMono = this.fontMono === 'jetbrains-mono' ? '' : this.fontMono
+      root.fontUi = this.fontUi === 'geist' ? '' : this.fontUi
+      root.fontMono = this.fontMono === 'geist-mono' ? '' : this.fontMono
       root.motion = this.motion === 'system'
         ? (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'reduced' : 'full')
         : this.motion
@@ -1169,17 +1180,23 @@ export const useWorkspace = defineStore('workspace', {
     openTool(view: ToolView) {
       this.leaveFocus()
       this.toolPanel = view
+      this._keepTool()
+      this.persist()
+    },
+    /** What the tool window showing now leaves behind: what the shortcut brings back, and which tab a group opens at. */
+    _keepTool() {
+      const view = this.toolPanel
+      if (!view) return
       this.lastToolPanel = view
       if (isForgeTool(view)) this.lastForgeTool = view
-      this.persist()
+      if (isPluginRef(view)) this.lastPluginTool = view
     },
     /** Show a tool window; again (or `force` false) to close it. */
     toggleTool(view: ToolView, force?: boolean) {
       if (this.leaveFocus() && force === undefined) force = true
       const showing = this.toolPanel === view
       this.toolPanel = (force ?? !showing) ? view : null
-      if (this.toolPanel) this.lastToolPanel = this.toolPanel
-      if (isForgeTool(this.toolPanel)) this.lastForgeTool = this.toolPanel
+      this._keepTool()
       this.persist()
     },
     /** Show the tool window used last, or put the open one away. */
@@ -1187,8 +1204,7 @@ export const useWorkspace = defineStore('workspace', {
       if (this.leaveFocus() && force === undefined) force = true
       const show = force ?? !this.toolPanel
       this.toolPanel = show ? (this.toolPanel ?? this.lastToolPanel) : null
-      if (this.toolPanel) this.lastToolPanel = this.toolPanel
-      if (isForgeTool(this.toolPanel)) this.lastForgeTool = this.toolPanel
+      this._keepTool()
       this.persist()
     },
     closeTool() {

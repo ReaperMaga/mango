@@ -61,9 +61,9 @@ const md = new Marked({
         return `<div class="md__plugin" data-plugin-block="${i}"></div>\n`
       }
       const label = escape(t('chat.markdown.copyCode'))
-      const copy = `<button type="button" class="md__copy" data-copy aria-label="${label}" title="${label}">${COPY_ICON}</button>`
+      const copy = `<button type="button" class="icon-btn md__copy" data-copy aria-label="${label}" title="${label}">${COPY_ICON}</button>`
       const long = text.split('\n', 12).length === 12
-      return `<div class="md__code"><pre><code${name ? ` class="language-${escape(name)}"` : ''}>${escape(text)}</code></pre>${copy}${long ? copy : ''}</div>\n`
+      return `<div class="m-code md__code"><pre><code${name ? ` class="language-${escape(name)}"` : ''}>${escape(text)}</code></pre>${copy}${long ? copy : ''}</div>\n`
     },
     link({ href, text }) {
       if (/^(https?:|mailto:)/i.test(href)) {
@@ -277,106 +277,58 @@ function onClick(e: MouseEvent) {
 
 <template>
   <!-- Filled by paint(): the agent's text as escaped, sanitised HTML (see the renderer above), as v-html would. -->
-  <div ref="root" v-bind="$attrs" class="md selectable" :class="{ 'is-streaming': streaming }" @click="onClick" />
+  <div ref="root" v-bind="$attrs" class="md m-prose selectable" :class="{ 'is-streaming': streaming }" @click="onClick" />
   <UiDialog v-if="preview" open :title="baseName(preview.path)" :width="800" @close="preview = null">
     <img v-if="picture?.status === 'ready'" class="picture-preview" :src="picture.url" :alt="baseName(preview.path)">
-    <pre v-else class="text-preview selectable">{{ picture?.status === 'error' ? picture.error : preview.content }}</pre>
+    <pre v-else class="m-code text-preview selectable">{{ picture?.status === 'error' ? picture.error : preview.content }}</pre>
   </UiDialog>
 </template>
 
 <style scoped>
 .picture-preview { display: block; max-width: 100%; margin: auto; }
-.text-preview { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--text-sm)/1.5 var(--font-mono); }
-.md { font-size: var(--text-md); line-height: var(--leading-chat); color: var(--fg); overflow-wrap: anywhere; }
-.md :deep(> *:first-child) { margin-top: 0; }
-.md :deep(> *:last-child) { margin-bottom: 0; }
-.md :deep(p) { margin: 0 0 0.7em; }
-.md :deep(ul), .md :deep(ol) { margin: 0 0 0.8em; padding-left: 1.3em; }
-.md :deep(li) { margin: 0.2em 0; }
-.md :deep(li::marker) { color: var(--fg-faint); }
-.md :deep(h1), .md :deep(h2), .md :deep(h3) { font-size: var(--text-lg); font-weight: 640; margin: 1.2em 0 0.4em; letter-spacing: -0.01em; }
-.md :deep(strong) { font-weight: 640; }
-/* Inline code steps back: a faint wash in the text's own colour, no chip. */
-.md :deep(code) {
-  font-size: 0.86em;
-  padding: 0.05em 0.32em;
-  border-radius: var(--radius-xs);
-  background: color-mix(in oklab, var(--fg) 7%, transparent);
-  color: var(--fg);
-}
-.md :deep(.md__code) { position: relative; margin: 0 0 0.8em; }
-.md :deep(.md__plugin) { margin: 0 0 0.8em; min-width: 0; }
-/* Keep the copy buttons outside the horizontal scroll area. */
-.md :deep(.md__copy) {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  display: grid;
-  place-items: center;
-  width: var(--space-6);
-  height: var(--space-6);
-  border-radius: var(--radius-xs);
-  color: var(--fg-faint);
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.md :deep(.md__copy + .md__copy) { top: auto; bottom: 6px; }
-.md :deep(.md__copy svg) { width: 14px; height: 14px; }
-.md :deep(.md__copy:hover) { background: var(--bg-hover); color: var(--fg); }
-.md :deep(.md__copy:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.md :deep(pre) {
-  margin: 0;
-  padding-right: var(--space-8);
-  background: var(--bg-inset);
-  border-radius: var(--radius-md);
-  box-shadow: inset 0 0 0 1px var(--line-soft);
-  font-size: var(--text-sm);
-  line-height: 1.55;
-}
-.md :deep(pre code) {
-  display: block;
-  overflow-x: auto;
-  padding: var(--space-3) var(--space-4);
-  background: none;
-  color: var(--fg-muted);
-  font-size: inherit;
-}
-.md :deep(blockquote) { margin: 0 0 0.8em; padding-left: var(--space-3); border-left: 1px solid var(--line-strong); color: var(--fg-muted); }
+.text-preview { margin: 0; }
+.md { overflow-wrap: anywhere; }
+.md :deep(:is(h1, h2, h3, h4, h5, h6)) { margin: 8px 0 0; font-size: var(--text-lg); line-height: var(--lh-lg); font-weight: var(--strong); }
+.md :deep(> :first-child) { margin-top: 0; }
+.md :deep(strong) { font-weight: var(--strong); }
 .md :deep(a) { color: var(--accent-ink); }
-.md :deep(hr) { border: 0; height: 1px; background: var(--line-soft); margin: 1.2em 0; }
-.md :deep(table) { border-collapse: collapse; margin: 0 0 0.8em; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
-.md :deep(th), .md :deep(td) { padding: 4px 10px; border-bottom: 1px solid var(--line-soft); text-align: left; }
-.md :deep(th) { color: var(--fg-muted); font-weight: 600; }
+.md :deep(hr) { width: 100%; height: 1px; border: 0; background: var(--line-soft); }
+.md :deep(blockquote) { display: grid; gap: 12px; margin: 0; padding-left: 24px; color: var(--fg-muted); }
+.md :deep(blockquote > *) { margin: 0; }
+/* Lists: the number or the dot on the text edge, the words 24px in. */
+.md :deep(:is(ul, ol)) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.md :deep(li) { position: relative; display: list-item; list-style: none; padding-left: 24px; }
+.md :deep(li)::before { position: absolute; left: 0; color: var(--fg-subtle); }
+.md :deep(ol > li)::before { content: counter(list-item) '.'; }
+.md :deep(ul > li)::before { content: '•'; }
+/* A task: its box, as Mango's own checkbox, stands where the bullet would. */
+.md :deep(li:has(> input, > p:first-child > input))::before { content: none; }
+.md :deep(li input[type='checkbox']) { appearance: none; position: absolute; left: 0; top: 0.75em; translate: 0 -50%; display: grid; width: 16px; height: 16px; margin: 0; border: 1px solid var(--line-strong); border-radius: var(--radius-xs); }
+.md :deep(li input[type='checkbox']:checked) { border-color: var(--accent); background: var(--accent); }
+.md :deep(li input[type='checkbox']:checked)::before { content: ''; margin: 1px; background: var(--accent-fg); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat; }
+.md :deep(li > :is(ul, ol, p, .md__code)) { margin: 8px 0 0; }
+.md :deep(li > p:first-child) { margin-top: 0; }
 
-/* A picture from the agent: framed on the inset ground, capped in height, opens full size on click. */
-.md :deep(.md__img) {
-  display: block;
-  max-width: 100%;
-  margin: 0.3em 0 0.7em;
-  padding: 0;
-  overflow: hidden;
-  background: var(--bg-inset);
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-md);
-  cursor: zoom-in;
-  transition: border-color var(--dur-fast) var(--ease-out);
-}
+/* A block of code; its copy buttons (one at each end of a long one) stay outside what scrolls. */
+.md :deep(.md__code pre) { margin: 0; padding-right: 32px; overflow-x: auto; white-space: pre; }
+.md :deep(.md__code code) { font: inherit; }
+.md :deep(.md__copy) { position: absolute; top: 7px; right: 7px; background: var(--bg-inset); }
+.md :deep(.md__copy + .md__copy) { top: auto; bottom: 7px; }
+.md :deep(.md__copy:hover) { background: var(--bg-raised); }
+.md :deep(.md__plugin) { min-width: 0; }
+
+.md :deep(table) { display: block; width: max-content; max-width: 100%; overflow-x: auto; border-collapse: collapse; font-size: var(--text-sm); line-height: var(--lh-sm); font-variant-numeric: tabular-nums; }
+.md :deep(:is(th, td)) { padding: 4px 24px 4px 0; border-bottom: 1px solid var(--line-soft); text-align: left; vertical-align: top; }
+.md :deep(th) { color: var(--fg-muted); font-weight: var(--strong); }
+
+/* A picture from the agent: capped in height, opens full size on click. */
+.md :deep(.md__img) { display: block; max-width: 100%; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-sm); cursor: zoom-in; }
 .md :deep(.md__img:hover) { border-color: var(--line-strong); }
-.md :deep(.md__img:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.md :deep(.md__img img) { display: block; max-width: 100%; max-height: 420px; height: auto; object-fit: contain; }
+.md :deep(.md__img img) { display: block; max-width: 100%; max-height: 420px; object-fit: contain; }
 /* While it loads, or when it cannot be shown: its name in quiet ink. */
 .md :deep(.md__img-note) { color: var(--fg-subtle); font-size: var(--text-sm); }
-.md :deep(.md__img-note.is-error) { color: var(--fg-faint); }
 
-.md.is-streaming :deep(> *:last-child)::after {
-  content: '';
-  display: inline-block;
-  width: 7px;
-  height: 1.05em;
-  margin-left: 2px;
-  vertical-align: -0.15em;
-  border-radius: 1px;
-  background: var(--paint-accent);
-  animation: caret 1s steps(2) infinite;
-}
+.md.is-streaming :deep(> *:last-child)::after { content: ''; display: inline-block; width: 7px; height: 16px; margin-left: 2px; vertical-align: -3px; background: var(--accent); animation: caret 1s steps(2) infinite; }
 @keyframes caret { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .md.is-streaming :deep(> *:last-child)::after { animation: none; } }
 </style>

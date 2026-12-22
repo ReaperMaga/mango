@@ -87,7 +87,7 @@ onBeforeUnmount(() => unlistenJoin?.())
 </script>
 
 <template>
-  <div class="app" :class="{ 'is-ready': ready }">
+  <div class="app" :class="{ 'is-ready': ready }" :style="{ '--side-w': `${ws.sidebarWidth}px` }">
     <AppTitlebar :inert="!!ws.layoutDraft" />
     <main class="app__body">
       <template v-if="ready">
@@ -119,6 +119,7 @@ onBeforeUnmount(() => unlistenJoin?.())
 
 <style scoped>
 .app {
+  --side: var(--side-w);
   display: grid;
   grid-template-rows: var(--titlebar-h) 1fr;
   height: 100vh;
@@ -130,4 +131,6 @@ onBeforeUnmount(() => unlistenJoin?.())
   min-width: 0;
   display: flex;
 }
+/* A small window keeps more of itself for the chat. */
+@media (max-width: 1100px) { .app { --side: min(var(--side-w), 256px); } }
 </style>

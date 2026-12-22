@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { CircleAlert } from 'lucide-vue-next'
 import { useEnvironments } from '~/stores/environments'
 import type { EnvKind } from '~/types/ipc'
 
@@ -45,49 +44,24 @@ function close() {
 </script>
 
 <template>
-  <UiDialog :open="open" :title="t('envs.delete.title', { name })" :dismissible="!busy" @close="close">
-    <form id="env-delete-form" class="del" novalidate @submit.prevent="submit">
-      <p class="del__lede">
-        {{ kind === 'vm' ? t('envs.delete.ledeVm') : t('envs.delete.ledeContainer') }}
-      </p>
+  <UiDialog :open="open" :title="t('envs.delete.title', { name })" :width="480" :dismissible="!busy" @close="close">
+    <form id="env-delete-form" class="f" novalidate @submit.prevent="submit">
+      <p class="f__say">{{ kind === 'vm' ? t('envs.delete.ledeVm') : t('envs.delete.ledeContainer') }}</p>
       <UiField :label="t('envs.delete.confirm', { name })" for="del-name">
-        <input
-          id="del-name"
-          v-model="typed"
-          class="input del__mono"
-          type="text"
-          autocomplete="off"
-          autocapitalize="off"
-          spellcheck="false"
-          :disabled="busy"
-        >
+        <UiInput id="del-name" v-model="typed" data-autofocus autocomplete="off" autocapitalize="off" spellcheck="false" :disabled="busy" />
       </UiField>
-      <p v-if="error" class="del__error" role="alert">
-        <CircleAlert aria-hidden="true" />
-        <span class="selectable">{{ t('envs.delete.failed', { error }) }}</span>
-      </p>
+      <p v-if="error" class="f__bad selectable" role="alert">{{ t('envs.delete.failed', { error }) }}</p>
     </form>
     <template #footer>
       <UiButton variant="ghost" :disabled="busy" @click="close">{{ t('common.actions.cancel') }}</UiButton>
-      <UiButton variant="danger" type="submit" form="env-delete-form" :disabled="!matches" :loading="busy">
-        {{ kind === 'vm' ? t('envs.delete.vm') : t('envs.delete.container') }}
-      </UiButton>
+      <UiButton variant="danger-solid" type="submit" form="env-delete-form" :disabled="!matches" :loading="busy">{{ t('envs.delete.action') }}</UiButton>
     </template>
   </UiDialog>
 </template>
 
 <style scoped>
-.del { display: grid; gap: var(--space-4); }
-.del__lede { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); text-wrap: pretty; }
-.del .input.del__mono { font-family: var(--font-mono); font-size: var(--text-xs); }
-.del__error {
-  display: flex;
-  gap: var(--space-2);
-  margin: 0;
-  font-size: var(--text-sm);
-  line-height: var(--leading-normal);
-  color: var(--ripe-error);
-}
-.del__error :deep(svg) { width: 15px; height: 15px; margin-top: 2px; flex: none; }
-.del__error span { color: var(--fg); }
+.f { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.f p { margin: 0; text-wrap: pretty; }
+.f__say { color: var(--fg-muted); }
+.f__bad { color: var(--ripe-error-fg); font-size: var(--text-xs); line-height: var(--lh-xs); }
 </style>

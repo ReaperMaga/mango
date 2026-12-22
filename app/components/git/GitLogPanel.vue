@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {
-  ChevronDown, Cloud, Copy, Ellipsis, FileText, GitBranch, GitBranchPlus, GitCommitHorizontal, Locate, RefreshCw, Search, User, X,
+  ChevronDown, Cloud, Copy, Ellipsis, FileText, GitBranch, GitBranchPlus, GitCommitHorizontal, Locate, RefreshCw,
 } from 'lucide-vue-next'
 import type { GitBranchList, GitGraphCommit } from '~/types/ipc'
 import type { MenuItem } from '~/types/ui'
@@ -27,7 +27,7 @@ const now = useNow()
 
 const root = ref<HTMLElement | null>(null)
 const scroller = ref<HTMLElement | null>(null)
-const searchInput = ref<HTMLInputElement | null>(null)
+const searchInput = ref<{ focus: () => void; select: () => void } | null>(null)
 const commitPane = ref<{ focusFiles: () => void } | null>(null)
 const view = useGitLogView({ path: () => props.path, visible: () => props.visible, root, scroller })
 
@@ -37,8 +37,8 @@ const SKELETON = [42, 34, 51, 38, 46, 29, 40, 48]
 
 const graphWidth = computed(() => 8 + LANE * (view.flat ? 1 : Math.min(view.narrow ? 8 : 16, view.lanes)))
 const columns = computed(() => (view.narrow
-  ? `${graphWidth.value}px minmax(0, 1fr) 24px`
-  : `${graphWidth.value}px minmax(0, 1fr)${view.showAuthor ? ' 140px' : ''} 136px 64px 24px`))
+  ? `${graphWidth.value}px minmax(0, 1fr)`
+  : `${graphWidth.value}px minmax(0, 1fr) 56px${view.showAuthor ? ' 112px' : ''} 88px`))
 const listHeight = computed(() => (view.commits.length + Number(view.more)) * view.rowHeight)
 
 /** Git can be on no branch (a detached HEAD); Lore always is on one, which reads as "current" until it is known. */
@@ -48,7 +48,6 @@ const filterName = computed(() => {
   if (view.refFilter !== CURRENT_BRANCH) return view.refFilter ?? t('git.log.allBranches')
   return view.branch ?? (canDetach.value ? t('git.refs.head') : t('git.branches.current'))
 })
-const filterIsBranch = computed(() => !!view.refFilter && (view.refFilter !== CURRENT_BRANCH || !!view.branch))
 const filterTitle = computed(() => {
   if (view.refFilter === CURRENT_BRANCH) return view.branch ? t('git.log.showingCurrentNamed', { branch: view.branch }) : t('git.log.showingCurrent')
   return view.refFilter ? t('git.log.showing', { ref: view.refFilter }) : t('git.log.showingAll')
@@ -303,24 +302,22 @@ function onFind(e: KeyboardEvent) {
   searchInput.value?.select()
 }
 
-function clearQuery() {
-  view.query = ''
-  void view.applySearch()
-  searchInput.value?.focus()
-}
-function onSearchInput(e: Event) {
-  view.query = (e.target as HTMLInputElement).value
-  view.searchSoon()
+/** An emptied field shows the whole log at once; typing waits for a pause. */
+function onSearch(value: string) {
+  view.query = value
+  if (value) view.searchSoon()
+  else void view.applySearch()
 }
 function onSearchKey(e: KeyboardEvent) {
   if (e.key === 'Enter') {
     e.preventDefault()
     void view.applySearch(true)
   } else if (e.key === 'Escape') {
+    // With text in it the field empties itself first (UiSearch).
+    if (view.query) return
     e.preventDefault()
     e.stopPropagation()
-    if (view.query) clearQuery()
-    else view.focusList()
+    view.focusList()
   } else if (e.key === 'ArrowDown') {
     e.preventDefault()
     if (!view.selected) view.select(0)
@@ -332,69 +329,43 @@ function onSearchKey(e: KeyboardEvent) {
 <template>
   <!-- data-own-find: Ctrl/Cmd+F is the log's search here, not the chat's find (useShortcuts). -->
   <div ref="root" class="gl" data-own-find @keydown="onFind">
-    <div class="gl__bar">
-      <label class="gl__search input-compact">
-        <Search aria-hidden="true" />
-        <input
-          ref="searchInput"
-          type="text"
-          :value="view.query"
-          :placeholder="t('git.log.search')"
-          spellcheck="false"
-          autocomplete="off"
-          :aria-label="t('git.log.searchLabel')"
-          :title="t('git.log.searchTitle')"
-          @input="onSearchInput"
-          @keydown="onSearchKey"
-        >
-        <button v-if="view.query" type="button" class="gl__clear" :aria-label="t('git.log.clearSearch')" :title="t('git.log.clearTitle')" @click="clearQuery"><X /></button>
-      </label>
+    <div class="m-tool__r gl__bar">
+      <UiSearch
+        ref="searchInput"
+        class="gl__search"
+        row
+        :model-value="view.query"
+        :label="t('git.log.searchLabel')"
+        spellcheck="false"
+        autocomplete="off"
+        :title="t('git.log.searchTitle')"
+        @update:model-value="onSearch"
+        @keydown="onSearchKey"
+      />
 
       <UiMenu class="gl__pick" :items="branchItems" :width="240" :max-width="360" :label="t('git.branches.title')">
         <template #default="{ toggle, open }">
-          <button
-            type="button"
-            class="gl__filter input-select input-select--small"
-            :class="{ 'is-set': view.refFilter !== null }"
-            :title="filterTitle"
-            aria-haspopup="menu"
-            :aria-expanded="open"
-            @click="toggleBranches(toggle, open)"
-          >
-            <GitBranch aria-hidden="true" />
-            <span class="gl__filter-text" :class="{ 'is-mono': filterIsBranch }">{{ filterName }}</span>
-            <ChevronDown class="select-caret" aria-hidden="true" />
+          <button type="button" class="btn btn--ghost btn--sm gl__filter" :title="filterTitle" aria-haspopup="menu" :aria-expanded="open" @click="toggleBranches(toggle, open)">
+            <span class="m-cut">{{ filterName }}</span><ChevronDown class="btn__chev" aria-hidden="true" />
           </button>
         </template>
       </UiMenu>
 
-      <UiMenu v-if="offerAuthors" class="gl__pick" :items="authorItems" :width="220" :max-width="360" :label="t('git.log.authors')">
+      <UiMenu v-if="offerAuthors" class="gl__pick" :items="authorItems" :width="224" :max-width="360" :label="t('git.log.authors')">
         <template #default="{ toggle, open }">
-          <button
-            type="button"
-            class="gl__filter input-select input-select--small"
-            :class="{ 'is-set': view.author }"
-            :title="view.author ? t('git.log.byAuthor', { author: view.author }) : t('git.log.oneAuthor')"
-            aria-haspopup="menu"
-            :aria-expanded="open"
-            @click="toggle"
-          >
-            <User aria-hidden="true" />
-            <span class="gl__filter-text">{{ view.author || t('git.log.anyAuthor') }}</span>
-            <ChevronDown class="select-caret" aria-hidden="true" />
+          <button type="button" class="btn btn--ghost btn--sm gl__filter" :title="view.author ? t('git.log.byAuthor', { author: view.author }) : t('git.log.oneAuthor')" aria-haspopup="menu" :aria-expanded="open" @click="toggle">
+            <span class="m-cut">{{ view.author || t('git.log.anyAuthor') }}</span><ChevronDown class="btn__chev" aria-hidden="true" />
           </button>
         </template>
       </UiMenu>
 
-      <span class="gl__gap" />
-      <UiIconButton :label="t('common.actions.refresh')" :class="{ 'gl__busy': view.refreshing }" @click="view.refreshNow()"><RefreshCw /></UiIconButton>
+      <p v-if="view.notice" class="gl__note m-cut m-quiet" role="status" :title="view.notice">{{ view.notice }}</p>
+      <template v-else-if="searchSummary">
+        <p class="gl__note m-cut m-quiet" role="status" :title="searchSummary">{{ searchSummary }}</p>
+        <UiButton size="sm" variant="ghost" @click="view.clearSearch()">{{ t('git.log.clear') }}</UiButton>
+      </template>
+      <UiIconButton class="gl__refresh" :label="t('common.actions.refresh')" :aria-busy="view.refreshing || undefined" @click="view.refreshNow()"><RefreshCw :class="{ 'gl__busy': view.refreshing }" /></UiIconButton>
     </div>
-
-    <p v-if="view.notice" class="gl__note" role="status">{{ view.notice }}</p>
-    <p v-else-if="searchSummary" class="gl__note" role="status">
-      {{ searchSummary }}
-      <button type="button" class="gl__link" @click="view.clearSearch()">{{ t('git.log.clear') }}</button>
-    </p>
 
     <div v-if="onlyDetail" class="gl__body">
       <div class="gl__detail is-full">
@@ -403,10 +374,6 @@ function onSearchKey(e: KeyboardEvent) {
     </div>
     <div v-else class="gl__body">
       <div class="gl__main">
-        <div v-if="!view.narrow && view.phase === 'ready' && view.commits.length" class="gl__head" :style="{ gridTemplateColumns: columns }" aria-hidden="true">
-          <span /><span>{{ t('git.log.subject') }}</span><span v-if="view.showAuthor">{{ t('git.log.author') }}</span><span>{{ t('git.log.date') }}</span><span>{{ t('git.log.commit') }}</span><span />
-        </div>
-
         <div
           ref="scroller"
           class="gl__list"
@@ -418,8 +385,8 @@ function onSearchKey(e: KeyboardEvent) {
           @keydown="onListKey"
         >
           <div v-if="empty" class="gl__empty" role="status">
-            <p class="gl__empty-title">{{ empty.title }}</p>
-            <p v-if="empty.hint" class="gl__empty-hint">{{ empty.hint }}</p>
+            <p>{{ empty.title }}</p>
+            <p v-if="empty.hint" class="m-second">{{ empty.hint }}</p>
             <UiButton v-if="empty.action" size="sm" @click="empty.action.run">{{ empty.action.label }}</UiButton>
           </div>
           <div v-else-if="view.phase === 'loading'" aria-hidden="true">
@@ -433,7 +400,7 @@ function onSearchKey(e: KeyboardEvent) {
               :id="`gitlog-${c.hash}`"
               :key="c.hash"
               class="gl__row"
-              :class="{ 'is-selected': c.hash === view.selected, 'is-merge': c.parents.length > 1 }"
+              :class="{ 'is-merge': c.parents.length > 1, 'is-two': view.narrow }"
               :style="{ transform: `translateY(${i * view.rowHeight}px)`, height: `${view.rowHeight}px`, gridTemplateColumns: columns }"
               :data-index="i"
               role="option"
@@ -444,31 +411,23 @@ function onSearchKey(e: KeyboardEvent) {
               @contextmenu.prevent="openRowMenu(i, $event.clientX, $event.clientY)"
             >
               <GitLogGraph :row="row" :width="graphWidth" :height="view.rowHeight" :merge="c.parents.length > 1" :head="c.hash === view.head" />
-              <span v-if="view.narrow" class="gl__two">
+              <span v-if="view.narrow" class="m-row__m">
                 <span class="gl__line">
-                  <span class="gl__subject" :title="c.subject">{{ c.subject }}</span>
+                  <span class="m-cut gl__subject" :title="c.subject">{{ c.subject }}</span>
                   <GitLogRefs v-if="c.refs.length" :refs="c.refs" :max="2" />
                 </span>
-                <span class="gl__meta">
-                  <span class="gl__who">{{ c.author }}</span>
-                  <span class="gl__dot" aria-hidden="true">·</span>
-                  <span class="gl__when tabular" :title="fullDateTime(c.time)">{{ longAgo(c.time, now) }}</span>
-                  <span class="gl__dot" aria-hidden="true">·</span>
-                  <span class="gl__short">{{ c.shortHash }}</span>
-                </span>
+                <span class="m-row__s tabular" :title="fullDateTime(c.time)">{{ [c.author, longAgo(c.time, now), c.shortHash].filter(Boolean).join(' · ') }}</span>
               </span>
               <template v-else>
                 <span class="gl__line">
-                  <span class="gl__subject" :title="view.showAuthor ? c.subject : `${c.subject}\n${c.author}`">{{ c.subject }}</span>
+                  <span class="m-cut gl__subject" :title="view.showAuthor ? c.subject : `${c.subject}\n${c.author}`">{{ c.subject }}</span>
                   <GitLogRefs v-if="c.refs.length" :refs="c.refs" :max="4" />
                 </span>
-                <span v-if="view.showAuthor" class="gl__cell" :title="c.authorEmail ? `${c.author} <${c.authorEmail}>` : c.author">{{ c.author }}</span>
-                <span class="gl__cell tabular" :title="fullDateTime(c.time)">{{ longAgo(c.time, now) }}</span>
-                <span class="gl__cell gl__short">{{ c.shortHash }}</span>
+                <span class="m-cut gl__cell gl__hash">{{ c.shortHash }}</span>
+                <span v-if="view.showAuthor" class="m-cut gl__cell" :title="c.authorEmail ? `${c.author} <${c.authorEmail}>` : c.author">{{ c.author }}</span>
+                <span class="m-cut gl__cell gl__when tabular" :title="fullDateTime(c.time)">{{ longAgo(c.time, now) }}</span>
               </template>
-              <button type="button" class="gl__more" tabindex="-1" :title="t('git.log.moreActions')" :aria-label="t('git.log.moreActionsFor', { commit: c.shortHash })" @click.stop="onMore($event, i)" @dblclick.stop>
-                <Ellipsis />
-              </button>
+              <UiIconButton class="gl__more" tabindex="-1" :label="t('git.log.moreActionsFor', { commit: c.shortHash })" @click.stop="onMore($event, i)" @dblclick.stop><Ellipsis /></UiIconButton>
             </div>
             <div v-if="view.more" class="gl__loading" :style="{ transform: `translateY(${view.commits.length * view.rowHeight}px)`, height: `${view.rowHeight}px` }">
               {{ view.loadingMore ? t('git.log.readingMore') : '' }}
@@ -504,195 +463,56 @@ function onSearchKey(e: KeyboardEvent) {
 </template>
 
 <style scoped>
-.gl {
-  position: relative;
-  height: 100%;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
+.gl { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; }
 
-/* ---------- toolbar ---------- */
-.gl__bar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: 2px var(--space-2) 6px 10px;
-}
-.gl__search {
-  flex: 0 1 320px;
-  min-width: 120px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 var(--space-1) 0 var(--space-2);
-}
-.gl__search > svg { flex: none; width: 14px; height: 14px; stroke-width: 1.75; color: var(--fg-subtle); }
-.gl__search input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--fg);
-  font-size: var(--text-sm);
-}
-.gl__search input::placeholder { color: var(--fg-subtle); }
-.gl__search input:focus-visible { outline: none; }
-.gl__clear { display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--radius-xs); color: var(--fg-subtle); }
-.gl__clear svg { width: 13px; height: 13px; stroke-width: 1.75; }
-.gl__clear:hover { background: var(--bg-hover); color: var(--fg); }
-
-.gl__pick { flex: 0 1 auto; max-width: 180px; }
-.gl__filter > svg { flex: none; width: 14px; height: 14px; stroke-width: 1.75; }
-.gl__filter-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gl__filter-text.is-mono { font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: 500; }
-.gl__filter.is-set { color: var(--fg); }
-.gl__filter.is-set > svg:first-child { color: var(--accent-ink); }
-.gl__gap { flex: 1; }
-.gl__busy :deep(svg) { animation: gl-spin 900ms linear infinite; }
+.gl__bar { margin: 0; padding: 8px; }
+.gl__bar > .gl__search { flex: 0 1 280px; min-width: 120px; }
+.gl__pick { flex: 0 1 auto; min-width: 0; }
+.gl__filter { max-width: 184px; }
+.gl__note { margin: 0 0 0 8px; font-size: var(--text-xs); line-height: var(--lh-xs); }
+.gl__refresh { margin-left: auto; }
+.gl__busy { animation: gl-spin 900ms linear infinite; }
 @keyframes gl-spin { to { transform: rotate(360deg); } }
 
-.gl__note {
-  flex: none;
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 6px var(--space-3);
-  border-bottom: 1px solid var(--line-soft);
-  color: var(--fg-subtle);
-  font-size: var(--text-xs);
-  line-height: var(--leading-tight);
-  overflow-wrap: anywhere;
-}
-.gl__link { flex: none; color: var(--accent-ink); font-size: var(--text-xs); font-weight: 560; }
-.gl__link:hover { text-decoration: underline; text-underline-offset: 2px; }
-
-/* ---------- body and split ---------- */
-.gl__body { flex: 1; min-height: 0; display: flex; }
-.gl__main { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
-.gl__split {
-  flex: none;
-  position: relative;
-  width: 1px;
-  background: var(--line-soft);
-  cursor: col-resize;
-  touch-action: none;
-}
+.gl__body { flex: 1; display: flex; min-height: 0; border-top: 1px solid var(--line-soft); }
+.gl__main { flex: 1 1 0; display: flex; flex-direction: column; min-width: 0; }
+.gl__split { position: relative; flex: none; width: 1px; background: var(--line-soft); cursor: col-resize; touch-action: none; }
 /* A 7px grip over the 1px rule. */
 .gl__split::before { content: ''; position: absolute; inset: 0 -3px; z-index: 5; }
-.gl__split:hover, .gl__split:active, .gl__split:focus-visible { background: var(--accent-line); outline: none; }
-.gl__detail { flex: none; min-width: 0; display: flex; flex-direction: column; }
+.gl__split:hover, .gl__split:active { background: var(--line-strong); }
+.gl__split:focus-visible { background: var(--focus-ring); outline: none; }
+.gl__detail { flex: none; display: flex; flex-direction: column; min-width: 0; }
 .gl__detail.is-full { flex: 1; }
 
-/* ---------- the list ---------- */
-/* Both keep the scrollbar's gutter, so the headings stay over their columns. */
-.gl__head, .gl__list { scrollbar-gutter: stable; }
-.gl__head {
-  flex: none;
-  display: grid;
-  align-items: center;
-  column-gap: var(--space-3);
-  height: 26px;
-  padding-right: var(--space-2);
-  overflow: hidden;
-  border-bottom: 1px solid var(--line-soft);
-  color: var(--fg-subtle);
-  font-size: var(--text-xs);
-  font-weight: 560;
-}
-.gl__list {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
+/* The rows start at 8 and end where the scrollbar's gutter begins, as in every tool window. */
+.gl__list { position: relative; flex: 1; min-height: 0; margin-top: 8px; padding: 0 0 0 8px; overflow: hidden auto; scrollbar-gutter: stable; overscroll-behavior: contain; }
 .gl__list:focus-visible { outline: none; }
 .gl__rows { position: relative; }
-.gl__row {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  display: grid;
-  align-items: center;
-  column-gap: var(--space-3);
-  padding-right: var(--space-2);
-  contain: layout style;
-}
+.gl__row { position: absolute; inset: 0 0 auto; display: grid; align-items: center; column-gap: 8px; padding-right: 8px; border-radius: var(--radius-sm); color: var(--fg-muted); font-size: var(--text-sm); line-height: var(--lh-sm); contain: layout style; }
 .gl__row:hover { background: var(--bg-hover); }
-.gl__row.is-selected { background: var(--bg-active); }
-.gl__list:focus-visible .gl__row.is-selected { box-shadow: inset 0 0 0 1px var(--focus-ring); }
-.gl__two { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.gl__line { min-width: 0; display: flex; align-items: center; gap: 6px; }
-.gl__subject {
-  flex: 0 1 auto;
-  min-width: 2.5em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--fg);
-  font-size: var(--text-sm);
-  line-height: var(--leading-tight);
-}
-.gl__row.is-merge .gl__subject { color: var(--fg-subtle); }
-.gl__meta {
-  min-width: 0;
-  display: flex;
-  align-items: baseline;
-  gap: 5px;
-  color: var(--fg-subtle);
-  font-size: var(--text-xs);
-  line-height: var(--leading-tight);
-  white-space: nowrap;
-}
-.gl__who { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.gl__when { flex: none; }
-.gl__dot { flex: none; color: var(--fg-faint); }
-.gl__short { flex: none; font-family: var(--font-mono); }
-.gl__meta .gl__short { font-size: var(--text-2xs); color: var(--fg-faint); }
-.gl__cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-subtle); font-size: var(--text-xs); }
-.gl__more { display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--radius-xs); color: var(--fg-subtle); opacity: 0; }
-.gl__more svg { width: 14px; height: 14px; stroke-width: 1.75; }
-.gl__row:hover .gl__more, .gl__row.is-selected .gl__more { opacity: 1; }
-.gl__more:hover { background: var(--bg-active); color: var(--fg); }
-.gl__loading {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  display: grid;
-  place-items: center;
-  color: var(--fg-faint);
-  font-size: var(--text-xs);
-}
+.gl__row[aria-selected='true'] { background: var(--bg-active); }
+.gl__list:focus-visible .gl__row[aria-selected='true'] { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.gl__line { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.gl__subject { flex: 0 1 auto; min-width: 2.5em; color: var(--fg); }
+.gl__row.is-merge .gl__subject { color: var(--fg-muted); }
+.gl__cell { color: var(--fg-subtle); font-size: var(--text-xs); }
+.gl__row[aria-selected='true'] :is(.gl__cell, .m-row__s) { color: var(--fg-muted); }
+.gl__hash { font-family: var(--font-mono); }
+.gl__when { text-align: right; }
+/* Over the time, as on every row. */
+.gl__more { position: absolute; right: 2px; top: calc(50% - 14px); opacity: 0; }
+.gl__row:hover .gl__more { opacity: 1; }
+.gl__row:not(.is-two):hover .gl__when { visibility: hidden; }
+.gl__row.is-two:hover { padding-right: 32px; }
+.gl__loading { position: absolute; inset: 0 0 auto; display: grid; place-items: center; color: var(--fg-subtle); font-size: var(--text-xs); }
 .gl__context { position: absolute; }
 
-/* ---------- empty, loading ---------- */
-.gl__empty { display: grid; justify-items: start; gap: var(--space-1); padding: var(--space-5) var(--space-4); }
-.gl__empty-title { margin: 0; color: var(--fg-muted); font-size: var(--text-md); font-weight: 560; }
-.gl__empty-hint {
-  margin: 0 0 var(--space-1);
-  max-width: 44ch;
-  color: var(--fg-subtle);
-  font-size: var(--text-sm);
-  text-wrap: pretty;
-  overflow-wrap: anywhere;
-}
-.gl__skeleton { display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-3); }
-.gl__skeleton-dot { flex: none; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--line-strong); }
-.gl__skeleton-bar { height: 8px; border-radius: var(--radius-xs); background: var(--bg-hover); animation: gl-breathe 1.6s var(--ease-in-out) infinite alternate; }
-@keyframes gl-breathe { from { opacity: 0.55; } to { opacity: 1; } }
+.gl__empty { display: grid; justify-items: start; gap: 4px; max-width: 480px; padding: 12px 8px; font-size: var(--text-sm); line-height: var(--lh-sm); overflow-wrap: anywhere; }
+.gl__empty p { margin: 0; }
+.gl__empty .btn { margin-top: 8px; }
+.gl__skeleton { display: flex; align-items: center; gap: 12px; }
+.gl__skeleton-dot { flex: none; width: 7px; height: 7px; margin-left: 6px; border-radius: var(--radius-pill); background: var(--line-strong); }
+.gl__skeleton-bar { height: 8px; border-radius: var(--radius-xs); background: var(--bg-hover); }
 
-@media (prefers-reduced-motion: reduce) {
-  .gl__busy :deep(svg), .gl__skeleton-bar { animation: none; }
-}
+@media (prefers-reduced-motion: reduce) { .gl__busy { animation: none; } }
 </style>

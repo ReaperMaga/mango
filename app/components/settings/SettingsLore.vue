@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { ExternalLink, RefreshCw } from 'lucide-vue-next'
+import { RefreshCw } from 'lucide-vue-next'
 import { call, openExternal } from '~/composables/useBackend'
 import { useLore } from '~/stores/lore'
 import { useEnvironments } from '~/stores/environments'
 import SettingsGroup from './SettingsGroup.vue'
 import SettingsRow from './SettingsRow.vue'
-import SettingsStatus from './SettingsStatus.vue'
 import SettingsCliJob from './SettingsCliJob.vue'
 import SettingsLoreForm from './SettingsLoreForm.vue'
 import SettingsLoreServer from './SettingsLoreServer.vue'
@@ -107,15 +106,23 @@ const jobTitle = computed(() => {
 /* ---------- adding a server ---------- */
 
 const form = ref<InstanceType<typeof SettingsLoreForm> | null>(null)
+const adding = ref(false)
 const saving = ref(false)
 const saveError = ref<string | null>(null)
+
+async function startAdd() {
+  saveError.value = null
+  adding.value = true
+  await nextTick()
+  form.value?.focus()
+}
 
 async function add(name: string, url: string) {
   saving.value = true
   saveError.value = null
   try {
     const saved = await lore.upsert({ name, url })
-    form.value?.reset()
+    adding.value = false
     if (saved) void lore.check(saved.url)
   } catch (e) {
     saveError.value = e instanceof Error ? e.message : String(e)
@@ -129,44 +136,42 @@ async function add(name: string, url: string) {
   <SettingsGroup title="Lore" :aside="t('settings.vcs.lore')">
     <template #actions>
       <UiButton size="sm" variant="ghost" :title="t('lore.machine.ownText')" @click="setUpOwn">{{ t('lore.machine.own') }}</UiButton>
+      <UiButton v-if="!adding" size="sm" variant="ghost" @click="startAdd">{{ t('lore.servers.addMore') }}</UiButton>
     </template>
 
     <!-- the CLI -->
     <SettingsRow :label="t('lore.cli.name')" keywords="lore">
       <template #label>
-        {{ t('lore.cli.name') }}<span v-if="lore.cli?.installed && lore.cli.version" class="ver tabular">{{ lore.cli.version }}</span>
+        {{ t('lore.cli.name') }} <span v-if="lore.cli?.installed && lore.cli.version" class="m-second tabular">{{ lore.cli.version }}</span>
       </template>
       <template v-if="view === 'error' || view === 'missing' || !!lore.cli?.path" #hint>
         <span v-if="view === 'error'" class="selectable">{{ lore.cliError }}</span>
         <template v-else-if="view === 'missing'">
-          <i18n-t keypath="lore.cli.notFound" scope="global"><template #command><code>lore</code></template></i18n-t>
+          <i18n-t keypath="lore.cli.notFound" scope="global"><template #command>lore</template></i18n-t>
           <template v-if="!job">
             {{ ' ' }}<i18n-t v-if="lore.cli?.install" keypath="lore.cli.canInstall" scope="global">
               <template #via>{{ lore.cli.install.via }}</template>
-              <template #command><code class="selectable">{{ lore.cli.install.command }}</code></template>
+              <template #command><span class="m-mono selectable">{{ lore.cli.install.command }}</span></template>
             </i18n-t>
             <template v-else>{{ t('lore.cli.installYourself') }}</template>
           </template>
         </template>
-        <code v-else class="path selectable">{{ lore.cli?.path }}</code>
+        <span v-else class="m-mono path selectable">{{ lore.cli?.path }}</span>
       </template>
 
-      <SettingsStatus v-if="view === 'checking'" tone="busy">{{ t('lore.cli.checking') }}</SettingsStatus>
-      <SettingsStatus v-else-if="view === 'error'" tone="bad">{{ t('lore.cli.checkFailed') }}</SettingsStatus>
-      <template v-else-if="view === 'missing'">
-        <SettingsStatus>{{ t('lore.cli.notInstalled') }}</SettingsStatus>
-        <template v-if="!job">
-          <UiButton v-if="lore.cli?.install" size="sm" @click="install">{{ t('common.actions.install') }}</UiButton>
-          <UiButton v-else size="sm" variant="ghost" @click="help"><ExternalLink />{{ t('agents.cli.howToInstall') }}</UiButton>
-        </template>
-      </template>
-      <UiIconButton v-if="view !== 'checking'" size="sm" :label="t('lore.cli.recheck')" :disabled="lore.cliLoading" @click="refresh">
+      <UiIconButton v-if="view !== 'checking'" :label="t('lore.cli.recheck')" :disabled="lore.cliLoading" @click="refresh">
         <RefreshCw :class="{ 'is-turning': lore.cliLoading }" />
       </UiIconButton>
+      <UiStatus v-if="view === 'checking'" tone="busy">{{ t('lore.cli.checking') }}</UiStatus>
+      <UiStatus v-else-if="view === 'error'" tone="bad">{{ t('lore.cli.checkFailed') }}</UiStatus>
+      <template v-else-if="view === 'missing' && !job">
+        <UiButton v-if="lore.cli?.install" @click="install">{{ t('common.actions.install') }}</UiButton>
+        <UiButton v-else @click="help">{{ t('agents.cli.howToInstall') }}</UiButton>
+      </template>
     </SettingsRow>
 
     <!-- the installer, under the CLI -->
-    <div v-if="job" class="vcs-below">
+    <div v-if="job" class="under">
       <SettingsCliJob
         :phase="job.phase"
         :title="jobTitle"
@@ -189,10 +194,11 @@ async function add(name: string, url: string) {
 
     <!-- the servers -->
     <SettingsLoreServer v-for="s in lore.servers ?? []" :key="s.id" :server="s" :cli-installed="!!lore.cli?.installed" />
-    <p v-if="lore.serversError" class="err selectable" role="alert">{{ lore.serversError }}</p>
+    <SettingsRow v-if="lore.serversError" :label="lore.serversError"><template #label><span class="bad selectable" role="alert">{{ lore.serversError }}</span></template></SettingsRow>
 
     <!-- adding one -->
     <SettingsLoreForm
+      v-if="adding"
       ref="form"
       class="add"
       :server="null"
@@ -201,29 +207,26 @@ async function add(name: string, url: string) {
       :error="saveError"
       @edit="saveError = null"
       @save="add"
+      @cancel="adding = false"
     />
 
     <template #note>
       {{ t('lore.servers.note') }}
       <i18n-t keypath="lore.servers.envNote" scope="global">
-        <template #command><code>lore login</code></template>
+        <template #command><span class="m-mono">lore login</span></template>
       </i18n-t>
     </template>
   </SettingsGroup>
 </template>
 
 <style scoped>
-.ver { margin-left: var(--space-2); font-family: var(--font-mono); font-size: 11px; color: var(--fg-faint); }
-.path { font-size: 11px; color: var(--fg-subtle); overflow-wrap: anywhere; }
-:deep(.srow__hint code) { font-size: 11px; color: var(--fg-muted); overflow-wrap: anywhere; }
-:deep(.sgroup__note code) { font-size: 11px; color: var(--fg-subtle); }
-.is-turning { animation: lore-turn 0.8s linear infinite; }
-@keyframes lore-turn { to { transform: rotate(360deg); } }
+.path { font-size: var(--text-xs); }
+.bad { color: var(--ripe-error-fg); }
+/* The installer, under the row it belongs to. */
+.under { padding: 0 24px 16px; }
+.add { position: relative; padding: 16px 24px; }
+.add::before { content: ''; position: absolute; inset: 0 24px auto; border-top: 1px solid var(--line-soft); }
+.is-turning { animation: turn 0.8s linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .is-turning { animation: none; } }
-
-/* A panel under the row above it (the installer): part of that row, so no divider. */
-.vcs-below { padding: 0 var(--space-4) var(--space-3); }
-:global(.sgroup__card > .vcs-below.vcs-below) { box-shadow: none; }
-.err { margin: 0; padding: var(--space-2) var(--space-4); font-size: var(--text-xs); color: var(--ripe-error-fg); text-wrap: pretty; }
-.add { padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4); }
 </style>

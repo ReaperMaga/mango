@@ -25,11 +25,11 @@ const users = computed(() => threads.threads.filter(x => x.worktree === removal.
       <p class="wrd">
         <i18n-t keypath="worktrees.remove.ask" scope="global">
           <template #term>{{ terms.worktree }}</template>
-          <template #folder><code class="wrd__code selectable">{{ removal.folder }}</code></template>
+          <template #folder><code class="m-c selectable">{{ removal.folder }}</code></template>
         </i18n-t>
         {{ ' ' }}
         <i18n-t v-if="removal.branch" keypath="worktrees.remove.keepsBranch" scope="global">
-          <template #branch><code class="wrd__code">{{ removal.branch }}</code></template>
+          <template #branch><code class="m-c">{{ removal.branch }}</code></template>
           <template #units>{{ terms.units }}</template>
         </i18n-t>
         <template v-else>{{ t('worktrees.remove.keeps', { units: terms.units }) }}</template>
@@ -40,8 +40,8 @@ const users = computed(() => threads.threads.filter(x => x.worktree === removal.
       </p>
     </template>
     <template #footer>
-      <UiButton variant="ghost" data-autofocus :disabled="removal.busy" @click="closeRemoveWorktree">{{ t('common.actions.cancel') }}</UiButton>
-      <UiButton variant="danger" :loading="removal.busy" @click="confirmRemoveWorktree">
+      <UiButton data-autofocus :disabled="removal.busy" @click="closeRemoveWorktree">{{ t('common.actions.cancel') }}</UiButton>
+      <UiButton variant="danger-solid" :loading="removal.busy" @click="confirmRemoveWorktree">
         {{ removal.cleanup ? t('worktrees.remove.forceDelete') : removal.force ? t('worktrees.remove.anyway') : t('worktrees.remove.title', { term: terms.worktree }) }}
       </UiButton>
     </template>
@@ -49,8 +49,7 @@ const users = computed(() => threads.threads.filter(x => x.worktree === removal.
 </template>
 
 <style scoped>
-.wrd { margin: 0; font-size: var(--text-sm); line-height: var(--leading-normal); color: var(--fg-muted); }
-.wrd + .wrd { margin-top: var(--space-3); }
+.wrd { margin: 0; color: var(--fg-muted); overflow-wrap: anywhere; }
+.wrd + .wrd { margin-top: 12px; }
 .wrd--error { color: var(--ripe-error-fg); }
-.wrd__code { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg); word-break: break-all; }
 </style>

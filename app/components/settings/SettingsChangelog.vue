@@ -57,7 +57,7 @@ function onClick(e: MouseEvent) {
         <h3 class="rel__head" @click="onHead($event, r.version)">
           <button type="button" class="rel__toggle" :aria-expanded="open.has(r.version)">
             <span class="rel__version tabular">{{ r.version }}</span>
-            <span v-if="isCurrent(r.version)" class="tag">{{ t('settings.changelog.installed') }}</span>
+            <span v-if="isCurrent(r.version)" class="m-second">{{ t('settings.changelog.installed') }}</span>
           </button>
           <UiIconButton
             v-if="isReleased(r.version) && open.has(r.version)"
@@ -91,52 +91,21 @@ function onClick(e: MouseEvent) {
 </template>
 
 <style scoped>
-.rel:first-child { border-top-left-radius: inherit; border-top-right-radius: inherit; }
-.rel:last-child { border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
-.rel:not(.is-open):hover { background: var(--bg-hover); }
+.rel { position: relative; }
+.rel::before { content: ''; position: absolute; inset: 0 24px auto; border-top: 1px solid var(--line-soft); }
+.rel__head { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 24px; font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: 400; cursor: pointer; }
+.rel:not(.is-open) .rel__head:hover { background: var(--bg-hover); }
+.rel__toggle { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; min-height: 40px; text-align: left; }
+.rel.is-open .rel__version { font-weight: var(--strong); }
+.rel__caret { flex: none; width: 16px; height: 16px; stroke-width: 1.75; color: var(--fg-subtle); }
 
-.rel__head { display: flex; align-items: center; gap: var(--space-1); margin: 0; padding-right: var(--space-3); }
-.rel__toggle {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex: 1;
-  min-width: 0;
-  min-height: 42px;
-  padding: 0 var(--space-2) 0 var(--space-4);
-  text-align: left;
-  border-radius: inherit;
-}
-.rel.is-open .rel__toggle { min-height: 48px; }
-.rel__version { font-size: var(--text-md); font-weight: 600; color: var(--fg); }
-.rel:not(.is-open) .rel__version { font-weight: 500; }
-.rel__head { cursor: pointer; }
-.rel__caret { flex: none; width: 14px; height: 14px; color: var(--fg-faint); }
-.tag {
-  padding: 1px 6px;
-  border-radius: var(--radius-xs);
-  box-shadow: inset 0 0 0 1px var(--line);
-  font-size: var(--text-2xs);
-  font-weight: 500;
-  color: var(--fg-subtle);
-  white-space: nowrap;
-}
-
-.rel__body { padding: 0 var(--space-4) var(--space-4); max-width: 72ch; }
-.rel__intro { margin: 0 0 var(--space-2); font-size: var(--text-sm); color: var(--fg-muted); text-wrap: pretty; }
-.rel__group + .rel__group { margin-top: var(--space-3); }
-.rel__group-title { margin: 0 0 var(--space-1); font-size: var(--text-xs); font-weight: 600; color: var(--fg-subtle); }
-.rel__items { margin: 0; padding-left: var(--space-4); display: grid; gap: var(--space-1); font-size: var(--text-sm); line-height: var(--leading-normal); color: var(--fg-muted); }
-.rel__items li::marker { color: var(--fg-faint); }
-.rel__items :deep(strong) { font-weight: 560; color: var(--fg); }
-.rel__items :deep(code), .rel__intro :deep(code) {
-  font-family: var(--font-mono);
-  font-size: 0.92em;
-  padding: 0 4px;
-  border-radius: var(--radius-xs);
-  background: var(--bg-inset);
-  color: var(--fg);
-}
-.rel__items :deep(a), .rel__intro :deep(a) { color: var(--accent-ink); text-underline-offset: 2px; }
-.link { color: var(--accent-ink); text-underline-offset: 2px; }
+.rel__body { max-width: 72ch; padding: 0 24px 16px; }
+.rel__intro { margin: 0 0 8px; color: var(--fg-muted); text-wrap: pretty; }
+.rel__group + .rel__group { margin-top: 12px; }
+.rel__group-title { margin: 0 0 4px; font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: var(--strong); color: var(--fg); }
+.rel__items { display: grid; gap: 4px; margin: 0; padding-left: 16px; color: var(--fg-muted); }
+.rel__items li::marker { color: var(--fg-subtle); }
+.rel__items :deep(strong) { font-weight: var(--strong); color: var(--fg); }
+.rel__items :deep(code), .rel__intro :deep(code) { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg); }
+.rel__items :deep(a), .rel__intro :deep(a), .link { color: var(--fg); text-decoration: underline; text-underline-offset: 3px; }
 </style>

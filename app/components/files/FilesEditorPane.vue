@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type * as Monaco from 'monaco-editor'
-import { ChevronRight, CircleAlert, Code, Columns2, Eye, FileWarning, FolderTree, Globe, Save, ShieldQuestion, X } from 'lucide-vue-next'
+import { Columns2, Eye, FolderTree, Globe, Image, X } from 'lucide-vue-next'
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 import { closeFileTab, useFiles } from '~/stores/files'
@@ -243,7 +243,7 @@ async function setUp() {
       guides: { indentation: true, bracketPairs: false },
       // A language server's word on what names are (a class, a method), coloured by the theme.
       ...{ 'semanticHighlighting.enabled': true },
-      padding: { top: 6, bottom: 10 },
+      padding: { top: 8, bottom: 8 },
       smoothScrolling: !reducedMotion(),
       // Mango's own glide (`caretGlide`): Monaco's is too short to see, and runs while the page moves.
       cursorSmoothCaretAnimation: 'off',
@@ -252,7 +252,7 @@ async function setUp() {
       fixedOverflowWidgets: true,
       overviewRulerBorder: false,
       hideCursorInOverviewRuler: true,
-      scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10, useShadows: false },
+      scrollbar: { verticalScrollbarSize: 8, horizontalScrollbarSize: 8, useShadows: false },
       stickyScroll: { enabled: true },
       lineDecorationsWidth: 14,
     })
@@ -332,9 +332,9 @@ function setView(view: 'preview' | 'code') {
 
 /* ---------- the Markdown preview ---------- */
 
-const mdViews: readonly MarkdownView[] = ['code', 'split', 'preview']
-
-function setMdView(view: MarkdownView) {
+/** The two preview buttons: pressed again, the editor is alone. */
+function setMdView(to: MarkdownView) {
+  const view = mdView.value === to ? 'code' : to
   files.setMarkdownView(props.tabId, view)
   if (view !== 'preview') nextTick(() => editor?.focus())
 }
@@ -377,7 +377,7 @@ function editorPlace(): { line: number; end: boolean } | null {
   const end = top > 0 && top >= editor.getScrollHeight() - editor.getLayoutInfo().height - 1
   const line = editor.getVisibleRanges()[0]?.startLineNumber ?? 1
   const at = editor.getTopForLineNumber(line)
-  const next = line < model.getLineCount() ? editor.getTopForLineNumber(line + 1) : at + 19
+  const next = line < model.getLineCount() ? editor.getTopForLineNumber(line + 1) : at + 20
   return { line: line + Math.max(0, Math.min(1, (top - at) / Math.max(1, next - at))), end }
 }
 
@@ -539,6 +539,11 @@ const server = computed(() => {
   if (!at || !editable.value || !language.value || isEnvPath(at.projectPath) || !ws.editorLanguageServers) return null
   return servers.serverFor(lspLanguage(at.file, language.value))
 })
+/** The server's own word stands in the header: the language's name would say it twice. */
+const serverSpeaks = computed(() => {
+  const v = server.value && tab.value ? servers.session(server.value.id, tab.value.projectPath) : null
+  return !!v && v.state !== 'stopped'
+})
 /** Every server that answers for the file, its own first (a .vue file's has TypeScript's beside it). */
 const fileServers = computed(() => (server.value && tab.value && language.value ? servers.serversFor(lspLanguage(tab.value.file, language.value)) : []))
 /** What an answer binds (`setConsent`): the project, or a folder that is no worktree of it. Not known until looked at. */
@@ -576,83 +581,65 @@ function answerConsent(on: boolean) {
 </script>
 
 <template>
-  <section class="fe" :class="{ 'is-active': active, 'is-split': split }" :aria-label="tab ? t('files.editor.editing', { file: tab.file }) : t('files.editor.label')">
-    <header v-if="tab" class="fe__head">
-      <!-- Where the file is, as breadcrumbs: its folders faint, the file itself last. Each shows itself in the Files tool window. -->
-      <nav class="fe__crumbs" :aria-label="t('files.editor.path')">
-        <template v-for="(part, i) in crumbs" :key="i">
-          <button
-            type="button"
-            class="fe__crumb"
-            :title="t('files.editor.showCrumb', { name: crumbs.slice(0, i + 1).join('/') })"
-            @click="revealCrumb(i)"
-          >{{ part }}</button>
-          <ChevronRight class="fe__crumb-sep" aria-hidden="true" />
-        </template>
-        <h2 class="fe__name">
-          <button type="button" class="fe__crumb fe__crumb--file" :title="t('files.editor.showCrumb', { name: tab.file })" @click="revealInTree">{{ tab.name }}</button>
-        </h2>
-      </nav>
-      <span class="fe__spacer" />
-      <span v-if="state" class="fe__state" :class="{ 'is-dirty': f?.dirty && !f?.saving }">{{ state }}</span>
-      <span v-if="languageName && editable && !svgPreview" class="fe__lang">{{ languageName }}</span>
-      <FilesLanguageStatus v-if="server" :key="server.id" :servers="fileServers" :root="tab.projectPath" />
-      <div v-if="kind === 'svg' && editable" class="fe__view" role="radiogroup" :aria-label="t('files.editor.svgAs')">
-        <button type="button" role="radio" :aria-checked="svgPreview" :class="{ 'is-on': svgPreview }" @click="setView('preview')">
-          <Eye />{{ t('files.editor.preview') }}
-        </button>
-        <button type="button" role="radio" :aria-checked="!svgPreview" :class="{ 'is-on': !svgPreview }" @click="setView('code')">
-          <Code />{{ t('files.editor.code') }}
-        </button>
-      </div>
-      <div v-if="markdown" class="fe__view is-icons" role="radiogroup" :aria-label="t('files.editor.markdownAs')">
-        <button
-          v-for="v in mdViews"
-          :key="v"
+  <section class="fe" :aria-label="tab ? t('files.editor.editing', { file: tab.file }) : t('files.editor.label')">
+    <header v-if="tab" class="m-bar fe__head" :class="{ 'is-idle': split && !active }">
+      <!-- Where the file is: its folders, then the file itself. Each shows itself in the Files tool window. -->
+      <nav class="fe__path" :aria-label="t('files.editor.path')">
+        <span v-if="crumbs.length" class="fe__dir"><bdi><template v-for="(part, i) in crumbs" :key="i"><button
           type="button"
-          role="radio"
-          :aria-checked="mdView === v"
-          :aria-label="t(`files.editor.markdown.${v}`)"
-          :title="v === 'split' ? ws.withKey(t('files.editor.markdown.split'), 'markdown-preview') : t(`files.editor.markdown.${v}`)"
-          :class="{ 'is-on': mdView === v }"
-          @click="setMdView(v)"
-        >
-          <Code v-if="v === 'code'" /><Columns2 v-else-if="v === 'split'" /><Eye v-else />
-        </button>
+          class="fe__crumb"
+          :title="t('files.editor.showCrumb', { name: crumbs.slice(0, i + 1).join('/') })"
+          @click="revealCrumb(i)"
+        >{{ part }}</button>/</template></bdi></span>
+        <h2 class="fe__name"><button type="button" class="fe__crumb m-name" :title="t('files.editor.showCrumb', { name: tab.file })" @click="revealInTree">{{ tab.name }}</button></h2>
+      </nav>
+      <span v-if="state" class="fe__state">{{ state }}</span>
+      <div class="m-bar__e">
+        <FilesLanguageStatus v-if="server" :key="server.id" class="fe__server" :servers="fileServers" :root="tab.projectPath" />
+        <span v-if="languageName && editable && !svgPreview && !serverSpeaks" class="fe__lang">{{ languageName }}</span>
+        <UiButton v-if="kind !== 'raster' && kind !== 'video' && kind !== 'audio' && !ws.editorAutoSave" size="sm" variant="ghost" :disabled="!f?.dirty || f?.saving" :title="ws.withKey(t('common.actions.save'), 'save-file')" @click="save">{{ t('common.actions.save') }}</UiButton>
+        <UiIconButton v-if="kind === 'svg' && editable" :label="t('files.editor.asPicture')" :active="svgPreview" @click="setView(svgPreview ? 'code' : 'preview')"><Image /></UiIconButton>
+        <template v-if="markdown">
+          <UiIconButton :label="t('files.editor.markdown.split')" :shortcut="ws.keyLabel('markdown-preview')" :active="mdView === 'split'" @click="setMdView('split')"><Columns2 /></UiIconButton>
+          <UiIconButton :label="t('files.editor.markdown.preview')" :active="mdView === 'preview'" @click="setMdView('preview')"><Eye /></UiIconButton>
+        </template>
+        <UiIconButton v-if="browserFile" :label="t('files.menu.openInBrowser')" @click="openInBrowser"><Globe /></UiIconButton>
+        <UiIconButton :label="t('files.editor.showInFiles')" @click="revealInTree"><FolderTree /></UiIconButton>
+        <UiIconButton v-if="split" :label="t('files.editor.closePane')" @click.stop="threads.closePane(paneId)"><X /></UiIconButton>
       </div>
-      <UiButton v-if="kind !== 'raster' && kind !== 'video' && kind !== 'audio' && !ws.editorAutoSave" size="sm" :disabled="!f?.dirty || f?.saving" :title="ws.withKey(t('common.actions.save'), 'save-file')" @click="save"><Save />{{ t('common.actions.save') }}</UiButton>
-      <UiIconButton v-if="browserFile" size="sm" :label="t('files.menu.openInBrowser')" @click="openInBrowser"><Globe /></UiIconButton>
-      <UiIconButton size="sm" :label="t('files.editor.showInFiles')" @click="revealInTree"><FolderTree /></UiIconButton>
-      <UiIconButton v-if="split" size="sm" :label="t('files.editor.closePane')" @click.stop="threads.closePane(paneId)"><X /></UiIconButton>
     </header>
 
-    <div v-if="f?.closing" class="fe__bar" role="alertdialog" :aria-label="t('files.editor.unsavedIn', { name: tab?.name })" @keydown.esc.stop.prevent="files.cancelClose(tabId)">
-      <FileWarning class="fe__bar-icon is-waiting" aria-hidden="true" />
-      <span v-if="f.saveError" class="fe__bar-text is-error selectable">{{ t('files.editor.notSaved', { name: tab?.name, error: failureText(f.saveError) }) }}</span>
-      <i18n-t v-else keypath="files.editor.saveBeforeClosing" tag="span" scope="global" class="fe__bar-text"><template #name><strong>{{ tab?.name }}</strong></template></i18n-t>
-      <UiButton ref="closeSave" size="sm" variant="primary" :loading="f.saving" @click="saveAndClose">{{ t('common.actions.save') }}</UiButton>
-      <UiButton size="sm" variant="danger" @click="discardAndClose">{{ t('files.editor.dontSave') }}</UiButton>
-      <UiButton size="sm" variant="ghost" @click="files.cancelClose(tabId)">{{ t('common.actions.cancel') }}</UiButton>
-    </div>
-    <div v-else-if="f?.conflict" class="fe__bar" role="alert">
-      <FileWarning class="fe__bar-icon is-waiting" aria-hidden="true" />
-      <span class="fe__bar-text">{{ t('files.editor.changedOnDisk', { name: tab?.name }) }}</span>
-      <UiButton size="sm" variant="danger" @click="reload">{{ t('files.editor.discardEdits') }}</UiButton>
-      <UiButton size="sm" variant="danger" :loading="f.saving" @click="overwrite">{{ t('files.editor.overwrite') }}</UiButton>
-    </div>
-    <div v-else-if="f?.saveError" class="fe__bar" role="alert">
-      <CircleAlert class="fe__bar-icon is-error" aria-hidden="true" />
-      <span class="fe__bar-text is-error selectable">{{ failureText(f.saveError) }}</span>
-      <!-- With autosave it stays until the text is saved: nothing else says it is not. -->
-      <UiButton v-if="ws.editorAutoSave" size="sm" :loading="f.saving" @click="save">{{ t('common.actions.retry') }}</UiButton>
-      <UiButton v-else size="sm" variant="ghost" @click="f.saveError = null">{{ t('files.editor.dismiss') }}</UiButton>
-    </div>
-    <div v-else-if="asksConsent && consent" class="fe__bar" role="region" :aria-label="t('files.consent.label', { name: consent.name })">
-      <ShieldQuestion class="fe__bar-icon is-quiet" aria-hidden="true" />
-      <i18n-t :keypath="consent.scope === 'folder' ? 'files.consent.askFolder' : 'files.consent.askProject'" tag="span" scope="global" class="fe__bar-text"><template #name><strong>{{ consent.name }}</strong></template></i18n-t>
-      <UiButton size="sm" :title="consent.covers" @click="answerConsent(true)">{{ consent.scope === 'folder' ? t('files.consent.onFolder') : t('files.consent.onProject') }}</UiButton>
-      <UiButton size="sm" variant="ghost" :title="t('files.consent.offTitle')" @click="answerConsent(false)">{{ consent.scope === 'folder' ? t('files.consent.offFolder') : t('files.consent.offProject') }}</UiButton>
-    </div>
+    <FilesPaneBar v-if="f?.closing" :tone="f.saveError ? 'fail' : undefined" role="alertdialog" :aria-label="t('files.editor.unsavedIn', { name: tab?.name })" @keydown.esc.stop.prevent="files.cancelClose(tabId)">
+      <template v-if="f.saveError">{{ t('files.editor.notSaved', { name: tab?.name, error: failureText(f.saveError) }) }}</template>
+      <i18n-t v-else keypath="files.editor.saveBeforeClosing" tag="span" scope="global"><template #name><span class="m-name">{{ tab?.name }}</span></template></i18n-t>
+      <template #actions>
+        <UiButton size="sm" variant="ghost" @click="files.cancelClose(tabId)">{{ t('common.actions.cancel') }}</UiButton>
+        <UiButton size="sm" variant="danger" @click="discardAndClose">{{ t('files.editor.dontSave') }}</UiButton>
+        <UiButton ref="closeSave" size="sm" variant="primary" :loading="f.saving" @click="saveAndClose">{{ t('common.actions.save') }}</UiButton>
+      </template>
+    </FilesPaneBar>
+    <FilesPaneBar v-else-if="f?.conflict" tone="wait" role="alert">
+      {{ t('files.editor.changedOnDisk', { name: tab?.name }) }}
+      <template #actions>
+        <UiButton size="sm" variant="danger" @click="reload">{{ t('files.editor.discardEdits') }}</UiButton>
+        <UiButton size="sm" variant="danger" :loading="f.saving" @click="overwrite">{{ t('files.editor.overwrite') }}</UiButton>
+      </template>
+    </FilesPaneBar>
+    <FilesPaneBar v-else-if="f?.saveError" tone="fail" role="alert">
+      {{ failureText(f.saveError) }}
+      <template #actions>
+        <!-- With autosave it stays until the text is saved: nothing else says it is not. -->
+        <UiButton v-if="ws.editorAutoSave" size="sm" :loading="f.saving" @click="save">{{ t('common.actions.retry') }}</UiButton>
+        <UiButton v-else size="sm" variant="ghost" @click="f.saveError = null">{{ t('files.editor.dismiss') }}</UiButton>
+      </template>
+    </FilesPaneBar>
+    <FilesPaneBar v-else-if="asksConsent && consent" role="region" :aria-label="t('files.consent.label', { name: consent.name })">
+      <i18n-t :keypath="consent.scope === 'folder' ? 'files.consent.askFolder' : 'files.consent.askProject'" tag="span" scope="global"><template #name><span class="m-name">{{ consent.name }}</span></template></i18n-t>
+      <template #actions>
+        <UiButton size="sm" variant="ghost" :title="t('files.consent.offTitle')" @click="answerConsent(false)">{{ consent.scope === 'folder' ? t('files.consent.offFolder') : t('files.consent.offProject') }}</UiButton>
+        <UiButton size="sm" :title="consent.covers" @click="answerConsent(true)">{{ consent.scope === 'folder' ? t('files.consent.onFolder') : t('files.consent.onProject') }}</UiButton>
+      </template>
+    </FilesPaneBar>
 
     <div ref="body" class="fe__body" :class="{ 'is-md-split': markdown && !failed && mdView === 'split' }" :style="{ '--md-split': `${mdSplit * 100}%` }">
       <div v-show="editable && !failed && !hidesEditor" ref="host" class="fe__editor monaco-component" :data-motion-full="motion ? '' : null" />
@@ -701,16 +688,16 @@ function answerConsent(on: boolean) {
         :size="playback.size"
       />
       <div v-else-if="failed" class="fe__note" role="alert">
-        <p class="fe__note-title">{{ t('files.editor.couldNotStart') }}</p>
-        <p class="fe__note-sub selectable">{{ failed }}</p>
+        <p>{{ t('files.editor.couldNotStart') }}</p>
+        <p class="m-second selectable">{{ failed }}</p>
       </div>
       <template v-else-if="!editable">
         <div v-if="!f || f.loading" class="fe__skeleton" aria-busy="true" :aria-label="t('files.editor.opening')">
           <span v-for="w in [62, 44, 71, 38, 55, 66, 30]" :key="w" :style="{ width: `${w}%` }" />
         </div>
         <div v-else-if="f.error" class="fe__note" role="alert">
-          <p class="fe__note-title">{{ t('files.editor.couldNotOpen', { name: tab?.name }) }}</p>
-          <p class="fe__note-sub selectable">{{ f.error }}</p>
+          <p>{{ t('files.editor.couldNotOpen', { name: tab?.name }) }}</p>
+          <p class="m-second selectable">{{ f.error }}</p>
           <UiButton size="sm" @click="files.read(tabId)">{{ t('common.actions.retry') }}</UiButton>
         </div>
         <FilesBinaryView
@@ -727,128 +714,21 @@ function answerConsent(on: boolean) {
 </template>
 
 <style scoped>
-.fe {
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-canvas);
+.fe { flex: 1 1 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.fe__head { padding-left: 16px; }
+.fe__head.is-idle { color: var(--fg-muted); }
+/* The folders give way first, from the start; the name only when nothing else is left. */
+.fe__path { display: flex; min-width: 0; font-size: var(--text-sm); line-height: var(--lh-sm); white-space: nowrap; }
+.fe__dir { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; direction: rtl; }
+.fe__name { display: flex; flex: 0 1 auto; min-width: 0; margin: 0; font-size: inherit; line-height: inherit; font-weight: 400; }
+.fe__crumb { border-radius: var(--radius-xs); font: inherit; color: inherit; cursor: pointer; }
+.fe__crumb.m-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--strong); }
+.fe__crumb:hover { text-decoration: underline; text-underline-offset: 3px; }
+.fe__crumb:focus-visible { outline-offset: -2px; }
+.fe__state, .fe__lang { flex: none; margin: 0 8px; color: var(--fg-subtle); font-size: var(--text-xs); line-height: var(--lh-xs); white-space: nowrap; }
+@container pane (max-width: 620px) {
+  .fe__dir, .fe__lang { display: none; }
 }
-.fe__head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 32px;
-  padding: 0 var(--space-2) 0 var(--space-4);
-  font-size: var(--text-xs);
-}
-.fe.is-split:not(.is-active) .fe__head { opacity: 0.72; }
-/* Breadcrumbs: the folders faint, the file itself in the text colour; the folders give way first, the file name only when nothing else is left. */
-.fe__crumbs {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  /* Room for the crumbs' hover pills, which reach 3px past their text. */
-  margin: 0 -3px;
-  padding: 0 3px;
-  overflow: hidden;
-  white-space: nowrap;
-  color: var(--fg-faint);
-}
-.fe__crumb {
-  /* Folders take the squeeze first: the name (shrink 1) gives way only once they are down to their 2ch. */
-  flex: 0 1000 auto;
-  min-width: 2ch;
-  /* A pill around the name on hover; the inset keeps the text where it was. */
-  margin: 0 -3px;
-  padding: 1px 3px;
-  border: 0;
-  border-radius: var(--radius-xs);
-  background: none;
-  color: inherit;
-  font: inherit;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
-}
-.fe__crumb:hover { background: var(--bg-hover); color: var(--fg-muted); }
-/* The pill's -3px margins make the button 6px wider than the h2 it sits in: without the 6px the name always lost its last letters. */
-.fe__crumb--file { max-width: calc(100% + 6px); }
-.fe__crumb--file:hover { color: var(--fg); }
-.fe__crumb-sep { flex: none; width: 12px; height: 12px; stroke-width: 1.75; color: var(--fg-faint); opacity: 0.7; }
-.fe__name {
-  margin: 0;
-  flex: 0 1 auto;
-  min-width: 0;
-  font-size: var(--text-xs);
-  font-weight: 500;
-  color: var(--fg-muted);
-}
-.fe__lang { flex: none; color: var(--fg-faint); white-space: nowrap; }
-.fe__state { flex: none; font-weight: 500; color: var(--fg-subtle); white-space: nowrap; }
-.fe__state.is-dirty { color: var(--accent-ink); }
-.fe__spacer { flex: 1; }
-/* Picture or source, for an SVG: the same switch as the diff layout's. */
-.fe__view {
-  flex: none;
-  display: inline-flex;
-  padding: 2px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-inset);
-  box-shadow: inset 0 0 0 1px var(--line-soft);
-}
-.fe__view button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 22px;
-  padding: 0 8px 0 6px;
-  border-radius: var(--radius-xs);
-  font-size: var(--text-xs);
-  font-weight: 540;
-  color: var(--fg-subtle);
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.fe__view button svg { width: 13px; height: 13px; stroke-width: 1.85; }
-.fe__view button:hover { color: var(--fg-muted); }
-.fe__view button.is-on { background: var(--bg-active); color: var(--fg); }
-.fe__view button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
-/* Markdown's three layouts: icons alone, named on hover, as JetBrains shows them. */
-.fe__view.is-icons button { width: 26px; padding: 0; justify-content: center; }
-.fe.is-split .fe__crumb:not(.fe__crumb--file), .fe.is-split .fe__crumb-sep { display: none; }
-
-.fe__bar {
-  flex: none;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 40px;
-  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-4);
-  background: var(--bg-panel);
-  border-bottom: 1px solid var(--line-soft);
-  font-size: var(--text-sm);
-}
-.fe__bar-icon { flex: none; width: 15px; height: 15px; stroke-width: 1.85; }
-.fe__bar-icon.is-waiting { color: var(--ripe-waiting); }
-.fe__bar-icon.is-error { color: var(--ripe-error); }
-.fe__bar-icon.is-quiet { color: var(--fg-subtle); }
-/* What is asked is never cut off: the buttons go below it, and it stays beside its icon. */
-.fe__bar-text {
-  flex: 1 1 240px;
-  min-width: 0;
-  max-width: calc(100% - 15px - var(--space-2));
-  color: var(--fg-muted);
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.fe__bar-text strong { color: var(--fg); font-weight: 600; }
-.fe__bar-text.is-error { color: var(--ripe-error-fg); }
 
 .fe__body { position: relative; flex: 1; min-height: 0; }
 .fe__editor { position: absolute; inset: 0; }
@@ -857,46 +737,17 @@ function answerConsent(on: boolean) {
 .fe__preview { position: absolute; inset: 0; }
 .fe__body.is-md-split .fe__editor { right: calc(100% - var(--md-split)); }
 .fe__body.is-md-split .fe__preview { left: var(--md-split); border-left: 1px solid var(--line-soft); }
-.fe__divider {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: calc(var(--md-split) - 3px);
-  z-index: 2;
-  width: 7px;
-  cursor: col-resize;
-  touch-action: none;
-  outline: none;
-}
-.fe__divider::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 3px;
-  width: 1px;
-  background: transparent;
-  transition: background var(--dur-fast) var(--ease-out);
-}
+.fe__divider { position: absolute; top: 0; bottom: 0; left: calc(var(--md-split) - 3px); z-index: 2; width: 7px; cursor: col-resize; touch-action: none; outline: none; }
+.fe__divider::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 1px; }
 .fe__divider:hover::after, .fe__divider:active::after { background: var(--line-strong); }
 .fe__divider:focus-visible::after { left: 2px; width: 3px; background: var(--focus-ring); }
 
-.fe__skeleton { display: grid; gap: 9px; padding: 16px 0 0 64px; }
+.fe__skeleton { display: grid; gap: 10px; padding: 13px 0 0 64px; }
 .fe__skeleton span { height: 10px; border-radius: var(--radius-xs); background: var(--bg-hover); }
 
-.fe__note {
-  display: grid;
-  justify-items: center;
-  gap: var(--space-2);
-  max-width: 440px;
-  margin: 18vh auto 0;
-  padding: 0 var(--space-4);
-  text-align: center;
-}
+.fe__note { display: grid; justify-items: start; gap: 4px; max-width: 560px; padding: 12px 16px; font-size: var(--text-sm); line-height: var(--lh-sm); overflow-wrap: anywhere; }
 .fe__note p { margin: 0; }
-.fe__note-title { font-size: var(--text-md); font-weight: 600; color: var(--fg); }
-.fe__note-sub { font-size: var(--text-sm); color: var(--fg-subtle); overflow-wrap: anywhere; }
-.fe__note .btn { margin-top: var(--space-2); }
+.fe__note .btn { margin-top: 8px; }
 </style>
 
 <style>
@@ -951,7 +802,7 @@ function answerConsent(on: boolean) {
 .fe__editor .monaco-editor {
   font-family: var(--font-ui);
   --monaco-monospace-font: var(--font-mono);
-  --vscode-cornerRadius-large: var(--island-radius);
+  --vscode-cornerRadius-large: var(--radius-lg);
   --vscode-cornerRadius-medium: var(--radius-sm);
   --vscode-cornerRadius-small: var(--radius-xs);
 }
@@ -961,7 +812,7 @@ function answerConsent(on: boolean) {
 .fe__editor .monaco-editor .monaco-hover.workbench-hover,
 .fe__editor .monaco-editor .monaco-resizable-hover,
 .fe__editor .monaco-editor .parameter-hints-widget {
-  border-radius: var(--island-radius);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-pop);
 }
 .fe__editor .monaco-editor .suggest-widget,

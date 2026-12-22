@@ -73,7 +73,7 @@ export function useGitLogView({ path, visible, root, scroller }: Options) {
   const narrow = computed(() => listWidth.value < NARROW)
   const showAuthor = computed(() => listWidth.value >= AUTHOR_COLUMN)
   const sideBySide = computed(() => rootWidth.value >= SIDE_BY_SIDE)
-  const rowHeight = computed(() => (narrow.value ? 40 : 26))
+  const rowHeight = computed(() => (narrow.value ? 48 : 28))
   /** Searched, or one author's: a plain list, as the commits between are missing. */
   const flat = computed(() => !!(applied.value.text || applied.value.author))
   const index = computed(() => new Map(commits.value.map((c, i) => [c.hash, i])))

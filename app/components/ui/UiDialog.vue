@@ -2,18 +2,15 @@
 import { X } from 'lucide-vue-next'
 import { useOverlay } from '~/composables/useOverlay'
 /**
- * Modal shell for short, focused tasks (new project, clone, setup): a raised island a step rounder than the
- * workspace's, with a title row, the body and the footer's buttons, no lines between them. Closes on Escape,
- * the close button and a scrim click unless `dismissible` is false (e.g. while something runs that closing
- * would cut off); traps nothing fancy — the dialog's own form owns focus. A tall body scrolls inside the panel.
- *
- * `islands`: a big dialog is a small window: its own ground, with the body laying out islands (`.island`) on
- * it, like the workspace (run configurations). The body then neither pads nor scrolls; its islands do.
+ * Modal shell for a short, focused task: a title row, the body on the 24px edge with 16px between its fields, and a
+ * footer whose buttons sit at its right. Closes on Escape, the close button and a scrim click unless `dismissible`
+ * is false (e.g. while something runs that closing would cut off); the dialog's own form owns focus. A tall body
+ * scrolls inside. `flush`: the body has no padding of its own and does not scroll (two columns, a picture).
  * The `note` slot sits at the footer's left: a quiet line or a "Don't ask again" box.
  */
 const props = withDefaults(
-  defineProps<{ open: boolean; title: string; width?: number; height?: number; dismissible?: boolean; islands?: boolean }>(),
-  { width: 460, height: undefined, dismissible: true, islands: false },
+  defineProps<{ open: boolean; title: string; width?: number; height?: number; dismissible?: boolean; flush?: boolean; islands?: boolean }>(),
+  { width: 480, height: undefined, dismissible: true, flush: false, islands: false },
 )
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
@@ -36,7 +33,7 @@ watch(() => props.open, async (open) => {
   if (!open) return
   await nextTick()
   // Land inside the dialog even when it has nothing to type into yet (a box to tick is not where typing starts).
-  ;(panel.value?.querySelector<HTMLElement>('input:not([type="checkbox"]):not([type="radio"]), textarea, button[data-autofocus]') ?? panel.value)?.focus()
+  ;(panel.value?.querySelector<HTMLElement>('input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), textarea, button[data-autofocus]') ?? panel.value)?.focus()
 })
 
 onMounted(() => window.addEventListener('keydown', onKey, true))
@@ -46,7 +43,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
 <template>
   <Teleport to="body">
     <Transition name="dlg">
-      <div v-if="open" class="dlg" :class="{ 'dlg--islands': islands }" @mousedown.self="dismissible && emit('close')">
+      <div v-if="open" class="dlg" :class="{ 'dlg--flush': flush || islands }" @mousedown.self="dismissible && emit('close')">
         <section
           ref="panel"
           class="dlg__panel"
@@ -61,7 +58,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
             <UiIconButton
               v-if="dismissible"
               class="dlg__close"
-              size="sm"
               :label="t('common.actions.close')"
               shortcut="Esc"
               @click="emit('close')"
@@ -82,90 +78,22 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
   </Teleport>
 </template>
 
-<style scoped>
-.dlg {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: grid;
-  place-items: start center;
-  padding-top: 14vh;
-  background: var(--scrim);
-}
-/* A big dialog sits in the middle: it is most of a window's height. */
-.dlg--islands { place-items: center; padding-top: 0; }
-.dlg__panel {
-  display: flex;
-  flex-direction: column;
-  max-width: calc(100vw - 32px);
-  max-height: calc(86vh - 24px);
-  background: var(--bg-raised);
-  border-radius: calc(var(--island-radius) + 4px);
-  box-shadow: var(--shadow-pop), inset 0 0 0 1px var(--line);
-  overflow: hidden;
-}
-/* Light: the edge goes outside, so the white panel does not paint over it. */
-:root[data-theme='light'] .dlg__panel { box-shadow: var(--shadow-pop), 0 0 0 1px var(--line); }
-.dlg__panel:focus-visible { outline: none; }
-.dlg--islands .dlg__panel { max-height: calc(100vh - 48px); background: var(--bg-ground); }
-
-.dlg__head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: var(--space-4) var(--space-3) var(--space-1) var(--space-5);
-}
-.dlg__head h2 {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-size: var(--text-lg);
-  font-weight: 620;
-  letter-spacing: -0.01em;
-  overflow-wrap: anywhere;
-}
-.dlg__close { margin-left: auto; }
-.dlg--islands .dlg__head { padding: var(--space-3) 10px 10px 18px; }
-
-.dlg__body {
-  min-height: 0;
-  overflow-y: auto;
-  padding: var(--space-3) var(--space-5) var(--space-1);
-}
-.dlg__body:last-child { padding-bottom: var(--space-5); }
-.dlg--islands .dlg__body {
-  flex: 1;
-  display: flex;
-  overflow: hidden;
-  padding: 0 var(--island-gap);
-}
-.dlg--islands .dlg__body:last-child { padding-bottom: var(--island-gap); }
-
-.dlg__foot {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-5);
-}
-.dlg--islands .dlg__foot { padding: 10px 10px 10px var(--space-4); }
-.dlg__note {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  margin-right: auto;
-  font-size: var(--text-xs);
-  color: var(--fg-faint);
-}
-
+<style>
+.dlg { position: fixed; inset: 0; z-index: 60; display: grid; place-items: start center; padding-top: 10vh; background: var(--scrim); }
+.dlg--flush { place-items: center; padding-top: 0; }
+.dlg__panel { display: flex; flex-direction: column; max-width: calc(100vw - 32px); max-height: 84vh; background: var(--bg-raised); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-pop); overflow: hidden; }
+.dlg__panel:focus-visible { outline: none; border-radius: var(--radius-lg); }
+.dlg--flush .dlg__panel { max-height: calc(100vh - 48px); }
+.dlg__head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; padding: 0 17px 0 23px; }
+.dlg__head h2 { min-width: 0; margin: 0; font-size: var(--text-lg); line-height: var(--lh-sm); font-weight: var(--strong); overflow-wrap: anywhere; }
+.dlg__body { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 16px; min-height: 0; padding: 0 23px 20px; overflow-y: auto; }
+.dlg__body > * { margin: 0; min-width: 0; }
+.dlg--flush .dlg__body { display: flex; flex: 1; padding: 0; border-top: 1px solid var(--line-soft); overflow: hidden; }
+.dlg__foot { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 11px; border-top: 1px solid var(--line-soft); }
+.dlg__note { display: flex; align-items: center; gap: 8px; min-width: 0; margin-right: auto; padding-left: 12px; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--fg-subtle); }
 .dlg-enter-active, .dlg-leave-active { transition: opacity var(--dur-med) var(--ease-out); }
 .dlg-enter-active .dlg__panel, .dlg-leave-active .dlg__panel { transition: transform var(--dur-med) var(--ease-out), opacity var(--dur-med) var(--ease-out); }
 .dlg-enter-from, .dlg-leave-to { opacity: 0; }
-.dlg-enter-from .dlg__panel, .dlg-leave-to .dlg__panel { transform: translateY(6px) scale(0.985); opacity: 0; }
-@media (prefers-reduced-motion: reduce) {
-  .dlg-enter-from .dlg__panel, .dlg-leave-to .dlg__panel { transform: none; }
-}
+.dlg-enter-from .dlg__panel, .dlg-leave-to .dlg__panel { transform: translateY(6px); opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .dlg-enter-from .dlg__panel, .dlg-leave-to .dlg__panel { transform: none; } }
 </style>

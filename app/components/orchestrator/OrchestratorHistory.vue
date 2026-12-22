@@ -1,43 +1,37 @@
 <script setup lang="ts">
-import { History, Eye, RotateCcw, Trash2 } from 'lucide-vue-next'
+import { Eye, RotateCcw, Trash2 } from 'lucide-vue-next'
+import type { Orchestration } from '~/types/orchestration'
 import { titleOf } from '~/utils/orchestration'
 import { graphTitle } from '~/utils/runGraph'
-import { runOutcomeView, runState, runTone } from '~/utils/orchestratorView'
-import type { Orchestration } from '~/types/orchestration'
+import { runOutcomeView, runRipeness, runState } from '~/utils/orchestratorView'
 import { fullDateTime, shortAgo, useNow } from '~/utils/time'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { useThreads } from '~/stores/threads'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
 
 /**
- * A project's earlier (archived) runs, accessible from the header: look at one, put it back as the
- * current run (the current one is archived in its place), or delete it, asked twice, with or without the
- * team's chats.
+ * A project's earlier (archived) runs: look at one, put it back as the current run (the current one is archived in its
+ * place), or delete it, asked twice, with or without the team's chats.
  */
-const props = defineProps<{ projectPath: string; viewing: string | null }>()
-const emit = defineEmits<{ view: [id: string | null] }>()
-
+const props = defineProps<{ open: boolean; projectPath: string; viewing: string | null }>()
+const emit = defineEmits<{ view: [id: string | null]; close: [] }>()
 const orch = useOrchestrator()
 const threads = useThreads()
 const now = useNow()
 const { t, stateText } = useOrchestratorWords()
 
 const runs = computed(() => orch.archivedFor(props.projectPath))
-const entries = computed(() => runs.value.map(run => ({ run, result: ending(run) })))
 /** Each earlier run's ending as the saved record proves it, and the first reason when it is not simply done. */
-function ending(r: Orchestration) {
-  const state = runState(r, null)
-  const v = runOutcomeView(r, null)
+const rows = computed(() => runs.value.map(run => {
+  const state = runState(run, null)
+  const v = runOutcomeView(run, null)
   const why = v?.reasons.find(x => x !== 'outstanding') ?? v?.reasons[0]
-  return { text: stateText(state), tone: runTone(state), why: why ? t(`runUI.why_${why}`) : '' }
-}
+  const dot = runRipeness(state)
+  return { run, dot: dot === 'working' ? 'idle' as const : dot, title: graphTitle(titleOf(run)) || t('orchestrator.untitled'), text: stateText(state), why: why ? graphTitle(t(`runUI.why_${why}`)) : '' }
+}))
 const current = computed(() => orch.current(props.projectPath))
-const open = ref(false)
-function view(id: string | null) {
-  open.value = false
-  deleting.value = null
-  emit('view', id)
-}
+function close() { deleting.value = null; emit('close') }
+function view(id: string | null) { emit('view', id); close() }
 
 const blocked = computed(() => current.value?.status === 'running')
 function restore(id: string) {
@@ -47,71 +41,48 @@ function restore(id: string) {
   view(null)
 }
 
-const deleting = ref<string | null>(null)
+const deleting = ref<Orchestration | null>(null)
 const withChats = ref(false)
-const chatCount = (id: string) => Object.values(orch.byId(id)?.chats ?? {}).filter(c => threads.byId(c)).length
-function askDelete(id: string) {
-  deleting.value = id
-  withChats.value = false
-}
-function remove(id: string) {
+const chats = computed(() => Object.values(deleting.value?.chats ?? {}).filter(c => threads.byId(c)).length)
+function remove() {
+  const id = deleting.value!.id
   orch.remove(id, { removeChats: withChats.value })
   deleting.value = null
-  if (!runs.value.length) open.value = false
   if (props.viewing === id) emit('view', null)
+  if (!runs.value.length) emit('close')
 }
 </script>
 
 <template>
-  <section v-if="runs.length" class="hist">
-    <UiButton size="sm" variant="ghost" :title="t('orchestrator.history.title')" :aria-label="t('orchestrator.history.title')" @click="open = true">
-      <History /><span class="secondary-label">{{ t('orchestrator.history.title') }}</span>
-    </UiButton>
-    <UiDialog :open="open" :title="t('orchestrator.history.title')" :width="620" @close="open = false; deleting = null">
-      <ul class="hist__list" role="list">
-        <li v-for="{ run: r, result } in entries" :key="r.id" class="hist__item" :class="{ 'is-viewing': viewing === r.id }">
-          <div class="hist__row">
-            <div class="hist__main">
-              <span class="hist__title" :title="graphTitle(titleOf(r))">{{ graphTitle(titleOf(r)) || t('orchestrator.untitled') }}</span>
-              <span class="hist__meta tabular" :title="fullDateTime(r.createdAt)"><span :class="result.tone && `is-${result.tone}`">{{ result.text }}</span> · {{ shortAgo(r.updatedAt, now) }}</span>
-              <span v-if="result.why" class="hist__why" :title="graphTitle(result.why)">{{ graphTitle(result.why) }}</span>
-            </div>
-            <div class="hist__tools">
-              <UiButton size="sm" variant="ghost" :aria-pressed="viewing === r.id" @click="view(viewing === r.id ? null : r.id)"><Eye /> {{ t('orchestrator.history.view') }}</UiButton>
-              <UiButton size="sm" variant="ghost" :disabled="blocked" :title="blocked ? t('orchestrator.history.restoreBlocked') : undefined" @click="restore(r.id)"><RotateCcw /> {{ t('orchestrator.history.restore') }}</UiButton>
-              <UiIconButton size="sm" :label="t('orchestrator.history.delete')" @click="askDelete(r.id)"><Trash2 /></UiIconButton>
-            </div>
-          </div>
-          <div v-if="deleting === r.id" class="hist__confirm" role="group" :aria-label="t('orchestrator.history.delete')">
-            <label v-if="chatCount(r.id)" class="hist__check">
-              <input v-model="withChats" type="checkbox">
-              {{ t('orchestrator.history.alsoChats', chatCount(r.id)) }}
-            </label>
-            <span class="hist__spacer" />
-            <UiButton size="sm" variant="ghost" @click="deleting = null">{{ t('common.actions.cancel') }}</UiButton>
-            <UiButton size="sm" variant="danger" @click="remove(r.id)"><Trash2 /> {{ t('orchestrator.history.deleteConfirm') }}</UiButton>
-          </div>
-        </li>
-      </ul>
-    </UiDialog>
-  </section>
+  <UiDialog :open="open" :title="t('orchestrator.history.title')" :width="600" @close="close">
+    <div class="hist">
+      <div v-for="r in rows" :key="r.run.id" class="m-row is-two" :class="{ 'is-on': viewing === r.run.id }">
+        <UiRipenessDot :status="r.dot" />
+        <button type="button" class="m-row__m hist__m" :title="[r.title, r.why, fullDateTime(r.run.createdAt)].filter(Boolean).join('\n')" @click="view(viewing === r.run.id ? null : r.run.id)">
+          <span class="hist__t m-cut">{{ r.title }}</span><span class="m-row__s">{{ [r.text, r.why, shortAgo(r.run.updatedAt, now)].filter(Boolean).join(' · ') }}</span>
+        </button>
+        <span class="m-row__e hist__e">
+          <UiIconButton :label="t('orchestrator.history.view')" :active="viewing === r.run.id" @click="view(r.run.id)"><Eye /></UiIconButton>
+          <UiIconButton :label="t(blocked ? 'orchestrator.history.restoreBlocked' : 'orchestrator.history.restore')" :disabled="blocked" @click="restore(r.run.id)"><RotateCcw /></UiIconButton>
+          <UiIconButton :label="t('orchestrator.history.delete')" @click="withChats = false; deleting = r.run"><Trash2 /></UiIconButton>
+        </span>
+      </div>
+      <p v-if="!rows.length" class="m-note">{{ t('teamUI.side.noEarlier') }}</p>
+    </div>
+    <template v-if="deleting" #note>
+      <UiCheckbox v-if="chats" v-model="withChats" :label="t('orchestrator.history.alsoChats', { n: chats }, chats)" />
+      <span v-else class="m-cut">{{ graphTitle(titleOf(deleting)) || t('orchestrator.untitled') }}</span>
+    </template>
+    <template v-if="deleting" #footer>
+      <UiButton variant="ghost" @click="deleting = null">{{ t('common.actions.cancel') }}</UiButton>
+      <UiButton variant="danger" @click="remove">{{ t('orchestrator.history.deleteConfirm') }}</UiButton>
+    </template>
+  </UiDialog>
 </template>
 
 <style scoped>
-.hist__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
-.hist__item { border-radius: var(--radius-sm); }
-.hist__item.is-viewing { background: var(--bg-active); }
-.hist__row { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: var(--space-2); }
-.hist__main { flex: 1; min-width: 0; display: grid; }
-.hist__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: 520; color: var(--fg-muted); }
-.hist__meta { font-size: var(--text-xs); color: var(--fg-faint); }
-.hist__meta .is-waiting { color: var(--ripe-waiting-fg); }
-.hist__meta .is-done { color: var(--ripe-done-fg); }
-.hist__meta .is-error { color: var(--ripe-error-fg); }
-.hist__why { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); color: var(--fg-subtle); }
-.hist__tools { display: flex; align-items: center; gap: 2px; }
-.hist__confirm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-1) var(--space-2) var(--space-5); }
-.hist__check { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-xs); color: var(--fg-muted); }
-.hist__check input { accent-color: var(--accent); }
-.hist__spacer { flex: 1; }
+.hist { margin: 0 -8px; }
+.hist__m { text-align: left; }
+.hist__t { display: block; color: var(--fg); }
+.hist__e { align-self: center; height: auto; }
 </style>

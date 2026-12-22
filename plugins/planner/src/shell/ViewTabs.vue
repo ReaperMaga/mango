@@ -133,74 +133,57 @@ const groupTitle = (v: View) => {
 </script>
 
 <template>
-  <button v-if="compact" type="button" class="pl-tab is-on pl-tab--one" aria-haspopup="menu" :aria-label="`${shell.views}: ${nameOf(view)}`" :title="nameOf(view)" @click="openAll">
-    <Icon :name="iconOf(view.type)" /><span class="pl-tab__name">{{ nameOf(view) }}</span><Icon name="chevron-down" class="pl-tab__chev" />
+  <button v-if="compact" type="button" class="btn btn--ghost btn--sm" aria-haspopup="menu" :aria-label="`${shell.views}: ${nameOf(view)}`" :title="nameOf(view)" @click="openAll">
+    <span class="pl-tab__name">{{ nameOf(view) }}</span><Icon name="chevron-down" class="btn__chev" />
   </button>
-  <div v-else class="pl-tabs">
-    <div ref="strip" class="pl-tabs__strip" role="tablist" :aria-label="shell.views">
-      <div
-        v-for="(v, i) in views"
-        :key="v.id"
-        class="pl-tabs__item"
-        :class="dropClass(reorder, v.id, i === views.length - 1)"
-        :data-rid="v.id"
-        role="presentation"
-        @contextmenu.prevent.stop="menu(v, { x: $event.clientX, y: $event.clientY })"
+  <div v-else ref="strip" class="pl-tabs" role="tablist" :aria-label="shell.views">
+    <div
+      v-for="(v, i) in views"
+      :key="v.id"
+      class="pl-tabs__item"
+      :class="dropClass(reorder, v.id, i === views.length - 1)"
+      :data-rid="v.id"
+      role="presentation"
+      @contextmenu.prevent.stop="menu(v, { x: $event.clientX, y: $event.clientY })"
+    >
+      <!-- The name itself, typed over: it looks like the tab it stands in for. -->
+      <input
+        v-if="renaming === v.id"
+        v-model="draft"
+        class="pl-tabs__input"
+        :aria-label="shell.viewName"
+        :size="Math.max(6, Math.min(24, draft.length + 1))"
+        autocomplete="off"
+        @keydown.enter.prevent.stop="commit(true)"
+        @keydown.esc.prevent.stop="commit(false)"
+        @blur="renaming && commit(true)"
       >
-        <input
-          v-if="renaming === v.id"
-          v-model="draft"
-          class="pl-tabs__input"
-          :aria-label="shell.viewName"
-          :size="Math.max(6, Math.min(24, draft.length + 1))"
-          autocomplete="off"
-          @keydown.enter.prevent.stop="commit(true)"
-          @keydown.esc.prevent.stop="commit(false)"
-          @blur="renaming && commit(true)"
-        >
-        <template v-else>
-          <button
-            type="button"
-            class="pl-tab"
-            :class="{ 'is-on': v.id === view.id }"
-            role="tab"
-            :aria-selected="v.id === view.id"
-            :tabindex="v.id === view.id ? 0 : -1"
-            :title="groupTitle(v)"
-            @pointerdown="reorder.start($event, v.id)"
-            @click="emit('pick', v.id)"
-            @dblclick="rename(v)"
-            @keydown="onKey($event, v)"
-          >
-            <Icon :name="iconOf(v.type)" /><span class="pl-tab__name">{{ nameOf(v) }}</span>
-          </button>
-        </template>
-      </div>
+      <button
+        v-else
+        type="button"
+        class="m-tab is-short"
+        role="tab"
+        :aria-selected="v.id === view.id"
+        :tabindex="v.id === view.id ? 0 : -1"
+        :title="groupTitle(v)"
+        @pointerdown="reorder.start($event, v.id)"
+        @click="emit('pick', v.id)"
+        @dblclick="rename(v)"
+        @keydown="onKey($event, v)"
+      ><span class="pl-tab__name">{{ nameOf(v) }}</span></button>
     </div>
   </div>
 </template>
 
 <style scoped>
-.pl-tabs { min-width: 0; flex: 0 1 auto; padding: 2px; background: var(--bg-inset); border: 1px solid var(--line); border-radius: var(--radius-md); }
-.pl-tabs__strip { display: flex; align-items: center; gap: 2px; min-width: 0; max-width: min(420px, 40cqw); overflow-x: auto; scrollbar-width: none; }
-.pl-tabs__strip::-webkit-scrollbar { display: none; }
+.pl-tabs { display: flex; align-items: center; gap: 2px; min-width: 0; max-width: min(480px, 40cqw); overflow-x: auto; scrollbar-width: none; }
+.pl-tabs::-webkit-scrollbar { display: none; }
 .pl-tabs__item { position: relative; flex: none; display: flex; align-items: center; }
 .pl-tabs__item.is-dragging { opacity: 0.5; }
-.pl-tabs__item.is-before::before, .pl-tabs__item.is-after::after { content: ''; position: absolute; top: 2px; bottom: 2px; width: 2px; border-radius: var(--radius-pill); background: var(--accent); z-index: 1; }
+.pl-tabs__item.is-before::before, .pl-tabs__item.is-after::after { content: ''; position: absolute; top: 4px; bottom: 4px; width: 2px; border-radius: 1px; background: var(--accent); z-index: 1; }
 .pl-tabs__item.is-before::before { left: -2px; }
-.pl-tabs__item.is-after::after { right: -2px; }
-.pl-tab { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 180px; height: 24px; padding: 0 10px; border-radius: var(--radius-sm); font-size: var(--text-sm); font-weight: 550; color: var(--fg-subtle); transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
-.pl-tab > svg { flex: none; width: 13px; height: 13px; stroke-width: 1.75; }
-.pl-tab:hover { color: var(--fg); }
-.pl-tab.is-on { background: var(--bg-raised); color: var(--fg); }
-:root[data-theme='light'] .pl-tabs .pl-tab.is-on { box-shadow: 0 0 0 1px var(--line); }
-.pl-tab--one { flex: none; max-width: 150px; height: 30px; border: 1px solid var(--line); }
-.pl-tab > svg.pl-tab__chev { width: 12px; height: 12px; color: var(--fg-faint); }
-.pl-tab__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@container planner (max-width: 560px) {
-  .pl-tab--one .pl-tab__name { display: none; }
-}
-.pl-tab:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--radius-sm); }
-.pl-tabs__input { height: 24px; padding: 0 var(--space-2); background: var(--bg-raised); border: 1px solid var(--accent-line); border-radius: var(--radius-sm); font-size: var(--text-sm); }
+.pl-tabs__item.is-after::after { right: 0; }
+.pl-tab__name { min-width: 0; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-tabs__input { height: var(--h-row); padding: 0 7px; background: var(--bg-inset); border: 1px solid var(--focus-ring); border-radius: var(--radius-sm); font-size: var(--text-sm); }
 .pl-tabs__input:focus-visible { outline: none; border-radius: var(--radius-sm); }
 </style>

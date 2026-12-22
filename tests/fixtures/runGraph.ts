@@ -1,13 +1,12 @@
 import { graphEdge, graphNodeId } from '../../app/types/runGraph.ts'
 import type {
   GraphAttempt, GraphInspector, GraphLiveState, GraphNode, GraphNodeKind,
-  GraphNodeState, GraphStatus, GraphViewport, RunGraph,
+  GraphNodeState, GraphStatus, RunGraph,
 } from '../../app/types/runGraph.ts'
 
 interface Fixture {
   graph: RunGraph
   live: GraphLiveState
-  viewport: GraphViewport
   inspector: GraphInspector
 }
 
@@ -83,10 +82,6 @@ function active(expanded: boolean): Fixture {
         [completion.id, state('planned')], [outcome.id, state('planned')],
       ]),
     },
-    viewport: {
-      offset: { x: 0, y: 0 }, zoom: 1, expandedPhaseIds: expanded ? [phase] : [],
-      selectedNodeId: expanded ? fix.id : group.id, query: '', follow: false, highlight: 'none',
-    },
     inspector: expanded ? {
       nodeId: fix.id, entries: [{ kind: 'brief', text: 'Escape embedded quotes.' }],
       destinations: [{ view: 'reviews', phase }, { view: 'chat', personaId: 'lead' }], truncated: false,
@@ -116,7 +111,6 @@ export const incompleteHistory: Fixture = {
       [completion.id, state('unverified')], [outcome.id, state('incomplete', null, { code: 'unverified' })],
     ]),
   },
-  viewport: { ...collapsed.viewport, selectedNodeId: outcome.id },
   inspector: {
     nodeId: outcome.id, entries: [{ kind: 'evidence', text: 'Worker reported a test run.', result: 'reported' }],
     destinations: [{ view: 'results', phase }], truncated: false,

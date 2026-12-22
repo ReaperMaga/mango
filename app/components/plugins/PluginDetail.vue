@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Copy, ExternalLink, FolderOpen, MoreHorizontal, RefreshCw, RotateCw, Settings2, Trash2 } from 'lucide-vue-next'
+import { Copy, ExternalLink, FolderOpen, MoreHorizontal, RefreshCw, RotateCw, Settings2 } from 'lucide-vue-next'
 import type { InstalledPlugin } from '~/types/ipc'
 import type { MenuItem } from '~/types/ui'
 import type { PluginRunStatus } from '~/plugin-host/types'
@@ -15,16 +15,14 @@ import SettingsSection from '~/components/settings/SettingsSection.vue'
 import SettingsGroup from '~/components/settings/SettingsGroup.vue'
 import SettingsRow from '~/components/settings/SettingsRow.vue'
 import SettingsItem from '~/components/settings/SettingsItem.vue'
-import SettingsStatus from '~/components/settings/SettingsStatus.vue'
-import SettingsSwitch from '~/components/settings/SettingsSwitch.vue'
 import PluginGlyph from './PluginGlyph.vue'
 import PluginStatus from './PluginStatus.vue'
 import PluginSettingsForm from './PluginSettingsForm.vue'
 
 /**
- * One installed plugin's page (Settings > Plugins › its name, `ws.settingsPage` = its id): its switch, run
- * state and description, its settings, where it came from and what it added, its own settings pages, its
- * log, and removing it (asked first). The default slot shows above the groups (safe mode).
+ * A plugin's page (Settings > Plugins › its name, `ws.settingsPage` = its id). Installed: its switch, its settings and
+ * settings pages, what it adds and where it came from, its log, and removing it (asked first). Not installed yet:
+ * what the catalog says about it, and Install. The default slot shows above the groups (safe mode).
  */
 const props = defineProps<{ id: string }>()
 const emit = defineEmits<{ back: []; removed: [] }>()
@@ -39,7 +37,7 @@ onMounted(() => { void plugins.load(); void plugins.loadCatalog() })
 
 const p = computed(() => plugins.byId(props.id))
 const m = computed(() => p.value?.manifest)
-const entry = computed(() => plugins.catalog?.catalog.plugins.find(e => e.id === props.id) ?? null)
+const entry = computed(() => plugins.browseEntries.find(e => e.id === props.id) ?? null)
 const state = computed(() => runtime.states[props.id] ?? null)
 const builtIn = computed(() => builtInPluginNote(props.id))
 const status = computed<PluginRunStatus>(() => {
@@ -48,6 +46,7 @@ const status = computed<PluginRunStatus>(() => {
   if (!p.value?.enabled) return 'disabled'
   return runtime.safeMode ? 'paused' : 'loading'
 })
+const showError = computed(() => !!state.value?.error && (status.value === 'error' || status.value === 'incompatible'))
 const job = computed(() => view.jobs[props.id] ?? null)
 const update = computed(() => plugins.updates[props.id] ?? null)
 const pages = computed(() => runtime.settingsPages.filter(s => s.pluginId === props.id))
@@ -63,7 +62,7 @@ const root = ref<HTMLElement | null>(null)
 /* Coming in from the list: focus starts at the way back. */
 onMounted(() => {
   void nextTick(() => {
-    if (!document.activeElement || document.activeElement === document.body) root.value?.querySelector<HTMLElement>('.spage__crumb')?.focus()
+    if (!document.activeElement || document.activeElement === document.body) root.value?.querySelector<HTMLElement>('.m-crumb')?.focus()
   })
 })
 
@@ -109,22 +108,19 @@ function askRemove() {
   removing.value = true
   documents.value = deleteDocuments.value = false
   void plugins.documentCount(props.id).then((n) => { documents.value = n > 0 })
-  void nextTick(() => root.value?.querySelector<HTMLElement>('.pd__ask [data-autofocus]')?.focus())
-}
-function keep() {
-  removing.value = false
-  void nextTick(() => root.value?.querySelector<HTMLElement>('[data-remove]')?.focus())
 }
 async function remove() {
-  if (await run('remove', () => plugins.remove(props.id, deleteDocuments.value))) emit('removed')
+  const done = await run('remove', () => plugins.remove(props.id, deleteDocuments.value))
+  removing.value = false
+  if (done) emit('removed')
 }
 
 /* ---------- about ---------- */
 
 const source = computed(() => {
-  const s = p.value?.source
+  const s = p.value?.source ?? entry.value?.source
   if (!s) return ''
-  if (s.kind === 'local') return s.path
+  if ('path' in s) return s.path
   return [repoLabel(s.url), s.subpath].filter(Boolean).join(' / ')
 })
 const fmtDate = (ts: number) => new Date(ts).toLocaleString(formatLocale(), { dateStyle: 'medium', timeStyle: 'short' })
@@ -139,16 +135,42 @@ const homepage = computed(() => {
   return h && /^https?:\/\//i.test(h) ? h : null
 })
 
-/** The About group's "…": what is used less often than Reload and Open folder. */
+interface Fact { name: string; value: string; code?: boolean; title?: string }
+const facts = computed<Fact[]>(() => {
+  const i = p.value
+  const e = entry.value
+  const version = m.value?.version ?? e?.version
+  const author = m.value?.author ?? e?.author
+  const needs = m.value?.minAppVersion ?? e?.minAppVersion
+  const src = i?.source ?? e?.source
+  const adds = contributions.value || t(status.value === 'active' ? 'plugins.detail.addsNothing' : 'plugins.detail.addsLater')
+  return [
+    i && !builtIn.value && { name: t('plugins.detail.adds'), value: adds },
+    version && { name: t('plugins.detail.version'), value: version },
+    author && { name: t('plugins.detail.author'), value: e?.official ? `${author} · ${t('plugins.official')}` : author, title: e?.official ? t('plugins.officialHint') : undefined },
+    source.value && { name: i?.source.kind === 'local' ? t('plugins.localFolder') : t('plugins.detail.source'), value: source.value, code: true },
+    src && 'ref' in src && src.ref && { name: t('plugins.branchOrTag'), value: src.ref, code: true },
+    i?.commit && { name: t('plugins.commit'), value: i.commit.slice(0, 10), code: true, title: i.commit },
+    i?.source.kind === 'git' && { name: t('plugins.folder'), value: i.dir, code: true },
+    i && { name: t('plugins.installed'), value: i.updatedAt > i.installedAt + 1000 ? t('plugins.detail.updated', { installed: fmtDate(i.installedAt), updated: fmtDate(i.updatedAt) }) : fmtDate(i.installedAt) },
+    needs && { name: t('plugins.detail.needs'), value: t('plugins.detail.needsVersion', { version: needs }) },
+    !i && e?.tags.length && { name: t('plugins.browse.tag'), value: e.tags.join(', ') },
+  ].filter((f): f is Fact => !!f)
+})
+
+/** The About group's "…": its folder, its page, and reading it again. */
 const more = computed<MenuItem[]>(() => {
-  const items: MenuItem[] = []
+  const items: MenuItem[] = [
+    { label: t('plugins.openFolder'), icon: FolderOpen, onSelect: () => void openDir() },
+    { label: t('plugins.copyFolder'), icon: Copy, onSelect: () => void copyDir() },
+  ]
+  if (homepage.value) items.push({ label: t('plugins.detail.homepage'), icon: ExternalLink, onSelect: () => void openExternal(homepage.value!) })
+  if (!builtIn.value && p.value) items.push({ label: t('plugins.reload'), icon: RotateCw, divider: true, disabled: !p.value.enabled || runtime.safeMode || busy.value === 'reload', onSelect: () => void reload() })
   if (!builtIn.value && p.value) {
     items.push(p.value.source.kind === 'git'
       ? { label: t('plugins.checkUpdate'), icon: RefreshCw, disabled: !!job.value && !job.value.error, onSelect: () => void check() }
       : { label: t('plugins.detail.readAgain'), icon: RefreshCw, disabled: !!job.value && !job.value.error, onSelect: () => void updatePlugin(props.id) })
   }
-  items.push({ label: t('plugins.copyFolder'), icon: Copy, onSelect: () => void copyDir() })
-  if (homepage.value) items.push({ label: t('plugins.detail.homepage'), icon: ExternalLink, onSelect: () => void openExternal(homepage.value!) })
   return items
 })
 
@@ -165,54 +187,35 @@ const crumbs = computed(() => [{ label: t('settings.nav.plugins'), onClick: () =
 
 <template>
   <div ref="root">
-    <SettingsSection v-if="p && m" :title="m.name" :crumbs="crumbs">
+    <SettingsSection v-if="p && m" :title="m.name" :description="m.description" :crumbs="crumbs">
       <template #actions>
-        <SettingsSwitch
+        <PluginStatus v-if="status !== 'active' && status !== 'disabled'" :status="status" />
+        <UiSwitch
           v-if="!builtIn"
           :model-value="p.enabled"
           :aria-label="m.name"
-          :title="p.enabled ? t('plugins.turnOff', { name: m.name }) : t('plugins.turnOn', { name: m.name })"
+          :title="t(p.enabled ? 'plugins.turnOff' : 'plugins.turnOn', { name: m.name })"
           :disabled="busy === 'toggle'"
           @update:model-value="setEnabled"
         />
-      </template>
-      <template #description>
-        <template v-if="m.description">{{ m.description }}</template>
-        <span class="pd__status">
-          <PluginStatus :status="status" />
-          <span class="pd__facts">
-            <span class="tabular">{{ m.version }}</span>
-            <span v-if="m.author">{{ t('plugins.detail.by', { author: m.author }) }}</span>
-            <span v-if="entry?.official" :title="t('plugins.officialHint')">{{ t('plugins.official') }}</span>
-            <span v-else-if="p.source.kind === 'local'">{{ t('plugins.localFolder') }}</span>
-          </span>
-        </span>
       </template>
 
       <slot />
 
       <!-- What is wrong, and the update: above everything else -->
-      <SettingsGroup v-if="builtIn">
-        <SettingsRow :label="t('plugins.status.builtIn')" :hint="builtIn" role="status" />
-      </SettingsGroup>
-      <SettingsGroup v-else-if="state?.error && (status === 'error' || status === 'incompatible')">
-        <SettingsRow :label="status === 'incompatible' ? t('plugins.detail.incompatible') : t('plugins.detail.error')" role="alert">
-          <template #label>
-            <SettingsStatus :tone="status === 'incompatible' ? 'warn' : 'bad'" class="pd__word">{{ status === 'incompatible' ? t('plugins.detail.incompatible') : t('plugins.detail.error') }}</SettingsStatus>
-          </template>
-          <template #hint><span class="pd__why selectable">{{ state.error }}</span></template>
-          <UiButton v-if="!job && p.enabled && !runtime.safeMode" size="sm" :loading="busy === 'reload'" @click="reload"><RotateCw v-if="busy !== 'reload'" />{{ t('plugins.reload') }}</UiButton>
+      <SettingsGroup v-if="builtIn || showError || job || update?.hasUpdate">
+        <SettingsRow v-if="builtIn" :label="t('plugins.status.builtIn')" :hint="builtIn" role="status" />
+        <SettingsRow v-if="showError" :label="t(status === 'incompatible' ? 'plugins.detail.incompatible' : 'plugins.detail.error')" role="alert">
+          <template #hint><span class="pd__why selectable" :class="status === 'incompatible' ? 'is-wait' : 'is-fail'">{{ state?.error }}</span></template>
+          <UiButton v-if="!job && p.enabled && !runtime.safeMode" :loading="busy === 'reload'" @click="reload">{{ t('plugins.reload') }}</UiButton>
         </SettingsRow>
-      </SettingsGroup>
-
-      <SettingsGroup v-if="!builtIn && (job || update?.hasUpdate)">
-        <SettingsRow :label="updateTitle">
-          <template v-if="job?.error" #hint><span class="pd__bad selectable" role="alert">{{ job.error }}</span></template>
-          <template v-else-if="job" #hint><span class="pd__mono selectable" aria-live="polite">{{ job.line || jobLabel(job) }}</span></template>
-          <UiButton v-if="job && !job.error" size="sm" loading>{{ jobLabel(job) }}</UiButton>
+        <SettingsRow v-if="!builtIn && (job || update?.hasUpdate)" :label="updateTitle">
+          <template v-if="job?.error" #hint><span class="is-fail selectable" role="alert">{{ job.error }}</span></template>
+          <template v-else-if="job?.line" #hint><span class="m-mono selectable" aria-live="polite">{{ job.line }}</span></template>
+          <UiButton v-if="job && !job.error" loading>{{ jobLabel(job) }}</UiButton>
           <template v-else>
-            <UiButton v-if="job?.error" size="sm" variant="ghost" @click="dismissJob(id)">{{ t('plugins.dismiss') }}</UiButton>
-            <UiButton v-if="update?.hasUpdate" size="sm" variant="primary" @click="updatePlugin(id)">
+            <UiButton v-if="job?.error" variant="ghost" @click="dismissJob(id)">{{ t('plugins.dismiss') }}</UiButton>
+            <UiButton v-if="update?.hasUpdate" variant="primary" @click="updatePlugin(id)">
               {{ update.latestVersion && update.latestVersion !== m.version ? t('plugins.updateTo', { version: update.latestVersion }) : t('plugins.update') }}
             </UiButton>
           </template>
@@ -234,134 +237,90 @@ const crumbs = computed(() => [{ label: t('settings.nav.plugins'), onClick: () =
 
       <SettingsGroup :title="t('plugins.detail.about')">
         <template #actions>
-          <UiButton v-if="!builtIn" size="sm" variant="ghost" :disabled="!p.enabled || runtime.safeMode" :loading="busy === 'reload'" @click="reload"><RotateCw v-if="busy !== 'reload'" />{{ t('plugins.reload') }}</UiButton>
-          <UiButton size="sm" variant="ghost" @click="openDir"><FolderOpen />{{ t('plugins.openFolder') }}</UiButton>
-          <UiMenu :items="more" placement="bottom-end" :width="220" :label="t('plugins.list.actions', { name: m.name })">
+          <UiMenu :items="more" placement="bottom-end" :width="232" :label="t('plugins.list.actions', { name: m.name })">
             <template #default="{ toggle, open }">
-              <UiIconButton size="sm" :label="t('plugins.list.more', { name: m.name })" :active="open" aria-haspopup="menu" @click="toggle"><MoreHorizontal /></UiIconButton>
+              <UiIconButton :label="t('plugins.list.more', { name: m.name })" :active="open" @click="toggle"><MoreHorizontal /></UiIconButton>
             </template>
           </UiMenu>
         </template>
-
-        <SettingsRow :label="p.source.kind === 'local' ? t('plugins.localFolder') : t('plugins.detail.source')">
-          <span class="pd__val pd__mono selectable">{{ source }}</span>
-        </SettingsRow>
-        <SettingsRow v-if="p.source.kind === 'git' && p.source.ref" :label="t('plugins.branchOrTag')">
-          <span class="pd__val pd__mono selectable">{{ p.source.ref }}</span>
-        </SettingsRow>
-        <SettingsRow v-if="p.commit" :label="t('plugins.commit')">
-          <span class="pd__val pd__mono selectable" :title="p.commit">{{ p.commit.slice(0, 10) }}</span>
-        </SettingsRow>
-        <SettingsRow v-if="p.source.kind === 'git'" :label="t('plugins.folder')">
-          <span class="pd__val pd__mono selectable">{{ p.dir }}</span>
-        </SettingsRow>
-        <SettingsRow :label="t('plugins.installed')">
-          <span class="pd__val tabular">{{ p.updatedAt > p.installedAt + 1000 ? t('plugins.detail.updated', { installed: fmtDate(p.installedAt), updated: fmtDate(p.updatedAt) }) : fmtDate(p.installedAt) }}</span>
-        </SettingsRow>
-        <SettingsRow v-if="m.minAppVersion" :label="t('plugins.detail.needs')">
-          <span class="pd__val">{{ t('plugins.detail.needsVersion', { version: m.minAppVersion }) }}</span>
-        </SettingsRow>
-        <SettingsRow :label="t('plugins.detail.adds')">
-          <span class="pd__val">{{ contributions || (status === 'active' ? t('plugins.detail.addsNothing') : t('plugins.detail.addsLater')) }}</span>
-        </SettingsRow>
-
+        <dl class="pd__facts">
+          <div v-for="f in facts" :key="f.name" class="m-it is-flat">
+            <dt>{{ f.name }}</dt>
+            <dd class="selectable" :class="{ 'm-mono': f.code }" :title="f.title">{{ f.value }}</dd>
+          </div>
+        </dl>
         <template v-if="error || notice" #note>
-          <span v-if="error" class="pd__bad selectable" role="alert">{{ error }}</span>
+          <span v-if="error" class="is-fail selectable" role="alert">{{ error }}</span>
           <span v-else role="status">{{ notice }}</span>
         </template>
       </SettingsGroup>
 
       <SettingsGroup :title="t('plugins.detail.log')" bare>
-        <template #actions>
-          <UiButton size="sm" variant="ghost" :disabled="!log.length" @click="runtime.clearLog(id)">{{ t('plugins.detail.clear') }}</UiButton>
+        <template v-if="log.length" #actions>
+          <UiButton size="sm" variant="ghost" @click="runtime.clearLog(id)">{{ t('plugins.detail.clear') }}</UiButton>
         </template>
-        <ol v-if="log.length" class="pd__log selectable" :aria-label="t('plugins.detail.logLines')">
-          <li v-for="(l, i) in log" :key="i" class="pd__line" :class="`is-${l.level}`">
-            <span class="pd__time tabular">{{ time(l.at) }}</span>
-            <span class="pd__level">{{ l.level }}</span>
-            <span class="pd__text">{{ l.text }}</span>
+        <ol v-if="log.length" class="m-code pd__log selectable" :aria-label="t('plugins.detail.logLines')">
+          <li v-for="(l, i) in log" :key="i" :class="{ 'is-wait': l.level === 'warn', 'is-fail': l.level === 'error' }">
+            <span class="m-quiet tabular">{{ time(l.at) }}</span><span>{{ l.level }}</span><span>{{ l.text }}</span>
           </li>
         </ol>
-        <i18n-t v-else keypath="plugins.detail.logEmpty" tag="p" scope="global" class="pd__log pd__log--empty">
+        <i18n-t v-else keypath="plugins.detail.logEmpty" tag="p" scope="global" class="pd__empty">
           <template #code><code>mango.log</code></template>
         </i18n-t>
       </SettingsGroup>
 
-      <SettingsGroup>
-        <SettingsRow :label="t('plugins.remove.label', { name: m.name })" :hint="p.source.kind === 'local' ? t('plugins.detail.removeHintLocal') : t('plugins.detail.removeHint')">
-          <UiButton size="sm" variant="danger" data-remove :disabled="removing" @click="askRemove"><Trash2 />{{ t('plugins.detail.remove') }}</UiButton>
+      <SettingsGroup class="pd__end">
+        <SettingsRow :label="t('plugins.remove.label', { name: m.name })" :hint="t(p.source.kind === 'local' ? 'plugins.detail.removeHintLocal' : 'plugins.detail.removeHint')">
+          <UiButton variant="danger" @click="askRemove">{{ t('plugins.detail.removeMore') }}</UiButton>
         </SettingsRow>
-        <div v-if="removing" class="pd__ask" role="alertdialog" :aria-label="t('plugins.remove.label', { name: m.name })" @keydown.esc.stop.prevent="keep">
-          <div class="pd__ask-body">
-            <i18n-t :keypath="removeAsk(p)" tag="p" scope="global" class="pd__ask-text">
-              <template #name><strong>{{ m.name }}</strong></template>
-            </i18n-t>
-            <label v-if="documents" class="pd__ask-docs">
-              <span>{{ t('plugins.remove.documents') }}</span>
-              <input v-model="deleteDocuments" type="checkbox" :disabled="busy === 'remove'">
-            </label>
+      </SettingsGroup>
+
+      <UiDialog :open="removing" :title="t('plugins.remove.label', { name: m.name })" :width="440" :dismissible="busy !== 'remove'" @close="removing = false">
+        <p class="pd__ask">{{ t(removeAsk(p)) }}</p>
+        <UiCheckbox v-if="documents" v-model="deleteDocuments" class="pd__docs" :label="t('plugins.remove.documents')" :disabled="busy === 'remove'" />
+        <template #footer>
+          <UiButton variant="ghost" :disabled="busy === 'remove'" @click="removing = false">{{ t('plugins.remove.keep') }}</UiButton>
+          <UiButton variant="danger" :loading="busy === 'remove'" @click="remove">{{ t('plugins.remove.confirm') }}</UiButton>
+        </template>
+      </UiDialog>
+    </SettingsSection>
+
+    <!-- In the list, not installed yet -->
+    <SettingsSection v-else-if="entry" :title="entry.name" :description="entry.description" :crumbs="crumbs">
+      <template #actions>
+        <UiButton v-if="job && !job.error" loading>{{ jobLabel(job) }}</UiButton>
+        <UiButton v-else variant="primary" @click="view.asking = entry">{{ t('plugins.browse.installMore') }}</UiButton>
+      </template>
+      <SettingsGroup :title="t('plugins.detail.about')">
+        <template v-if="homepage" #actions>
+          <UiButton size="sm" variant="ghost" @click="openExternal(homepage)">{{ t('plugins.detail.homepage') }}</UiButton>
+        </template>
+        <dl class="pd__facts">
+          <div v-for="f in facts" :key="f.name" class="m-it is-flat">
+            <dt>{{ f.name }}</dt>
+            <dd class="selectable" :class="{ 'm-mono': f.code }" :title="f.title">{{ f.value }}</dd>
           </div>
-          <div class="pd__ask-actions">
-            <UiButton size="sm" variant="ghost" data-autofocus @click="keep">{{ t('plugins.remove.keep') }}</UiButton>
-            <UiButton size="sm" variant="danger" :loading="busy === 'remove'" @click="remove">{{ t('plugins.remove.confirm') }}</UiButton>
-          </div>
-        </div>
+        </dl>
+        <template #note>
+          <span v-if="job?.error" class="is-fail selectable" role="alert">{{ job.error }}</span>
+          <span v-else-if="job?.line" class="m-mono" aria-live="polite">{{ job.line }}</span>
+          <template v-else>{{ t('plugins.browse.trust') }}</template>
+        </template>
       </SettingsGroup>
     </SettingsSection>
 
-    <SettingsSection v-else :title="id" :crumbs="crumbs">
-      <SettingsGroup>
-        <SettingsRow :label="t('plugins.detail.gone')" />
-      </SettingsGroup>
-    </SettingsSection>
+    <SettingsSection v-else :title="id" :description="t('plugins.detail.gone')" :crumbs="crumbs" />
   </div>
 </template>
 
 <style scoped>
-/* Under the description: the run state, then the version, author and origin, dot-separated. */
-.pd__status { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-3); margin-top: var(--space-2); }
-.pd__facts { display: inline-flex; flex-wrap: wrap; font-size: var(--text-xs); color: var(--fg-faint); }
-.pd__facts > * + *::before { content: '·'; margin: 0 6px; }
-.pd__word { font-size: var(--text-md); }
-.pd__why { white-space: pre-wrap; overflow-wrap: anywhere; }
-.pd__bad { color: var(--ripe-error-fg); overflow-wrap: anywhere; }
-.pd__mono { font-family: var(--font-mono); font-size: var(--text-xs); }
-.pd__val { display: block; max-width: 100%; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
-
-/* ---- log: the plugin's own lines, newest last ---- */
-.pd__log {
-  margin: 0;
-  padding: 10px 12px;
-  list-style: none;
-  max-height: 280px;
-  overflow: auto;
-  background: var(--bg-inset);
-  border-radius: var(--radius-md);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  line-height: 1.6;
-}
-.pd__log--empty { font-family: var(--font-sans); font-size: var(--text-xs); color: var(--fg-subtle); }
-.pd__log--empty code { font-family: var(--font-mono); color: var(--fg-muted); }
-.pd__line { display: grid; grid-template-columns: auto 5ch minmax(0, 1fr); gap: var(--space-3); }
-.pd__time { color: var(--fg-faint); }
-.pd__level { color: var(--fg-subtle); }
-.pd__text { color: var(--fg-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
-.pd__line.is-warn .pd__level, .pd__line.is-warn .pd__text { color: var(--ripe-waiting-fg); }
-.pd__line.is-error .pd__level, .pd__line.is-error .pd__text { color: var(--ripe-error-fg); }
-
-/* ---- remove, asked first under its row ---- */
-.pd__ask {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-4);
-  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
-}
-.pd__ask-body { flex: 1 1 30ch; display: grid; gap: var(--space-2); }
-.pd__ask-text { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); text-wrap: pretty; }
-.pd__ask-text strong { font-weight: 600; color: var(--fg); }
-.pd__ask-docs { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--fg-muted); cursor: pointer; }
-.pd__ask-docs input { flex: none; width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
-.pd__ask-actions { display: flex; gap: var(--space-2); margin-left: auto; }
+.pd__why { white-space: pre-wrap; }
+.pd__facts { margin: 0; }
+.pd__facts dd { grid-column: 2 / -1; margin: 0; padding: 10px 0; color: var(--fg-muted); overflow-wrap: anywhere; }
+.pd__log { max-height: 280px; margin: 0; overflow: auto; list-style: none; }
+.pd__log li { display: grid; grid-template-columns: auto 5ch minmax(0, 1fr); gap: 16px; }
+.pd__empty { margin: 0; color: var(--fg-subtle); font-size: var(--text-xs); line-height: var(--lh-xs); }
+.pd__end { margin-top: 32px; }
+.pd__ask { margin: 0; color: var(--fg-muted); text-wrap: pretty; }
+.pd__docs { margin-top: 16px; }
 </style>

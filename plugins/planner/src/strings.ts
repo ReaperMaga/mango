@@ -8,6 +8,7 @@ export const strings = {
   planner: 'Planner',
   noProject: 'Open a project first',
   untitled: 'Untitled',
+  due: (n: number) => `${n} due`,
   undo: 'Undo',
   redo: 'Redo',
 

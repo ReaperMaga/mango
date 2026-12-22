@@ -153,70 +153,26 @@ function navigate(event: KeyboardEvent, index: number) {
   <Teleport to="body">
     <div
       v-if="tip && prompts[tip.index]"
-      class="prompt-tip"
+      class="pop prompt-tip"
       aria-hidden="true"
       :style="{ '--tip-left': tip.left + 'px', top: tip.top + 'px' }"
     >
-      <div class="prompt-tip__label tabular">{{ label(tip.index) }}</div>
+      <div class="m-small m-quiet tabular">{{ label(tip.index) }}</div>
       <div class="prompt-tip__text">{{ prompts[tip.index]!.text }}</div>
     </div>
   </Teleport>
 </template>
 
 <style scoped>
-.prompts {
-  position: absolute;
-  left: max(0px, (100% - var(--chat-w)) / 2 - var(--space-10));
-  top: 50%;
-  translate: 0 -50%;
-  max-height: calc(100% - var(--space-6));
-  overflow-y: auto;
-  scrollbar-width: none;
-  overscroll-behavior: contain;
-}
+/* In the gutter between the pane's edge and the column. */
+.prompts { position: absolute; left: 0; top: 50%; translate: 0 -50%; width: 16px; max-height: calc(100% - 24px); overflow-y: auto; scrollbar-width: none; overscroll-behavior: contain; }
 .prompts::-webkit-scrollbar { display: none; }
-.prompts__dot {
-  display: grid;
-  place-items: center;
-  width: var(--space-6);
-  height: var(--space-5);
-  border-radius: var(--radius-xs);
-  color: var(--fg-faint);
-}
-.prompts__dot::before {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.8;
-  transition: transform var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
-}
-.prompts__dot:is(:hover, :focus-visible) { color: var(--fg); background: var(--bg-hover); }
+.prompts__dot { display: grid; place-items: center; width: 16px; height: 16px; color: var(--line-strong); }
+.prompts__dot::before { content: ''; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+.prompts__dot:is(:hover, :focus-visible) { color: var(--fg-muted); }
 .prompts__dot:focus-visible { outline-offset: -2px; }
-.prompts__dot:is(:hover, :focus-visible)::before { opacity: 1; transform: scale(1.3); }
-.prompts__dot[aria-current] { color: var(--accent-ink); }
-.prompts__dot[aria-current]::before { width: 8px; height: 8px; opacity: 1; }
-.prompt-tip {
-  position: fixed;
-  z-index: 50;
-  left: var(--tip-left);
-  translate: var(--space-1) -50%;
-  pointer-events: none;
-  max-width: min(320px, 100vw - var(--tip-left) - var(--space-4));
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--line);
-  background: var(--bg-raised);
-  box-shadow: var(--shadow-pop);
-}
-.prompt-tip__label { font-size: var(--text-xs); color: var(--fg-subtle); margin-bottom: var(--space-1); }
-.prompt-tip__text {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  font-size: var(--text-sm);
-}
+.prompts__dot[aria-current] { color: var(--fg); }
+.prompts__dot[aria-current]::before { width: 6px; height: 6px; }
+.prompt-tip { position: fixed; z-index: 50; left: var(--tip-left); translate: 4px -50%; max-width: min(320px, 100vw - var(--tip-left) - 16px); padding: 8px 12px; pointer-events: none; animation: none; }
+.prompt-tip__text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 </style>

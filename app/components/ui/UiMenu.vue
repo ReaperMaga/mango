@@ -18,6 +18,8 @@ const props = withDefaults(defineProps<{
   maxHeight?: number
   /** Grow past `width` to fit the longest row, up to this many pixels (and the window). Without it the width is fixed. */
   maxWidth?: number
+  /** At least as wide as what opens it: the list of a field (UiSelect). */
+  fit?: boolean
   /** A search row at the top that narrows the rows (by label, aside and hint) as you type; a string is its placeholder. */
   search?: boolean | string
   /** Reserve the full search row height even when the options overflow. */
@@ -111,7 +113,7 @@ let point: { x: number; y: number } | null = null
 /** What had focus when it opened: Escape gives it back where the menu has no button of its own. */
 let opener: HTMLElement | null = null
 
-const GAP = 6
+const GAP = 4
 const MARGIN = 8
 
 /** The control in the slot that opens the menu (one marked as opening a popup, else its first button). */
@@ -149,16 +151,18 @@ function place() {
   const r = point
     ? { left: point.x, right: point.x, top: point.y, bottom: point.y }
     : el.getBoundingClientRect()
+  const wide = props.fit && !point ? r.right - r.left : 0
   // A menu that fits its rows is measured once it is in the page; before that it is placed at its minimum.
   const measured = lockedWidth.value ?? (props.maxWidth && list.value ? list.value.offsetWidth : props.width)
-  const width = Math.min(measured, vw - MARGIN * 2)
+  const width = Math.min(Math.max(measured, wide), vw - MARGIN * 2)
+  const minWidth = wide || undefined
   const wantTop = props.placement.startsWith('top')
   const alignEnd = props.placement.endsWith('end')
   const spaceBelow = vh - r.bottom - GAP - MARGIN
   const spaceAbove = r.top - GAP - MARGIN
   // Flip when the preferred side is cramped and the other side has more room.
   const cap = props.maxHeight ?? 420
-  const estimated = Math.min(naturalHeight() ?? props.items.length * 32 + 8, cap)
+  const estimated = Math.min(naturalHeight() ?? props.items.length * 28 + 16, cap)
   const top = wantTop && !point ? (spaceAbove >= estimated || spaceAbove >= spaceBelow) : !(spaceBelow >= estimated || spaceBelow >= spaceAbove)
   // A context menu grows down and to the right of the pointer, like every other one.
   const alignRight = alignEnd && !point
@@ -169,12 +173,12 @@ function place() {
   // A context menu too tall for either side of the pointer slides along the window instead of scrolling.
   const tall = point ? Math.min(naturalHeight() ?? 0, cap) + 2 : 0
   if (tall && tall > room && tall <= vh - MARGIN * 2) {
-    pos.value = { left, top: Math.max(MARGIN, Math.min(r.bottom, vh - MARGIN - tall)), origin: `top ${alignRight ? 'right' : 'left'}`, maxHeight: tall }
+    pos.value = { left, top: Math.max(MARGIN, Math.min(r.bottom, vh - MARGIN - tall)), origin: `top ${alignRight ? 'right' : 'left'}`, maxHeight: tall, minWidth }
     return
   }
   pos.value = top
-    ? { left, bottom: vh - r.top + (point ? 0 : GAP), origin: `bottom ${alignRight ? 'right' : 'left'}`, maxHeight }
-    : { left, top: r.bottom + (point ? 0 : GAP), origin: `top ${alignRight ? 'right' : 'left'}`, maxHeight }
+    ? { left, bottom: vh - r.top + (point ? 0 : GAP), origin: `bottom ${alignRight ? 'right' : 'left'}`, maxHeight, minWidth }
+    : { left, top: r.bottom + (point ? 0 : GAP), origin: `top ${alignRight ? 'right' : 'left'}`, maxHeight, minWidth }
 }
 
 /** Over the trigger: the chosen row (or the first) on the trigger's line, its label on the trigger's text; kept inside the window. */
@@ -373,7 +377,7 @@ defineExpose({ show: () => show(), showAt, close, toggle })
           :style="{
             width: lockedWidth ? `${lockedWidth}px` : maxWidth ? 'max-content' : `${Math.min(width, 9999)}px`,
             minWidth: pos.minWidth ? `${pos.minWidth}px` : maxWidth ? `${Math.min(width, maxWidth)}px` : undefined,
-            maxWidth: maxWidth ? `min(${maxWidth}px, calc(100vw - 16px))` : undefined,
+            maxWidth: maxWidth ? `min(${Math.max(maxWidth, pos.minWidth ?? 0)}px, calc(100vw - 16px))` : undefined,
             left: `${pos.left}px`,
             top: pos.top != null ? `${pos.top}px` : undefined,
             bottom: pos.bottom != null ? `${pos.bottom}px` : undefined,
@@ -386,7 +390,7 @@ defineExpose({ show: () => show(), showAt, close, toggle })
           tabindex="-1"
           @keydown="onKey"
         >
-          <label v-if="search" class="pop-search" :class="{ 'menu__search--fixed': fixedSearch }">
+          <label v-if="search" class="pop-search m-box" :class="{ 'menu__search--fixed': fixedSearch }">
             <Search aria-hidden="true" />
             <input
               ref="field"
@@ -402,7 +406,6 @@ defineExpose({ show: () => show(), showAt, close, toggle })
               autocomplete="off"
               spellcheck="false"
             >
-            <span class="kbd-chip" aria-hidden="true">Esc</span>
           </label>
           <div :id="`${uid}-list`" class="menu__list" :role="search ? 'menu' : 'none'" :aria-label="search ? label ?? t('shell.menu.label') : undefined">
             <div ref="body" class="menu__body">
@@ -468,7 +471,7 @@ defineExpose({ show: () => show(), showAt, close, toggle })
                   </span>
                   <template v-else>
                     <Check v-if="row.it.checked" class="menu__check" />
-                    <span v-else-if="row.it.kbd" class="pop-keys" :aria-label="row.it.kbd"><span v-for="(k, n) in caps(row.it.kbd)" :key="n" class="kbd-chip" aria-hidden="true">{{ k }}</span></span>
+                    <span v-else-if="row.it.kbd" class="pop-keys" :aria-label="row.it.kbd">{{ caps(row.it.kbd).join(' ') }}</span>
                   </template>
                 </button>
               </template>
@@ -491,7 +494,7 @@ defineExpose({ show: () => show(), showAt, close, toggle })
                 <span class="pop-ic"><component :is="row.it.icon" v-if="row.it.icon" /></span>
                 <span class="pop-label">{{ row.it.label }}</span>
                 <span v-if="row.it.aside" class="pop-aside" :class="{ 'is-mono': row.it.asideMono }">{{ row.it.aside }}</span>
-                <span v-if="row.it.kbd" class="pop-keys" :aria-label="row.it.kbd"><span v-for="(k, n) in caps(row.it.kbd)" :key="n" class="kbd-chip" aria-hidden="true">{{ k }}</span></span>
+                <span v-if="row.it.kbd" class="pop-keys" :aria-label="row.it.kbd">{{ caps(row.it.kbd).join(' ') }}</span>
               </button>
             </div>
           </div>
@@ -522,15 +525,14 @@ defineExpose({ show: () => show(), showAt, close, toggle })
 .menu__item:disabled { cursor: default; }
 .menu__text { flex: 1; min-width: 0; display: grid; }
 .menu__text .pop-label { flex: none; }
-.menu__item:has(.menu__hint) { padding-top: 5px; padding-bottom: 5px; }
+.menu__item:has(.menu__hint) { min-height: var(--h-two); padding-top: 6px; padding-bottom: 6px; align-items: flex-start; }
 /* A hint wraps rather than ending in an ellipsis: it is there to be read. */
-.menu__hint { display: flex; align-items: flex-start; gap: 4px; min-width: 0; font-size: var(--text-xs); line-height: 1.4; color: var(--fg-faint); white-space: normal; }
+.menu__hint { display: flex; align-items: flex-start; gap: 4px; min-width: 0; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--fg-subtle); white-space: normal; }
 .menu__hint-text { min-width: 0; overflow-wrap: anywhere; }
-.menu__hint-icon { width: 11px; height: 11px; flex: none; stroke-width: 2; color: var(--fg-faint); }
-.menu__aside-icon { width: 12px; height: 12px; flex: none; stroke-width: 1.75; color: var(--fg-faint); margin-right: -4px; }
-.pop-label.is-mono { font-family: var(--font-mono); font-size: var(--text-xs); }
-.pop-aside.is-mono, .menu__hint.is-mono .menu__hint-text { font-family: var(--font-mono); font-size: calc(11.5px * var(--text-scale)); }
-.pop-row.is-active .pop-aside { color: var(--fg-subtle); }
+.menu__hint-icon { width: 11px; height: 11px; flex: none; stroke-width: 2; color: var(--fg-subtle); }
+.menu__aside-icon { width: 12px; height: 12px; flex: none; stroke-width: 1.75; color: var(--fg-subtle); margin-right: -4px; }
+.pop-label.is-mono { font-family: var(--font-mono); font-size: var(--text-code); }
+.pop-aside.is-mono, .menu__hint.is-mono .menu__hint-text { font-family: var(--font-mono); font-size: var(--text-xs); }
 /* A menu that fits its rows gives the label its full length; the aside gives way first when the cap is reached. */
 .is-fit .menu__text { flex: 1 1 auto; }
 .is-fit .pop-aside { max-width: none; flex-shrink: 1000; min-width: 64px; }
@@ -541,11 +543,11 @@ defineExpose({ show: () => show(), showAt, close, toggle })
 .menu__item.is-near .menu__aside-icon { margin-left: -3px; }
 /* Its icon already sits close to the name: the text keeps the icon's gap rather than pulling in too. */
 .menu__item.is-near .menu__aside-icon + .pop-aside { margin-left: 0; }
-.menu__hit { background: none; color: var(--accent-ink); font-weight: 600; }
-.menu__sample { flex: none; margin-left: auto; font-size: var(--text-xs); color: var(--fg-faint); }
-.menu__mark { flex: none; display: grid; place-items: center; min-width: 16px; color: var(--fg-faint); }
+.menu__hit { background: none; color: var(--accent-ink); }
+.menu__sample { flex: none; margin-left: auto; font-size: var(--text-xs); color: var(--fg-subtle); }
+.menu__mark { flex: none; display: grid; place-items: center; min-width: 16px; color: var(--fg-subtle); }
 .menu__mark svg:not(.ripe svg) { width: 12px; height: 12px; stroke-width: 1.75; }
-.menu__empty { padding: var(--space-2) var(--space-2) var(--space-3); color: var(--fg-faint); font-size: var(--text-sm); }
+.menu__empty { padding: 4px 8px; color: var(--fg-subtle); font-size: var(--text-sm); }
 .menu__end { flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin-right: -2px; }
 .menu__end > * { grid-area: 1 / 1; }
 .menu__remove {
@@ -557,7 +559,7 @@ defineExpose({ show: () => show(), showAt, close, toggle })
   color: var(--fg-subtle);
   visibility: hidden;
 }
-.menu__remove svg { width: 12px; height: 12px; stroke-width: 2; }
+.menu__remove svg { width: 14px; height: 14px; stroke-width: 1.75; }
 .menu__item:hover .menu__remove, .is-keyed .menu__item.is-active .menu__remove { visibility: visible; }
 .menu__item:hover .menu__end.has-remove > :not(.menu__remove), .is-keyed .menu__item.is-active .menu__end.has-remove > :not(.menu__remove) { visibility: hidden; }
 .menu__remove:hover { background: var(--bg-hover); color: var(--fg); }
@@ -575,12 +577,12 @@ defineExpose({ show: () => show(), showAt, close, toggle })
   color: var(--fg-subtle);
   visibility: hidden;
 }
-.menu__act svg { width: 12px; height: 12px; stroke-width: 2; }
+.menu__act svg { width: 14px; height: 14px; stroke-width: 1.75; }
 .menu__item:hover .menu__act, .is-keyed .menu__item.is-active .menu__act { visibility: visible; }
 .menu__act:hover:not(.is-disabled) { background: var(--bg-hover); color: var(--fg); }
-.menu__act.is-disabled { color: var(--fg-faint); opacity: 0.6; }
+.menu__act.is-disabled { color: var(--fg-subtle); opacity: 0.6; }
 .menu__item:disabled .menu__act { visibility: hidden; }
-.menu__check { width: 14px; height: 14px; stroke-width: 2; color: var(--accent-ink); flex: none; }
+.menu__check { width: 16px; height: 16px; stroke-width: 1.75; color: var(--accent-ink); flex: none; }
 
 /* It comes in with the shared pop-in (base.css), from the side it opens on; it goes with a short fade. */
 .menu-leave-active { transition: opacity var(--dur-fast) var(--ease-out); }

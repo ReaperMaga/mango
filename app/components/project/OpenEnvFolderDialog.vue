@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { CircleAlert } from 'lucide-vue-next'
 import type { EnvRemote } from '~/types/ipc'
 import { useEnvironments } from '~/stores/environments'
 import { useWorkspace } from '~/stores/workspace'
@@ -96,11 +95,10 @@ const leaf = computed(() => {
 <template>
   <UiDialog :open="open" :title="t('project.openEnv.title')" :width="560" :dismissible="!busy" @close="close">
     <form id="open-env-form" class="oe" novalidate @submit.prevent="submit">
-      <UiField :label="t('project.where')" for="oe-where">
+      <UiField :label="t('project.where')" for="oe-where" :hint="where ? undefined : t('project.openEnv.pick')">
         <ProjectWhere id="oe-where" :model-value="where" :placeholder="t('project.openEnv.choose')" :disabled="busy" @update:model-value="changeWhere" />
       </UiField>
-
-      <div v-if="where" class="oe__browse">
+      <template v-if="where">
         <ProjectEnvFolders
           ref="browser"
           v-model:dir="dir"
@@ -111,32 +109,11 @@ const leaf = computed(() => {
           :rows="8"
           @choose="p => { path = p; submit() }"
         />
-      </div>
-      <p v-else class="oe__pick">{{ t('project.openEnv.pick') }}</p>
-
-      <UiField
-        v-if="where"
-        :label="t('project.folder')"
-        for="oe-path"
-        :hint="place ? t('project.openEnv.hint', { place: place.where }) : undefined"
-      >
-        <input
-          id="oe-path"
-          v-model="path"
-          class="input oe__mono"
-          type="text"
-          autocomplete="off"
-          spellcheck="false"
-          placeholder="/home/agent/work/shop"
-          :disabled="busy"
-          @keydown.enter.prevent="onPathEnter"
-        >
-      </UiField>
-
-      <p v-if="error" class="oe__error" role="alert">
-        <CircleAlert aria-hidden="true" />
-        <span class="selectable">{{ t('project.openEnv.failed') }} {{ error }}.</span>
-      </p>
+        <UiField :label="t('project.folder')" for="oe-path" :hint="place ? t('project.openEnv.hint', { place: place.where }) : undefined">
+          <UiInput id="oe-path" v-model="path" placeholder="/home/agent/work/shop" :disabled="busy" @keydown.enter.prevent="onPathEnter" />
+        </UiField>
+      </template>
+      <p v-if="error" class="is-fail selectable" role="alert">{{ t('project.openEnv.failed') }} {{ error }}.</p>
     </form>
     <template #footer>
       <UiButton variant="ghost" :disabled="busy" @click="close">{{ t('common.actions.cancel') }}</UiButton>
@@ -148,30 +125,6 @@ const leaf = computed(() => {
 </template>
 
 <style scoped>
-.oe { display: grid; }
-.oe__browse { margin-top: var(--space-4); }
-.oe__browse + .field { margin-top: var(--space-3); }
-.oe__pick {
-  display: grid;
-  place-items: center;
-  height: 120px;
-  margin: var(--space-4) 0 0;
-  font-size: var(--text-sm);
-  color: var(--fg-subtle);
-  background: var(--bg-inset);
-  border: 1px dashed var(--line);
-  border-radius: var(--radius-md);
-}
-.oe__pick + .field { margin-top: var(--space-3); }
-.oe .input.oe__mono { font-family: var(--font-mono); font-size: var(--text-xs); }
-.oe__error {
-  display: flex;
-  gap: var(--space-2);
-  margin: var(--space-3) 0 0;
-  font-size: var(--text-sm);
-  line-height: var(--leading-normal);
-  color: var(--ripe-error);
-}
-.oe__error :deep(svg) { width: 15px; height: 15px; margin-top: 2px; flex: none; }
-.oe__error span { color: var(--fg); }
+.oe { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.oe p { margin: 0; overflow-wrap: anywhere; }
 </style>

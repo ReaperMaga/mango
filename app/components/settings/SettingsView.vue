@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Search, X } from 'lucide-vue-next'
+import { ArrowLeft } from 'lucide-vue-next'
 import { useWorkspace } from '~/stores/workspace'
 import { provideSettingsQuery } from '~/composables/settingsSearch'
 import SettingsAgents from './SettingsAgents.vue'
@@ -30,19 +30,16 @@ import { usePlugins } from '~/stores/plugins'
 import PluginViewHost from '~/components/plugins/PluginViewHost.vue'
 
 /**
- * Settings: a full view under the titlebar, not a dialog. It takes the place
- * of the workspace as two islands on the window's ground (a section rail where
- * the sidebar is, the section in a centred column beside it) and leaves the
- * titlebar and its window controls alone.
+ * Settings, in the same frame as the workspace: under the title bar its sections stand where the sidebar is, and the
+ * section's page is on the sheet, in the reading column.
  *
  * Open when `ws.settings` names a section; closing sets it back to null. A section may show one of its own
  * pages (`ws.settingsPage`: an agent, a project, a server), which it reads itself.
- * Once Environments has been shown, the view stays mounted (hidden) after it
- * closes, so installers, sign-ins and shells started there keep running.
+ * Once Environments has been shown, the view stays mounted (hidden) after it closes, so installers, sign-ins and
+ * shells started there keep running.
  *
- * The rail's search shows the matching rows of the pages that can be searched in place (their real
- * controls, so a setting changes right there), and the other pages as links when their name or
- * keywords match.
+ * The search shows the matching rows of the pages that can be searched in place (their real controls, so a setting
+ * changes right there), and the other pages as links when their name or keywords match.
  */
 type Section = NonNullable<ReturnType<typeof useWorkspace>['settings']>
 
@@ -51,7 +48,7 @@ const ws = useWorkspace()
 const build = useBuildInfo()
 
 type BuiltIn = Exclude<Section, `plugin:${string}`>
-/** The rail: plain names in four groups, the first without a heading. Changelog is reached from the rail's foot. */
+/** Plain names in four groups. The changelog is reached from the last row. */
 const groups: Array<{ id: 'app' | 'ai' | 'code' | 'mango'; items: BuiltIn[] }> = [
   { id: 'app', items: ['general', 'appearance', 'editor', 'terminal', 'shortcuts', 'notifications', 'voice'] },
   { id: 'ai', items: ['agents', 'behavior', 'mcp'] },
@@ -92,12 +89,8 @@ watch(() => ws.settings === 'environments', (on) => { if (on) envsMounted.value 
 
 const view = ref<HTMLElement | null>(null)
 const scroller = ref<HTMLElement | null>(null)
-const searchBox = ref<HTMLInputElement | null>(null)
+const searchBox = ref<{ focus: () => void; select: () => void } | null>(null)
 const titleId = useId()
-
-/** The rail sits where the sidebar is, so the canvas edge doesn't jump. */
-const railWidth = computed(() =>
-  ws.hasProject && ws.sidebarOpen ? Math.min(300, Math.max(208, ws.sidebarWidth)) : 248)
 
 function close() {
   ws.settings = null
@@ -112,7 +105,6 @@ function show(id: Section) {
 
 const query = ref('')
 provideSettingsQuery(query)
-const findKey = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘F' : 'Ctrl F'
 const searching = computed(() => query.value.trim().length > 0)
 /** Pages searched in place: their matching rows show with their real controls. */
 const liveSections: BuiltIn[] = ['general', 'appearance', 'editor', 'terminal', 'shortcuts', 'notifications', 'voice', 'behavior', 'mcp', 'maintenance']
@@ -126,14 +118,6 @@ watch(searching, async (on) => {
 function openFromSearch(id: Section) {
   show(id)
 }
-function onSearchKey(e: KeyboardEvent) {
-  if (e.key === 'Escape' && query.value) {
-    e.preventDefault()
-    e.stopPropagation()
-    query.value = ''
-  }
-}
-
 /* ---------- focus: into the view on open, back where it was on close ---------- */
 
 let returnFocus: HTMLElement | null = null
@@ -171,6 +155,13 @@ watch(() => ws.settings, async (now, before) => {
   returnFocus = null
   if (target?.isConnected) target.focus()
 }, { flush: 'pre' })
+
+/** A small window cannot show the whole list: the open section stays in view, however it was reached. */
+watch([() => ws.settings, lit, searching], async () => {
+  if (!open.value) return
+  await nextTick()
+  view.value?.querySelector('.settings__nav [aria-current="page"]')?.scrollIntoView({ block: 'nearest' })
+}, { immediate: true, flush: 'post' })
 
 /* ---------- keys ---------- */
 
@@ -216,78 +207,42 @@ onBeforeUnmount(() => {
 
 <template>
   <Transition name="settings" @after-leave="rendered = false">
-    <section
-      v-if="open || envsMounted"
-      v-show="open"
-      ref="view"
-      class="settings"
-      :aria-labelledby="titleId"
-      :style="{ '--rail-w': `${railWidth}px` }"
-    >
-      <div class="settings__railbox island">
-        <header class="settings__head">
-          <h1 :id="titleId" class="settings__title">{{ t('settings.title') }}</h1>
-          <UiIconButton :label="t('settings.close')" shortcut="Esc" @click="close"><X /></UiIconButton>
-        </header>
-        <label class="settings__search input-compact">
-          <Search aria-hidden="true" />
-          <input
-            ref="searchBox"
-            v-model="query"
-            type="search"
-            class="settings__search-input"
-            :placeholder="t('settings.search.placeholder')"
-            :aria-label="t('settings.search.label')"
-            spellcheck="false"
-            @keydown="onSearchKey"
-          >
-          <kbd v-if="!query" class="settings__search-key">{{ findKey }}</kbd>
-        </label>
-        <div class="settings__rail">
-          <nav class="settings__nav" :aria-label="t('settings.sections')" @keydown="onRailKey">
-            <div v-for="g in groups" :key="g.id" class="settings__group" role="group" :aria-label="t(`settings.groups.${g.id}`)">
-              <h2 v-if="g.id !== 'app'" class="settings__heading" aria-hidden="true">{{ t(`settings.groups.${g.id}`) }}</h2>
-              <button
-                v-for="s in g.items"
-                :key="s"
-                type="button"
-                class="settings__item"
-                :class="{ 'is-current': !searching && lit === s }"
-                :aria-current="!searching && lit === s ? 'page' : undefined"
-                @click="show(s)"
-              >
-                {{ t(`settings.nav.${s}`) }}
-              </button>
-            </div>
-            <!-- Pages plugins registered, under their own heading -->
-            <div v-if="pluginPages.length" class="settings__group" role="group" :aria-label="t('settings.pluginSettings')">
-              <h2 class="settings__heading" aria-hidden="true">{{ t('settings.groups.pluginPages') }}</h2>
-              <button
-                v-for="p in pluginPages"
-                :key="p.section"
-                type="button"
-                class="settings__item"
-                :class="{ 'is-current': !searching && current === p.section }"
-                :aria-current="!searching && current === p.section ? 'page' : undefined"
-                :title="t('settings.pluginPage', { title: p.title, plugin: pluginName(p.pluginId) })"
-                @click="show(p.section)"
-              >
-                <span class="settings__label">{{ p.title }}</span>
-              </button>
-            </div>
-          </nav>
-        </div>
-        <footer class="settings__foot">
-          <button type="button" class="settings__version tabular" :title="t('settings.about.title')" @click="show('maintenance')">
-            Mango {{ build.version }}<template v-if="build.dev"> · dev</template>
-          </button>
-          <button type="button" class="settings__news" @click="show('changelog')">{{ t('settings.whatsNew') }}</button>
-        </footer>
+    <section v-if="open || envsMounted" v-show="open" ref="view" class="settings" :aria-labelledby="titleId">
+      <div class="settings__side">
+        <h1 :id="titleId" class="sr-only">{{ t('settings.title') }}</h1>
+        <button type="button" class="m-row" @click="close"><ArrowLeft aria-hidden="true" /><span class="m-cut">{{ t('settings.backToChats') }}</span><span class="m-row__e">Esc</span></button>
+        <UiSearch ref="searchBox" v-model="query" class="settings__search" :label="t('settings.search.placeholder')" />
+        <nav class="m-scroll settings__nav" :aria-label="t('settings.sections')" @keydown="onRailKey">
+          <div v-for="g in groups" :key="g.id" class="settings__group" role="group" :aria-label="t(`settings.groups.${g.id}`)">
+            <div class="m-head" aria-hidden="true"><h2>{{ t(`settings.groups.${g.id}`) }}</h2></div>
+            <button v-for="s in g.items" :key="s" type="button" class="m-row m-row--flat m-row--end0" :aria-current="!searching && lit === s ? 'page' : undefined" @click="show(s)">
+              <span class="m-cut">{{ t(`settings.nav.${s}`) }}</span>
+            </button>
+          </div>
+          <!-- Pages plugins registered, under their own heading -->
+          <div v-if="pluginPages.length" class="settings__group" role="group" :aria-label="t('settings.pluginSettings')">
+            <div class="m-head" aria-hidden="true"><h2>{{ t('settings.groups.pluginPages') }}</h2></div>
+            <button
+              v-for="p in pluginPages"
+              :key="p.section"
+              type="button"
+              class="m-row m-row--flat m-row--end0"
+              :aria-current="!searching && current === p.section ? 'page' : undefined"
+              :title="t('settings.pluginPage', { title: p.title, plugin: pluginName(p.pluginId) })"
+              @click="show(p.section)"
+            >
+              <span class="m-cut">{{ p.title }}</span>
+            </button>
+          </div>
+        </nav>
+        <button type="button" class="m-row m-row--flat settings__about" @click="show('changelog')">
+          <span class="m-cut">Mango {{ build.version }}<template v-if="build.dev"> · dev</template></span><span class="m-row__e">{{ t('settings.whatsNew') }}</span>
+        </button>
       </div>
 
-      <div class="settings__main island">
+      <div class="m-sheet settings__sheet">
         <div ref="scroller" class="settings__scroll">
-          <div class="settings__col">
+          <div class="m-col m-page">
             <!-- A search: the matching rows of the pages searched in place, then the other pages that match, as links -->
             <SettingsSearchResults v-if="rendered && searching" :query="query.trim()">
               <SettingsSearchPage v-for="s in liveSections" :key="s" @open="openFromSearch(s)">
@@ -373,176 +328,35 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .settings {
+  --rail-w: var(--side);
   position: fixed;
   inset: var(--titlebar-h) 0 0 0;
   /* Over the workspace and its resize handles; under menus (50), dialogs (60) and the palette (70). */
   z-index: 40;
   display: flex;
-  gap: var(--island-gap);
   min-width: 0;
-  /* Two islands on the window's ground, framed like the workspace (a hairline between them in the classic layout).
-     The tool stripe's width stays ground on the right, so the content island ends where the workspace's do. */
-  padding: 0 calc(var(--tool-strip-w) + var(--island-gap)) var(--island-pad) var(--island-pad);
+  padding: 0 var(--sheet-gap) var(--sheet-gap) 0;
   background: var(--paint-ground);
 }
-/* Classic keeps its hairline seam. */
-:root[data-layout='classic'] .settings { background: linear-gradient(to left, var(--bg-ground) var(--tool-strip-w), var(--island-seam) var(--tool-strip-w)); }
+.settings__side { flex: none; display: flex; flex-direction: column; width: var(--side); min-height: 0; padding: 0 8px; }
+.settings__side > .m-row { flex: none; }
+.settings__search { flex: none; margin: 8px 0 12px; }
+/* The list scrolls on its own: a short window keeps the search and the version. */
+.settings__nav { flex: 1; margin: 0 -8px; padding-left: 8px; }
+.settings__nav .m-row { scroll-margin-block: 8px; }
+.settings__group { padding-bottom: 12px; }
+.settings__group .m-row + .m-row { margin-top: 1px; }
+.settings__about { margin-top: 8px; }
 
-/* ---- section rail: an island where the sidebar is, same rhythm ---- */
-.settings__railbox {
-  flex: none;
-  width: var(--rail-w, 248px);
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-.settings__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex: none;
-  height: 44px;
-  padding: var(--space-1) var(--space-2) 0 var(--space-4);
-}
-.settings__title {
-  margin: 0;
-  font-size: var(--text-lg);
-  font-weight: 620;
-  letter-spacing: -0.01em;
-}
-.settings__search {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: var(--space-8);
-  margin: 0 var(--space-2) var(--space-2);
-  padding: 0 var(--space-2) 0 9px;
-  color: var(--fg-subtle);
-  cursor: text;
-}
-.settings__search svg { flex: none; width: 14px; height: 14px; }
-.settings__search-input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  border: 0;
-  outline: none;
-  background: none;
-  font: inherit;
-  font-size: var(--text-sm);
-  color: var(--fg);
-}
-.settings__search-input::placeholder { color: var(--fg-subtle); }
-.settings__search-input::-webkit-search-cancel-button { display: none; }
-.settings__search-key {
-  flex: none;
-  padding: 1px 5px;
-  border-radius: var(--radius-xs);
-  box-shadow: inset 0 0 0 1px var(--line);
-  font: 500 var(--text-2xs) var(--font-ui);
-  color: var(--fg-faint);
-}
-/* The list scrolls on its own, so a short window with plugin pages keeps the search and the foot. */
-.settings__rail {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  padding: 0 var(--space-2) var(--space-3);
-}
-.settings__nav { display: grid; }
-.settings__group { display: grid; gap: 1px; }
-/* A heading, not a button: it names the sections under it. */
-.settings__heading {
-  margin: 0;
-  padding: var(--space-4) var(--space-2) var(--space-1);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  color: var(--fg-faint);
-}
-.settings__item {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  height: 28px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  text-align: left;
-  white-space: nowrap;
-  color: var(--fg-muted);
-}
-.settings__item:hover { background: var(--bg-hover); color: var(--fg); }
-.settings__item.is-current { background: var(--bg-active); color: var(--fg); font-weight: 560; }
-.settings__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings__sheet { flex: 1; min-width: 0; }
+.settings__scroll { height: 100%; overflow-y: auto; scrollbar-gutter: stable both-edges; }
+
+/* Changing section: the new page settles in. */
 .page-enter-active { transition: opacity var(--dur-med) var(--ease-out), transform var(--dur-med) var(--ease-out); }
 .page-enter-from { opacity: 0; transform: translateY(4px); }
-.settings__foot {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-2) var(--space-2);
-  border-top: 1px solid var(--line-soft);
-}
-.settings__version,
-.settings__news {
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-xs);
-  white-space: nowrap;
-  color: var(--fg-faint);
-}
-.settings__news { color: var(--fg-subtle); }
-.settings__version:hover,
-.settings__news:hover { background: var(--bg-hover); color: var(--fg); }
 
-/* ---- the section, on its own island ---- */
-.settings__main {
-  flex: 1;
-}
-.settings__scroll {
-  height: 100%;
-  overflow-y: auto;
-  scrollbar-gutter: stable both-edges;
-}
-/* One column width for every page, so moving between them never shifts the content. */
-.settings__col {
-  max-width: calc(680px + var(--space-8) * 2);
-  margin: 0 auto;
-  padding: var(--space-6) var(--space-8) var(--space-12);
-}
-
-
-/* ---- open / close: a short fade with a small settle ---- */
-/*
- * Opening: the view fades in over the panel time; the rail (where the sidebar is) slides in from the left
- * and the page rises a beat after it, so the eye goes from the list to the section. Closing is quick.
- */
+/* The frame stays where it is; only what is on it changes, with a short fade. */
 .settings-enter-active { transition: opacity var(--dur-med) var(--ease-out); }
 .settings-leave-active { transition: opacity var(--dur-fast) var(--ease-out); }
-.settings-enter-active .settings__railbox,
-.settings-enter-active .settings__main {
-  transition: transform var(--dur-med) var(--ease-out), opacity var(--dur-med) var(--ease-out);
-}
-.settings-enter-active .settings__main { transition-delay: calc(40ms * var(--motion-scale)); }
-.settings-leave-active .settings__railbox,
-.settings-leave-active .settings__main {
-  transition: transform var(--dur-fast) var(--ease-out);
-}
-.settings-enter-from { opacity: 0; }
-.settings-enter-from .settings__railbox { transform: translateX(-8px); opacity: 0; }
-.settings-enter-from .settings__main { transform: translateY(6px); opacity: 0; }
-.settings-leave-to { opacity: 0; }
-.settings-leave-to .settings__railbox,
-.settings-leave-to .settings__main { transform: translateY(4px); }
-
-@media (prefers-reduced-motion: reduce) {
-  .settings-enter-from .settings__railbox,
-  .settings-enter-from .settings__main,
-  .settings-leave-to .settings__railbox,
-  .settings-leave-to .settings__main { transform: none; }
-}
+.settings-enter-from, .settings-leave-to { opacity: 0; }
 </style>

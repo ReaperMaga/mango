@@ -4,23 +4,29 @@ import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { call, on, openExternal } from '~/composables/useBackend'
 import type { PtyDataEvent, PtyExitEvent } from '~/types/ipc'
+import type { PtySource } from '~/stores/envJobs'
 import { enhanceTerminal, terminalFontFamily } from '~/utils/xtermSetup'
 
 /**
  * A small interactive terminal that runs one command (an agent CLI's sign-in)
  * in a PTY. The CLIs print a link, may open the browser and may ask for a
  * pasted code, so this is a real terminal: typing, paste, selection, links.
- * The PTY is killed when the component unmounts.
+ * The PTY is killed when the component unmounts, unless it belongs to someone else (`attach`: a job of
+ * stores/envJobs.ts): then this only shows it, from what it has said so far, and typing goes to it.
  */
 const props = withDefaults(defineProps<{
   /** argv of the program to run, e.g. ['claude', 'auth', 'login'] */
   command?: string[]
   /** Starts the process some other way (e.g. `setup_install`); resolves to the pty id. */
   start?: (cols: number, rows: number) => Promise<string>
+  /** A PTY that runs anyway: shown here, never started or ended. */
+  attach?: PtySource
   /** accessible name of the terminal */
   label: string
   rows?: number
-}>(), { rows: 14 })
+  /** Leave the keyboard where it is (a log to read, not a program to answer). */
+  quiet?: boolean
+}>(), { rows: 14, quiet: false })
 
 const { t } = useI18n()
 
@@ -120,7 +126,7 @@ function buildTheme(): ITheme {
     selectionInactiveBackground: c('--bg-active', '#ffffff1a'),
     scrollbarSliderBackground: c('--line', '#ffffff22'),
     scrollbarSliderHoverBackground: c('--line-strong', '#ffffff33'),
-    scrollbarSliderActiveBackground: c('--fg-faint', '#ffffff44'),
+    scrollbarSliderActiveBackground: c('--fg-subtle', '#ffffff44'),
     overviewRulerBorder: '#00000000',
     black,
     red,
@@ -175,6 +181,7 @@ function scheduleFit() {
 }
 
 function syncPtySize() {
+  if (term && props.attach && !exited) props.attach.resize(term.cols, term.rows)
   if (!term || !ptyId || exited) return
   if (term.cols === ptySize.cols && term.rows === ptySize.rows) return
   clearTimeout(resizeTimer)
@@ -282,8 +289,26 @@ function handleExit(e: PtyExitEvent) {
   emit('exit', e.code)
 }
 
+function ended(code: number | null) {
+  if (exited) return
+  exited = true
+  const what = code == null ? t('agents.terminal.ended') : t('agents.terminal.exited', { code })
+  term?.write(`\r\n\x1b[2m[${what}]\x1b[0m\x1b[?25l`)
+}
+
 async function spawn() {
   if (!term || disposed) return
+  if (props.attach) {
+    const from = props.attach
+    term.write(from.output())
+    const code = from.ended()
+    if (code !== undefined) ended(code)
+    else {
+      unlisteners.push(from.listen(data => term?.write(data), ended))
+      from.resize(term.cols, term.rows)
+    }
+    return
+  }
   backlog = []
   try {
     const { cols, rows } = term
@@ -376,8 +401,9 @@ onMounted(async () => {
   if (term.textarea) term.textarea.setAttribute('aria-label', props.label)
 
   term.onData((data) => {
-    if (exited || !ptyId) return
-    call('pty_write', { id: ptyId, data }).catch(() => {})
+    if (exited) return
+    if (props.attach) props.attach.write(data)
+    else if (ptyId) call('pty_write', { id: ptyId, data }).catch(() => {})
   })
 
   fitNow()
@@ -398,7 +424,7 @@ onMounted(async () => {
   })
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-scheme', 'data-font-mono'] })
 
-  term.focus()
+  if (!props.quiet) term.focus()
   await spawn()
 })
 
@@ -417,6 +443,7 @@ onBeforeUnmount(() => {
 
 /** Type into the program, as if the user had (answering a prompt for them, pasting a code). */
 function send(data: string) {
+  if (props.attach) return props.attach.write(data)
   if (ptyId && !exited) call('pty_write', { id: ptyId, data }).catch(() => {})
 }
 

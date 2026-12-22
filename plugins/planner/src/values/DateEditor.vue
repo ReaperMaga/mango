@@ -11,7 +11,7 @@ import { strings } from './strings.ts'
 const props = defineProps<{ value: DateValue | null }>()
 const emit = defineEmits<{ change: [value: Value | null]; done: [] }>()
 const { mango, store } = usePlanner()
-const { IconButton } = mango.ui.components
+const { Button, IconButton, Input, Switch } = mango.ui.components
 
 const today = computed(() => localDate(store.now.value))
 const withEnd = ref(!!props.value?.end)
@@ -167,29 +167,28 @@ function setTime(which: 'start' | 'end', e: Event) {
 <template>
   <div class="pl-date">
     <div class="pl-date__fields">
-      <div v-for="which in (withEnd ? ['start', 'end'] as const : ['start'] as const)" :key="which" class="pl-date__field" :class="{ 'is-on': withEnd && side === which, 'is-bad': bad === which }">
-        <input
+      <div v-for="which in (withEnd ? ['start', 'end'] as const : ['start'] as const)" :key="which" class="pl-date__field" :class="{ 'is-on': withEnd && side === which }">
+        <component
+          :is="Input"
           v-model="drafts[which]"
-          type="text"
           :data-autofocus="which === 'start' ? '' : undefined"
           :aria-label="which === 'start' ? strings.start : strings.end"
-          :aria-invalid="bad === which || undefined"
+          :invalid="bad === which"
           :placeholder="which === 'start' ? strings.dateHint : strings.end"
-          spellcheck="false"
-          autocomplete="off"
           @focus="side = which; ($event.target as HTMLInputElement).select()"
           @change="commit(which)"
           @keydown="onInputKey($event, which)"
-        >
-        <input
+        />
+        <component
+          :is="Input"
           v-if="withTime && (which === 'start' ? start : end)"
           type="time"
           class="pl-date__time"
-          :value="time(which === 'start' ? start : end)"
+          :model-value="time(which === 'start' ? start : end)"
           :aria-label="which === 'start' ? strings.startTime : strings.endTime"
           @focus="side = which"
           @change="setTime(which, $event)"
-        >
+        />
       </div>
       <p v-if="bad" class="pl-date__bad" role="alert">{{ strings.notADate }}</p>
     </div>
@@ -219,49 +218,40 @@ function setTime(which: 'start' | 'end', e: Event) {
       </div>
     </div>
 
-    <div class="pl-date__foot">
-      <button type="button" class="pl-date__opt" role="switch" :aria-checked="withEnd" @click="toggleEnd"><span>{{ strings.endDate }}</span><i class="pl-date__switch" aria-hidden="true" /></button>
-      <button type="button" class="pl-date__opt" role="switch" :aria-checked="withTime" @click="toggleTime"><span>{{ strings.includeTime }}</span><i class="pl-date__switch" aria-hidden="true" /></button>
+    <div class="pop-foot pl-date__foot">
+      <label class="pl-date__opt"><span>{{ strings.endDate }}</span><component :is="Switch" :model-value="withEnd" :label="strings.endDate" @update:model-value="toggleEnd" /></label>
+      <label class="pl-date__opt"><span>{{ strings.includeTime }}</span><component :is="Switch" :model-value="withTime" :label="strings.includeTime" @update:model-value="toggleTime" /></label>
       <div class="pl-date__acts">
-        <button type="button" class="pl-date__act" @click="pick(today)">{{ strings.today }}</button>
-        <button v-if="value" type="button" class="pl-date__act" :title="dateText(value, store.now.value)" @click="emit('change', null); emit('done')">{{ strings.clear }}</button>
+        <component :is="Button" variant="ghost" size="sm" @click="pick(today)">{{ strings.today }}</component>
+        <component :is="Button" v-if="value" variant="ghost" size="sm" :title="dateText(value, store.now.value)" @click="emit('change', null); emit('done')">{{ strings.clear }}</component>
       </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-.pl-date { padding: var(--space-2); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
-.pl-date__fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
-.pl-date__field { display: flex; align-items: center; height: 30px; background: var(--bg-inset); border: 1px solid var(--line); border-radius: var(--radius-sm); }
-.pl-date__field:focus-within { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
-.pl-date__field.is-on:not(:focus-within) { border-color: var(--line-strong); }
-.pl-date__field.is-bad { border-color: color-mix(in oklch, var(--ripe-error) 60%, transparent); }
-.pl-date__field input { flex: 1; min-width: 0; height: 100%; padding: 0 var(--space-2); border: 0; background: none; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
-.pl-date__field input:focus-visible { outline: none; }
-.pl-date__field input::placeholder { color: var(--fg-faint); }
-.pl-date__field .pl-date__time { flex: none; width: 84px; padding-right: 4px; border-left: 1px solid var(--line-soft); }
-.pl-date__bad { margin: 0; font-size: var(--text-xs); color: var(--ripe-error-fg); }
-.pl-date__month { display: flex; align-items: center; padding-left: var(--space-2); font-weight: 560; }
+.pl-date { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.pl-date__fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.pl-date__field { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
+/* The one the calendar sets. */
+.pl-date__field.is-on > .m-box:first-child { border-color: var(--line-strong); }
+.pl-date__time { flex: none; width: 96px; }
+.pl-date__bad { margin: 0; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--ripe-error-fg); }
+.pl-date__month { display: flex; align-items: center; padding-left: 8px; font-weight: var(--strong); }
 .pl-date__month span { flex: 1; }
 .pl-date__week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
-.pl-date__name { height: 22px; line-height: 22px; text-align: center; font-size: var(--text-2xs); color: var(--fg-subtle); overflow: hidden; }
+.pl-date__name { height: 24px; line-height: 24px; text-align: center; font-size: var(--text-xs); color: var(--fg-subtle); overflow: hidden; }
 .pl-date__cell { display: grid; padding: 1px 0; }
-.pl-date__cell.is-range { background: var(--accent-soft); }
-.pl-date__day { height: 28px; border-radius: var(--radius-sm); font-size: var(--text-sm); font-variant-numeric: tabular-nums; color: var(--fg); }
+.pl-date__cell.is-range { background: var(--bg-hover); }
+.pl-date__day { height: var(--h-row); border-radius: var(--radius-sm); font-size: var(--text-sm); font-variant-numeric: tabular-nums; color: var(--fg); }
 .pl-date__day:hover { background: var(--bg-hover); }
-.pl-date__day.is-out { color: var(--fg-faint); }
-.pl-date__day.is-today { color: var(--accent-ink); font-weight: 640; }
+.pl-date__day:focus-visible { outline-offset: -2px; border-radius: var(--radius-sm); }
+.pl-date__day.is-out { color: var(--fg-subtle); }
+.pl-date__day.is-today { color: var(--accent-ink); font-weight: var(--strong); }
 .pl-date__day.is-selected { background: var(--accent); color: var(--accent-fg); }
-.pl-date__foot { display: grid; padding-top: var(--space-1); border-top: 1px solid var(--line-soft); }
-.pl-date__opt { display: flex; align-items: center; height: 30px; padding: 0 var(--space-2); border-radius: var(--radius-sm); font-size: var(--text-sm); color: var(--fg); text-align: left; }
+.pl-date__foot { margin-top: 0; }
+.pl-date__opt { display: flex; align-items: center; min-height: var(--h-row); padding: 0 8px; border-radius: var(--radius-sm); cursor: pointer; }
 .pl-date__opt span { flex: 1; }
-.pl-date__opt:hover, .pl-date__act:hover { background: var(--bg-hover); }
-.pl-date__switch { position: relative; width: 26px; height: 16px; border-radius: var(--radius-pill); background: var(--line-strong); transition: background var(--dur-fast) var(--ease-out); }
-.pl-date__switch::after { content: ''; position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--bg-raised); transition: transform var(--dur-fast) var(--ease-out); }
-[aria-checked='true'] > .pl-date__switch { background: var(--accent); }
-[aria-checked='true'] > .pl-date__switch::after { transform: translateX(10px); }
+.pl-date__opt:hover { background: var(--bg-hover); }
 .pl-date__acts { display: flex; justify-content: space-between; }
-.pl-date__act { height: 28px; padding: 0 var(--space-2); border-radius: var(--radius-sm); font-size: var(--text-sm); color: var(--fg-muted); }
-.pl-date__act:hover { color: var(--fg); }
 </style>

@@ -4,14 +4,23 @@ import IconButton from '~/components/ui/IconButton.vue'
 import ProjectBadge from '~/components/ui/ProjectBadge.vue'
 import RipenessDot from '~/components/ui/RipenessDot.vue'
 import UiButton from '~/components/ui/UiButton.vue'
+import UiCheckbox from '~/components/ui/UiCheckbox.vue'
+import UiDialog from '~/components/ui/UiDialog.vue'
 import UiField from '~/components/ui/UiField.vue'
+import UiInput from '~/components/ui/UiInput.vue'
 import UiMenu from '~/components/ui/UiMenu.vue'
+import UiSearch from '~/components/ui/UiSearch.vue'
+import UiSegmented from '~/components/ui/UiSegmented.vue'
+import UiSelect from '~/components/ui/UiSelect.vue'
+import UiSwitch from '~/components/ui/UiSwitch.vue'
+import UiTextarea from '~/components/ui/UiTextarea.vue'
 import { useThreads } from '~/stores/threads'
 import { useWorkspace } from '~/stores/workspace'
 import { hasUnreadResult } from '~/types/chat'
 import { baseName } from '~/utils/paths'
 import { pluginRowItems } from '../menus'
-import type { PluginMenuRow, PluginUiComponents } from '../types'
+import type { PluginIcon as IconSource, PluginMenuRow, PluginUiComponents } from '../types'
+import { iconComponent } from '../icons'
 import PluginIcon from './PluginIcon.vue'
 
 /**
@@ -86,10 +95,35 @@ const Markdown = defineComponent({
   setup: props => () => h(ChatMarkdown, { text: String(props.text ?? ''), base: props.base ?? null, threadId: null }),
 })
 
+/** A field of Mango's that takes a plugin's own kinds of icon; everything else (attributes, listeners, slots, `focus()`) is the field's. */
+const iconField = (name: string, field: Component): Component => defineComponent({
+  name,
+  inheritAttrs: false,
+  setup(_, { attrs, slots, expose }) {
+    const el = ref<{ focus?: (o?: FocusOptions) => void; blur?: () => void; select?: () => void; el?: HTMLElement | null } | null>(null)
+    expose({ focus: (o?: FocusOptions) => el.value?.focus?.(o), blur: () => el.value?.blur?.(), select: () => el.value?.select?.(), el: computed(() => el.value?.el ?? null) })
+    const drawn = (o: { icon?: IconSource }) => (o && typeof o === 'object' && o.icon ? { ...o, icon: iconComponent(o.icon) } : o)
+    return () => h(field, {
+      ...attrs,
+      ...(attrs.icon ? { icon: iconComponent(attrs.icon as IconSource) } : {}),
+      ...(Array.isArray(attrs.options) ? { options: attrs.options.map(drawn) } : {}),
+      ref: el,
+    }, slots)
+  },
+})
+
 const shared = {
   Button: UiButton,
   IconButton,
   Field: UiField,
+  Input: iconField('PluginInput', UiInput),
+  Search: UiSearch,
+  Textarea: UiTextarea,
+  Select: iconField('PluginSelect', UiSelect as Component),
+  Segmented: iconField('PluginSegmented', UiSegmented as Component),
+  Switch: UiSwitch,
+  Checkbox: UiCheckbox as Component,
+  Dialog: UiDialog,
   Icon: PluginIcon,
   ThreadDot,
   ProjectBadge: PluginProjectBadge,

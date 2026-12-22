@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
-import { ExternalLink, Plus, RefreshCw } from 'lucide-vue-next'
+import { RefreshCw } from 'lucide-vue-next'
 import type { HostingAccount, HostingCli, HostingToolId } from '~/types/ipc'
 import { call, openExternal } from '~/composables/useBackend'
 import { normalizeHost } from '~/utils/gitHosts'
 import SettingsGroup from './SettingsGroup.vue'
 import SettingsRow from './SettingsRow.vue'
 import SettingsItem from './SettingsItem.vue'
-import SettingsStatus from './SettingsStatus.vue'
 import SettingsCliJob from './SettingsCliJob.vue'
 
 /**
@@ -180,7 +179,7 @@ const adding = ref(false)
 const draft = ref('')
 const draftError = ref<string | null>(null)
 const hintId = useId()
-const input = ref<HTMLInputElement | null>(null)
+const input = ref<{ focus: () => void } | null>(null)
 
 async function askHost() {
   actionError.value = null
@@ -236,54 +235,50 @@ function help() {
 <template>
   <SettingsGroup ref="root" :title="title" :aside="aside">
     <template v-if="view === 'ready' && !adding" #actions>
-      <UiButton size="sm" variant="ghost" :disabled="busy" @click="askHost"><Plus />{{ t('agents.hosting.signInOther') }}</UiButton>
+      <UiButton size="sm" variant="ghost" :disabled="busy" @click="askHost">{{ t('agents.hosting.signInOther') }}</UiButton>
     </template>
 
     <!-- the CLI -->
     <SettingsRow :label="name" :keywords="tool">
       <template #label>
-        {{ name }}<span v-if="cli?.installed && cli.version" class="ver tabular">{{ cli.version }}</span>
+        {{ name }} <span v-if="cli?.installed && cli.version" class="m-second tabular">{{ cli.version }}</span>
       </template>
       <template v-if="view === 'error' || view === 'missing' || !!cli?.path" #hint>
         <span v-if="view === 'error'" class="selectable">{{ checkError }}</span>
         <template v-else-if="view === 'missing'">
-          <i18n-t keypath="agents.cli.notFound" scope="global"><template #command><code>{{ tool }}</code></template></i18n-t>
+          <i18n-t keypath="agents.cli.notFound" scope="global"><template #command>{{ tool }}</template></i18n-t>
           <template v-if="!job">
             {{ ' ' }}<i18n-t v-if="cli?.install" keypath="agents.hosting.canInstall" scope="global">
               <template #via>{{ cli.install.via }}</template>
-              <template #command><code class="selectable">{{ cli.install.command }}</code></template>
+              <template #command><span class="m-mono selectable">{{ cli.install.command }}</span></template>
             </i18n-t>
             <template v-else>{{ t('agents.hosting.installYourself') }}</template>
           </template>
         </template>
-        <code v-else class="path selectable">{{ cli?.path }}</code>
+        <span v-else class="m-mono path selectable">{{ cli?.path }}</span>
       </template>
 
-      <SettingsStatus v-if="view === 'checking'" tone="busy">{{ t('agents.cli.checkingSignIn') }}</SettingsStatus>
-      <template v-else-if="view === 'error'">
-        <SettingsStatus tone="bad">{{ t('agents.cli.checkFailed') }}</SettingsStatus>
-        <UiButton size="sm" data-land :loading="rechecking" @click="recheck">{{ t('common.actions.retry') }}</UiButton>
-      </template>
-      <template v-else-if="view === 'missing'">
-        <SettingsStatus>{{ t('agents.cli.notInstalled') }}</SettingsStatus>
-        <template v-if="!job">
-          <UiButton v-if="cli?.install" size="sm" data-land @click="begin('install')">{{ t('common.actions.install') }}</UiButton>
-          <UiButton v-else size="sm" variant="ghost" data-land @click="help"><ExternalLink />{{ t('agents.cli.howToInstall') }}</UiButton>
-        </template>
-      </template>
       <UiIconButton
         v-if="view === 'ready' || view === 'missing'"
-        size="sm"
         :label="t('agents.hosting.recheck', { name })"
         :disabled="rechecking || loading"
         @click="recheck"
       >
         <RefreshCw :class="{ 'is-turning': rechecking || loading }" />
       </UiIconButton>
+      <UiStatus v-if="view === 'checking'" tone="busy">{{ t('agents.cli.checkingSignIn') }}</UiStatus>
+      <template v-else-if="view === 'error'">
+        <UiStatus tone="bad">{{ t('agents.cli.checkFailed') }}</UiStatus>
+        <UiButton data-land :loading="rechecking" @click="recheck">{{ t('common.actions.retry') }}</UiButton>
+      </template>
+      <template v-else-if="view === 'missing' && !job">
+        <UiButton v-if="cli?.install" data-land @click="begin('install')">{{ t('common.actions.install') }}</UiButton>
+        <UiButton v-else data-land @click="help">{{ t('agents.cli.howToInstall') }}</UiButton>
+      </template>
     </SettingsRow>
 
     <!-- the installer, under the CLI -->
-    <div v-if="job?.kind === 'install'" class="vcs-below">
+    <div v-if="job?.kind === 'install'" class="under">
       <SettingsCliJob
         :phase="job.phase"
         :title="jobTitle"
@@ -311,31 +306,29 @@ function help() {
       :name="r.host"
       :meta="r.account
         ? [r.account.user, !r.account.active && t('agents.hosting.notInUse'), r.account.fromEnv && t('agents.hosting.fromEnv'), !r.account.ok && r.account.error]
-        : r.host === defaultHost ? [tool === 'gh' ? t('agents.hosting.ghNeeds') : t('agents.hosting.glabNeeds')] : []"
+        : r.host === defaultHost ? [t('agents.cli.notSignedIn'), tool === 'gh' ? t('agents.hosting.ghNeeds') : t('agents.hosting.glabNeeds')] : []"
     >
       <template #icon><component :is="icon" /></template>
 
       <template v-if="r.account">
-        <SettingsStatus :tone="r.account.ok ? 'good' : 'warn'">{{ r.account.ok ? t('agents.cli.signedIn') : t('agents.hosting.signInFailed') }}</SettingsStatus>
+        <UiStatus :tone="r.account.ok ? 'good' : 'warn'">{{ r.account.ok ? t('agents.cli.signedIn') : t('agents.hosting.signInFailed') }}</UiStatus>
         <template v-if="!r.account.fromEnv">
-          <UiButton v-if="!r.account.ok" size="sm" variant="ghost" :disabled="busy" @click="begin('login', r.host)">{{ t('agents.hosting.signInAgain') }}</UiButton>
           <UiButton
-            size="sm"
             variant="ghost"
             data-land
             :loading="signingOut === keyOf(r.account)"
             :aria-label="r.account.user ? t('agents.hosting.signOutAs', { host: r.host, user: r.account.user }) : t('agents.cli.signOutOf', { name: r.host })"
             @click="signOut(r, r.account)"
           >{{ t('common.actions.signOut') }}</UiButton>
+          <UiButton v-if="!r.account.ok" :disabled="busy" @click="begin('login', r.host)">{{ t('agents.hosting.signInAgain') }}</UiButton>
         </template>
       </template>
       <template v-else-if="!(job?.kind === 'login' && job.host === r.host)">
-        <SettingsStatus>{{ t('agents.cli.notSignedIn') }}</SettingsStatus>
-        <UiButton size="sm" data-land :disabled="busy" :aria-label="t('agents.cli.signInTo', { name: r.host })" @click="begin('login', r.host)">{{ t('common.actions.signIn') }}</UiButton>
+        <UiButton data-land :disabled="busy" :aria-label="t('agents.cli.signInTo', { name: r.host })" @click="begin('login', r.host)">{{ t('common.actions.signIn') }}</UiButton>
       </template>
 
       <template v-if="(job?.kind === 'login' && job.host === r.host && r.key === r.host) || actionError?.key === r.key" #below>
-        <p v-if="actionError?.key === r.key" class="err selectable" role="alert">{{ actionError.text }}</p>
+        <p v-if="actionError?.key === r.key" class="bad selectable" role="alert">{{ actionError.text }}</p>
         <SettingsCliJob
           v-if="job?.kind === 'login' && job.host === r.host && r.key === r.host"
           :phase="job.phase"
@@ -353,8 +346,8 @@ function help() {
         >
           <template #hint>
             <i18n-t keypath="agents.hosting.loginHint" scope="global">
-              <template #keys><kbd>{{ pasteMod }}</kbd><kbd>V</kbd></template>
-              <template #enter><kbd>Enter</kbd></template>
+              <template #keys>{{ pasteMod }} V</template>
+              <template #enter>Enter</template>
             </i18n-t>
           </template>
         </SettingsCliJob>
@@ -362,29 +355,18 @@ function help() {
     </SettingsItem>
 
     <!-- sign in to another server -->
-    <form v-if="adding" class="add" @submit.prevent="signInOther" @keydown.esc.prevent="cancelHost">
-      <div class="add__line">
-        <input
-          ref="input"
-          v-model="draft"
-          class="input-compact add__input"
-          :class="{ 'has-error': !!draftError }"
-          type="text"
-          spellcheck="false"
-          autocomplete="off"
-          :placeholder="otherPlaceholder"
-          :aria-label="t('agents.hosting.server')"
-          :aria-describedby="hintId"
-          :aria-invalid="!!draftError || undefined"
-          @input="draftError = null"
-        >
-        <span class="add__actions">
-          <UiButton size="sm" variant="ghost" @click="cancelHost">{{ t('common.actions.cancel') }}</UiButton>
-          <UiButton size="sm" type="submit">{{ t('common.actions.signIn') }}</UiButton>
-        </span>
-      </div>
-      <p v-if="draftError" :id="hintId" class="add__hint add__hint--error" role="alert">{{ draftError }}</p>
-      <p v-else :id="hintId" class="add__hint">{{ otherHint }}</p>
+    <form v-if="adding" @submit.prevent="signInOther" @keydown.esc.prevent="cancelHost">
+      <SettingsRow :label="t('agents.hosting.server')">
+        <template #hint>
+          <span v-if="draftError" :id="hintId" class="bad" role="alert">{{ draftError }}</span>
+          <span v-else :id="hintId">{{ otherHint }}</span>
+        </template>
+        <template #default="{ labelId }">
+          <UiInput ref="input" v-model="draft" mono :placeholder="otherPlaceholder" :invalid="!!draftError" :aria-labelledby="labelId" :aria-describedby="hintId" @update:model-value="draftError = null" />
+          <UiButton variant="ghost" @click="cancelHost">{{ t('common.actions.cancel') }}</UiButton>
+          <UiButton type="submit">{{ t('common.actions.signIn') }}</UiButton>
+        </template>
+      </SettingsRow>
     </form>
 
     <slot />
@@ -394,28 +376,11 @@ function help() {
 </template>
 
 <style scoped>
-.ver { margin-left: var(--space-2); font-family: var(--font-mono); font-size: 11px; color: var(--fg-faint); }
-.path { font-size: 11px; color: var(--fg-subtle); overflow-wrap: anywhere; }
-:deep(.srow__hint code) { font-size: 11px; color: var(--fg-muted); overflow-wrap: anywhere; }
-.is-turning { animation: vcs-turn 0.8s linear infinite; }
-@keyframes vcs-turn { to { transform: rotate(360deg); } }
+.path { font-size: var(--text-xs); }
+.bad { margin: 0; color: var(--ripe-error-fg); text-wrap: pretty; }
+/* The installer, under the row it belongs to. */
+.under { padding: 0 24px 16px; }
+.is-turning { animation: turn 0.8s linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .is-turning { animation: none; } }
-
-/* A panel under the row above it (the installer): part of that row, so no divider. */
-.vcs-below { padding: 0 var(--space-4) var(--space-3); }
-:global(.sgroup__card > .vcs-below.vcs-below) { box-shadow: none; }
-.err { margin: 0 0 var(--space-2); font-size: var(--text-xs); color: var(--ripe-error-fg); text-wrap: pretty; }
-.err:last-child { margin-bottom: 0; }
-
-.add { display: grid; gap: 6px; padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4); }
-.add__line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.add__input {
-  flex: 0 1 280px;
-  min-width: 160px;
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-}
-.add__actions { margin-left: auto; display: inline-flex; align-items: center; gap: var(--space-1); }
-.add__hint { margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); line-height: var(--leading-tight); text-wrap: pretty; }
-.add__hint--error { color: var(--ripe-error-fg); }
 </style>

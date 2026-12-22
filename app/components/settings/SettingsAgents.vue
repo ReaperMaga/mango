@@ -11,6 +11,7 @@ const checkSeq = new Map<string, number>()
 </script>
 
 <script setup lang="ts">
+import { KeyRound } from 'lucide-vue-next'
 import type { AuthStatus, ProviderInfo } from '~/types/ipc'
 import { AGENTS, cliOf, type AgentId, type ProviderId } from '~/types/chat'
 import { call } from '~/composables/useBackend'
@@ -24,9 +25,7 @@ import { useNow } from '~/utils/time'
 import SettingsSection from './SettingsSection.vue'
 import SettingsGroup from './SettingsGroup.vue'
 import SettingsItem from './SettingsItem.vue'
-import SettingsStatus from './SettingsStatus.vue'
 import SettingsRow from './SettingsRow.vue'
-import SettingsSwitch from './SettingsSwitch.vue'
 import SettingsAgentRow, { authView } from './SettingsAgentRow.vue'
 import SettingsProviderRow from './SettingsProviderRow.vue'
 
@@ -182,26 +181,25 @@ const providerRows = computed(() => providers.list.map((p) => {
 <template>
   <div ref="root" class="agents">
     <SettingsSection v-show="onList" :title="t('settings.nav.agents')" :description="t('agents.page.description')">
-      <SettingsGroup :note="t('agents.page.later')">
+      <SettingsGroup :title="t('agents.page.here')">
         <SettingsItem
           v-for="row in agentRows"
           :key="row.id"
           :name="AGENTS[row.id].name"
           :meta="row.meta"
-          :dim="row.view === 'missing'"
           to
           @open="open(row.id)"
         >
           <template #icon><UiAgentIcon :agent="row.id" /></template>
-          <UiButton v-if="row.view === 'missing'" size="sm" @click="ws.openSetup()">{{ t('agents.cli.installMore') }}</UiButton>
-          <SettingsStatus v-else-if="row.view === 'in'" tone="good">{{ AGENT_CLI[row.id]?.optionalSignIn ? t('start.setup.ready') : t('agents.cli.signedIn') }}</SettingsStatus>
-          <SettingsStatus v-else-if="row.view === 'out'" tone="warn">{{ t('agents.cli.notSignedIn') }}</SettingsStatus>
-          <SettingsStatus v-else-if="row.view === 'error'" tone="bad">{{ t('agents.cli.checkFailed') }}</SettingsStatus>
-          <SettingsStatus v-else tone="busy">{{ t('agents.page.checking') }}</SettingsStatus>
+          <UiButton v-if="row.view === 'missing'" @click="ws.openSetup()">{{ t('agents.cli.installMore') }}</UiButton>
+          <UiStatus v-else-if="row.view === 'in'" tone="good">{{ AGENT_CLI[row.id]?.optionalSignIn ? t('start.setup.ready') : t('agents.cli.signedIn') }}</UiStatus>
+          <UiStatus v-else-if="row.view === 'out'" tone="warn">{{ t('agents.cli.notSignedIn') }}</UiStatus>
+          <UiStatus v-else-if="row.view === 'error'" tone="bad">{{ t('agents.cli.checkFailed') }}</UiStatus>
+          <UiStatus v-else tone="busy">{{ t('agents.page.checking') }}</UiStatus>
         </SettingsItem>
       </SettingsGroup>
 
-      <SettingsGroup v-if="providers.list.length" :title="t('agents.providers.title')" :aside="t('agents.providers.aside')">
+      <SettingsGroup v-if="providers.list.length" :title="t('agents.providers.title')">
         <SettingsItem
           v-for="row in providerRows"
           :key="row.info.id"
@@ -210,28 +208,27 @@ const providerRows = computed(() => providers.list.map((p) => {
           to
           @open="open(row.info.id)"
         >
-          <!-- A provider's mark is a framed monogram: in the tile, just its letter. -->
-          <template #icon><span class="letter">{{ row.name.trim().charAt(0).toUpperCase() }}</span></template>
+          <template #icon><KeyRound /></template>
           <template #meta>
-            <span v-if="row.billing">{{ row.billing }}</span>
-            <span v-if="row.balance" class="tabular" :class="{ bad: row.balance.low }">{{ row.balance.text }}</span>
-            <span v-if="row.info.id === 'custom'" :class="{ mono: !!row.info.custom }">{{ row.info.custom?.baseUrl || t('agents.providers.custom.note') }}</span>
+            <template v-if="row.info.id === 'custom'">{{ row.info.custom?.baseUrl || t('agents.providers.custom.note') }}</template>
+            <template v-else>{{ row.billing }}</template>
+            <template v-if="row.balance"> · <span class="tabular" :class="{ bad: row.balance.low }">{{ row.balance.text }}</span></template>
           </template>
-          <SettingsStatus v-if="row.view === 'missing'" tone="warn">{{ t('agents.providers.needsClaude') }}</SettingsStatus>
-          <SettingsStatus v-else-if="row.view === 'unset'">{{ t('agents.providers.notSetUp') }}</SettingsStatus>
-          <SettingsStatus v-else-if="row.view === 'ready'" :tone="row.incomplete ? 'warn' : 'good'">{{ t('agents.providers.keySaved') }}</SettingsStatus>
-          <SettingsStatus v-else>{{ t('agents.providers.noKey') }}</SettingsStatus>
+          <UiStatus v-if="row.view === 'missing'" tone="warn">{{ t('agents.providers.needsClaude') }}</UiStatus>
+          <span v-else-if="row.view === 'unset'" class="quiet">{{ t('agents.providers.notSetUp') }}</span>
+          <UiStatus v-else-if="row.view === 'ready'" :tone="row.incomplete ? 'warn' : 'good'">{{ t('agents.providers.keySaved') }}</UiStatus>
+          <span v-else class="quiet">{{ t('agents.providers.noKey') }}</span>
         </SettingsItem>
       </SettingsGroup>
-      <SettingsGroup v-else-if="providers.loadError" :title="t('agents.providers.title')" bare>
-        <p class="error selectable" role="alert">{{ providers.loadError }}</p>
+      <SettingsGroup v-else-if="providers.loadError" :title="t('agents.providers.title')">
+        <SettingsRow :label="providers.loadError"><template #label><span class="bad selectable" role="alert">{{ providers.loadError }}</span></template></SettingsRow>
       </SettingsGroup>
 
       <!-- The `mango-agents` tools: off until chosen, since calls spend the other agent's quota. -->
       <SettingsGroup :title="t('agents.calls.title')">
         <SettingsRow :label="t('agents.calls.label')" :hint="t('agents.calls.hint')" keywords="mcp ask_agent mango-agents">
           <template #default="{ labelId }">
-            <SettingsSwitch :model-value="ws.agentCalls" :labelledby="labelId" @update:model-value="v => ws.setAgentCalls(v)" />
+            <UiSwitch :model-value="ws.agentCalls" :labelledby="labelId" @update:model-value="v => ws.setAgentCalls(v)" />
           </template>
         </SettingsRow>
       </SettingsGroup>
@@ -262,7 +259,5 @@ const providerRows = computed(() => providers.list.map((p) => {
 
 <style scoped>
 .bad { color: var(--ripe-error-fg); }
-.letter { font-size: var(--text-xs); font-weight: 600; color: var(--fg-muted); }
-.mono { font-family: var(--font-mono); font-size: 11px; }
-.error { margin: 0 2px; font-size: var(--text-xs); color: var(--ripe-error-fg); }
+.quiet { font-size: var(--text-xs); color: var(--fg-subtle); }
 </style>

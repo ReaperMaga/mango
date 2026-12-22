@@ -544,7 +544,7 @@ const mock = (() => {
           return
         }
         const p = ptys.get(args.id)
-        if (!p) return
+        if (!p) return envs.ptyInput(args.id, String(args.data))
         for (const ch of String(args.data)) {
           if (ch === '\r') { emit('pty://data', { id: args.id, data: '\r\n' }); runLine(args.id, p, p.line); p.line = '' }
           else if (ch === '\x7f') { if (p.line) { p.line = p.line.slice(0, -1); emit('pty://data', { id: args.id, data: '\b \b' }) } }
@@ -560,7 +560,7 @@ const mock = (() => {
         { id: 'sh', name: 'sh', path: '/bin/sh', args: ['-l'], isDefault: false },
       ]
       case 'pty_resize': return
-      case 'pty_kill': ptys.delete(args.id); endRun(args.id, null); return
+      case 'pty_kill': ptys.delete(args.id); envs.ptyKill(args.id); endRun(args.id, null); return
       case 'agent_auth_status': if (isProvider(args.agent)) return mockProviderAuth(args.agent, !!setupTools.find(t => t.id === 'claude')?.installed)
         return {
         agent: args.agent, installed: !!setupTools.find(t => t.id === args.agent)?.installed, loggedIn: args.agent === 'claude' || args.agent === 'opencode',

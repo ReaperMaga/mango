@@ -12,20 +12,16 @@ test('a recorded goal never signals successful completion', () => {
   }
 })
 
-test('the goal card and inspector name the goal instead of reading "Unknown"', async () => {
+test('the goal check says what it is, never "Unknown"', async () => {
   const { readFileSync } = await import('node:fs')
-  const read = (name: string) => readFileSync(new URL('../app/components/orchestrator/' + name + '.vue', import.meta.url), 'utf8')
-  const canvas = read('OrchestratorGraphCanvas')
-  assert.match(canvas, /const stateText = \(node: GraphNode, status: GraphStatus\) => node\.kind === 'goal' && status === 'unknown' \? kindText\('goal'\)/)
-  assert.doesNotMatch(canvas, /const status = s\.state \? statusText\(/)
-  assert.match(read('OrchestratorGraphInspector'), /node\.kind === 'goal' && status === 'unknown' \? kindText\('goal'\)/)
+  const words = readFileSync(new URL('../app/composables/runStepWords.ts', import.meta.url), 'utf8')
+  assert.match(words, /case 'goal':[\s\S]{0,240}teamUI\.goalNotMet' : 'teamUI\.goalCheck'/)
+  assert.doesNotMatch(words, /status\.unknown/)
 })
 
-test('a retry card keeps room for its title: the long retry label stays in the accessible name', async () => {
+test('a step tried again keeps room for its title: how often is in the panel', async () => {
   const { readFileSync } = await import('node:fs')
-  const canvas = readFileSync(new URL('../app/components/orchestrator/OrchestratorGraphCanvas.vue', import.meta.url), 'utf8')
-  assert.match(canvas, /t\(a\.retry && !short \? 'graphUI\.retryAttempt' : 'graphUI\.attempt'/)
-  assert.match(canvas, /attempt: attemptText\(s\.node, true\)/)
-  // On the status line, never beside the title.
-  assert.doesNotMatch(canvas, /class="graph__title">[^\n]*\n\s*<span v-if="words\.get\(s\.id\)\?\.attempt"/)
+  const read = (name: string) => readFileSync(new URL('../app/components/orchestrator/' + name + '.vue', import.meta.url), 'utf8')
+  assert.match(read('OrchestratorStepPanel'), /t\('graphUI\.attempts'\), s\.earlier/)
+  assert.doesNotMatch(read('OrchestratorStep'), /earlier/)
 })

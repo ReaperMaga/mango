@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { Info, TriangleAlert } from 'lucide-vue-next'
 import type { Orchestration } from '~/types/orchestration'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { useWorkspace } from '~/stores/workspace'
@@ -34,8 +33,6 @@ const stateText = computed(() => {
   if (s.state === 'error' && s.detail) return s.detail
   return t(`orchestrator.setup.githubState.${s.state}`)
 })
-/** The words take the waiting grade only when it is on and cannot work; off, a reason is just a reason. */
-const tone = computed(() => (ready.value || info.value.state === 'checking' || (on.value && creatable.value) ? '' : on.value ? 'is-waiting' : 'is-quiet'))
 
 /** The repository's page: what was just made, else from `owner/repo` (or `host/owner/repo` off github.com). */
 const repoUrl = computed(() => {
@@ -101,125 +98,45 @@ async function create() {
 
 <template>
   <!-- Started: the choice is fixed; it is only said, with the repository when there is one. -->
-  <div v-if="run.status !== 'draft'" class="trk">
-    <div class="trk__text">
-      <span class="trk__label">{{ t('orchestrator.setup.github') }}</span>
-      <span class="trk__hint">{{ run.tracker ? (run.tracker.repo ? t('orchestrator.setup.githubFixedOn', { repo: run.tracker.repo }) : t('orchestrator.setup.githubFixedOnPlain')) : t('orchestrator.setup.githubFixedOff') }}</span>
-    </div>
-  </div>
-  <div v-else class="trk">
-    <div class="trk__line">
-      <div class="trk__text">
-        <span id="orc-github" class="trk__label">{{ t('orchestrator.setup.github') }}</span>
-        <span v-if="on" class="trk__hint">{{ t('orchestrator.setup.githubHint') }}</span>
-      </div>
-      <SettingsSwitch
-        :model-value="on"
-        labelledby="orc-github"
-        :disabled="!canToggle"
-        @update:model-value="(v: boolean) => orch.setTracker(run.id, v)"
-      />
-    </div>
-
-    <p v-if="on || !ready" class="trk__state" :class="tone" role="status">
-      <TriangleAlert v-if="tone === 'is-waiting'" aria-hidden="true" />
-      <span>
-        <i18n-t v-if="ready" keypath="orchestrator.setup.githubState.ready" tag="span" scope="global">
-          <template #repo><a class="trk__repo" :href="repoUrl" @click.prevent="openRepo">{{ info.repo }}</a></template>
-        </i18n-t>
-        <template v-else>{{ stateText }}</template>
-        <button v-if="info.state === 'signed-out'" type="button" class="trk__link" @click="ws.openVcs('github')">{{ t('orchestrator.setup.githubSignIn') }}</button>
-        <button v-else-if="info.state === 'no-gh'" type="button" class="trk__link" @click="ws.openVcs('github')">{{ t('orchestrator.setup.githubSettings') }}</button>
-      </span>
-    </p>
-    <!-- Made, but the first push from the environment failed: the repository is there, the code is not yet. -->
-    <p v-if="ready && made?.problem && made.repo === info.repo" class="trk__state is-waiting" role="status"><TriangleAlert aria-hidden="true" /><span>{{ made.problem }}</span></p>
-
+  <SettingsRow v-if="run.status !== 'draft'" :label="t('orchestrator.setup.github')" :hint="run.tracker ? (run.tracker.repo ? t('orchestrator.setup.githubFixedOn', { repo: run.tracker.repo }) : t('orchestrator.setup.githubFixedOnPlain')) : t('orchestrator.setup.githubFixedOff')" />
+  <template v-else>
+    <SettingsRow :label="t('orchestrator.setup.github')">
+      <template #hint>
+        <span :title="t('orchestrator.setup.githubHint')">{{ t('teamUI.set.githubHint') }}</span>
+        <span v-if="on || !ready" class="trk__state" :class="{ 'is-wait': on && !ready && !creatable && info.state !== 'checking' }" role="status">
+          <i18n-t v-if="ready" keypath="orchestrator.setup.githubState.ready" tag="span" scope="global"><template #repo><a :href="repoUrl" @click.prevent="openRepo">{{ info.repo }}</a></template></i18n-t>
+          <template v-else>{{ stateText }}</template>
+          <button v-if="info.state === 'signed-out' || info.state === 'no-gh'" type="button" @click="ws.openVcs('github')">{{ t(info.state === 'no-gh' ? 'orchestrator.setup.githubSettings' : 'orchestrator.setup.githubSignIn') }}</button>
+        </span>
+        <!-- Made, but the first push from the environment failed: the repository is there, the code is not yet. -->
+        <span v-if="ready && made?.problem && made.repo === info.repo" class="trk__state is-wait" role="status">{{ made.problem }}</span>
+        <span v-if="on" class="trk__state">{{ t('orchestrator.setup.githubFixed') }}</span>
+      </template>
+      <template #default="{ labelId }"><UiSwitch :model-value="on" :labelledby="labelId" :disabled="!canToggle" @update:model-value="(v: boolean) => orch.setTracker(run.id, v)" /></template>
+    </SettingsRow>
     <form v-if="showForm" class="trk__form" :aria-label="t('orchestrator.setup.repo.title')" @submit.prevent="create">
-      <p class="trk__form-head">{{ t('orchestrator.setup.repo.title') }}</p>
-      <div class="trk__field">
-        <label for="orc-repo-owner" class="trk__field-label">{{ t('orchestrator.setup.repo.owner') }}</label>
-        <OrchestratorSelect id="orc-repo-owner" v-model="owner" :label="t('orchestrator.setup.repo.owner')"
-          :options="ownerItems" :disabled="busy" :placeholder="orch.owners.loading ? t('orchestrator.setup.repo.loadingOwners') : '—'" />
+      <span class="m-name">{{ t('orchestrator.setup.repo.title') }}</span>
+      <div class="trk__two">
+        <UiField :label="t('orchestrator.setup.repo.owner')" :error="orch.owners.error">
+          <UiSelect v-model="owner" :label="t('orchestrator.setup.repo.owner')" :options="ownerItems" :disabled="busy" :placeholder="orch.owners.loading ? t('orchestrator.setup.repo.loadingOwners') : '—'" />
+        </UiField>
+        <UiField :label="t('orchestrator.setup.repo.name')" for="orc-repo-name" :error="nameProblem ? t(`orchestrator.setup.repo.nameProblem.${nameProblem}`) : undefined">
+          <UiInput id="orc-repo-name" v-model="name" maxlength="100" spellcheck="false" autocomplete="off" :disabled="busy" :invalid="!!nameProblem" @update:model-value="touched = true" />
+        </UiField>
       </div>
-      <p v-if="orch.owners.error" class="trk__error" role="alert">{{ orch.owners.error }}</p>
-      <div class="trk__field">
-        <label for="orc-repo-name" class="trk__field-label">{{ t('orchestrator.setup.repo.name') }}</label>
-        <input
-          id="orc-repo-name"
-          v-model="name"
-          class="trk__input"
-          :class="{ 'has-error': !!nameProblem }"
-          type="text"
-          maxlength="100"
-          spellcheck="false"
-          autocomplete="off"
-          :disabled="busy"
-          :aria-invalid="!!nameProblem"
-          :aria-describedby="nameProblem ? 'orc-repo-name-problem' : undefined"
-          @input="touched = true"
-        >
-      </div>
-      <p v-if="nameProblem" id="orc-repo-name-problem" class="trk__error" role="alert">{{ t(`orchestrator.setup.repo.nameProblem.${nameProblem}`) }}</p>
-      <div class="trk__field">
-        <span class="trk__field-label">{{ t('orchestrator.setup.repo.visibility') }}</span>
-        <SettingsSegmented
-          v-model="visibility"
-          :label="t('orchestrator.setup.repo.visibility')"
-          :options="[{ value: 'private', label: t('orchestrator.setup.repo.private'), disabled: busy }, { value: 'public', label: t('orchestrator.setup.repo.public'), disabled: busy }]"
-        />
-      </div>
-      <p class="trk__hint">{{ t('orchestrator.setup.repo.hint') }}</p>
-      <UiButton type="submit" size="sm" block :variant="confirming ? 'danger' : 'secondary'" :loading="busy" :disabled="!canCreate">
-        {{ busy ? t('orchestrator.setup.repo.creating') : confirming ? t('orchestrator.setup.repo.confirmPublic') : t('orchestrator.setup.repo.create') }}
-      </UiButton>
-      <p v-if="failed" class="trk__error" role="alert">{{ failed }}</p>
+      <UiField :label="t('orchestrator.setup.repo.visibility')" :hint="t('orchestrator.setup.repo.hint')">
+        <UiSegmented v-model="visibility" :label="t('orchestrator.setup.repo.visibility')" :options="[{ value: 'private', label: t('orchestrator.setup.repo.private'), disabled: busy }, { value: 'public', label: t('orchestrator.setup.repo.public'), disabled: busy }]" />
+      </UiField>
+      <p v-if="failed" class="is-fail" role="alert">{{ failed }}</p>
+      <div><UiButton type="submit" :variant="confirming ? 'danger' : 'secondary'" :loading="busy" :disabled="!canCreate">{{ busy ? t('orchestrator.setup.repo.creating') : confirming ? t('orchestrator.setup.repo.confirmPublic') : t('orchestrator.setup.repo.create') }}</UiButton></div>
     </form>
-
-    <p v-if="on" class="trk__fixed"><Info aria-hidden="true" />{{ t('orchestrator.setup.githubFixed') }}</p>
-  </div>
+  </template>
 </template>
 
 <style scoped>
-.trk { display: grid; gap: var(--space-2); }
-.trk__line { display: flex; align-items: flex-start; gap: var(--space-3); }
-.trk__text { flex: 1; min-width: 0; display: grid; gap: 2px; }
-.trk__label { font-size: var(--text-sm); font-weight: 560; color: var(--fg); }
-.trk__hint { margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); }
-.trk :deep(.switch) { margin-top: 2px; }
-.trk :deep(.switch:disabled) { opacity: 0.55; cursor: default; }
-.trk__state, .trk__fixed { display: flex; gap: 6px; margin: 0; font-size: var(--text-xs); color: var(--fg-muted); }
-.trk__state svg, .trk__fixed svg { width: 13px; height: 13px; flex: none; margin-top: 2px; }
-.trk__state.is-waiting { color: var(--fg-muted); }
-.trk__state.is-waiting svg { color: var(--ripe-waiting); }
-.trk__state.is-quiet { color: var(--fg-subtle); }
-.trk__fixed { color: var(--fg-subtle); }
-.trk__repo { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--accent-ink); overflow-wrap: anywhere; text-decoration: none; }
-.trk__repo:hover { text-decoration: underline; }
-.trk__link { margin-left: 4px; padding: 0; font-size: inherit; color: var(--accent-ink); }
-.trk__link:hover { text-decoration: underline; }
-.trk__link:focus-visible, .trk__repo:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--radius-xs); }
-
-/* Making a repository: a few labelled lines under the state, no box around them. */
-.trk__form { display: grid; gap: var(--space-2); padding-left: var(--space-3); border-left: 1px solid var(--line); }
-.trk__form-head { margin: 0; font-size: var(--text-xs); font-weight: 600; color: var(--fg-muted); }
-.trk__field { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: var(--space-2); }
-.trk__field :deep(.seg) { justify-self: start; }
-.trk__field-label { font-size: var(--text-xs); color: var(--fg-subtle); }
-.trk__input {
-  width: 100%;
-  min-width: 0;
-  height: 28px;
-  padding: 0 var(--space-2);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--bg-inset);
-  color: var(--fg);
-  font: inherit;
-  font-size: var(--text-sm);
-}
-.trk__input:focus { outline: none; border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
-.trk__input.has-error { border-color: color-mix(in oklch, var(--ripe-error) 60%, transparent); }
-.trk__input:disabled { opacity: 0.55; }
-.trk__error { margin: 0; font-size: var(--text-xs); color: var(--ripe-error-fg); }
+.trk__state { display: block; }
+.trk__state :is(a, button) { color: var(--fg); text-decoration: underline; text-underline-offset: 3px; }
+.trk__form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 4px 24px 20px; }
+.trk__form p { margin: 0; }
+.trk__two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 </style>

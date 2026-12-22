@@ -1,11 +1,9 @@
 <script setup lang="ts">
-import { Bell } from 'lucide-vue-next'
 import { useWorkspace, type NotifyPrefs } from '~/stores/workspace'
 import { sendTestNotification } from '~/composables/notify'
 import SettingsSection from './SettingsSection.vue'
 import SettingsGroup from './SettingsGroup.vue'
 import SettingsRow from './SettingsRow.vue'
-import SettingsSwitch from './SettingsSwitch.vue'
 
 const { t } = useI18n()
 
@@ -50,7 +48,7 @@ async function test() {
     <SettingsGroup>
       <SettingsRow :label="t('notifications.enabled')" :hint="t('notifications.enabledHint')">
         <template #default="{ labelId }">
-          <SettingsSwitch :model-value="prefs.enabled" :labelledby="labelId" @update:model-value="v => set('enabled', v)" />
+          <UiSwitch :model-value="prefs.enabled" :labelledby="labelId" @update:model-value="v => set('enabled', v)" />
         </template>
       </SettingsRow>
     </SettingsGroup>
@@ -58,38 +56,38 @@ async function test() {
     <SettingsGroup :title="t('notifications.when')">
       <SettingsRow :label="t('notifications.needsYou')" :hint="t('notifications.needsYouHint')" :disabled="off" :inert="off || undefined">
         <template #default="{ labelId }">
-          <SettingsSwitch :model-value="prefs.needsYou" :labelledby="labelId" @update:model-value="v => set('needsYou', v)" />
+          <UiSwitch :model-value="prefs.needsYou" :labelledby="labelId" @update:model-value="v => set('needsYou', v)" />
         </template>
       </SettingsRow>
       <SettingsRow :label="t('notifications.done')" :disabled="off" :inert="off || undefined">
         <template #default="{ labelId }">
-          <SettingsSwitch :model-value="prefs.done" :labelledby="labelId" @update:model-value="v => set('done', v)" />
+          <UiSwitch :model-value="prefs.done" :labelledby="labelId" @update:model-value="v => set('done', v)" />
         </template>
       </SettingsRow>
       <SettingsRow :label="t('notifications.failed')" :hint="t('notifications.failedHint')" :disabled="off" :inert="off || undefined">
         <template #default="{ labelId }">
-          <SettingsSwitch :model-value="prefs.failed" :labelledby="labelId" @update:model-value="v => set('failed', v)" />
+          <UiSwitch :model-value="prefs.failed" :labelledby="labelId" @update:model-value="v => set('failed', v)" />
         </template>
       </SettingsRow>
     </SettingsGroup>
 
     <SettingsGroup :title="t('notifications.how')">
       <template #actions>
-        <UiButton size="sm" variant="ghost" :loading="testing" :disabled="off" @click="test"><Bell aria-hidden="true" />{{ t('notifications.testSend') }}</UiButton>
+        <UiButton size="sm" variant="ghost" :loading="testing" :disabled="off" @click="test">{{ t('notifications.testSend') }}</UiButton>
       </template>
       <SettingsRow :label="t('notifications.backgroundOnly')" :hint="t('notifications.backgroundOnlyHint')" :disabled="off" :inert="off || undefined">
         <template #default="{ labelId }">
-          <SettingsSwitch :model-value="prefs.backgroundOnly" :labelledby="labelId" @update:model-value="v => set('backgroundOnly', v)" />
+          <UiSwitch :model-value="prefs.backgroundOnly" :labelledby="labelId" @update:model-value="v => set('backgroundOnly', v)" />
         </template>
       </SettingsRow>
       <SettingsRow :label="t('notifications.preview')" :hint="t('notifications.previewHint')" :disabled="off" :inert="off || undefined">
         <template #default="{ labelId }">
-          <SettingsSwitch :model-value="prefs.preview" :labelledby="labelId" @update:model-value="v => set('preview', v)" />
+          <UiSwitch :model-value="prefs.preview" :labelledby="labelId" @update:model-value="v => set('preview', v)" />
         </template>
       </SettingsRow>
       <SettingsRow :label="t('notifications.sound')" :disabled="off" :inert="off || undefined">
         <template #default="{ labelId }">
-          <SettingsSwitch :model-value="prefs.sound" :labelledby="labelId" @update:model-value="v => set('sound', v)" />
+          <UiSwitch :model-value="prefs.sound" :labelledby="labelId" @update:model-value="v => set('sound', v)" />
         </template>
       </SettingsRow>
       <template v-if="result" #note>

@@ -9,7 +9,6 @@ export const releases: Messages['releases'] = {
   prerelease: 'Vorabversion',
   draft: 'Entwurf',
   upcoming: 'Geplant',
-  upcomingHint: 'Das Veröffentlichungsdatum liegt noch in der Zukunft',
   waiting: 'Wartet',
   state: {
     running: 'Wird gebaut',
@@ -113,14 +112,14 @@ export const releases: Messages['releases'] = {
     github: 'Lauf abbrechen',
     gitlab: 'Pipeline abbrechen',
   },
-  none: 'Noch keine Releases',
+  none: 'Noch keine Releases. Push einen Versions-Tag, leg eines auf {site} an oder bitte einen Agenten darum.',
   noneHint: {
     github: 'Wenn du auf {site} ein Release veröffentlichst, erscheint es hier mit Dateien und Notizen. Baut ein Workflow es aus einem Tag, kannst du auch diesen Lauf hier verfolgen.',
     gitlab: 'Wenn du auf {site} ein Release veröffentlichst, erscheint es hier mit Dateien und Notizen. Baut eine Pipeline es aus einem Tag, kannst du auch diese Pipeline hier verfolgen.',
   },
-  noneStart: 'Oder leg auf {site} eines an oder bitte einen Agenten darum.',
   new: 'Neues Release auf {site}',
   inProgress: 'In Arbeit',
   byHand: 'Von Hand gestartet, kein Release',
   showOlder: 'Ältere anzeigen',
+  find: 'Name oder Tag',
 }

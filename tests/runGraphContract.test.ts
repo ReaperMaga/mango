@@ -6,7 +6,6 @@ import { collapsed, expanded, incompleteHistory } from './fixtures/runGraph.ts'
 test('phase expansion preserves topology, live observations and distinct review attempts', () => {
   assert.deepEqual(expanded.graph, collapsed.graph)
   assert.deepEqual(expanded.live, collapsed.live)
-  assert.notDeepEqual(expanded.viewport.expandedPhaseIds, collapsed.viewport.expandedPhaseIds)
   const { nodes, edges } = expanded.graph
   const review = nodes.find(n => n.kind === 'review')!
   const fix = nodes.find(n => n.kind === 'fix')!
@@ -29,7 +28,7 @@ test('node and directed edge identities distinguish retries and tuple boundaries
 })
 
 test('every edge, inspector and live observation belongs to its projection', () => {
-  for (const { graph, live, inspector, viewport } of [expanded, collapsed, incompleteHistory]) {
+  for (const { graph, live, inspector } of [expanded, collapsed, incompleteHistory]) {
     const ids = new Set(graph.nodes.map(n => n.id))
     assert.equal(graph.runId, live.runId)
     assert.equal(ids.size, graph.nodes.length)
@@ -39,7 +38,6 @@ test('every edge, inspector and live observation belongs to its projection', () 
       assert.ok(ids.has(e.from) && ids.has(e.to))
       assert.deepEqual(e, graphEdge(e.kind, e.from, e.to))
     }
-    assert.equal(inspector.nodeId, viewport.selectedNodeId)
     assert.ok(ids.has(inspector.nodeId))
     assert.ok(inspector.destinations.length <= graphDetailLimits.destinations)
     assert.ok(inspector.entries.length <= graphDetailLimits.entries)

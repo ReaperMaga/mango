@@ -881,6 +881,11 @@ export function activate(mango) {
 
   const button = (label, onClick) => h('button', { type: 'button', class: 'mango-unity__button', onClick }, label)
   const note = (text, kind) => h('p', { class: ['mango-unity__note', kind && `is-${kind}`, kind === 'error' && 'selectable'], role: kind === 'error' ? 'alert' : undefined }, text)
+  const glyph = (inner) => {
+    const icon = iconFor(inner, false, false, () => true)?.icon
+    // Mango's own drawings above, never text from the project.
+    return h('span', { class: 'mango-unity__icon', 'aria-hidden': 'true', innerHTML: icon ?? ICONS.asset })
+  }
   const section = (title, children, count) => h('section', { class: 'mango-unity__section' }, [
     h('h3', { class: 'mango-unity__title' }, [title, count === undefined ? null : h('span', { class: 'mango-unity__count' }, count)]),
     ...children,
@@ -901,6 +906,7 @@ export function activate(mango) {
   function pathList(paths, open, key = '') {
     return shortList(key, paths, ROWS_SHOWN, (path, i) => h('li', { key: `${i}:${path}` }, [
       h('button', { type: 'button', class: 'mango-unity__row', title: path, onClick: () => open(path, i) }, [
+        glyph(path),
         h('span', { class: 'mango-unity__name' }, nameOf(path)),
         h('span', { class: 'mango-unity__dir' }, parentOf(path)),
       ]),
@@ -969,7 +975,7 @@ export function activate(mango) {
       const count = [orphans, missing, miscased, duplicates, broken].reduce((n, list) => n + list.length, 0)
       const whole = !unread.length && !tooBig.length
       text = `${count ? plural(count, 'problem') : 'No problems'} in ${plural(checked, '.meta file')}${whole ? '' : ' that could be read'}.`
-      tone = count ? 'error' : whole ? 'good' : null
+      tone = count ? 'warn' : whole ? 'good' : null
     }
     // One live line through every state, so the result is said.
     const body = [
@@ -1112,7 +1118,7 @@ export function activate(mango) {
             : null,
           h('section', { class: 'mango-unity__section', 'aria-busy': !i }, [
             h('h3', { class: 'mango-unity__product' }, i?.product ?? (root || nameOf(slashes(trimEnd(at))))),
-            h('dl', { class: 'mango-unity__facts selectable' }, facts.flatMap(([term, value]) => [h('dt', term), h('dd', { title: value }, value)])),
+            h('dl', { class: 'mango-unity__facts selectable' }, facts.flatMap(([term, value]) => [h('dt', term), h('dd', { title: value, class: term === 'Status' && 'is-open' }, value)])),
             i ? null : note('Reading project…'),
           ]),
           section('Show in Files', [h('div', { class: 'mango-unity__checks' }, [toggle('meta', '.meta files'), toggle('generated', 'Generated files')])]),
@@ -1127,6 +1133,7 @@ export function activate(mango) {
                       title: scene.path,
                       onClick: () => showInFiles(at, root, scene.path),
                     }, [
+                      glyph(scene.path),
                       h('span', { class: 'mango-unity__name' }, nameOf(scene.path).replace(/\.unity$/, '')),
                       h('span', { class: 'mango-unity__dir' }, scene.enabled ? parentOf(scene.path) : 'Switched off'),
                     ]),
@@ -1150,6 +1157,10 @@ export function activate(mango) {
     id: 'unity',
     title: 'Unity',
     icon: ICONS.project,
+    info: () => {
+      const list = inView()
+      return list.length === 1 && list[0].version ? shortName(list[0].version).slice(6) : ''
+    },
     when: () => inView().length > 0,
     view: { component: UnityView },
   })

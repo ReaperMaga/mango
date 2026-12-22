@@ -52,5 +52,5 @@ watch(() => [props.active, ws.settingsAnchor] as const, ([on, anchor]) => {
 </template>
 
 <style scoped>
-.part { scroll-margin-top: var(--space-6); }
+.part { scroll-margin-top: 24px; }
 </style>

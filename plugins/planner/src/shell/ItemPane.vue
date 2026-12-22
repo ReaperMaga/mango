@@ -89,11 +89,11 @@ function reset() {
 </template>
 
 <style scoped>
-.pl-pane { position: relative; flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--bg-canvas); border-left: 1px solid var(--line-soft); }
+.pl-pane { position: relative; flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--paint-sheet); border-left: 1px solid var(--line-soft); }
 .pl-pane.is-overlay { position: absolute; inset: 0 0 0 auto; z-index: 6; box-shadow: var(--shadow-pop); border-left-color: var(--line); }
 .pl-pane__edge { position: absolute; top: 0; bottom: 0; left: -3px; width: 6px; cursor: col-resize; z-index: 7; touch-action: none; }
 .pl-pane__edge::after { content: ''; position: absolute; inset: 0 2px; transition: background var(--dur-fast) var(--ease-out); }
-.pl-pane__edge:hover::after, .pl-pane__edge.is-on::after { background: var(--accent-line); }
+.pl-pane__edge:hover::after, .pl-pane__edge.is-on::after { background: var(--line-strong); }
 .pl-pane__edge:focus-visible { outline: none; }
 .pl-pane__edge:focus-visible::after { background: var(--focus-ring); }
 </style>

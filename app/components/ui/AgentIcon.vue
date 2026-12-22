@@ -9,7 +9,7 @@ import { AGENTS, isProvider, type AgentId } from '~/types/chat'
  * cursor), in the text colour. A provider (Claude Code against
  * another endpoint) gets a plain monogram of its name in the text colour,
  * never a vendor's logo. Decorative: the agent's name is always written next
- * to it, so it is hidden from assistive tech. Sized by the parent (1em by default).
+ * to it, so it is hidden from assistive tech. 16px, like every icon.
  */
 const props = defineProps<{ agent: AgentId }>()
 const letter = computed(() => (AGENTS[props.agent]?.name.trim().charAt(0) || '?').toUpperCase())
@@ -46,8 +46,8 @@ const letter = computed(() => (AGENTS[props.agent]?.name.trim().charAt(0) || '?'
 
 <style scoped>
 .agent-icon {
-  width: 1em;
-  height: 1em;
+  width: 16px;
+  height: 16px;
   flex: none;
   fill: currentColor;
   stroke: none;

@@ -3,13 +3,12 @@ import type { Messages } from '../en/index.ts'
 export const appearance: Messages['appearance'] = {
   description: 'Wie Mango auf diesem Computer aussieht.',
   builder: {
-    title: 'Layout-Baukasten',
-    hint: 'Lege direkt im Fenster fest, wo die einzelnen Bereiche sitzen.',
+    title: 'Position der Bereiche',
+    hint: 'Seitenleiste, Werkzeugfenster und unteren Bereich an einen anderen Rand legen.',
     project: 'Öffne zuerst ein Projekt.',
     start: 'Layout bearbeiten',
     sidebar: 'Seitenleiste',
     tools: 'Werkzeugfenster',
-    strip: 'Symbolleiste',
     dock: 'Terminalbereich',
     left: 'Links',
     right: 'Rechts',
@@ -19,6 +18,7 @@ export const appearance: Messages['appearance'] = {
     cancel: 'Abbrechen',
     save: 'Speichern',
     statusBar: 'Statusleiste',
+    shows: 'In der Statusleiste',
     usage: 'Nutzung',
     context: 'Kontext',
     changes: 'Änderungen',
@@ -30,6 +30,7 @@ export const appearance: Messages['appearance'] = {
   },
   theme: {
     label: 'Design',
+    mode: 'Modus',
     dark: 'Dunkel',
     light: 'Hell',
     system: 'System',
@@ -38,12 +39,6 @@ export const appearance: Messages['appearance'] = {
     label: 'Farbschema',
     hint: 'Tönt den Hintergrund und bestimmt die Akzentfarbe. Statusfarben bleiben gleich.',
     from: 'Von {plugin}',
-    groups: {
-      tinted: 'Getönt',
-      gradient: 'Verlauf',
-      bold: 'Kräftig',
-      plugins: 'Aus Plugins',
-    },
     names: {
       mango: 'Mango',
       dusk: 'Dämmerung',
@@ -63,7 +58,6 @@ export const appearance: Messages['appearance'] = {
       red: 'Rot',
       slate: 'Schiefer',
       uchiha: 'Uchiha',
-      graphite: 'Graphit',
       ink: 'Tinte',
       cocoa: 'Kakao',
       neon: 'Neon',
@@ -88,18 +82,7 @@ export const appearance: Messages['appearance'] = {
     large: 'Groß',
     xlarge: 'Sehr groß',
   },
-  layout: {
-    heading: 'Anordnung',
-    islands: 'Inseln',
-    classic: 'Klassisch',
-  },
-  islandGap: {
-    label: 'Abstand zwischen Inseln',
-    tight: 'Eng',
-    regular: 'Normal',
-    roomy: 'Weit',
-  },
-  motionHead: 'Bewegung',
+  window: 'Fenster',
   corners: {
     label: 'Ecken',
     sharp: 'Eckig',

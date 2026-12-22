@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { PluginRunStatus } from '~/plugin-host/types'
-import SettingsStatus from '~/components/settings/SettingsStatus.vue'
 
 /** A plugin's run state as a Settings status: a dot and a word, in the tone of the state. */
 const props = defineProps<{ status: PluginRunStatus | null | undefined }>()
@@ -20,5 +19,5 @@ const word = computed(() => t(`plugins.status.${props.status ?? 'disabled'}`))
 </script>
 
 <template>
-  <SettingsStatus :tone="tone">{{ word }}</SettingsStatus>
+  <UiStatus :tone="tone">{{ word }}</UiStatus>
 </template>

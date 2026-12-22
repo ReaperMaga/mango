@@ -7,12 +7,9 @@ import { useThreads } from '~/stores/threads'
 import { useProviders } from '~/stores/providers'
 import { THRESHOLDS, type IdleCompaction } from '~/utils/idleCompaction'
 import { formatTokens } from '~/agents/context'
-import AgentIcon from '~/components/ui/AgentIcon.vue'
 import SettingsSection from './SettingsSection.vue'
 import SettingsGroup from './SettingsGroup.vue'
 import SettingsRow from './SettingsRow.vue'
-import SettingsSegmented from './SettingsSegmented.vue'
-import SettingsSelect from './SettingsSelect.vue'
 import ApprovalRules from './ApprovalRules.vue'
 
 /**
@@ -28,7 +25,7 @@ const mod = modLabel()
 /* ---------- new chats ---------- */
 
 const agentOptions = computed(() => providers.offered(null, threads.defaultAgent)
-  .map(id => ({ value: id, label: AGENTS[id].name, icon: () => h(AgentIcon, { agent: id }) })))
+  .map(id => ({ value: id, label: AGENTS[id].name })))
 
 function setDefault(agent: AgentId) {
   threads.defaultAgent = agent
@@ -85,7 +82,7 @@ function openSection(section: 'agents' | 'projects') {
 
 const sendKeys: Array<{ value: SendKey; label: string }> = [
   { value: 'enter', label: 'Enter' },
-  { value: 'mod-enter', label: `${mod} + Enter` },
+  { value: 'mod-enter', label: `${mod} Enter` },
 ]
 const toolCalls = computed<Array<{ value: ToolCalls; label: string }>>(() => [
   { value: 'all', label: t('behavior.toolCalls.all') },
@@ -117,14 +114,14 @@ function persist<K extends 'sendKey' | 'toolCalls' | 'idleCompaction' | 'idleTok
           </i18n-t>
         </template>
         <template #default="{ labelId }">
-          <SettingsSegmented
+          <UiSegmented
             v-if="agentOptions.length <= 3"
             :model-value="threads.defaultAgent"
             :options="agentOptions"
             :labelledby="labelId"
             @update:model-value="setDefault"
           />
-          <SettingsSelect
+          <UiSelect
             v-else
             :model-value="threads.defaultAgent"
             :options="agentOptions"
@@ -136,7 +133,7 @@ function persist<K extends 'sendKey' | 'toolCalls' | 'idleCompaction' | 'idleTok
       </SettingsRow>
       <SettingsRow :label="t('behavior.permissions.label')" :hint="t(`general.modes.${ws.defaultMode}.hint`)" :keywords="modeWords">
         <template #default="{ labelId }">
-          <SettingsSelect :model-value="ws.defaultMode" :options="modes" :labelledby="labelId" :label="t('behavior.permissions.label')" @update:model-value="setMode" />
+          <UiSelect :model-value="ws.defaultMode" :options="modes" :labelledby="labelId" :label="t('behavior.permissions.label')" @update:model-value="setMode" />
         </template>
       </SettingsRow>
       <template #note>
@@ -151,7 +148,7 @@ function persist<K extends 'sendKey' | 'toolCalls' | 'idleCompaction' | 'idleTok
     <SettingsGroup :title="t('behavior.composer')">
       <SettingsRow :label="t('behavior.sendKey.label')" :hint="t('behavior.sendKey.hint')">
         <template #default="{ labelId }">
-          <SettingsSegmented :model-value="ws.sendKey" :options="sendKeys" :labelledby="labelId" @update:model-value="v => persist('sendKey', v)" />
+          <UiSegmented :model-value="ws.sendKey" :options="sendKeys" :labelledby="labelId" @update:model-value="v => persist('sendKey', v)" />
         </template>
       </SettingsRow>
     </SettingsGroup>
@@ -159,7 +156,7 @@ function persist<K extends 'sendKey' | 'toolCalls' | 'idleCompaction' | 'idleTok
     <SettingsGroup :title="t('behavior.activity')">
       <SettingsRow :label="t('behavior.toolCalls.label')" :hint="t('behavior.toolCalls.hint')">
         <template #default="{ labelId }">
-          <SettingsSelect :model-value="ws.toolCalls" :options="toolCalls" :labelledby="labelId" @update:model-value="v => persist('toolCalls', v)" />
+          <UiSelect :model-value="ws.toolCalls" :options="toolCalls" :labelledby="labelId" @update:model-value="v => persist('toolCalls', v)" />
         </template>
       </SettingsRow>
     </SettingsGroup>
@@ -167,7 +164,7 @@ function persist<K extends 'sendKey' | 'toolCalls' | 'idleCompaction' | 'idleTok
     <SettingsGroup :title="t('behavior.breaks.title')">
       <SettingsRow :label="t('behavior.breaks.label')" :hint="t('behavior.breaks.hint')">
         <template #default="{ labelId }">
-          <SettingsSelect :model-value="ws.idleCompaction" :options="breaks" :labelledby="labelId" @update:model-value="v => persist('idleCompaction', v)" />
+          <UiSelect :model-value="ws.idleCompaction" :options="breaks" :labelledby="labelId" @update:model-value="v => persist('idleCompaction', v)" />
         </template>
       </SettingsRow>
       <SettingsRow
@@ -178,7 +175,7 @@ function persist<K extends 'sendKey' | 'toolCalls' | 'idleCompaction' | 'idleTok
         :hint="t('behavior.breaks.aboveHint')"
       >
         <template #default="{ labelId }">
-          <SettingsSelect :model-value="String(ws.idleTokens)" :options="thresholds" :labelledby="labelId" :label="t('behavior.breaks.above')" @update:model-value="v => persist('idleTokens', Number(v))" />
+          <UiSelect :model-value="String(ws.idleTokens)" :options="thresholds" :labelledby="labelId" :label="t('behavior.breaks.above')" @update:model-value="v => persist('idleTokens', Number(v))" />
         </template>
       </SettingsRow>
     </SettingsGroup>
@@ -187,6 +184,5 @@ function persist<K extends 'sendKey' | 'toolCalls' | 'idleCompaction' | 'idleTok
 
 <style scoped>
 .warn { color: var(--ripe-waiting-fg); }
-.link { font: inherit; color: var(--accent-ink); border-radius: var(--radius-xs); }
-.link:hover { text-decoration: underline; text-underline-offset: 2px; }
+.link { font: inherit; color: var(--fg); border-radius: var(--radius-xs); text-decoration: underline; text-underline-offset: 3px; }
 </style>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { File, Folder } from 'lucide-vue-next'
+import { File } from 'lucide-vue-next'
+import UiFolderIcon from '~/components/ui/UiFolderIcon.vue'
 import { fileLook } from '~/plugin-host/fileHooks'
 import { pathIn, stemEnd } from '~/utils/fileOps'
 
@@ -28,14 +29,15 @@ const emit = defineEmits<{
 }>()
 
 const value = ref(props.initial)
-const input = ref<HTMLInputElement | null>(null)
+const field = ref<{ el: HTMLInputElement | null } | null>(null)
+const input = computed(() => field.value?.el ?? null)
 const errorId = useId()
 
 const icon = computed(() => {
   const name = value.value
-  if (!name) return props.isDir ? Folder : File
+  if (!name) return props.isDir ? UiFolderIcon : File
   const look = fileLook({ projectPath: props.project, path: pathIn(props.dir, name), name, isDir: props.isDir, open: false })
-  return look.icon ?? Folder
+  return look.icon ?? UiFolderIcon
 })
 
 onMounted(() => nextTick(() => {
@@ -79,57 +81,31 @@ function onBlur() {
 </script>
 
 <template>
-  <div class="fnr" :style="{ '--depth': depth }" role="none" @click.stop @contextmenu.stop>
-    <div class="fnr__line" :class="{ 'has-error': !!error }">
-      <component :is="icon" class="fnr__icon" aria-hidden="true" />
-      <span v-if="prefix" class="fnr__prefix">{{ prefix }}</span>
-      <input
-        ref="input"
-        v-model="value"
-        class="fnr__input"
-        :aria-label="label"
-        :aria-invalid="!!error || undefined"
-        :aria-describedby="error ? errorId : undefined"
-        :aria-busy="busy || undefined"
-        :readonly="busy"
-        spellcheck="false"
-        autocapitalize="off"
-        autocomplete="off"
-        @input="emit('edit')"
-        @keydown="onKey"
-        @blur="onBlur"
-      >
-    </div>
+  <div class="fnr" :style="{ '--d': depth }" role="none" @click.stop @contextmenu.stop>
+    <UiInput
+      ref="field"
+      v-model="value"
+      row
+      :invalid="!!error"
+      :aria-label="label"
+      :aria-describedby="error ? errorId : undefined"
+      :aria-busy="busy || undefined"
+      :readonly="busy"
+      autocapitalize="off"
+      @input="emit('edit')"
+      @keydown="onKey"
+      @blur="onBlur"
+    >
+      <template #lead><component :is="icon" aria-hidden="true" /><span v-if="prefix" class="m-cut fnr__prefix">{{ prefix }}</span></template>
+    </UiInput>
     <p v-if="error" :id="errorId" class="fnr__error" role="alert">{{ error }}</p>
+    <slot />
   </div>
 </template>
 
 <style scoped>
-.fnr { padding-left: calc(12px + var(--depth) * 14px + 20px); padding-right: 6px; }
-.fnr__line { display: flex; align-items: center; gap: 5px; height: 26px; }
-.fnr__icon { flex: none; width: 14px; height: 14px; stroke-width: 1.75; color: var(--fg-subtle); }
-.fnr__prefix { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); color: var(--fg-muted); }
-.fnr__input {
-  flex: 1 0 80px;
-  min-width: 0;
-  height: 22px;
-  margin-left: -4px;
-  padding: 0 3px;
-  background: var(--bg-inset);
-  border: 1px solid var(--accent-line);
-  border-radius: var(--radius-xs);
-  color: var(--fg);
-  font-size: var(--text-sm);
-}
-.fnr__input:focus-visible { outline: none; }
-.fnr__input[readonly] { color: var(--fg-subtle); }
-.has-error .fnr__input { border-color: color-mix(in oklch, var(--ripe-error) 60%, transparent); }
-.fnr__error {
-  margin: 0;
-  padding: 2px 0 var(--space-1) 15px;
-  font-size: var(--text-xs);
-  line-height: var(--leading-tight);
-  color: var(--ripe-error-fg);
-  overflow-wrap: anywhere;
-}
+/* The box starts where a row at this depth does, so the icon and the text stay where they were. */
+.fnr { position: relative; padding-left: calc(var(--d) * 16px); }
+.fnr__prefix { flex: 0 1 auto; margin-right: -8px; }
+.fnr__error { margin: 0; padding: 4px 8px 4px 32px; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--ripe-error-fg); overflow-wrap: anywhere; }
 </style>

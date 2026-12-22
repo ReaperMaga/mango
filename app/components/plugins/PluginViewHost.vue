@@ -84,8 +84,8 @@ function retry() {
 <template>
   <div class="pvh">
     <div v-if="failed" class="pvh__failed" role="status">
-      <p class="pvh__msg">{{ t('plugins.view.failed', { error: failed }) }}</p>
-      <button type="button" class="pvh__retry" @click="retry">{{ t('common.actions.retry') }}</button>
+      <p class="m-second selectable">{{ t('plugins.view.failed', { error: failed }) }}</p>
+      <UiButton @click="retry">{{ t('common.actions.retry') }}</UiButton>
     </div>
     <component :is="component" v-else-if="component" v-bind="componentProps" />
     <div v-else ref="el" class="pvh__mount" />
@@ -93,34 +93,7 @@ function retry() {
 </template>
 
 <style scoped>
-.pvh {
-  display: contents;
-}
-.pvh__mount {
-  display: contents;
-}
-.pvh__failed {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-}
-.pvh__msg {
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--fg-muted);
-  text-wrap: pretty;
-}
-.pvh__retry {
-  font: inherit;
-  font-size: var(--text-sm);
-  color: var(--accent-ink);
-  background: none;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
-}
-.pvh__retry:hover { text-decoration: underline; }
-.pvh__retry:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-sm); }
+.pvh, .pvh__mount { display: contents; }
+.pvh__failed { display: grid; justify-items: start; gap: 8px; padding: 8px; }
+.pvh__failed p { margin: 0; overflow-wrap: anywhere; }
 </style>

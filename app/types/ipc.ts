@@ -1472,6 +1472,19 @@ export interface EnvComponent {
   running?: boolean | null
   /** Unity's installed Editor versions (`6000.0.23f1`), newest first; empty for the others. */
   editors?: string[]
+  /**
+   * The sign-ins of a tool that has its own (GitHub CLI, GitLab CLI, Tailscale): empty when it is signed in nowhere, null for
+   * the others and while it is not installed. The agents' come from `env_agent_auth`.
+   */
+  signIns?: EnvSignIn[] | null
+}
+
+/** One sign-in of a tool inside an environment, as its own files or daemon say (never a token). */
+export interface EnvSignIn {
+  /** The GitHub or GitLab server; null for Tailscale. */
+  host: string | null
+  /** The user name there, or the tailnet address; null when it does not say. */
+  account: string | null
 }
 
 /**

@@ -1,202 +1,68 @@
 <script setup lang="ts">
-import { AGENTS, waitingFor, type Thread } from '~/types/chat'
+import { waitingFor, type Thread } from '~/types/chat'
+import type { MenuItem } from '~/types/ui'
 import { useThreads } from '~/stores/threads'
 import { useWorkspace } from '~/stores/workspace'
-import { useOverlay } from '~/composables/useOverlay'
+import { useOrchestrator } from '~/stores/orchestrator'
+import { titleOf } from '~/utils/orchestration'
+import { redactCredentials } from '~/utils/runRedaction'
 import { shortAgo, useNow } from '~/utils/time'
 import { baseName } from '~/utils/paths'
+import UiRipenessDot from '~/components/ui/RipenessDot.vue'
 
-/*
- * Titlebar widget: how many chats need you. It opens a list of them, and a click on a row opens that chat.
+/**
+ * What waits for the person, in every project: chats with an approval or a question, and runs with a decision.
+ * One thing opens at once; several open a list first. Nothing is shown while nothing waits.
  */
 const { t } = useI18n()
 const ws = useWorkspace()
 const threads = useThreads()
+const orch = useOrchestrator()
 const now = useNow(30_000)
 
-const MAX_ROWS = 6
+/** Sub-agent chats belong to their parent's run. */
+const chats = computed(() => threads.threads.filter(c => !c.archived && !c.parentId && c.status === 'waiting'))
+const runs = computed(() => orch.runs.filter(run => !run.archived)
+  .map(run => ({ run, n: run.decisions?.filter(d => d.status === 'pending').length ?? 0 }))
+  .filter(x => x.n))
+const count = computed(() => chats.value.length + runs.value.reduce((sum, x) => sum + x.n, 0))
 
-/** Chats the widget counts: top-level ones only. Sub-agent chats belong to their parent's run. */
-const listed = computed(() => threads.threads.filter(t => !t.archived && !t.parentId))
-/** Waiting on the person (an approval or an answer). Finished chats are done, not waiting. */
-const needs = computed(() => listed.value.filter(t => t.status === 'waiting'))
-const needsShown = computed(() => needs.value.slice(0, MAX_ROWS))
-/** Rows in keyboard order. */
-const rows = computed(() => [...needsShown.value])
-const visible = computed(() => needs.value.length > 0)
-
-function projectName(t: Thread) {
-  return ws.openProjects.find(p => p.path === t.projectPath)?.name ?? baseName(t.projectPath)
+const projectName = (path: string) => ws.openProjects.find(p => p.path === path)?.name ?? baseName(path)
+function openChat(c: Thread) {
+  if (c.projectPath !== ws.activeProjectPath) ws.setActiveProject(c.projectPath)
+  threads.show(c.id)
 }
-function subtitle(chat: Thread) {
-  const agent = AGENTS[chat.agent].name
-  const what = t(waitingFor(chat) === 'answer' ? 'shell.chat.needsAnswer' : 'shell.chat.needsApproval')
-  const where = chat.projectPath !== ws.activeProjectPath ? projectName(chat) : agent
-  return `${what} · ${where}`
-}
-const ago = (t: Thread) => shortAgo(t.updatedAt, now.value)
-
-/* ---------- popover ---------- */
-const open = ref(false)
-const btn = ref<HTMLButtonElement | null>(null)
-const pop = ref<HTMLElement | null>(null)
-const focused = ref(0)
-const pos = reactive({ top: 0, right: 0 })
-useOverlay(() => open.value)
-
-function place() {
-  const r = btn.value?.getBoundingClientRect()
-  if (!r) return
-  pos.top = r.bottom + 6
-  pos.right = Math.max(8, window.innerWidth - r.right)
-}
-function show() {
-  place()
-  focused.value = 0
-  open.value = true
-  nextTick(() => pop.value?.focus())
-}
-function close(refocus = false) {
-  open.value = false
-  if (refocus) btn.value?.focus()
-}
-function toggle() { open.value ? close() : show() }
-
-function openChat(t: Thread) {
-  close()
-  if (t.projectPath !== ws.activeProjectPath) ws.setActiveProject(t.projectPath)
-  threads.show(t.id)
-}
-
-function onKey(e: KeyboardEvent) {
-  const n = rows.value.length
-  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true) }
-  else if (e.key === 'ArrowDown') { e.preventDefault(); if (n) focused.value = (focused.value + 1) % n }
-  else if (e.key === 'ArrowUp') { e.preventDefault(); if (n) focused.value = (focused.value - 1 + n) % n }
-  else if (e.key === 'Enter') { e.preventDefault(); const t = rows.value[focused.value]; if (t) openChat(t) }
-  else if (e.key === 'Tab') close()
-}
-function onOutside(e: PointerEvent) {
-  const el = e.target as Node
-  if (pop.value?.contains(el) || btn.value?.contains(el)) return
-  close()
-}
-watch(open, (v) => {
-  if (v) {
-    document.addEventListener('pointerdown', onOutside, true)
-    window.addEventListener('resize', place)
-  } else {
-    document.removeEventListener('pointerdown', onOutside, true)
-    window.removeEventListener('resize', place)
-  }
-})
-onBeforeUnmount(() => {
-  document.removeEventListener('pointerdown', onOutside, true)
-  window.removeEventListener('resize', place)
-})
-// Nothing left to show: close the list.
-watch(visible, (v) => { if (!v) close() })
-watch(() => rows.value.length, (n) => { if (focused.value >= n) focused.value = Math.max(0, n - 1) })
-
-const rowId = (t: Thread) => `act-${t.id}`
-const label = computed(() => {
-  return t('shell.activity.label', { what: t('shell.activity.needCount', needs.value.length) })
-})
+const Dot = () => h(UiRipenessDot, { status: 'waiting' })
+const items = computed<MenuItem[]>(() => [
+  ...runs.value.map(({ run, n }) => ({
+    label: redactCredentials(titleOf(run)),
+    hint: `${t('shell.activity.decisions', n)} · ${projectName(run.projectPath)}`,
+    icon: Dot,
+    onSelect: () => showDecisionInbox(run.id),
+  })),
+  ...chats.value.map(c => ({
+    label: chatTitle(c.title),
+    hint: `${t(waitingFor(c) === 'answer' ? 'shell.chat.needsAnswer' : 'shell.chat.needsApproval')} · ${projectName(c.projectPath)}`,
+    aside: shortAgo(c.updatedAt, now.value),
+    icon: Dot,
+    onSelect: () => openChat(c),
+  })),
+])
 </script>
 
 <template>
-  <button
-    v-if="visible"
-    ref="btn"
-    type="button"
-    class="act"
-    :class="{ 'is-open': open }"
-    :title="open ? undefined : label"
-    :aria-label="label"
-    aria-haspopup="dialog"
-    :aria-expanded="open"
-    @click="toggle"
-  >
-    <span v-if="needs.length" class="act__seg act__seg--need">
-      <UiRipenessDot status="waiting" :size="11" />
-      <b class="tabular">{{ needs.length }}</b>
-      <span class="act__lbl">{{ t('shell.activity.need') }}</span>
-    </span>
-  </button>
-
-  <Teleport to="body">
-    <div
-      v-if="open"
-      ref="pop"
-      class="actpop pop"
-      role="dialog"
-      :aria-label="t('shell.activity.title')"
-      tabindex="-1"
-      :aria-activedescendant="rows[focused] ? rowId(rows[focused]!) : undefined"
-      :style="{ top: `${pos.top}px`, right: `${pos.right}px`, '--pop-origin': 'top right' }"
-      @keydown="onKey"
-    >
-      <template v-if="needs.length">
-        <h3 class="pop-head actpop__h">{{ t('shell.activity.needsHead', { n: needs.length }) }}</h3>
-        <button
-          v-for="(chat, i) in needsShown"
-          :id="rowId(chat)"
-          :key="chat.id"
-          type="button"
-          class="pop-row actpop__row"
-          :class="{ 'is-active': focused === i }"
-          tabindex="-1"
-          @mousemove="focused = i"
-          @click="openChat(chat)"
-        >
-          <span class="pop-ic"><UiRipenessDot :status="chat.status === 'waiting' ? 'waiting' : 'done'" :size="11" /></span>
-          <span class="actpop__tx"><b>{{ chatTitle(chat.title) }}</b><span>{{ subtitle(chat) }}</span></span>
-          <span class="pop-aside tabular">{{ ago(chat) }}</span>
-        </button>
-        <p v-if="needs.length > MAX_ROWS" class="actpop__more">{{ t('shell.activity.more', { n: needs.length - MAX_ROWS }) }}</p>
-      </template>
-      <div class="pop-detail actpop__ft">
-        <span><kbd class="kbd-chip">↑</kbd> <kbd class="kbd-chip">↓</kbd> {{ t('shell.activity.move') }}</span>
-        <span><kbd class="kbd-chip">Enter</kbd> {{ t('shell.activity.open') }}</span>
-        <span><kbd class="kbd-chip">Esc</kbd> {{ t('shell.activity.close') }}</span>
-      </div>
-    </div>
-  </Teleport>
+  <UiMenu v-if="count" :items="items" :width="320" placement="bottom-end" :label="t('shell.activity.title')">
+    <template #default="{ toggle, open }">
+      <UiButton
+        variant="ghost"
+        size="sm"
+        :title="items.length === 1 ? items[0]!.label : undefined"
+        :aria-haspopup="items.length > 1 ? 'menu' : undefined"
+        :aria-expanded="items.length > 1 ? open : undefined"
+        @click="items.length === 1 ? items[0]!.onSelect?.() : toggle()"
+      >
+        <span class="is-wait">{{ t('shell.activity.needs', count) }}</span>
+      </UiButton>
+    </template>
+  </UiMenu>
 </template>
-
-<style scoped>
-.act {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-3);
-  height: 28px;
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-md);
-  font-size: var(--text-xs);
-  color: var(--fg-muted);
-  white-space: nowrap;
-  transition: background var(--dur-fast) var(--ease-out);
-}
-.act:hover, .act.is-open { background: var(--bg-hover); }
-.act__seg { display: inline-flex; align-items: center; gap: 6px; }
-.act__seg b { font-weight: 600; color: var(--fg); }
-.act__seg--need b { color: var(--ripe-waiting-fg); }
-@media (max-width: 1179px) { .act__lbl { display: none; } }
-
-/* The list: the shared floating layer (.pop*, base.css), its rows two lines tall. */
-.actpop {
-  position: fixed;
-  z-index: 60;
-  width: 332px;
-  max-width: calc(100vw - 16px);
-}
-.actpop__h { margin: 0; }
-.actpop__row { min-height: 44px; gap: var(--space-2); }
-.actpop__tx { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
-.actpop__tx b { font-weight: 500; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.actpop__tx span { font-size: var(--text-xs); color: var(--fg-subtle); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.actpop__row.is-active .actpop__tx span { color: var(--fg-muted); }
-.actpop__more { margin: 0; padding: var(--space-1) var(--space-2); font-size: var(--text-xs); color: var(--fg-faint); }
-.actpop__ft { display: flex; gap: var(--space-4); }
-.actpop__ft span { display: inline-flex; align-items: center; gap: 3px; }
-</style>

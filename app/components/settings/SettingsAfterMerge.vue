@@ -3,8 +3,6 @@ import { useWorkspace } from '~/stores/workspace'
 import type { DeleteMergedBranch, RemoveMergedWorktree } from '~/utils/afterMerge'
 import SettingsGroup from './SettingsGroup.vue'
 import SettingsRow from './SettingsRow.vue'
-import SettingsSelect from './SettingsSelect.vue'
-import SettingsSwitch from './SettingsSwitch.vue'
 
 /**
  * Settings > Version control > After merging: what Mango does to the local checkout after a pull
@@ -30,7 +28,7 @@ const worktreeModes = computed<Array<{ value: RemoveMergedWorktree; label: strin
   <SettingsGroup :title="t('settings.vcs.afterMerge.title')">
     <SettingsRow :label="t('settings.vcs.afterMerge.updateBase')" :hint="t('settings.vcs.afterMerge.updateBaseHint')">
       <template #default="{ labelId }">
-        <SettingsSwitch
+        <UiSwitch
           :model-value="ws.updateBaseAfterMerge"
           :labelledby="labelId"
           @update:model-value="v => { ws.updateBaseAfterMerge = v; ws.persist() }"
@@ -45,7 +43,7 @@ const worktreeModes = computed<Array<{ value: RemoveMergedWorktree; label: strin
       :hint="t('settings.vcs.afterMerge.deleteBranchHint')"
     >
       <template #default="{ labelId }">
-        <SettingsSelect
+        <UiSelect
           :model-value="ws.deleteMergedBranch"
           :options="deleteModes"
           :labelledby="labelId"
@@ -56,7 +54,7 @@ const worktreeModes = computed<Array<{ value: RemoveMergedWorktree; label: strin
     </SettingsRow>
     <SettingsRow :label="t('settings.vcs.afterMerge.removeWorktree')" :hint="t('settings.vcs.afterMerge.removeWorktreeHint')">
       <template #default="{ labelId }">
-        <SettingsSelect
+        <UiSelect
           :model-value="ws.removeMergedWorktree"
           :options="worktreeModes"
           :labelledby="labelId"

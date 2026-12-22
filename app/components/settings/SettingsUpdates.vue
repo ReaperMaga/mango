@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { CircleArrowUp, ExternalLink, RotateCw } from 'lucide-vue-next'
 import { useUpdater } from '~/stores/updater'
 import { openExternal } from '~/composables/useBackend'
 import { releaseUrl, RELEASES_URL } from '~/utils/releases'
@@ -7,7 +6,6 @@ import { useNow } from '~/utils/time'
 import { formatLocale } from '~/i18n'
 import SettingsGroup from './SettingsGroup.vue'
 import SettingsRow from './SettingsRow.vue'
-import SettingsSwitch from './SettingsSwitch.vue'
 
 /** Settings > Maintenance: check for, and install, a newer release from GitHub. */
 const { t } = useI18n()
@@ -67,21 +65,21 @@ const detail = computed(() => {
         <span class="fill" :class="{ 'is-unknown': up.fraction === null }" :style="up.fraction === null ? undefined : { transform: `scaleX(${up.fraction})` }" />
       </span>
       <template v-else-if="up.update">
-        <UiButton size="sm" variant="ghost" @click="openExternal(releaseUrl(up.update.version))">
-          <ExternalLink />{{ t('settings.updates.notes') }}
+        <UiButton variant="ghost" @click="openExternal(releaseUrl(up.update.version))">
+          {{ t('settings.updates.notes') }}
         </UiButton>
-        <UiButton size="sm" variant="primary" @click="up.install()">
-          <CircleArrowUp />{{ up.installFailed ? t('common.actions.retry') : t('settings.updates.install') }}
+        <UiButton variant="primary" @click="up.install()">
+          {{ up.installFailed ? t('common.actions.retry') : t('settings.updates.install') }}
         </UiButton>
       </template>
-      <UiButton v-else size="sm" variant="ghost" :loading="up.phase === 'checking'" @click="up.check(true)">
-        <RotateCw v-if="up.phase !== 'checking'" />{{ t('settings.updates.checkNow') }}
+      <UiButton v-else :loading="up.phase === 'checking'" @click="up.check(true)">
+        {{ t('settings.updates.checkNow') }}
       </UiButton>
     </SettingsRow>
 
     <SettingsRow :label="t('settings.updates.auto')" :hint="t('settings.updates.autoHint')">
       <template #default="{ labelId }">
-        <SettingsSwitch :model-value="up.autoCheck" :labelledby="labelId" @update:model-value="up.setAutoCheck" />
+        <UiSwitch :model-value="up.autoCheck" :labelledby="labelId" @update:model-value="up.setAutoCheck" />
       </template>
     </SettingsRow>
   </SettingsGroup>
@@ -89,24 +87,10 @@ const detail = computed(() => {
 
 <style scoped>
 .error { color: var(--ripe-error-fg); }
-.link { color: var(--accent-ink); text-underline-offset: 2px; }
+.link { font: inherit; color: var(--fg); border-radius: var(--radius-xs); text-decoration: underline; text-underline-offset: 3px; }
 
-.track {
-  position: relative;
-  width: 160px;
-  height: 4px;
-  overflow: hidden;
-  border-radius: var(--radius-pill);
-  background: var(--bg-active);
-}
-.fill {
-  position: absolute;
-  inset: 0;
-  background: var(--paint-accent);
-  border-radius: inherit;
-  transform-origin: left;
-  transition: transform var(--dur-med) var(--ease-out);
-}
+.track { position: relative; width: 200px; height: 4px; overflow: hidden; border-radius: var(--radius-xs); background: var(--bg-active); }
+.fill { position: absolute; inset: 0; background: var(--fg-muted); transform-origin: left; transition: transform var(--dur-med) var(--ease-out); }
 /* Size unknown: a short segment sweeps across instead. */
 .fill.is-unknown { right: auto; width: 30%; animation: sweep 1.2s var(--ease-in-out) infinite; }
 @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }

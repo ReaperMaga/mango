@@ -1,158 +1,136 @@
 <script setup lang="ts">
-import { Box, ChevronDown, CircleAlert, FolderOpen, LogIn, Monitor } from 'lucide-vue-next'
+import type { EnvComponentId, EnvKind, EnvVersions } from '~/types/ipc'
+import { createEnvironment } from '~/composables/envActions'
+import { listNames, TOOL_ORDER } from '~/composables/envView'
 import { ENV_IMAGES, effectiveComponents, envComponentName, instanceKey, useEnvironments } from '~/stores/environments'
-import type { EnvComponentId, EnvCreateInput, EnvKind, EnvVersions } from '~/types/ipc'
-import type { MenuItem } from '~/types/ui'
-import SettingsSegmented from '~/components/settings/SettingsSegmented.vue'
-import EnvTerminal from './EnvTerminal.vue'
-import EnvComponentPicker from './EnvComponentPicker.vue'
-import EnvLorePublishFields from './EnvLorePublishFields.vue'
+import { useEnvJobs } from '~/stores/envJobs'
 import { LORE_PORT, defaultLoreAddress, validListenAddress, validPublishPort } from '~/utils/lorePublish'
+import EnvFold from './EnvFold.vue'
+import EnvLorePublishFields from './EnvLorePublishFields.vue'
+import EnvToolPicker from './EnvToolPicker.vue'
 
 /**
- * New environment: name, image, container or VM, size, and the components to
- * install. Creating runs in a terminal inside the dialog so the launch and
- * every installer can be followed (and answered); then it offers next steps.
+ * New environment: a name and its server; the system, its size and what goes on it say what they are and open to change.
+ * It closes as creating starts, and the environment's page shows the rest.
  */
 const { t } = useI18n()
 const envs = useEnvironments()
+const jobs = useEnvJobs()
 
 const open = computed(() => envs.dialog?.kind === 'create')
 const hostId = ref('')
 const host = computed(() => envs.host(hostId.value))
+/** Servers with Incus ready, and the one it was opened for. */
+const hosts = computed(() => envs.servers.filter(h => h.id === hostId.value || envs.probes[h.id]?.ok).map(h => ({ value: h.id, label: h.name })))
 
 const name = ref('')
 const image = ref<string>(ENV_IMAGES[0].id)
 const customImage = ref('')
-const useCustom = ref(false)
 const kind = ref<EnvKind>('container')
 const cpus = ref('')
 const memory = ref('')
 const disk = ref('')
-/** What the user ticked; requirements are added on top (see `effective`). */
+/** What the user ticked; requirements are added on top. */
 const picked = ref<Set<EnvComponentId>>(new Set())
 /** Versions picked for Node.js and Java; a missing one installs the default. */
 const versions = ref<EnvVersions>({})
-
-type Phase = 'form' | 'running' | 'done' | 'failed'
-const phase = ref<Phase>('form')
 const touched = ref(false)
-const notice = ref<string | null>(null)
-/** The input of the run in progress (the form may not change under it). */
-const running = ref<EnvCreateInput | null>(null)
-
-const kinds = computed(() => [
-  { value: 'container' as const, label: t('envs.common.container'), icon: Box },
-  { value: 'vm' as const, label: t('envs.common.vm'), icon: Monitor },
-])
+const sizeOpen = ref(false)
+const toolsOpen = ref(false)
 
 watch(open, (isOpen) => { if (isOpen) init() })
-// Asked for before this page mounted (Settings > Version control > Lore sends a machine with Incus here): start from it too.
+// Asked for before this page mounted (adding a machine with Incus for a Lore server): start from it too.
 onMounted(() => { if (open.value) init() })
-
-/** Fill the form from `envs.dialog` (its server, and a preset). */
 function init() {
-  hostId.value = envs.dialog?.kind === 'create' ? envs.dialog.hostId : ''
-  preset.value = envs.dialog?.kind === 'create' ? envs.dialog.preset ?? null : null
-  name.value = suggestName(preset.value ? 'lore' : 'dev')
+  const d = envs.dialog?.kind === 'create' ? envs.dialog : null
+  hostId.value = d?.hostId ?? ''
+  preset.value = d?.preset ?? null
+  name.value = preset.value ? freeName('lore') : ''
   image.value = ENV_IMAGES[0].id
   customImage.value = ''
-  useCustom.value = false
   kind.value = 'container'
-  cpus.value = ''
-  memory.value = ''
-  disk.value = ''
-  const defaults: EnvComponentId[] = preset.value ? ['base', 'lore-server'] : ['base', 'claude', 'gh']
-  if (host.value?.tailscale && !preset.value) defaults.push('tailscale')
-  picked.value = new Set(defaults)
+  cpus.value = memory.value = disk.value = ''
+  const ids: EnvComponentId[] = preset.value ? ['base', 'lore-server'] : ['base', 'claude', 'gh', 'node']
+  if (host.value?.tailscale && !preset.value) ids.push('tailscale')
+  picked.value = new Set(ids)
   versions.value = {}
   // A Lore server made in one go is meant to be reached from this computer too.
   publish.value = !!preset.value
   loreAddress.value = ''
   lorePort.value = String(LORE_PORT)
-  phase.value = 'form'
   touched.value = false
-  notice.value = null
-  running.value = null
+  sizeOpen.value = toolsOpen.value = false
 }
 
-/** "dev" (or `base`), or "dev-2" when that is taken. */
-function suggestName(base = 'dev') {
-  const taken = new Set((envs.instances[hostId.value] ?? []).map(i => i.name))
-  if (!taken.has(base)) return base
+const taken = (n: string) => (envs.instances[hostId.value] ?? []).some(i => i.name === n) || !!jobs.running(instanceKey(hostId.value, n), 'setup')
+/** "lore", or "lore-2" when that is taken. */
+function freeName(base: string) {
+  if (!taken(base)) return base
   let n = 2
-  while (taken.has(`${base}-${n}`)) n++
+  while (taken(`${base}-${n}`)) n++
   return `${base}-${n}`
 }
 
-/* ---------- image ---------- */
+/* ---------- what it is, and what goes on it ---------- */
 
-const imageLabel = computed(() =>
-  useCustom.value ? t('envs.create.otherImage') : ENV_IMAGES.find(i => i.id === image.value)?.name ?? image.value)
-
-const imageItems = computed<MenuItem[]>(() => [
-  ...ENV_IMAGES.map(i => ({
-    label: i.name,
-    hint: i.id,
-    checked: !useCustom.value && image.value === i.id,
-    onSelect: () => { useCustom.value = false; image.value = i.id },
-  })),
-  {
-    label: t('envs.create.otherImageMore'),
-    hint: t('envs.create.otherImageHint'),
-    checked: useCustom.value,
-    divider: true,
-    onSelect: async () => {
-      useCustom.value = true
-      await nextTick()
-      document.getElementById('ec-image-custom')?.focus()
-    },
-  },
+const OTHER = ''
+const images = computed(() => [
+  ...ENV_IMAGES.map(i => ({ value: i.id as string, label: i.name })),
+  { value: OTHER, label: t('envs.create.otherImageMore'), hint: t('envs.create.otherImageHint'), divider: true },
 ])
-
-/* ---------- components: ticking one ticks what it needs (EnvComponentPicker) ---------- */
-
-const effective = computed(() => new Set(effectiveComponents(picked.value)))
-const componentNotes = computed(() => (host.value?.tailscale ? {} : { tailscale: t('envs.create.tailscaleTags') }))
+const kinds = computed(() => [
+  { value: 'container' as const, label: t('envs.common.container') },
+  { value: 'vm' as const, label: t('envs.common.vm') },
+])
+const effective = computed(() => effectiveComponents(picked.value))
+const system = computed(() => {
+  const what = image.value ? ENV_IMAGES.find(i => i.id === image.value)?.name.replace(' LTS', '') : customImage.value.trim() || t('envs.create.otherImage')
+  const limits = [
+    cpus.value.trim() && t('envs.server.cpuCount', Number(cpus.value) || 0),
+    memory.value.trim() && t('envs.instance.sizeMemory', { size: `${memory.value.trim()} GB` }),
+    disk.value.trim() && t('envs.instance.sizeDisk', { size: `${disk.value.trim()} GB` }),
+  ].filter(Boolean)
+  return [what, t(kind.value === 'vm' ? 'envs.create.vmWord' : 'envs.create.containerWord'), ...(limits.length ? limits : [t('envs.create.noLimits')])].join(', ')
+})
+const tools = computed(() => {
+  const names = TOOL_ORDER.filter(id => effective.value.includes(id)).map(envComponentName)
+  return names.length ? listNames(names) : t('envs.create.noTools')
+})
 
 /* ---------- a Lore server: publishing it outside the server ---------- */
 
-/** Opened as "New Lore server": the same dialog, set up for one. */
 const preset = ref<'lore-server' | null>(null)
 const publish = ref(false)
 const loreAddress = ref('')
 const lorePort = ref(String(LORE_PORT))
-const addresses = computed(() => envs.hostAddresses[hostId.value] ?? null)
+const addresses = computed(() => envs.hostAddresses[hostId.value]?.addresses ?? [])
 const addressesNote = ref<string | null>(null)
-const hasLoreServer = computed(() => effective.value.has('lore-server'))
+const hasLore = computed(() => effective.value.includes('lore-server'))
+const publishing = computed(() => hasLore.value && publish.value)
 
 /** Read the host's addresses once the Lore server is to be published, and offer the safest. */
-watch([open, hasLoreServer, publish], async ([isOpen, lore, pub]) => {
-  if (!isOpen || !lore || !pub || !hostId.value) return
-  const id = hostId.value
+watch([open, publishing, hostId], async ([isOpen, pub, id]) => {
+  if (!isOpen || !pub || !id) return
   try {
     const a = await envs.loadHostAddresses(id)
+    if (hostId.value !== id) return
     addressesNote.value = a.note
-    if (hostId.value === id && !loreAddress.value) loreAddress.value = defaultLoreAddress(a.addresses)
+    if (!loreAddress.value) loreAddress.value = defaultLoreAddress(a.addresses)
   } catch {
     addressesNote.value = t('envs.lore.addressesFailed')
   }
 })
 
-const publishing = computed(() => hasLoreServer.value && publish.value)
-const publishInvalid = computed(() => publishing.value && !(validListenAddress(loreAddress.value) && validPublishPort(lorePort.value)))
-
-/* ---------- validation ---------- */
+/* ---------- checking, creating ---------- */
 
 const nameError = computed(() => {
   const n = name.value.trim()
   if (!n) return t('envs.create.nameEmpty')
   if (!/^[A-Za-z][A-Za-z0-9-]{0,62}$/.test(n) || n.endsWith('-')) return t('envs.common.nameRule')
-  if ((envs.instances[hostId.value] ?? []).some(i => i.name === n)) return t('envs.common.nameTaken', { name: n })
-  return null
+  return taken(n) ? t('envs.common.nameTaken', { name: n }) : null
 })
 const imageError = computed(() => {
-  if (!useCustom.value) return null
+  if (image.value) return null
   const s = customImage.value.trim()
   if (!s) return t('envs.create.imageEmpty')
   return /^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(s) ? null : t('envs.create.imageInvalid')
@@ -166,370 +144,93 @@ function sizeError(v: string, max: number) {
 const cpusError = computed(() => sizeError(cpus.value, 512))
 const memoryError = computed(() => sizeError(memory.value, 4096))
 const diskError = computed(() => sizeError(disk.value, 65536))
-const invalid = computed(() => !!(nameError.value || imageError.value || cpusError.value || memoryError.value || diskError.value || publishInvalid.value))
-
+const systemError = computed(() => !!(imageError.value || cpusError.value || memoryError.value || diskError.value))
+const publishError = computed(() => publishing.value && !(validListenAddress(loreAddress.value) && validPublishPort(lorePort.value)))
 const num = (v: string) => (v.trim() ? Number(v) : null)
-
-/* ---------- run ---------- */
 
 function submit() {
   touched.value = true
-  notice.value = null
-  if (invalid.value || phase.value === 'running' || !hostId.value) return
-  running.value = {
-    hostId: hostId.value,
-    name: name.value.trim(),
-    image: useCustom.value ? customImage.value.trim() : image.value,
+  if (systemError.value) sizeOpen.value = true
+  if (nameError.value || systemError.value || publishError.value || !host.value) return
+  const at = { hostId: hostId.value, instance: name.value.trim() }
+  void createEnvironment({
+    hostId: at.hostId,
+    name: at.instance,
+    image: image.value || customImage.value.trim(),
     kind: kind.value,
     cpus: num(cpus.value),
     memoryGib: num(memory.value),
     diskGib: num(disk.value),
     // In the order of the catalogue, so requirements come first.
-    components: effectiveComponents(picked.value),
+    components: effective.value,
     // Only for what gets installed.
-    versions: Object.fromEntries(Object.entries(versions.value).filter(([id]) => effective.value.has(id as EnvComponentId))),
+    versions: Object.fromEntries(Object.entries(versions.value).filter(([id]) => effective.value.includes(id as EnvComponentId))),
     lorePublish: publishing.value ? { address: loreAddress.value.trim(), port: Number(lorePort.value.trim()) } : null,
-  }
-  phase.value = 'running'
-}
-
-const start = (cols: number, rows: number) => envs.create(running.value!, cols, rows)
-
-function onExit(code: number | null) {
-  phase.value = code === 0 ? 'done' : 'failed'
-  envs.refreshInstances(hostId.value)
-}
-
-function stop() {
-  // Unmounting the terminal kills the process.
-  phase.value = 'form'
-  notice.value = t('envs.create.stopped')
-  envs.refreshInstances(hostId.value)
-}
-
-function back() {
-  phase.value = 'form'
-  notice.value = t('envs.create.unfinished')
-}
-
-function close() {
-  if (phase.value === 'running') return
+  })
   envs.dialog = null
+  envs.select(at.hostId, at.instance)
 }
-
-/** Leave for the new instance's page, optionally with a next step for it to start. */
-function finish(intent: 'login-claude' | 'open-project' | null) {
-  const input = running.value
-  envs.dialog = null
-  if (!input) return
-  if (intent) envs.intents[instanceKey(input.hostId, input.name)] = intent
-  envs.select(input.hostId, input.name)
-}
-
-const title = computed(() => {
-  if (!host.value) return t('envs.common.newEnvironment')
-  return preset.value ? t('envs.create.loreTitleOn', { host: host.value.name }) : t('envs.create.titleOn', { host: host.value.name })
-})
 </script>
 
 <template>
-  <UiDialog :open="open" :title="title" :width="580" :dismissible="phase !== 'running'" @close="close">
-    <form v-if="phase === 'form'" id="env-create-form" class="ec" novalidate @submit.prevent="submit">
-      <p v-if="preset" class="ec__lede">{{ t('envs.create.loreLede', { host: host?.name ?? '' }) }}</p>
+  <UiDialog :open="open" :title="preset ? t('envs.create.loreTitle') : t('envs.common.newEnvironment')" :width="560" @close="envs.dialog = null">
+    <form id="env-create-form" class="ec" novalidate @submit.prevent="submit">
+      <p v-if="preset" class="ec__say">{{ t('envs.create.loreLede', { host: host?.name ?? '' }) }}</p>
       <UiField :label="t('envs.common.name')" for="ec-name" :error="touched ? nameError : null">
-        <input
-          id="ec-name"
-          v-model="name"
-          class="input"
-          type="text"
-          placeholder="dev"
-          autocomplete="off"
-          autocapitalize="off"
-          spellcheck="false"
-          :aria-invalid="(touched && !!nameError) || undefined"
-          @blur="touched = true"
-        >
+        <UiInput id="ec-name" v-model="name" data-autofocus placeholder="feature-lab" :invalid="touched && !!nameError" autocomplete="off" autocapitalize="off" spellcheck="false" />
+      </UiField>
+      <UiField :label="t('envs.server.title')" for="ec-host">
+        <UiSelect id="ec-host" v-model="hostId" :options="hosts" />
       </UiField>
 
-      <div class="ec__row">
-        <UiField :label="t('envs.common.image')" for="ec-image" :error="touched ? imageError : null">
-          <UiMenu :items="imageItems" :width="300" :label="t('envs.common.image')">
-            <template #default="{ toggle: toggleMenu, open: menuOpen }">
-              <button
-                id="ec-image"
-                type="button"
-                class="input input-select"
-                aria-haspopup="menu"
-                :aria-expanded="menuOpen"
-                @click="toggleMenu"
-              >
-                <span class="select-value">{{ imageLabel }}</span>
-                <ChevronDown class="select-caret" aria-hidden="true" />
-              </button>
-            </template>
-          </UiMenu>
-          <input
-            v-if="useCustom"
-            id="ec-image-custom"
-            v-model="customImage"
-            class="input ec__mono"
-            type="text"
-            placeholder="images:fedora/42"
-            :aria-label="t('envs.create.imageLabel')"
-            autocomplete="off"
-            spellcheck="false"
-          >
-        </UiField>
-
-        <div class="ec__kind">
-          <span id="ec-kind-label" class="ec__label">{{ t('envs.create.type') }}</span>
-          <SettingsSegmented v-model="kind" :options="kinds" labelledby="ec-kind-label" />
+      <EnvFold v-model:open="sizeOpen" :label="t('envs.create.system')" :summary="system">
+        <div class="ec__two">
+          <UiField :label="t('envs.common.image')" for="ec-image">
+            <UiSelect id="ec-image" v-model="image" :options="images" />
+          </UiField>
+          <UiField :label="t('envs.create.type')">
+            <UiSegmented v-model="kind" :options="kinds" :label="t('envs.create.type')" />
+          </UiField>
         </div>
-      </div>
-      <p class="ec__hint">
-        {{ kind === 'container'
-          ? t('envs.create.containerHint')
-          : t('envs.create.vmHint') }}
-      </p>
-
-      <div class="ec__sizes">
-        <UiField :label="t('envs.common.cpus')" for="ec-cpus" :error="touched ? cpusError : null">
-          <input id="ec-cpus" v-model="cpus" class="input tabular" type="text" inputmode="numeric" :placeholder="t('envs.common.default')" autocomplete="off">
+        <UiField v-if="!image" :label="t('envs.create.imageLabel')" for="ec-image-custom" :error="touched ? imageError : null">
+          <UiInput id="ec-image-custom" v-model="customImage" mono placeholder="images:fedora/42" :invalid="touched && !!imageError" autocomplete="off" spellcheck="false" />
         </UiField>
-        <UiField :label="t('envs.common.memoryGib')" for="ec-mem" :error="touched ? memoryError : null">
-          <input id="ec-mem" v-model="memory" class="input tabular" type="text" inputmode="numeric" :placeholder="t('envs.common.default')" autocomplete="off">
-        </UiField>
-        <UiField :label="t('envs.common.diskGib')" for="ec-disk" :error="touched ? diskError : null">
-          <input id="ec-disk" v-model="disk" class="input tabular" type="text" inputmode="numeric" :placeholder="t('envs.common.default')" autocomplete="off">
-        </UiField>
-      </div>
-      <p class="ec__hint">{{ t('envs.create.sizesHint') }}</p>
+        <div class="ec__three">
+          <UiField :label="t('envs.common.cpus')" for="ec-cpus" :error="touched ? cpusError : null">
+            <UiInput id="ec-cpus" v-model="cpus" inputmode="numeric" :placeholder="t('envs.create.noLimit')" :invalid="touched && !!cpusError" autocomplete="off" />
+          </UiField>
+          <UiField :label="t('envs.common.memoryGib')" for="ec-mem" :error="touched ? memoryError : null">
+            <UiInput id="ec-mem" v-model="memory" inputmode="numeric" :placeholder="t('envs.create.noLimit')" :invalid="touched && !!memoryError" autocomplete="off" />
+          </UiField>
+          <UiField :label="t('envs.common.diskGib')" for="ec-disk" :error="touched ? diskError : null">
+            <UiInput id="ec-disk" v-model="disk" inputmode="numeric" :placeholder="t('envs.create.noLimit')" :invalid="touched && !!diskError" autocomplete="off" />
+          </UiField>
+        </div>
+        <p class="ec__hint">{{ kind === 'container' ? t('envs.create.containerHint') : t('envs.create.vmHint') }}</p>
+      </EnvFold>
 
-      <EnvComponentPicker v-model:picked="picked" v-model:versions="versions" :legend="t('envs.create.install')" :notes="componentNotes" />
+      <EnvFold v-model:open="toolsOpen" :label="t('envs.create.tools')" :summary="tools">
+        <EnvToolPicker v-model:picked="picked" v-model:versions="versions" />
+        <p v-if="effective.includes('tailscale') && !host?.tailscale" class="ec__hint">{{ t('envs.create.tailscaleTags') }}</p>
+      </EnvFold>
 
-      <fieldset v-if="hasLoreServer" class="ec__comps ec__publish">
-        <legend class="ec__label">{{ envComponentName('lore-server') }}</legend>
-        <label class="ec__comp">
-          <input v-model="publish" type="checkbox" class="ec__check">
-          <span class="ec__comp-text">
-            <span class="ec__comp-name">{{ t('envs.create.publish') }}</span>
-            <span class="ec__comp-desc">
-              {{ t('envs.create.publishHint', { host: host?.name ?? '' }) }} {{ t('envs.lore.cloud', { port: lorePort || 41337 }) }}
-            </span>
-          </span>
-        </label>
-        <EnvLorePublishFields
-          v-if="publish"
-          v-model:address="loreAddress"
-          v-model:port="lorePort"
-          class="ec__publish-fields"
-          id-prefix="ec-lore"
-          :addresses="addresses?.addresses ?? []"
-          :note="addressesNote"
-          :touched="touched"
-        />
-      </fieldset>
-
-      <p v-if="notice" class="ec__notice" role="status">
-        <CircleAlert aria-hidden="true" />
-        <span>{{ notice }}</span>
-      </p>
+      <template v-if="hasLore">
+        <UiCheckbox v-model="publish" :hint="`${t('envs.create.publishHint', { host: host?.name ?? '' })} ${t('envs.lore.cloud', { port: lorePort || LORE_PORT })}`">{{ t('envs.create.publish') }}</UiCheckbox>
+        <EnvLorePublishFields v-if="publish" v-model:address="loreAddress" v-model:port="lorePort" id-prefix="ec-lore" :addresses="addresses" :note="addressesNote" :touched="touched" />
+      </template>
     </form>
-
-    <div v-else class="ec__run">
-      <EnvTerminal
-        :start="start"
-        :title="t('envs.create.creatingTitle', { name: running?.name })"
-        :done-title="t('envs.create.ready', { name: running?.name })"
-        :failed-title="t('envs.create.failed')"
-        :label="t('envs.create.creating', { name: running?.name })"
-        :rows="14"
-        flat
-        :closable="false"
-        :retryable="false"
-        @exit="onExit"
-      >
-        <template #hint>
-          {{ t('envs.create.runHint') }}
-        </template>
-      </EnvTerminal>
-
-      <div v-if="phase === 'done' && !preset" class="ec__next">
-        <p class="ec__next-lede">{{ t('envs.create.next') }}</p>
-        <div class="ec__next-actions">
-          <UiButton v-if="running?.components.includes('claude')" @click="finish('login-claude')">
-            <LogIn />{{ t('envs.create.signInClaude') }}
-          </UiButton>
-          <UiButton @click="finish('open-project')"><FolderOpen />{{ t('envs.instance.openProject') }}</UiButton>
-        </div>
-      </div>
-    </div>
-
+    <template #note>{{ t('envs.create.signInsLater') }}</template>
     <template #footer>
-      <template v-if="phase === 'form'">
-        <UiButton variant="ghost" @click="close">{{ t('common.actions.cancel') }}</UiButton>
-        <UiButton variant="primary" type="submit" form="env-create-form" :disabled="!host">{{ preset ? t('envs.create.loreSubmit') : t('envs.create.submit') }}</UiButton>
-      </template>
-      <UiButton v-else-if="phase === 'running'" variant="ghost" @click="stop">{{ t('envs.common.stop') }}</UiButton>
-      <template v-else-if="phase === 'failed'">
-        <UiButton variant="ghost" @click="close">{{ t('common.actions.close') }}</UiButton>
-        <UiButton @click="back">{{ t('envs.create.backToSettings') }}</UiButton>
-      </template>
-      <UiButton v-else variant="primary" data-autofocus @click="finish(null)">{{ preset ? t('envs.create.openServer') : t('common.actions.done') }}</UiButton>
+      <UiButton variant="ghost" @click="envs.dialog = null">{{ t('common.actions.cancel') }}</UiButton>
+      <UiButton variant="primary" type="submit" form="env-create-form" :disabled="!host">{{ t('envs.create.submit') }}</UiButton>
     </template>
   </UiDialog>
 </template>
 
 <style scoped>
-.ec { display: grid; border: 0; }
-.ec__mono { font-family: var(--font-mono); }
-.ec__lede { margin: 0 0 var(--space-4); max-width: 62ch; font-size: var(--text-sm); color: var(--fg-muted); text-wrap: pretty; }
-.ec__publish .ec__comp { clear: both; }
-.ec__publish-fields { margin: var(--space-2) 0 0 calc(14px + var(--space-2)); }
-.ec .input.ec__mono { font-size: var(--text-xs); }
-.ec__label { font-size: var(--text-xs); font-weight: 560; color: var(--fg-muted); padding: 0; }
-.ec__hint {
-  margin: 6px 0 0;
-  font-size: var(--text-xs);
-  color: var(--fg-subtle);
-  line-height: var(--leading-tight);
-}
-
-.ec__row {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: var(--space-4);
-  align-items: start;
-  margin-top: var(--space-4);
-}
-.ec__row :deep(.menu) { display: flex; }
-.ec__kind { display: grid; gap: 6px; }
-
-.ec__sizes {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: var(--space-2);
-  margin-top: var(--space-4);
-}
-.ec__sizes :deep(.field + .field) { margin-top: 0; }
-
-/* ---- components ---- */
-.ec__comps {
-  margin: var(--space-5) 0 0;
-  padding: var(--space-4) 0 0;
-  border: 0;
-  border-top: 1px solid var(--line-soft);
-  min-width: 0;
-}
-.ec__comps legend { float: left; width: 100%; margin-bottom: var(--space-2); }
-.ec__comp { clear: both; }
-.ec__publish-fields { margin: var(--space-2) 0 0 calc(14px + var(--space-2)); }
-.ec .input.ec__mono { font-size: var(--text-xs); }
-.ec__label { font-size: var(--text-xs); font-weight: 560; color: var(--fg-muted); padding: 0; }
-.ec__hint {
-  margin: 6px 0 0;
-  font-size: var(--text-xs);
-  color: var(--fg-subtle);
-  line-height: var(--leading-tight);
-}
-
-.ec__row {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: var(--space-4);
-  align-items: start;
-  margin-top: var(--space-4);
-}
-.ec__row :deep(.menu) { display: flex; }
-.ec__kind { display: grid; gap: 6px; }
-
-.ec__sizes {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: var(--space-2);
-  margin-top: var(--space-4);
-}
-.ec__sizes :deep(.field + .field) { margin-top: 0; }
-
-/* ---- components ---- */
-.ec__comps {
-  margin: var(--space-5) 0 0;
-  padding: var(--space-4) 0 0;
-  border: 0;
-  border-top: 1px solid var(--line-soft);
-  min-width: 0;
-}
-.ec__comps legend { float: left; width: 100%; margin-bottom: var(--space-2); }
-.ec__list {
-  clear: both;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 2px var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.ec__comp {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  padding: 6px var(--space-2);
-  margin: 0 calc(var(--space-2) * -1);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: background var(--dur-fast) var(--ease-out);
-}
-.ec__comp:hover { background: var(--bg-hover); }
-.ec__comp.is-locked { cursor: default; }
-.ec__comp.is-locked:hover { background: none; }
-.ec__comp-text { display: grid; min-width: 0; }
-.ec__comp-name { font-size: var(--text-sm); font-weight: 560; color: var(--fg); }
-.ec__comp-desc { font-size: var(--text-xs); color: var(--fg-subtle); text-wrap: pretty; }
-
-/* 13px inset square that fills with Ripe Mango and a Mango Stone Ink tick. */
-.ec__check {
-  appearance: none;
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 14px;
-  height: 14px;
-  margin: 2px 0 0;
-  background: var(--bg-inset);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-xs);
-  cursor: inherit;
-  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
-}
-.ec__check::after {
-  content: '';
-  width: 7px;
-  height: 4px;
-  margin-top: -2px;
-  border: solid var(--accent-fg);
-  border-width: 0 0 1.75px 1.75px;
-  rotate: -45deg;
-  opacity: 0;
-}
-.ec__check:checked { background: var(--paint-accent); border-color: var(--accent); }
-.ec__check:checked::after { opacity: 1; }
-.ec__check:disabled { opacity: 0.6; }
-.ec__check:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-
-.ec__notice {
-  display: flex;
-  gap: var(--space-2);
-  margin: var(--space-4) 0 0;
-  font-size: var(--text-sm);
-  line-height: var(--leading-normal);
-  color: var(--ripe-waiting);
-}
-.ec__notice :deep(svg) { width: 15px; height: 15px; margin-top: 2px; flex: none; }
-.ec__notice span { color: var(--fg); }
-
-/* ---- running ---- */
-.ec__run { display: grid; gap: var(--space-4); padding-top: var(--space-2); }
-.ec__next { display: grid; gap: var(--space-3); }
-.ec__next-lede { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
-.ec__next-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.ec { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.ec__say { margin: 0; color: var(--fg-muted); text-wrap: pretty; }
+.ec__two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.ec__three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.ec__hint { margin: 0; color: var(--fg-subtle); font-size: var(--text-xs); line-height: var(--lh-xs); text-wrap: pretty; }
 </style>

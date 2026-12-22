@@ -11,7 +11,7 @@ import { addMessage, applyPlan, newOrchestration, nextJob, normalizeOrchestratio
 import { createControl, drive } from '../app/utils/orchestrationEngine.ts'
 import { runOutcome } from '../app/utils/runFacts.ts'
 import { projectRun } from '../app/utils/runGraph.ts'
-import { focusNodes } from '../app/utils/runGraphTraversal.ts'
+import { focusNodes } from './fixtures/graphQueries.ts'
 import { observeTurns } from '../app/utils/runObservations.ts'
 import type { EngineDeps } from '../app/utils/orchestrationEngine.ts'
 import { graphNodeId } from '../app/types/runGraph.ts'

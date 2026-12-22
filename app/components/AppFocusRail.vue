@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Network, PanelLeftOpen, Plus } from 'lucide-vue-next'
+import { Network, Plus } from 'lucide-vue-next'
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 import { displayStatus, hasUnreadResult, type Thread } from '~/types/chat'
@@ -10,11 +10,11 @@ import { runRipeness, runState } from '~/utils/orchestratorView'
 import { openOrchestrator, useOrchestratorWords } from '~/composables/orchestratorWords'
 
 /**
- * Focus mode's rail (AppWorkspace): on the window's ground at the left, in place of the sidebar. A button
- * that leaves focus mode and shows the sidebar, then one ripeness dot per chat of the active project that
+ * Focus mode's rail (AppWorkspace): on the window's ground at the left, in place of the sidebar. A
+ * ripeness dot per chat of the active project that
  * is in play (what the sidebar's top section lists, plus the chat on screen), then New chat.
- * A project with the Orchestrator on gets its button first, with the run's state as a small fruit in its
- * corner. The team's chats stay off the rail (they would crowd it): only the one on screen sits under that
+ * A project with the Orchestrator on gets its button first, in the colour of the
+ * run's state. The team's chats stay off the rail (they would crowd it): only the one on screen sits under that
  * button, so the rail still marks where you are.
  */
 const { t } = useI18n()
@@ -54,16 +54,6 @@ function newChat() {
 
 <template>
   <nav class="focus-rail" :aria-label="t('shell.focusRail.label')">
-    <button
-      type="button"
-      class="focus-rail__btn"
-      :aria-label="t('shell.focusRail.leave')"
-      :title="ws.withKey(t('shell.focusRail.leave'), 'sidebar')"
-      @click="ws.toggleSidebar()"
-    >
-      <PanelLeftOpen aria-hidden="true" />
-    </button>
-    <span class="focus-rail__sep" aria-hidden="true" />
     <template v-if="run && runMark">
       <button
         type="button"
@@ -74,8 +64,7 @@ function newChat() {
         :title="t('orchestrator.rail.button', { state: stateText(runMark) })"
         @click="openOrchestrator()"
       >
-        <Network aria-hidden="true" />
-        <UiRipenessDot class="focus-rail__mark" :status="runRipeness(runMark)" :size="9" />
+        <Network aria-hidden="true" :class="{ 'is-run': runRipeness(runMark) === 'running', 'is-wait': runRipeness(runMark) === 'waiting', 'is-fail': runRipeness(runMark) === 'error' }" />
       </button>
       <button
         v-if="teamChat"
@@ -119,52 +108,14 @@ function newChat() {
 </template>
 
 <style scoped>
-/* On the ground, not an island: in the classic layout the ground is the old app ground (the frame's seam is a hairline). */
-.focus-rail {
-  flex: none;
-  width: 44px;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-1) 0 var(--space-2);
-  background: var(--bg-ground);
-}
-:root:not([data-layout='classic']) .focus-rail { background: transparent; }
-.focus-rail__chats {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-1);
-  min-height: 0;
-  overflow-y: auto;
-  scrollbar-width: none;
-}
-.focus-rail__btn {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-md);
-  color: var(--fg-subtle);
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.focus-rail__btn svg { width: 16px; height: 16px; stroke-width: 1.75; }
+.focus-rail { flex: none; display: flex; flex-direction: column; align-items: center; gap: 1px; width: 44px; min-height: 0; padding: 4px 0 8px; }
+.focus-rail__chats { display: flex; flex-direction: column; align-items: center; gap: 1px; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+.focus-rail__btn { position: relative; flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--radius-sm); color: var(--fg-subtle); transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.focus-rail__btn > svg { width: 16px; height: 16px; stroke-width: 1.75; }
 .focus-rail__btn:hover { background: var(--bg-hover); color: var(--fg); }
-.focus-rail__btn:active { background: var(--bg-active); }
-.focus-rail__chat.is-current { background: var(--paint-island); box-shadow: var(--island-edge); }
+.focus-rail__btn:focus-visible { outline-offset: -2px; border-radius: var(--radius-sm); }
+.focus-rail__chat.is-current { background: var(--bg-active); color: var(--fg); }
 /* The button carries the title and the name: the dot's own tooltip (its status alone) stays out of the way. */
 .focus-rail__chat :deep(.ripe) { pointer-events: none; }
-/* The Orchestrator: its icon, the run's state as a small fruit in the lower right corner. */
-.focus-rail__orc { position: relative; }
-.focus-rail__mark { position: absolute; right: 3px; bottom: 3px; }
-.focus-rail__sep {
-  flex: none;
-  width: 18px;
-  height: 1px;
-  margin: var(--space-1) 0;
-  background: var(--line);
-}
+.focus-rail__sep { flex: none; width: 16px; height: 1px; margin: 6px 0; background: var(--line); }
 </style>

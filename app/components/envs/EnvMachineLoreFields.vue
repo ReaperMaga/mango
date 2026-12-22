@@ -1,13 +1,10 @@
 <script setup lang="ts">
-import { Container, Layers } from 'lucide-vue-next'
 import type { EnvMachineLook, LoreSignIn } from '~/types/ipc'
 import { normalizeLoreServer } from '~/utils/lore'
 import { ALL_V4, LORE_PORT, defaultLoreAddress, validListenAddress, validPublishPort } from '~/utils/lorePublish'
 import { clientUrl, machineHost } from '~/utils/loreMachine'
 import { secureUrl, validDomain } from '~/utils/loreSignIn'
 import type { MachineLoreDraft } from '~/utils/machineLore'
-import SettingsSegmented from '~/components/settings/SettingsSegmented.vue'
-import SettingsSwitch from '~/components/settings/SettingsSwitch.vue'
 import LoreSignInFields from '~/components/settings/LoreSignInFields.vue'
 import EnvLorePublishFields from './EnvLorePublishFields.vue'
 
@@ -55,8 +52,8 @@ const runtimeOptions = computed(() => {
   const serviceWhy = l && !l.systemd ? t('lore.machine.noSystemd') : undefined
   return [
     ...(l ? [] : [{ value: 'auto' as const, label: t('lore.machine.runAuto') }]),
-    { value: 'docker' as const, label: t('lore.machine.runDocker'), icon: Container, disabled: !!dockerWhy, title: dockerWhy },
-    { value: 'service' as const, label: t('lore.machine.runService'), icon: Layers, disabled: !!serviceWhy, title: serviceWhy },
+    { value: 'docker' as const, label: t('lore.machine.runDocker'), disabled: !!dockerWhy, title: dockerWhy },
+    { value: 'service' as const, label: t('lore.machine.runService'), disabled: !!serviceWhy, title: serviceWhy },
   ]
 })
 const runtimeHint = computed(() => {
@@ -103,81 +100,36 @@ const publicAddress = computed(() => {
 
 <template>
   <div class="mlf">
-    <fieldset class="mlf__section">
-      <legend class="mlf__label">{{ t('lore.machine.runs') }}</legend>
-      <SettingsSegmented v-model="draft.runtime" :options="runtimeOptions" :label="t('lore.machine.runs')" :describedby="`${idPrefix}-run-hint`" />
-      <p :id="`${idPrefix}-run-hint`" class="mlf__hint">{{ runtimeHint }}</p>
-    </fieldset>
+    <UiField :label="t('lore.machine.runs')" :hint="runtimeHint">
+      <UiSegmented v-model="draft.runtime" :options="runtimeOptions" :label="t('lore.machine.runs')" />
+    </UiField>
+    <EnvLorePublishFields v-model:address="address" v-model:port="port" :id-prefix="`${idPrefix}-listen`" :addresses="look?.addresses ?? []" :note="look ? null : t('lore.machine.noAddresses')" :touched="touched" />
+    <p class="mlf__hint">{{ t('lore.machine.listensHint', { port: draft.port || LORE_PORT }) }}</p>
 
-    <fieldset class="mlf__section">
-      <legend class="mlf__label">{{ t('lore.machine.listens') }}</legend>
-      <EnvLorePublishFields
-        v-model:address="address"
-        v-model:port="port"
-        :id-prefix="`${idPrefix}-listen`"
-        :addresses="look?.addresses ?? []"
-        :note="look ? null : t('lore.machine.noAddresses')"
-        :touched="touched"
-      />
-      <p class="mlf__hint">{{ t('lore.machine.listensHint', { port: draft.port || LORE_PORT }) }}</p>
-    </fieldset>
+    <div class="mlf__switch">
+      <span class="m-grow"><span :id="`${idPrefix}-signin-label`">{{ t('lore.signIn.require') }}</span><span class="mlf__hint">{{ t('lore.signIn.requireHint') }}</span></span>
+      <UiSwitch v-model="draft.signInOn" :labelledby="`${idPrefix}-signin-label`" />
+    </div>
+    <LoreSignInFields v-if="draft.signInOn" v-model="draft.signIn" :id-prefix="`${idPrefix}-auth`" :touched="touched" :address="publicAddress" :first-user="!savedAuth?.passwords" />
+    <p v-if="draft.signInOn" class="mlf__hint">{{ draft.runtime === 'docker' ? t('lore.machine.signInDocker') : t('lore.machine.signInService') }}</p>
+    <p v-else-if="savedAuth" class="mlf__hint">{{ t('lore.machine.signInOff') }}</p>
 
-    <fieldset class="mlf__section">
-      <legend class="mlf__label">{{ t('lore.signIn.title') }}</legend>
-      <div class="mlf__switch">
-        <span class="mlf__switch-text">
-          <span :id="`${idPrefix}-signin-label`" class="mlf__switch-label">{{ t('lore.signIn.require') }}</span>
-          <span class="mlf__hint">{{ t('lore.signIn.requireHint') }}</span>
-        </span>
-        <SettingsSwitch v-model="draft.signInOn" :labelledby="`${idPrefix}-signin-label`" />
-      </div>
-      <LoreSignInFields
-        v-if="draft.signInOn"
-        v-model="draft.signIn"
-        :id-prefix="`${idPrefix}-auth`"
-        :touched="touched"
-        :address="publicAddress"
-        :first-user="!savedAuth?.passwords"
-      />
-      <p v-if="draft.signInOn" class="mlf__hint">{{ draft.runtime === 'docker' ? t('lore.machine.signInDocker') : t('lore.machine.signInService') }}</p>
-      <p v-else-if="savedAuth" class="mlf__hint">{{ t('lore.machine.signInOff') }}</p>
-    </fieldset>
-
-    <fieldset class="mlf__section">
-      <legend class="mlf__label">{{ t('lore.machine.entry') }}</legend>
-      <div class="mlf__row">
-        <UiField :label="t('lore.servers.name')" :for="`${idPrefix}-name`">
-          <input :id="`${idPrefix}-name`" v-model="draft.name" class="input" type="text" autocomplete="off" spellcheck="false" @input="draft.nameEdited = true">
-        </UiField>
-        <UiField :label="t('lore.machine.clientUrl')" :for="`${idPrefix}-url`" :error="touched ? urlError : null">
-          <input :id="`${idPrefix}-url`" v-model="draft.url" class="input mlf__mono" type="text" placeholder="lore://build.example.com" autocomplete="off" spellcheck="false" @input="draft.urlEdited = true">
-        </UiField>
-      </div>
-      <p class="mlf__hint">{{ t('lore.machine.clientUrlHint') }}</p>
-    </fieldset>
+    <div class="mlf__two">
+      <UiField :label="t('lore.servers.name')" :for="`${idPrefix}-name`">
+        <UiInput :id="`${idPrefix}-name`" v-model="draft.name" autocomplete="off" spellcheck="false" @input="draft.nameEdited = true" />
+      </UiField>
+      <UiField :label="t('lore.machine.clientUrl')" :for="`${idPrefix}-url`" :error="touched ? urlError : null">
+        <UiInput :id="`${idPrefix}-url`" v-model="draft.url" mono placeholder="lore://build.example.com" :invalid="touched && !!urlError" autocomplete="off" spellcheck="false" @input="draft.urlEdited = true" />
+      </UiField>
+    </div>
+    <p class="mlf__hint">{{ t('lore.machine.clientUrlHint') }}</p>
   </div>
 </template>
 
 <style scoped>
-.mlf { display: grid; }
-.mlf .input.mlf__mono { font-family: var(--font-mono); font-size: var(--text-xs); }
-.mlf__label { padding: 0; font-size: var(--text-xs); font-weight: 560; color: var(--fg-muted); }
-.mlf__hint { margin: 0; max-width: 62ch; font-size: var(--text-xs); line-height: var(--leading-tight); color: var(--fg-subtle); text-wrap: pretty; }
-.mlf__section {
-  display: grid;
-  gap: var(--space-2);
-  min-width: 0;
-  margin: var(--space-5) 0 0;
-  padding: var(--space-4) 0 0;
-  border: 0;
-  border-top: 1px solid var(--line-soft);
-}
-.mlf__section :deep(.seg) { justify-self: start; }
-.mlf__section legend { float: left; width: 100%; margin-bottom: var(--space-1); }
-.mlf__row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); align-items: start; width: 100%; }
-.mlf__row :deep(.field + .field) { margin-top: 0; }
-.mlf__switch { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); }
-.mlf__switch-text { display: grid; gap: 2px; min-width: 0; }
-.mlf__switch-label { font-size: var(--text-sm); font-weight: 560; color: var(--fg); }
-.mlf__switch :deep(.switch) { margin-top: 2px; }
+.mlf { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.mlf__two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.mlf__hint { display: block; margin: 0; color: var(--fg-subtle); font-size: var(--text-xs); line-height: var(--lh-xs); text-wrap: pretty; }
+.mlf p.mlf__hint { margin-top: -8px; }
+.mlf__switch { display: flex; align-items: flex-start; gap: 16px; }
 </style>

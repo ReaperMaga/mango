@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type * as Monaco from 'monaco-editor'
-import { FileCode, X } from 'lucide-vue-next'
+import { X } from 'lucide-vue-next'
 import { useThreads } from '~/stores/threads'
 import { cssVar } from '~/utils/cssColor'
 import { parseDecompiledTab, shortSymbol } from '~/utils/decompiledTabs'
@@ -77,18 +77,18 @@ async function setUp() {
       automaticLayout: true,
       fontFamily: fontFamily(),
       fontSize: 12.5,
-      lineHeight: 19,
+      lineHeight: 20,
       fontLigatures: false,
       minimap: { enabled: false },
       scrollBeyondLastLine: false,
       renderLineHighlight: 'line',
       guides: { indentation: true, bracketPairs: false },
-      padding: { top: 10, bottom: 10 },
+      padding: { top: 8, bottom: 8 },
       smoothScrolling: !reducedMotion(),
       fixedOverflowWidgets: true,
       overviewRulerBorder: false,
       hideCursorInOverviewRuler: true,
-      scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10, useShadows: false },
+      scrollbar: { verticalScrollbarSize: 8, horizontalScrollbarSize: 8, useShadows: false },
       stickyScroll: { enabled: true },
       lineDecorationsWidth: 14,
     })
@@ -128,20 +128,22 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="dcp" :class="{ 'is-active': active, 'is-split': split }" :aria-label="name ? t('files.decompiled.named', { name }) : t('files.decompiled.source')">
-    <header class="dcp__head">
-      <h2 class="dcp__name" :title="source?.symbol ?? name">{{ name }}</h2>
-      <i18n-t v-if="source?.assembly" keypath="files.decompiled.from" tag="span" scope="global" class="dcp__from" :title="t('files.decompiled.fromTitle', { assembly: source.assembly })"><template #assembly><bdi class="dcp__asm">{{ source.assembly }}</bdi></template></i18n-t>
-      <span v-else-if="source" class="dcp__from">{{ t('files.decompiled.plain') }}</span>
-      <span class="dcp__spacer" />
-      <span v-if="source" class="dcp__note">{{ t('files.decompiled.readOnly') }}</span>
-      <UiIconButton v-if="split" size="sm" :label="t('files.editor.closePane')" @click.stop="threads.closePane(paneId)"><X /></UiIconButton>
+  <section class="dcp" :aria-label="name ? t('files.decompiled.named', { name }) : t('files.decompiled.source')">
+    <header class="m-bar dcp__head" :class="{ 'is-idle': split && !active }">
+      <h2 class="m-name m-cut" :title="source?.symbol ?? name">{{ name }}</h2>
+      <span v-if="source" class="dcp__from m-cut m-quiet" :title="source.assembly ? t('files.decompiled.fromTitle', { assembly: source.assembly }) : undefined">
+        <i18n-t v-if="source.assembly" keypath="files.decompiled.from" tag="span" scope="global"><template #assembly><bdi>{{ source.assembly }}</bdi></template></i18n-t>
+        <template v-else>{{ t('files.decompiled.plain') }}</template>
+        · {{ t('files.decompiled.readOnly') }}
+      </span>
+      <div class="m-bar__e">
+        <UiIconButton v-if="split" :label="t('files.editor.closePane')" @click.stop="threads.closePane(paneId)"><X /></UiIconButton>
+      </div>
     </header>
 
     <div class="dcp__body">
       <div v-show="source && !failed" ref="host" class="dcp__editor monaco-component" />
       <div v-if="!source" class="dcp__empty">
-        <FileCode aria-hidden="true" />
         <p>{{ t('files.decompiled.gone') }}</p>
         <UiButton size="sm" @click="threads.closeTab(tabId)">{{ t('files.decompiled.closeTab') }}</UiButton>
       </div>
@@ -153,61 +155,14 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.dcp {
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-canvas);
-}
-.dcp__head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 40px;
-  padding: 0 var(--space-3) 0 var(--space-4);
-  border-bottom: 1px solid var(--line-soft);
-}
-.dcp.is-split:not(.is-active) .dcp__head { opacity: 0.72; }
-.dcp__name {
-  margin: 0;
-  flex: none;
-  max-width: 40%;
-  font-size: var(--text-md);
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.dcp__from {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-xs);
-  color: var(--fg-subtle);
-}
-.dcp__asm { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--fg-muted); }
-.dcp__spacer { flex: 1; }
-.dcp__note { flex: none; font-size: var(--text-xs); color: var(--fg-subtle); }
+.dcp { flex: 1 1 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.dcp__head { gap: 8px; padding-left: 16px; }
+.dcp__head h2 { flex: 0 1 auto; margin: 0; font-size: var(--text-sm); line-height: var(--lh-sm); }
+.dcp__head.is-idle { color: var(--fg-muted); }
+.dcp__from { font-size: var(--text-xs); line-height: var(--lh-xs); }
 .dcp__body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .dcp__editor { flex: 1; min-height: 0; }
-.dcp__empty {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-3);
-  padding: var(--space-6);
-  color: var(--fg-subtle);
-  font-size: var(--text-sm);
-  text-align: center;
-}
-.dcp__empty > svg { width: 22px; height: 22px; }
-.dcp__empty p { margin: 0; max-width: 46ch; }
-.dcp.is-split .dcp__from { display: none; }
+.dcp__empty { display: grid; justify-items: start; gap: 4px; max-width: 560px; padding: 12px 16px; font-size: var(--text-sm); line-height: var(--lh-sm); overflow-wrap: anywhere; }
+.dcp__empty p { margin: 0; }
+.dcp__empty .btn { margin-top: 8px; }
 </style>

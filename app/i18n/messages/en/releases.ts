@@ -7,7 +7,6 @@ export const releases = {
   prerelease: 'Pre-release',
   draft: 'Draft',
   upcoming: 'Upcoming',
-  upcomingHint: 'Its release date is still to come',
   waiting: 'Waiting',
   state: {
     running: 'Building',
@@ -111,14 +110,14 @@ export const releases = {
     github: 'Cancel run',
     gitlab: 'Cancel pipeline',
   },
-  none: 'No releases yet',
+  none: 'No releases yet. Push a version tag, start one on {site} or ask an agent to cut it.',
   noneHint: {
     github: 'When you publish a release on {site} it shows here, with its files and notes. If a workflow builds it from a tag, you can watch that run here too.',
     gitlab: 'When you publish a release on {site} it shows here, with its files and notes. If a pipeline builds it from a tag, you can watch that pipeline here too.',
   },
-  noneStart: 'Or start one on {site}, or ask an agent to cut it.',
   new: 'New release on {site}',
   inProgress: 'In progress',
   byHand: 'Run by hand, no release',
   showOlder: 'Show older',
+  find: 'Name or tag',
 }

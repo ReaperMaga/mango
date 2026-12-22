@@ -1,7 +1,5 @@
 <script setup lang="ts">
-import { PanelRightClose } from 'lucide-vue-next'
 import PluginViewHost from '~/components/plugins/PluginViewHost.vue'
-import PluginIcon from './PluginIcon.vue'
 import type { Owned } from '~/plugin-host/registry'
 import type { PluginToolWindow, ToolWindowContext } from '~/plugin-host/types'
 import { usePluginRuntime } from '~/plugin-host/runtime'
@@ -9,9 +7,8 @@ import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 
 /**
- * A plugin's tool window in the panel on the right (AppToolPanel owns width and resizing): a header
- * like Mango's own panels, then the plugin's view. A window whose plugin is not running (turned off,
- * failed, not loaded yet) says so calmly instead of showing another tool.
+ * A plugin's tool window: only its body, for its tab and the way to close it are in the panel's bar (AppToolPanel).
+ * A window whose plugin is not running (turned off, failed, not loaded yet) says so instead of showing another tool.
  */
 const props = defineProps<{ win: Owned<PluginToolWindow> | null }>()
 const { t } = useI18n()
@@ -26,55 +23,15 @@ const ctx = computed<ToolWindowContext>(() => ({
 </script>
 
 <template>
-  <section class="ptw" :aria-label="win?.title ?? t('plugins.view.toolWindow')">
-    <header class="ptw__head">
-      <PluginIcon v-if="win" :icon="win.icon" class="ptw__icon" />
-      <h2 class="ptw__title" :title="win?.title">{{ win?.title ?? t('plugins.view.plugin') }}</h2>
-      <UiIconButton :label="t('plugins.view.closeTool')" size="sm" @click="ws.closeTool()"><PanelRightClose /></UiIconButton>
-    </header>
-    <div v-if="win" class="ptw__body">
-      <PluginViewHost :view="win.view" :ctx="ctx" :plugin-id="win.pluginId" />
+  <div class="m-tool">
+    <div v-if="props.win" class="ptw m-scroll">
+      <PluginViewHost :view="props.win.view" :ctx="ctx" :plugin-id="props.win.pluginId" />
     </div>
-    <div v-else-if="runtime.ready" class="ptw__gone">
-      <p>{{ t('plugins.view.toolGone') }}</p>
-    </div>
-  </section>
+    <div v-else-if="runtime.ready" class="m-tool__b"><p class="m-note">{{ t('plugins.view.toolGone') }}</p></div>
+  </div>
 </template>
 
 <style scoped>
-.ptw { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.ptw__head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: var(--tabbar-h);
-  padding: 0 var(--space-2) 0 var(--space-3);
-  border-bottom: 1px solid var(--line);
-}
-.ptw__icon { flex: none; width: 14px; height: 14px; stroke-width: 1.75; color: var(--fg-subtle); }
-.ptw__title {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--fg);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ptw__body {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: auto;
-}
-.ptw__gone {
-  padding: var(--space-4);
-  font-size: var(--text-sm);
-  color: var(--fg-subtle);
-}
-.ptw__gone p { margin: 0; max-width: 40ch; text-wrap: pretty; }
+/* The view brings its own edges: windows of any plugin were made for a bare one. */
+.ptw { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: auto; }
 </style>

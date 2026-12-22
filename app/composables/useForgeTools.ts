@@ -24,8 +24,8 @@ export interface ForgeTab {
 
 /**
  * The forge window: Pull requests, Releases and Actions as the tabs of one tool window, named after
- * the project's forge. What it offers and how each tab is marked, for the tool stripe's one button and
- * the window's header. Reads stores only: the polling stays with useReleaseWatch and useActionsWatch,
+ * the project's forge. What it offers and how each tab is marked, for the tool windows' tab and
+ * the window's first row. Reads stores only: the polling stays with useReleaseWatch and useActionsWatch,
  * which the tool stripe runs.
  */
 export function useForgeTools() {

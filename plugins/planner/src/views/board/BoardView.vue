@@ -695,17 +695,13 @@ const pickId = useId()
 </script>
 
 <template>
-  <div v-if="!property" class="pl-setup">
-    <div class="pl-setup__box">
-      <h3 :id="pickId" class="pl-setup__title">{{ strings.groupTitle }}</h3>
-      <p class="pl-setup__body">{{ strings.groupBody }}</p>
-      <div v-if="!readonly" class="pl-setup__list" role="group" :aria-labelledby="pickId">
-        <button v-for="p in groupable" :key="p.id" type="button" class="pl-setup__row" @click="groupBy(p.id)"><PropertyIcon :type="p.type" /><span>{{ p.name }}</span></button>
-      </div>
-      <component :is="Button" v-if="!readonly" :variant="groupable.length ? 'secondary' : 'primary'" @click="createStatus">
-        <Icon name="plus" />{{ strings.createStatus }}
-      </component>
+  <div v-if="!property" class="pl-setup m-col">
+    <h3 :id="pickId" class="m-h1">{{ strings.groupTitle }}</h3>
+    <p class="pl-setup__body">{{ strings.groupBody }}</p>
+    <div v-if="!readonly && groupable.length" class="pl-setup__list" role="group" :aria-labelledby="pickId">
+      <button v-for="p in groupable" :key="p.id" type="button" class="m-row m-row--end0" @click="groupBy(p.id)"><PropertyIcon :type="p.type" /><span class="m-cut">{{ p.name }}</span></button>
     </div>
+    <component :is="Button" v-if="!readonly" :variant="groupable.length ? 'secondary' : 'primary'" @click="createStatus">{{ strings.createStatus }}</component>
   </div>
 
   <div v-else class="pl-board">
@@ -753,20 +749,20 @@ const pickId = useId()
         @expand="expand(g.key)"
       />
 
-      <div v-if="hiddenGroups.length || canAddGroup" class="pl-board__end">
+      <div v-if="hiddenGroups.length || canAddGroup" class="pl-board__end" :class="{ 'is-open': addingGroup || hiddenGroups.length }">
         <div v-if="canAddGroup" class="pl-board__add">
-          <InlineInput v-if="addingGroup" single :label="strings.groupName" :placeholder="strings.groupName" @add="addGroup" @close="stopAddGroup" />
-          <button v-else type="button" class="pl-board__addbtn" data-add-group @click="addingGroup = true"><Icon name="plus" />{{ strings.addGroup(optionWords(property).one) }}</button>
+          <InlineInput v-if="addingGroup" single :label="strings.groupName" :placeholder="strings.addGroup(optionWords(property).one)" @add="addGroup" @close="stopAddGroup" />
+          <component :is="IconButton" v-else data-add-group :label="strings.addGroup(optionWords(property).one)" @click="addingGroup = true"><Icon name="plus" /></component>
         </div>
         <template v-if="hiddenGroups.length">
-          <h3 class="pl-board__hidden">{{ strings.hidden }}</h3>
-          <div v-for="g in hiddenGroups" :key="g.key" class="pl-board__row">
+          <div class="m-head"><h3>{{ strings.hidden }}</h3></div>
+          <div v-for="g in hiddenGroups" :key="g.key" class="pl-panel__row is-hoverable">
             <span class="pl-board__name" :title="nameOf(g)">
-              <OptionTag v-if="isOption(g)" :option="g" />
+              <OptionTag v-if="isOption(g)" :option="g" quiet />
               <template v-else>{{ nameOf(g) }}</template>
             </span>
             <span class="pl-board__count">{{ g.items.length }}</span>
-            <component :is="IconButton" v-if="!readonly" size="sm" :label="strings.showGroup(nameOf(g))" @click="setHidden(g.key, false)"><Icon name="eye" /></component>
+            <component :is="IconButton" v-if="!readonly" :label="strings.showGroup(nameOf(g))" @click="setHidden(g.key, false)"><Icon name="eye" /></component>
           </div>
         </template>
       </div>
@@ -776,7 +772,7 @@ const pickId = useId()
 
     <div class="sr-only" role="status" aria-live="polite">{{ message }}</div>
 
-    <Popover v-if="colouring" :anchor="colouring.anchor" :width="240" :label="strings.colourOf(groupName(colouring.key))" placement="bottom-end" @close="closeColours">
+    <Popover v-if="colouring" :anchor="colouring.anchor" :width="248" :label="strings.colourOf(groupName(colouring.key))" placement="bottom-end" @close="closeColours">
       <ColorPicker
         :model-value="groupByKey.get(colouring.key)?.color ?? 'neutral'"
         :label="strings.colourOf(groupName(colouring.key))"
@@ -802,113 +798,27 @@ const pickId = useId()
 
 <style scoped>
 .pl-board { position: relative; height: 100%; min-height: 0; min-width: 0; container-type: size; }
-.pl-board__scroll {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  height: 100%;
-  padding: var(--space-2);
-  overflow: auto hidden;
-}
+.pl-board__scroll { position: relative; display: flex; align-items: flex-start; height: 100%; overflow: auto hidden; }
+.pl-board__scroll > .pl-col + .pl-col, .pl-board__end { border-left: 1px solid var(--line-soft); }
 .pl-board__scroll > .is-dragged { opacity: 0.45; }
-.pl-board__line {
-  position: absolute;
-  top: 8px;
-  bottom: 8px;
-  left: -1px;
-  width: 2px;
-  border-radius: 2px;
-  background: var(--accent);
-  pointer-events: none;
-  transition: transform var(--dur-fast) var(--ease-out);
-}
-.pl-board__end { flex: none; width: min(290px, calc(100cqw - 32px)); max-height: 100%; overflow: hidden auto; }
-.pl-board__addbtn {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  height: 40px;
-  padding: 0 14px;
-  border: 1px dashed var(--line);
-  border-radius: 10px;
-  font-size: var(--text-sm);
-  color: var(--fg-subtle);
-  white-space: nowrap;
-  transition: border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.pl-board__add > .pl-inline { height: 40px; border-radius: 10px; }
-.pl-board__addbtn :deep(svg) { width: 14px; height: 14px; }
-.pl-board__addbtn:hover { border-color: var(--line-strong); color: var(--fg); }
-.pl-board__addbtn:focus-visible { outline-offset: -2px; border-radius: 10px; }
-.pl-board__hidden { margin: var(--space-3) 0 2px; padding: 0 8px; font-size: var(--text-xs); font-weight: 600; color: var(--fg-subtle); }
-.pl-board__hidden:first-child { margin-top: 5px; }
-.pl-board__row { display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 4px 0 8px; border-radius: var(--radius-sm); }
-.pl-board__row:hover { background: var(--bg-hover); }
-.pl-board__name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); color: var(--fg-subtle); }
-.pl-board__count { flex: 1; font-size: var(--text-xs); color: var(--fg-faint); font-variant-numeric: tabular-nums; }
+.pl-board__line { position: absolute; top: 0; bottom: 0; left: -1px; width: 2px; background: var(--accent); pointer-events: none; transition: transform var(--dur-fast) var(--ease-out); }
+/* What is not a column: a new one, and the hidden ones. */
+.pl-board__end { flex: none; width: 40px; height: 100%; padding: 8px 5px; overflow: hidden auto; }
+.pl-board__end.is-open { width: 224px; }
+.pl-board__add { display: flex; min-height: 36px; }
+.pl-board__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); }
+.pl-board__count { flex: 1; font-size: var(--text-xs); color: var(--fg-subtle); font-variant-numeric: tabular-nums; }
 
-.pl-setup { height: 100%; overflow: auto; padding: 12vh var(--space-4) var(--space-4); }
-.pl-setup__box { max-width: 320px; margin: 0 auto; display: flex; flex-direction: column; align-items: flex-start; }
-.pl-setup__title { margin: 0; font-size: var(--text-lg); font-weight: 620; letter-spacing: -0.01em; }
-.pl-setup__body { margin: 4px 0 var(--space-4); font-size: var(--text-sm); color: var(--fg-subtle); }
-.pl-setup__list { width: 100%; margin-bottom: var(--space-3); }
-.pl-setup__list:empty { display: none; }
-.pl-setup__row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 32px;
-  margin-left: -8px;
-  padding: 0 8px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  text-align: left;
-  color: var(--fg-muted);
-}
-.pl-setup__row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pl-setup__row:hover { background: var(--bg-hover); color: var(--fg); }
+.pl-setup { height: 100%; overflow: auto; padding: 32px 0; }
+.pl-setup__body { margin: 4px 0 16px; color: var(--fg-muted); }
+.pl-setup__list { margin: 0 -8px 16px; }
 
 /* Lies over the whole window while something is dragged. */
 .pl-ghost { position: fixed; left: 0; top: 0; z-index: 60; pointer-events: none; will-change: transform; }
-.pl-ghost__card { position: relative; border-radius: var(--radius-md); transition: transform var(--dur-med) var(--ease-out), box-shadow var(--dur-med) var(--ease-out); }
-.pl-ghost__card.is-up { transform: rotate(1.2deg) scale(1.02); box-shadow: var(--shadow-pop); }
+.pl-ghost__card { position: relative; border-radius: var(--radius-sm); transition: box-shadow var(--dur-med) var(--ease-out); }
+.pl-ghost__card.is-up { box-shadow: var(--shadow-pop); }
 .pl-ghost__card :deep(.pl-card) { position: relative; background: var(--bg-raised); border-color: var(--line-strong); }
-.pl-ghost__card.is-stack::before {
-  content: '';
-  position: absolute;
-  inset: 5px -5px -5px 5px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-md);
-  background: var(--bg-panel);
-}
-.pl-ghost__count {
-  position: absolute;
-  top: -8px;
-  right: -10px;
-  min-width: 20px;
-  padding: 0 6px;
-  border-radius: var(--radius-pill);
-  background: var(--accent);
-  color: var(--accent-fg);
-  font-size: var(--text-2xs);
-  font-weight: 600;
-  line-height: 18px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-.pl-ghost__head {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--bg-raised);
-  box-shadow: var(--shadow-pop);
-}
+.pl-ghost__card.is-stack::before { content: ''; position: absolute; inset: 5px -5px -5px 5px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--bg-raised); }
+.pl-ghost__count { position: absolute; top: -8px; right: -10px; min-width: 20px; padding: 0 6px; border-radius: var(--radius-pill); background: var(--fg-muted); color: var(--bg-ground); font-size: var(--text-xs); font-weight: var(--strong); line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+.pl-ghost__head { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; height: var(--h-ctl); padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg-raised); box-shadow: var(--shadow-pop); font-size: var(--text-xs); }
 </style>

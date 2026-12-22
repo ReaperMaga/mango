@@ -39,8 +39,8 @@ export const actions: Messages['actions'] = {
   attempt: 'Versuch {n}',
   noTitle: 'Lauf #{n}',
   none: {
-    github: 'Noch keine Workflow-Läufe',
-    gitlab: 'Noch keine Pipelines',
+    github: 'Noch keine Workflow-Läufe.',
+    gitlab: 'Noch keine Pipelines.',
   },
   noneBranch: {
     github: 'Noch keine Läufe auf {branch}.',
@@ -53,7 +53,6 @@ export const actions: Messages['actions'] = {
   noForge: 'Hinter diesem Projekt steht kein GitHub oder GitLab, daher gibt es keine Workflow-Läufe.',
   noProject: 'Öffne ein Projekt, um seine Läufe zu sehen.',
   showMore: 'Mehr anzeigen',
-  onSite: 'Auf {site} öffnen',
   readAgain: 'Neu laden',
   back: 'Zurück zum Lauf {name}',
   fact: {
@@ -64,4 +63,8 @@ export const actions: Messages['actions'] = {
   jobs: 'Jobs',
   noJobs: 'Noch keine Jobs.',
   reading: 'Jobs werden gelesen…',
+  find: 'Titel, Workflow oder Branch',
+  showAll: 'Alle anzeigen',
+  runningFor: 'läuft seit {time}',
+  failedAfter: 'fehlgeschlagen nach {time}',
 }

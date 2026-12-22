@@ -1,938 +1,327 @@
 <script setup lang="ts">
-import {
-  ChevronDown, Ellipsis, FolderGit2, Gauge, LogOut, MonitorPlay, Pencil, Play, RefreshCw, RotateCw, Share2, Square,
-  SquareTerminal, Trash2, X,
-} from 'lucide-vue-next'
-import { directProblem, directState, envComponentName, instanceKey, machineProblem, machineState, shareDay, useEnvironments } from '~/stores/environments'
-import type { EnvComponent, EnvComponentId, EnvInstanceAction, EnvLoginTool, EnvUnityEditor, EnvVersions } from '~/types/ipc'
+import { ChevronDown, Ellipsis, FolderOpen, FolderPlus, GitFork, Plus, X } from 'lucide-vue-next'
+import type { EnvComponentId } from '~/types/ipc'
 import type { MenuItem } from '~/types/ui'
-import type { AgentId } from '~/types/chat'
 import { formatLocale } from '~/i18n'
+import { checkAgain, type EnvAt, openShell, placeOf, power, readTools, setupMachine, signIn } from '~/composables/envActions'
+import { envNext, envWord, fewNames, isAgentTool, projectsAt, systemName, toolRows, toolsToAdd } from '~/composables/envView'
+import { type EnvDialogKind, envMenu } from '~/composables/envMenu'
+import { envState } from '~/composables/envProjects'
+import { directProblem, machineProblem, shareDay, useEnvironments } from '~/stores/environments'
+import { useEnvJobs } from '~/stores/envJobs'
+import { useWorkspace } from '~/stores/workspace'
+import { GITLAB_COM } from '~/utils/gitHosts'
 import { useNow } from '~/utils/time'
-import EnvStatus from './EnvStatus.vue'
-import EnvTerminal from './EnvTerminal.vue'
+import EnvChatDefaults from './EnvChatDefaults.vue'
 import EnvDesktop from './EnvDesktop.vue'
-import EnvDeleteDialog from './EnvDeleteDialog.vue'
-import EnvProjectDialog from './EnvProjectDialog.vue'
-import EnvSharing from './EnvSharing.vue'
+import EnvDialogs from './EnvDialogs.vue'
+import EnvFact from './EnvFact.vue'
+import EnvLog from './EnvLog.vue'
 import EnvLoreServer from './EnvLoreServer.vue'
 import EnvMachineLore from './EnvMachineLore.vue'
-import EnvShareDialog from './EnvShareDialog.vue'
-import EnvRenameDialog from './EnvRenameDialog.vue'
-import EnvResizeDialog from './EnvResizeDialog.vue'
-import EnvVersionPicker from './EnvVersionPicker.vue'
-import EnvUnityDialog from './EnvUnityDialog.vue'
-import EnvGitlabServer from './EnvGitlabServer.vue'
-import EnvChatDefaults from './EnvChatDefaults.vue'
-import { GITLAB_COM } from '~/utils/gitHosts'
-import { OPENCODE_GO, typedSignIn } from '~/utils/agentCli'
-import { openExternal } from '~/composables/useBackend'
-import SettingsSection from '~/components/settings/SettingsSection.vue'
+import EnvPeople from './EnvPeople.vue'
+import EnvStrip from './EnvStrip.vue'
+import EnvToolRow from './EnvToolRow.vue'
 import SettingsGroup from '~/components/settings/SettingsGroup.vue'
-import SettingsRow from '~/components/settings/SettingsRow.vue'
-import SettingsItem from '~/components/settings/SettingsItem.vue'
-import SettingsStatus from '~/components/settings/SettingsStatus.vue'
+import SettingsSection from '~/components/settings/SettingsSection.vue'
 
 /**
- * One instance: its state and power actions, ways into it (project, shell,
- * desktop), sign-ins for the CLIs inside it, its components, and who it is
- * shared with. Jobs (installers, sign-ins, a shell) run in a terminal on this
- * page; Settings > Environments keeps the page alive while another one shows,
- * so a job keeps running.
+ * One environment: a line that says what is next, then a row per agent and tool with its one step, who it is shared
+ * with, and what is known about it. Installs, sign-ins and shells are jobs of stores/envJobs.ts: they go on when the page
+ * is left, and are here again when it is back. A page stands from the moment its environment is being created.
  *
- * An environment joined from someone's link (a direct host) is the same page
- * without what only its owner can do: no power actions, no sharing, no server.
- * It can be renamed (here only, as its owner named it) and left instead. The owner
- * can rename and resize theirs (Incus renames only stopped instances: a running
- * one is stopped and started again).
- *
- * A single machine (a machine host) is the same page for the machine itself: no power
- * actions, but sharing it (its own SSH server), setting it up (again), editing how Mango reaches it and
- * removing it from Mango; its Lore server is set up with where it listens (EnvMachineLore).
+ * An environment joined from someone's link has no power, size or sharing of its own; a single machine has no power, and
+ * is set up and shared as itself.
  */
 const props = defineProps<{ hostId: string; name: string }>()
 
 const { t } = useI18n()
 const envs = useEnvironments()
+const jobs = useEnvJobs()
+const ws = useWorkspace()
 const now = useNow()
-const key = computed(() => instanceKey(props.hostId, props.name))
-const inst = computed(() => envs.instance(props.hostId, props.name))
+
+const at = computed<EnvAt>(() => ({ hostId: props.hostId, instance: props.name }))
+const key = computed(() => placeOf(at.value))
 const host = computed(() => envs.host(props.hostId))
-/** Joined from a share link: the owner's environment, reached straight. */
+const inst = computed(() => envs.instance(props.hostId, props.name))
 const direct = computed(() => host.value?.direct ?? null)
-/** A single machine of the user's: the machine itself is this environment. */
 const machine = computed(() => host.value?.machine ?? null)
+const single = computed(() => !!direct.value || !!machine.value)
+const title = computed(() => (single.value && host.value ? host.value.name : props.name))
 const probe = computed(() => envs.probes[props.hostId] ?? null)
 const probing = computed(() => !!envs.probing[props.hostId])
-const problem = computed(() => (host.value && direct.value ? directProblem(host.value, probe.value, now.value) : null))
-const joinedState = computed(() => (host.value && direct.value ? directState(host.value, probe.value, probing.value) : null))
-const machineTrouble = computed(() => (machine.value ? machineProblem(probe.value) : null))
-const ownState = computed(() => (machine.value ? machineState(probe.value, probing.value) : null))
-/** Joined or a machine: reached straight, never started or stopped from here. */
-const single = computed(() => !!direct.value || !!machine.value)
 const busy = computed(() => envs.busy[key.value] ?? null)
-/** Remembered, so the delete dialog can still name it once it is gone from the list. */
-const kind = ref(inst.value?.kind ?? 'container')
-watch(inst, (i) => { if (i) kind.value = i.kind })
-const running = computed(() => inst.value?.status === 'running' && !busy.value && !problem.value && !machineTrouble.value)
-/** Stopped, and the user may start it (never for a joined environment or a machine: nothing to start). */
-const stopped = computed(() => !single.value && !!inst.value && ['stopped', 'frozen', 'error', 'unknown'].includes(inst.value.status))
 
-const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/\.$/, '')
+const state = computed(() => envState(props.hostId, props.name))
+const running = computed(() => state.value.tone === 'ready')
+/** It can be started here: it is there, and it is stopped. */
+const stopped = computed(() => !single.value && !!inst.value && ['stopped', 'frozen', 'error'].includes(inst.value.status) && !busy.value)
 
-/* ---------- power ---------- */
+/* ---------- its tools, and what is next ---------- */
 
-const actionError = ref<string | null>(null)
-
-async function act(action: EnvInstanceAction) {
-  actionError.value = null
-  try {
-    await envs.act(props.hostId, props.name, action)
-  } catch (e) {
-    actionError.value = t(`envs.instance.failed.${action}`, { error: errorText(e) })
-  }
-}
-
-const deleting = ref(false)
-const sharing = ref(false)
-const renaming = ref(false)
-const resizing = ref(false)
-const moreItems = computed<MenuItem[]>(() => [
-  desktopItem.value,
-  { label: t('envs.instance.restart'), icon: RotateCw, divider: true, disabled: !running.value, onSelect: () => act('restart') },
-  { label: t('envs.common.share'), icon: Share2, disabled: !running.value, onSelect: () => { sharing.value = true } },
-  // Without its instance details (a stale name, or the server didn't list it) there is nothing to rename or resize,
-  // but it can still be deleted.
-  { label: t('envs.instance.rename'), icon: Pencil, divider: true, disabled: !inst.value || !!busy.value, onSelect: () => { renaming.value = true } },
-  { label: t('envs.instance.resize'), icon: Gauge, disabled: !inst.value || !!busy.value, onSelect: () => { resizing.value = true } },
-  { label: t('envs.instance.delete'), icon: Trash2, danger: true, divider: true, disabled: !!busy.value, onSelect: () => { deleting.value = true } },
-])
-
-/* ---------- rename, resize: what to tell afterwards stays with the instance ---------- */
-
-const note = computed(() => envs.notes[key.value] ?? null)
-const dismissNote = () => { delete envs.notes[key.value] }
-
-function onRenamed(newName: string, text: string | null) {
-  renaming.value = false
-  const to = instanceKey(props.hostId, newName)
-  if (text) envs.notes[to] = text
-  else delete envs.notes[to]
-  // Its page is keyed by name: show the renamed one, unless the user went elsewhere meanwhile.
-  const sel = envs.selected
-  if (sel?.hostId === props.hostId && sel.instance === props.name) envs.select(props.hostId, newName)
-}
-
-function onResized(text: string | null) {
-  resizing.value = false
-  if (text) envs.notes[key.value] = text
-  else dismissNote()
-}
-
-function onDeleted() {
-  deleting.value = false
-  envs.select(props.hostId)
-}
-
-/* ---------- a joined environment: check, rename, leave (two steps) ---------- */
-
-const reconnect = () => envs.refreshHost(props.hostId)
-
-const leaving = ref(false)
-const leaveBusy = ref(false)
-const leaveError = ref<string | null>(null)
-
-async function leave() {
-  leaveBusy.value = true
-  leaveError.value = null
-  try {
-    await envs.closeDesktop(props.hostId, props.name)
-    await envs.leave(props.hostId)
-  } catch (e) {
-    leaveError.value = (e instanceof Error ? e.message : String(e)).replace(/\.$/, '')
-    leaveBusy.value = false
-    leaving.value = false
-  }
-}
-
-/* ---------- a machine: set it up (again), edit, remove (two steps) ---------- */
-
-function setUpMachine() {
-  const h = host.value
-  if (!h?.machine) return
-  run({
-    title: t('envs.machine.settingUp', { name: h.name }),
-    doneTitle: t('envs.machine.setUp', { name: h.name }),
-    failedTitle: t('envs.machine.setupFailed'),
-    label: t('envs.machine.terminal', { name: h.name }),
-    start: (cols, rows) => envs.setupMachine(props.hostId, ['base'], cols, rows),
-    hint: h.machine.password ? t('lore.machine.runHintPassword') : t('lore.machine.runHint'),
-    rows: 12,
-    after: async (code) => {
-      if (code !== 0) return
-      await envs.refreshHost(props.hostId)
-      loadComponents(true)
-    },
-  })
-}
-
-const removingMachine = ref(false)
-const removeBusy = ref(false)
-const removeError = ref<string | null>(null)
-async function removeMachine() {
-  removeBusy.value = true
-  removeError.value = null
-  try {
-    await envs.closeDesktop(props.hostId, props.name)
-    await envs.removeHost(props.hostId)
-  } catch (e) {
-    removeError.value = errorText(e)
-    removeBusy.value = false
-    removingMachine.value = false
-  }
-}
-const machineItems = computed<MenuItem[]>(() => [
-  desktopItem.value,
-  { label: t('envs.machine.edit'), icon: Pencil, divider: true, onSelect: () => { envs.dialog = { kind: 'host', id: props.hostId } } },
-  { label: t('envs.machine.setUpAgain'), icon: RotateCw, disabled: jobRunning.value, onSelect: setUpMachine },
-  { label: t('envs.common.share'), icon: Share2, disabled: !running.value, onSelect: () => { sharing.value = true } },
-  { label: t('envs.machine.remove'), icon: Trash2, danger: true, divider: true, onSelect: () => { removingMachine.value = true } },
-])
-const joinedItems = computed<MenuItem[]>(() => [
-  desktopItem.value,
-  { label: t('envs.instance.rename'), icon: Pencil, divider: true, onSelect: () => { envs.dialog = { kind: 'host', id: props.hostId } } },
-  { label: t('envs.instance.leaveMore'), icon: LogOut, danger: true, divider: true, onSelect: () => { leaving.value = true; leaveError.value = null } },
-])
-
-/** Where everyday commands sign in: the agent user on the machine. */
-const agentLogin = computed(() => {
-  const h = host.value
-  if (!h) return ''
-  const at = h.ssh.lastIndexOf('@')
-  return `agent@${at >= 0 ? h.ssh.slice(at + 1) : h.ssh}${h.port ? `:${h.port}` : ''}`
+const rows = computed(() => toolRows(at.value))
+const agents = computed(() => rows.value.filter(r => isAgentTool(r.id)))
+const tools = computed(() => rows.value.filter(r => !isAgentTool(r.id)))
+const setup = computed(() => jobs.job(key.value, 'setup'))
+/** Nothing is next for an environment that is off, except what is being done to it. */
+const next = computed(() => {
+  const n = envNext(at.value, rows.value)
+  return n && (running.value || ('job' in n && n.job.slot === 'setup')) ? n : null
 })
+const word = computed(() => envWord(at.value))
+/** The rows show while it runs, and while its first setup fills them in. */
+const shown = computed(() => running.value || (!!setup.value && setup.value.phase !== 'done'))
+const reading = computed(() => running.value && !envs.components[key.value] && !rows.value.length)
+const more = computed(() => (running.value && envs.components[key.value] ? toolsToAdd(at.value, rows.value) : []))
 
-/** Where it connects to, as `host:port`. */
-const endpoint = computed(() => {
+const open = ref<EnvComponentId | null>(null)
+const toggle = (id: EnvComponentId) => { open.value = open.value === id ? null : id }
+/** The setup's log on the page itself: asked for from the menu, or there is no row to open for it. */
+const log = ref(false)
+watch(() => setup.value?.id, () => { log.value = false })
+
+/* ---------- why it can't be used ---------- */
+
+const trouble = computed<{ text: string; more: string; raw: string | null; action: { label: string; run: () => unknown; primary?: boolean } } | null>(() => {
   const h = host.value
-  if (!h) return ''
-  const at = h.ssh.lastIndexOf('@')
-  return `${at >= 0 ? h.ssh.slice(at + 1) : h.ssh}${h.port ? `:${h.port}` : ''}`
-})
-const accessEnds = computed(() => {
-  const at = direct.value?.expiresAt
-  return at ? shareDay(at, now.value) : null
-})
-
-/* ---------- components ---------- */
-
-const components = computed(() => envs.components[key.value] ?? null)
-const loadingComponents = computed(() => !!envs.loadingComponents[key.value])
-const componentError = computed(() => envs.componentErrors[key.value] ?? null)
-const installed = (id: EnvComponentId) => components.value?.find(c => c.id === id)?.installed ?? null
-/** It runs a Lore server: its own section shows where to reach it. */
-const hasLoreServer = computed(() => installed('lore-server') === true)
-
-function loadComponents(force = false) {
-  if (!running.value) return
-  if (force || (!components.value && !loadingComponents.value)) {
-    envs.refreshComponents(props.hostId, props.name)
-    void envs.refreshAgentAuth(props.hostId, props.name)
-  }
-}
-watch(running, (r) => { if (r) loadComponents() })
-
-const installedOnes = computed(() => (components.value ?? []).filter(c => c.installed))
-
-/* ---------- jobs: one terminal at a time ---------- */
-
-interface Job {
-  id: number
-  title: string
-  doneTitle: string
-  failedTitle: string
-  label: string
-  start: (cols: number, rows: number) => Promise<string>
-  signIn?: boolean
-  shell?: boolean
-  /** One line under the terminal while it runs. */
-  hint?: string
-  rows: number
-  after?: (code: number | null) => void
-}
-
-const job = ref<Job | null>(null)
-const jobRunning = ref(false)
-const jobEl = ref<HTMLElement | null>(null)
-let jobSeq = 0
-
-async function run(j: Omit<Job, 'id'>) {
-  job.value = { ...j, id: ++jobSeq }
-  jobRunning.value = true
-  await nextTick()
-  jobEl.value?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-}
-
-function onJobExit(code: number | null) {
-  jobRunning.value = false
-  job.value?.after?.(code)
-}
-function closeJob() {
-  job.value = null
-  jobRunning.value = false
-}
-
-const busyTitle = computed(() => (jobRunning.value ? t('envs.job.busy') : undefined))
-
-/** `unity`: the Unity Editor to install along with Unity Hub (`EnvUnityDialog`). */
-function install(list: EnvComponent[], versions?: EnvVersions, unity?: EnvUnityEditor | null) {
-  // A machine's Lore server is set up with where it listens: its own dialog, or its section's update.
-  if (machine.value && list.some(c => c.id === 'lore-server')) {
-    if (list.length === 1) {
-      envs.dialog = { kind: 'machine-lore', hostId: props.hostId }
-      return
+  if (!h) return null
+  const again = { label: t('envs.common.checkAgain'), run: () => checkAgain(at.value) }
+  const raw = probe.value?.error ?? null
+  if (h.direct) {
+    const p = directProblem(h, probe.value, now.value)
+    const join = { label: t('envs.instance.joinNew'), run: () => envs.openJoin() }
+    switch (p) {
+      case 'expired': return { text: t('envs.instance.expired', { day: shareDay(h.direct.expiresAt!, now.value) }), more: t('envs.instance.expiredText'), raw: null, action: join }
+      case 'host-key': return { text: t('envs.instance.hostKey', { name: props.name }), more: t('envs.instance.hostKeyText'), raw, action: join }
+      case 'refused': return { text: t('envs.instance.refused', { name: props.name }), more: t('envs.instance.refusedText'), raw, action: join }
+      case 'unreachable': return { text: t('envs.instance.unreachable', { name: props.name }), more: /@?100\./.test(h.ssh) ? t('envs.instance.unreachableTailnet') : t('envs.instance.unreachableText'), raw, action: again }
     }
-    list = list.filter(c => c.id !== 'lore-server')
+    return null
   }
-  if (!list.length) return
-  const one = list.length === 1 ? list[0]! : null
-  const picked = one ? versions?.[one.id] ?? (one.id === 'unity' ? unity?.version : undefined) : undefined
-  const name = one ? envComponentName(one.id) : ''
-  const names = one ? (picked ? `${name} ${picked}` : name) : list.length === installedOnes.value.length && list.every(c => c.installed) ? t('envs.job.everything') : t('envs.job.componentCount', list.length)
-  // A picked version other than the installed one replaces it (Node.js) or becomes the default (Java).
-  const switching = !!(one?.installed && one.versioned && picked && picked !== one.version)
-  // A Unity Editor the environment does not have yet is an install, even with the Hub there.
-  const adding = !!unity && !(one?.editors ?? []).includes(unity.version)
-  const updating = !switching && !adding && list.every(c => c.installed)
-  const kind = switching ? 'switch' : updating ? 'update' : 'install'
-  const params = { what: names, name, version: picked, place: props.name }
-  run({
-    title: t(`envs.job.${kind}.title`, params),
-    doneTitle: t(`envs.job.${kind}.done`, params),
-    failedTitle: t(`envs.job.${kind}.failed`),
-    label: t(`envs.job.${kind}.label`, params),
-    start: (cols, rows) => envs.install(props.hostId, props.name, list.map(c => c.id), cols, rows, versions, unity),
-    rows: 12,
-    after: () => loadComponents(true),
-  })
-}
-
-/** `component`: what must be installed when it is not the tool's own name (OpenCode Go signs in to OpenCode). */
-const LOGINS: Array<{ tool: EnvLoginTool; name: string; agent?: 'claude' | 'codex'; component?: EnvComponentId }> = [
-  { tool: 'claude', name: 'Claude Code', agent: 'claude' },
-  { tool: 'codex', name: 'Codex', agent: 'codex' },
-  { tool: 'opencode-go', name: 'OpenCode Go', component: 'opencode' },
-  { tool: 'opencode', name: 'OpenCode', component: 'opencode' },
-  { tool: 'gh', name: 'GitHub CLI' },
-  { tool: 'glab', name: 'GitLab CLI' },
-  { tool: 'tailscale', name: 'Tailscale' },
-]
-
-const loginNote = (tool: EnvLoginTool) => (tool === 'opencode' ? t('envs.instance.opencodeNote') : undefined)
-
-/** The agents' sign-ins as the environment last said (read with its components, and after each sign-in). */
-const agentAuth = computed(() => envs.agentAuth[key.value] ?? null)
-/** One sign-in row's state, once read: whether it is signed in (null: nothing to say) and a detail under its name. */
-function loginState(tool: EnvLoginTool): { on: boolean | null; detail: string | null } {
-  const of = (agent: AgentId) => agentAuth.value?.find(a => a.agent === agent && a.installed)
-  if (tool === 'claude' || tool === 'codex') {
-    const s = of(tool)
-    return s ? { on: s.loggedIn, detail: s.loggedIn ? s.account ?? s.method : null } : { on: null, detail: null }
+  if (h.machine) {
+    switch (machineProblem(probe.value)) {
+      case 'setup': return { text: t('envs.machine.notSetUp', { name: h.name }), more: t('envs.machine.notSetUpText', { ssh: h.ssh }), raw: null, action: { label: t('envs.machine.setUpAction'), run: () => setupMachine(props.hostId), primary: true } }
+      case 'host-key': return { text: t('envs.machine.hostKey', { name: h.name }), more: t('envs.machine.hostKeyText'), raw, action: again }
+      case 'unreachable': return { text: t('envs.instance.unreachable', { name: h.name }), more: t('envs.machine.unreachableText'), raw, action: again }
+    }
+    return null
   }
-  const s = of('opencode')
-  if (tool === 'opencode-go') return { on: s?.opencodeGo ? true : null, detail: null }
-  // OpenCode: the providers it is connected to (the backend's "Free models only" when none: the note says that).
-  const providers = tool === 'opencode' && s?.account && s.account !== 'Free models only' ? s.account : null
-  return { on: null, detail: providers ? t('envs.instance.opencodeProviders', { list: providers }) : null }
-}
-const isAgentSignIn = (tool: EnvLoginTool) => tool === 'claude' || tool === 'codex' || tool === 'opencode' || tool === 'opencode-go'
-
-function login(tool: EnvLoginTool, name: string) {
-  run({
-    title: t('envs.job.signIn.title', { name }),
-    doneTitle: t('envs.job.signIn.done', { name }),
-    failedTitle: t('envs.job.signIn.failed'),
-    label: t('envs.job.signIn.label', { name, place: props.name }),
-    start: (cols, rows) => envs.login(props.hostId, props.name, tool, cols, rows),
-    // OpenCode asks in the terminal (an API key, a provider to pick) and prints no sign-in page: show it the terminal.
-    signIn: !typedSignIn(tool),
-    hint: typedSignIn(tool) ? t(`envs.job.signIn.${tool === 'opencode-go' ? 'opencodeGo' : 'opencode'}`) : undefined,
-    rows: 12,
-    after: (code) => {
-      if (code === 0 && tool === 'tailscale') envs.refreshInstances(props.hostId)
-      // Whatever the exit code: a sign-in can finish and still be closed with Cancel.
-      if (isAgentSignIn(tool)) void envs.refreshAgentAuth(props.hostId, props.name)
-    },
-  })
-}
-
-/**
- * The GitLab CLI signs in to one server at a time: gitlab.com (a device code and a page, like
- * GitHub), or a self-managed one, where glab asks in the terminal (a token works on any version).
- */
-function loginGitlab(server: string) {
-  otherServer.value = false
-  const selfManaged = server !== GITLAB_COM
-  run({
-    title: t('envs.job.signIn.title', { name: server }),
-    doneTitle: t('envs.job.signIn.done', { name: server }),
-    failedTitle: t('envs.job.signIn.failed'),
-    label: t('envs.job.signIn.gitlabLabel', { server, place: props.name }),
-    start: (cols, rows) => envs.login(props.hostId, props.name, 'glab', cols, rows, server),
-    signIn: !selfManaged,
-    hint: selfManaged
-      ? t('envs.job.signIn.tokenMore', { server })
-      : undefined,
-    rows: 12,
-    after: (code) => { if (code === 0 && selfManaged) void envs.loadGitlabHosts() },
-  })
-}
-
-/** "Another server…": a GitLab server typed in place under the sign-in buttons. */
-const otherServer = ref(false)
-const gitlabItems = computed<MenuItem[]>(() => [
-  { label: GITLAB_COM, onSelect: () => loginGitlab(GITLAB_COM) },
-  ...(envs.gitlabHosts ?? []).map(h => ({ label: h, onSelect: () => loginGitlab(h) })),
-  { label: t('envs.instance.anotherServer'), divider: true, onSelect: () => { otherServer.value = true } },
-])
-function openGitlabMenu(toggle: () => void) {
-  void envs.loadGitlabHosts()
-  toggle()
-}
-
-function shell() {
-  run({
-    title: t('envs.instance.shellIn', { name: props.name }),
-    doneTitle: t('envs.instance.shellClosed'),
-    failedTitle: t('envs.instance.shellFailed'),
-    label: t('envs.instance.shellIn', { name: props.name }),
-    start: (cols, rows) => envs.shell(props.hostId, props.name, null, cols, rows),
-    shell: true,
-    rows: 18,
-  })
-}
-
-/* ---------- desktop, project ---------- */
-
-const desktopShown = ref(!!envs.desktops[key.value])
-/** Either desktop: Mango's own (Xvnc), or a machine's own screen (the GPU desktop). */
-const desktopInstalled = computed(() => {
-  const a = installed('desktop')
-  const b = installed('gpu-desktop')
-  return a === null && b === null ? null : !!a || !!b
+  if (inst.value || envs.loadingInstances[props.hostId] || probing.value || !probe.value) return null
+  return { text: t('envs.instance.gone', { host: h.name }), more: t('envs.instance.unlistedHint'), raw, action: again }
 })
-const isDesktop = (id: EnvComponentId) => id === 'desktop' || id === 'gpu-desktop'
 
-/* ---------- Unity: the Hub, and the Editors Mango installs (EnvUnityDialog) ---------- */
+/* ---------- ways in ---------- */
 
-const unityOpen = ref(false)
-const unityComponent = computed(() => components.value?.find(c => c.id === 'unity') ?? null)
-function installUnity(unity: EnvUnityEditor | null) {
-  unityOpen.value = false
-  if (unityComponent.value) install([unityComponent.value], undefined, unity)
+const dialogs = ref<{ show: (k: EnvDialogKind) => void } | null>(null)
+const desktop = ref(!!envs.desktops[key.value])
+const shell = computed(() => jobs.job(key.value, 'shell'))
+async function openTerminal() {
+  if (!jobs.running(key.value, 'shell')) await openShell(at.value)
+  await nextTick()
+  document.getElementById('env-shell')?.scrollIntoView({ block: 'nearest' })
 }
-/** The Unity row's line: its Editors once the Hub is there, else what it is. */
-const unityMeta = (c: EnvComponent) => {
-  if (!c.installed) return c.description
-  return c.editors?.length ? t('envs.unity.editorsLine', { list: c.editors.join(', ') }) : t('envs.unity.noEditors')
+
+/** The projects there that Mango knows, then the ways to open another one. */
+const projects = computed(() => projectsAt(at.value))
+function ask(dialog: 'open-env' | 'new' | 'clone') {
+  ws.setWhere(at.value)
+  ws.dialog = dialog
 }
-const desktopItem = computed<MenuItem>(() => ({
-  label: t('envs.instance.openDesktop'),
-  icon: MonitorPlay,
-  hint: desktopInstalled.value === false ? t('envs.instance.desktopFirst') : undefined,
-  disabled: !running.value || desktopInstalled.value === false,
-  onSelect: () => { desktopShown.value = true },
+const projectItems = computed<MenuItem[]>(() => [
+  ...projects.value.map(p => ({ label: p.name, aside: p.loc.dir, asideMono: true, onSelect: () => void ws.openEnvProject(p.loc, p.name) })),
+  { label: t('envs.menu.openFolder'), icon: FolderOpen, divider: projects.value.length > 0, onSelect: () => ask('open-env') },
+  { label: t('envs.menu.newProject'), icon: FolderPlus, onSelect: () => ask('new') },
+  { label: t('envs.menu.clone'), icon: GitFork, onSelect: () => ask('clone') },
+])
+const menu = computed(() => envMenu(at.value, {
+  dialog: k => dialogs.value?.show(k),
+  desktop: () => { desktop.value = true },
+  log: setup.value ? () => { log.value = !log.value } : undefined,
 }))
-const projectOpen = ref(false)
 
-/* ---------- next steps handed over (e.g. from the create dialog) ---------- */
+/* ---------- reading it, and what was asked for from elsewhere ---------- */
+
+function load() {
+  if (running.value && !envs.components[key.value] && !envs.loadingComponents[key.value]) void readTools(at.value)
+}
+watch(running, load)
 
 function takeIntent() {
   const intent = envs.intents[key.value]
   if (!intent || !inst.value) return
   delete envs.intents[key.value]
-  if (intent === 'login-claude') login('claude', 'Claude Code')
-  else if (intent === 'login-gh') login('gh', 'GitHub CLI')
-  else if (intent.startsWith('login-glab:')) loginGitlab(intent.slice('login-glab:'.length) || GITLAB_COM)
-  else if (intent === 'open-project') projectOpen.value = true
-  else if (intent === 'open-desktop') desktopShown.value = true
-  else if (intent === 'setup-machine') setUpMachine()
+  if (intent === 'login-claude') void signIn(at.value, 'claude')
+  else if (intent === 'login-gh') void signIn(at.value, 'gh')
+  else if (intent.startsWith('login-glab:')) void signIn(at.value, 'glab', intent.slice('login-glab:'.length) || GITLAB_COM)
+  else if (intent === 'open-project') ask('open-env')
+  else if (intent === 'open-desktop') desktop.value = true
+  else if (intent === 'setup-machine') void setupMachine(props.hostId)
 }
+watch(() => [inst.value, envs.intents[key.value]], takeIntent)
+onMounted(() => { load(); takeIntent() })
+onActivated(() => { load(); takeIntent() })
 
-watch(inst, (i) => { if (i) takeIntent() })
-onMounted(() => { loadComponents(); takeIntent(); void envs.loadGitlabHosts() })
-onActivated(() => { loadComponents(); takeIntent() })
-
-/* ---------- presentation ---------- */
+/* ---------- facts ---------- */
 
 const created = computed(() => {
   const ms = inst.value?.createdAt
-  if (!ms) return null
-  return new Date(ms).toLocaleDateString(formatLocale(), { year: 'numeric', month: 'short', day: 'numeric' })
+  return ms ? new Date(ms).toLocaleDateString(formatLocale(), { year: 'numeric', month: 'short', day: 'numeric' }) : null
 })
-const spaced = (v: string | null | undefined) => v?.replace(/([0-9])([A-Za-z])/, '$1 $2') ?? null
-/** "4 CPUs · 8 GiB memory · 40 GiB disk"; what is not set follows the server's profile (an Incus instance). */
+const spaced = (v: string | null | undefined) => v?.replace(/([0-9])([A-Za-z])/, '$1 $2').replace('GiB', 'GB') ?? null
+/** "4 CPUs, 8 GB"; what is not set has no limit but the server's own. */
 const size = computed(() => {
   const i = inst.value
   if (!i) return ''
-  const memory = spaced(i.memory)
-  const disk = spaced(i.disk)
-  if (single.value) {
-    return [i.cpus ? t('envs.server.cpuCount', i.cpus) : null, memory ? t('envs.instance.sizeMemory', { size: memory }) : null].filter(Boolean).join(' · ') || '–'
-  }
-  return [
-    i.cpus ? t('envs.server.cpuCount', i.cpus) : t('envs.instance.defaultCpus'),
-    memory ? t('envs.instance.sizeMemory', { size: memory }) : t('envs.instance.defaultMemory'),
-    disk ? t('envs.instance.sizeDisk', { size: disk }) : t('envs.instance.defaultDisk'),
-  ].join(' · ')
+  return [i.cpus ? t('envs.server.cpuCount', i.cpus) : null, spaced(i.memory)].filter(Boolean).join(', ')
 })
-const addressList = computed(() => (inst.value ? [inst.value.tailscaleIp, ...inst.value.ipv4].filter(Boolean).join(', ') : ''))
-/** The line under the title of a joined environment or a machine. */
-const singleState = computed(() => joinedState.value ?? ownState.value)
-/** Its crumbs: Environments, and its server for an Incus instance. */
-const crumbs = computed(() => [
-  { label: t('envs.common.title'), onClick: () => envs.home() },
-  ...(single.value ? [] : [{ label: host.value?.name ?? t('envs.crumbs.server'), onClick: () => envs.select(props.hostId) }]),
-])
-const title = computed(() => (single.value && host.value ? host.value.name : props.name))
+const system = computed(() => systemName(inst.value?.image || probe.value?.os || ''))
+const facts = computed(() => {
+  const h = host.value
+  if (!h) return ''
+  return [
+    direct.value ? t('envs.kit.sharedBy', { name: direct.value.sharedFrom.split('/')[0]! }) : machine.value ? h.ssh : t('envs.kit.onHost', { host: h.name }),
+    system.value,
+    size.value || (inst.value && !single.value ? t('envs.kit.noLimits') : ''),
+  ].filter(Boolean).join(' · ')
+})
+const endpoint = computed(() => {
+  const h = host.value
+  return h ? `${h.ssh.slice(h.ssh.lastIndexOf('@') + 1)}${h.port ? `:${h.port}` : ''}` : ''
+})
+const hasLore = computed(() => rows.value.some(r => r.id === 'lore-server' && r.component))
+const lostHost = computed(() => !host.value)
 </script>
 
-
 <template>
-  <SettingsSection :title="title" :crumbs="crumbs">
+  <SettingsSection :title="title" :crumbs="[{ label: t('envs.common.title'), onClick: () => envs.home() }]">
     <template #title><span data-page-title tabindex="-1">{{ title }}</span></template>
     <template #description>
-      <span v-if="!inst">
-        <template v-if="envs.loadingInstances[hostId]">{{ t('envs.instance.looking') }}</template>
-        <template v-else>{{ host ? t('envs.instance.gone', { host: host.name }) : t('envs.instance.goneServer') }}</template>
-      </span>
-      <!-- joined from a link: the owner's environment -->
-      <span v-else-if="direct && host" class="ip__desc">
-        <span>{{ t('envs.instance.sharedFrom') }} <span class="ip__mono selectable">{{ direct.sharedFrom }}</span></span>
-        <span v-if="host.name !== name">{{ t('envs.instance.nameThere', { name }) }}</span>
-        <span v-if="inst.image">{{ inst.image }}</span>
-      </span>
-      <!-- a single machine of the user's: the machine itself -->
-      <span v-else-if="machine && host" class="ip__desc">
-        <span>{{ t('envs.machine.kind') }}</span>
-        <span class="ip__mono selectable">{{ host.ssh }}</span>
-        <span v-if="probe?.os">{{ probe.os }}</span>
-      </span>
+      <span v-if="lostHost">{{ t('envs.instance.goneServer') }}</span>
       <span v-else class="ip__desc">
-        <span>
-          {{ inst.kind === 'vm' ? t('envs.instance.vmOn') : t('envs.instance.containerOn') }}
-          <button type="button" class="ip__link" @click="envs.select(hostId)">{{ host?.name ?? t('envs.instance.itsServer') }}</button>
-        </span>
-        <span v-if="inst.image">{{ inst.image }}</span>
+        <template v-if="!next && !trouble && !stopped"><UiStatus :tone="word.tone">{{ word.label }}</UiStatus><span class="ip__dot"> · </span></template>
+        <span class="selectable">{{ facts }}</span>
       </span>
     </template>
-
-    <template #actions>
-      <template v-if="host">
-        <template v-if="inst">
-          <UiButton
-            :variant="stopped || (single && !running) ? 'secondary' : 'primary'"
-            size="sm"
-            :disabled="!running"
-            @click="projectOpen = true"
-          >
-            <FolderGit2 />{{ t('envs.instance.openProject') }}
+    <template v-if="host" #actions>
+      <UiButton :disabled="!running" @click="openTerminal">{{ t('envs.server.shell') }}</UiButton>
+      <UiMenu :items="projectItems" placement="bottom-end" :width="264" :max-width="440" :label="t('envs.menu.project')">
+        <template #default="{ toggle: show, open: up }">
+          <UiButton :variant="running && !next ? 'primary' : 'secondary'" :disabled="!running" aria-haspopup="menu" :aria-expanded="up" @click="show">
+            {{ t('envs.menu.project') }}<ChevronDown class="btn__chev" />
           </UiButton>
-          <UiButton size="sm" :disabled="!running || jobRunning" :title="busyTitle" @click="shell"><SquareTerminal />{{ t('envs.instance.shell') }}</UiButton>
-          <template v-if="!single">
-            <UiButton v-if="stopped" variant="primary" size="sm" :loading="busy === 'start'" :disabled="!!busy" @click="act('start')">
-              <Play />{{ t('envs.instance.start') }}
-            </UiButton>
-            <UiButton v-else size="sm" :loading="busy === 'stop'" :disabled="!!busy || inst.status !== 'running'" @click="act('stop')">
-              <Square />{{ t('envs.common.stop') }}
-            </UiButton>
-          </template>
-          <UiIconButton v-if="single" :label="t('envs.common.checkAgain')" :disabled="probing" @click="reconnect">
-            <RefreshCw :class="{ 'is-turning': probing }" />
-          </UiIconButton>
         </template>
-        <!-- Its details couldn't be read: checking again is still possible, and so is deleting it. -->
-        <UiIconButton v-else :label="t('envs.common.checkAgain')" :disabled="probing" @click="reconnect">
-          <RefreshCw :class="{ 'is-turning': probing }" />
-        </UiIconButton>
-        <UiMenu :items="direct ? joinedItems : machine ? machineItems : moreItems" placement="bottom-end" :width="220" :label="t('envs.instance.moreActions')">
-          <template #default="{ toggle, open }">
-            <UiIconButton :label="t('envs.instance.moreActions')" :active="open" aria-haspopup="menu" :aria-expanded="open" @click="toggle">
-              <Ellipsis />
-            </UiIconButton>
-          </template>
-        </UiMenu>
-      </template>
-      <UiButton v-else size="sm" @click="envs.home()">{{ t('envs.common.title') }}</UiButton>
+      </UiMenu>
+      <UiMenu :items="menu" placement="bottom-end" :width="240" :label="t('envs.instance.moreActions')">
+        <template #default="{ toggle: show, open: up }">
+          <UiIconButton class="ip__more" :label="t('envs.instance.moreActions')" :active="up" aria-haspopup="menu" :aria-expanded="up" @click="show"><Ellipsis /></UiIconButton>
+        </template>
+      </UiMenu>
     </template>
 
-    <!-- what happened to it, what Mango was asked to do -->
-    <SettingsGroup v-if="actionError || note || leaving || leaveError || removingMachine || removeError">
-      <p v-if="actionError" class="ip__block ip__error selectable" role="alert">{{ actionError }}</p>
-      <SettingsRow v-if="note" :label="note" role="status">
-        <UiIconButton :label="t('envs.instance.dismiss')" size="sm" @click="dismissNote"><X /></UiIconButton>
-      </SettingsRow>
-      <SettingsRow v-if="leaving && host" :label="t('envs.instance.leaveConfirm', { name: host.name })" role="group" :aria-label="t('envs.instance.leaveLabel')">
-        <UiButton variant="ghost" size="sm" :disabled="leaveBusy" @click="leaving = false">{{ t('common.actions.cancel') }}</UiButton>
-        <UiButton variant="danger" size="sm" :loading="leaveBusy" @click="leave">{{ t('envs.instance.leave') }}</UiButton>
-      </SettingsRow>
-      <p v-if="leaveError" class="ip__block ip__error selectable" role="alert">{{ t('envs.instance.leaveFailed', { error: leaveError }) }}</p>
-      <SettingsRow v-if="removingMachine && host" :label="t('envs.machine.removeConfirm', { name: host.name })" role="group" :aria-label="t('envs.machine.remove')">
-        <UiButton variant="ghost" size="sm" :disabled="removeBusy" @click="removingMachine = false">{{ t('common.actions.cancel') }}</UiButton>
-        <UiButton variant="danger" size="sm" :loading="removeBusy" @click="removeMachine">{{ t('envs.machine.removeAction') }}</UiButton>
-      </SettingsRow>
-      <p v-if="removeError" class="ip__block ip__error selectable" role="alert">{{ t('envs.machine.removeFailed', { error: removeError }) }}</p>
-    </SettingsGroup>
+    <!-- what is next -->
+    <EnvStrip v-if="next" :at="at" :next="next" :name="title" :on="single ? null : host?.name ?? null" :log="log" @log="log = !log" />
+    <div v-else-if="trouble" class="m-strip ip__strip">
+      <UiRipenessDot status="waiting" />
+      <span class="m-grow" role="status">
+        {{ trouble.text }}
+        <span class="ip__why">{{ trouble.more }}</span>
+        <span v-if="trouble.raw" class="ip__raw selectable">{{ trouble.raw }}</span>
+      </span>
+      <UiButton :variant="trouble.action.primary ? 'primary' : 'secondary'" :loading="probing" @click="trouble.action.run()">{{ trouble.action.label }}</UiButton>
+    </div>
+    <div v-else-if="stopped" class="m-strip ip__strip">
+      <UiRipenessDot status="idle" />
+      <span class="m-grow" role="status">{{ inst?.status === 'error' ? t('envs.next.broken') : t('envs.next.stopped') }}</span>
+      <UiButton variant="primary" @click="power(at, 'start')">{{ t('envs.instance.start') }}</UiButton>
+    </div>
+    <EnvLog v-if="log && !next && setup" class="ip__strip" :job="setup" />
 
-    <!-- nothing to read it from: it can still be checked again, or deleted -->
-    <SettingsGroup v-if="host && !inst && !envs.loadingInstances[hostId]">
-      <SettingsRow :label="t('envs.instance.unlisted')" role="status">
-        <template #hint>{{ t('envs.instance.unlistedHint') }}</template>
-        <UiButton size="sm" :loading="probing" @click="reconnect">{{ t('envs.common.checkAgain') }}</UiButton>
-        <UiButton v-if="!single" variant="danger" size="sm" @click="deleting = true">{{ t('envs.instance.delete') }}</UiButton>
-        <UiButton v-else-if="machine" variant="danger" size="sm" @click="removingMachine = true">{{ t('envs.machine.removeAction') }}</UiButton>
-        <UiButton v-else variant="danger" size="sm" @click="leaving = true">{{ t('envs.instance.leave') }}</UiButton>
-      </SettingsRow>
-    </SettingsGroup>
+    <div v-if="envs.notes[key]" class="ip__note" role="status">
+      <span class="m-grow selectable">{{ envs.notes[key] }}</span>
+      <UiIconButton size="sm" :label="t('envs.instance.dismiss')" @click="delete envs.notes[key]"><X /></UiIconButton>
+    </div>
 
-    <template v-if="inst">
-      <div class="ip__status" role="status">
-        <EnvStatus v-if="single" :state="singleState" />
-        <EnvStatus v-else :status="inst.status" :busy="busy" />
-        <span v-if="stopped" class="ip__status-hint">{{ t('envs.instance.startHint') }}</span>
-      </div>
-
-      <!-- a joined environment it can't use: why, and what to do, calmly -->
-      <SettingsGroup v-if="direct && problem">
-        <SettingsRow
-          :label="problem === 'expired' ? t('envs.instance.expired', { day: accessEnds })
-            : problem === 'host-key' ? t('envs.instance.hostKey', { name })
-              : problem === 'refused' ? t('envs.instance.refused', { name })
-                : t('envs.instance.unreachable', { name })"
-          role="status"
-        >
-          <template #hint>
-            <template v-if="problem === 'expired'">{{ t('envs.instance.expiredText') }}</template>
-            <template v-else-if="problem === 'host-key'">{{ t('envs.instance.hostKeyText') }}</template>
-            <template v-else-if="problem === 'refused'">{{ t('envs.instance.refusedText') }}</template>
-            <template v-else>{{ /^100\./.test(endpoint) ? t('envs.instance.unreachableTailnet') : t('envs.instance.unreachableText') }}</template>
-            <span v-if="probe?.error && problem !== 'expired'" class="ip__raw selectable">{{ probe.error }}</span>
-          </template>
-          <UiButton v-if="problem === 'unreachable'" size="sm" :loading="probing" @click="reconnect">{{ t('envs.common.checkAgain') }}</UiButton>
-          <UiButton v-else size="sm" @click="envs.openJoin()">{{ t('envs.instance.joinNew') }}</UiButton>
-        </SettingsRow>
-      </SettingsGroup>
-
-      <!-- a machine it can't use yet: why, and what to do -->
-      <SettingsGroup v-if="machine && host && machineTrouble">
-        <SettingsRow
-          :label="machineTrouble === 'setup' ? t('envs.machine.notSetUp', { name: host.name })
-            : machineTrouble === 'host-key' ? t('envs.machine.hostKey', { name: host.name })
-              : t('envs.instance.unreachable', { name: host.name })"
-          role="status"
-        >
-          <template #hint>
-            <template v-if="machineTrouble === 'setup'">{{ t('envs.machine.notSetUpText', { ssh: host.ssh }) }}</template>
-            <template v-else-if="machineTrouble === 'host-key'">{{ t('envs.machine.hostKeyText') }}</template>
-            <template v-else>{{ t('envs.machine.unreachableText') }}</template>
-            <span v-if="probe?.error" class="ip__raw selectable">{{ probe.error }}</span>
-          </template>
-          <UiButton v-if="machineTrouble === 'setup'" variant="primary" size="sm" :disabled="jobRunning" @click="setUpMachine">{{ t('envs.machine.setUpAction') }}</UiButton>
-          <UiButton v-else size="sm" :loading="probing" @click="reconnect">{{ t('envs.common.checkAgain') }}</UiButton>
-        </SettingsRow>
-      </SettingsGroup>
-
-      <!-- facts -->
-      <SettingsGroup v-if="direct">
-        <SettingsRow :label="t('envs.common.connectsTo')">
-          <span class="ip__value ip__mono selectable">{{ endpoint }}</span>
-        </SettingsRow>
-        <SettingsRow :label="t('envs.common.accessEnds')">
-          <span v-if="accessEnds" class="ip__value tabular" :class="{ 'ip__value--ended': problem === 'expired' }">{{ accessEnds }}</span>
-          <span v-else class="ip__value ip__value--off">{{ t('envs.common.whenRevoked') }}</span>
-        </SettingsRow>
-        <SettingsRow v-if="addressList" :label="t('envs.instance.addressesInside')">
-          <span class="ip__value ip__mono selectable">{{ addressList }}</span>
-        </SettingsRow>
-      </SettingsGroup>
-      <SettingsGroup v-else-if="machine">
-        <SettingsRow :label="t('envs.machine.signsIn')">
-          <span class="ip__value ip__mono selectable">{{ agentLogin }}</span>
-        </SettingsRow>
-        <SettingsRow :label="t('envs.common.addresses')">
-          <span class="ip__value ip__mono selectable">{{ addressList || '–' }}</span>
-        </SettingsRow>
-        <SettingsRow :label="t('envs.instance.size')">
-          <span class="ip__value tabular">{{ size }}</span>
-        </SettingsRow>
-      </SettingsGroup>
-      <SettingsGroup v-else>
-        <SettingsRow :label="t('envs.common.addresses')">
-          <span class="ip__value ip__mono selectable">{{ inst.ipv4.join(', ') || '–' }}</span>
-        </SettingsRow>
-        <SettingsRow label="Tailscale">
-          <span v-if="inst.tailscaleIp" class="ip__value ip__mono selectable">{{ inst.tailscaleIp }}</span>
-          <span v-else class="ip__value ip__value--off">{{ host?.tailscale ? t('envs.instance.notOnTailnet') : t('envs.instance.tailscaleOff') }}</span>
-        </SettingsRow>
-        <SettingsRow :label="t('envs.instance.size')">
-          <span class="ip__value tabular">{{ size }}</span>
-        </SettingsRow>
-        <SettingsRow v-if="created" :label="t('envs.instance.created')">
-          <span class="ip__value tabular">{{ created }}</span>
-        </SettingsRow>
-      </SettingsGroup>
-
-      <!-- a job: an installer, a sign-in, a shell -->
-      <SettingsGroup v-if="job" bare>
-        <div ref="jobEl" class="ip__job">
-          <EnvTerminal
-            :key="job.id"
-            :start="job.start"
-            :title="job.title"
-            :done-title="job.doneTitle"
-            :failed-title="job.failedTitle"
-            :label="job.label"
-            :rows="job.rows"
-            :sign-in="job.signIn"
-            :shell="job.shell"
-            @exit="onJobExit"
-            @close="closeJob"
-          >
-            <template v-if="job.hint" #hint>{{ job.hint }}</template>
-          </EnvTerminal>
-        </div>
-      </SettingsGroup>
-
-      <SettingsGroup v-if="desktopShown && running" bare>
-        <EnvDesktop :host-id="hostId" :instance="name" @close="desktopShown = false" />
-      </SettingsGroup>
-
-      <!-- sign in -->
-      <SettingsGroup
-        :title="t('common.actions.signIn')"
-        :note="running ? t('envs.instance.signInHint', { name: title }) : single ? t('envs.instance.signInReach') : t('envs.instance.signInStart')"
-      >
-        <SettingsItem v-for="l in LOGINS" :key="l.tool" :name="l.name" :meta="[loginState(l.tool).detail, loginNote(l.tool)]">
-          <SettingsStatus v-if="installed(l.component ?? (l.tool as EnvComponentId)) === false">{{ t('envs.common.notInstalled') }}</SettingsStatus>
-          <UiMenu v-else-if="l.tool === 'glab'" :items="gitlabItems" placement="bottom-end" :width="240" :label="t('envs.instance.gitlabServer')">
-            <template #default="{ toggle, open }">
-              <UiButton
-                size="sm"
-                :disabled="!running || jobRunning"
-                :title="busyTitle"
-                :aria-expanded="open"
-                aria-haspopup="menu"
-                @click="openGitlabMenu(toggle)"
-              >
-                {{ t('common.actions.signIn') }}<ChevronDown class="ip__chev" />
-              </UiButton>
-            </template>
-          </UiMenu>
-          <template v-else>
-            <SettingsStatus v-if="loginState(l.tool).on !== null" :tone="loginState(l.tool).on ? 'good' : 'idle'">
-              {{ loginState(l.tool).on ? t('agents.cli.signedIn') : t('agents.cli.notSignedIn') }}
-            </SettingsStatus>
-            <UiButton v-if="l.tool === 'opencode-go' && !loginState(l.tool).on" variant="ghost" size="sm" :title="OPENCODE_GO.subscribeUrl" @click="openExternal(OPENCODE_GO.subscribeUrl)">
-              {{ t('agents.cli.goSubscribe') }}
-            </UiButton>
-            <UiButton size="sm" :disabled="!running || jobRunning" :title="busyTitle" @click="login(l.tool, l.name)">
-              {{ l.tool === 'opencode' ? t('envs.instance.connectProvider') : t('common.actions.signIn') }}
-            </UiButton>
-          </template>
-          <template v-if="l.tool === 'glab' && otherServer && running && !jobRunning" #below>
-            <EnvGitlabServer @pick="loginGitlab" @cancel="otherServer = false" />
-          </template>
-        </SettingsItem>
-      </SettingsGroup>
-
-      <!-- what new chats here start with (its models come from the agents inside) -->
-      <EnvChatDefaults :host-id="hostId" :instance="name" :running="running" />
-
-      <!-- a Lore server in it: where to reach it, inside and outside the server -->
-      <template v-if="machine">
-        <EnvMachineLore v-if="hasLoreServer || machine.lore" :host-id="hostId" :instance="name" :running="running" :job-busy="jobRunning" />
+    <SettingsGroup v-if="shell" id="env-shell" :title="t('envs.server.shell')">
+      <template #actions>
+        <UiButton variant="ghost" size="sm" @click="jobs.dismiss(shell.id)">{{ t('common.actions.close') }}</UiButton>
       </template>
-      <EnvLoreServer v-else-if="hasLoreServer" :host-id="hostId" :instance="name" :running="running" />
+      <EnvLog :job="shell" :rows="18" ask />
+    </SettingsGroup>
+    <SettingsGroup v-if="desktop && running" bare class="ip__desktop">
+      <EnvDesktop :host-id="hostId" :instance="name" @close="desktop = false" />
+    </SettingsGroup>
 
-      <!-- components -->
-      <SettingsGroup :title="t('envs.common.components')">
-        <template #actions>
-          <UiIconButton :label="t('envs.common.checkAgain')" size="sm" :disabled="!running || loadingComponents" @click="loadComponents(true)">
-            <RefreshCw :class="{ 'is-turning': loadingComponents }" />
-          </UiIconButton>
-          <UiButton
-            variant="ghost"
-            size="sm"
-            :disabled="!running || jobRunning || !installedOnes.length"
-            :title="busyTitle"
-            @click="install(installedOnes)"
-          >
-            {{ t('envs.common.updateAll') }}
-          </UiButton>
+    <template v-if="shown">
+      <SettingsGroup v-if="agents.length || reading" :title="t('envs.kit.agents')" :aria-busy="reading || undefined">
+        <template v-if="reading">
+          <div v-for="n in 3" :key="n" class="m-it" aria-hidden="true"><i class="ip__bone is-icon" /><i class="ip__bone" /><i class="ip__bone is-long" /></div>
         </template>
+        <EnvToolRow v-for="r in agents" :key="r.id" :at="at" :row="r" :open="open === r.id" @toggle="toggle(r.id)" />
+        <EnvChatDefaults v-if="running && agents.some(r => r.component)" :host-id="hostId" :instance="name" :running="running" />
+      </SettingsGroup>
 
-        <!-- A joined environment that can't be reached: what was installed may no longer be true, so don't show it as current. -->
-        <p v-if="!running && (!components || problem || machineTrouble)" class="ip__block ip__quiet">
-          {{ single ? t('envs.instance.componentsReach') : t('envs.instance.componentsStart') }}
-        </p>
-        <p v-else-if="componentError" class="ip__block ip__error" role="alert">
-          {{ t('envs.instance.componentsFailed') }} <span class="selectable">{{ componentError }}</span>
-        </p>
-
-        <template v-if="components && !problem && !machineTrouble">
-          <SettingsItem
-            v-for="c in components"
-            :key="c.id"
-            :name="envComponentName(c.id)"
-            :meta="[machine && c.id === 'lore-server' ? t('envs.machine.loreComponent') : c.id === 'unity' ? unityMeta(c) : c.description]"
-          >
-            <template #name>
-              {{ envComponentName(c.id) }}
-              <span v-if="c.installed && c.version" class="ip__version selectable">{{ c.version }}</span>
-            </template>
-            <UiButton
-              v-if="c.id === 'unity' && c.installed"
-              variant="ghost"
-              size="sm"
-              :disabled="!running || jobRunning"
-              :title="busyTitle"
-              aria-haspopup="dialog"
-              @click="unityOpen = true"
-            >
-              {{ t('envs.unity.addEditor') }}
-            </UiButton>
-            <UiButton
-              v-if="isDesktop(c.id) && c.installed"
-              variant="ghost"
-              size="sm"
-              :disabled="!running || desktopShown"
-              @click="desktopShown = true"
-            >
-              {{ t('envs.instance.open') }}
-            </UiButton>
-            <EnvVersionPicker
-              v-if="c.versioned"
-              :component="c.id"
-              :name="envComponentName(c.id)"
-              :installed="c.installed ? c.version : null"
-              placement="bottom-end"
-              @pick="(v) => v && install([c], { [c.id]: v })"
-            >
-              <template #default="{ toggle, open }">
-                <UiButton
-                  variant="ghost"
-                  size="sm"
-                  :disabled="!running || jobRunning"
-                  :title="busyTitle ?? (c.installed ? t('envs.instance.otherVersion', { name: envComponentName(c.id) }) : t('envs.instance.pickVersion', { name: envComponentName(c.id) }))"
-                  aria-haspopup="dialog"
-                  :aria-expanded="open"
-                  @click="toggle"
-                >
-                  {{ t('envs.instance.version') }}<ChevronDown class="ip__chev" />
-                </UiButton>
-              </template>
-            </EnvVersionPicker>
-            <UiButton
-              :variant="c.installed ? 'ghost' : 'secondary'"
-              size="sm"
-              :disabled="!running || jobRunning"
-              :title="busyTitle"
-              :aria-haspopup="c.id === 'unity' && !c.installed ? 'dialog' : undefined"
-              @click="c.id === 'unity' && !c.installed ? (unityOpen = true) : install([c])"
-            >
-              {{ c.installed ? t('envs.common.update') : c.id === 'unity' ? t('envs.unity.installDots') : t('common.actions.install') }}
-            </UiButton>
-          </SettingsItem>
-        </template>
-        <div v-else-if="loadingComponents" aria-busy="true" :aria-label="t('envs.common.checkingComponents')">
-          <div v-for="n in 4" :key="n" class="ip__bones" aria-hidden="true">
-            <span class="bone bone--name" /><span class="bone bone--text" />
-          </div>
-        </div>
-        <EnvUnityDialog
-          :open="unityOpen"
-          :host-id="hostId"
-          :instance="name"
-          :hub-installed="!!unityComponent?.installed"
-          :editors="unityComponent?.editors ?? []"
-          @close="unityOpen = false"
-          @install="installUnity"
+      <SettingsGroup v-if="tools.length || more.length" :title="t('envs.kit.tools')">
+        <EnvToolRow
+          v-for="r in tools"
+          :key="r.id"
+          :at="at"
+          :row="r"
+          :open="open === r.id"
+          @toggle="toggle(r.id)"
+          @unity="dialogs?.show('unity')"
+          @desktop="desktop = true"
         />
+        <button v-if="more.length" type="button" class="m-it is-go" aria-haspopup="dialog" @click="dialogs?.show('tools')">
+          <Plus aria-hidden="true" />
+          <span class="ip__add">{{ t('envs.kit.add') }}</span>
+          <span class="m-it__d m-cut">{{ fewNames(more) }}</span>
+        </button>
       </SettingsGroup>
-
-      <!-- who else may use it (only its owner shares it) -->
-      <EnvSharing v-if="!direct" :host-id="hostId" :instance="name" :running="running" @share="sharing = true" />
+      <p v-if="envs.componentErrors[key]" class="ip__bad selectable" role="alert">{{ t('envs.instance.componentsFailed') }} {{ envs.componentErrors[key] }}</p>
     </template>
 
-    <EnvShareDialog v-if="!direct" :open="sharing" :host-id="hostId" :instance="name" @close="sharing = false" />
-    <template v-if="!single">
-      <EnvRenameDialog
-        :open="renaming"
-        :host-id="hostId"
-        :name="name"
-        :running="inst?.status === 'running'"
-        @close="renaming = false"
-        @renamed="onRenamed"
-      />
-      <EnvResizeDialog v-if="inst" :open="resizing" :host-id="hostId" :instance="inst" @close="resizing = false" @resized="onResized" />
+    <template v-if="inst || machine">
+      <!-- a Lore server in it: where to reach it, inside and outside the server -->
+      <EnvMachineLore v-if="machine && (hasLore || machine.lore)" :host-id="hostId" :instance="name" :running="running" />
+      <EnvLoreServer v-else-if="hasLore" :host-id="hostId" :instance="name" :running="running" />
+
+      <EnvPeople v-if="!direct" :at="at" :running="running" @share="dialogs?.show('share')" />
+
+      <SettingsGroup :title="t('envs.kit.details')">
+        <template v-if="direct">
+          <EnvFact :label="t('envs.common.connectsTo')" :value="endpoint" />
+          <EnvFact :label="t('envs.common.accessEnds')" :value="direct.expiresAt ? shareDay(direct.expiresAt, now) : t('envs.common.whenRevoked')" />
+          <EnvFact v-if="host?.name !== name" :label="t('envs.kit.nameThere')" :value="name" />
+        </template>
+        <EnvFact v-if="machine" :label="t('envs.machine.signsIn')" :value="`agent@${endpoint}`" />
+        <EnvFact v-if="inst?.ipv4.length" :label="direct ? t('envs.instance.addressesInside') : t('envs.lore.address')" :value="inst.ipv4.join(', ')" />
+        <EnvFact v-if="inst?.tailscaleIp" label="Tailscale" :value="inst.tailscaleIp" />
+        <EnvFact v-if="created" :label="t('envs.instance.created')" :value="created" />
+        <EnvFact v-if="inst && !single" :label="t('envs.instance.size')" :value="[size || t('envs.kit.noLimits'), inst.disk ? t('envs.instance.sizeDisk', { size: spaced(inst.disk) }) : ''].filter(Boolean).join(', ')">
+          <template #end><UiButton variant="ghost" size="sm" :disabled="!!busy" @click="dialogs?.show('resize')">{{ t('envs.instance.resize') }}</UiButton></template>
+        </EnvFact>
+        <EnvFact v-else-if="size" :label="t('envs.instance.size')" :value="size" />
+      </SettingsGroup>
     </template>
-    <!-- Not gated on `inst`: the list refreshes (and drops it) before the dialog reports back. -->
-    <EnvDeleteDialog
-      :open="deleting"
-      :host-id="hostId"
-      :name="name"
-      :kind="kind"
-      @close="deleting = false"
-      @deleted="onDeleted"
-    />
-    <EnvProjectDialog :open="projectOpen" :host-id="hostId" :instance="name" @close="projectOpen = false" />
+
+    <EnvDialogs ref="dialogs" :at="at" />
   </SettingsSection>
 </template>
 
 <style scoped>
-/* Facts in one line of text, wrapping between words where they must. */
-.ip__desc > * + *::before { content: ' · '; white-space: pre; color: var(--fg-faint); }
-.ip__mono { font-family: var(--font-mono); font-size: 0.92em; }
-.ip__link {
-  color: var(--accent-ink);
-  font-weight: 560;
-  border-radius: var(--radius-xs);
-  text-decoration: underline;
-  text-decoration-color: transparent;
-  text-underline-offset: 2px;
-  transition: text-decoration-color var(--dur-fast) var(--ease-out);
-}
-.ip__link:hover { text-decoration-color: currentColor; }
-
-.ip__status {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-3);
-  margin: calc(var(--space-6) * -1 + var(--space-3)) 0 var(--space-6);
-}
-.ip__status-hint { font-size: var(--text-xs); color: var(--fg-subtle); }
-
-.ip__block { margin: 0; padding: var(--space-3) var(--space-4); font-size: var(--text-sm); text-wrap: pretty; }
-.ip__error { font-size: var(--text-xs); color: var(--ripe-error-fg); }
-.ip__quiet { color: var(--fg-subtle); }
-.ip__raw { display: block; margin-top: 2px; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--fg-subtle); overflow-wrap: anywhere; }
-
-.ip__value { font-size: var(--text-sm); color: var(--fg-muted); text-align: right; overflow-wrap: anywhere; }
-.ip__value.ip__mono { font-size: var(--text-xs); }
-.ip__value--off { color: var(--fg-subtle); }
-.ip__value--ended { font-weight: 560; color: var(--ripe-waiting-fg); }
-
-.ip__job { scroll-margin: var(--space-4); }
-.ip__chev { width: 13px; height: 13px; margin-right: -2px; color: var(--fg-subtle); }
-.ip__version { font-family: var(--font-mono); font-size: 11px; font-weight: 400; color: var(--fg-faint); }
-
-.ip__bones { display: flex; align-items: center; gap: var(--space-4); min-height: 54px; padding: 0 var(--space-4); }
-.bone { height: 10px; border-radius: var(--radius-xs); background: var(--bg-hover); }
-.bone--name { width: 18%; height: 12px; }
-.bone--text { width: 36%; }
-
-.is-turning { animation: ip-turn 0.8s linear infinite; }
-@keyframes ip-turn { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .is-turning { animation: none; } }
+.ip__desc > :first-child { vertical-align: baseline; }
+.ip__desc :deep(.state) { font-size: inherit; line-height: inherit; }
+.ip__more { margin: 0 -6px 0 -2px; }
+.ip__strip { margin-bottom: 24px; }
+.ip__why, .ip__raw { display: block; color: var(--fg-subtle); font-size: var(--text-xs); line-height: var(--lh-xs); text-wrap: pretty; }
+.ip__why { margin-top: 2px; max-width: 72ch; }
+.ip__raw { margin-top: 4px; font-family: var(--font-mono); overflow-wrap: anywhere; }
+.ip__note { display: flex; align-items: center; gap: 8px; margin-bottom: 24px; padding: 0 24px; color: var(--fg-muted); }
+.ip__desktop :deep(.sgroup__rows) { padding: 0; }
+.ip__add { white-space: nowrap; }
+.ip__bad { margin: 8px 0 0; padding: 0 24px; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--ripe-error-fg); }
+.ip__bone { height: 8px; width: 96px; border-radius: var(--radius-xs); background: var(--bg-hover); }
+.ip__bone.is-icon { width: 16px; }
+.ip__bone.is-long { width: 160px; }
 </style>

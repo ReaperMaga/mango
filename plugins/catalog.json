@@ -50,7 +50,7 @@
       "official": true,
       "icon": "square-kanban",
       "source": { "url": "https://github.com/ReaperMaga/mango", "ref": null, "subpath": "plugins/planner" },
-      "minAppVersion": "0.4.2",
+      "minAppVersion": "0.59.0",
       "homepage": "https://github.com/ReaperMaga/mango/tree/main/plugins/planner"
     }
   ]

@@ -16,14 +16,15 @@ import { shell } from './strings.ts'
 /** One filter: how it compares, and with what. */
 const props = defineProps<{ collection: Collection; condition: Condition }>()
 const emit = defineEmits<{ change: [change: Partial<Condition>, typing?: boolean]; remove: []; done: [] }>()
-const { store } = usePlanner()
+const { store, mango } = usePlanner()
+const { Button, IconButton, Input } = mango.ui.components
 
 const property = computed(() => propertyOf(props.collection, props.condition.propertyId))
 const type = computed(() => property.value?.type ?? TITLE)
 const operators = computed<PickRow[]>(() => operatorsFor(type.value).map(o => ({ id: o, label: operatorText(o), checked: o === props.condition.operator })))
 const kind = computed(() => conditionValueKind(type.value, props.condition.operator))
 const choosing = ref(false)
-const field = ref<HTMLInputElement | null>(null)
+const field = ref<{ focus(): void; select(): void } | null>(null)
 
 const value = computed(() => props.condition.value)
 /** A number as it is typed: `-` and `1.` are on the way to one. */
@@ -77,15 +78,15 @@ onMounted(() => void nextTick(() => field.value?.select()))
       <span class="pl-cond__name">{{ propertyName(collection, condition.propertyId) }}</span>
       <button
         type="button"
-        class="pl-small pl-cond__op"
+        class="btn btn--ghost btn--sm pl-cond__op"
         :aria-label="`${shell.condition}: ${operatorText(condition.operator)}`"
         :aria-expanded="choosing"
         :data-autofocus="kind === 'none' ? '' : undefined"
         @click="choosing = !choosing"
       >
-        <span>{{ operatorText(condition.operator) }}</span><Icon name="chevron-down" />
+        <span>{{ operatorText(condition.operator) }}</span><Icon name="chevron-down" class="btn__chev" />
       </button>
-      <button type="button" class="pl-small pl-cond__remove" :aria-label="shell.removeFilter" :title="shell.removeFilter" @click="emit('remove')"><Icon name="trash-2" /></button>
+      <component :is="IconButton" class="pl-cond__remove" :label="shell.removeFilter" @click="emit('remove')"><Icon name="trash-2" /></component>
     </div>
 
     <PickList v-if="choosing" :rows="operators" :label="shell.condition" :search="false" @pick="setOperator" />
@@ -93,7 +94,7 @@ onMounted(() => void nextTick(() => field.value?.select()))
     <template v-else-if="kind === 'options'">
       <p v-if="!options.length" class="pl-panel__note">{{ shell.noOptions }}</p>
       <PickList v-else :rows="options" :label="shell.value" :placeholder="shell.findOption" :search="options.length > 7" :max-height="260" multi @pick="toggle">
-        <template #default="{ row }"><span class="pl-cond__option"><OptionTag :option="optionOf(row.id)" /></span></template>
+        <template #default="{ row }"><span class="pl-cond__option"><OptionTag row :option="optionOf(row.id)" /></span></template>
       </PickList>
     </template>
 
@@ -102,7 +103,7 @@ onMounted(() => void nextTick(() => field.value?.select()))
       <PickList v-else :rows="persons" :label="shell.value" :placeholder="shell.findPerson" :search="persons.length > 7" :max-height="260" multi @pick="toggle">
         <template #default="{ row }">
           <span class="pl-cond__option">
-            <span v-if="row.id === ME" class="pl-cond__me"><Icon name="circle-user" />{{ row.label }}</span>
+            <span v-if="row.id === ME" class="pl-cond__me">{{ row.label }}</span>
             <PersonTag v-else :person="personOf(row.id)" :former-word="shell.formerPerson" />
           </span>
         </template>
@@ -112,57 +113,53 @@ onMounted(() => void nextTick(() => field.value?.select()))
     <PickList v-else-if="kind === 'checkbox'" :rows="checks" :label="shell.value" :search="false" @pick="id => emit('change', { value: id === 'true' })" />
 
     <div v-else-if="kind !== 'none'" class="pl-cond__field">
-      <input
+      <component
+        :is="Input"
         v-if="kind === 'date'"
         ref="field"
         type="date"
-        class="pl-input"
         data-autofocus
-        :value="typeof value === 'string' ? value.slice(0, 10) : ''"
+        :model-value="typeof value === 'string' ? value.slice(0, 10) : ''"
         :aria-label="shell.value"
-        @input="setDate(($event.target as HTMLInputElement).value)"
+        @update:model-value="setDate"
         @keydown.enter.prevent="emit('done')"
-      >
-      <input
+      />
+      <component
+        :is="Input"
         v-else-if="kind === 'number'"
         ref="field"
-        type="text"
         inputmode="decimal"
-        class="pl-input"
         data-autofocus
-        :value="draft"
+        :model-value="draft"
         :placeholder="type === 'number' ? shell.value : shell.days"
         :aria-label="type === 'number' ? shell.value : shell.days"
-        @input="setNumber(($event.target as HTMLInputElement).value)"
+        @update:model-value="setNumber"
         @keydown.enter.prevent="emit('done')"
-      >
-      <input
+      />
+      <component
+        :is="Input"
         v-else
         ref="field"
-        type="text"
-        class="pl-input"
         data-autofocus
-        :value="value ?? ''"
+        :model-value="value ?? ''"
         :placeholder="shell.value"
         :aria-label="shell.value"
-        autocomplete="off"
-        spellcheck="false"
-        @input="setText(($event.target as HTMLInputElement).value)"
+        @update:model-value="setText"
         @keydown.enter.prevent="emit('done')"
-      >
-      <button v-if="kind === 'date'" type="button" class="pl-small" @click="setDate(localDate(store.now.value))">{{ shell.today }}</button>
+      />
+      <component :is="Button" v-if="kind === 'date'" @click="setDate(localDate(store.now.value))">{{ shell.today }}</component>
     </div>
   </div>
 </template>
 
 <style scoped>
-.pl-cond { display: grid; gap: var(--space-1); padding: var(--space-1); }
-.pl-cond__head { display: flex; align-items: center; gap: 2px; min-width: 0; padding-left: var(--space-2); }
-.pl-cond__name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); font-weight: 600; color: var(--fg-muted); }
-.pl-cond__op { color: var(--fg); }
+.pl-cond { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.pl-cond__head { display: flex; align-items: center; gap: 2px; min-width: 0; padding-left: 8px; }
+.pl-cond__name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); font-weight: var(--strong); color: var(--fg-muted); }
+.pl-cond__op { margin: 0; color: var(--fg); }
+.pl-cond__op:focus-visible { outline-offset: -2px; }
 .pl-cond__remove { margin-left: auto; }
-.pl-cond__field { display: flex; align-items: center; gap: var(--space-1); padding: 0 var(--space-1) var(--space-1); }
+.pl-cond__field { display: flex; align-items: center; gap: 8px; }
 .pl-cond__option { flex: 1; min-width: 0; display: flex; }
-.pl-cond__me { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-xs); }
-.pl-cond__me > svg { width: 18px; height: 18px; color: var(--fg-subtle); }
+.pl-cond__me { display: inline-flex; align-items: center; }
 </style>

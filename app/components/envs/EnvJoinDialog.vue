@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { CircleAlert, Info } from 'lucide-vue-next'
 import { shareDay, shareExpired, useEnvironments } from '~/stores/environments'
 import type { EnvJoinPreview } from '~/types/ipc'
 
@@ -109,82 +108,29 @@ function close() {
 </script>
 
 <template>
-  <UiDialog :open="open" :title="t('envs.home.joinShared')" :width="520" :dismissible="!joining" @close="close">
-    <form id="env-join-form" class="jn" novalidate @submit.prevent="submit">
-      <p class="jn__lede">
-        {{ t('envs.join.lede') }}
-      </p>
-
+  <UiDialog :open="open" :title="t('envs.home.joinShared')" :width="560" :dismissible="!joining" @close="close">
+    <form id="env-join-form" class="f" novalidate @submit.prevent="submit">
+      <p class="f__say">{{ t('envs.join.lede') }}</p>
       <UiField :label="t('envs.join.link')" for="jn-link" :error="previewError">
-        <textarea
-          id="jn-link"
-          v-model="raw"
-          class="input jn__link"
-          :rows="linkRows"
-          placeholder="mango://join/…"
-          autocomplete="off"
-          autocapitalize="off"
-          spellcheck="false"
-          :disabled="joining"
-          :aria-invalid="!!previewError || undefined"
-          @keydown.enter.exact.prevent="submit"
-          @paste="showStart"
-        />
+        <UiTextarea id="jn-link" v-model="raw" class="jn__link" mono :rows="linkRows" placeholder="mango://join/…" autocomplete="off" autocapitalize="off" spellcheck="false" :disabled="joining" :aria-invalid="!!previewError || undefined" @keydown.enter.exact.prevent="submit" @paste="showStart" />
       </UiField>
 
       <!-- what the link leads to, before anything is saved -->
-      <div v-if="checking && !preview" class="jn__checking" role="status">
-        <span class="ring" aria-hidden="true" />{{ t('envs.join.reading') }}
+      <p v-if="checking && !preview" class="f__say" role="status"><UiStatus tone="busy">{{ t('envs.join.reading') }}</UiStatus></p>
+      <div v-else-if="preview" class="jn__facts" role="status">
+        <div class="m-kv"><span>{{ t('envs.tool.title') }}</span><span>{{ preview.instance }}</span></div>
+        <div class="m-kv"><span>{{ t('envs.join.sharedFrom') }}</span><span>{{ preview.sharedFrom }}</span></div>
+        <div class="m-kv"><span>{{ t('envs.common.connectsTo') }}</span><span>{{ preview.endpoint }}</span></div>
+        <div class="m-kv"><span>{{ t('envs.common.accessEnds') }}</span><span :class="{ 'is-wait': expired }">{{ expired ? t('envs.join.expired', { day: shareDay(preview.expiresAt!) }) : preview.expiresAt ? shareDay(preview.expiresAt) : t('envs.common.whenRevoked') }}</span></div>
       </div>
-      <div v-else-if="preview" class="jn__preview" :class="{ 'is-expired': expired }" role="status">
-        <p class="jn__name">{{ preview.instance }}</p>
-        <dl class="jn__facts">
-          <div class="jn__fact">
-            <dt>{{ t('envs.join.sharedFrom') }}</dt>
-            <dd class="jn__mono selectable">{{ preview.sharedFrom }}</dd>
-          </div>
-          <div class="jn__fact">
-            <dt>{{ t('envs.common.connectsTo') }}</dt>
-            <dd class="jn__mono selectable">{{ preview.endpoint }}</dd>
-          </div>
-          <div class="jn__fact">
-            <dt>{{ t('envs.common.accessEnds') }}</dt>
-            <dd v-if="expired" class="jn__expired">{{ t('envs.join.expired', { day: shareDay(preview.expiresAt!) }) }}</dd>
-            <dd v-else class="tabular">{{ preview.expiresAt ? shareDay(preview.expiresAt) : t('envs.common.whenRevoked') }}</dd>
-          </div>
-        </dl>
-        <p v-if="expired" class="jn__note">
-          {{ t('envs.join.expiredNote') }}
-        </p>
-        <p v-else-if="preview.alreadyJoined" class="jn__note">
-          <Info aria-hidden="true" />{{ t('envs.join.already') }}
-        </p>
-      </div>
+      <p v-if="expired" class="f__say">{{ t('envs.join.expiredNote') }}</p>
+      <p v-else-if="preview?.alreadyJoined" class="f__say">{{ t('envs.join.already') }}</p>
 
-      <UiField
-        v-if="preview && !expired"
-        :label="t('envs.common.name')"
-        for="jn-name"
-        :hint="t('envs.common.listedName', { name: preview.instance })"
-      >
-        <input
-          id="jn-name"
-          v-model="name"
-          class="input"
-          type="text"
-          :placeholder="preview.instance"
-          autocomplete="off"
-          spellcheck="false"
-          :disabled="joining"
-        >
+      <UiField v-if="preview && !expired" :label="t('envs.common.name')" for="jn-name" :note="t('envs.join.optional')">
+        <UiInput id="jn-name" v-model="name" :placeholder="preview.instance" autocomplete="off" spellcheck="false" :disabled="joining" />
       </UiField>
-
-      <p v-if="joinError" class="jn__error" role="alert">
-        <CircleAlert aria-hidden="true" />
-        <span class="selectable">{{ t('envs.join.failed', { error: joinError }) }}</span>
-      </p>
+      <p v-if="joinError" class="f__bad selectable" role="alert">{{ t('envs.join.failed', { error: joinError }) }}</p>
     </form>
-
     <template #footer>
       <UiButton variant="ghost" :disabled="joining" @click="close">{{ t('common.actions.cancel') }}</UiButton>
       <UiButton variant="primary" type="submit" form="env-join-form" :loading="joining" :disabled="!canJoin && !joining">{{ t('envs.join.submit') }}</UiButton>
@@ -193,81 +139,11 @@ function close() {
 </template>
 
 <style scoped>
-.jn { display: grid; gap: var(--space-4); }
-.jn__lede { margin: 0; font-size: var(--text-sm); color: var(--fg-subtle); text-wrap: pretty; }
-.jn :deep(.field + .field) { margin-top: 0; }
-.jn .input.jn__link {
-  height: auto;
-  min-height: 72px;
-  padding: var(--space-2) var(--space-3);
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  line-height: var(--leading-normal);
-  word-break: break-all;
-  resize: none;
-}
-
-.jn__checking {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--text-sm);
-  color: var(--fg-subtle);
-}
-
-.jn__preview {
-  display: grid;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-}
-.jn__preview.is-expired { border-color: color-mix(in oklch, var(--ripe-waiting) 45%, transparent); }
-.jn__name {
-  margin: 0;
-  font-size: var(--text-md);
-  font-weight: 600;
-  color: var(--fg);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.jn__facts { display: grid; gap: 2px; margin: 0; }
-.jn__fact { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--space-2); font-size: var(--text-sm); }
-.jn__fact dt { color: var(--fg-subtle); }
-.jn__fact dd { margin: 0; min-width: 0; color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.jn__fact dd.jn__mono { font-family: var(--font-mono); font-size: var(--text-xs); }
-.jn__fact dd.jn__expired { font-weight: 560; color: var(--ripe-waiting-fg); }
-.jn__note {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  margin: var(--space-1) 0 0;
-  font-size: var(--text-xs);
-  color: var(--fg-muted);
-  text-wrap: pretty;
-}
-.jn__note :deep(svg) { flex: none; width: 13px; height: 13px; margin-top: 1px; stroke-width: 1.85; color: var(--fg-subtle); }
-
-.jn__error {
-  display: flex;
-  gap: var(--space-2);
-  margin: 0;
-  font-size: var(--text-sm);
-  line-height: var(--leading-normal);
-  color: var(--ripe-error);
-}
-.jn__error :deep(svg) { width: 15px; height: 15px; margin-top: 2px; flex: none; }
-.jn__error span { color: var(--fg); }
-
-.ring {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  border: 1.75px solid var(--fg-subtle);
-  border-right-color: transparent;
-  animation: jn-turn 0.7s linear infinite;
-}
-@keyframes jn-turn { to { transform: rotate(360deg); } }
+.f { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.f p { margin: 0; text-wrap: pretty; }
+.f__say { color: var(--fg-muted); }
+.f__bad { color: var(--ripe-error-fg); font-size: var(--text-xs); line-height: var(--lh-xs); }
+.jn__link { word-break: break-all; }
+.jn__facts .m-kv { padding: 0; }
+.jn__facts .is-wait { color: var(--ripe-waiting-fg); }
 </style>

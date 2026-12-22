@@ -7,9 +7,6 @@ import { newOrchestration, newPersona, nextJob, startRun } from '../app/utils/or
 import { createControl, drive } from '../app/utils/orchestrationEngine.ts'
 import { projectRun } from '../app/utils/runGraph.ts'
 import { inspectRunNode } from '../app/utils/runGraphInspector.ts'
-import { createLayoutCache } from '../app/utils/runGraphLayout.ts'
-import { focusNodes, searchGraph } from '../app/utils/runGraphTraversal.ts'
-import { fitViewport, highlightOf, initialViewport, revealNode, setAllPhases } from '../app/utils/runGraphViewport.ts'
 import { runEnvelope } from '../app/utils/sharedRuns.ts'
 import { validGraph } from '../app/utils/runTasks.ts'
 
@@ -46,19 +43,10 @@ for (const scenario of graphScenarios) {
       freshness: remote ? 'remote-stale' as const : 'local' as const,
     }
     const projected = projectRun(run, input)
-    const { graph, live } = projected
-    const cache = createLayoutCache()
-    const expanded = setAllPhases(graph, initialViewport(), true)
-    const layout = cache.layout(graph, expanded.expandedPhaseIds)
-    const view = fitViewport(expanded, layout, { width: 640, height: 360 })
+    const { graph } = projected
     for (const node of graph.nodes) assert.ok(inspectRunNode(run, graph, node.id), node.id)
-    for (const id of [...focusNodes(graph, live, 'active'), ...focusNodes(graph, live, 'blocked'), ...searchGraph(graph, 'export')]) {
-      const selected = revealNode(graph, view, id)
-      highlightOf(graph, layout, { ...selected, highlight: 'ancestors' }, live)
-    }
     const tick = projectRun(run, { ...input, now: run.archived ? null : run.updatedAt + 5000 }, projected)
     assert.equal(tick.graph, graph)
-    assert.equal(cache.layout(tick.graph, view.expandedPhaseIds), layout)
     assert.deepEqual(nextJob(run), next)
     assert.equal(serialize(), before)
   })

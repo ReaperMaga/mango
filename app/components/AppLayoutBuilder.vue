@@ -1,16 +1,15 @@
 <script setup lang="ts">
-import { Check, Plus, LayoutDashboard, RotateCcw } from 'lucide-vue-next'
 import { useWorkspace } from '~/stores/workspace'
 import { useWindows } from '~/stores/windows'
 import { WIDGETS, workbenchOf } from '~/utils/workbench'
-import SettingsSegmented from './settings/SettingsSegmented.vue'
 
 const ws = useWorkspace()
 const win = useWindows()
 const { t } = useI18n()
 const bar = ref<HTMLElement>()
 const draft = computed(() => ws.layoutDraft)
-const parts = ['sidebar', 'tools', 'strip'] as const
+/** A window on one chat has no sidebar to move. */
+const shownParts = computed(() => (win.spec.kind === 'chat' ? ['tools'] as const : ['sidebar', 'tools'] as const))
 const sides = computed(() => [
   { value: 'left' as const, label: t('appearance.builder.left') },
   { value: 'right' as const, label: t('appearance.builder.right') },
@@ -47,91 +46,38 @@ function save() {
 <template>
   <section v-if="draft" ref="bar" class="builder" :aria-label="t('appearance.builder.title')">
     <header>
-      <LayoutDashboard aria-hidden="true" />
-      <strong>{{ t('appearance.builder.title') }}</strong>
-      <span>{{ t('appearance.builder.guide') }}</span>
-      <UiButton variant="ghost" size="sm" @click="ws.layoutDraft = workbenchOf()">
-        <RotateCcw />{{ t('appearance.builder.reset') }}
-      </UiButton>
-      <UiButton size="sm" kbd="Esc" @click="ws.layoutDraft = null">{{ t('appearance.builder.cancel') }}</UiButton>
-      <UiButton size="sm" variant="primary" @click="save">{{ t('appearance.builder.save') }}</UiButton>
+      <h2>{{ t('appearance.builder.title') }}</h2>
+      <p>{{ t('appearance.builder.guide') }}</p>
+      <UiButton variant="ghost" @click="ws.layoutDraft = workbenchOf()">{{ t('appearance.builder.reset') }}</UiButton>
+      <UiButton kbd="Esc" @click="ws.layoutDraft = null">{{ t('appearance.builder.cancel') }}</UiButton>
+      <UiButton variant="primary" @click="save">{{ t('appearance.builder.save') }}</UiButton>
     </header>
-    <div class="builder__controls">
-      <template v-for="part in parts" :key="part">
-        <div v-if="part !== 'sidebar' || win.spec.kind !== 'chat'">
-          {{ t(`appearance.builder.${part}`) }}
-          <SettingsSegmented v-model="draft[part]" :options="sides" :label="t(`appearance.builder.${part}`)" />
+    <div class="builder__parts">
+      <UiField v-for="part in shownParts" :key="part" :label="t(`appearance.builder.${part}`)">
+        <UiSegmented v-model="draft[part]" :options="sides" :label="t(`appearance.builder.${part}`)" />
+      </UiField>
+      <UiField :label="t('appearance.builder.dock')">
+        <UiSegmented v-model="draft.dock" :options="ends" :label="t('appearance.builder.dock')" />
+      </UiField>
+      <UiField v-if="draft.widgets.length" :label="t('appearance.builder.statusBar')">
+        <UiSegmented v-model="draft.statusBar" :options="ends" :label="t('appearance.builder.statusBar')" />
+      </UiField>
+      <UiField :label="t('appearance.builder.shows')">
+        <div class="builder__widgets" role="group" :aria-label="t('appearance.builder.shows')">
+          <UiCheckbox v-for="id in WIDGETS" :key="id" v-model="draft.widgets" :value="id" :label="t(`appearance.builder.${id}`)" />
         </div>
-      </template>
-      <div>
-        {{ t('appearance.builder.dock') }}
-        <SettingsSegmented v-model="draft.dock" :options="ends" :label="t('appearance.builder.dock')" />
-      </div>
-    </div>
-    <div class="builder__widgets" role="group" :aria-label="t('appearance.builder.statusBar')">
-      <strong>{{ t('appearance.builder.statusBar') }}</strong>
-      <button
-        v-for="id in WIDGETS"
-        :key="id"
-        type="button"
-        :aria-pressed="draft.widgets.includes(id)"
-        @click="draft.widgets = draft.widgets.includes(id) ? draft.widgets.filter(w => w !== id) : [...draft.widgets, id]"
-      >
-        <component :is="draft.widgets.includes(id) ? Check : Plus" aria-hidden="true" />
-        {{ t(`appearance.builder.${id}`) }}
-      </button>
-      <SettingsSegmented v-if="draft.widgets.length" v-model="draft.statusBar" :options="ends" :label="t('appearance.builder.statusBar')" />
+      </UiField>
     </div>
   </section>
 </template>
 
 <style scoped>
-.builder__widgets {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  margin-top: var(--space-2);
-  min-height: 30px;
-}
-.builder__widgets strong { margin-right: var(--space-2); font-weight: 500; }
-.builder__widgets button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: 0 var(--space-2);
-  height: 26px;
-  color: var(--fg-subtle);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-}
-.builder__widgets button:hover { background: var(--bg-hover); color: var(--fg); }
-.builder__widgets button[aria-pressed="true"] { color: var(--accent-ink); border-color: var(--accent-line); }
-.builder__widgets svg { width: 14px; height: 14px; }
-.builder__widgets :deep(.seg) { margin-left: auto; }
-.builder {
-  order: -2;
-  background: var(--bg-panel);
-  border-block: 1px solid var(--line);
-  padding: var(--space-2) var(--space-4);
-  margin-bottom: var(--island-gap);
-  font-size: var(--text-sm);
-}
-header, .builder__controls, .builder__controls > div {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-header > svg { width: 16px; height: 16px; color: var(--accent-ink); }
-header span { flex: 1; color: var(--fg-subtle); }
-.builder__controls {
-  margin-top: var(--space-2);
-  justify-content: space-between;
-  flex-wrap: wrap;
-  max-width: 1200px;
-}
-.builder__controls > div { font-weight: 500; }
-@media (max-width: 1199px) {
-  .builder__controls > div { flex-direction: column; align-items: start; gap: var(--space-1); }
-}
+/* Between the title bar and the sheet, on the ground: what it changes is right under it. */
+.builder { order: -2; flex: none; display: grid; gap: 12px; padding: 4px 16px 16px; }
+header { display: flex; align-items: center; gap: 8px; }
+h2 { margin: 0; font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: var(--strong); }
+p { flex: 1; min-width: 0; margin: 0; color: var(--fg-muted); }
+.builder__parts { display: flex; flex-wrap: wrap; gap: 12px 24px; }
+.builder__parts > * { flex: none; width: auto; }
+.builder__widgets { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-height: var(--h-ctl); }
 </style>

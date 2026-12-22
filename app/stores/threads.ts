@@ -806,7 +806,7 @@ export const useThreads = defineStore('threads', {
       const t = this.byId(id)
       if (t) {
         const ws = useWorkspace()
-        if (ws.sidebarMode === 'workspace' && t.projectPath === ws.activeProjectPath && !ws.sidebarFolds[t.projectPath]?.open) {
+        if (t.projectPath === ws.activeProjectPath && !ws.sidebarFolds[t.projectPath]?.open) {
           ws.revealProject(t.projectPath)
           ws.persist()
         }

@@ -37,8 +37,8 @@ export const actions = {
   attempt: 'attempt {n}',
   noTitle: 'Run #{n}',
   none: {
-    github: 'No workflow runs yet',
-    gitlab: 'No pipelines yet',
+    github: 'No workflow runs yet.',
+    gitlab: 'No pipelines yet.',
   },
   noneBranch: {
     github: 'No runs on {branch} yet.',
@@ -51,7 +51,6 @@ export const actions = {
   noForge: 'This project has no GitHub or GitLab behind it, so it has no workflow runs.',
   noProject: 'Open a project to see its runs.',
   showMore: 'Show more',
-  onSite: 'Open on {site}',
   readAgain: 'Read again',
   back: 'Back to run {name}',
   fact: {
@@ -62,4 +61,8 @@ export const actions = {
   jobs: 'Jobs',
   noJobs: 'No jobs yet.',
   reading: 'Reading the jobs…',
+  find: 'Title, workflow or branch',
+  showAll: 'Show all',
+  runningFor: 'running {time}',
+  failedAfter: 'failed after {time}',
 }

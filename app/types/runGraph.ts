@@ -146,24 +146,3 @@ export interface GraphInspector {
   readonly destinations: readonly GraphDestination[]
   readonly truncated: boolean
 }
-
-export interface GraphPoint { readonly x: number; readonly y: number }
-export interface GraphRect extends GraphPoint { readonly width: number; readonly height: number }
-
-/** World coordinates of visible nodes and directed routes, keyed by stable IDs. */
-export interface GraphLayout {
-  readonly bounds: GraphRect
-  readonly nodes: ReadonlyMap<string, GraphRect>
-  readonly edges: ReadonlyMap<string, readonly GraphPoint[]>
-}
-
-/** Window-local state. Only changing expansion affects which nodes need layout. */
-export interface GraphViewport {
-  readonly offset: GraphPoint
-  readonly zoom: number
-  readonly expandedPhaseIds: readonly string[]
-  readonly selectedNodeId: string | null
-  readonly query: string
-  readonly follow: boolean
-  readonly highlight: 'none' | 'ancestors' | 'descendants' | 'critical-path'
-}

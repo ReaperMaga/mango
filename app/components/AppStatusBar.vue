@@ -74,32 +74,14 @@ const missing = computed(() => t('appearance.builder.noData'))
 </template>
 
 <style scoped>
-.status-bar {
-  display: flex;
-  align-items: center;
-  flex: none;
-  gap: var(--space-1);
-  padding: 2px var(--space-2);
-  background: var(--bg-ground);
-  color: var(--fg-subtle);
-  font-size: var(--text-xs);
-  white-space: nowrap;
-  overflow-x: auto;
-}
-.at-top { order: -1; }
-.status-bar > * {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 0 var(--space-2);
-  height: 24px;
-  border-radius: var(--radius-sm);
-}
-button { color: inherit; font: inherit; }
+.status-bar { display: flex; align-items: center; flex: none; gap: 4px; height: var(--h-row); margin-top: -4px; padding: 0 8px 4px; color: var(--fg-subtle); font-size: var(--text-xs); line-height: var(--lh-xs); white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
+.at-top { order: -1; margin: 0; }
+.status-bar > * { display: inline-flex; align-items: center; gap: 8px; height: 24px; padding: 0 8px; border-radius: var(--radius-xs); }
 button:hover { color: var(--fg); background: var(--bg-hover); }
-svg { width: 14px; height: 14px; }
-.meter { width: 64px; height: 4px; background: var(--line); border-radius: var(--radius-pill); overflow: hidden; }
-.meter i { display: block; height: 100%; background: var(--accent); }
+svg { width: 14px; height: 14px; stroke-width: 1.75; }
+.meter { width: 64px; height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--fg-muted); }
+[data-tone="high"] { color: var(--ripe-running-fg); }
 [data-tone="high"] .meter i { background: var(--ripe-running); }
 [data-tone="full"] { color: var(--ripe-error-fg); }
 [data-tone="full"] .meter i { background: var(--ripe-error); }

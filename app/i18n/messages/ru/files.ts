@@ -49,7 +49,6 @@ export const files: Messages['files'] = {
     busy: '{name}: {work}',
     running: '{name} работает',
     startAgain: 'Запустить {name} снова',
-    startAgainShort: 'Запустить снова',
     restart: 'Перезапустить',
     popup: 'Языковые серверы',
     state: { ready: 'Работает', starting: 'Запускается', restarting: 'Перезапускается', failed: 'Сбой' },
@@ -75,12 +74,7 @@ export const files: Messages['files'] = {
     label: 'Редактор',
     saving: 'Сохранение…',
     modified: 'Изменён',
-    svgAs: 'Показывать SVG как',
-    preview: 'Просмотр',
-    code: 'Код',
-    markdownAs: 'Показывать Markdown как',
     markdown: {
-      code: 'Только редактор',
       split: 'Редактор и просмотр',
       preview: 'Только просмотр',
       resize: 'Изменить ширину редактора и просмотра',
@@ -110,6 +104,7 @@ export const files: Messages['files'] = {
     bytes: '{n} байт | {n} байта | {n} байт',
     tryingAgain: '{kept} Повторная попытка: {error}',
     otherText: 'в файле теперь другой текст. Повторите попытку, чтобы его перезаписать.',
+    asPicture: 'Показать как изображение',
   },
   markdown: {
     label: 'Просмотр {name}',
@@ -161,8 +156,8 @@ export const files: Messages['files'] = {
     conflict: 'Конфликт слияния',
   },
   view: {
-    label: 'Параметры вида',
-    labelHidden: 'Параметры вида (некоторые файлы скрыты)',
+    label: 'Ещё: новый файл, параметры вида',
+    labelHidden: 'Ещё: новый файл, параметры вида (часть файлов скрыта)',
     show: 'Показывать',
     excluded: 'Исключённые файлы',
     excludedHint: 'Игнорируются git или исключены вами',
@@ -244,5 +239,18 @@ export const files: Messages['files'] = {
     noTrash: 'В удалённых окружениях нет корзины.',
     partly: 'Удалено: {name}, но не {names}',
     partlyHint: 'Удалите оставшееся сами.',
+  },
+  mark: {
+    edited: 'Изменён',
+    new: 'Новый',
+    conflict: 'Конфликт',
+  },
+  find: {
+    label: 'Найти файл',
+    changed: 'Показывать только изменённые файлы',
+    searching: 'Поиск…',
+    none: 'Ничего не найдено.',
+    noChanges: 'Изменённых файлов нет.',
+    partial: 'Проект большой: просмотрены не все папки.',
   },
 }

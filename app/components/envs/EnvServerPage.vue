@@ -1,152 +1,84 @@
 <script setup lang="ts">
-import { Ellipsis, Pencil, Plus, RefreshCw, SquareTerminal, Trash2 } from 'lucide-vue-next'
-import { hostState, instanceKey, sshUser, useEnvironments, type HostTone } from '~/stores/environments'
-import type { EnvInstance } from '~/types/ipc'
+import { Ellipsis, Pencil, Plus, RefreshCw, ScrollText, Trash2, X } from 'lucide-vue-next'
 import type { MenuItem } from '~/types/ui'
-import SettingsSection from '~/components/settings/SettingsSection.vue'
+import { askRemove, openServerShell, setupServer } from '~/composables/envActions'
+import { systemName } from '~/composables/envView'
+import { hostState, sshUser, useEnvironments } from '~/stores/environments'
+import { useEnvJobs } from '~/stores/envJobs'
+import { SERVER_STEPS, type ServerStep } from '~/utils/envProgress'
 import SettingsGroup from '~/components/settings/SettingsGroup.vue'
-import SettingsRow from '~/components/settings/SettingsRow.vue'
-import SettingsItem from '~/components/settings/SettingsItem.vue'
-import EnvStatus from './EnvStatus.vue'
-import EnvTerminal from './EnvTerminal.vue'
+import SettingsSection from '~/components/settings/SettingsSection.vue'
+import EnvFact from './EnvFact.vue'
+import EnvIcon from './EnvIcon.vue'
+import EnvLog from './EnvLog.vue'
+import EnvRow from './EnvRow.vue'
 
 /**
- * One master server: can Mango reach it, what runs there, the state of Incus
- * (installing, initialising or updating it in a terminal here), and its instances.
- * Kept alive per server by the section, so a setup in progress survives a look elsewhere.
+ * One of the user's Incus servers: what it still needs, its environments, and how it is reached. Setting Incus up runs as
+ * a job (stores/envJobs.ts), its parts as rows; sudo may ask for a password, and then its terminal is here.
  */
 const props = defineProps<{ hostId: string }>()
 
 const { t } = useI18n()
 const envs = useEnvironments()
+const jobs = useEnvJobs()
 const host = computed(() => envs.host(props.hostId))
 const probe = computed(() => envs.probes[props.hostId] ?? null)
 const probing = computed(() => !!envs.probing[props.hostId])
-const state = computed(() => hostState(probe.value, probing.value))
 const instances = computed(() => envs.instances[props.hostId] ?? null)
-const loading = computed(() => !!envs.loadingInstances[props.hostId])
 const listError = computed(() => envs.errors[props.hostId] ?? null)
 const ready = computed(() => probe.value?.ok === true)
-const reachable = computed(() => probe.value?.reachable === true)
-
 const refresh = () => envs.refreshHost(props.hostId)
 
-/* ---------- remove (two steps) ---------- */
+const job = computed(() => jobs.job(props.hostId, 'setup'))
+/** What it says until it is dismissed or done and read again. */
+const live = computed(() => (job.value && (job.value.phase !== 'done' || job.value.settling) ? job.value : null))
+const shell = computed(() => jobs.job(props.hostId, 'shell'))
+const log = ref(false)
+watch(() => job.value?.id, () => { log.value = false })
 
-const confirming = ref(false)
-const removing = ref(false)
-const removeError = ref<string | null>(null)
-
-async function remove() {
-  removing.value = true
-  removeError.value = null
-  try {
-    await envs.removeHost(props.hostId)
-  } catch (e) {
-    removeError.value = (e instanceof Error ? e.message : String(e)).replace(/\.$/, '')
-    removing.value = false
-    confirming.value = false
-  }
-}
-
-/* ---------- Incus: install, initialise, give access, update ---------- */
-
-type SetupMode = 'install' | 'init' | 'access' | 'update'
-const mode = computed<SetupMode | null>(() => {
+/** Incus needs work before environments can exist. */
+const needs = computed(() => {
   const p = probe.value
-  if (!p?.reachable) return null
-  switch (p.incus) {
-    case 'missing': return 'install'
-    case 'uninitialised': return 'init'
-    case 'no-access': return 'access'
-    case 'ready': return 'update'
-    default: return null
+  return p?.reachable && ['missing', 'uninitialised', 'no-access'].includes(p.incus ?? '') ? p.incus : null
+})
+const stateWord = computed(() => hostState(probe.value, probing.value))
+
+const strip = computed<{ dot: 'waiting' | 'running' | 'error'; text: string; quiet?: string; raw?: string | null } | null>(() => {
+  const j = live.value
+  if (j) {
+    if (j.asks === 'password') return { dot: 'waiting', text: t('envs.next.password') }
+    if (j.asks) return { dot: 'waiting', text: t('envs.next.answer', { name: 'Incus' }) }
+    if (j.phase === 'failed') return { dot: 'error', text: t('envs.next.failed', { name: 'Incus' }) }
+    return { dot: 'running', text: t(j.kind === 'update' ? 'envs.next.updating' : 'envs.next.installing', { name: 'Incus' }), quiet: t('envs.next.leave') }
+  }
+  const p = probe.value
+  if (!p) return null
+  if (!p.reachable) return { dot: 'waiting', text: t('envs.server.unreachable'), quiet: t('envs.server.checkSsh', { command: sshCommand.value }), raw: p.error ?? t('envs.common.noAnswer') }
+  if (!needs.value) return p.ok ? null : { dot: 'waiting', text: p.setupNote ?? t('envs.state.incusNotReady') }
+  const text = needs.value === 'missing' ? t('envs.next.incusMissing') : needs.value === 'uninitialised' ? t('envs.next.incusInit') : t('envs.next.incusAccess')
+  if (p.canSetup) return { dot: 'waiting', text }
+  return {
+    dot: 'waiting',
+    text: p.setupNote ?? t('envs.server.cantSetUp'),
+    quiet: user.value ? t('envs.server.yourselfUser', { command: 'incus admin init', user: user.value, group: 'incus-admin' }) : t('envs.server.yourself', { command: 'incus admin init', group: 'incus-admin' }),
   }
 })
-/** Incus needs work before instances can exist; the page leads with it. */
-const needsSetup = computed(() => !!mode.value && mode.value !== 'update')
+const canSetUp = computed(() => !live.value && !!needs.value && !!probe.value?.canSetup)
+
+const word = computed(() => {
+  const s = stateWord.value
+  if (s.tone === 'checking') return { tone: 'busy' as const, label: t('envs.server.connecting') }
+  if (s.tone === 'unknown') return { tone: 'idle' as const, label: t('envs.server.notChecked') }
+  return { tone: 'good' as const, label: t('envs.state.connected') }
+})
 
 /** The SSH login that gets access, when the destination names one (an ssh_config alias doesn't). */
 const user = computed(() => (host.value ? sshUser(host.value.ssh) : null))
-
-/** What the setup and its terminal say; giving access reads like setting up. */
-function copy(m: SetupMode, what: 'action' | 'running' | 'done' | 'failed') {
-  return t(`envs.server.setup.${m === 'access' ? 'init' : m}.${what}`)
-}
-
-interface Job { id: number; mode: SetupMode }
-const job = ref<Job | null>(null)
-const jobRunning = ref(false)
-const jobEl = ref<HTMLElement | null>(null)
-let jobSeq = 0
-
-async function setup() {
-  if (!mode.value || jobRunning.value || shellRunning.value) return
-  job.value = { id: ++jobSeq, mode: mode.value }
-  jobRunning.value = true
-  await nextTick()
-  jobEl.value?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-}
-const startSetup = (cols: number, rows: number) => envs.setupServer(props.hostId, cols, rows)
-
-function onJobExit(code: number | null) {
-  jobRunning.value = false
-  if (code === 0) refresh()
-}
-function closeJob() {
-  job.value = null
-  jobRunning.value = false
-}
-
-/* ---------- a shell on the server itself (where Incus runs) ---------- */
-
-const shellJob = ref<{ id: number } | null>(null)
-const shellRunning = ref(false)
-const shellEl = ref<HTMLElement | null>(null)
-let shellSeq = 0
-
-async function shell() {
-  if (jobRunning.value || shellRunning.value) return
-  shellJob.value = { id: ++shellSeq }
-  shellRunning.value = true
-  await nextTick()
-  shellEl.value?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-}
-function onShellExit() {
-  shellRunning.value = false
-}
-function closeShell() {
-  shellJob.value = null
-  shellRunning.value = false
-}
-const startShell = (cols: number, rows: number) => envs.serverShell(props.hostId, cols, rows)
-
-/* ---------- led here after adding a server that needs Incus ---------- */
-
-const setupButton = ref<HTMLElement | null>(null)
-
-function takeIntent() {
-  if (envs.intents[props.hostId] !== 'setup-incus' || !probe.value || probing.value) return
-  delete envs.intents[props.hostId]
-  if (!needsSetup.value || !probe.value.canSetup) return
-  nextTick(() => {
-    const b = setupButton.value?.querySelector<HTMLElement>('button')
-    b?.scrollIntoView({ block: 'nearest' })
-    b?.focus()
-  })
-}
-watch([probe, probing], takeIntent)
-onMounted(takeIntent)
-onActivated(takeIntent)
-
-/* ---------- presentation ---------- */
-
 const sshLine = computed(() => {
   const h = host.value
-  if (!h) return ''
-  return h.port ? `${h.ssh}:${h.port}` : h.ssh
+  return h ? (h.port ? `${h.ssh}:${h.port}` : h.ssh) : ''
 })
-
 /** What to try in a terminal, with the same port and key Mango uses. */
 const sshCommand = computed(() => {
   const h = host.value
@@ -154,306 +86,163 @@ const sshCommand = computed(() => {
   const key = h.identityFile ? ` -i ${/\s/.test(h.identityFile) ? `"${h.identityFile}"` : h.identityFile}` : ''
   return `ssh${h.port ? ` -p ${h.port}` : ''}${key} ${h.ssh}`
 })
-
-/** The line under the title: reachable, or why not, or what Incus still needs. */
-const status = computed<{ tone: HostTone; label: string }>(() => {
-  const s = state.value
-  if (s.tone === 'checking') return { tone: 'checking', label: t('envs.server.connecting') }
-  if (s.tone === 'unknown') return { tone: 'unknown', label: t('envs.server.notChecked') }
-  if (!reachable.value) return { tone: 'bad', label: t('envs.state.cantReach') }
-  if (needsSetup.value) return s
-  return { tone: 'ready', label: t('envs.server.reachable') }
+const tailscale = computed(() => {
+  const ts = host.value?.tailscale
+  if (!ts) return t('envs.server.notUsed')
+  const tags = ts.tags.join(' ')
+  const how = ts.authKeyFile ? t('envs.server.joinsWithKey') : t('envs.server.joinsWithLink')
+  return tags ? `${how}, ${tags}` : how
 })
 
-const moreItems = computed<MenuItem[]>(() => [
-  { label: t('envs.server.removeMore'), icon: Trash2, danger: true, onSelect: () => { confirming.value = true; removeError.value = null } },
+/* ---------- the parts of a first setup ---------- */
+
+const ROWS: Record<ServerStep, string> = { incus: 'Incus', network: 'envs.server.storage', access: 'envs.server.access' }
+const steps = computed(() => SERVER_STEPS.map((id) => {
+  const j = live.value?.kind === 'server' ? live.value : null
+  const step = jobs.step(j, id)
+  // What the server says is there already needs no doing.
+  const done = step === 'done' || (!j && ((id === 'incus' && needs.value !== 'missing') || (id === 'network' && needs.value === 'no-access')))
+  return { id, step: done ? 'done' : step, name: id === 'incus' ? 'Incus' : t(ROWS[id]), what: step === 'now' && j?.line ? j.line : t(`envs.server.${id}What`), mono: step === 'now' && !!j?.line }
+}))
+
+/* ---------- actions ---------- */
+
+const edit = () => { envs.dialog = { kind: 'host', id: props.hostId } }
+async function openTerminal() {
+  if (!jobs.running(props.hostId, 'shell')) await openServerShell(props.hostId)
+  await nextTick()
+  document.getElementById('env-server-shell')?.scrollIntoView({ block: 'nearest' })
+}
+const menu = computed<MenuItem[]>(() => [
+  { label: t('envs.common.checkAgain'), icon: RefreshCw, disabled: probing.value, onSelect: refresh },
+  { label: t('envs.menu.editConnection'), icon: Pencil, onSelect: edit },
+  ...(job.value ? [{ label: t('envs.menu.log'), icon: ScrollText, onSelect: () => { log.value = !log.value } }] : []),
+  { label: t('envs.menu.remove'), icon: Trash2, danger: true, divider: true, onSelect: () => askRemove(props.hostId) },
 ])
 
-const addresses = (i: EnvInstance) => [i.tailscaleIp, ...i.ipv4].filter(Boolean).join(', ')
-const size = (i: EnvInstance) => {
-  const parts = []
-  if (i.cpus) parts.push(t('envs.server.cpuCount', i.cpus))
-  if (i.memory) parts.push(i.memory.replace(/([0-9])([A-Za-z])/, '$1 $2'))
-  return parts.join(' · ')
+/* Led here after adding a server that needs Incus: the button is the next thing to press. */
+const stripEl = ref<HTMLElement | null>(null)
+function takeIntent() {
+  if (envs.intents[props.hostId] !== 'setup-incus' || !probe.value || probing.value) return
+  delete envs.intents[props.hostId]
+  if (canSetUp.value) void nextTick(() => stripEl.value?.querySelector<HTMLElement>('button')?.focus())
 }
-const kindLabel = (i: EnvInstance) => (i.kind === 'vm' ? t('envs.common.vmShort') : t('envs.common.container'))
+watch([probe, probing], takeIntent)
+onMounted(takeIntent)
+onActivated(takeIntent)
 </script>
 
 <template>
-  <SettingsSection
-    v-if="host"
-    :title="host.name"
-    :crumbs="[{ label: t('envs.common.title'), onClick: () => envs.home() }]"
-  >
+  <SettingsSection v-if="host" :title="host.name" :crumbs="[{ label: t('envs.common.title'), onClick: () => envs.home() }]">
     <template #title><span data-page-title tabindex="-1">{{ host.name }}</span></template>
     <template #description>
       <span class="sp__desc">
-        <span class="sp__mono selectable">{{ sshLine }}</span>
-        <span v-if="probe?.os">{{ probe.os }}</span>
-        <span v-if="probe?.incusVersion" class="tabular">Incus {{ probe.incusVersion }}</span>
-        <i18n-t v-if="host.incusRemote" keypath="envs.server.remote" tag="span" scope="global">
-          <template #name><span class="sp__mono">{{ host.incusRemote }}</span></template>
-        </i18n-t>
-        <i18n-t v-if="host.identityFile" keypath="envs.server.key" tag="span" scope="global">
-          <template #path><span class="sp__mono selectable">{{ host.identityFile }}</span></template>
-        </i18n-t>
+        <template v-if="!strip"><UiStatus :tone="word.tone">{{ word.label }}</UiStatus> · </template>
+        <span class="selectable">{{ [sshLine, probe?.os && systemName(probe.os)].filter(Boolean).join(' · ') }}</span>
       </span>
     </template>
     <template #actions>
-      <UiIconButton :label="t('envs.common.checkAgain')" :disabled="probing || loading" @click="refresh">
-        <RefreshCw :class="{ 'is-turning': probing || loading }" />
-      </UiIconButton>
-      <UiButton size="sm" :disabled="jobRunning || shellRunning" @click="shell"><SquareTerminal />{{ t('envs.server.shell') }}</UiButton>
-      <UiButton size="sm" @click="envs.dialog = { kind: 'host', id: host.id }"><Pencil />{{ t('common.actions.edit') }}</UiButton>
-      <UiMenu :items="moreItems" placement="bottom-end" :width="220" :label="t('envs.instance.moreActions')">
+      <UiButton @click="openTerminal">{{ t('envs.server.shell') }}</UiButton>
+      <UiMenu :items="menu" placement="bottom-end" :width="240" :label="t('envs.instance.moreActions')">
         <template #default="{ toggle, open }">
-          <UiIconButton :label="t('envs.instance.moreActions')" :active="open" aria-haspopup="menu" :aria-expanded="open" @click="toggle">
-            <Ellipsis />
-          </UiIconButton>
+          <UiIconButton class="sp__more" :label="t('envs.instance.moreActions')" :active="open" aria-haspopup="menu" :aria-expanded="open" @click="toggle"><Ellipsis /></UiIconButton>
         </template>
       </UiMenu>
     </template>
 
-    <!-- reachability, or what Incus still needs -->
-    <div class="sp__status" role="status"><EnvStatus :state="status" /></div>
-
-    <!-- removing it (two steps) -->
-    <SettingsGroup v-if="confirming || removeError">
-      <SettingsRow v-if="confirming" :label="t('envs.server.confirm', { name: host.name })" :aria-label="t('envs.server.confirmLabel')" role="group">
-        <UiButton variant="ghost" size="sm" :disabled="removing" @click="confirming = false">{{ t('common.actions.cancel') }}</UiButton>
-        <UiButton variant="danger" size="sm" :loading="removing" data-autofocus @click="remove">{{ t('envs.server.removeServer') }}</UiButton>
-      </SettingsRow>
-      <p v-if="removeError" class="sp__block sp__error" role="alert">{{ removeError }}.</p>
-    </SettingsGroup>
-
-    <!-- can't reach it: what it said, and what to try -->
-    <SettingsGroup v-if="probe && !probe.reachable">
-      <SettingsRow :label="t('envs.state.cantReach')">
-        <template #hint>
-          <span class="sp__raw selectable">{{ probe.error ?? t('envs.common.noAnswer') }}</span>
-          <i18n-t keypath="envs.server.checkSsh" tag="span" class="sp__help" scope="global">
-            <template #command><code class="selectable">{{ sshCommand }}</code></template>
-          </i18n-t>
-        </template>
-        <UiButton size="sm" :loading="probing" @click="refresh">{{ t('envs.common.checkAgain') }}</UiButton>
-      </SettingsRow>
-    </SettingsGroup>
-
-    <!-- Incus needs work: what Mango will do, and the one action -->
-    <SettingsGroup
-      v-if="needsSetup && probe"
-      :title="probe.canSetup ? (mode === 'install' ? t('envs.server.titleInstall') : mode === 'init' ? t('envs.server.titleInit') : t('envs.server.titleAccess')) : state.label"
-    >
-      <div v-if="probe.canSetup" class="sp__block setup">
-        <p class="setup__text">
-          <template v-if="mode === 'install'">{{ t('envs.server.textInstall') }}</template>
-          <template v-else-if="mode === 'init'">{{ t('envs.server.textInit') }}</template>
-          <i18n-t v-else-if="user" keypath="envs.server.textAccessUser" scope="global">
-            <template #user><code>{{ user }}</code></template>
-          </i18n-t>
-          <template v-else>{{ t('envs.server.textAccess') }}</template>
-        </p>
-        <ul class="setup__steps">
-          <li v-if="mode === 'install'">{{ t('envs.server.stepInstall') }}</li>
-          <li v-if="mode !== 'access'">{{ t('envs.server.stepInit') }}</li>
-          <i18n-t v-if="user" keypath="envs.server.stepGroupUser" tag="li" scope="global">
-            <template #user><code>{{ user }}</code></template>
-            <template #group><code>incus-admin</code></template>
-          </i18n-t>
-          <i18n-t v-else keypath="envs.server.stepGroup" tag="li" scope="global">
-            <template #group><code>incus-admin</code></template>
-          </i18n-t>
-        </ul>
-        <div class="setup__actions">
-          <span ref="setupButton">
-            <UiButton variant="primary" size="sm" :disabled="jobRunning || shellRunning" @click="setup">{{ copy(mode!, 'action') }}</UiButton>
-          </span>
-          <span v-if="jobRunning" class="setup__note">{{ t('envs.server.runningBelowNote') }}</span>
-          <i18n-t v-else keypath="envs.server.sudoNote" tag="span" class="setup__note" scope="global">
-            <template #sudo><code>sudo</code></template>
-          </i18n-t>
-        </div>
-      </div>
-      <SettingsRow v-else :label="probe.setupNote ?? t('envs.server.cantSetUp')">
-        <template #hint>
-          <i18n-t v-if="user" keypath="envs.server.yourselfUser" scope="global">
-            <template #command><code>incus admin init</code></template>
-            <template #user><code>{{ user }}</code></template>
-            <template #group><code>incus-admin</code></template>
-          </i18n-t>
-          <i18n-t v-else keypath="envs.server.yourself" scope="global">
-            <template #command><code>incus admin init</code></template>
-            <template #group><code>incus-admin</code></template>
-          </i18n-t>
-        </template>
-        <UiButton size="sm" :loading="probing" @click="refresh">{{ t('envs.common.checkAgain') }}</UiButton>
-      </SettingsRow>
-    </SettingsGroup>
-
-    <!-- installing, setting up or updating Incus -->
-    <SettingsGroup v-if="job" bare>
-      <div ref="jobEl" class="sp__job">
-        <EnvTerminal
-          :key="job.id"
-          :start="startSetup"
-          :title="copy(job.mode, 'running')"
-          :done-title="copy(job.mode, 'done')"
-          :failed-title="copy(job.mode, 'failed')"
-          :label="t('envs.server.jobLabel', { action: copy(job.mode, 'action'), name: host.name })"
-          :rows="14"
-          @exit="onJobExit"
-          @close="closeJob"
-        >
-          <template #hint>
-            <i18n-t keypath="envs.server.passwordHint" scope="global">
-              <template #sudo><code>sudo</code></template>
-              <template #enter><kbd>Enter</kbd></template>
-            </i18n-t>
+    <!-- what is next -->
+    <div v-if="strip" ref="stripEl" class="sp__next">
+      <div class="m-strip">
+        <UiRipenessDot :status="strip.dot" />
+        <span class="m-grow" role="status">
+          {{ strip.text }}
+          <span v-if="strip.quiet" class="sp__quiet" :class="{ 'is-line': !live }">{{ strip.quiet }}</span>
+          <span v-if="strip.raw" class="sp__raw selectable">{{ strip.raw }}</span>
+        </span>
+        <template v-if="live">
+          <template v-if="live.phase === 'failed'">
+            <UiButton variant="ghost" @click="jobs.dismiss(live.id)">{{ t('envs.instance.dismiss') }}</UiButton>
+            <UiButton variant="primary" @click="jobs.retry(live.id)">{{ t('common.actions.retry') }}</UiButton>
           </template>
-        </EnvTerminal>
-      </div>
-    </SettingsGroup>
-
-    <!-- a shell on the server itself -->
-    <SettingsGroup v-if="shellJob" bare>
-      <div ref="shellEl" class="sp__job">
-        <EnvTerminal
-          :key="shellJob.id"
-          :start="startShell"
-          :title="t('envs.server.shellTitle', { name: host.name })"
-          :done-title="t('envs.server.shellClosed')"
-          :failed-title="t('envs.server.shellFailed')"
-          :label="t('envs.server.shellTitle', { name: host.name })"
-          :rows="18"
-          shell
-          @exit="onShellExit"
-          @close="closeShell"
-        >
-          <template #hint>{{ t('envs.server.shellHint') }}</template>
-        </EnvTerminal>
-      </div>
-    </SettingsGroup>
-
-    <!-- instances: only once Incus is ready -->
-    <SettingsGroup
-      v-if="ready || (probing && !probe)"
-      :title="t('envs.common.title')"
-      :aside="instances?.length ? String(instances.length) : undefined"
-    >
-      <template v-if="ready" #actions>
-        <UiButton variant="ghost" size="sm" @click="envs.dialog = { kind: 'create', hostId }">
-          <Plus />{{ t('envs.common.newEnvironment') }}
-        </UiButton>
-      </template>
-      <template v-if="instances?.length">
-        <SettingsItem
-          v-for="i in instances"
-          :key="i.name"
-          :data-row="instanceKey(hostId, i.name)"
-          :name="i.name"
-          :meta="[kindLabel(i), addresses(i), size(i)]"
-          to
-          @open="envs.select(hostId, i.name)"
-        >
-          <template #meta>
-            <span>{{ kindLabel(i) }}</span>
-            <span class="sp__mono selectable">{{ addresses(i) || '–' }}</span>
-            <span class="tabular">{{ size(i) || t('envs.server.defaultSize') }}</span>
+          <template v-else>
+            <UiButton v-if="!live.asks" variant="ghost" :aria-expanded="log" @click="log = !log">{{ log ? t('envs.terminal.hideOutput') : t('envs.terminal.showOutput') }}</UiButton>
+            <UiButton variant="ghost" @click="jobs.stop(live.id)">{{ t('envs.common.stop') }}</UiButton>
           </template>
-          <EnvStatus :status="i.status" :busy="envs.busy[instanceKey(hostId, i.name)]" />
-        </SettingsItem>
+        </template>
+        <UiButton v-else-if="canSetUp" variant="primary" @click="setupServer(hostId)">{{ t('envs.next.setUp') }}</UiButton>
+        <UiButton v-else :loading="probing" @click="refresh">{{ t('envs.common.checkAgain') }}</UiButton>
+      </div>
+      <EnvLog v-if="live && (live.asks || live.phase === 'failed' || log)" class="sp__log" :job="live" :ask="!!live.asks" />
+    </div>
+    <EnvLog v-else-if="log && job" class="sp__next" :job="job" />
+
+    <div v-if="envs.notes[hostId]" class="sp__note" role="status">
+      <span class="m-grow selectable">{{ envs.notes[hostId] }}</span>
+      <UiIconButton size="sm" :label="t('envs.instance.dismiss')" @click="delete envs.notes[hostId]"><X /></UiIconButton>
+    </div>
+
+    <SettingsGroup v-if="shell" id="env-server-shell" :title="t('envs.server.shell')">
+      <template #actions><UiButton variant="ghost" size="sm" @click="jobs.dismiss(shell.id)">{{ t('common.actions.close') }}</UiButton></template>
+      <EnvLog :job="shell" :rows="18" ask />
+    </SettingsGroup>
+
+    <SettingsGroup v-if="needs && (probe?.canSetup || live)" :title="t('envs.server.setupTitle')">
+      <div v-for="s in steps" :key="s.id" class="m-it">
+        <EnvIcon :id="s.id" />
+        <span class="m-cut">{{ s.name }}</span>
+        <span class="m-it__d m-cut" :class="{ 'm-mono': s.mono }">{{ s.what }}</span>
+        <span class="m-it__e">
+          <UiStatus v-if="s.step === 'done'" tone="good">{{ t('common.actions.done') }}</UiStatus>
+          <UiStatus v-else-if="s.step === 'now'" tone="busy">{{ t('envs.next.settingUpWord') }}</UiStatus>
+          <UiStatus v-else-if="s.step === 'failed'" tone="bad">{{ t('envs.server.stepFailed') }}</UiStatus>
+          <span v-else-if="s.step === 'waiting'" class="sp__wait">{{ t('envs.kit.waiting') }}</span>
+        </span>
+      </div>
+    </SettingsGroup>
+
+    <SettingsGroup v-if="ready || (probing && !probe)" :title="t('envs.common.title')" :aria-busy="!instances || undefined">
+      <EnvRow v-for="i in instances ?? []" :key="i.name" :at="{ hostId, instance: i.name }" />
+      <template v-if="!instances && !listError">
+        <div v-for="n in 2" :key="n" class="m-it" aria-hidden="true"><i class="sp__bone" /><i class="sp__bone" /></div>
       </template>
-      <template v-else-if="loading || (probing && !probe)">
-        <div v-for="n in 3" :key="n" class="sp__bones" aria-hidden="true">
-          <span class="bone bone--name" /><span class="bone bone--status" />
-        </div>
-      </template>
-      <p v-else-if="instances" class="sp__block sp__empty">{{ t('envs.server.none') }}</p>
-      <p v-else class="sp__block sp__empty">{{ t('envs.server.loading') }}</p>
+      <button v-if="ready" type="button" class="m-it is-go" aria-haspopup="dialog" @click="envs.dialog = { kind: 'create', hostId }">
+        <Plus aria-hidden="true" /><span class="sp__new">{{ t('envs.home.new') }}</span>
+      </button>
       <template v-if="listError" #note>
-        <span class="sp__error" role="alert">{{ t('envs.server.listFailed') }} <span class="selectable">{{ listError }}</span></span>
+        <span class="is-fail" role="alert">{{ t('envs.server.listFailed') }} <span class="selectable">{{ listError }}</span></span>
       </template>
     </SettingsGroup>
-    <SettingsGroup v-else-if="reachable && !needsSetup" :title="t('envs.common.title')">
-      <p class="sp__block sp__empty">{{ t('envs.server.notReady') }}</p>
-    </SettingsGroup>
 
-    <!-- how the server is set up -->
     <SettingsGroup :title="t('envs.server.title')">
-      <SettingsRow label="Tailscale">
-        <template v-if="host.tailscale" #hint>
-          <i18n-t v-if="host.tailscale.authKeyFile" keypath="envs.server.joinsKey" scope="global">
-            <template #tags><span class="sp__mono">{{ host.tailscale.tags.join(' ') || t('envs.server.untagged') }}</span></template>
-            <template #file><span class="sp__mono selectable">{{ host.tailscale.authKeyFile }}</span></template>
-          </i18n-t>
-          <i18n-t v-else keypath="envs.server.joinsLink" scope="global">
-            <template #tags><span class="sp__mono">{{ host.tailscale.tags.join(' ') || t('envs.server.untagged') }}</span></template>
-          </i18n-t>
+      <EnvFact v-if="probe?.incusVersion" label="Incus" :value="[probe.incusVersion, host.incusRemote && t('envs.server.remote', { name: host.incusRemote })].filter(Boolean).join(', ')">
+        <template v-if="ready && probe.canSetup" #end>
+          <UiButton variant="ghost" size="sm" :disabled="!!live" :title="t('envs.server.updateTitle')" @click="setupServer(hostId)">{{ t('envs.common.update') }}</UiButton>
         </template>
-        <span v-if="!host.tailscale" class="sp__value sp__value--off">{{ t('envs.server.off') }}</span>
-      </SettingsRow>
-      <SettingsRow :label="t('envs.common.publicAddress')" :hint="t('envs.server.publicHint')">
-        <span v-if="host.publicAddress" class="sp__value sp__mono selectable">{{ host.publicAddress }}</span>
-        <span v-else class="sp__value sp__value--off">{{ t('envs.server.publicSsh') }}</span>
-      </SettingsRow>
-      <SettingsRow v-if="reachable" label="Incus">
-        <span class="sp__value tabular" :class="{ 'sp__value--off': !probe?.incusVersion }">{{ probe?.incusVersion ?? state.label }}</span>
-        <UiButton
-          v-if="mode === 'update' && probe?.canSetup"
-          variant="ghost"
-          size="sm"
-          :disabled="jobRunning || shellRunning"
-          :title="jobRunning ? t('envs.server.runningBelow') : t('envs.server.updateTitle')"
-          @click="setup"
-        >
-          {{ t('envs.common.update') }}
-        </UiButton>
-      </SettingsRow>
+      </EnvFact>
+      <EnvFact :label="t('envs.server.signIn')" :value="host.identityFile ? t('envs.server.withKey', { ssh: sshLine, path: host.identityFile }) : t('envs.server.withKeys', { ssh: sshLine })">
+        <template #end><UiButton variant="ghost" size="sm" @click="edit">{{ t('envs.server.edit') }}</UiButton></template>
+      </EnvFact>
+      <EnvFact :label="t('envs.common.publicAddress')" :value="host.publicAddress || t('envs.server.publicSsh')">
+        <template #end><UiButton variant="ghost" size="sm" :title="t('envs.server.publicHint')" @click="edit">{{ t('envs.lore.change') }}</UiButton></template>
+      </EnvFact>
+      <EnvFact label="Tailscale" :value="tailscale">
+        <template #end><UiButton variant="ghost" size="sm" :title="host.tailscale?.authKeyFile ?? undefined" @click="edit">{{ t('envs.lore.change') }}</UiButton></template>
+      </EnvFact>
     </SettingsGroup>
   </SettingsSection>
 </template>
 
 <style scoped>
-/* Facts in one line of text, wrapping between words where they must. */
-.sp__desc > * + *::before { content: ' · '; white-space: pre; color: var(--fg-faint); }
-.sp__mono { font-family: var(--font-mono); font-size: 0.92em; }
-.sp__status { display: flex; margin: calc(var(--space-6) * -1 + var(--space-3)) 0 var(--space-6); }
-
-.sp__block { margin: 0; padding: var(--space-3) var(--space-4); }
-.sp__error { color: var(--ripe-error-fg); text-wrap: pretty; }
-.sp__block.sp__error { font-size: var(--text-xs); }
-.sp__empty { font-size: var(--text-sm); color: var(--fg-subtle); text-wrap: pretty; }
-.sp__raw { display: block; color: var(--fg-muted); overflow-wrap: anywhere; }
-.sp__help { display: block; margin-top: 2px; }
-.sp__help code { font-size: var(--text-2xs); color: var(--fg-muted); }
-.sp__value { font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
-.sp__value--off { color: var(--fg-subtle); }
-
-/* ---- Incus setup: the page's one task while Incus isn't ready ---- */
-.setup { display: grid; justify-items: start; gap: var(--space-2); padding-block: var(--space-4); }
-.setup__text { margin: 0; max-width: 70ch; font-size: var(--text-sm); color: var(--fg-muted); text-wrap: pretty; }
-.setup__steps {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  padding-left: var(--space-5);
-  font-size: var(--text-sm);
-  color: var(--fg-muted);
-}
-.setup__steps li::marker { color: var(--fg-faint); }
-.setup code, :deep(.srow__hint code) { font-size: var(--text-2xs); color: var(--fg); }
-.setup__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-top: var(--space-2); }
-.setup__note { font-size: var(--text-xs); color: var(--fg-subtle); }
-.sp__job { scroll-margin: var(--space-4); }
-.sp__job :deep(.job__hint code) { font-size: var(--text-2xs); color: var(--fg-muted); }
-
-/* ---- loading ---- */
-.sp__bones { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: 54px; padding: 0 var(--space-4); }
-.bone { height: 10px; border-radius: var(--radius-xs); background: var(--bg-hover); }
-.bone--name { width: 30%; height: 12px; }
-.bone--status { width: 64px; }
-
-.is-turning { animation: sp-turn 0.8s linear infinite; }
-@keyframes sp-turn { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .is-turning { animation: none; } }
+.sp__desc :deep(.state) { font-size: inherit; line-height: inherit; }
+.sp__more { margin: 0 -6px 0 -2px; }
+.sp__next { margin-bottom: 24px; }
+.sp__log { margin-top: 8px; }
+.sp__quiet { margin-left: 8px; color: var(--fg-subtle); }
+.sp__quiet.is-line, .sp__raw { display: block; margin: 2px 0 0; color: var(--fg-subtle); font-size: var(--text-xs); line-height: var(--lh-xs); text-wrap: pretty; }
+.sp__raw { font-family: var(--font-mono); overflow-wrap: anywhere; }
+.sp__note { display: flex; align-items: center; gap: 8px; margin-bottom: 24px; padding: 0 24px; color: var(--fg-muted); }
+.sp__new { white-space: nowrap; }
+.sp__wait { color: var(--fg-subtle); font-size: var(--text-xs); }
+.sp__bone { width: 96px; height: 8px; border-radius: var(--radius-xs); background: var(--bg-hover); }
+.sp__bone:first-child { width: 16px; }
 </style>

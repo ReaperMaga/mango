@@ -33,14 +33,10 @@ function pick(id: string) {
 </script>
 
 <template>
-  <PickList class="pl-choose" :rows="rows" :label="shell.switchCollection" :placeholder="shell.findCollection" @pick="pick">
+  <PickList :rows="rows" :label="shell.switchCollection" :placeholder="shell.findCollection" @pick="pick">
     <template #icon="{ row }">
       <CollectionIcon v-if="store.collection(row.id)" :collection="store.collection(row.id)!" />
       <Icon v-else name="plus" />
     </template>
   </PickList>
 </template>
-
-<style scoped>
-.pl-choose { margin: 0 calc(-1 * var(--space-2)); }
-</style>

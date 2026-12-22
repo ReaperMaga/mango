@@ -86,6 +86,19 @@ pub struct EnvComponent {
     pub running: Option<bool>,
     /// Unity's installed Editor versions (`6000.0.23f1`), newest first; empty for the others.
     pub editors: Vec<String>,
+    /// The sign-ins of a tool that has its own (GitHub CLI, GitLab CLI, Tailscale): empty when it is signed in
+    /// nowhere, `None` for the others and while it is not installed. The agents' come from `env_agent_auth`.
+    pub sign_ins: Option<Vec<EnvSignIn>>,
+}
+
+/// One sign-in of a tool inside an environment, as its own files or daemon say (no network, never a token).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvSignIn {
+    /// The GitHub or GitLab server; `None` for Tailscale.
+    pub host: Option<String>,
+    /// The user name there, or the tailnet address; `None` when it does not say.
+    pub account: Option<String>,
 }
 
 pub(crate) struct Recipe {
@@ -1400,9 +1413,28 @@ pub(crate) fn install_remote(host: &EnvHost, instance: &str, plan: &InstallPlan)
 /* ---------- probing what is installed ---------- */
 
 /// Prints `id<TAB>raw version` for each installed component (POSIX sh, as root).
+///
+/// `gh.auth` and `glab.auth` list who the tools are signed in as (`host user,host user`), read from their
+/// config files: only host names, user names and whether a token is there, never the token. `none`: nowhere.
 const PROBE: &str = r##"row() { [ -n "$2" ] && printf '%s\t%s\n' "$1" "$2"; return 0; }
 first() { head -n 1 | tr -d '\r'; }
 ag() { runuser -u agent -- env HOME=/home/agent USER=agent LOGNAME=agent bash -lc "cd ~ 2>/dev/null; $1" 2>/dev/null | first; }
+# acc INDENT FILE: the servers a gh or glab config file has a sign-in for (INDENT: how deep it lists them).
+acc() {
+  a=
+  [ -r "$2" ] && a=$(awk -v b="$1" '
+    function done() { if (s != "" && (t || (!b && u != ""))) printf "%s%s %s", (n++ ? "," : ""), s, u }
+    { match($0, /[^ ]/); d = RSTART - 1; gsub(/["\r]/, "") }
+    /^ *#/ || !NF { next }
+    b && !d { h = ($1 == "hosts:"); next }
+    b && !h { next }
+    d == b { done(); s = $1; sub(/:$/, "", s); t = 0; u = ""; next }
+    d > b + 4 { next }
+    ($1 == "token:" || $1 == "oauth_token:") && NF > 1 && $NF != "!!null" { t = 1 }
+    $1 == "user:" { u = $2 }
+    END { done() }' "$2" 2>/dev/null)
+  printf '%s' "${a:-none}"
+}
 PRETTY_NAME=
 [ -r /etc/os-release ] && . /etc/os-release
 if id -u agent >/dev/null 2>&1 && [ -d /home/agent/work ] && command -v git >/dev/null 2>&1; then
@@ -1418,7 +1450,10 @@ if [ -d /home/agent/.sdkman/candidates/java/current ]; then
   row java "${j##*/}"
   [ -n "$j" ] || row java installed
 fi
-command -v gh >/dev/null 2>&1 && row gh "$(gh --version 2>/dev/null | first)"
+if command -v gh >/dev/null 2>&1; then
+  row gh "$(gh --version 2>/dev/null | first)"
+  row gh.auth "$(acc 0 /home/agent/.config/gh/hosts.yml)"
+fi
 [ -x /usr/local/bin/lore ] && row lore "$(/usr/local/bin/lore --version 2>/dev/null | first)"
 if [ -x /usr/local/bin/loreserver ] && [ -f /etc/systemd/system/lore.service ]; then
   row lore-server "$(/usr/local/bin/loreserver --version 2>/dev/null | first)"
@@ -1428,7 +1463,10 @@ elif command -v docker >/dev/null 2>&1 && docker container inspect mango-lore >/
   row lore-server docker
   [ "$(docker container inspect -f '{{.State.Running}}' mango-lore 2>/dev/null)" = true ] && row lore-server.state active
 fi
-command -v glab >/dev/null 2>&1 && row glab "$(GLAB_CHECK_UPDATE=false glab --version 2>/dev/null | first)"
+if command -v glab >/dev/null 2>&1; then
+  row glab "$(GLAB_CHECK_UPDATE=false glab --version 2>/dev/null | first)"
+  row glab.auth "$(acc 4 /home/agent/.config/glab-cli/config.yml)"
+fi
 if [ -x /usr/local/bin/mango-chromium-mcp ]; then
   v=$(/usr/local/lib/mango/chromium --version 2>/dev/null | first)
   row chromium "${v:-installed}"
@@ -1455,7 +1493,14 @@ if dpkg-query -W -f='${Status}' unityhub 2>/dev/null | grep -q ' installed$'; th
   row unity.editors "$eds"
 fi
 command -v docker >/dev/null 2>&1 && row docker "$(docker --version 2>/dev/null | first)"
-command -v tailscale >/dev/null 2>&1 && row tailscale "$(tailscale version 2>/dev/null | first)"
+if command -v tailscale >/dev/null 2>&1; then
+  row tailscale "$(tailscale version 2>/dev/null | first)"
+  if tailscale status --json 2>/dev/null | grep -q '"BackendState": *"Running"'; then
+    row tailscale.auth "- $(tailscale ip -4 2>/dev/null | first)"
+  else
+    row tailscale.auth none
+  fi
+fi
 exit 0
 "##;
 
@@ -1476,6 +1521,24 @@ fn upstream_version(v: &str) -> String {
 /// A Unity version's numbers, to sort by: `2022.3.9f1` before `2022.3.10f1`.
 fn unity_order(v: &str) -> Vec<u32> {
     v.split(|c: char| !c.is_ascii_digit()).filter_map(|p| p.parse().ok()).collect()
+}
+
+/// A tool's `….auth` row: `none`, or `host user,host user` (`-` for no server, and the user may be missing).
+fn parse_sign_ins(raw: &str) -> Vec<EnvSignIn> {
+    let plain = |s: &str, extra: &str| s.len() <= 100 && s.chars().all(|c| c.is_ascii_alphanumeric() || extra.contains(c));
+    if raw == "none" {
+        return Vec::new();
+    }
+    raw.split(',')
+        .filter_map(|one| {
+            let mut words = one.split_whitespace();
+            let host = words.next()?;
+            Some(EnvSignIn {
+                host: Some(host).filter(|h| *h != "-" && plain(h, ".-:")).map(String::from),
+                account: words.next().filter(|u| plain(u, "._-@:")).map(String::from),
+            })
+        })
+        .collect()
 }
 
 /// Turn the probe's output into the full component list.
@@ -1508,6 +1571,8 @@ pub(crate) fn parse_probe(out: &str) -> Vec<EnvComponent> {
             };
             editors.sort_by_key(|v| std::cmp::Reverse(unity_order(v)));
             editors.dedup();
+            let auth_key = format!("{}.auth", r.id);
+            let sign_ins = raw.and_then(|_| found.iter().find(|(k, _)| *k == auth_key)).map(|(_, v)| parse_sign_ins(v));
             EnvComponent {
                 id: r.id.into(),
                 name: r.name.into(),
@@ -1518,6 +1583,7 @@ pub(crate) fn parse_probe(out: &str) -> Vec<EnvComponent> {
                 versioned: r.version_var.is_some(),
                 running,
                 editors,
+                sign_ins,
             }
         })
         .collect()
@@ -2499,6 +2565,64 @@ Available Java Versions for Linux 64bit
         let c = parse_probe("docker\tDocker version 29.0.2, build 8108357\n");
         assert_eq!(c.iter().find(|x| x.id == "docker").unwrap().version.as_deref(), Some("29.0.2"));
         assert!(!c.iter().find(|x| x.id == "base").unwrap().installed);
+    }
+
+    #[test]
+    fn probe_reads_the_sign_ins() {
+        let c = parse_probe(
+            "gh\tgh version 2.62.0\ngh.auth\tgithub.com ada\nglab\tglab 1.131.0\nglab.auth\tgitlab.com ada,git.example.com:8443 \n\
+             tailscale\t1.76.6\ntailscale.auth\t- 100.64.0.7\n",
+        );
+        let of = |id: &str| c.iter().find(|x| x.id == id).unwrap().sign_ins.clone();
+        let at = |host: Option<&str>, account: Option<&str>| EnvSignIn { host: host.map(String::from), account: account.map(String::from) };
+        assert_eq!(of("gh"), Some(vec![at(Some("github.com"), Some("ada"))]));
+        assert_eq!(of("glab"), Some(vec![at(Some("gitlab.com"), Some("ada")), at(Some("git.example.com:8443"), None)]));
+        assert_eq!(of("tailscale"), Some(vec![at(None, Some("100.64.0.7"))]));
+        assert_eq!(of("claude"), None);
+        // Signed in nowhere, not installed, and an older probe that does not say.
+        let c = parse_probe("gh\tgh version 2.62.0\ngh.auth\tnone\nglab.auth\tgitlab.com ada\ntailscale\t1.76.6\n");
+        let of = |id: &str| c.iter().find(|x| x.id == id).unwrap().sign_ins.clone();
+        assert_eq!((of("gh"), of("glab"), of("tailscale")), (Some(vec![]), None, None));
+    }
+
+    /// The probe's reader of gh's and glab's config files, on files as those tools write them: who is signed in
+    /// where, and never a token. Skipped where there is no such shell.
+    #[test]
+    fn probe_reads_config_files_without_tokens() {
+        use std::io::Write;
+        let gh = "github.com:\n    users:\n        ada:\n            oauth_token: gho_secret\n    git_protocol: https\n    oauth_token: gho_secret\n    user: ada\n";
+        // The keyring holds the token: the file still names the user.
+        let gh_keyring = "github.com:\n    users:\n        ada:\n    user: ada\n";
+        let glab = "# What protocol to use\ngit_protocol: ssh\nhosts:\n    gitlab.com:\n        # Your token\n        token:\n        user: old\n    \
+                    git.example.com:\n        token: !!null glpat-secret\n        api_host: git.example.com\n        user: ada\nlast: x\n";
+        let Some(sh) = crate::bin::test_shell("sh") else { return };
+        let reader = &PROBE[PROBE.find("acc() {").unwrap()..PROBE.find("PRETTY_NAME=").unwrap()];
+        let dir = std::env::temp_dir().join(format!("mango-probe-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (indent, text, want) in [(0, gh, "github.com ada"), (0, gh_keyring, "github.com ada"), (4, glab, "git.example.com ada"), (4, "hosts:\n", "none")] {
+            let file = dir.join("config.yml");
+            std::fs::write(&file, text).unwrap();
+            let mut child = std::process::Command::new(&sh)
+                .arg("-s")
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            let path = file.to_string_lossy().replace('\\', "/");
+            child.stdin.take().unwrap().write_all(format!("{reader}acc {indent} '{path}'\n").as_bytes()).unwrap();
+            let out = child.wait_with_output().unwrap();
+            assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), want);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The interface follows an install by the first section line each recipe prints (`app/utils/envProgress.ts`,
+    /// whose test reads this file): every recipe starts with one.
+    #[test]
+    fn every_recipe_starts_with_its_section() {
+        for r in RECIPES {
+            assert!(r.script.starts_with("say \""), "{}", r.id);
+        }
     }
 
     #[test]

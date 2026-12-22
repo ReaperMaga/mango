@@ -41,7 +41,7 @@ export function compareVersions(a: string, b: string): number | null {
  */
 export function devVersion(version: string): string {
   const v = parseVersion(version)
-  return v ? `${v.major}.${v.minor}.${v.patch + 1}` : version
+  return v ? `${v.major}.${v.minor + 1}.0` : version
 }
 
 /**

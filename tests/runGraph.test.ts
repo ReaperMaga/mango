@@ -8,7 +8,6 @@ import { attemptKey, attemptNodeIds, projectRun, runGraph, scrubText } from '../
 import { addMessage, applyCheck, applySteer, beginJob, failTask, nextJob, parallelWork, requestRecheck } from '../app/utils/orchestration.ts'
 import type { RunLiveInput } from '../app/utils/runGraph.ts'
 import { inspectRunNode, parseNodeId } from '../app/utils/runGraphInspector.ts'
-import { createLayoutCache } from '../app/utils/runGraphLayout.ts'
 import { answerDecision, closureHolds, recordEvidence, taskQuestion } from '../app/utils/runDecisions.ts'
 
 const T = 1_700_000_000_000
@@ -431,20 +430,15 @@ test('a 500-node run keeps identity and its graph object through clock, token an
   assert.ok(first.graph.nodes.length >= 500, `${first.graph.nodes.length} nodes`)
 
   const started = performance.now()
-  const cache = createLayoutCache()
-  const expanded = o.phases.map(p => p.id)
-  const layout = cache.layout(first.graph, expanded)
   let previous = first
   for (let tick = 1; tick <= 20; tick++) {
     const rows = o.attempts!.map(a => a.endedAt ? a : { ...a, tokensIn: 100 + tick * 10 })
     const next = projectRun({ ...o, attempts: rows }, { ...local, now: local.now! + tick * 1000, running: tick % 2 ? ['w1'] : ['w2'] }, previous)
     assert.equal(next.graph, first.graph, 'no structural change, no relayout')
-    assert.equal(cache.layout(next.graph, expanded), layout)
     previous = next
   }
   const perTick = (performance.now() - started) / 20
-  assert.equal(cache.runs, 1)
-  console.log(first.graph.nodes.length + ' nodes, ' + cache.runs + ' layout, 20 updates at ' + perTick.toFixed(2) + ' ms/update')
+  console.log(first.graph.nodes.length + ' nodes, 20 updates at ' + perTick.toFixed(2) + ' ms/update')
   assert.ok(perTick < 250, `projection took ${perTick.toFixed(1)} ms per tick`)
   const running = previous.live.nodes.get(id('task', 'p19', 't19-0'))!
   assert.equal(running.status, 'running')
@@ -464,10 +458,8 @@ test('a 500-node run keeps identity and its graph object through clock, token an
     assert.equal(next.graph, first.graph, 'observing a planned job preserves topology')
     assert.ok(!next.live.plannedEdges.has(edge.id))
     assert.equal(next.live.attemptNodes.get(row.id), k ? id('review', active.id, persona, round(0)) : build)
-    assert.equal(cache.layout(next.graph, expanded), layout)
     previous = next
   }
-  assert.equal(cache.runs, 1)
 
   // A real structural change (a task finishing in the record) produces a new graph with the same surviving ids.
   const changed = structuredClone(o)
@@ -930,7 +922,7 @@ test('known background and non-executing receipts cannot pass closure, verificat
 })
 
 test('findings covered by an accepted exception keep their history but leave blocked-work focus (f-mxxsrn31eifr)', async () => {
-  const { focusNodes } = await import('../app/utils/runGraphTraversal.ts')
+  const { focusNodes } = await import('./fixtures/graphQueries.ts')
   const deferred = (k: number) => finding('f' + k, 'major', { status: 'deferred' })
   const rounds = [0, 1, 2, 3, 4].map(k => ({ reviews: [{ persona: 'r1', verdict: 'changes' as const, summary: 'More', at: T + k, findings: k === 4 ? [0, 1, 2, 3, 4].map(deferred) : [] }], fixed: k < 4 ? T + k : undefined }))
   const make = (closure?: Phase['closure']) => deepFreeze(run({

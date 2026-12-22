@@ -11,7 +11,6 @@ export const worktrees: Messages['worktrees'] = {
   widget: {
     count: '{n} worktree | {n} worktree | {n} worktree',
     countUnity: '{n} пространство | {n} пространства | {n} пространств',
-    project: 'Папка проекта',
     worktree: 'Worktree',
     workspace: 'Пространство',
     inProject: 'В папке проекта',
@@ -34,7 +33,6 @@ export const worktrees: Messages['worktrees'] = {
   actionsFor: 'Действия для {name}',
   reading: 'Читаю worktree…',
   none: 'У этого проекта нет worktree.',
-  emptyTitle: 'Пока только папка проекта',
   emptyHint: 'Чат в новом worktree получает свою папку и ветку, и его агент работает рядом с остальными, не трогая их файлы. Когда работа готова, слейте её или откройте pull request отсюда.',
   emptyHintUnity: 'Чат в новом рабочем пространстве получает свою папку и дочернюю ветку, и его агент работает рядом с остальными, не трогая их файлы.',
   state: {
@@ -113,4 +111,6 @@ export const worktrees: Messages['worktrees'] = {
     loses: 'Если всё же удалить, эти изменения пропадут.',
     anyway: 'Всё равно удалить',
   },
+  ahead: 'впереди на {n}',
+  behind: 'позади на {n}',
 }

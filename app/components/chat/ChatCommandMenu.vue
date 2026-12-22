@@ -32,7 +32,7 @@ const list = ref<HTMLElement | null>(null)
 useOverlay(() => props.matches.length > 0)
 const pos = ref<{ left: number; top?: number; bottom?: number; width: number; maxHeight: number }>({ left: 0, bottom: 0, width: 480, maxHeight: 300 })
 
-const GAP = 6
+const GAP = 4
 const MARGIN = 8
 
 function place() {
@@ -43,7 +43,7 @@ function place() {
   const left = Math.max(MARGIN, Math.min(r.left, window.innerWidth - width - MARGIN))
   const above = r.top - GAP - MARGIN
   const below = window.innerHeight - r.bottom - GAP - MARGIN
-  const wanted = Math.min(320, Math.max(1, props.matches.length) * 30 + 10)
+  const wanted = Math.min(320, Math.max(1, props.matches.length) * 28 + 16)
   // Above the composer, unless that is cramped and below has more room (a short window).
   pos.value = above >= wanted || above >= below
     ? { left, bottom: window.innerHeight - r.top + GAP, width, maxHeight: Math.min(320, Math.max(90, above)) }
@@ -107,35 +107,26 @@ defineExpose({ optionId })
           @click="emit('pick', i)"
         >
           <span class="cmdm__name">/<template v-for="(p, pi) in parts(m)" :key="pi"><mark v-if="p.hit">{{ p.text }}</mark><template v-else>{{ p.text }}</template></template></span>
-          <span v-if="m.command.argumentHint" class="cmdm__args">{{ m.command.argumentHint }}</span>
-          <span class="cmdm__desc">{{ m.command.description }}</span>
-          <span v-if="m.command.mango" class="pop-aside cmdm__tag" :title="m.command.plugin ? t('chat.commands.fromPlugin', { plugin: m.command.plugin }) : undefined">{{ m.command.plugin ?? 'Mango' }}</span>
+          <span v-if="m.command.argumentHint" class="m-small m-quiet m-cut">{{ m.command.argumentHint }}</span>
+          <span class="cmdm__desc m-small m-quiet m-cut">{{ m.command.description }}</span>
+          <span v-if="m.command.mango" class="pop-aside" :title="m.command.plugin ? t('chat.commands.fromPlugin', { plugin: m.command.plugin }) : undefined">{{ m.command.plugin ?? 'Mango' }}</span>
         </li>
       </ul>
-      <p v-else class="cmdm__empty">
+      <p v-else class="m-note cmdm__none">
         {{ t('chat.commands.none', { agent: agentName, query }) }}
       </p>
     </div>
   </Teleport>
 </template>
 
-<!-- Lives in <body>, outside this component's scoped subtree. The surface and rows are the shared .pop* classes (base.css). -->
-<style>
-.cmdm {
-  position: fixed;
-  z-index: 50;
-  display: flex;
-  flex-direction: column;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
+<style scoped>
+.cmdm { position: fixed; z-index: 50; overflow-y: auto; overscroll-behavior: contain; }
 .cmdm__list { margin: 0; padding: 0; list-style: none; }
-.cmdm__item { gap: var(--space-2); cursor: default; }
-.cmdm__name { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--fg); }
-.cmdm__name mark { background: none; color: var(--accent-ink); font-weight: 640; }
-.cmdm__args { flex: none; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); color: var(--fg-faint); }
-.cmdm__desc { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); color: var(--fg-subtle); }
-.cmdm__item.is-active .cmdm__desc { color: var(--fg-muted); }
-.cmdm__tag { flex: none; font-size: var(--text-2xs); }
-.cmdm__empty { margin: 0; padding: 6px var(--space-2); font-size: var(--text-xs); color: var(--fg-subtle); }
+.cmdm__item { cursor: default; }
+.cmdm__name { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+.cmdm__name mark { background: none; color: var(--accent-ink); }
+.cmdm__item > .m-cut { flex: 0 1 auto; }
+.cmdm__item > .cmdm__desc { flex: 1; }
+.cmdm__item.is-active .m-quiet { color: var(--fg-muted); }
+.cmdm__none { margin: 0; }
 </style>

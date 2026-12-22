@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { Trash2 } from 'lucide-vue-next'
 import { AGENTS, EFFORT_LABELS, type AgentId, type PermissionMode } from '~/types/chat'
 import type { McpServerConfig, ProjectInfo } from '~/types/ipc'
 import { useWorkspace, type ProjectPrefs } from '~/stores/workspace'
@@ -9,15 +8,13 @@ import { useMcp } from '~/stores/mcp'
 import { useProviders } from '~/stores/providers'
 import { baseName } from '~/utils/paths'
 import { isEnvPath, parseEnvPath } from '~/utils/envPath'
+import { remotePlace } from '~/composables/envProjects'
 import { THRESHOLDS, thresholdOf } from '~/utils/idleCompaction'
 import { formatTokens } from '~/agents/context'
 import SettingsSection from './SettingsSection.vue'
 import SettingsGroup from './SettingsGroup.vue'
 import SettingsRow from './SettingsRow.vue'
 import SettingsItem from './SettingsItem.vue'
-import SettingsSegmented from './SettingsSegmented.vue'
-import SettingsSelect from './SettingsSelect.vue'
-import SettingsSwitch from './SettingsSwitch.vue'
 import ProjectEnv from './ProjectEnv.vue'
 import McpServerList from './McpServerList.vue'
 import McpServerForm from './McpServerForm.vue'
@@ -113,11 +110,13 @@ const folderName = (p: string) => {
   const loc = parseEnvPath(p)
   return loc ? (loc.dir === '/' ? loc.instance : baseName(loc.dir)) : baseName(p)
 }
+/** The folder; for a project in an environment, its folder there (the environment is named after it). */
+const shownPath = (p: string) => parseEnvPath(p)?.dir ?? p
 function notes(p: ProjectInfo) {
   const pp = ws.projectPrefs[p.path]
   return [
     pp?.pinned ? t('settings.projects.pinned') : null,
-    isEnvPath(p.path) ? t('settings.projects.inEnv') : null,
+    isEnvPath(p.path) ? t('settings.projects.inPlace', { place: remotePlace(p.path)?.where ?? '' }) : null,
     pp?.archived ? t('settings.projects.archived') : null,
   ].filter((n): n is string => !!n)
 }
@@ -136,10 +135,6 @@ function commitName() {
   set({ name: !v || v === folderName(path.value) ? null : v })
   nameDraft.value = project.value?.name ?? ''
 }
-
-/* ---------- icon ---------- */
-
-const hues = [25, 60, 100, 150, 195, 255, 295, 340]
 
 /* ---------- new chats ---------- */
 
@@ -224,7 +219,7 @@ function askRemove() {
   >
     <template #description>
       <i18n-t v-if="!addingServer" keypath="settings.mcp.toolsAs" scope="global">
-        <template #tool><code>mcp__{{ serverName }}__tool</code></template>
+        <template #tool><span class="m-mono">mcp__{{ serverName }}__tool</span></template>
       </i18n-t>
       <template v-else>{{ t('settings.projects.serverFor', { name: project.name }) }}</template>
     </template>
@@ -236,7 +231,7 @@ function askRemove() {
       @done="openProject(project.path)"
     />
     <SettingsGroup v-else-if="mcp.loadError">
-      <p class="pp__msg is-error selectable" role="alert">{{ t('settings.mcp.loadError') }} {{ mcp.loadError }}</p>
+      <SettingsRow :label="t('settings.mcp.loadError')"><template #hint><span class="bad selectable" role="alert">{{ mcp.loadError }}</span></template></SettingsRow>
     </SettingsGroup>
   </SettingsSection>
 
@@ -246,44 +241,23 @@ function askRemove() {
     :title="project.name"
     :crumbs="[{ label: t('settings.nav.projects'), onClick: () => openProject(null) }]"
   >
-    <template #description><span class="pp__path selectable">{{ project.path }}</span></template>
+    <template #description><span class="m-mono pp__path selectable">{{ project.path }}</span></template>
 
     <SettingsGroup>
       <SettingsRow :label="t('settings.projects.name')" :hint="t('settings.projects.nameHint')">
         <template #default="{ labelId }">
-          <input
+          <UiInput
             v-model="nameDraft"
-            class="input-compact pp__field"
-            type="text"
             :placeholder="folderName(project.path)"
             :aria-labelledby="labelId"
-            spellcheck="false"
             @change="commitName"
             @keydown.enter.prevent="($event.target as HTMLInputElement).blur()"
-          >
-        </template>
-      </SettingsRow>
-      <SettingsRow :label="t('settings.projects.icon')">
-        <template #default="{ labelId }">
-          <div class="pp__hues" role="group" :aria-labelledby="labelId">
-            <button
-              v-for="h in hues"
-              :key="h"
-              type="button"
-              class="pp__hue"
-              :class="{ 'is-on': prefs.color === h }"
-              :style="{ '--badge-hue': h }"
-              :aria-label="t('settings.projects.color', { hue: h })"
-              :aria-pressed="prefs.color === h"
-              @click="set({ color: h })"
-            />
-            <UiButton size="sm" variant="ghost" :aria-pressed="prefs.color === undefined" @click="set({ color: null })">{{ t('settings.projects.automatic') }}</UiButton>
-          </div>
+          />
         </template>
       </SettingsRow>
       <SettingsRow :label="t('settings.projects.pin')" :hint="t('settings.projects.pinHint')">
         <template #default="{ labelId }">
-          <SettingsSwitch :model-value="!!prefs.pinned" :labelledby="labelId" @update:model-value="v => set({ pinned: v })" />
+          <UiSwitch :model-value="!!prefs.pinned" :labelledby="labelId" @update:model-value="v => set({ pinned: v })" />
         </template>
       </SettingsRow>
     </SettingsGroup>
@@ -291,33 +265,33 @@ function askRemove() {
     <SettingsGroup :title="t('settings.projects.newChats')">
       <SettingsRow :label="t('settings.projects.agent')">
         <template #default="{ labelId }">
-          <SettingsSegmented v-if="agents.length <= 3" :model-value="prefs.agent ?? 'default'" :options="agents" :labelledby="labelId" @update:model-value="setAgent" />
-          <SettingsSelect v-else :model-value="prefs.agent ?? 'default'" :options="agents" :labelledby="labelId" :label="t('settings.projects.agent')" @update:model-value="setAgent" />
+          <UiSegmented v-if="agents.length <= 3" :model-value="prefs.agent ?? 'default'" :options="agents" :labelledby="labelId" @update:model-value="setAgent" />
+          <UiSelect v-else :model-value="prefs.agent ?? 'default'" :options="agents" :labelledby="labelId" :label="t('settings.projects.agent')" @update:model-value="setAgent" />
         </template>
       </SettingsRow>
       <SettingsRow :label="t('settings.projects.model')">
         <template #default="{ labelId }">
-          <SettingsSelect :model-value="prefs.model ?? ''" :options="modelOptions" :labelledby="labelId" :label="t('settings.projects.model')" @update:model-value="setModel" />
+          <UiSelect :model-value="prefs.model ?? ''" :options="modelOptions" :labelledby="labelId" :label="t('settings.projects.model')" @update:model-value="setModel" />
         </template>
       </SettingsRow>
       <SettingsRow v-if="effortOptions.length > 1" :label="t('settings.projects.effort')">
         <template #default="{ labelId }">
-          <SettingsSelect :model-value="prefs.effort ?? ''" :options="effortOptions" :labelledby="labelId" :label="t('settings.projects.effort')" @update:model-value="v => set({ effort: v || null })" />
+          <UiSelect :model-value="prefs.effort ?? ''" :options="effortOptions" :labelledby="labelId" :label="t('settings.projects.effort')" @update:model-value="v => set({ effort: v || null })" />
         </template>
       </SettingsRow>
       <SettingsRow :label="t('settings.projects.permissions')">
         <template #default="{ labelId }">
-          <SettingsSelect :model-value="prefs.mode ?? 'default'" :options="modes" :labelledby="labelId" :label="t('settings.projects.permissions')" @update:model-value="v => set({ mode: v === 'default' ? null : v as PermissionMode })" />
+          <UiSelect :model-value="prefs.mode ?? 'default'" :options="modes" :labelledby="labelId" :label="t('settings.projects.permissions')" @update:model-value="v => set({ mode: v === 'default' ? null : v as PermissionMode })" />
         </template>
       </SettingsRow>
       <SettingsRow :label="t('settings.projects.breaks')" :hint="ws.idleCompaction === 'off' ? t('settings.projects.breaksOff') : t('settings.projects.breaksHint')">
         <template #default="{ labelId }">
-          <SettingsSelect :model-value="threshold" :options="thresholds" :labelledby="labelId" :label="t('settings.projects.breaks')" @update:model-value="v => set({ idleTokens: v ? Number(v) : null })" />
+          <UiSelect :model-value="threshold" :options="thresholds" :labelledby="labelId" :label="t('settings.projects.breaks')" @update:model-value="v => set({ idleTokens: v ? Number(v) : null })" />
         </template>
       </SettingsRow>
       <template #note>
         <i18n-t keypath="settings.projects.defaultsNote" scope="global">
-          <template #chats><button type="button" class="pp__link" @click="ws.openSettings('behavior')">{{ t('settings.nav.behavior') }}</button></template>
+          <template #chats><button type="button" class="link" @click="ws.openSettings('behavior')">{{ t('settings.nav.behavior') }}</button></template>
         </i18n-t>
       </template>
     </SettingsGroup>
@@ -330,69 +304,37 @@ function askRemove() {
 
     <SettingsGroup :title="t('settings.projects.removeGroup')">
       <SettingsRow :label="prefs.archived ? t('settings.projects.unarchive') : t('settings.projects.archive')" :hint="prefs.archived ? t('settings.projects.unarchiveHint') : t('settings.projects.archiveHint')">
-        <UiButton size="sm" @click="toggleArchive">{{ prefs.archived ? t('settings.projects.unarchive') : t('settings.projects.archive') }}</UiButton>
+        <UiButton @click="toggleArchive">{{ prefs.archived ? t('settings.projects.unarchive') : t('settings.projects.archive') }}</UiButton>
       </SettingsRow>
       <SettingsRow :label="t('settings.projects.remove')" :hint="t('settings.projects.removeHint')">
-        <UiButton size="sm" variant="danger" @click="askRemove"><Trash2 aria-hidden="true" />{{ t('settings.projects.removeShort') }}</UiButton>
+        <UiButton variant="danger" @click="askRemove">{{ t('settings.projects.removeShort') }}</UiButton>
       </SettingsRow>
     </SettingsGroup>
   </SettingsSection>
 
   <!-- The list -->
-  <SettingsSection v-else class="pp-list" :title="t('settings.nav.projects')" :description="t('settings.projects.description')">
+  <SettingsSection v-else :title="t('settings.nav.projects')" :description="t('settings.projects.description')">
     <SettingsGroup v-if="!projects.length">
-      <p class="pp__msg">{{ t('settings.projects.empty') }}</p>
+      <SettingsRow :label="t('settings.projects.none')" :hint="t('settings.projects.empty')" />
     </SettingsGroup>
     <SettingsGroup v-if="openOnes.length" :title="t('settings.projects.open')">
       <SettingsItem v-for="p in openOnes" :key="p.path" :name="p.name" :keywords="p.path" to @open="openProject(p.path)">
-        <template #icon><UiProjectBadge class="pp__badge" :name="p.name" :path="p.path" :hue="ws.projectPrefs[p.path]?.color" /></template>
-        <template #meta>
-          <span class="pp__mono">{{ p.path }}</span>
-          <span v-for="n in notes(p)" :key="n">{{ n }}</span>
-        </template>
+        <template #icon><UiFolderIcon /></template>
+        <template #meta><span class="m-mono pp__path">{{ shownPath(p.path) }}</span><template v-for="n in notes(p)" :key="n"> · {{ n }}</template></template>
       </SettingsItem>
     </SettingsGroup>
     <SettingsGroup v-if="recentOnes.length" :title="t('settings.projects.recent')">
       <SettingsItem v-for="p in recentOnes" :key="p.path" :name="p.name" :keywords="p.path" to @open="openProject(p.path)">
-        <template #icon><UiProjectBadge class="pp__badge" :name="p.name" :path="p.path" :hue="ws.projectPrefs[p.path]?.color" /></template>
-        <template #meta>
-          <span class="pp__mono">{{ p.path }}</span>
-          <span v-for="n in notes(p)" :key="n">{{ n }}</span>
-        </template>
+        <template #icon><UiFolderIcon /></template>
+        <template #meta><span class="m-mono pp__path">{{ shownPath(p.path) }}</span><template v-for="n in notes(p)" :key="n"> · {{ n }}</template></template>
       </SettingsItem>
     </SettingsGroup>
   </SettingsSection>
 </template>
 
 <style scoped>
-.pp__path { font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
-.pp__mono { font-family: var(--font-mono); font-size: 11px; }
-.pp-list .pp__badge { width: 28px; height: 28px; border-radius: var(--radius-sm); }
-.pp__anchor { scroll-margin-top: var(--space-5); }
-
-.pp__msg { margin: 0; padding: var(--space-4); font-size: var(--text-sm); color: var(--fg-subtle); text-wrap: pretty; }
-.pp__msg.is-error { color: var(--ripe-error-fg); }
-
-.pp__link { font: inherit; color: var(--accent-ink); border-radius: var(--radius-xs); }
-.pp__link:hover { text-decoration: underline; text-underline-offset: 3px; }
-
-.pp__field {
-  width: 220px;
-  max-width: 100%;
-}
-
-.pp__hues { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
-.pp__hue {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: oklch(0.72 0.13 var(--badge-hue));
-  outline: 2px solid transparent;
-  outline-offset: 2px;
-  transition: outline-color var(--dur-fast) var(--ease-out);
-}
-.pp__hue:hover { outline-color: var(--line-strong); }
-.pp__hue.is-on { outline-color: var(--fg); }
-.pp__hue:focus-visible { outline-color: var(--focus-ring); }
-.pp__hues :deep(.btn[aria-pressed='true']) { color: var(--fg); }
+.pp__path { font-size: var(--text-xs); overflow-wrap: anywhere; }
+.pp__anchor { scroll-margin-top: 16px; }
+.bad { color: var(--ripe-error-fg); }
+.link { font: inherit; color: var(--fg); border-radius: var(--radius-xs); text-decoration: underline; text-underline-offset: 3px; }
 </style>

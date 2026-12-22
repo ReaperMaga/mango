@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {
-  ChevronRight, ChevronsDownUp, Copy, CopyPlus, EllipsisVertical, ExternalLink, FilePlus, FileText, FileX, Folder, FolderOpen, FolderPlus, FolderSearch, FolderX,
+  ChevronsDownUp, Copy, CopyPlus, Ellipsis, ExternalLink, FileDiff, FilePlus, FileText, FileX, Folder, FolderPlus, FolderSearch, FolderX,
   Globe, LocateFixed, Pencil, RefreshCw, SquareTerminal, Trash2, Undo2,
 } from 'lucide-vue-next'
 import { companionSuffixes, fileFilters, fileLook, hiddenRule, type FileLook } from '~/plugin-host/fileHooks'
@@ -23,14 +23,17 @@ import { pluginMenuItems } from '~/plugin-host/menus'
 import { markFolders } from '~/utils/filesSync'
 import { offsetsOf, piecesOf, scrollToOffset, windowByOffsets } from '~/utils/treeWindow'
 import { dragJustEnded, pressFile } from '~/composables/useTabDrag'
+import { useFileFind } from '~/composables/useFileFind'
+import { treeLines } from '~/utils/treeLines'
+import type { FoundFile } from '~/components/files/FilesFound.vue'
 
 /**
  * The Files tool window on the right: the active project's folders as a tree,
  * read as it opens (each folder with the next level ahead, see stores/files.ts).
  * A file the pointer rests on, or the keyboard moves to, is read ahead so it opens at once. A click opens a file in the main
  * pane (in the preview tab when Settings > Editor has preview tabs on), a double-click (or Enter) keeps its tab. A file
- * dragged onto the tab strip or a pane opens in a tab of its own there (composables/useTabDrag.ts). Names carry the same git
- * status colours and letters as the Changes view. A right-click (or F2, Delete)
+ * dragged onto the tab strip or a pane opens in a tab of its own there (composables/useTabDrag.ts). A changed
+ * file says so at its row's end; the search and "changed files only" show a plain list instead of the tree. A right-click (or F2, Delete)
  * creates, renames and deletes (composables/useFileActions.ts). View options (what shows, in
  * which order) are prefs; what a row is, is worked out in utils/fileTree.ts. A long tree (a Unity
  * project's folders list thousands of entries) is drawn a window at a time (utils/treeWindow.ts).
@@ -53,8 +56,11 @@ watch(path, (p) => { if (p) files.ensureTree(p) }, { immediate: true })
 
 type Kind = 'modified' | 'added' | 'untracked' | 'conflict'
 const kindWord = (kind: Kind) => t(`files.kind.${kind}`)
-/** The same letters as the Changes view (GitFileRow). */
-const KIND_LETTER: Record<Kind, string> = { modified: 'M', added: 'A', untracked: '?', conflict: 'U' }
+/** The word at a changed file's row end, and its colour. */
+const markOf = (kind: Kind) => ({
+  word: t(kind === 'conflict' ? 'files.mark.conflict' : kind === 'modified' ? 'files.mark.edited' : 'files.mark.new'),
+  tone: kind === 'conflict' ? 'is-wait' : kind === 'modified' ? 'is-run' : 'is-done',
+})
 const RANK: Record<Kind, number> = { modified: 1, added: 2, untracked: 2, conflict: 3 }
 
 const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '')
@@ -170,7 +176,39 @@ watch(rows, (all) => {
   if (e && !e.busy && e.mode === 'rename' && !all.some(r => r.type === 'name')) editing.value = null
 })
 
+/** The tree lines of each row, by its key. */
+const lines = computed(() => {
+  const all = treeLines(rows.value.map(r => r.depth))
+  return new Map(rows.value.map((r, i) => [r.key, all[i]!]))
+})
+
 const top = computed(() => tree.value?.dirs[''] ?? null)
+
+/* ---------- finding a file, and the changed ones alone ---------- */
+
+const find = useFileFind(path, e => marks.value.includes(e.path) || (!!path.value && hiddenRule(path.value, ws.filesView.shown)?.(e, () => false) === true))
+const field = ref<{ focus: () => void } | null>(null)
+const found = ref<{ focusFirst: () => void } | null>(null)
+const changedOnly = ref(false)
+watch(path, () => (changedOnly.value = false))
+/** The list shown instead of the tree; null: the tree. */
+const listed = computed<FoundFile[] | null>(() => {
+  const kinds = decorations.value.fileKinds
+  const row = (p: string): FoundFile => { const kind = kinds.get(p); return { path: p, ...(kind ? markOf(kind) : { word: null, tone: '' }) } }
+  const words = find.query.value.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  if (changedOnly.value) return [...kinds.keys()].filter(p => words.every(w => p.toLowerCase().includes(w))).sort().map(row)
+  return words.length ? find.results.value.map(row) : null
+})
+/** A file of that list as the tree would have it, for what a row can do. */
+const asRow = (p: string): EntryRow => entryRows.value.find(r => r.key === p)
+  ?? { type: 'entry', key: p, entry: { name: nameOf(p), path: p, isDir: false, ignored: false }, label: nameOf(p), chain: [p], depth: 0, open: false, excluded: false, marked: false, parent: '', kind: decorations.value.fileKinds.get(p) ?? null, via: null }
+/* A name is typed in the tree: show it there. */
+watch(editing, (e) => {
+  if (!e || !listed.value) return
+  find.query.value = ''
+  changedOnly.value = false
+  if (path.value && e.mode === 'rename') void files.reveal(path.value, e.path)
+})
 
 /** Files shown in a pane right now, to mark their rows. */
 const shownFiles = computed(() => new Set(threads.panes.map(p => parseFileTab(p.threadId)).filter(p => p && p.projectPath === path.value).map(p => p!.file)))
@@ -181,23 +219,10 @@ const currentFile = computed(() => {
 
 /* ---------- actions ---------- */
 
-/**
- * The folder the user just opened: its rows fade in as they appear (at once, or when the folder has
- * been read). Only an expand by hand sets it, so loading, refreshes and the watcher never animate.
- */
-const revealing = ref<string | null>(null)
-const isRevealed = (row: Row) => !!revealing.value && row.type === 'entry' && row.key.startsWith(`${revealing.value}/`)
 function expand(row: EntryRow, open: boolean) {
   if (!path.value) return
-  revealing.value = open ? row.key : null
   for (const dir of row.chain) files.toggleDir(path.value, dir, open)
 }
-/** The reveal has played: rows that turn up later (a refresh) just appear. */
-function onAnimationEnd(e: AnimationEvent) {
-  if ((e.target as HTMLElement).classList?.contains('is-revealed')) revealing.value = null
-}
-watch(path, () => (revealing.value = null))
-
 // Give a double-click on artwork time to open the system app without also leaving a tab behind.
 let previewTimer: ReturnType<typeof setTimeout> | undefined
 onBeforeUnmount(() => clearTimeout(previewTimer))
@@ -274,10 +299,9 @@ function focusRow(key: string) {
 
 /** A tree longer than this has only the rows in view (and a few either side) in the DOM. */
 const WINDOW_FROM = 200
-/** Row heights: `.fp__row` and `.fp__note`. The name field's is measured: an error under it makes it taller. */
-const ENTRY_H = 26
-const NOTE_H = 24
-const nameH = ref(ENTRY_H)
+/** A row's height. The name field's is measured: an error under it makes it taller. */
+const ROW_H = 28
+const nameH = ref(ROW_H)
 /** A row not drawn keeps its room as a gap. */
 interface GapRow { type: 'gap'; key: string; height: number }
 
@@ -287,10 +311,7 @@ const tops = computed(() => {
   const all = rows.value
   if (!windowed.value) return []
   const nameHeight = nameH.value
-  return offsetsOf(all.length, (i) => {
-    const r = all[i]!
-    return r.type === 'entry' ? ENTRY_H : r.type === 'note' ? NOTE_H : nameHeight
-  })
+  return offsetsOf(all.length, i => (all[i]!.type === 'name' ? nameHeight : ROW_H))
 })
 
 /** The row with the keyboard focus (it can differ from the selected one). */
@@ -430,7 +451,6 @@ watch([() => tree.value?.revealed, list], async ([revealed, el]) => {
 const optionsButton = ref<{ $el: HTMLElement } | null>(null)
 
 function setView(patch: Partial<FilesView>) {
-  revealing.value = null
   // Hiding is meant: a file that was only showing because it was asked for goes too.
   if (path.value && (patch.excluded === false || patch.dotfiles === false)) files.treeOf(path.value).revealed = null
   ws.setFilesView(patch)
@@ -438,7 +458,6 @@ function setView(patch: Partial<FilesView>) {
 }
 
 function setFilterShown(id: string, shown: boolean) {
-  revealing.value = null
   ws.setFileFilterShown(id, shown)
   nextTick(() => optionsButton.value?.$el.focus())
 }
@@ -450,7 +469,12 @@ const viewItems = computed<MenuItem[]>(() => {
     return { label: f.label, hint: f.hint, check: 'checkbox', checked: on, onSelect: () => setFilterShown(f.fullId, !on) }
   })
   return [
-    { group: t('files.view.show'), label: t('files.view.excluded'), hint: t('files.view.excludedHint'), check: 'checkbox', checked: v.excluded, onSelect: () => setView({ excluded: !v.excluded }) },
+    { label: t('files.menu.newFile'), icon: FilePlus, onSelect: () => actions.startNew('file', '') },
+    { label: t('files.menu.newFolder'), icon: FolderPlus, onSelect: () => actions.startNew('folder', '') },
+    { label: t('files.tree.selectOpen'), icon: LocateFixed, divider: true, disabled: !currentFile.value, onSelect: locate },
+    { label: t('files.tree.collapse'), icon: ChevronsDownUp, disabled: !tree.value?.expanded.length, onSelect: () => { if (path.value) files.collapseAll(path.value) } },
+    { label: t('common.actions.refresh'), icon: RefreshCw, onSelect: () => void manualRefresh() },
+    { divider: true, group: t('files.view.show'), label: t('files.view.excluded'), hint: t('files.view.excludedHint'), check: 'checkbox', checked: v.excluded, onSelect: () => setView({ excluded: !v.excluded }) },
     { label: t('files.view.dotfiles'), check: 'checkbox', checked: v.dotfiles, onSelect: () => setView({ dotfiles: !v.dotfiles }) },
     ...extra,
     { label: t('files.view.compact'), check: 'checkbox', checked: v.compact, onSelect: () => setView({ compact: !v.compact }) },
@@ -460,9 +484,8 @@ const viewItems = computed<MenuItem[]>(() => {
     { label: t('files.view.follow'), check: 'checkbox', checked: v.follow, onSelect: () => setView({ follow: !v.follow }) },
   ]
 })
-const filtering = computed(() => !ws.filesView.excluded || !ws.filesView.dotfiles)
-/** Plugins' filters hide some by default: said in the label, without the tint of a changed view. */
-const hidesSome = computed(() => filtering.value || (!!path.value && fileFilters(path.value).some(f => !ws.filesView.shown.includes(f.fullId))))
+/** Some files are hidden (by a view option, or a plugin's filter): said in the button's label. */
+const hidesSome = computed(() => !ws.filesView.excluded || !ws.filesView.dotfiles || (!!path.value && fileFilters(path.value).some(f => !ws.filesView.shown.includes(f.fullId))))
 
 /* ---------- a row's menu: Mango's items, then plugins' (`ui.menus` 'file') ---------- */
 
@@ -600,15 +623,8 @@ function openMenu(row: EntryRow | null, e: MouseEvent) {
 
 /* ---------- icons ---------- */
 
-function iconFor({ key, entry, open, marked }: EntryRow) {
-  if (marked) return entry.isDir ? FolderX : FileX
-  return looks.value.get(key)?.icon ?? (entry.isDir && open ? FolderOpen : Folder)
-}
-/** A file's type tint; excluded entries, and folders no plugin tints, keep the plain ink. */
-function tintFor({ key, excluded }: EntryRow) {
-  const tint = excluded ? null : looks.value.get(key)?.tint
-  return tint ? { color: tint } : undefined
-}
+/** A plugin's icon, else the file type's; null is the folder every folder is. */
+const iconFor = (row: EntryRow) => looks.value.get(row.key)?.icon ?? null
 /** What a row's change is, in words. */
 function changeWord(row: EntryRow) {
   if (!row.kind) return null
@@ -627,71 +643,68 @@ function titleFor(row: EntryRow) {
 </script>
 
 <template>
-  <!-- Shown in the tool window on the right (see AppToolPanel), which owns width and resizing. -->
-  <section class="fp" :aria-label="t('files.tree.title')">
-    <header class="fp__head">
-      <h2 class="fp__title" :title="path ?? undefined" @contextmenu="openMenu(null, $event)">{{ ws.activeProject?.name ?? t('files.tree.title') }}</h2>
-      <div v-if="path" class="fp__tools">
-        <UiIconButton :label="t('files.tree.selectOpen')" :disabled="!currentFile" @click="locate"><LocateFixed /></UiIconButton>
-        <UiIconButton :label="t('files.tree.collapse')" :disabled="!tree?.expanded.length" @click="files.collapseAll(path)"><ChevronsDownUp /></UiIconButton>
-        <UiIconButton :label="t('common.actions.refresh')" :class="{ 'is-spun': spun }" @click="manualRefresh"><RefreshCw /></UiIconButton>
-        <UiMenu v-slot="{ open, toggle }" :items="viewItems" placement="bottom-end" :width="248" :label="t('files.view.label')">
-          <UiIconButton
-            ref="optionsButton"
-            :label="hidesSome ? t('files.view.labelHidden') : t('files.view.label')"
-            :class="{ 'is-filtering': filtering }"
-            aria-haspopup="menu"
-            :aria-expanded="open"
-            @click="toggle"
-          ><EllipsisVertical /></UiIconButton>
-        </UiMenu>
-      </div>
-    </header>
+  <section class="m-tool fp" :aria-label="t('files.tree.title')">
+    <div v-if="path" class="m-tool__r">
+      <UiSearch ref="field" v-model="find.query.value" :label="t('files.find.label')" @keydown.down.prevent="found?.focusFirst()" />
+      <UiIconButton :label="t('files.find.changed')" :active="changedOnly" @click="changedOnly = !changedOnly"><FileDiff /></UiIconButton>
+      <UiMenu v-slot="{ open, toggle }" :items="viewItems" placement="bottom-end" :width="248" :label="t('files.view.label')">
+        <UiIconButton ref="optionsButton" :label="hidesSome ? t('files.view.labelHidden') : t('files.view.label')" aria-haspopup="menu" :aria-expanded="open" @click="toggle">
+          <span v-if="spun" class="btn__spin" aria-hidden="true" /><Ellipsis v-else />
+        </UiIconButton>
+      </UiMenu>
+    </div>
 
-    <div v-if="!path" class="fp__quiet">{{ t('files.tree.noProject') }}</div>
-    <div v-else-if="top?.error" class="fp__quiet" role="alert">
-      <p class="fp__quiet-title">{{ t('files.tree.unreadable') }}</p>
-      <p class="selectable">{{ top.error }}</p>
-      <UiButton size="sm" @click="files.loadDir(path, '')">{{ t('common.actions.retry') }}</UiButton>
+    <p v-if="!path" class="m-note fp__only">{{ t('files.tree.noProject') }}</p>
+    <div v-else-if="listed" class="m-tool__b fp__b">
+      <FilesFound
+        ref="found"
+        :project="path"
+        :files="listed"
+        :current="currentFile"
+        :label="changedOnly ? t('files.find.changed') : t('files.find.label')"
+        @open="(p, pin) => activate(asRow(p), pin)"
+        @press="(p, e) => onRowPress(e, asRow(p))"
+        @context="(p, e) => openMenu(asRow(p), e)"
+        @leave="field?.focus()"
+      />
+      <p v-if="find.searching.value && !changedOnly" class="m-note" role="status">{{ t('files.find.searching') }}</p>
+      <p v-else-if="!listed.length" class="m-note" role="status">{{ t(changedOnly && !find.query.value.trim() ? 'files.find.noChanges' : 'files.find.none') }}</p>
+      <p v-else-if="find.partial.value && !changedOnly" class="m-note m-small">{{ t('files.find.partial') }}</p>
     </div>
-    <div v-else-if="!top?.entries" class="fp__skeleton" aria-busy="true" :aria-label="t('files.tree.reading')">
-      <span v-for="w in [58, 46, 70, 52, 38, 64, 44, 56]" :key="w" :style="{ width: `${w}%` }" />
+    <div v-else-if="top?.error" class="fp__only" role="alert">
+      <p class="m-note">{{ t('files.tree.unreadable') }}<span class="fp__why selectable">{{ top.error }}</span></p>
+      <UiButton @click="files.loadDir(path, '')">{{ t('common.actions.retry') }}</UiButton>
     </div>
-    <div v-else-if="!top.entries.length && !editing" class="fp__quiet fp__quiet--fill" @contextmenu="openMenu(null, $event)">
-      <p>{{ t('files.tree.emptyProject') }}</p>
-      <UiButton size="sm" @click="actions.startNew('file', '')"><FilePlus />{{ t('files.menu.newFile') }}</UiButton>
+    <p v-else-if="!top?.entries" class="m-note fp__only" role="status">{{ t('files.tree.reading') }}</p>
+    <div v-else-if="!top.entries.length && !editing" class="m-grow fp__only" @contextmenu="openMenu(null, $event)">
+      <p class="m-note">{{ t('files.tree.emptyProject') }}</p>
+      <UiButton @click="actions.startNew('file', '')">{{ t('files.menu.newFile') }}</UiButton>
     </div>
 
     <div
       v-else
       ref="list"
-      class="fp__scroll"
+      class="m-tool__b fp__b"
       role="tree"
       :aria-label="t('files.tree.label')"
       @keydown="onKey"
       @focusin="onFocusIn"
       @focusout="onFocusOut"
       @scroll.passive="onScroll"
-      @animationend="onAnimationEnd"
       @contextmenu.self="openMenu(null, $event)"
     >
       <template v-for="row in drawn" :key="row.key">
         <div
           v-if="row.type === 'entry'"
-          class="fp__row"
-          :class="[
-            row.kind ? `fp--${row.kind}` : '',
-            {
-              'is-dir': row.entry.isDir,
-              'is-excluded': row.excluded,
-              'is-selected': tree?.selected === row.key,
-              'is-shown': shownFiles.has(row.key),
-              'is-current': currentFile === row.key,
-              'is-revealed': isRevealed(row),
-              'is-deleting': !!path && files.isDeleting(path, row.entry.path),
-            },
-          ]"
-          :style="{ '--depth': row.depth }"
+          class="m-row fp__row"
+          :class="{
+            'is-kid': row.depth,
+            'is-excluded': row.excluded,
+            'is-shown': shownFiles.has(row.key),
+            'is-on': currentFile === row.key,
+            'is-deleting': !!path && files.isDeleting(path, row.entry.path),
+          }"
+          :style="{ '--d': row.depth }"
           role="treeitem"
           :aria-level="row.depth + 1"
           :aria-expanded="row.entry.isDir ? row.open : undefined"
@@ -707,15 +720,11 @@ function titleFor(row: EntryRow) {
           @dblclick="!row.entry.isDir && activate(row, true)"
           @contextmenu="openMenu(row, $event)"
         >
-          <ChevronRight v-if="row.entry.isDir" class="fp__caret" :class="{ 'is-open': row.open }" aria-hidden="true" />
-          <span v-else class="fp__caret" aria-hidden="true" />
-          <component :is="iconFor(row)" class="fp__icon" :style="tintFor(row)" aria-hidden="true" />
-          <span class="fp__name">{{ row.label }}</span>
-          <span v-if="row.kind && row.entry.isDir" class="fp__dot" aria-hidden="true" />
-          <span v-else-if="row.kind" class="fp__letter" aria-hidden="true">{{ KIND_LETTER[row.kind] }}</span>
-          <span v-if="row.kind" class="sr-only">, {{ changeWord(row) }}</span>
-          <span v-if="looks.get(row.key)?.note" class="sr-only">, {{ looks.get(row.key)?.note }}</span>
-          <span v-if="row.excluded" class="sr-only">, {{ t('files.tree.excluded') }}</span>
+          <component :is="iconFor(row)" v-if="iconFor(row)" aria-hidden="true" /><UiFolderIcon v-else />
+          <span class="m-cut">{{ row.label }}</span>
+          <span class="m-row__e"><span v-if="row.kind && !row.entry.isDir" :class="markOf(row.kind).tone" aria-hidden="true">{{ markOf(row.kind).word }}</span></span>
+          <span class="sr-only"><template v-if="row.kind">, {{ changeWord(row) }}</template><template v-if="looks.get(row.key)?.note">, {{ looks.get(row.key)?.note }}</template><template v-if="row.excluded">, {{ t('files.tree.excluded') }}</template></span>
+          <UiTreeLines v-if="row.depth" :lines="lines.get(row.key)" />
         </div>
         <FilesNameRow
           v-else-if="row.type === 'name'"
@@ -731,9 +740,14 @@ function titleFor(row: EntryRow) {
           @commit="actions.commit"
           @cancel="actions.cancel"
           @edit="actions.clearError"
-        />
-        <div v-else-if="row.type === 'gap'" class="fp__gap" :style="{ height: `${row.height}px` }" role="none" aria-hidden="true" @contextmenu.prevent />
-        <div v-else class="fp__note" :class="{ 'is-error': row.error }" :style="{ '--depth': row.depth }" role="none" @contextmenu="openMenu(noteFolder(row), $event)">{{ row.text }}</div>
+        >
+          <UiTreeLines v-if="row.depth" :lines="lines.get(row.key)" />
+        </FilesNameRow>
+        <div v-else-if="row.type === 'gap'" :style="{ height: `${row.height}px` }" role="none" aria-hidden="true" @contextmenu.prevent />
+        <div v-else class="m-row m-row--end0 fp__note" :class="{ 'is-kid': row.depth, 'is-error': row.error }" :style="{ '--d': row.depth }" role="none" :title="row.text" @contextmenu="openMenu(noteFolder(row), $event)">
+          <span /><span class="m-cut">{{ row.text }}</span>
+          <UiTreeLines v-if="row.depth" :lines="lines.get(row.key)" />
+        </div>
       </template>
     </div>
     <UiMenu ref="rowMenu" class="fp__ctx" :items="rowMenuItems" :width="232" :max-height="560" :label="t('files.menu.label')" />
@@ -741,119 +755,19 @@ function titleFor(row: EntryRow) {
 </template>
 
 <style scoped>
-.fp {
-  position: relative;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
-
-.fp__head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  /* The island's quiet header: no rule under it, the title in line with the rows. */
-  height: 38px;
-  padding: 0 var(--space-2) 0 14px;
-}
-.fp__title {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--fg);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.fp__tools { flex: none; display: flex; align-items: center; gap: 2px; }
-.fp__tools .is-filtering { color: var(--accent-ink); }
-.is-spun :deep(svg) { animation: fp-spin 0.45s var(--ease-out); }
-@keyframes fp-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .is-spun :deep(svg) { animation: none; } }
-
-.fp__scroll {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 2px 0 var(--space-3);
-}
-
-/* Tree rows: 26px, inset from the island's edge, 14px a level. */
-.fp__row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  margin: 0 6px;
-  padding: 0 var(--space-2) 0 calc(6px + var(--depth) * 14px);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  color: var(--fg-muted);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background var(--dur-fast) var(--ease-out);
-}
-.fp__row:hover { background: var(--bg-hover); }
-/* Shown in a pane: the thread list's "visible" wash; in the active pane: current. The keyboard cursor is the focus ring. */
-.fp__row.is-shown { background: var(--bg-hover); color: var(--fg); }
-.fp__row.is-current { background: var(--bg-active); color: var(--fg); }
-.fp__row:focus-visible { outline-offset: -2px; }
-/* A folder opened by hand: its rows settle in from just above. */
-.fp__row.is-revealed { animation: fp-reveal var(--dur-med) var(--ease-out) both; }
-@keyframes fp-reveal { from { opacity: 0; transform: translateY(-3px); } }
-.fp__row.is-deleting { opacity: 0.45; cursor: default; }
-.fp__caret { flex: none; width: 14px; height: 14px; color: var(--fg-faint); transition: transform var(--dur-fast) var(--ease-out); }
-.fp__caret.is-open { transform: rotate(90deg); }
-.fp__icon { flex: none; width: 14px; height: 14px; stroke-width: 1.75; color: var(--fg-subtle); }
-.fp__name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; }
-.fp__row.is-excluded .fp__name, .fp__row.is-excluded .fp__icon { color: var(--fg-faint); }
-
-/* Git status: the Changes view's colours, with a letter so it is never colour alone. */
-.fp--modified { --chip: var(--ripe-running-fg); }
-.fp--added { --chip: var(--diff-add-fg); }
-.fp--untracked { --chip: var(--ripe-queued-fg); }
-.fp--conflict { --chip: var(--ripe-error-fg); }
-.fp__row[class*='fp--']:not(.is-dir) .fp__name { color: var(--chip); }
-.fp__letter {
-  flex: none;
-  width: 14px;
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  font-weight: 650;
-  text-align: center;
-  color: var(--chip);
-}
-.fp__dot { flex: none; width: 5px; height: 5px; margin: 0 4px 0 5px; border-radius: 50%; background: var(--chip); opacity: 0.8; }
-
-.fp__note {
-  height: 24px;
-  line-height: 24px;
-  padding-left: calc(12px + var(--depth) * 14px + 20px);
-  font-size: var(--text-xs);
-  color: var(--fg-faint);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+.fp__b { padding-top: 0; }
+.fp__only { padding: 4px 16px; }
+.fp__only > .m-note { padding: 0 0 8px; margin: 0; }
+.fp__why { display: block; font-size: var(--text-xs); line-height: var(--lh-xs); }
+.fp__ctx { position: absolute; }
+/* The keyboard's place is the focus ring; only the open file is filled. */
+.fp__row { cursor: default; }
+.fp__row[aria-selected='true']:not(.is-on, :hover) { background: none; }
+.fp__row[aria-selected='true']:not(.is-on, .is-shown, :hover) { color: var(--fg-muted); }
+.fp__row.is-shown { color: var(--fg); }
+.fp__row.is-excluded:not(.is-on) { color: var(--fg-subtle); }
+.fp__row.is-excluded > svg { opacity: 0.6; }
+.fp__row.is-deleting { opacity: 0.45; }
+.fp__note { color: var(--fg-subtle); font-size: var(--text-xs); }
 .fp__note.is-error { color: var(--ripe-error-fg); }
-
-.fp__quiet {
-  display: grid;
-  gap: var(--space-2);
-  justify-items: start;
-  padding: var(--space-3) 14px;
-  font-size: var(--text-sm);
-  color: var(--fg-subtle);
-}
-.fp__quiet--fill { flex: 1; align-content: start; }
-.fp__quiet p { margin: 0; overflow-wrap: anywhere; }
-.fp__quiet-title { color: var(--fg); font-weight: 600; }
-
-.fp__skeleton { display: grid; gap: 12px; padding: var(--space-3) 14px; }
-.fp__skeleton span { height: 10px; border-radius: var(--radius-xs); background: var(--bg-hover); }
 </style>

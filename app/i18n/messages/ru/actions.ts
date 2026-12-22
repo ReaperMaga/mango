@@ -39,8 +39,8 @@ export const actions: Messages['actions'] = {
   attempt: 'попытка {n}',
   noTitle: 'Запуск #{n}',
   none: {
-    github: 'Запусков workflow пока нет',
-    gitlab: 'Пайплайнов пока нет',
+    github: 'Запусков пока нет.',
+    gitlab: 'Пайплайнов пока нет.',
   },
   noneBranch: {
     github: 'В {branch} пока нет запусков.',
@@ -53,7 +53,6 @@ export const actions: Messages['actions'] = {
   noForge: 'У этого проекта нет GitHub или GitLab, поэтому запусков workflow нет.',
   noProject: 'Откройте проект, чтобы увидеть его запуски.',
   showMore: 'Показать ещё',
-  onSite: 'Открыть на {site}',
   readAgain: 'Обновить',
   back: 'Назад к запуску {name}',
   fact: {
@@ -64,4 +63,8 @@ export const actions: Messages['actions'] = {
   jobs: 'Задачи',
   noJobs: 'Задач пока нет.',
   reading: 'Чтение задач…',
+  find: 'Название, workflow или ветка',
+  showAll: 'Показать все',
+  runningFor: 'выполняется {time}',
+  failedAfter: 'ошибка через {time}',
 }

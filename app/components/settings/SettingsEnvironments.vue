@@ -13,8 +13,8 @@ import EnvMachineLoreDialog from '~/components/envs/EnvMachineLoreDialog.vue'
 /**
  * Settings > Environments. Three levels in the content column: the machines, a server's page, an
  * instance's page; each page's breadcrumb leads back up (and Alt+Left). Pages are kept alive while
- * another shows, and Settings keeps this section mounted once it has been opened, so an installer,
- * a sign-in or a shell started here keeps running while the user looks elsewhere.
+ * another shows. What runs in an environment (an installer, a sign-in, a shell) belongs to
+ * stores/envJobs.ts and goes on without any of them.
  *
  * Where it is lives in the store (`envs.selected`); it is mirrored into `ws.settingsPage` as
  * `<hostId>` or `<hostId>/<instance>`, so other places can also open a page that way.
@@ -144,7 +144,7 @@ watch(sel, async (now, before) => {
         :name="sel.instance"
       />
       <EnvServerPage v-else-if="sel" :key="`s:${sel.hostId}`" :host-id="sel.hostId" />
-      <EnvHome v-else key="home" />
+      <EnvHome v-else key="home" :active="active" />
     </KeepAlive>
 
     <EnvHostDialog />

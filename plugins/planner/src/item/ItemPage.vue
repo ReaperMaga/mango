@@ -122,23 +122,22 @@ const collectionName = computed(() => props.collection.name || strings.untitled)
 
 <template>
   <article ref="root" class="pl-page" :class="`is-${mode}`" tabindex="-1" :aria-label="strings.page(itemWord(collection, 1), item?.title ?? '')">
-    <header class="pl-page__head">
+    <header class="m-bar pl-page__head">
       <component :is="IconButton" v-if="mode === 'full'" :label="strings.back(collectionName)" shortcut="Esc" @click="emit('close')"><Icon name="arrow-left" /></component>
-      <component :is="IconButton" v-else :label="strings.close" shortcut="Esc" @click="emit('close')"><Icon name="x" /></component>
-      <component :is="IconButton" :label="mode === 'full' ? strings.dock : strings.expand" @click="emit('toggle-mode')"><Icon :name="mode === 'full' ? 'panel-right' : 'maximize-2'" /></component>
+      <component :is="Button" v-if="item" variant="ghost" size="sm" aria-haspopup="menu" :title="chats.some(c => c.title !== null) ? strings.chats : strings.startChat" @click="chatMenu">
+        <Icon name="message-square" />
+        <span class="pl-page__chat">{{ chats.some(c => c.title !== null) ? strings.chats : strings.startChat }}</span>
+      </component>
       <span class="pl-page__gap" />
-      <template v-if="item">
-        <component :is="Button" variant="ghost" size="sm" @click="chatMenu">
-          <Icon name="message-square" />
-          <span class="pl-page__chat">{{ chats.some(c => c.title !== null) ? strings.chats : strings.startChat }}</span>
-        </component>
-        <component :is="IconButton" :label="strings.more" aria-haspopup="menu" @click="menu"><Icon name="ellipsis" /></component>
-      </template>
+      <component :is="IconButton" :label="mode === 'full' ? strings.dock : strings.expand" @click="emit('toggle-mode')"><Icon :name="mode === 'full' ? 'panel-right' : 'maximize-2'" /></component>
+      <component :is="IconButton" v-if="item" :label="strings.more" aria-haspopup="menu" @click="menu"><Icon name="ellipsis" /></component>
+      <component :is="IconButton" v-if="mode !== 'full'" :label="strings.close" shortcut="Esc" @click="emit('close')"><Icon name="x" /></component>
     </header>
 
     <div v-if="item" ref="scroller" class="pl-page__scroll">
       <div class="pl-page__col">
         <div class="pl-page__title" :data-text="`${item.title || strings.untitled} `">
+          <!-- The title itself, typed over. -->
           <textarea
             ref="titleEl"
             :value="item.title"
@@ -193,7 +192,6 @@ const collectionName = computed(() => props.collection.name || strings.untitled)
 
 <style scoped>
 .pl-page {
-  --pl-page-bg: var(--bg-canvas);
   container: pl-page / inline-size;
   display: flex;
   flex-direction: column;
@@ -201,48 +199,50 @@ const collectionName = computed(() => props.collection.name || strings.untitled)
   height: 100%;
   min-width: 0;
   min-height: 0;
-  background: var(--pl-page-bg);
+  background: var(--paint-sheet);
   color: var(--fg);
 }
 .pl-page:focus-visible { outline: none; border-radius: 0; }
-.pl-page__head { display: flex; align-items: center; gap: 2px; flex: none; height: var(--tabbar-h); padding: 0 var(--space-2); border-bottom: 1px solid var(--line-soft); }
 .pl-page__gap { flex: 1; }
 .pl-page__scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
-.pl-page__col { display: flex; flex-direction: column; gap: var(--space-3); min-height: 100%; max-width: 760px; margin: 0 auto; padding: var(--space-4) var(--space-3) var(--space-6); }
+/* Its text starts at 16 beside the board, and at 24 with room around it. */
+.pl-page__col { display: flex; flex-direction: column; gap: 12px; min-height: 100%; max-width: calc(var(--col) + 32px); margin: 0 auto; padding: 16px 8px 24px; }
 .pl-page__title { display: grid; }
 .pl-page__title > textarea, .pl-page__title::after {
   grid-area: 1 / 1;
   width: 100%;
-  padding: var(--space-1) var(--space-2);
+  padding: 4px 8px;
   border: 0;
   background: none;
   font: inherit;
   font-size: var(--text-xl);
-  font-weight: 620;
-  letter-spacing: -0.015em;
-  line-height: 1.3;
+  font-weight: var(--strong);
+  letter-spacing: -0.01em;
+  line-height: var(--lh-xl);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .pl-page__title::after { content: attr(data-text); visibility: hidden; }
 .pl-page__title > textarea { resize: none; overflow: hidden; }
-.pl-page__title > textarea::placeholder { color: var(--fg-faint); }
+.pl-page__title > textarea::placeholder { color: var(--fg-subtle); }
 .pl-page__title > textarea:focus-visible { outline: none; }
-.pl-page__chats { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; }
-.pl-chat { display: flex; align-items: center; gap: var(--space-1); min-width: 0; border-radius: var(--radius-sm); }
+.pl-page__chats { display: grid; margin: 0; padding: 0; list-style: none; }
+.pl-chat { display: flex; align-items: center; min-width: 0; border-radius: var(--radius-sm); }
 .pl-chat:hover { background: var(--bg-hover); }
-.pl-chat__open { display: flex; align-items: center; gap: var(--space-2); flex: 1; min-width: 0; height: 30px; padding: 0 var(--space-2); border-radius: var(--radius-sm); font-size: var(--text-sm); text-align: left; }
-.pl-chat__open span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-chat__open { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; height: var(--h-row); padding: 0 8px; border-radius: var(--radius-sm); font-size: var(--text-sm); text-align: left; }
+.pl-chat__open:focus-visible { outline-offset: -2px; border-radius: var(--radius-sm); }
+.pl-chat__open > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pl-chat__open.is-gone, .pl-chat__open.is-add { color: var(--fg-subtle); }
 .pl-chat__open.is-add:hover { color: var(--fg); }
-.pl-chat__unlink { margin-right: var(--space-1); opacity: 0; }
+.pl-chat__unlink { margin-right: 4px; opacity: 0; }
 .pl-chat:hover .pl-chat__unlink, .pl-chat__unlink:focus-visible { opacity: 1; }
-.pl-page__rule { width: 100%; height: 1px; margin: var(--space-1) 0 0; border: 0; background: var(--line-soft); }
-.pl-page__note { flex: 1; display: grid; place-content: center; justify-items: center; gap: var(--space-2); padding: var(--space-6); text-align: center; font-size: var(--text-md); }
-.pl-page__note p { margin: 0; max-width: 44ch; }
-.pl-page__sub { font-size: var(--text-sm); color: var(--fg-subtle); }
+.pl-page__rule { width: calc(100% - 16px); height: 1px; margin: 4px 8px 0; border: 0; background: var(--line-soft); }
+.pl-page__note { flex: 1; display: grid; align-content: start; justify-items: start; gap: 8px; padding: 16px; font-size: var(--text-sm); line-height: var(--lh-sm); }
+.pl-page__note p { margin: 0; max-width: 60ch; }
+.pl-page__note .pl-page__sub { color: var(--fg-muted); }
+.pl-page__note .btn { margin-top: 8px; }
 @container pl-page (min-width: 620px) {
-  .pl-page__col { padding: var(--space-6) var(--space-6) var(--space-10); }
+  .pl-page__col { padding: 32px 16px 48px; }
 }
 @container pl-page (max-width: 300px) {
   .pl-page__chat { display: none; }

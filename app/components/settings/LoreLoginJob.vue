@@ -58,7 +58,6 @@ function close() {
 
 <template>
   <SettingsCliJob
-    class="lore-job"
     :phase="phase"
     :title="title"
     :note="note"
@@ -75,7 +74,3 @@ function close() {
     <template #hint>{{ t('lore.servers.loginHint') }}</template>
   </SettingsCliJob>
 </template>
-
-<style scoped>
-.lore-job { margin: var(--space-2) 0 var(--space-1); }
-</style>
