@@ -47,6 +47,8 @@ export function world(opts: { integrateFails?: (task: string) => boolean } = {})
   const ops: string[] = []
   /** Issues created (titles). */
   const issues: string[] = []
+  /** Each task's change applied to the lead folder; asked again for the same result, it is acknowledged (as the protocol does). */
+  const applied = new Map<string, number>()
   let n = 0
   const gh: GhExec = async (args, input) => {
     if (args[1] === 'graphql') {
@@ -60,8 +62,10 @@ export function world(opts: { integrateFails?: (task: string) => boolean } = {})
   }
   /** Run inside a command or operation, before its authorization (where a real driver waits on a save or a queue). */
   const hooks = {
-    action: undefined as undefined | ((action: WorkflowAction) => void | 'crash'),
-    op: undefined as undefined | ((request: WorkspaceRequest) => void | 'crash'),
+    action: undefined as undefined | ((action: WorkflowAction) => void | Hit),
+    op: undefined as undefined | ((request: WorkspaceRequest) => void | Hit),
+    /** After a call a hook ended with 'crash-after' was performed, right before the process dies. */
+    performed: undefined as undefined | (() => void),
   }
   const workflow: Workflow = async (r, action, authorize) => {
     authorize?.()
@@ -72,11 +76,15 @@ export function world(opts: { integrateFails?: (task: string) => boolean } = {})
     authorize?.()
     ops.push(request.op + (request.task ? ':' + request.task : ''))
     if (request.op === 'integrate' && request.task && opts.integrateFails?.(request.task)) throw new Error('Worker changes overlap. Inspect both diffs and resolve the conflict.')
+    if (request.op === 'integrate' && request.task && !applied.has(request.task)) applied.set(request.task, 1)
     return previewWorkspace(DIR, request)
   }
-  return { repo, actions, ops, issues, gh, workflow, workspace, hooks, generation: 0 }
+  return { repo, actions, ops, issues, applied, gh, workflow, workspace, hooks, generation: 0 }
 }
 export type World = ReturnType<typeof world>
+
+/** Where a hook ends the process: right before the call acts, or right after it acted (before anyone hears the answer). */
+export type Hit = 'crash' | 'crash-after'
 
 /** One driver process's view of the world: once `kill()` ran, none of its calls answers again. */
 function driverProcess(w: World) {
@@ -85,24 +93,34 @@ function driverProcess(w: World) {
   let crash!: () => void
   const died = new Promise<'crashed'>(r => { crash = () => r('crashed') })
   const kill = () => { if (alive()) w.generation++; crash() }
+  /** After its files were taken: the dead process's calls fail, so it can end out of sight without touching the world. */
+  let buried = false
+  let bury!: () => void
+  const grave = new Promise<never>((_, reject) => { bury = () => { buried = true; reject(new Error('The process is gone.')) } })
+  grave.catch(() => {})
+  const never = grave
   /** `hook` may say 'crash' right before the call: the process dies before it acts, after any save it made. */
   const gh: GhExec = (args, input) => alive() ? w.gh(args, input) : never
   const workflow: Workflow = async (r, action, authorize) => {
     if (!alive()) return never
-    if (w.hooks.action?.(action) === 'crash') { kill(); return never }
+    const hit = w.hooks.action?.(action)
+    if (hit === 'crash') { kill(); return never }
     const out = await w.workflow(r, action, authorize)
+    if (hit === 'crash-after') { w.hooks.performed?.(); kill() }
     return alive() ? out : never
   }
   const workspace: WorkspaceDriver = async (request, authorize) => {
     if (!alive()) return never
-    if (w.hooks.op?.(request) === 'crash') { kill(); return never }
+    const hit = w.hooks.op?.(request)
+    if (hit === 'crash') { kill(); return never }
     const out = await w.workspace(request, authorize)
+    if (hit === 'crash-after') { w.hooks.performed?.(); kill() }
     return alive() ? out : never
   }
-  return { alive, kill, died, gh, workflow, workspace }
+  return { alive, kill, died, gh, workflow, workspace, bury, buried: () => buried }
 }
 
-/** One turn as both drivers see it: the job, its phase line, and the agent's text. A build runs `pnpm test` once. */
+/** One turn as both drivers see it: the job, its phase line, and the agent's text. A build or a fix runs `pnpm test` once. */
 export interface Turn { job: string; phase: string; text: string; tool: boolean }
 function answer(w: World, script: Script | undefined, counts: Map<string, number>, prompt: string, commit: boolean): Turn {
   const job = mockJobOf(prompt) ?? 'unknown'
@@ -110,7 +128,7 @@ function answer(w: World, script: Script | undefined, counts: Map<string, number
   counts.set(job, n)
   if (commit && (job === 'build' || job === 'fix' && !mockTeamReply(prompt)?.includes('mango-fixes'))) w.repo.commit()
   const text = script?.(job, prompt, n) ?? mockTeamReply(prompt) ?? 'ok'
-  return { job, phase: /^Phase \d+ of \d+: .+$/m.exec(prompt)?.[0] ?? '', text, tool: job === 'build' }
+  return { job, phase: /^Phase \d+ of \d+: .+$/m.exec(prompt)?.[0] ?? '', text, tool: job === 'build' || job === 'fix' }
 }
 
 export interface Run {
@@ -214,7 +232,11 @@ let copies = 0
  * process left them (the dead process is then ended out of sight, on its own copy): start the next one there.
  */
 export async function runCoordinator(h: string, id: string, w: World, opts: {
-  script?: Script; commit?: boolean; during?: (turn: Turn) => void | 'crash'
+  script?: Script; commit?: boolean
+  /** 'crash-after-tool': the CLI printed its check's tool rows, then the process died. */
+  during?: (turn: Turn) => void | 'crash' | 'crash-after-tool'
+  /** While it runs: called every 10 ms with the run as saved (the person answering through the inbox). */
+  watch?: (o: Orchestration, h: string) => void
 } = {}): Promise<Run & { h: string }> {
   const p = driverProcess(w)
   const turns: Turn[] = []
@@ -224,7 +246,7 @@ export async function runCoordinator(h: string, id: string, w: World, opts: {
     run(r) {
       let ended = false
       const end = (status: 'done' | 'stopped') => {
-        if (ended || !p.alive()) return
+        if (ended || !p.alive() && !p.buried()) return
         ended = true
         r.emit({ type: 'turn-end', status })
       }
@@ -234,10 +256,17 @@ export async function runCoordinator(h: string, id: string, w: World, opts: {
         r.emit({ type: 'session', sessionId: r.sessionId ?? 's-1' })
         const turn = answer(w, opts.script, counts, r.prompt, !!opts.commit)
         turns.push(turn)
-        if (opts.during?.(turn) === 'crash') { p.kill(); return }
+        const hit = opts.during?.(turn)
+        if (hit === 'crash') { p.kill(); return }
         if (turn.tool) {
           r.emit({ type: 'tool-start', id: 'call_test', tool: 'bash', target: 'pnpm test' })
           r.emit({ type: 'tool-end', id: 'call_test', status: 'ok', exitCode: 0, final: true, durationMs: 1000 })
+        }
+        if (hit === 'crash-after-tool') {
+          // The chat's save of those rows may land; the process is gone before its reply.
+          await new Promise(res => setTimeout(res, 20))
+          p.kill()
+          return
         }
         setTimeout(() => {
           if (ended || !p.alive()) return
@@ -256,7 +285,10 @@ export async function runCoordinator(h: string, id: string, w: World, opts: {
     push: async () => assert.fail('Unexpected HEAD push'),
     log() {}, controlPollMs: 20, aliveMs: 60_000, beatMs: 60_000, chatSaveMs: 5,
   })
-  const first = await Promise.race([handle.done, p.died])
+  const watching = opts.watch && setInterval(() => {
+    try { if (p.alive()) opts.watch!(readRun(h, id), h) } catch { /* being written */ }
+  }, 10)
+  const first = await Promise.race([handle.done, p.died]).finally(() => clearInterval(watching))
   if (first !== 'crashed') return { end: first.end, o: readRun(h, id), turns, h }
   // The files as the process left them; it then ends on the old copy, which nobody reads again.
   const next = join(h, '..', 'h' + ++copies)
@@ -264,6 +296,7 @@ export async function runCoordinator(h: string, id: string, w: World, opts: {
   // The dead process's pid is in its claim, as after a real crash: no live process holds it.
   const owner = join(next, '.local/share/mango/coordinator', id + '.owner')
   if (existsSync(owner)) writeFileSync(owner, '2147483646\n')
+  p.bury()
   handle.terminate()
   await handle.done
   return { end: 'crashed', o: readRun(next, id), turns, h: next }
