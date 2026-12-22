@@ -9,6 +9,7 @@ import { resumable } from '~/utils/orchestratorView'
 import { setWorkerGroups, convertDraft, validateWorkflow } from '~/utils/runWorkflow'
 import { editPlan, invalidate } from '~/utils/runDecisions'
 import { applyInboxAction, runContext, observedChecks, type InboxPayload } from '~/utils/runInbox'
+import { matchingEvidence, observedResults, reusableEvidence, reusedResults, reuseNote, verifyCommands } from '~/utils/runEvidence'
 import { workspaceSession, type WorkspaceRequest } from '~/utils/workerWorktrees'
 import { useFiles } from '~/stores/files'
 import { useGit } from '~/stores/git'
@@ -127,6 +128,8 @@ const controls = new Map<string, Control>()
 const startedChats = new Map<string, Set<string>>()
 /** Runs this window is handing to their environment's coordinator: the copy it sends names `ENVIRONMENT` as driver. */
 const handed = new Set<string>()
+/** Each turn result's chat messages, for the checks it did or did not run (`reusedResults`). */
+const turnsOf = new WeakMap<TurnResult, Message[]>()
 /** The "Team setup" chat whose turn is writing a run's team now. */
 const casting = new Map<string, string>()
 
@@ -1398,8 +1401,18 @@ export const useOrchestrator = defineStore('orchestrator', {
             const workspace = await work.before(opts?.phase, opts?.task)
             const cancelled = () => control.stopping || control.pausing || this.byId(id) !== o || !mayWrite(o) || !!current && !current()
             if (cancelled()) return { status: 'stopped', text: '', notStarted: true } as TurnResult
-            const result = await this._turn(id, persona, prompt, control, started, opts, workspace?.path, workspace?.branch, cancelled, observer)
-            if (!control.stopping && result.status === 'done') await work.after(opts?.phase, opts?.task)
+            // Checks that already passed on exactly this content (`utils/runEvidence.ts`): the job is told, never made to rerun.
+            const phase = opts?.phase
+            const offered = o.format && phase && !opts?.task?.isolated ? reusableEvidence(phase) : []
+            const matching = offered.length ? matchingEvidence(offered, await work.verify(phase!, verifyCommands(offered))) : []
+            if (cancelled()) return { status: 'stopped', text: '', notStarted: true } as TurnResult
+            const note = reuseNote(matching, p => personaOf(o, p)?.name || p, personaOf(o, persona)?.role === 'reviewer')
+            const result = await this._turn(id, persona, note ? prompt + '\n\n' + note : prompt, control, started, opts, workspace?.path, workspace?.branch, cancelled, observer)
+            if (!control.stopping && result.status === 'done') {
+              const ids = await work.after(phase, opts?.task, verifyCommands(result.checks ?? [], matching))
+              const turn = turnsOf.get(result)
+              if (result.checks && turn) result.checks = [...observedResults(result.checks, ids), ...reusedResults(matching, turn, ids)]
+            }
             return result
           },
           ...(o.tracker ? { tracker: this._tracker(id) } : {}),
@@ -1489,6 +1502,7 @@ export const useOrchestrator = defineStore('orchestrator', {
         if (end >= 0) turn.length = end + 1
         if (dispatched) observer?.ended(result.status, turn[end]?.usage)
         if (result.status === 'done' && o.format && !result.stoppedWork?.length) result.checks = observedChecks(opts.phase, turn)
+        turnsOf.set(result, turn)
         if (!isTauri() && managed(o) && o.settings.commit && result.status === 'done' && !result.text.includes('mango-fixes') && ['build', 'fix'].includes(mockJobOf(prompt) ?? '')) {
           previewRepo(o.projectPath).commit()
         }

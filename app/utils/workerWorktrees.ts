@@ -90,10 +90,11 @@ export function workspaceSession(o: Orchestration, driver: WorkspaceDriver, chec
     pending = next.then(() => {}, () => {})
     return next
   }
-  async function snapshot(p: Phase) {
+  /** `verify`: check commands whose identities to answer for the content now (`WorkspaceRequest.verify`). */
+  async function snapshot(p: Phase, verify?: string[]) {
     // Shared runs can also work in non-Git projects. No inferred changes if there is no trustworthy baseline.
     if (!o.format || !allowed()) return
-    const result = await driver({ op: 'snapshot', ...phaseOp(p) }).catch(() => null)
+    const result = await driver({ op: 'snapshot', ...phaseOp(p), ...(verify?.length ? { verify } : {}) }).catch(() => null)
     if (result?.changes) p.changes = result.changes
     else {
       // A later snapshot may establish a new baseline, but cannot recover
@@ -101,6 +102,7 @@ export function workspaceSession(o: Orchestration, driver: WorkspaceDriver, chec
       delete p.changes
       p.incompleteDiff = true
     }
+    return result?.identities
   }
   return {
     before: (phase?: Phase, task?: PhaseTask) => {
@@ -128,14 +130,18 @@ export function workspaceSession(o: Orchestration, driver: WorkspaceDriver, chec
         return workspace
       })
     },
-    after: (phase?: Phase, task?: PhaseTask) => serial(async () => {
+    /** After a turn: the phase's or task's changes, and the identities of `verify` (checks) for the content now. */
+    after: (phase?: Phase, task?: PhaseTask, verify?: string[]) => serial(async (): Promise<Record<string, string> | undefined> => {
       if (!phase) return
-      if (!task?.isolated) return snapshot(phase)
-      const { changes, workspace } = await driver({ op: 'collect', ...phaseOp(phase, task) })
+      if (!task?.isolated) return snapshot(phase, verify)
+      const { changes, workspace, identities } = await driver({ op: 'collect', ...phaseOp(phase, task), ...(verify?.length ? { verify } : {}) })
       task.changes = changes
       task.workspace = workspace
       await checkpoint()
+      return identities
     }),
+    /** Before a shared-folder job: the identities of `verify` for the phase's content now (a snapshot, read-only). */
+    verify: (phase: Phase, verify: string[]) => serial(async () => (verify.length ? snapshot(phase, verify) : undefined)),
     integrate: (phase: Phase, task: PhaseTask, observe: (execute: () => Promise<void>) => Promise<void> = execute => execute()) => {
       const current = integrationGuard(o, phase, task)
       const expectedResult = task.workspace?.result
