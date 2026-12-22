@@ -154,7 +154,7 @@ export function formatCost(usd: number | null): string | null {
 export function runMatches(o: Orchestration, chats: readonly { title: string }[], query: string, names?: readonly string[]): boolean {
   if (!query) return true
   const has = (s: string) => s.toLocaleLowerCase().includes(query)
-  return has(runHeader(o).title) || has(redactCredentials(o.goal).split('\n')[0] ?? '') || (names ? names.some(has) : o.personas.some(p => has(p.name))) || chats.some(c => has(c.title))
+  return has(runHeader(o).title) || has(redactCredentials(o.goal).split('\n')[0] ?? '') || (names ? names.some(has) : o.personas.some(p => has(redactCredentials(p.name)))) || chats.some(c => has(c.title))
 }
 
 /** What a persona's dot shows: `idle` is the quiet hollow mark (`RipenessDot`'s own `idle`). */

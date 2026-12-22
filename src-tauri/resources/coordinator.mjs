@@ -1,4 +1,4 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. 68c6961162ca9bc61e8fed93d9cc0df5
+// Built from app/ by `pnpm coordinator:build`. Do not edit. 85487c15fe74a4a7bdd04017f07050a3
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/chatSaves.ts app/utils/criterionEvidence.ts app/utils/envPath.ts app/utils/envShared.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/orchestratorView.ts app/utils/runAssignments.ts app/utils/runDecisions.ts app/utils/runFacts.ts app/utils/runInbox.ts app/utils/runObservations.ts app/utils/runRecord.ts app/utils/runRedaction.ts app/utils/runTasks.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { accessSync, chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, statfsSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -6273,10 +6273,11 @@ function toShared(json, e) {
 	return json.split(`${p}/`).join(`${SHARED}/`).split(`${p}"`).join(`${SHARED}"`);
 }
 // app/utils/runRedaction.ts
-var QUOTED_OR_WORD = String.raw`(?:"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?$)|\x60[^\x60]*(?:\x60|$)|(?:\\[\s\S]|[^\s"'\x60\\])+\\?)`;
-var ARGUMENT = /(?:\\[\s\S]|[^\s"'\x60\\]|"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?$)|\x60[^\x60]*(?:\x60|$))+/.source;
-var SECRET_NAME = String.raw`[\w.-]{0,40}(?:passw(?:or)?d|passphrase|(?:\b|[_-])pass\b|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|client[_-]?secret|credentials?|cookie|session[_-]?(?:id|key)|authorization|auth)[\w.-]{0,40}`;
-var SECRET_NOUN = /(?:passwords?|passwd|passphrases?|passcode|pwd|pin|(?:api|access|private)[ _-]?key|(?:client[ _-]?)?secret|(?:access[ _-]?|auth[ _-]?|refresh[ _-]?)?token|credentials?|creds|zugangsdaten|[\p{L}-]{0,40}(?:passwort|kennwort|schlüssel)|пароль|токен|(?:api[ _-]?)?ключ)/u.source;
+var QUOTE = String.raw`"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?$)|\x60[^\x60]*(?:\x60|$)`;
+var WORD = String.raw`(?:\\[\s\S]|(?<=[A-Za-z])'(?=(?:s|t|re|ll|ve|d|m)(?![A-Za-z]))|[^\s"'\x60\\]|${QUOTE})+`;
+var QUOTED_OR_WORD = String.raw`(?:${QUOTE}|(?:\\[\s\S]|[^\s"'\x60\\])+\\?)`;
+var SECRET_NAME = String.raw`[\w.-]{0,40}(?:passw(?:or)?d|passphrase|(?:\b|[_-])(?:pass|pw|auth)\b|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|client[_-]?secret|credentials?|cookie|session[_-]?(?:id|key))[\w.-]{0,40}`;
+var SECRET_NOUN = /(?:passwords?|passwd|passphrases?|passcode|pwd|pw|pin|(?:api|access|private)[ _-]?key|(?:client[ _-]?)?secret|(?:access[ _-]?|auth[ _-]?|refresh[ _-]?)?token|credentials?|creds|zugangsdaten|[\p{L}-]{0,40}(?:passwort|kennwort|schlüssel)|пароль|токен|(?:api[ _-]?)?ключ)/u.source;
 var CLAUSE = /(?:"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?$)|\x60[^\x60]*(?:\x60|$)|[^\x60'".]|\.(?!\s|$))+/.source;
 var BOUNDARY = /(?<![\p{L}\d_])/u.source;
 var END = /(?![\p{L}\d_])/u.source;
@@ -6302,23 +6303,71 @@ function prose(match, rest) {
 }
 var MODIFIERS = /(?:(?:the|my|a|an|our|your|its|new|old|current|previous|actual|temporary|admin|database|db|login|account|das|der|mein)\s+){0,4}/.source;
 var REVERSED = /(?:,\s*|\s+(?:as|is|was|als|ist|как|это|=|→|->)\s+|\s+\()/.source;
+var SCHEME = String.raw`(?:[Bb]earer|[Bb]asic|[Tt]oken|[Dd]igest|[Nn]egotiate|NTLM|AWS4-HMAC-SHA256|[Aa]pi[Kk]ey|[Hh]awk)\b`;
+var OPAQUE_VALUE = String.raw`\S*\d|[A-Z0-9_]{6,}(?!\w)|\S{24,}`;
+var HEADER_NAME = String.raw`(?:[Pp]roxy-)?[Aa]uthorization["']?[ \t]*:[ \t]*(?=["']?(?:${SCHEME}|${OPAQUE_VALUE}))|(?:[Ss]et-)?[Cc]ookie["']?[ \t]*:[ \t]*(?=["']?[^\s=;:"']{1,100}=)|[Xx]-[\w-]{0,40}(?:[Aa]uth|[Kk]ey|KEY|[Tt]oken|TOKEN|[Ss]ecret|SECRET|[Ss]ession|[Ss]ignature)[\w-]{0,40}["']?[ \t]*:`;
+/** A header given to a command (`-H`, `--header`): any authentication header, whole, as one shell word. */
+var SHELL_HEADER = /^["']?\s*(?:(?:proxy-)?authorization|(?:set-)?cookie|x-[\w-]{0,40}(?:auth|key|token|secret|session|signature)[\w-]{0,40})\s*:\s*\S/i;
+var COMMAND_FLAGS = [
+	{
+		commands: "mysql|mysqldump|mysqladmin|mariadb|mongo|mongosh|sshpass|(?:docker|podman|nerdctl|helm registry) login",
+		flags: "-p",
+		attached: true
+	},
+	{
+		commands: "az login",
+		flags: "-p"
+	},
+	{
+		commands: "curl",
+		flags: "-b"
+	},
+	{
+		commands: "redis-cli",
+		flags: "-a"
+	},
+	{
+		commands: "sqlcmd|bcp",
+		flags: "-P"
+	},
+	{
+		commands: "ldap(?:search|add|modify|delete|whoami|passwd|compare|modrdn|exop)",
+		flags: "-w"
+	},
+	{
+		commands: "openssl",
+		flags: "-[kK]"
+	}
+];
+var SECRET_FLAG = String.raw`--?(?:[a-z0-9]{1,20}[-_]){0,4}(?:(?:src|dest)?(?:store|key)?pass(?:word|wd|phrase|in|out)?|token|secret|api-?key|bearer|cookie|credentials?)|--(?:access-|auth-|api-|client-|secret-|private-)?key`;
+/** `htpasswd -b [-c] file user password`, `htpasswd -nb user password`. */
+function htpasswd(match, flags, rest) {
+	if (!/b/.test(flags)) return match;
+	const words = [...rest.matchAll(new RegExp(String.raw`(\s+)(${WORD})`, "g"))];
+	const at = /n/.test(flags) ? 1 : 2;
+	if (!words[at]) return match;
+	return match.slice(0, match.length - flags.length - rest.length) + flags + words.map((w, i) => w[1] + (i === at ? "[credential]" : w[2])).join("");
+}
 var CREDENTIALS = [
 	[/-----BEGIN [\w -]{0,40}PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [\w -]{0,40}PRIVATE KEY(?: BLOCK)?-----|$)/gi, "[credential]"],
-	[/(?:^|\s)(?:-H|--header)(?:\s+|=)(["'])[^"'\n]{0,400}?(?:auth|key|token|secret|cookie|session|passw)[^"'\n]{0,400}?\1/gi, " [credential]"],
-	[new RegExp(String.raw`(?:^|\s)(?:-[uU](?:\s+|=)?|--(?:user|proxy-user|basic-auth)(?:\s+|=))(?=["']|[^\s:]*:)${ARGUMENT}`, "g"), " [credential]"],
-	[new RegExp(String.raw`(?:^|\s)["']?(?://[^\s"']{1,400}:)?_(?:authToken|auth|password)["']?(?:\s*=\s*|\s+)${ARGUMENT}`, "gi"), " [credential]"],
-	[new RegExp(String.raw`(\b(?:docker\s+login|sshpass|mysql(?:dump|admin)?)\b[^;|&\n]{0,400}?\s)-p(?:\s+|=)?${ARGUMENT}`, "g"), "$1[credential]"],
-	[new RegExp(String.raw`(?:^|\s)--(?:access-|auth-|api-|client-|oauth2-)?(?:token|password|passwd|passphrase|pass|secret|api-key|key|bearer|cookie|credentials?)(?:\s+|=)${ARGUMENT}`, "gi"), " [credential]"],
-	[new RegExp(String.raw`(?:^|\s)-b(?:\s+|=)${ARGUMENT}`, "g"), " [credential]"],
-	[new RegExp(String.raw`(?<!\S)${QUOTED_OR_WORD}(?=${REVERSED}${MODIFIERS}${SECRET_NOUN}${END})`, "giu"), "[credential]"],
-	[new RegExp(String.raw`(?<!\S)${QUOTED_OR_WORD}(?=\s+for\s+${MODIFIERS}(?:password|passphrase|pin)\b(?!\s+(?:reset|field|strength|entry|validation|input)))`, "giu"), "[credential]"],
+	[new RegExp(String.raw`(^|\s)(-H|--header)(\s+|=)?(${WORD})`, "g"), (match, lead, flag, gap, word) => SHELL_HEADER.test(word) ? `${lead}${flag} [credential]` : match],
+	[new RegExp(String.raw`(?<![\w-])(?:${HEADER_NAME})[^\n]*(?:\n[ \t]+[^\n]*)*`, "g"), "[credential]"],
+	[new RegExp(String.raw`(?:^|\s)(?:-[uU](?:\s+|=)?|--(?:user|proxy-user|basic-auth)(?:\s+|=))(?=["']|[^\s:]*:)${WORD}`, "g"), " [credential]"],
+	[new RegExp(String.raw`(?:^|\s)["']?(?://[^\s"']{1,400}:)?_(?:authToken|auth|password)["']?(?:\s*=\s*|\s+)${WORD}`, "gi"), " [credential]"],
+	...COMMAND_FLAGS.map(({ commands, flags, attached }) => [new RegExp(String.raw`(\b(?:${commands})(?:\.exe)?(?=\s)[^;|&\n]{0,400}?\s)("(?:${flags})"|'(?:${flags})'|(?:${flags}))(?:\s+|=)${attached ? "?" : ""}(?=\S)${WORD}`, "g"), "$1$2 [credential]"]),
+	[new RegExp(String.raw`\bhtpasswd(?:\.exe)?((?:\s+-[A-Za-z]{1,8}){1,8})((?:\s+${WORD}){2,3})`, "g"), htpasswd],
+	[new RegExp(String.raw`(^|\s)(${SECRET_FLAG})(?:\s+|=)(?=\S)${WORD}`, "gi"), "$1[credential]"],
+	[new RegExp(String.raw`(\b(?:user(?:name)?|login|account)[ \t]*[:=]?[ \t]*[^\s,;]{1,100}[ \t]*[,;]?[ \t]+(?:pass|pw)\b[ \t]*[:=]?[ \t]*)(?=\S)${WORD}`, "gi"), "$1[credential]"],
+	[new RegExp(String.raw`(?<!\S)(?<!\\\s)${QUOTED_OR_WORD}(?=${REVERSED}${MODIFIERS}${SECRET_NOUN}${END})`, "giu"), "[credential]"],
+	[new RegExp(String.raw`(?<!\S)(?<!\\\s)${QUOTED_OR_WORD}(?=\s+for\s+${MODIFIERS}(?:password|passphrase|pin)\b(?!\s+(?:reset|field|strength|entry|validation|input)))`, "giu"), "[credential]"],
 	[new RegExp(String.raw`${BOUNDARY}${SECRET_NOUN}(?:\s+(?:is|to)|\s*[:=]|\s+(?=["']))\s*${QUOTED_OR_WORD}(?=\s+(?:verified|tested|passed|failed|done)\.?$)`, "giu"), "[credential]"],
-	[new RegExp(String.raw`(\b[\w.-]{1,40}[_-](?:pass|password|passwd|passphrase|passcode|pwd|token|secret|auth|(?:access|api|session|secret|private)[_-]?key|client[_-]?secret|access[_-]?token|refresh[_-]?token|session_token))\s+(?:(?:is|was|to|equals|now|currently|set)\s+){0,4}(?![:=])${ARGUMENT}`, "gi"), "$1 [credential]"],
-	[new RegExp(String.raw`(\b${SECRET_NAME})["'\x60*]{0,3}\s*[:=]\s*${QUOTED_OR_WORD}`, "gi"), "$1=[credential]"],
+	[new RegExp(String.raw`(\b[\w.-]{1,40}[_-](?:pass|password|passwd|passphrase|passcode|pwd|token|secret|auth|(?:access|api|session|secret|private)[_-]?key|client[_-]?secret|access[_-]?token|refresh[_-]?token|session_token))\s+(?:(?:is|was|to|equals|now|currently|set)\s+){0,4}(?![:=])${WORD}`, "gi"), "$1 [credential]"],
+	[new RegExp(String.raw`\b([A-Z][A-Z0-9]{0,30}(?:PASSWORD|PASSWD|TOKEN|SECRET))[ \t]+(?![:=])(?=\S)${WORD}`, "g"), "$1 [credential]"],
+	[new RegExp(String.raw`(\b${SECRET_NAME})["'\x60*]{0,3}\s*[:=]\s*${WORD}`, "gi"), "$1=[credential]"],
 	[/=\[credential\][^\n]*(?:\n[ \t]+[^\n]*)+/g, "=[credential]"],
 	[new RegExp(String.raw`(\b${SECRET_NAME})\s+(?=[\w/+=.~-]*\d)[\w/+=.~-]{12,}`, "gi"), "$1 [credential]"],
-	[new RegExp(String.raw`\b(?:bearer|basic|token|secret)\s+(?=["'\x60])${QUOTED_OR_WORD}`, "gi"), "[credential]"],
-	[/\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]{6,}/gi, "[credential]"],
+	[new RegExp(String.raw`\b(?:bearer|basic|token|secret)\s+(?=["'\x60])${WORD}`, "gi"), "[credential]"],
+	[new RegExp(String.raw`\b(?:[Bb]earer|[Bb]asic|BEARER|BASIC)\s+(?=${OPAQUE_VALUE})${WORD}`, "g"), "[credential]"],
 	[/\b(?:AIza[\w-]{20,}|npm_[A-Za-z0-9]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|glpat-[\w-]{16,}|sk-(?:ant-|proj-)?[\w-]{16,}|[rs]k_(?:live|test)_\w{16,}|xox[abprs]-[\w-]{10,}|(?:AKIA|ASIA)[0-9A-Z]{16}|hf_[A-Za-z]{30,}|SG\.[\w-]{16,}\.[\w-]{16,}|eyJ[\w-]{10,}\.[\w-]{10,}(?:\.[\w-]*)?)/g, "[credential]"],
 	[/\b[\w.%+-]{1,100}:[^\s@/]{1,200}@(?=[\w-])/g, "[credential]@"]
 ];
@@ -8950,6 +8999,20 @@ function recordAttempt(o, attempt) {
 	trimAttempts(o);
 	return rows.at(-1)?.id === id;
 }
+/**
+* Whether a phase's saved pull request is the run's own: in the run's repository, its number in the URL, from the
+* phase's dedicated branch. Shared by the outcome and the graph, so neither calls a foreign pull request delivered.
+*/
+function ownPull(o, p) {
+	const d = p.delivery;
+	const repo = parseRepo(runRepository(o));
+	if (!repo || !d?.pull || !Number.isSafeInteger(d.pull.number) || d.pull.number < 1 || d.pull.url !== `https://${repo.host}/${repo.owner}/${repo.repo}/pull/${d.pull.number}`) return false;
+	try {
+		return d.branch === phaseBranch(p);
+	} catch {
+		return false;
+	}
+}
 /** Display only. The driver still schedules from the saved status, jobs and gates.
 * A legacy wrap can have reached "done" after a negative or missing check. */
 function runOutcome(o) {
@@ -8969,15 +9032,7 @@ function runOutcome(o) {
 		if (policy) {
 			const d = p.delivery;
 			if (p.skipped || !d || policy.issues && !p.issue || policy.validation && !d.validation || !managedReviewComplete(o, p) || (o.settings.commit || policy.ci || policy.pullRequests || automaticPush(o)) && (!d.head || d.head === d.start) || (policy.ci || policy.pullRequests || automaticPush(o)) && d.pushed !== d.head || policy.ci && d.ciPassedHead !== d.head || policy.pullRequests && (!d.pull || d.branch === d.base || policy.merge && !d.merged) || policy.taskIssues && p.tasks?.some((t) => !t.issue || !t.issueClosed)) return "unverified";
-			if (policy.pullRequests) {
-				const repo = parseRepo(runRepository(o));
-				if (!repo || !d.pull || !Number.isSafeInteger(d.pull.number) || d.pull.number < 1 || d.pull.url !== `https://${repo.host}/${repo.owner}/${repo.repo}/pull/${d.pull.number}`) return "unverified";
-				try {
-					if (d.branch !== phaseBranch(p)) return "unverified";
-				} catch {
-					return "unverified";
-				}
-			}
+			if (policy.pullRequests && !ownPull(o, p)) return "unverified";
 		}
 		if (p.skipped) {
 			exception = true;

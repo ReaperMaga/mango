@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { History, Eye, RotateCcw, Trash2 } from 'lucide-vue-next'
 import { titleOf } from '~/utils/orchestration'
+import { graphTitle } from '~/utils/runGraph'
 import { runOutcomeView, runState, runTone } from '~/utils/orchestratorView'
 import type { Orchestration } from '~/types/orchestration'
 import { fullDateTime, shortAgo, useNow } from '~/utils/time'
@@ -71,9 +72,9 @@ function remove(id: string) {
         <li v-for="{ run: r, result } in entries" :key="r.id" class="hist__item" :class="{ 'is-viewing': viewing === r.id }">
           <div class="hist__row">
             <div class="hist__main">
-              <span class="hist__title" :title="titleOf(r)">{{ titleOf(r) || t('orchestrator.untitled') }}</span>
+              <span class="hist__title" :title="graphTitle(titleOf(r))">{{ graphTitle(titleOf(r)) || t('orchestrator.untitled') }}</span>
               <span class="hist__meta tabular" :title="fullDateTime(r.createdAt)"><span :class="result.tone && `is-${result.tone}`">{{ result.text }}</span> · {{ shortAgo(r.updatedAt, now) }}</span>
-              <span v-if="result.why" class="hist__why" :title="result.why">{{ result.why }}</span>
+              <span v-if="result.why" class="hist__why" :title="graphTitle(result.why)">{{ graphTitle(result.why) }}</span>
             </div>
             <div class="hist__tools">
               <UiButton size="sm" variant="ghost" :aria-pressed="viewing === r.id" @click="view(viewing === r.id ? null : r.id)"><Eye /> {{ t('orchestrator.history.view') }}</UiButton>
