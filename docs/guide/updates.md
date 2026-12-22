@@ -4,7 +4,7 @@ Mango updates itself from its [GitHub releases](https://github.com/ReaperMaga/ma
 
 ## How Mango checks
 
-A few seconds after launch, and then every hour while it runs, Mango reads the update information attached to the latest release. If that release is newer than the version you run, an **Update** button appears in the titlebar, next to the window controls.
+A few seconds after launch, and then every hour while it runs, Mango reads the update information attached to the latest release. If that release is newer than the version you run, an **Update** button appears in the title bar, next to the window controls.
 
 Checking sends nothing about you or your projects: it downloads one small file from GitHub.
 
@@ -12,11 +12,11 @@ To turn the automatic checks off, go to **Settings > Technical > Maintenance** a
 
 ## Installing an update
 
-Click **Update** in the titlebar and choose **Update and restart**, or use the button of the same name in **Settings > Technical > Maintenance**. **Release notes** opens the release on GitHub first, if you want to see what changed.
+Click **Update** in the title bar and choose **Update and restart**, or use the button of the same name in **Settings > Technical > Maintenance**. **Release notes** opens the release on GitHub first, if you want to see what changed.
 
 Mango then:
 
-1. downloads the installer for your platform, showing its progress in the titlebar,
+1. downloads the installer for your platform, showing its progress in the title bar,
 2. checks its signature, and refuses an installer that was not signed by the Mango release build,
 3. installs it and starts the new version.
 

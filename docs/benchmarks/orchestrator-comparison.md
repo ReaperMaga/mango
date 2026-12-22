@@ -36,7 +36,7 @@ Three diagnostics reproduce bugs of the old version, where a run ended as done w
 
 The first one now costs two more turns. That is the price of fixing the finding.
 
-These runs had **Decide for me** off. With it on, an incomplete run first goes back to the lead for the missing work
+These runs had **Decide for me** (now **Keep going without me**) off. With it on, an incomplete run first goes back to the lead for the missing work
 (`tests/runUnattended.test.ts`), which costs further turns.
 
 ## Git work

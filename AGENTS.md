@@ -59,28 +59,31 @@ The dev port is **1420** (`nuxt.config.ts` and `src-tauri/tauri.conf.json` must 
 ```
 app/
   agents/            claude.ts, codex.ts: CLI protocol -> AgentEvents. index.ts: runs turns, bridges to Rust. keeper.ts: keeps a chat's CLI process between turns
-  assets/css/        tokens.css (the only source of colour/type/space/radius/motion), base.css
-  components/        AppTitlebar, AppSidebar (threads) + AppSidebarFoot (account, usage, help, settings), AppToolStrip + AppToolPanel (right tool windows), AppWorkspace, ChatArea, CommandPalette
+  assets/css/        tokens.css (the only source of colour/type/space/radius/motion), base.css, parts.css (the shared parts, `m-*`: rows, tabs, bars, sections, boxes; menus `pop-*`)
+  components/        AppTitlebar + AppProjectMenu, AppSidebar (projects as folders: AppSidebarProject, AppSidebarChats, AppSidebarThread, AppSidebarSub, AppSidebarOrchestrator, AppSidebarPlugins) + AppSidebarFoot (account, usage, help, settings),
+                     AppToolPanel (the right tool window, its tabs) + AppToolButtons (its buttons while it is closed), AppWorkspace, ChatArea (tabs and panes), AppActivity (what needs you), AppStatusBar, AppFocusRail, CommandPalette
     chat/            ChatPane, ChatMessage, ChatTool, ChatApproval, ChatComposer, ChatWorking, ChatBreak (offers to compact a large chat after a break)
-    orchestrator/    the Orchestrator tab: OrchestratorPane (header; setup or overview), OrchestratorSetup + OrchestratorTeam + OrchestratorPersonaEditor + OrchestratorRunPicker
-                     (goal, the team, a persona's agent and model), OrchestratorGenerateDialog (a team written by an agent), OrchestratorOverview + OrchestratorPhase +
-                     OrchestratorMeter + OrchestratorControls (progress, phases, team, numbers, activity), OrchestratorMessages (the goal and the person's
-                     messages to the team, Steer now), OrchestratorHistory (earlier runs), OrchestratorChatChip;
-                     AppSidebarOrchestrator (a project's run and its team's chats, above the chat sections)
+    orchestrator/    the Orchestrator tab: OrchestratorPane (setup or a run), OrchestratorSetup + OrchestratorTeam + OrchestratorPersonaEditor + OrchestratorRunPicker
+                     (goal, the team, a persona's agent and model), OrchestratorGenerateDialog (a team written by an agent); OrchestratorRun (a run in the reading column):
+                     OrchestratorRunGraph + OrchestratorStep (its steps, drawn from utils/runSteps.ts with the lines of composables/runWires.ts), OrchestratorTimeline,
+                     OrchestratorMade (results), OrchestratorDock (state, questions, pause, messages to the team); OrchestratorRunPanel (the Run tool window:
+                     OrchestratorTeamPanel, OrchestratorStepPanel, OrchestratorPhasePanel, OrchestratorPlanPanel), OrchestratorDialogs (every dialog of a run),
+                     OrchestratorHistory (earlier runs), OrchestratorInbox (what needs an answer, all projects), OrchestratorChatChip
     git/             GitPanel (Changes tool window), GitDiffPane + GitDiff (main-pane diffs), GitBranchPopup, GitLogPanel (the Git log, a bottom panel tab) + GitLogGraph, GitLogRefs, GitLogCommit, GitCommitDiffPane (a commit's file diff in a tab)
     files/           FilesPanel (Files tool window), FilesEditorPane (Monaco editor tab), FilesDecompiledPane (a library's decompiled source, read-only), FilesImageView (pictures, SVG preview)
     browser/         BrowserPane (a browser tab: toolbar over the placeholder its native webview covers)
     links/           LinksPanel (Pull requests tool window: the chat's linked pull requests and issues), LinksItem, LinksCheckLog (a GitHub Actions job's log), LinksPicker (pick an open pull request or issue to link)
     releases/        ReleasesPanel (Releases tool window: the project's GitHub releases and the workflow runs building them), ReleasesItem
     actions/         ActionsPanel (Actions tool window: the project's recent workflow runs or GitLab pipelines, all branches or the current one), ActionsRun (one run's jobs)
-    plugins/         Settings > Plugins: PluginsBrowse (the official catalog: search, filters), PluginsInstalled, PluginDetail (+ PluginSettingsForm), PluginAddDialog (from a git link or a local folder), PluginViewHost (renders any plugin-provided view)
-    settings/        SettingsView and its sections (General, Agents, Environments, Lore (SettingsLore + SettingsLoreServer, SettingsLoreForm; a server on a machine of one's own is set up in Environments), Terminal, Editor + SettingsLanguageServers, Voice, Appearance), and project settings: ProjectEnv (+ ProjectEnvFields), a project's .env files
-    envs/            remote environments inside Settings: server and instance pages, dialogs, EnvTerminal, EnvDesktop; EnvMachineDialog (Add machine:
-                     a single machine or an Incus server), EnvComponentPicker, EnvMachineLore + EnvMachineLoreDialog + EnvMachineLoreFields (a machine's Lore server)
+    plugins/         Settings > Plugins, one page: PluginsInstalled, PluginsCatalog (the official catalog and added repositories), PluginsRepos, PluginDetail (+ PluginSettingsForm), PluginInstallDialog, PluginAddDialog (from a git link or a local folder), PluginViewHost (renders any plugin-provided view)
+    settings/        SettingsView and its pages, built from SettingsSection, SettingsGroup, SettingsRow and SettingsItem (General, Appearance + SettingsSchemePicker, Editor + SettingsLanguageServers, Terminal, Voice, Agents, Environments, Lore (SettingsLore + SettingsLoreServer, SettingsLoreForm; a server on a machine of one's own is set up in Environments)), and project settings: ProjectEnv (+ ProjectEnvFields), a project's .env files
+    envs/            remote environments inside Settings: EnvHome (the list), server and instance pages built from EnvStrip (the one thing to do next), EnvToolRow (an agent or tool: version, install, sign-in), EnvFact, EnvPeople;
+                     EnvSignIn (one sign-in at a time), EnvLog (output on demand), EnvToolPicker, EnvDialogs, EnvDesktop; EnvMachineDialog (Add machine: a single machine or an Incus server),
+                     EnvMachineLore + EnvMachineLoreDialog + EnvMachineLoreFields (a machine's Lore server). AppToolEnv shows the same beside a chat
     setup/           GettingStarted: the first-run dialog that installs and signs in to agents
     terminal/        TerminalPanel, TerminalView (xterm.js)
-    ui/              UiButton, IconButton, UiMenu, UiDialog, UiField, RipenessDot, MangoMark
-  composables/       useBackend.ts (typed IPC + browser mock), useOverlay.ts (HTML layers that hide the browsers' native views), mockGit.ts, mockFiles.ts, mockGithub.ts, mockReleases.ts, useReleaseWatch.ts (keeps the Releases button's mark current), useActionsWatch.ts (the same for the Actions window), panelTabs.ts (the bottom panel's tabs: built-in and plugins'), useGitLogView.ts (the Git log's loading, search and selection), monaco.ts (lazy Monaco + token theme, text-only markdown), editorDocuments.ts (model URIs, reloads as edits, jumps between files), editorCompletion.ts, editorFeel.ts (caret, suggestions), useAutoSave.ts (when the app asks for saves), useIdleCompaction.ts (compacts large chats by themselves, when chosen), windowClose.ts (saves before a window goes), useShortcuts.ts
+    ui/              the one set of controls: UiButton, IconButton, UiInput, UiSearch, UiTextarea, UiSelect, UiSegmented, UiSwitch, UiCheckbox, UiRadio, UiField; UiMenu, UiDialog, UiStatus (a dot and a word), UiTreeLines, UiFolderIcon, RipenessDot, MangoMark
+  composables/       useBackend.ts (typed IPC + browser mock), useOverlay.ts (HTML layers that hide the browsers' native views), mockGit.ts, mockFiles.ts, mockGithub.ts, mockReleases.ts, useReleaseWatch.ts (keeps the Releases button's mark current), useActionsWatch.ts (the same for the Actions window), panelTabs.ts (the bottom panel's tabs: built-in and plugins'), useGitLogView.ts (the Git log's loading, search and selection), monaco.ts (lazy Monaco + token theme, text-only markdown), editorDocuments.ts (model URIs, reloads as edits, jumps between files), editorCompletion.ts, editorFeel.ts (caret, suggestions), useToolWindows.ts (which tool windows there are, for the panel and its buttons), envView.ts + envActions.ts (an environment as its page and the tool window show it; installs that go on when the page is left), useFileFind.ts, useAutoSave.ts (when the app asks for saves), useIdleCompaction.ts (compacts large chats by themselves, when chosen), windowClose.ts (saves before a window goes), useShortcuts.ts
   coordinator/       the Orchestrator's coordinator, a plain-Node program that drives a run inside a remote environment: coordinator.ts (the core), main.ts (the
                      program: real adapters as child processes), turn.ts (agent events into a chat's messages), shared.ts (the shared folders on disk),
                      tracker.ts (GitHub through `gh` there), providers.ts (the handoff), preview.ts (the same core in `pnpm dev`); built into src-tauri/resources/coordinator.mjs
@@ -105,8 +108,11 @@ app/
                      loreMachine.ts (a single machine: the destination as the backend checks it, its environment name, a Lore server's client address; plain-Node testable),
                      machineLore.ts (a machine's Lore server as the form has it, turned into a `LoreSetup`),
                      orchestration.ts (the Orchestrator's logic: what is next (`nextJob`), applying replies, prompts, parsers, statistics), orchestrationEngine.ts (`drive`: runs the jobs,
-                     pause and stop), runUnattended.ts ("Decide for me": settling and repairing instead of pausing), mockTeam.ts (the preview's simulated team), orchestratorTabs.ts, orchestratorView.ts (all plain-Node testable),
+                     pause and stop), runUnattended.ts ("Decide for me", shown as "Keep going without me": settling and repairing instead of pausing), mockTeam.ts (the preview's simulated team), orchestratorTabs.ts, orchestratorView.ts (all plain-Node testable),
                      orchestrationTracker.ts (planning on GitHub: issue bodies and comments, reading an issue back, whose comments count; plain-Node testable),
+                     runSteps.ts (a run as steps, layer by layer: what the graph, the timeline and the Run tool window draw), runFind.ts (finding a step in it),
+                     treeLines.ts (the lines of a tree of flat rows), fileFind.ts (finding a file by part of its name), forgeState.ts (icon and tone of a workflow run's state),
+                     envProgress.ts + envSignIn.ts (how far an install in an environment is, what a CLI signing in there asks for; plain-Node testable),
                      sharedRuns.ts + remoteRuns.ts (a remote project's runs mirrored into its environment, and who may drive one), envShared.ts (`env://@` in shared files),
                      callAgent.ts (`/ask`: parsing, what the called agent and the caller's own get; plain-Node testable)
 src-tauri/src/
@@ -350,7 +356,7 @@ mobile/              the iOS app (Expo SDK 58, React Native, expo-router): its o
   through `ChatMarkdown` or as plain text. A persona's standing instructions (`systemPromptFor`) go on the CLI's command line: they stay short and on one
   line for Claude Code, and a brief or goal too long for them goes with the first job (`firstJobLead`). Only the window that holds a run's project drives
   and saves it. Prove engine changes with `tests/orchestrationEngine.test.ts` and a simulated run in `pnpm dev` (`utils/mockTeam.ts`).
-- "Decide for me" (`settings.unattended`, `utils/runUnattended.ts`; on in new runs): where `drive` would pause by itself, `unblock` settles the decision or repairs
+- "Decide for me" (shown as "Keep going without me"; `settings.unattended`, `utils/runUnattended.ts`; on in new runs): where `drive` would pause by itself, `unblock` settles the decision or repairs
   the job and the run resumes in the same step, so no window ever shows it paused or needing the person. Every try is counted in the record
   (`o.unattended`, `MAX_REPAIRS`), so neither a loop nor a restart gets more. It never answers for GitHub (`publication`), never lets a managed run
   close a phase it did not prove, never undoes the person's Pause or Stop, and never grants a permission: in Full auto what still asks is refused,
@@ -463,12 +469,16 @@ All UI work goes through the **impeccable** design skill, vendored at `.claude/s
 3. Build with the tokens in `app/assets/css/tokens.css` only. Named rules from `DESIGN.md` that matter most:
    - `--accent` is a fill (with `--accent-fg` on it); accent-coloured text and icons use `--accent-ink`.
    - Status colours have a mark grade (`--ripe-*`) and a text grade (`--ripe-*-fg`).
-   - Depth comes from lightness steps (app < canvas < panel < raised); shadows only on floating layers.
+   - One sheet on the ground: panels share it, split by hairlines, no cards in cards; shadows only on floating layers.
+   - Edges: in a panel boxes start at 8px, icons and headings at 16, text beside an icon at 40, each tree level 16 further.
+   - Fields, toggles, selects and buttons are the shared controls in `components/ui/`, never a raw `<input>` or `<select>` of a view's own.
+   - Two weights (400 and `var(--strong)`), the type sizes of `tokens.css`, and check marks at the end of a menu row.
    - Monospace is for code, paths, branches and the terminal only.
    - Thread status is shown with the ripeness dot (`ui/RipenessDot.vue`): colour plus fill level.
 4. Bans from the craft floor: no kicker/eyebrow labels over headings, no gradient text, no side-stripe
    borders, no emoji as icons (use `lucide-vue-next`), no same-size icon cards as page structure, no glass.
-5. After the change, run `.claude/skills/impeccable/scripts/impeccable detect --json app` and fix what it finds.
+5. After the change, run `node --test tests/design.test.ts` (it reads every component for raw controls, colours, sizes, weights and corners; an exception
+   goes into its `ALLOWED` list with a reason) and `.claude/skills/impeccable/scripts/impeccable detect --json app`, and fix what they find.
 6. Look at the result in both themes (`<html data-theme="dark|light">`) at 1440x900 and at the minimum
    window size, 960x600.
 7. For a new surface or a larger redesign, finish with the `impeccable-finish-reviewer` agent, and update

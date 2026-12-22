@@ -1,6 +1,6 @@
 # Changes
 
-The Changes view is Mango's source control panel. It lives in the left sidebar, next to the chat list: switch to it with the second icon at the top of the sidebar or <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>G</kbd>. The icon shows how many files have changed.
+The Changes view is Mango's source control panel. It is a tab of the tool window on the right: open it with its icon at the end of the tab bar or <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>G</kbd>. The tab shows how many files have changed.
 
 Mango shells out to your own `git`, so it sees exactly what `git status` sees, uses your git configuration, and never waits on a prompt nobody can see. It refreshes on its own every few seconds while the window is visible, and after every action; the refresh button forces it.
 
@@ -77,7 +77,7 @@ A branch that does not track a remote branch yet gets **Publish branch** instead
 
 ## Git log
 
-For the commits, open the **Git log**: the button at the foot of the tool stripe, <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>9</kbd>, or **Show Git log** in the command palette. It is a tab in the bottom panel and shows the history of the folder in view (the active chat's worktree when it has one) as a commit graph, with branches and merges as coloured lanes and branch, remote and tag chips on their commits.
+For the commits, open the **Git log**: <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>9</kbd>, its tab in the bottom panel, or **Show Git log** in the command palette. It is a tab in the bottom panel and shows the history of the folder in view (the active chat's worktree when it has one) as a commit graph, with branches and merges as coloured lanes and branch, remote and tag chips on their commits.
 
 - **Details**: the selected commit's message, author, parents (click one to go to it) and changed files sit beside the log. Drag the edge between them to resize. Click a file, or press <kbd>Enter</kbd> on it, for its diff in a tab (a picture, video or sound file shows its version in that commit, and an SVG as a picture with a Preview / Diff switch), with **Open file** for the file in your working copy.
 - **Search**: <kbd>Ctrl</kbd> <kbd>F</kbd> in the tab. Text finds commits whose message contains it and `author:name` finds an author. Four or more hex digits jump to that commit. <kbd>Esc</kbd> clears the search.
@@ -91,7 +91,7 @@ If you had installed the Git log plugin, Mango no longer runs it: the tab's plac
 
 ## Branches
 
-Click the branch name, in the titlebar or at the top of the Changes view, to open the branch popup. Type to search branches and actions; use <kbd>↑</kbd> <kbd>↓</kbd> and <kbd>Enter</kbd>, <kbd>→</kbd> to open a branch's actions and <kbd>←</kbd> or <kbd>Esc</kbd> to go back.
+Click the branch name, in the title bar or at the top of the Changes view, to open the branch popup. Type to search branches and actions; use <kbd>↑</kbd> <kbd>↓</kbd> and <kbd>Enter</kbd>, <kbd>→</kbd> to open a branch's actions and <kbd>←</kbd> or <kbd>Esc</kbd> to go back.
 
 At the top are actions for the current branch:
 
@@ -110,6 +110,6 @@ Below them, **Local** and **Remote** branches. Branch names with slashes (`featu
 
 A branch checked out in one of the project's worktrees carries a small folder mark at the end of its row. Git checks a branch out in one folder only, so its actions offer **Go to its worktree** and **New chat there** instead of **Checkout** (a double-click or <kbd>Enter</kbd> goes there too). Deleting such a branch takes its worktree with it, unless the worktree has uncommitted changes or a chat is still working in it.
 
-In a chat's worktree the Changes view shows a strip at the top: how many commits it is ahead of the branch it was made from (and behind, when that branch moved on), **Merge into** that branch and **Pull request**; its **…** has **Update from** the base, **Show in Worktrees**, **Reveal in Files**, **Open terminal here** and **Remove worktree…**, the same actions as the [Worktrees popup](./chats#the-worktrees-popup), whose widget stands beside the branch in the titlebar.
+In a chat's worktree the Changes view shows a strip at the top: how many commits it is ahead of the branch it was made from (and behind, when that branch moved on), **Merge into** that branch and **Pull request**; its **…** has **Update from** the base, **Show in Worktrees**, **Reveal in Files**, **Open terminal here** and **Remove worktree…**, the same actions as the [Worktrees popup](./chats#the-worktrees-popup), whose widget stands beside the branch in the title bar.
 
 Deleting removes only the local branch; the remote branch, if any, stays. You cannot delete the branch you are on. If the branch has commits that are not merged anywhere, git refuses and Mango offers **Delete anyway**.
