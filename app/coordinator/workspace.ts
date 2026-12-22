@@ -45,9 +45,17 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest, au
       throw new Error(why || 'Git could not check the worker workspace.')
     }
   }
-  if (!same(dir, git(dir, ['rev-parse', '--show-toplevel']).trim())) throw new Error('Open the Git repository root to use worktrees.')
-  const head = oid(git(dir, ['rev-parse', '--verify', 'HEAD']).trim())
-  const common = realpathSync.native(resolve(dir, git(dir, ['rev-parse', '--git-common-dir']).trim()))
+  // One process for the root, the shared Git folder and HEAD (`--verify`: a revision, never a file named HEAD). A path
+  // holding a line break gives more lines than three, and is refused like any other mismatch.
+  const lines = (out: string, n: number) => {
+    const v = out.replace(/\r?\n$/, '').split(/\r?\n/)
+    if (v.length !== n) throw new Error('Git could not check the worker workspace.')
+    return v
+  }
+  const [top, commonDir, headLine] = lines(git(dir, ['rev-parse', '--show-toplevel', '--git-common-dir', '--verify', 'HEAD']), 3)
+  if (!same(dir, top!)) throw new Error('Open the Git repository root to use worktrees.')
+  const head = oid(headLine!)
+  const common = realpathSync.native(resolve(dir, commonDir!))
   const data = join(common, 'mango-runs', digest(dir, run))
   const clean = () => !git(dir, ['status', '--porcelain', '-z', '--untracked-files=all'])
   if (op === 'preflight') {
@@ -84,9 +92,14 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest, au
     })
   }
   const diff = (from: string, to: string) => git(dir, ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--binary', oid(from), oid(to), '--'])
-  function changes(base: string, now: string): RunChanges {
+  /** The files that differ between two trees: what most checks need, without the patch text. */
+  function names(base: string, now: string): string[] {
     const files = split(git(dir, ['diff', '--no-renames', '--name-only', '-z', oid(base), oid(now), '--']))
     if (files.some(f => !safe(f) || excluded.test(f))) throw new Error('Review sensitive or unsupported files before integrating.')
+    return files
+  }
+  function changes(base: string, now: string): RunChanges {
+    const files = names(base, now)
     const patch = git(dir, ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', base, now, '--'])
     return { base, current: now, patch: patch.length > 200000 ? '' : patch, files: files.slice(0, 500) }
   }
@@ -128,20 +141,21 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest, au
     authorize?.()
     git(dir, ['worktree', 'add', '-b', branch, '--', path, head])
   }
-  if (realpathSync.native(path) !== path || !same(common, resolve(path, git(path, ['rev-parse', '--git-common-dir']).trim())) ||
-      git(path, ['symbolic-ref', '--short', 'HEAD']).trim() !== branch || git(path, ['rev-parse', 'HEAD']).trim() !== rec.head) {
-    throw new Error('The worker branch or revision changed. Inspect it before integrating.')
-  }
+  const moved = () => new Error('The worker branch or revision changed. Inspect it before integrating.')
+  if (realpathSync.native(path) !== path) throw moved()
+  const [pathCommon, pathHead] = lines(git(path, ['rev-parse', '--git-common-dir', '--verify', 'HEAD']), 2)
+  if (!same(common, resolve(path, pathCommon!)) || git(path, ['symbolic-ref', '--short', 'HEAD']).trim() !== branch || pathHead !== rec.head) throw moved()
   if (op === 'open') {
     if (!rec.before) {
       const initial = tree(path)
+      // Read again only after the inputs were applied: an unchanged worktree was just read, with nothing written since.
       if (initial !== rec.base) {
         const input = diff(head, rec.base)
         if (!input || initial !== git(dir, ['rev-parse', 'HEAD^{tree}']).trim()) throw new Error('Worker inputs have changed.')
         authorize?.()
         git(path, ['apply', '--whitespace=nowarn', '-'], input)
+        if (tree(path) !== rec.base) throw new Error('Could not transfer the integrated inputs.')
       }
-      if (tree(path) !== rec.base) throw new Error('Could not transfer the integrated inputs.')
       rec.before = rec.base
       store(rec)
     }
@@ -174,8 +188,8 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest, au
     // A person resolved overlapping changes in the lead folder. Only acknowledge the exact tree
     // they inspected, without applying the worker patch again or absorbing unrelated dirty files.
     if (now !== oid(request.acceptCurrent)) throw new Error('The resolution changed. Inspect the combined files again.')
-    const extra = changes(last(), now)
-    if (extra.files.length >= 500 || extra.files.some(f => !delta.files.includes(f))) throw new Error('Set aside unrelated changes before accepting this resolution.')
+    const extra = names(last(), now)
+    if (extra.length >= 500 || extra.some(f => !delta.files.includes(f))) throw new Error('Set aside unrelated changes before accepting this resolution.')
     rec.applying = now
   }
   if (rec.applied || rec.applying === now) {
@@ -186,16 +200,16 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest, au
     return { workspace: rec, changes: delta }
   }
   if (previous) {
-    const changed = changes(rec.base, previous.snapshot!)
+    const changed = names(rec.base, previous.snapshot!)
     const norm = (p: string) => p.normalize().toLowerCase().replaceAll('\\', '/')
-    if (changed.files.length >= 500 || !rec.inputs || changed.files.some(file => rec.inputs!.some(path => {
+    if (changed.length >= 500 || !rec.inputs || changed.some(file => rec.inputs!.some(path => {
       const a = norm(file), b = norm(path)
       return a === b || a.startsWith(b + '/') || b.startsWith(a + '/')
     }))) throw new Error('The previous phase changed an independent task input. Inspect both diffs before integrating.')
   }
   if (now !== baseline && last() !== now) throw new Error('The project changed outside this run. Inspect both changes before integrating.')
-  const other = changes(rec.base, now)
-  if (other.files.length >= 500 || delta.files.some(f => other.files.includes(f))) throw new Error('Worker changes overlap. Inspect both diffs and resolve the conflict.')
+  const other = names(rec.base, now)
+  if (other.length >= 500 || delta.files.some(f => other.includes(f))) throw new Error('Worker changes overlap. Inspect both diffs and resolve the conflict.')
   const patch = diff(rec.base, result)
   if (patch) {
     git(dir, ['apply', '--check', '--whitespace=nowarn', '-'], patch)

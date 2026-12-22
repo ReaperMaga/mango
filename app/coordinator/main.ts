@@ -11,6 +11,7 @@ import { execFile, spawn } from 'node:child_process'
 import { utimesSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
 import type { AgentTransport, SpawnFn } from '../agents/types.ts'
 import claudeAdapter from '../agents/claude.ts'
 import codexAdapter from '../agents/codex.ts'
@@ -19,6 +20,7 @@ import { startCoordinator } from './coordinator.ts'
 import { parseHandoff, providerSpawn, type Handoff, type HandoffProvider } from './providers.ts'
 import { diskStore, diskTemp } from './shared.ts'
 import { workspaceOperation } from './workspace.ts'
+import { workspaceRunner, workspaceWorker, type WorkspaceWorkerData } from './workspaceRunner.ts'
 import { environmentWorkflow } from './workflow.ts'
 import { pushRun, type GhExec } from './tracker.ts'
 
@@ -126,6 +128,12 @@ function commandExec(bin: 'gh' | 'git', path: string, cwd?: string): GhExec {
 }
 
 async function main() {
+  // A workspace operation's own thread (`workspaceRunner.ts`), started from this same file.
+  if (!isMainThread) {
+    const data = workerData as WorkspaceWorkerData | null
+    if (data?.mangoWorkspace === 1 && parentPort) workspaceWorker({ data, post: m => parentPort!.postMessage(m), operation: workspaceOperation })
+    return
+  }
   if (process.argv[2] === '--workspace' && process.env.MANGO_WORKSPACE_REQUEST) {
     try {
       const request = JSON.parse(process.env.MANGO_WORKSPACE_REQUEST)
@@ -163,10 +171,11 @@ async function main() {
     handoff,
     adapters: { claude: claudeAdapter, codex: codexAdapter, opencode: opencodeAdapter },
     spawnFor: spawnFor(a.dir, path),
-    workspace: async (request, authorize) => workspaceOperation(a.dir, request, authorize),
+    // Git work in a worker thread: Pause, Stop, the inbox and the heartbeat are read while it runs.
+    workspace: workspaceRunner(a.dir, data => new Worker(new URL(import.meta.url), { workerData: data })),
     gh: commandExec('gh', path),
     workflow: environmentWorkflow(commandExec('git', path, a.dir), commandExec('gh', path)),
-    push: repo => pushRun(repo, commandExec('git', path, a.dir)),
+    push: (repo, authorize) => pushRun(repo, commandExec('git', path, a.dir), authorize),
     log: line => console.log(`${stamp()} ${line}`),
   })
   for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(sig, () => handle.terminate())
