@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.59.1
+
+### Fixes
+
+- Read the phases of an Orchestrator workflow by their proper names, such as "Visual review" instead of "visual review", in your interface language.
+
 ## 0.59.0
 
 ### New
