@@ -252,7 +252,7 @@ The ripening scale. Each status has a mark grade (`ripe-*`: the fruit, a border)
 - **Terminal palette** (`--term-*`): 16 ANSI colours per theme, also used by the Actions log and the editor's syntax. **File tints** (`--file-*`): icons of files only.
 
 ### Color Schemes
-Settings > Appearance offers other schemes. One sets the hue and tint of the grounds and its own accent family, some paint the grounds with a soft gradient through `--paint-app`, `--paint-sheet` and `--paint-accent`; plugins can add more. No scheme touches a status or diff colour, and no component knows which scheme is on.
+Settings > Appearance offers other schemes. One sets the hue and tint of the grounds and its own accent family, some paint the grounds with a soft gradient through `--paint-app`, `--paint-sheet` and `--paint-accent`; plugins can add more. No scheme touches a status or diff colour, and no component knows which scheme is on. The picker shows each scheme as a small window with its name, solid ones and gradients under their own heading; a gradient is drawn stronger there than in the window (`--swatch-app`, `--swatch-sheet`), or it would look flat at that size.
 
 ### Named Rules
 **The Two Jobs Rule.** Colour is either "do this next" (the accent) or "this is how it is going" (a status). An icon, a heading, a count, a category or a selected row is gray.

@@ -37,6 +37,11 @@ export const appearance = {
     label: 'Color scheme',
     hint: 'Tints the background and sets the accent color. Status colors stay the same.',
     from: 'From {plugin}',
+    groups: {
+      solid: 'Solid',
+      gradient: 'Gradient',
+      plugins: 'From plugins',
+    },
     names: {
       mango: 'Mango',
       dusk: 'Dusk',
