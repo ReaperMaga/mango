@@ -9,7 +9,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Orchestration, RunChanges } from '../app/types/orchestration.ts'
-import { applyBuild, applyFix, applyPlan, applyReview, dueReviewers, newOrchestration, newPersona, nextJob, normalizeOrchestration, startRun } from '../app/utils/orchestration.ts'
+import { applyBuild, applyFix, applyPlan, applyReview, dueReviewers, incompleteReview, newOrchestration, newPersona, nextJob, normalizeOrchestration, startRun } from '../app/utils/orchestration.ts'
 import { changedSince, MAX_SCOPE_FILES, reviewScope } from '../app/utils/runReviewImpact.ts'
 import { knowledgeLines, runKnowledge } from '../app/utils/runKnowledge.ts'
 import { closureHolds } from '../app/utils/runDecisions.ts'
@@ -172,4 +172,14 @@ test('the setting is off by default, kept only as true, and off adds no recheck 
   assert.deepEqual(closureHolds(o, o.phases[0]!).filter(h => /Recheck/.test(h)), [])
   // The scope is still recorded: turning the setting on later has what it needs.
   assert.ok(o.phases[0]!.rounds[0]!.scope)
+})
+
+test('a recheck round opened by an incomplete review keeps what it saw, so an unaffected approver gets no extra turn', () => {
+  const o = fixed(diff({ 'src/a.ts': 'one', 'src/b.ts': 'one' }))
+  const p = o.phases[0]!
+  assert.deepEqual(dueReviewers(o, p, 1), ['r-a'])
+  // The finding owner's recheck was blocked (Daybreak): the round now exists with its first review.
+  incompleteReview(o, 0, 1, 'r-a', Date.now())
+  assert.ok(p.rounds[1]!.scope, 'the round records the diff it was opened on')
+  assert.deepEqual(dueReviewers(o, p, 1), ['r-a'])
 })
