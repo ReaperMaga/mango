@@ -46,6 +46,7 @@ import { conflicts, parseGraph, placements, taskComplete, validGraph } from './r
 import { askPlan, awaitingPlan, closureHolds, invalidate, propose, reconcileScopes, recordEvidence, revisePhase, rewriteBlocked, REWRITE_LIMIT, syncCriteria, validFeedback } from './runDecisions.ts'
 import { checkSuperseded, completionRevision, runOutcome } from './runFacts.ts'
 import { affectedApprovers, reviewScope } from './runReviewImpact.ts'
+import { knowledgeLines, runKnowledge } from './runKnowledge.ts'
 import { cleanExcerpt } from './orchestrationSource.ts'
 import { managedReviewComplete } from './orchestrationWorkflow.ts'
 import { restoreRun, validOutcome } from './runRecord.ts'
@@ -1752,30 +1753,16 @@ function earlierPhases(o: Orchestration, i: number): string {
   return `Done so far:\n${done.map(({ p, n }) => `- ${n + 1}. ${p.title}${p.skipped ? ' (skipped: the person closed its issue)' : p.summary ? `: ${firstLine(p.summary)}` : ''}`).join('\n')}`
 }
 
-/** What a finished phase built, as much as a new conversation needs to find its way (each and all capped). */
-const ORIENT = { summary: 400, all: 2400, findings: 10 }
-
 /**
  * Where the run stands, for a persona whose conversation starts now and remembers nothing (`settings.freshPhases`):
- * the plan with each phase's state, what the finished phases built (capped), and the findings deferred so far. `at`:
- * the phase now (`o.phases.length` after the last).
+ * the plan with each phase's state, then what the record holds (`runKnowledge`: observed facts, the lead's summaries
+ * and the open points, each source-linked and bounded). `at`: the phase now (`o.phases.length` after the last).
  */
 function orientation(o: Orchestration, at: number): string {
-  const plan = planLines(o, at)
-  let room = ORIENT.all
-  const built: string[] = []
-  for (const [n, p] of o.phases.entries()) {
-    if (p.status !== 'done' || p.skipped || !p.summary || room <= 0) continue
-    const line = `- ${n + 1}. ${clean(maskCredentials(p.summary, ORIENT.summary), Math.min(ORIENT.summary, room))}`
-    built.push(line)
-    room -= line.length
-  }
-  const deferred = o.phases.slice(0, at).flatMap(p => findingsOf(p).filter(f => f.status === 'deferred'))
   return [
     'You start this in a new conversation and remember nothing of the run so far: read the code rather than assume what is there.',
-    plan,
-    built.length ? `What the finished phases built:\n${built.join('\n')}` : '',
-    deferred.length ? `Review findings left open so far:\n${deferred.slice(0, ORIENT.findings).map(f => `- ${f.severity}: ${f.title}${f.where ? ` (${f.where})` : ''}`).join('\n')}${deferred.length > ORIENT.findings ? `\n- and ${deferred.length - ORIENT.findings} more` : ''}` : '',
+    planLines(o, at),
+    knowledgeLines(runKnowledge(o, at)),
     messageLines(o),
   ].filter(Boolean).join('\n\n')
 }
@@ -2018,6 +2005,7 @@ function jobPrompt(o: Orchestration, job: Job, persona: Persona, opts: { task?: 
       return [
         `Review ${phaseHeader(o, job.phase).replace(/^Phase/, 'phase')}`,
         `The lead's summary:\n${p.summary ?? '(none)'}`,
+        knowledgeLines(runKnowledge(o, job.phase, 'phase')),
         messageLines(o),
         job.round > 0
           ? [
