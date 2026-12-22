@@ -387,3 +387,33 @@ test('a task issue GitHub accepted without answering is reconnected on Resume, n
     assert.equal(parts().length, numbers.length, 'every task issue belongs to exactly one task')
   }
 })
+
+/**
+ * Disclosed cost (finding f-mxy0hjd2wum5): with commits on and no review, the engine inspects the checkout right after the
+ * build reply to pin the lead's commit, and beforeJob(close) inspects it again just before publication. The second read
+ * is not reused: the person may change the checkout in between, and it is the last check before a push. One extra
+ * inspection per phase: a few local Git calls, or one SSH round trip in a remote project.
+ */
+test('cost: a managed phase with commits and no review inspects the checkout once more, to pin the build commit', async () => {
+  const m = managed()
+  m.o.personas = m.o.personas.filter(p => p.role !== 'reviewer')
+  m.o.settings.reviewRounds = 0
+  const timeline: string[] = []
+  const turn = m.engine(m.control)
+  const workflow = turn.workflow!
+  const runTurn = turn.runTurn
+  turn.runTurn = async (...args) => { const out = await runTurn(...args); timeline.push('turn ' + m.turns.at(-1)); return out }
+  turn.workflow = async (repo, action, authorize) => {
+    if (action.kind === 'inspect') timeline.push('inspect')
+    return workflow(repo, action, authorize)
+  }
+  assert.equal((await drive(m.o, turn)).kind, 'done', m.o.note)
+  assert.equal(m.o.settings.commit, true)
+  assert.ok(m.o.phases.every(p => p.delivery?.head && p.delivery.round === 0), 'every build commit is pinned')
+  // Inspections after each build reply, up to the next turn: the pin and the close check, then the next phase's
+  // two reads around its branch checkout. The last phase has only the pin and the close check.
+  const after = timeline.flatMap((x, i) => x === 'turn build'
+    ? [timeline.slice(i + 1).findIndex(y => y.startsWith('turn '))].map(n => timeline.slice(i + 1, i + 1 + n).length) : [])
+  assert.deepEqual(after, [4, 4, 4, 2])
+  assert.equal(timeline.filter(x => x === 'inspect').length, 26)
+})
