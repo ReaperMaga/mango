@@ -1297,6 +1297,8 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
       case 'finding': {
         const blocking = findingBlocks(o, f.persona, f.f)
         if (f.f.status === 'fixed') return { status: 'finished', persona: f.persona }
+        // An exception the person accepted at the phase's current revision covers what is still open: kept, no longer a hold.
+        if (blocking && f.p.closure?.exception && f.p.closure.revision === (f.p.revision ?? 0)) return { status: 'accepted-exception', persona: f.persona }
         if (f.f.status === 'deferred') return blocking ? { status: 'incomplete', reason: { code: 'limit' }, persona: f.persona } : { status: 'skipped', persona: f.persona }
         if (!blocking) return { status: 'waiting', persona: f.persona }
         // Waiting on the fix that answers it, or once fixed, on its reviewer's recheck.
