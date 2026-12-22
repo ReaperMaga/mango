@@ -15,5 +15,5 @@
     "noEmit": true,
     "paths": { "~/*": ["../*"] }
   },
-  "include": ["main.ts", "shared.ts", "coordinator.ts", "store.ts", "providers.ts", "tracker.ts", "turn.ts"]
+  "include": ["main.ts", "shared.ts", "coordinator.ts", "store.ts", "providers.ts", "tracker.ts", "turn.ts", "workspaceRunner.ts"]
 }
