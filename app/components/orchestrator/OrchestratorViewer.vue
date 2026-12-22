@@ -3,7 +3,6 @@ import { ChevronLeft, ChevronRight, X } from 'lucide-vue-next'
 import type { RunData, ShotMark } from '~/composables/runWorkspace'
 import { useStepWords } from '~/composables/runStepWords'
 import { chatImage } from '~/utils/chatImages'
-import { graphTitle } from '~/utils/runGraph'
 import { MAX_ATTACHMENTS } from '~/utils/attachments'
 import { openImage } from '~/utils/imageViewer'
 import type { Capture } from '~/utils/runWorkspace'
@@ -15,7 +14,7 @@ import { useOverlay } from '~/composables/useOverlay'
  */
 const props = defineProps<{ data: RunData }>()
 const ui = runView(props.data.run)
-const { t, personaName } = useStepWords(() => props.data)
+const { t, personaName, phaseName } = useStepWords(() => props.data)
 useOverlay(() => !!ui.shot)
 
 const groups = computed(() => props.data.groups)
@@ -34,7 +33,7 @@ const from = computed(() => {
   const s = shot.value
   if (!s) return ''
   const by = props.data.run.personas.find(p => p.id === s.actor)
-  return [graphTitle(props.data.run.phases.find(p => p.id === s.phase)?.title), by && personaName(by)].filter(Boolean).join(', ')
+  return [phaseName(props.data.run.phases.find(p => p.id === s.phase)), by && personaName(by)].filter(Boolean).join(', ')
     + (s.stale ? ` · ${t('runUI.outdated')}` : '')
 })
 const sides = computed(() => group.value.length < 2 ? [] : group.value.map((s, i) => ({

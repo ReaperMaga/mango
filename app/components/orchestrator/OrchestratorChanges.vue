@@ -11,7 +11,7 @@ import { useGitLog } from '~/stores/gitLog'
 
 /** What a run, a phase or one worker changed: each file's saved diff, where a line can take a comment. */
 const props = defineProps<{ data: RunData }>()
-const { t, personaName } = useOrchestratorWords()
+const { t, personaName, phaseName } = useOrchestratorWords()
 const orch = useOrchestrator()
 const log = useGitLog()
 const run = computed(() => props.data.run)
@@ -36,7 +36,7 @@ watch([on, () => ui.changes], async () => {
 const scopes = computed(() => [
   { value: '', label: t('runUI.entire') },
   ...run.value.phases.flatMap((p, i) => !p.changes && !p.tasks?.some(x => x.changes) ? [] : [
-    { value: 'p:' + p.id, label: graphTitle(p.title), aside: t('runUI.integrated'), group: t('orchestrator.overview.position', { n: i + 1, total: run.value.phases.length }) },
+    { value: 'p:' + p.id, label: phaseName(p), aside: t('runUI.integrated'), group: t('orchestrator.overview.position', { n: i + 1, total: run.value.phases.length }) },
     ...(p.tasks ?? []).map(x => ({ value: `${p.id}/${x.id}`, label: graphTitle(x.title), aside: t(x.changes ? 'runUI.proposal' : 'runUI.integrated') })),
   ]),
 ])
@@ -54,7 +54,7 @@ const owners = (p: Phase, task?: PhaseTask) => task ? personaName(run.value.pers
   : t((p.tasks?.length ?? 0) > 1 ? 'runUI.multiple' : 'runUI.unknown')
 function snapshot(p: Phase, c: RunChanges, task?: PhaseTask) {
   const files = splitPatch(c)
-  return { phase: p.id, title: task?.title ?? p.title, task: task?.id, changes: c, files, owners: owners(p, task) }
+  return { phase: p.id, title: task ? graphTitle(task.title) : phaseName(p), task: task?.id, changes: c, files, owners: owners(p, task) }
 }
 const entries = computed(() => {
   if (!on.value) return []
@@ -103,7 +103,7 @@ function close() { ui.dialog = ''; ui.reattach = null }
     <p v-if="!entries.length" class="m-quiet">{{ t('runUI.snapshot') }}</p>
     <div ref="list" class="chg">
       <section v-for="entry in entries" :key="[scope, entry.phase, entry.task].join('/')">
-        <div class="m-head"><h3 class="m-cut">{{ graphTitle(entry.title) }}</h3><span class="m-head__e m-small m-quiet selectable" :title="`${entry.changes.base} → ${entry.changes.current}`">{{ entry.owners }} ·&nbsp;<span class="m-mono">{{ entry.changes.base.slice(0, 10) }} → {{ entry.changes.current.slice(0, 10) }}</span></span></div>
+        <div class="m-head"><h3 class="m-cut">{{ entry.title }}</h3><span class="m-head__e m-small m-quiet selectable" :title="`${entry.changes.base} → ${entry.changes.current}`">{{ entry.owners }} ·&nbsp;<span class="m-mono">{{ entry.changes.base.slice(0, 10) }} → {{ entry.changes.current.slice(0, 10) }}</span></span></div>
         <p v-if="target && !entry.files.some(f => f.file === target)" class="m-note is-wait">{{ t('runUI.unavailableFile') }}</p>
         <p v-if="!entry.files.length" class="m-note">{{ t(entry.changes.files.length ? 'runUI.snapshot' : 'runUI.noChanges') }}</p>
         <template v-for="(file, i) in entry.files" :key="file.file ?? i">

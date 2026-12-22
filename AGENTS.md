@@ -109,6 +109,7 @@ app/
                      machineLore.ts (a machine's Lore server as the form has it, turned into a `LoreSetup`),
                      orchestration.ts (the Orchestrator's logic: what is next (`nextJob`), applying replies, prompts, parsers, statistics), orchestrationEngine.ts (`drive`: runs the jobs,
                      pause and stop), runUnattended.ts ("Decide for me", shown as "Keep going without me": settling and repairing instead of pausing), mockTeam.ts (the preview's simulated team), orchestratorTabs.ts, orchestratorView.ts (all plain-Node testable),
+                     runStageNames.ts (a phase named only after its workflow stage, in the stage's own words; views name phases with `phaseName`; plain-Node testable),
                      orchestrationTracker.ts (planning on GitHub: issue bodies and comments, reading an issue back, whose comments count; plain-Node testable),
                      runSteps.ts (a run as steps, layer by layer: what the graph, the timeline and the Run tool window draw), runFind.ts (finding a step in it),
                      treeLines.ts (the lines of a tree of flat rows), fileFind.ts (finding a file by part of its name), forgeState.ts (icon and tone of a workflow run's state),

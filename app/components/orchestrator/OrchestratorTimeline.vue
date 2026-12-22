@@ -11,7 +11,7 @@ import { formatLocale } from '~/i18n'
  */
 const props = defineProps<{ data: RunData }>()
 const ui = runView(props.data.run)
-const { t, personaName, fullTitle, who, doer } = useStepWords(() => props.data)
+const { t, personaName, phaseName, fullTitle, who, doer } = useStepWords(() => props.data)
 const timings = computed(() => props.data.projection.timings)
 const live = computed(() => props.data.projection.live)
 
@@ -41,7 +41,7 @@ const phases = computed(() => props.data.run.phases.flatMap((p, i, all) => {
   // Only where steps were recorded: an older phase would lie on the edge, under the first one.
   const start = Math.max(0, p.startedAt - range.value.from)
   const ms = next - range.value.from - start
-  return ms > 0 && start < range.value.total ? [{ id: p.id, title: props.data.steps.phases[i]?.title ?? '', from: start, ms }] : []
+  return ms > 0 && start < range.value.total ? [{ id: p.id, title: phaseName(p), from: start, ms }] : []
 }))
 /** A phase too short for its name keeps it for the tooltip. */
 const axis = ref<HTMLElement | null>(null)
@@ -55,7 +55,7 @@ watch(axis, (el) => {
 })
 onBeforeUnmount(() => sized?.disconnect())
 const fits = (p: { title: string; ms: number }) => !width.value || p.ms / range.value.total * width.value >= p.title.length * 6.5
-const phaseOf = (s: Step | null) => props.data.steps.phases.find(p => p.id === s?.phase)?.title ?? ''
+const phaseOf = (s: Step | null) => phaseName(props.data.steps.phases.find(p => p.id === s?.phase))
 const longest = computed(() => {
   const counted = new Map<string, { step: Step; ms: number }>()
   for (const b of bars.value) {

@@ -2,14 +2,14 @@
 import type { RunData } from '~/composables/runWorkspace'
 import type { OutcomeItem } from '~/utils/orchestratorView'
 import { recoveryAdvice, runOutcomeView } from '~/utils/orchestratorView'
-import { graphNote, graphTitle } from '~/utils/runGraph'
+import { graphNote } from '~/utils/runGraph'
 import { canRecheck, leadOf } from '~/utils/orchestration'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
 import { useOrchestrator } from '~/stores/orchestrator'
 
 /** Why a resting run is not simply done: the reasons, what is left, what was accepted and what is not proven, each apart, and the one thing that helps. */
 const props = defineProps<{ data: RunData }>()
-const { t, personaName } = useOrchestratorWords()
+const { t, personaName, phaseName } = useOrchestratorWords()
 const orch = useOrchestrator()
 const run = computed(() => props.data.run)
 const job = computed(() => orch.statsOf(run.value.id)?.job ?? null)
@@ -72,7 +72,7 @@ async function again() {
       <div class="m-gap" />
       <div class="m-head"><h3>{{ l.title }}</h3><span class="tabular">{{ l.items.length + l.more }}</span></div>
       <button v-for="(item, i) in l.items" :key="item.phase + item.kind + i" type="button" class="m-row m-row--flat m-row--end0 is-two" :title="itemText(item)" @click="selectPhase(run, item.phase)">
-        <span class="m-row__m"><span class="ou__t m-cut">{{ graphTitle(item.title) }}</span><span class="ou__s">{{ itemText(item) }}</span></span>
+        <span class="m-row__m"><span class="ou__t m-cut">{{ phaseName(run.phases.find(p => p.id === item.phase)) }}</span><span class="ou__s">{{ itemText(item) }}</span></span>
       </button>
       <p v-if="l.more" class="m-note m-small m-quiet">{{ t('runUI.moreItems', { n: l.more }) }}</p>
     </template>

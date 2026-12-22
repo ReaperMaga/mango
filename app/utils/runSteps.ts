@@ -70,6 +70,8 @@ export interface PhaseSteps {
   id: string
   index: number
   title: string
+  /** The workflow stage it stands for. */
+  stage?: string
   state: StepState
   /** One entry for each moment, each with the steps that go on at the same time. */
   layers: Step[][]
@@ -307,7 +309,7 @@ export function runSteps(o: Orchestration, graph: RunGraph, live: GraphLiveState
     if (node) of.set(node.id, phaseStepId(p.id))
     const tasks = (p.tasks ?? []).filter(x => !x.fix)
     const out: PhaseSteps = {
-      id: p.id, index, title: graphTitle(p.title), state: pending.some(d => d.phase === p.id) ? 'wait' : state, layers, edges,
+      id: p.id, index, title: graphTitle(p.title), ...(p.stage ? { stage: p.stage } : {}), state: pending.some(d => d.phase === p.id) ? 'wait' : state, layers, edges,
       ms: m?.wallMs ?? (p.startedAt && p.endedAt ? Math.max(0, p.endedAt - p.startedAt) : null),
       tasks: tasks.length, done: tasks.filter(x => x.status === 'done').length, rounds: p.rounds.length,
     }

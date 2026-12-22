@@ -12,7 +12,7 @@ import { useOrchestrator } from '~/stores/orchestrator'
 /** A question the team waits on: what it asks, the answers on offer and a field for one's own. */
 const props = defineProps<{ run: Orchestration; decision: Decision }>()
 defineEmits<{ jump: [] }>()
-const { t, personaName } = useOrchestratorWords()
+const { t, personaName, phaseName } = useOrchestratorWords()
 const now = useNow(10000)
 const orch = useOrchestrator()
 const phase = computed(() => props.run.phases.find(p => p.id === props.decision.phase))
@@ -28,7 +28,7 @@ const error = ref('')
 const queued = ref(false)
 const writable = computed(() => !orch.drivenElsewhere(props.run.id) || orch.drivenByEnvironment(props.run.id))
 const answer = computed(() => [choice.value, reason.value.trim()].filter(Boolean).join('\n'))
-const from = computed(() => [props.decision.persona && personaName(props.run.personas.find(p => p.id === props.decision.persona)), graphTitle(phase.value?.title), graphTitle(task.value?.title), shortAgo(props.decision.at, now.value)].filter(Boolean).join(' · '))
+const from = computed(() => [props.decision.persona && personaName(props.run.personas.find(p => p.id === props.decision.persona)), phaseName(phase.value), graphTitle(task.value?.title), shortAgo(props.decision.at, now.value)].filter(Boolean).join(' · '))
 
 async function respond(action: DecisionAction) {
   if (busy.value || sending.value || !writable.value) return

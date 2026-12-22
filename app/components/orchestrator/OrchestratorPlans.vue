@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import type { Orchestration } from '~/types/orchestration'
+import { useOrchestratorWords } from '~/composables/orchestratorWords'
 import { graphTitle } from '~/utils/runGraph'
 import { redactCredentials } from '~/utils/runRedaction'
 
 /** The plan's earlier versions, newest first, saying which phases were different from the ones there now. */
 const props = defineProps<{ run: Orchestration }>()
-const { t } = useI18n()
+const { t, phaseName } = useOrchestratorWords()
 const ui = runView(props.run)
 const entries = computed(() => props.run.plan?.history.slice().reverse() ?? [])
 const shown = ref<number | null>(null)
@@ -20,7 +21,7 @@ const changed = (p: Old) => JSON.stringify(p) !== JSON.stringify(props.run.phase
     <template v-if="entry">
       <UiSelect v-if="entries.length > 1" :model-value="entry.revision" :label="t('teamUI.menu.plans')" :options="options" @update:model-value="v => (shown = v)" />
       <section v-for="(p, i) in entry.phases" :key="p.id" class="pl selectable">
-        <h3>{{ i + 1 }}. {{ graphTitle(p.title) }}<span v-if="changed(p)" class="is-wait"> · {{ t('runUI.changed') }}</span></h3>
+        <h3>{{ i + 1 }}. {{ phaseName({ title: p.title, stage: run.phases.find(x => x.id === p.id)?.stage }) }}<span v-if="changed(p)" class="is-wait"> · {{ t('runUI.changed') }}</span></h3>
         <p class="m-second">{{ redactCredentials(p.goal) }}</p>
         <ul v-if="p.checks?.length" class="m-second"><li v-for="c in p.checks" :key="c">{{ redactCredentials(c) }}</li></ul>
         <p v-for="x in p.tasks" :key="x.id" class="m-second"><span class="pl__t">{{ graphTitle(x.title) }}</span> {{ redactCredentials(x.brief) }}<template v-if="x.dependsOn?.length"> ({{ t('runUI.deps') }}: {{ x.dependsOn.map(id => graphTitle(p.tasks?.find(y => y.id === id)?.title)).filter(Boolean).join(', ') }})</template></p>

@@ -24,7 +24,7 @@ const orch = useOrchestrator()
 const run = computed(() => props.data.run)
 const steps = computed(() => props.data.steps)
 const ui = runView(run.value)
-const { t, personaName, who, agent, doer, title, says, phaseSays, endSays } = useStepWords(() => props.data)
+const { t, personaName, who, agent, doer, title, says, phaseName, phaseSays, endSays } = useStepWords(() => props.data)
 
 const planning = computed(() => run.value.decisions?.some(d => d.kind === 'plan' && d.status === 'pending') ?? false)
 /** The phase the work is in is open; while a plan waits, its first ones are. */
@@ -229,7 +229,7 @@ const openIssue = (url: string) => { if (/^https:\/\//i.test(url)) openExternal(
     <template v-for="n in notes.get(null)" :key="n.id"><OrchestratorNote :note="n" :open="unfolded.has(n.id)" @toggle="toggle(n.id)" /></template>
 
     <template v-for="p in steps.phases" :key="p.id">
-      <section :aria-label="p.title">
+      <section :aria-label="phaseName(p)">
         <button
           type="button"
           class="sp ph"
@@ -242,7 +242,7 @@ const openIssue = (url: string) => { if (/^https:\/\//i.test(url)) openExternal(
           @click="toggleFold(p)"
         >
           <UiRipenessDot :status="stepDot(p.state)" />
-          <span class="ph__t"><span class="m-name m-cut">{{ p.title || t('runUI.phase') }}</span><span class="m-cut" :class="phaseSays(p).tone ?? 'm-quiet'">{{ phaseSays(p).text }}</span></span>
+          <span class="ph__t"><span class="m-name m-cut">{{ phaseName(p) || t('runUI.phase') }}</span><span class="m-cut" :class="phaseSays(p).tone ?? 'm-quiet'">{{ phaseSays(p).text }}</span></span>
           <span class="m-row__e">
             <OrchestratorThumb v-if="!open.has(p.id) && newest(p)" :run="run" :shot="newest(p)!" small nested @open="ui.shot = newest(p)!.id" />
             <span v-if="p.ms !== null && p.state !== 'plan'" class="ph__d tabular">{{ formatDuration(p.ms) }}</span>

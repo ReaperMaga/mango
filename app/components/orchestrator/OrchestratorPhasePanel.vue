@@ -4,13 +4,13 @@ import type { RunData } from '~/composables/runWorkspace'
 import { stepDot, useStepWords } from '~/composables/runStepWords'
 import { openExternal } from '~/composables/useBackend'
 import { formatDuration } from '~/utils/time'
-import { graphNote, graphTitle } from '~/utils/runGraph'
+import { graphNote } from '~/utils/runGraph'
 import { redactCredentials } from '~/utils/runRedaction'
 import { phaseStepId } from '~/utils/runSteps'
 
 /** A phase: its goal, what people wrote on its issue, what the lead built, what is proven, every finding and all it changed. */
 const props = defineProps<{ data: RunData; phase: Phase }>()
-const { t, phaseSays, personaName, title, doer } = useStepWords(() => props.data)
+const { t, phaseName, phaseSays, personaName, title, doer } = useStepWords(() => props.data)
 const run = computed(() => props.data.run)
 const at = computed(() => props.data.steps.phases.find(p => p.id === props.phase.id))
 const findings = computed(() => props.phase.rounds.flatMap(r => r.reviews.flatMap(v => v.findings.map(finding => ({ persona: v.persona, finding })))))
@@ -27,7 +27,7 @@ function openIssue() {
 <template>
   <div class="m-row m-row--end0 is-two">
     <UiRipenessDot :status="stepDot(at?.state ?? 'plan')" />
-    <span class="m-row__m"><span class="pp__h m-name">{{ graphTitle(phase.title) }}</span><span class="m-row__s" :class="says?.tone">{{ [t('orchestrator.overview.position', { n: (at?.index ?? 0) + 1, total: run.phases.length }), says?.text].filter(Boolean).join(' · ') }}</span></span>
+    <span class="m-row__m"><span class="pp__h m-name">{{ phaseName(phase) }}</span><span class="m-row__s" :class="says?.tone">{{ [t('orchestrator.overview.position', { n: (at?.index ?? 0) + 1, total: run.phases.length }), says?.text].filter(Boolean).join(' · ') }}</span></span>
   </div>
   <div v-if="phase.issue || canFeedback(run)" class="m-acts pp__acts">
     <UiButton v-if="canFeedback(run)" size="sm" @click="feedback(run, { phase: phase.id })">{{ t('teamUI.side.comment') }}</UiButton>

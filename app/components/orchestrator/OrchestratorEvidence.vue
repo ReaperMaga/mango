@@ -4,7 +4,7 @@ import { findingsOf } from '~/utils/orchestration'
 import { withFindingTitles } from '~/utils/orchestratorView'
 import { evidenceView } from '~/utils/runEvidenceView'
 import { redactCredentials } from '~/utils/runRedaction'
-import { graphTitle } from '~/utils/runGraph'
+import { useOrchestratorWords } from '~/composables/orchestratorWords'
 import { closeId } from '~/utils/runSteps'
 import { formatDuration, fullDateTime } from '~/utils/time'
 
@@ -14,7 +14,7 @@ import { formatDuration, fullDateTime } from '~/utils/time'
  * reused exit 0 reads as a pass.
  */
 const props = defineProps<{ run: Orchestration; phase: Phase; evidence: Evidence }>()
-const { t } = useI18n()
+const { t, phaseName } = useOrchestratorWords()
 const view = computed(() => evidenceView(props.run, props.phase, props.evidence))
 const tone = computed(() => ({ failed: 'is-fail', stale: 'is-wait', interrupted: 'is-wait', unavailable: 'is-wait' } as Record<string, string>)[view.value.kind])
 const source = computed(() => view.value.source ? props.run.phases.find(p => p.id === view.value.source!.phase) : undefined)
@@ -30,7 +30,7 @@ const meta = computed(() => [
     <p v-if="view.summary" class="ev__s">{{ redactCredentials(withFindingTitles(view.summary, findingsOf(phase))) }}</p>
     <ChatAttachmentList v-if="evidence.file" :attachments="[evidence.file]" />
     <p class="m-small m-quiet tabular" :title="fullDateTime(view.at)"><span :class="tone">{{ t(`runUI.ev_${view.kind}`) }}</span> · {{ meta }}</p>
-    <UiButton v-if="view.source" variant="ghost" size="sm" class="ev__from" @click="selectStep(run, closeId(view.source.phase), { reveal: true })">{{ t('runUI.reusedFrom', { phase: graphTitle(source?.title) ?? '' }) }}</UiButton>
+    <UiButton v-if="view.source" variant="ghost" size="sm" class="ev__from" @click="selectStep(run, closeId(view.source.phase), { reveal: true })">{{ t('runUI.reusedFrom', { phase: phaseName(source) }) }}</UiButton>
     <p v-else-if="evidence.observation?.reusedFrom" class="m-small m-quiet">{{ t('runUI.reusedGone') }}</p>
   </div>
 </template>

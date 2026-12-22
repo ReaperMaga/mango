@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { Activity, CircleCheck, CircleX, MessageSquare, Play } from 'lucide-vue-next'
-import type { Orchestration, OrchestrationEventKind } from '~/types/orchestration'
+import type { Orchestration, OrchestrationEvent, OrchestrationEventKind } from '~/types/orchestration'
 import { findingsOf } from '~/utils/orchestration'
 import { plainLine, withFindingTitles } from '~/utils/orchestratorView'
-import { graphTitle } from '~/utils/runGraph'
 import { redactCredentials } from '~/utils/runRedaction'
 import { shortAgo, useNow } from '~/utils/time'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
@@ -12,23 +11,28 @@ import { useOrchestratorWords } from '~/composables/orchestratorWords'
 const props = defineProps<{ run: Orchestration }>()
 const ui = runView(props.run)
 const now = useNow(15_000)
-const { t, personaName, eventText } = useOrchestratorWords()
+const { t, personaName, phaseName, eventText } = useOrchestratorWords()
 const persona = (id: string) => props.run.personas.find(p => p.id === id)
 const search = ref('')
 const actor = ref('')
 const phase = ref('')
 const kind = ref('')
 const people = computed(() => [{ value: '', label: t('teamUI.log.everyone') }, ...props.run.personas.map(p => ({ value: p.id, label: personaName(p) }))])
-const phases = computed(() => [{ value: '', label: t('teamUI.log.phases') }, ...props.run.phases.map((p, i) => ({ value: String(i), label: p.title }))])
+const phases = computed(() => [{ value: '', label: t('teamUI.log.phases') }, ...props.run.phases.map((p, i) => ({ value: String(i), label: phaseName(p) }))])
 const kinds = computed(() => [{ value: '', label: t('teamUI.log.events') },
   ...[...new Map(props.run.events.map(e => [e.kind, e])).values()].map(e => ({ value: e.kind as string, label: eventText(e) }))])
 const findings = computed(() => props.run.phases.flatMap(p => findingsOf(p)))
 const events = computed(() => ui.dialog !== 'log' ? [] : props.run.events.filter(e =>
   (!actor.value || e.persona === actor.value) && (!kind.value || kind.value === e.kind) &&
   (!phase.value || String(e.phase) === phase.value) &&
-  [eventText(e), e.text, e.persona && personaName(persona(e.persona)), e.phase != null && props.run.phases[e.phase]?.title]
+  [eventText(e), e.text, e.persona && personaName(persona(e.persona)), e.phase != null && phaseName(props.run.phases[e.phase])]
     .join(' ').toLowerCase().includes(search.value.trim().toLowerCase())).reverse())
 const line = (text: string) => redactCredentials(plainLine(withFindingTitles(text, findings.value)))
+/** An event that only names its phase names it as the other views do. */
+function said(e: OrchestrationEvent) {
+  const p = e.phase === undefined ? undefined : props.run.phases[e.phase]
+  return p && e.text === p.title ? phaseName(p) : line(e.text!)
+}
 function icon(kind: OrchestrationEventKind) {
   switch (kind) {
     case 'failed': case 'task-failed': case 'work-stopped': return CircleX
@@ -56,8 +60,8 @@ const bad = (k: OrchestrationEventKind) => k === 'failed' || k === 'task-failed'
         <component :is="icon(e.kind)" :class="bad(e.kind) ? 'is-fail' : 'm-quiet'" aria-hidden="true" />
         <div>
           <span class="m-name">{{ eventText(e) }}</span>
-          <span class="m-quiet">{{ [e.persona && personaName(persona(e.persona)), e.phase !== undefined && e.text !== run.phases[e.phase]?.title && graphTitle(run.phases[e.phase]?.title)].filter(Boolean).map(x => ' · ' + x).join('') }}</span>
-          <div v-if="e.text" class="m-second">{{ line(e.text) }}</div>
+          <span class="m-quiet">{{ [e.persona && personaName(persona(e.persona)), e.phase !== undefined && e.text !== run.phases[e.phase]?.title && phaseName(run.phases[e.phase])].filter(Boolean).map(x => ' · ' + x).join('') }}</span>
+          <div v-if="e.text" class="m-second">{{ said(e) }}</div>
         </div>
         <time class="m-small m-quiet tabular" :datetime="new Date(e.at).toISOString()" :title="new Date(e.at).toLocaleString()">{{ shortAgo(e.at, now) }}</time>
       </li>

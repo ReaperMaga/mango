@@ -10,10 +10,11 @@ import { MAX_ATTACHMENTS } from '~/utils/attachments'
 import { MESSAGE_MAX } from '~/utils/orchestration'
 import { chatImage } from '~/utils/chatImages'
 import { graphTitle } from '~/utils/runGraph'
+import { useOrchestratorWords } from '~/composables/orchestratorWords'
 
 /** The person's notes on a run: written one by one (on a phase, a task, a line or a place in a picture), sent to the lead together. */
 const props = defineProps<{ data: RunData }>()
-const { t } = useI18n()
+const { t, phaseName } = useOrchestratorWords()
 const orch = useOrchestrator()
 const run = computed(() => props.data.run)
 const ui = runView(run.value)
@@ -108,7 +109,7 @@ function draw(e: PointerEvent) {
 function scope(item: FeedbackItem) {
   const phase = run.value.phases.find(p => p.id === item.phase)
   const task = phase?.tasks?.find(x => x.id === item.task)
-  return [phase ? graphTitle(phase.title) : t('runUI.entire'), graphTitle(task?.title), item.path, item.start && (item.start === item.end ? item.start : item.start + '–' + item.end), item.side && t('runUI.' + item.side), item.revision].filter(Boolean).join(' · ')
+  return [phase ? phaseName(phase) : t('runUI.entire'), graphTitle(task?.title), item.path, item.start && (item.start === item.end ? item.start : item.start + '–' + item.end), item.side && t('runUI.' + item.side), item.revision].filter(Boolean).join(' · ')
 }
 function outdated(item: FeedbackItem) {
   if (item.evidence) return props.data.shots.find(s => s.id === item.evidence)?.stale ?? !props.data.shots.some(s => s.id === item.evidence)
@@ -169,7 +170,7 @@ async function submit(item?: FeedbackItem) {
       <div class="fb__two">
         <UiField :label="t('teamUI.side.about')"><UiSelect :model-value="kind" :options="scopes" :disabled="pinned" :label="t('teamUI.side.about')" @update:model-value="changeScope" /></UiField>
         <UiField :label="t('runUI.priority')"><UiSegmented v-model="edit.priority" :options="priorities" :label="t('runUI.priority')" /></UiField>
-        <UiField v-if="kind !== 'entire'" :label="t('runUI.phase')"><UiSelect v-model="edit.phase" :disabled="pinned" :label="t('runUI.phase')" :options="run.phases.map(p => ({ value: p.id, label: p.title }))" @update:model-value="edit.task = undefined" /></UiField>
+        <UiField v-if="kind !== 'entire'" :label="t('runUI.phase')"><UiSelect v-model="edit.phase" :disabled="pinned" :label="t('runUI.phase')" :options="run.phases.map(p => ({ value: p.id, label: phaseName(p) }))" @update:model-value="edit.task = undefined" /></UiField>
         <UiField v-if="kind === 'task'" :label="t('runUI.task')"><UiSelect v-model="edit.task" :disabled="!!edit.evidence || busy" :label="t('runUI.task')" :options="(selected?.tasks ?? []).map(x => ({ value: x.id, label: x.title }))" /></UiField>
       </div>
       <template v-if="kind === 'file'">

@@ -17,7 +17,7 @@ import { useOrchestrator } from '~/stores/orchestrator'
  */
 const props = defineProps<{ data: RunData; phaseId: string | null }>()
 const orch = useOrchestrator()
-const { t, personaName, doer } = useStepWords(() => props.data)
+const { t, personaName, phaseName, doer } = useStepWords(() => props.data)
 const run = computed(() => props.data.run)
 const ui = runView(run.value)
 const id = useId()
@@ -121,7 +121,7 @@ function drop() {
 <template>
   <div class="m-tool">
     <div class="m-tool__b">
-      <button v-if="task" type="button" class="m-row m-row--end0" @click="openTask = null"><ArrowLeft /><span class="m-cut">{{ phase?.title || t('runUI.phase') }}</span></button>
+      <button v-if="task" type="button" class="m-row m-row--end0" @click="openTask = null"><ArrowLeft /><span class="m-cut">{{ phaseName(phase) || t('runUI.phase') }}</span></button>
       <button v-else type="button" class="m-row m-row--end0" @click="ui.selected = null"><ArrowLeft /><span>{{ t('orchestrator.overview.team') }}</span></button>
       <div v-if="task" class="plan">
         <UiField :label="t('runUI.task')" :for="id + 'tn'">

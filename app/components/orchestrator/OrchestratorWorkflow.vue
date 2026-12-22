@@ -5,10 +5,11 @@ import type { MenuItem } from '~/types/ui'
 import { STAGES, WORKFLOWS, validateWorkflow } from '~/utils/runWorkflow'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { call } from '~/composables/useBackend'
+import { useOrchestratorWords } from '~/composables/orchestratorWords'
 
 /** Which steps a run follows: a ready-made, saved or project workflow from the menu, and a dialog to change the steps. */
 const props = defineProps<{ run: Orchestration }>()
-const { t } = useI18n()
+const { t, stageName } = useOrchestratorWords()
 const orch = useOrchestrator()
 const id = useId()
 const key = 'mango.orchestrator.workflows.v1'
@@ -27,7 +28,6 @@ const exists = computed(() => save.value && saved.value.some(w => w.name === edi
 const list = ref<HTMLElement | null>(null)
 const builtIn = (w: Workflow) => WORKFLOWS.some(b => b.id === w.id && b.name === w.name)
 const label = (w: Workflow) => builtIn(w) ? t('setupUI.' + w.id) : w.name
-const stageName = (type: string) => t('setupUI.' + (['plan', 'fix', 'review'].includes(type) ? type + 'Stage' : type.replace(/-([a-z])/g, (_, c) => c.toUpperCase())))
 const options = computed(() => STAGES.filter(type => !edited.value?.stages.some(s => s.type === type) &&
   WORKFLOWS.some(w => w.readOnly === edited.value?.readOnly && w.stages.some(s => s.type === type))))
 function edit(w: Workflow, project = false) {

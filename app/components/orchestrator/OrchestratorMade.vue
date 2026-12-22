@@ -15,16 +15,16 @@ import { plainLine, withFindingTitles } from '~/utils/orchestratorView'
 /** What a run made: its pictures, what its checks prove, what the team reported, its files. One phase or all of them, newest first. */
 const props = defineProps<{ data: RunData }>()
 const ui = runView(props.data.run)
-const { t, personaName } = useStepWords(() => props.data)
+const { t, personaName, phaseName } = useStepWords(() => props.data)
 const run = computed(() => props.data.run)
 const begun = computed(() => run.value.phases.filter(p => p.status !== 'pending' || p.evidence?.length))
 const only = computed(() => begun.value.find(p => p.id === ui.only))
 const phases = computed(() => only.value ? [only.value] : [...begun.value].reverse())
 const items = computed<MenuItem[]>(() => [
   { label: t('teamUI.made.all'), check: 'radio', checked: !only.value, onSelect: () => { ui.only = '' } },
-  ...begun.value.map((p, i): MenuItem => ({ label: graphTitle(p.title), check: 'radio', checked: only.value === p, divider: !i, onSelect: () => { ui.only = p.id } })),
+  ...begun.value.map((p, i): MenuItem => ({ label: phaseName(p), check: 'radio', checked: only.value === p, divider: !i, onSelect: () => { ui.only = p.id } })),
 ])
-const phaseTitle = (id: string) => graphTitle(run.value.phases.find(p => p.id === id)?.title)
+const phaseTitle = (id: string) => phaseName(run.value.phases.find(p => p.id === id))
 
 const pictures = computed(() => phases.value.flatMap(p => props.data.groups.filter(g => g[0]!.phase === p.id)))
 const count = computed(() => pictures.value.reduce((n, g) => n + g.length, 0))
@@ -56,7 +56,7 @@ const toggle = (id: string) => { if (!opened.delete(id)) opened.add(id) }
     <div class="made__h">
       <h1 class="m-h1">{{ t('teamUI.made.title') }}</h1>
       <UiMenu v-if="begun.length" :items="items" :width="264" placement="bottom-end" :label="t('runUI.phase')">
-        <template #default="{ toggle: show, open }"><UiButton variant="ghost" size="sm" aria-haspopup="menu" :aria-expanded="open" @click="show"><span class="m-cut">{{ only ? graphTitle(only.title) : t('teamUI.made.all') }}</span><ChevronDown class="btn__chev" aria-hidden="true" /></UiButton></template>
+        <template #default="{ toggle: show, open }"><UiButton variant="ghost" size="sm" aria-haspopup="menu" :aria-expanded="open" @click="show"><span class="m-cut">{{ only ? phaseName(only) : t('teamUI.made.all') }}</span><ChevronDown class="btn__chev" aria-hidden="true" /></UiButton></template>
       </UiMenu>
     </div>
     <ChatMarkdown v-if="over" class="made__sum selectable" :text="redactCredentials(run.summary!)" :base="run.projectPath" />
